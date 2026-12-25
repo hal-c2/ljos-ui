@@ -60,10 +60,12 @@ The rest is in `git log`.
   property: a member the type does not have, a literal of another type, a
   member that is only read (`rect.left`), and any member of a read-only
   value (`childrenRect.width`). So is one that reaches a read-only property
-  through aliases. These were warnings while the file ran, or nothing at
-  all. In a build with Qt's type table, so is a member given through a name
-  the object does not have (`current.text` where there is no `current`), as
-  on Qt; without that table such a file still runs, and the log tells of it.
+  through aliases, and a value of another type given to what a type attaches,
+  however deep (`Drag.hotSpot.x`, `ScrollBar.vertical.size`). These were
+  warnings while the file ran, or nothing at all. In a build with Qt's type
+  table, so is a member given through a name the object does not have
+  (`current.text` where there is no `current`), as on Qt; without that table
+  such a file still runs, and the log tells of it.
   `ljos check` in a build without Qt's type table only warns of a
   member it does not know, as Qt may have it. A value type a program
   registers is checked by what its `CustomType` says: `members`, and `with`

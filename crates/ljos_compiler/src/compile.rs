@@ -966,27 +966,22 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// module the runtime does not have ([`Origin::StandIn`]), and is what
     /// only the missing type has: left out, as the missing type is.
     fn stand_in_lacks(&mut self, owner: usize, path: &[&str], span: Span) -> bool {
-        let Some(first) = path.first() else {
-            return false;
-        };
-        if path.len() >= 2 && first.starts_with(|c: char| c.is_ascii_uppercase()) {
-            // What such a type attaches (`Type.member`, `Module.Type.member`),
-            // the type cut as `slot` cuts it: a qualifier is never itself
-            // taken for a type that stands in.
-            let qualified = path.len() >= 3
-                && path[1].starts_with(|c: char| c.is_ascii_uppercase())
-                && self.types.namespace(first).is_some();
-            let n = if qualified { 2 } else { 1 };
+        // What such a type attaches (`Type.member`, `Module.Type.member`): a
+        // qualifier is never itself taken for a type that stands in.
+        if let Some((of, [_, ..])) = self.types.attached_path(path) {
             let Some(Found {
                 origin: Origin::StandIn(uri),
                 ..
-            }) = self.types.find(&path[..n])
+            }) = self.types.find(of)
             else {
                 return false;
             };
-            self.stood_in_at(&path[..n], &uri, span);
+            self.stood_in_at(of, &uri, span);
             return true;
         }
+        let Some(first) = path.first() else {
+            return false;
+        };
         let object = &self.tree.objects[owner];
         let stand_in = match (&object.origin, &object.kind) {
             (Some(Origin::StandIn(_)), _) => object.name.rsplit('.').next(),
@@ -1704,28 +1699,26 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// Where a member written `path` goes, and its name there.
     fn slot(&mut self, path: &[&str], span: Span) -> (Slot, String) {
         let owned = |parts: &[&str]| parts.iter().map(|p| p.to_string()).collect::<Vec<_>>();
-        match path {
-            [name] => (Slot::Own, name.to_string()),
-            [first, ..] if first.starts_with(|c: char| c.is_ascii_uppercase()) => {
-                let qualified = path.len() >= 3
-                    && path[1].starts_with(|c: char| c.is_ascii_uppercase())
-                    && self.types.namespace(first).is_some();
-                let n = if qualified { 2 } else { 1 };
-                match self.types.find(&path[..n]) {
+        if let [name] = path {
+            return (Slot::Own, name.to_string());
+        }
+        match self.types.attached_path(path) {
+            Some((of, member)) => {
+                match self.types.find(of) {
                     None => self.diagnostics.push(Diagnostic::error(
                         Code::UnknownType,
-                        self.types.unknown_type(&path[..n]),
+                        self.types.unknown_type(of),
                         self.span(span),
                     )),
                     Some(Found {
                         kind: Kind::Builtin(ty),
                         ..
-                    }) if path.len() == n + 1 => self.renamed_member(ty, path, n, span),
+                    }) if member.len() == 1 => self.renamed_member(ty, path, of.len(), span),
                     Some(_) => {}
                 }
-                (Slot::Attached(owned(&path[..n])), path[n..].join("."))
+                (Slot::Attached(owned(of)), member.join("."))
             }
-            _ => (
+            None => (
                 Slot::Group(owned(&path[..path.len() - 1])),
                 path[path.len() - 1].to_string(),
             ),
@@ -2289,7 +2282,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 parts.iter().map(String::as_str).collect()
             }
         };
-        path.push(name);
+        match slot {
+            // What is attached is named with its whole path there
+            // (`vertical.size`): `slot` leaves it in one piece.
+            Slot::Attached(_) => path.extend(name.split('.')),
+            Slot::Own | Slot::Group(_) => path.push(name),
+        }
         let (object, path) = self.reached(owner, &path)?;
         if let [name] = path
             && let Some(ty) = self.declared.get(&(object, name.to_string()))

@@ -27,6 +27,33 @@ use crate::{
     types::{ALIASES, Kind, Lookup, Member as TypeMember, Origin, Types},
 };
 
+/// `path`, a member written on an object, cut where the type that attaches
+/// it ends: `Layout` and `fillWidth`, `C.ScrollBar` and `vertical.policy`.
+/// The type is qualified where its second name is written as a type is and
+/// `is_module` says the first is what a module is imported `as`;
+/// `Drag.hotSpot.x` is of `Drag`, however much follows.
+pub(crate) fn split_attached<'p, 'n>(
+    path: &'p [&'n str],
+    is_module: impl FnOnce(&str) -> bool,
+) -> (&'p [&'n str], &'p [&'n str]) {
+    let qualified = path.len() >= 3 && names_type(path[1]) && is_module(path[0]);
+    path.split_at(if qualified { 2 } else { 1.min(path.len()) })
+}
+
+/// Whether `name` is written as a type or a module is, with a capital.
+pub(crate) fn names_type(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_uppercase())
+}
+
+/// `path` as a file that imports the type under no name writes it
+/// (`Q.Accessible.name` is `Accessible.name`), for what looks for a member
+/// by its name and has no types at hand. [`Types::attached_path`] is for
+/// what has them.
+pub fn unqualified<'p, 'n>(path: &'p [&'n str]) -> &'p [&'n str] {
+    let (of, _) = split_attached(path, names_type);
+    &path[of.len().saturating_sub(1)..]
+}
+
 /// The objects and contexts of one file.
 #[derive(Debug)]
 pub struct Tree<'a, T> {
@@ -322,6 +349,18 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
         name: &str,
     ) -> Option<Vec<String>> {
         self.lookup_signal(types, index, name).found()
+    }
+
+    /// [`signal`](Self::signal) for a handler written as `path` on the
+    /// object: `Keys.onPressed` handles a signal of what `Keys` attaches.
+    pub fn signal_along<O: TypeOracle<Type = T>>(
+        &self,
+        types: Types<'_, O>,
+        index: usize,
+        path: &[&str],
+        name: &str,
+    ) -> Option<Vec<String>> {
+        Walk::in_tree(types, self).signal(index, path, name)
     }
 
     /// What the property a binding names is, through the groups on the way:
@@ -850,7 +889,9 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
 
     /// What `TableView.editDelegate` is: a property of what a type attaches.
     fn attached(&self, path: &[&str]) -> Option<Property<O::Type>> {
-        let (name, of) = path.split_last()?;
+        let (of, [name]) = self.types.attached_path(path)? else {
+            return None;
+        };
         let attaching = self
             .types
             .oracle

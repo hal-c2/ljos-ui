@@ -20,6 +20,7 @@ use crate::{
         BoundValue, ControlsStyle, Declaration, Held, Key, Place, Project, Shape, Source, Summary,
         Within, directory, join,
     },
+    scope::{names_type, split_attached},
 };
 
 /// The module whose types are the chosen style's.
@@ -816,6 +817,18 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 .find(|import| import.namespace.as_deref() == Some(name))
                 .map(|import| Source::Path(import.specifier.clone()))
         })
+    }
+
+    /// The names of the type that attaches what `path` names, and what is
+    /// named of it: `Layout` and `fillWidth`, `C.ScrollBar` and
+    /// `vertical.policy`. `None` for a path that starts with no type, but a
+    /// property (`border.width`).
+    pub fn attached_path<'s, 'n>(
+        &self,
+        path: &'s [&'n str],
+    ) -> Option<(&'s [&'n str], &'s [&'n str])> {
+        names_type(path.first()?)
+            .then(|| split_attached(path, |name| self.namespace(name).is_some()))
     }
 
     /// The builtin type a component's objects are, however many components

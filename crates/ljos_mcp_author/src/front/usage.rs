@@ -742,10 +742,10 @@ impl<'a> Walk<'_, 'a> {
         if path == ["id"] {
             return;
         }
-        let first = path[0];
-        if first.starts_with(|c: char| c.is_ascii_uppercase()) {
-            return self.attached(path);
+        if let Some((of, member)) = self.types.attached_path(path) {
+            return self.attached(of, member);
         }
+        let first = path[0];
         // `rect.width: 3` in a state's changes names another object's member.
         if path.len() > 1 && self.tree.objects.iter().any(|o| o.id == Some(first)) {
             return;
@@ -791,15 +791,7 @@ impl<'a> Walk<'_, 'a> {
 
     /// `Layout.fillWidth`, `Keys.onPressed`: a use of the type that attaches
     /// and of its attached member.
-    fn attached(&mut self, path: &[&'a str]) {
-        // `C.Layout.fillWidth` has a qualified type; `Layout.fillWidth` not,
-        // nor `Drag.hotSpot.x`, whose third name is a member of a value.
-        let qualified = path.len() >= 3 && path[1].starts_with(|c: char| c.is_ascii_uppercase());
-        let (type_parts, rest) = if qualified {
-            (&path[..2], &path[2..])
-        } else {
-            (&path[..1], &path[1..])
-        };
+    fn attached(&mut self, type_parts: &[&'a str], rest: &[&'a str]) {
         let written = type_parts.join(".");
         let (ty, module) = match named(&self.types, type_parts) {
             Named::Component(_) => return,

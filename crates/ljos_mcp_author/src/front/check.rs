@@ -9,7 +9,7 @@ use std::{
 use ljos_front::{
     Code, QtType, QtTypeOracle, Special, TypeOracle,
     names::Names,
-    paths::Lack,
+    paths::{Lack, Missing},
     project::{Project, summarize},
     scope::{Declared, Object, Tree, handled, is_group},
     types::{Kind, Lookup, Member, Origin, Types},
@@ -514,19 +514,8 @@ impl<'a> Walker<'_, 'a> {
         let Some(last) = path.last().filter(|l| is_handler_name(l)) else {
             return Some(Vec::new());
         };
-        let signal = handled(last)?;
-        match path {
-            [_] => self.tree.signal(self.types, owner, &signal),
-            [qualifier, _] if qualifier.starts_with(|c: char| c.is_ascii_uppercase()) => {
-                let found = self.types.find(&[qualifier])?;
-                let Kind::Builtin(ty) = found.kind else {
-                    return None;
-                };
-                let signal = ty.0.attached()?.signal(&signal)?;
-                Some(signal.parameters.iter().map(|p| (*p).to_owned()).collect())
-            }
-            _ => None,
-        }
+        self.tree
+            .signal_along(self.types, owner, path, &handled(last)?)
     }
 
     fn finish(&mut self, owner: usize, script: Script<'a>, params: Option<Vec<String>>) {
@@ -589,7 +578,7 @@ impl<'a> Walker<'_, 'a> {
         let first = path[0];
         let at = binding.name.span.start;
         if first.starts_with(|c: char| c.is_ascii_uppercase()) {
-            self.attached(path, at);
+            self.attached(owner, path, at);
             return;
         }
         // `rect.width: 3` in a state's changes names another object's member.
@@ -603,20 +592,14 @@ impl<'a> Walker<'_, 'a> {
         }
     }
 
-    /// Whether what is wrong with `path` is not that a type lacks a name:
-    /// it goes on past what has no members to give
-    /// (`font.pixelSize.sparkle`), or through what no file may write. The
-    /// compiler says so, of the whole path.
+    /// Whether `path` goes through what no file may write: the compiler says
+    /// so, of the whole path, whatever its last name is.
     fn is_the_compiler_s(&self, owner: usize, path: &[&str]) -> bool {
         path.len() > 1
-            && (self
+            && self
                 .tree
                 .read_only(self.types, owner, path, false)
                 .is_some()
-                || self
-                    .tree
-                    .missing(self.types, owner, path)
-                    .is_some_and(|missing| matches!(missing.lack, Lack::Any { .. })))
     }
 
     /// The object a PropertyChanges `owner` changes `name` of, when its
@@ -680,16 +663,10 @@ impl<'a> Walker<'_, 'a> {
             "`{name}` handles the signal `{signal}`, which `{}` does not have",
             self.type_label(owner)
         );
-        if let Shape::Complete(base) = self.shapes[owner] {
-            let mut names: Vec<&str> = Vec::new();
-            let mut ty = Some(base.0);
-            while let Some(t) = ty {
-                names.extend(t.signals.iter().map(|s| s.name));
-                ty = t.prototype();
-            }
-            if let Some(near) = closest(&signal, names) {
-                message.push_str(&format!("; did you mean `{}`?", handler_name(near)));
-            }
+        if let Shape::Complete(base) = self.shapes[owner]
+            && let Some(near) = closest(&signal, signal_names(base))
+        {
+            message.push_str(&format!("; did you mean `{}`?", handler_name(near)));
         }
         let severity = self.missing_severity(owner);
         self.report(at, severity, Code::UnknownSignal.as_str(), message);
@@ -730,101 +707,75 @@ impl<'a> Walker<'_, 'a> {
                 let severity = self.missing_severity(owner);
                 self.report(at, severity, Code::UnknownProperty.as_str(), message);
             }
-            Lookup::Found(Member::Property(mut property)) => {
-                // `anchors.fill`, `font.pixelSize`: the rest are properties
-                // of the value, where its type is known.
-                for (i, name) in path.iter().enumerate().skip(1) {
-                    if is_handler_name(name) {
-                        return;
-                    }
-                    let Some(value) = property.value else { return };
-                    // A value type whose members the table does not list in
-                    // full may have the name.
-                    if !self.types.oracle.members_known(value) {
-                        return;
-                    }
-                    match self.types.oracle.property(value, name) {
-                        Some(next) => property = next,
-                        // Not assignable perhaps, but not unknown either.
-                        None if self.types.oracle.signal(value, name).is_some()
-                            || self.types.oracle.has_method(value, name)
-                            || value.0.adds(name) =>
-                        {
-                            return;
-                        }
-                        None => {
-                            let mut message =
-                                format!("`{name}` is not a property of `{}`", path[..i].join("."));
-                            if let Some(near) = closest(name, property_names(value)) {
-                                message.push_str(&format!("; did you mean `{near}`?"));
-                            }
-                            self.report(
-                                at,
-                                missing_severity(value),
-                                Code::UnknownProperty.as_str(),
-                                message,
-                            );
-                            return;
-                        }
-                    }
-                }
-            }
-            Lookup::Found(_) => {}
+            // `anchors.fill`, `font.pixelSize`: the rest are of the value.
+            Lookup::Found(_) => self.along(owner, path, at),
         }
+    }
+
+    /// The first name of `path` after what it starts with, a property of the
+    /// object or a type that attaches, that is not of what the names before
+    /// it are. One past what has no members to give
+    /// (`font.pixelSize.sparkle`) is the compiler's to tell.
+    fn along(&mut self, owner: usize, path: &[&str], at: u32) {
+        let Some(Missing {
+            at: missing,
+            lack: Lack::Member { of: on, signal },
+        }) = self.tree.missing(self.types, owner, path)
+        else {
+            return;
+        };
+        let name = path[missing];
+        let of = path[..missing].join(".");
+        let (code, mut message, near) = match signal {
+            Some(signal) => (
+                Code::UnknownSignal,
+                format!(
+                    "`{}` handles the signal `{signal}`, which `{of}` does not have",
+                    path.join(".")
+                ),
+                closest(&signal, signal_names(on)).map(handler_name),
+            ),
+            None => (
+                Code::UnknownProperty,
+                match self.types.attached_path(path) {
+                    Some((ty, _)) if ty.len() == missing => {
+                        format!("`{name}` is not a member of what `{of}` attaches")
+                    }
+                    _ => format!("`{name}` is not a property of `{of}`"),
+                },
+                closest(name, property_names(on)).map(str::to_owned),
+            ),
+        };
+        if let Some(near) = near {
+            message.push_str(&format!("; did you mean `{near}`?"));
+        }
+        self.report(at, missing_severity(on), code.as_str(), message);
     }
 
     /// `Layout.fillWidth`, `Keys.onPressed`: the property of what the type
     /// attaches.
-    fn attached(&mut self, path: &[&str], at: u32) {
+    fn attached(&mut self, owner: usize, path: &[&str], at: u32) {
         if !self.check_types {
             return;
         }
-        // `C.Layout.fillWidth` has a qualified type; `Layout.fillWidth` not.
-        let (type_parts, rest) = if path.len() >= 3 {
-            (&path[..2], &path[2..])
-        } else {
-            (&path[..1], &path[1..])
-        };
-        let Some(found) = self.types.find(type_parts) else {
-            // A qualified name that does not resolve is more likely a
-            // namespace the file did not import than a typo: stay quiet.
-            if type_parts.len() == 1 && !(self.native)(type_parts[0]) {
-                self.report(
-                    at,
-                    Severity::Error,
-                    Code::UnknownType.as_str(),
-                    format!(
-                        "`{}` is not a type provided by any module this file imports, so `{}` \
-                         is not an attached property; is the module imported?",
-                        type_parts[0],
-                        path.join(".")
-                    ),
-                );
-            }
+        let Some((of, _)) = self.types.attached_path(path) else {
             return;
         };
-        let (Kind::Builtin(ty), Some(member)) = (found.kind, rest.first()) else {
-            return;
-        };
-        if ty.0.attached().is_none() {
-            return;
+        if self.types.find(of).is_some() {
+            return self.along(owner, path, at);
         }
-        let attaches = |name: &str| {
-            ty.0.attaches(name) || ty.0.attached().is_some_and(|attached| attached.adds(name))
-        };
-        let known = attaches(member) || handled(member).is_some_and(|signal| attaches(&signal));
-        if !known {
-            let code = match handled(member) {
-                Some(_) => Code::UnknownSignal,
-                None => Code::UnknownProperty,
-            };
+        // A qualified name that does not resolve is more likely a namespace
+        // the file did not import than a typo: stay quiet.
+        if of.len() == 1 && !(self.native)(of[0]) {
             self.report(
                 at,
-                missing_severity(ty),
-                code.as_str(),
+                Severity::Error,
+                Code::UnknownType.as_str(),
                 format!(
-                    "`{member}` is not a member of what `{}` attaches",
-                    type_parts.join(".")
+                    "`{}` is not a type provided by any module this file imports, so `{}` \
+                     is not an attached property; is the module imported?",
+                    of[0],
+                    path.join(".")
                 ),
             );
         }
@@ -849,6 +800,12 @@ fn property_names(ty: QtType) -> impl Iterator<Item = &'static str> {
     std::iter::successors(Some(ty.0), |ty| ty.prototype())
         .flat_map(|ty| std::iter::once(ty).chain(ty.member_extension()))
         .flat_map(|ty| ty.properties.iter().map(|p| p.name))
+}
+
+/// Every signal of `ty`, its bases' too.
+fn signal_names(ty: QtType) -> impl Iterator<Item = &'static str> {
+    std::iter::successors(Some(ty.0), |ty| ty.prototype())
+        .flat_map(|ty| ty.signals.iter().map(|s| s.name))
 }
 
 /// `clicked` is handled by `onClicked`.

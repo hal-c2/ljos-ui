@@ -30,6 +30,54 @@ Feature: Each thing `ljos check` finds names its kind
       ljos: 2 errors
       """
 
+  # Qt refuses each of these values too: "Invalid property assignment: number
+  # expected", "unknown enumeration" for the policy.
+  Scenario: A value what a type attaches cannot hold is found however deep it is
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      import QtQuick as Q
+      import QtQuick.Controls
+      ScrollView {
+        Drag.active: "abc"
+        Drag.hotSpot.x: "abc"
+        Q.Drag.hotSpot.y: "abc"
+        ScrollBar.vertical.size: "abc"
+        ScrollBar.vertical.policy: "abc"
+        ScrollBar.horizontal { size: "abc" }
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:5:22: error: Invalid property assignment: boolean expected [invalid-assignment]
+      Main.qml:6:25: error: Invalid property assignment: number expected [invalid-assignment]
+      Main.qml:7:27: error: Invalid property assignment: number expected [invalid-assignment]
+      Main.qml:8:34: error: Invalid property assignment: number expected [invalid-assignment]
+      Main.qml:9:36: error: Invalid property assignment: unknown enumeration [invalid-assignment]
+      Main.qml:10:38: error: Invalid property assignment: number expected [invalid-assignment]
+      1 files, 6 errors, 0 warnings
+      ljos: 6 errors
+      """
+
+  # Qt: Cannot assign to non-existent property "onPresed".
+  @qt-table
+  Scenario: A handler of a signal nothing attaches is told once
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        Keys.onPresed: console.log("never")
+      }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Main.qml:3:9: error: `Keys.onPresed` handles the signal `presed`, which `Keys` does not have; did you mean `onPressed`? [unknown-signal]
+      1 files, 1 errors, 0 warnings
+      ljos: 1 errors
+      """
+
   # Qt refuses such a file too ("Inline components form a cycle!"), and names no line.
   Scenario: An inline component based on itself is refused where its base is written
     Given the file "Main.qml":
