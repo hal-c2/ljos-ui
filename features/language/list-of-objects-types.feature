@@ -4,7 +4,7 @@
 #   https://github.com/hal-c2/ljos-ui/issues/1816
 #   https://github.com/hal-c2/ljos-ui/issues/1817
 #
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A list of objects holds objects of its type
@@ -58,8 +58,7 @@ Feature: A list of objects holds objects of its type
         | [a]    | l.unshift(timer)         | null,a        | nothing | unshift | 1        |
         | [a, b] | l.splice(0, 1, timer)    | null,b        | nothing | splice  | 1        |
         | [a, b] | l.fill(timer)            | null,null     | nothing | insert  | 2        |
-        | []     | l[0] = timer             | null          | nothing | insert  | 1        |
-        | []     | l[2] = timer             | null,null,null | nothing | insert | 1        |
+        | [a]    | l[0] = timer             | null          | nothing | insert  | 1        |
         | []     | l = [a, timer]           | a,null        | nothing | append  | 1        |
         | [a]    | l = timer                | null          | nothing | append  | 1        |
 
@@ -83,7 +82,6 @@ Feature: A list of objects holds objects of its type
         | start  | write                    | list      | thrown  | put    | warnings |
         | [a]    | l[0] = "x"               | a         | nothing | append | 0        |
         | [a]    | l[0] = 1                 | a         | nothing | append | 0        |
-        | []     | l[2] = 1                 | null,null | nothing | append | 0        |
         | [a, b] | delete l[0]              | a,b       | nothing | append | 0        |
 
       Examples: An array assigned has null for what is no object
@@ -100,11 +98,38 @@ Feature: A list of objects holds objects of its type
         | [a]    | l.push()                 | a             | nothing | append | 0        |
         | [a]    | l.unshift(b, null)       | b,null,a      | nothing | append | 0        |
         | [a]    | l[0] = null              | null          | nothing | append | 0        |
-        | []     | l[2] = a                 | null,null,a   | nothing | append | 0        |
         | [a, b] | l.fill(null)             | null,null     | nothing | append | 0        |
         | []     | l.fill(1)                |               | nothing | append | 0        |
         | [a, b] | l.reverse()              | b,a           | nothing | append | 0        |
         | [a]    | l = b                    | b             | nothing | append | 0        |
+
+    # Qt 6.11.2 lets a write past the end of a list of objects go, without a
+    # word; 6.12.1 makes the list that long, as a list of values. Ljós follows
+    # 6.12.
+    @qt-diverges
+    Scenario Outline: <write>, past the end of the list
+      Given the QML:
+        """qml
+        import QtQuick
+        Lists {
+          objectName: "root"
+          property string seen
+          function run() {
+            <write>
+            seen = names()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "seen" of "root" is "<list>"
+      And the log has <warnings> warnings matching "Cannot insert QQmlTimer\(0x[0-9a-f]+, name = .timer.\) (to|into) a QML list of QQuickItem\*"
+
+      Examples:
+        | write        | list           | warnings |
+        | l[0] = timer | null           | 1        |
+        | l[2] = timer | null,null,null | 1        |
+        | l[2] = 1     | null,null      | 0        |
+        | l[2] = a     | null,null,a    | 0        |
 
     Scenario: A list of QtObject takes an object of any type
       Given the QML:
@@ -254,11 +279,13 @@ Feature: A list of objects holds objects of its type
         Item {
           objectName: "root"
           property list<int> numbers: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-          property int length: numbers.length
-          function run() { numbers[20] = 21; numbers[30] = 31 }
+          property string seen
+          function run() {
+            numbers[20] = 21
+            numbers[30] = 31
+            seen = [numbers.length, numbers[20], numbers[30]].join(" ")
+          }
         }
         """
       When the method "run" of "root" is called
-      Then the property "length" of "root" is 31
-      And the property "numbers.20" of "root" is 21
-      And the property "numbers.30" of "root" is 31
+      Then the property "seen" of "root" is "31 21 31"
