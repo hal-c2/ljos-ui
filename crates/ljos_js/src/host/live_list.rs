@@ -6,8 +6,8 @@
 //! has, and a loop over `children[i]` reads the list once per step. The
 //! class answers through QuickJS's exotic methods, so the array functions,
 //! `for … of` and spreading read it as they read any object with a length.
-//! It is not an array (`Array.isArray` is false): an entry cannot be
-//! replaced, and its prototype stands between `Array.prototype` and it so
+//! It is not an array (`Array.isArray` is false): an entry is replaced only
+//! where the host has a way to, and its prototype stands between `Array.prototype` and it so
 //! that it tells itself apart as a `QML List`.
 
 use std::ffi::c_int;
@@ -350,9 +350,17 @@ unsafe extern "C" fn set(
                 }
                 return Ok(qjs::JS_UNDEFINED);
             }
-            // An entry is not replaced, nor put past the end: `list[0] = x`
-            // leaves the list as it is, and what asks for the change to
-            // stick (`sort`) hears that it did not.
+            if i < now {
+                let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, value));
+                let item = scope.script_value(&v)?;
+                let out = host.list_replace(scope, o, p, i, item);
+                if scope.back(out.map_err(|e| e.into_js(&scope.ctx)))? {
+                    return Ok(qjs::JS_UNDEFINED);
+                }
+            }
+            // Most lists have no entry replaced, and none takes one past
+            // the end: `list[0] = x` leaves the list as it is, and what asks
+            // for the change to stick (`sort`) hears that it did not.
             done = 0;
             if must {
                 let why = if i < now { REPLACE } else { PAST_END };

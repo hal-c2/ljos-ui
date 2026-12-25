@@ -1018,6 +1018,29 @@ impl HostObjects for EngineHost {
         Ok(())
     }
 
+    fn list_replace<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        obj: u64,
+        prop: u32,
+        index: u32,
+        item: JsValue,
+    ) -> Result<bool, HostError> {
+        let JsValue::Object(item) = item else {
+            return Ok(false);
+        };
+        let engine = self.engine()?;
+        let (id, p) = (u64_to_obj(obj), PropIndex(prop));
+        engine.note_written(id);
+        let replaced = engine
+            .list_replace(id, p, index as usize, u64_to_obj(item))
+            .map_err(host_err)?;
+        if replaced && engine.inner.reload.tracking.get() {
+            engine.reload_note_assigned(id, p);
+        }
+        Ok(replaced)
+    }
+
     fn call<'js>(
         &self,
         scope: &Scope<'js>,

@@ -263,9 +263,9 @@ pub struct Popup {
     pub background: Option<ObjectId>,
     #[ljos(notify, holds = "Item")]
     pub content_item: Option<ObjectId>,
-    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove)]
+    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove, replaces)]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove)]
+    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove, replaces)]
     pub content_children: LjosList,
     /// The item the popup is placed from: the one that declares it until
     /// another is given. Always an item, which the type table says so a

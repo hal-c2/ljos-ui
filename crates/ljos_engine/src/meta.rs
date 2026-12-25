@@ -130,6 +130,11 @@ bitflags::bitflags! {
         /// down such a list then walks the engine's tree, which has no
         /// ring ([`Engine::set_visual_parent`](crate::Engine::set_visual_parent)).
         const PLACED = 1 << 10;
+        /// A list a script may give another entry in the place of one
+        /// (`contentData[0] = item` of a pane), which it may not in any
+        /// other list of objects a type keeps: the insert hook puts the new
+        /// one in and the remove hook takes the old one out.
+        const REPLACES = 1 << 11;
     }
 }
 

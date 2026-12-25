@@ -47,6 +47,8 @@ pub(crate) struct FieldAttrs {
     pub(crate) sealed: bool,
     /// With `list`: only objects whose visual parent the owner is.
     pub(crate) placed: bool,
+    /// With `insert` and `remove`: a script may replace an entry.
+    pub(crate) replaces: bool,
     pub(crate) group: bool,
     /// With `group`: an `Option<Box<T>>` made on the first write.
     pub(crate) lazy: bool,
@@ -184,6 +186,8 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 f.sealed = true;
             } else if p.is_ident("placed") {
                 f.placed = true;
+            } else if p.is_ident("replaces") {
+                f.replaces = true;
             } else if p.is_ident("group") {
                 f.group = true;
             } else if p.is_ident("lazy") {
@@ -233,7 +237,7 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 });
             } else {
                 return Err(m.error(
-                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, placed, append, insert, remove, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
+                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, placed, append, insert, remove, replaces, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
                 ));
             }
             Ok(())
@@ -372,6 +376,15 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                 ));
             }
             flags.push(quote!(#e::PropertyFlags::PLACED));
+        }
+        if a.replaces {
+            if a.insert.is_none() || a.remove.is_none() {
+                return Err(Error::new(
+                    ident.span(),
+                    "`replaces` needs `insert` and `remove`: they put the new entry in and take the old one out",
+                ));
+            }
+            flags.push(quote!(#e::PropertyFlags::REPLACES));
         }
         if a.append.is_some() && !a.list {
             return Err(Error::new(
