@@ -241,3 +241,64 @@ fn what_a_translator_will_not_get_is_said() {
     );
     assert!(stdout(&output).contains("Found 0 source text(s)"));
 }
+
+/// A text that was not found may be in the part that did not parse, so
+/// nothing leaves the catalogue on its account, and the command fails
+/// whether it writes or checks.
+#[test]
+fn a_file_that_does_not_parse_whole_takes_nothing_out_of_the_catalogue() {
+    let dir = tempfile::tempdir().unwrap();
+    tree(dir.path());
+    let path = dir.path().join("i18n/app_is.ts");
+    assert!(
+        extract(dir.path(), &["--target-language", "is_IS"])
+            .status
+            .success()
+    );
+    // "Files" is translated, "Application" is not yet.
+    let ts = fs::read_to_string(&path).unwrap().replace(
+        "<source>Files</source>\n        <extracomment>The window title</extracomment>\n        <translation type=\"unfinished\"></translation>",
+        "<source>Files</source>\n        <extracomment>The window title</extracomment>\n        <translation>Skrár</translation>",
+    );
+    assert!(ts.contains("Skrár"), "{ts}");
+    fs::write(&path, &ts).unwrap();
+
+    let main = fs::read_to_string(dir.path().join("ui/Main.qml")).unwrap();
+    fs::write(
+        dir.path().join("ui/Main.qml"),
+        main.replace("qsTr(\"Files\")", "qsTr(\"Files\") +")
+            .replace("qsTrId(\"app-name\")", "qsTrId(\"app-name\") +"),
+    )
+    .unwrap();
+
+    let output = extract(dir.path(), &["--check"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let complaint = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(complaint.contains("Main.qml: "), "{complaint}");
+    assert!(
+        complaint.contains("cannot be checked: 1 file(s) did not parse whole"),
+        "{complaint}"
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), ts);
+
+    fs::write(
+        dir.path().join("ui/parts/Row.qml"),
+        "import QtQuick\nText { text: qsTr(\"Close\") }\n",
+    )
+    .unwrap();
+    let output = extract(dir.path(), &[]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let complaint = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        complaint.contains("1 file(s) did not parse whole"),
+        "{complaint}"
+    );
+    let said = stdout(&output);
+    assert!(!said.contains("Kept"), "{said}");
+    assert!(!said.contains("Removed"), "{said}");
+    let ts = fs::read_to_string(&path).unwrap();
+    assert!(ts.contains("<translation>Skrár</translation>"), "{ts}");
+    assert!(ts.contains(r#"<message id="app-name">"#), "{ts}");
+    assert!(ts.contains("<source>Close</source>"), "{ts}");
+    assert!(!ts.contains("vanished"), "{ts}");
+}

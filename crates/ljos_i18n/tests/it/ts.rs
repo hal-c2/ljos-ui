@@ -264,6 +264,42 @@ fn merging_keeps_what_translators_did() {
 }
 
 #[test]
+fn merging_a_part_of_the_sources_takes_nothing_away() {
+    let mut file = fixture();
+    // `%n file(s)` is found where it is not a plural: the place that makes
+    // it one may be in the part that was not read.
+    let report = file.merge_partial(&[found("Main", "Open", 3), found("Main", "%n file(s)", 6)]);
+    assert_eq!(
+        (
+            report.found,
+            report.new,
+            report.kept_obsolete,
+            report.dropped
+        ),
+        (2, 0, 0, 0)
+    );
+    let without_places = |mut file: TsFile| {
+        for m in file.contexts.iter_mut().flat_map(|c| &mut c.messages) {
+            m.locations.clear();
+        }
+        file.contexts.sort_by(|a, b| a.name.cmp(&b.name));
+        file
+    };
+    assert_eq!(without_places(file), without_places(fixture()));
+}
+
+#[test]
+fn a_new_message_of_a_part_of_the_sources_is_added() {
+    let mut file = fixture();
+    let report = file.merge_partial(&[found("Main", "Brand new", 5)]);
+    assert_eq!((report.found, report.new, report.dropped), (1, 1, 0));
+    let main = file.contexts.iter().find(|c| c.name == "Main").unwrap();
+    for source in ["Brand new", "Open", "Not yet"] {
+        assert!(main.messages.iter().any(|m| m.source == source), "{source}");
+    }
+}
+
+#[test]
 fn merging_the_same_sources_twice_changes_nothing() {
     let sources = [found("Main", "Open", 3), found("Main", "Brand new", 5)];
     let mut file = fixture();

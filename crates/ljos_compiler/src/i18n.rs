@@ -64,6 +64,11 @@ pub struct Extraction {
     pub syntax_errors: usize,
 }
 
+/// How many places of a document did not parse.
+fn syntax_errors(parsed: &ljos_syntax::Parsed<'_>) -> usize {
+    parsed.diagnostics.len().max(usize::from(!parsed.is_ok()))
+}
+
 /// The translatable strings of a QML file, a `.ljos` or a `.qml` one as
 /// `dialect` says. `stem` is its name without the extension: the context of
 /// `qsTr` unless the file has `pragma Translator`.
@@ -76,6 +81,10 @@ pub fn extract_qml(source: &str, stem: &str, dialect: ljos_ir::Dialect) -> Extra
     if !parsed.panicked {
         finder.object(&parsed.document.root);
     }
+    let unread = parsed.diagnostics.iter();
+    finder
+        .events
+        .extend(unread.map(|error| (error.span.start, Event::Unread)));
     let scripts = parsed
         .document
         .imports
@@ -89,7 +98,7 @@ pub fn extract_qml(source: &str, stem: &str, dialect: ljos_ir::Dialect) -> Extra
         .collect();
     let mut extraction = finder.finish(source, &parsed.comments, context);
     extraction.scripts = scripts;
-    extraction.syntax_errors = parsed.diagnostics.len();
+    extraction.syntax_errors = syntax_errors(&parsed);
     extraction
 }
 
@@ -182,6 +191,9 @@ enum Event {
     /// A binding or a statement ends here: comments nothing has taken by
     /// now belong to nothing.
     End,
+    /// Something did not parse here, and what it is part of is left out: a
+    /// comment before it was that part's, not the next text's.
+    Unread,
     Note(String),
 }
 
@@ -309,6 +321,7 @@ impl Finder {
             match step {
                 Step::Meta(meta) => pending.add(meta),
                 Step::Event(Event::Note(message)) => extraction.notes.push(Note { line, message }),
+                Step::Event(Event::Unread) => pending = Pending::default(),
                 Step::Event(Event::End) => {
                     if !pending.is_empty() {
                         extraction.notes.push(Note {
@@ -885,5 +898,21 @@ mod tests {
             qml("property string a: qsTr(\"A\")\nwidth: = 3\nproperty string b: qsTr(\"B\")");
         assert!(found.syntax_errors > 0);
         assert_eq!(texts(&found), [("A", "", false), ("B", "", false)]);
+    }
+
+    #[test]
+    fn a_comment_on_what_did_not_parse_is_not_the_next_texts() {
+        let found = qml(r#"
+            //: the title
+            property string a: qsTr("A") +
+            property string b: qsTr("B")
+            //: the file menu
+            property string c: qsTr("C")
+        "#);
+        assert!(found.syntax_errors > 0);
+        assert_eq!(
+            comments(&found),
+            [("B", None), ("C", Some("the file menu"))]
+        );
     }
 }

@@ -246,6 +246,76 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
       """
     And the file "is.po" mentions "Asked"
 
+  Scenario: A file that does not parse whole takes nothing out of the catalogue, and extracting fails
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        property string hello: t`Hello`
+        property string open: t`Open`
+        property string close: t`Close` +
+      }
+      """
+    And the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      msgid "Close"
+      msgstr "Loka"
+
+      msgid "Hello"
+      msgstr "Halló"
+
+      msgid "Save"
+      msgstr ""
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command exits with status 1
+    And the command's output mentions "Main.ljos: 1 syntax error(s); messages in the parts that did not parse are missing"
+    And the command's output mentions "is.po: 2 messages, 1 new, 1 translated, 0 obsolete"
+    And the command's output mentions "1 file(s) did not parse whole, so is.po may lack messages; nothing was taken out of it"
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      msgid "Close"
+      msgstr "Loka"
+
+      #: Main.ljos:2
+      msgid "Hello"
+      msgstr "Halló"
+
+      #: Main.ljos:3
+      msgid "Open"
+      msgstr ""
+
+      msgid "Save"
+      msgstr ""
+      """
+
+  Scenario: The check fails where a file does not parse whole, and says which
+    Given the author has run "ljos i18n extract . -o is.po --language is"
+    And the file "Main.ljos":
+      """ljos
+      Item {
+        property string name: "Ada"
+        property string hello: t`Hello ${name}`
+        property string open: t({ message: "Open", context: "menu", comment: "The File menu" }) +
+      }
+      """
+    When the author runs "ljos i18n extract . -o is.po --check"
+    Then the command exits with status 1
+    And the command's output mentions "Main.ljos: 1 syntax error(s)"
+    And the command's output mentions "is.po cannot be checked: 1 file(s) did not parse whole"
+    And the command's output does not mention "gone"
+
   Scenario: A template has every message and no translation
     Given the file "is.po":
       """po

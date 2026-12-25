@@ -61,7 +61,8 @@ pub struct Messages {
     pub messages: Vec<FoundMessage>,
     /// A macro that says no message: what the checker says of it.
     pub notes: Vec<Note>,
-    /// How many places did not parse. What did parse is still searched.
+    /// How many places did not parse. What did parse is still searched, but
+    /// a message that is not in `messages` may be in one of these.
     pub syntax_errors: usize,
 }
 
@@ -81,13 +82,14 @@ pub fn messages_qml(source: &str, dialect: Dialect) -> Messages {
     let mut scripts = Scripts {
         source: text,
         found: Vec::new(),
+        unread: 0,
     };
     if core && !parsed.panicked {
         let root = &parsed.document.root;
         scripts.object(root, &[Component::of(root)]);
     }
     let mut messages = finish(scripts.found, source, |span| map.span(span));
-    messages.syntax_errors = parsed.diagnostics.len();
+    messages.syntax_errors = super::syntax_errors(&parsed) + scripts.unread;
     messages
 }
 
@@ -241,6 +243,8 @@ fn starts_component(property: &ljos_syntax::ast::LjosPropertyDeclaration<'_>) ->
 struct Scripts<'s> {
     source: &'s str,
     found: Vec<Result<MessageCall, MessageError>>,
+    /// How many scripts could not be read, whose messages are not known.
+    unread: usize,
 }
 
 impl Scripts<'_> {
@@ -388,7 +392,6 @@ impl Scripts<'_> {
                     || own.iter().any(|declared| declared == name)
             })
             .collect();
-        // A script that does not parse is the compiler's to report.
         // A handler that is a function declares its own parameters, and a
         // name of the signal's it does not declare is the document's.
         let analysis =
@@ -399,7 +402,10 @@ impl Scripts<'_> {
                     Ok(analysis)
                 }
             });
+        // What is wrong with the script is the compiler's to report; that
+        // its messages are not known is said here.
         let Ok(analysis) = analysis else {
+            self.unread += 1;
             return;
         };
         let shift = |local: Span| Span::new(span.start + local.start, span.start + local.end);
@@ -573,6 +579,13 @@ mod tests {
         // QML's script has a cast there, which a `!` cannot follow.
         let qml = format!("import Ljos.Core\n{source}");
         assert!(messages_qml(&qml, Dialect::Qml).syntax_errors > 0);
+    }
+
+    #[test]
+    fn a_member_that_does_not_parse_is_counted() {
+        let source = "Item {\n  property string a: t`Open`\n  property string b: t`Close` +\n}\n";
+        let found = messages_qml(source, Dialect::Ljos);
+        assert!(found.syntax_errors > 0);
     }
 
     #[test]

@@ -599,6 +599,18 @@ impl TsFile {
     /// Contexts are sorted by name; messages keep the order they have in
     /// the sources.
     pub fn merge(&mut self, extracted: &[Extracted]) -> MergeReport {
+        self.merge_from(extracted, true)
+    }
+
+    /// [`merge`](Self::merge) where a part of the sources could not be read,
+    /// so a message that was not found may still be in them: it stays as it
+    /// is and where it is, and is neither kept as obsolete nor dropped. What
+    /// the file says of a message that was found is not taken away.
+    pub fn merge_partial(&mut self, extracted: &[Extracted]) -> MergeReport {
+        self.merge_from(extracted, false)
+    }
+
+    fn merge_from(&mut self, extracted: &[Extracted], whole: bool) -> MergeReport {
         let forms = PluralForms::for_language(self.language.as_deref().unwrap_or_default()).count();
         let mut report = MergeReport::default();
 
@@ -651,6 +663,14 @@ impl TsFile {
 
         // Carry over what translators did.
         let mut old = core::mem::take(&mut self.contexts);
+        // Where a message that stays is written, in a part of the sources.
+        let order: Vec<Vec<_>> = if whole {
+            Vec::new()
+        } else {
+            old.iter()
+                .map(|c| c.messages.iter().map(|m| key(&c.name, m)).collect())
+                .collect()
+        };
         for context in &mut fresh {
             for m in &mut context.messages {
                 report.found += 1;
@@ -670,6 +690,15 @@ impl TsFile {
                     take(false)
                 });
                 if let Some(previous) = previous {
+                    if !whole {
+                        // The place that makes it plural, or says more of
+                        // it, may be one that was not read.
+                        m.numerus |= previous.numerus;
+                        m.extra_comment = m.extra_comment.take().or(previous.extra_comment);
+                        if m.extras.is_empty() {
+                            m.extras = previous.extras;
+                        }
+                    }
                     m.translation = previous.translation;
                     m.state = match previous.state {
                         TsState::Vanished => TsState::Finished,
@@ -694,10 +723,14 @@ impl TsFile {
         }
 
         // What is left in `old` is no longer in the sources.
-        for context in old {
+        for (at, context) in old.into_iter().enumerate() {
             let comment = context.comment;
             let mut kept = Vec::new();
             for mut m in context.messages {
+                if !whole {
+                    kept.push(m);
+                    continue;
+                }
                 if m.state.is_current() {
                     if !m.is_translated() {
                         report.dropped += 1;
@@ -727,7 +760,33 @@ impl TsFile {
             if target.comment.is_none() {
                 target.comment = comment;
             }
-            target.messages.extend(kept);
+            if whole {
+                target.messages.extend(kept);
+                continue;
+            }
+            // After the message it came after, so that the catalogue of a
+            // program that has not changed does not either.
+            let read = core::mem::take(&mut target.messages);
+            let found: hashbrown::HashMap<_, usize> = read
+                .iter()
+                .enumerate()
+                .map(|(i, m)| (key(&target.name, m), i))
+                .collect();
+            let mut between: Vec<Vec<TsMessage>> = vec![Vec::new(); read.len() + 1];
+            let mut place = 0;
+            let mut kept = kept.into_iter().peekable();
+            for was in &order[at] {
+                if kept.peek().is_some_and(|m| key(&target.name, m) == *was) {
+                    between[place].extend(kept.next());
+                } else if let Some(i) = found.get(was) {
+                    place = i + 1;
+                }
+            }
+            let mut read = read.into_iter();
+            for kept in between {
+                target.messages.extend(kept);
+                target.messages.extend(read.next());
+            }
         }
 
         fresh.sort_by(|a, b| a.name.cmp(&b.name));
