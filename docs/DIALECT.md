@@ -663,7 +663,8 @@ What is built (`features/language/ts-modules.feature`):
   no `enum`, `namespace` or parameter property, which would leave code
   behind, and none of `export default` or `export *`. A module is checked
   with the rules of §5, at its own lines, and counts as a file in
-  `ljos check`. A file reaches a module through its imports, the
+  `ljos check`. A JavaScript file counts there only when something is
+  reported in it. A file reaches a module through its imports, the
   modules they import, and the `.import` lines of the scripts it
   imports. A file that reaches a module with an error does not run:
   whatever makes an object of it, a hot reload among them, is told the

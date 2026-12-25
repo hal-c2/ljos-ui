@@ -284,6 +284,15 @@ fn columns(line: &str) -> (usize, usize) {
     (cols, line.len())
 }
 
+/// Whether a line that starts with `rest` starts with a cast, `as Item`: a
+/// call of a function named `as` has no type after the word.
+fn is_cast(rest: &str) -> bool {
+    rest.strip_prefix("as").is_some_and(|after| {
+        let ty = after.trim_start();
+        ty.len() < after.len() && ty.starts_with(|c: char| c.is_alphabetic() || c == '_')
+    })
+}
+
 /// Whether a line that starts with `rest` carries on the expression of the
 /// line before it.
 fn continues(rest: &str) -> bool {
@@ -338,7 +347,11 @@ struct Open {
 /// given no indentation and stands for `level`, and the number is the
 /// column it started at in the source. Otherwise every line is indented.
 /// Empty lines at the start and end are dropped.
-pub(crate) fn lay_out(text: &str, level: usize, placed: Option<usize>) -> String {
+///
+/// With `casts`, `as` is QML's cast, which carries on the line above it
+/// wherever it stands; in a typed script a line that starts with it is a
+/// statement.
+pub(crate) fn lay_out(text: &str, level: usize, placed: Option<usize>, casts: bool) -> String {
     let lines = scan(text);
     let mut out = String::with_capacity(text.len() + text.len() / 8);
     let mut stack: Vec<Open> = Vec::new();
@@ -385,7 +398,7 @@ pub(crate) fn lay_out(text: &str, level: usize, placed: Option<usize>) -> String
             && leading == 0
             && !placed_here
             && !last_code.is_empty()
-            && (continues(rest) || carries_on(last_code))
+            && (continues(rest) || (casts && is_cast(rest)) || carries_on(last_code))
             && !stack.last().is_some_and(|o| o.inline)
         {
             indent += 1;
@@ -479,31 +492,36 @@ mod tests {
 
     #[test]
     fn nesting_sets_the_indentation() {
-        let laid = lay_out("function f() {\nif (a) {\n  b()\n      }\n}", 0, None);
+        let laid = lay_out(
+            "function f() {\nif (a) {\n  b()\n      }\n}",
+            0,
+            None,
+            false,
+        );
         assert_eq!(laid, "function f() {\n    if (a) {\n        b()\n    }\n}");
     }
 
     #[test]
     fn several_brackets_on_a_line_are_one_level() {
-        let laid = lay_out("foo({\na: 1,\n})", 0, None);
+        let laid = lay_out("foo({\na: 1,\n})", 0, None, false);
         assert_eq!(laid, "foo({\n    a: 1,\n})");
     }
 
     #[test]
     fn a_template_literal_keeps_its_lines() {
         let text = "const a = `x {\n  y`\n    b()";
-        assert_eq!(lay_out(text, 0, None), "const a = `x {\n  y`\nb()");
+        assert_eq!(lay_out(text, 0, None, false), "const a = `x {\n  y`\nb()");
     }
 
     #[test]
     fn brackets_in_strings_comments_and_regexes_do_not_nest() {
         let text = "a(\"{\", '(', /[{]/) // {\n/* ( */ b()\nc = d / e /* { */\nf()";
-        assert_eq!(lay_out(text, 0, None), text);
+        assert_eq!(lay_out(text, 0, None, false), text);
     }
 
     #[test]
     fn a_pipe_carries_on_the_line_above() {
-        let laid = lay_out("return a\n|> f(%)\n|> g(%)\nh()", 1, None);
+        let laid = lay_out("return a\n|> f(%)\n|> g(%)\nh()", 1, None, false);
         assert_eq!(
             laid,
             "    return a\n        |> f(%)\n        |> g(%)\n    h()"
@@ -512,51 +530,51 @@ mod tests {
 
     #[test]
     fn a_binary_operator_or_a_union_member_carries_on_the_line_above() {
-        let laid = lay_out("return a\n+ b\n- c\nf(-1)\n-x", 1, None);
+        let laid = lay_out("return a\n+ b\n- c\nf(-1)\n-x", 1, None, false);
         assert_eq!(
             laid,
             "    return a\n        + b\n        - c\n    f(-1)\n    -x"
         );
-        let laid = lay_out("type T =\n| \"a\"\n| \"b\"", 0, None);
+        let laid = lay_out("type T =\n| \"a\"\n| \"b\"", 0, None, false);
         assert_eq!(laid, "type T =\n    | \"a\"\n    | \"b\"");
     }
 
     #[test]
     fn a_line_carrying_on_inside_a_bracket_opened_mid_line_is_one_level_in() {
-        let laid = lay_out("x = a && (b\n|| c\n|| d)\ny()", 0, None);
+        let laid = lay_out("x = a && (b\n|| c\n|| d)\ny()", 0, None, false);
         assert_eq!(laid, "x = a && (b\n    || c\n    || d)\ny()");
         // A bracket that ends its line: the expression starts on the next.
-        let laid = lay_out("f(\na\n+ b\n)", 0, None);
+        let laid = lay_out("f(\na\n+ b\n)", 0, None, false);
         assert_eq!(laid, "f(\n    a\n        + b\n)");
     }
 
     #[test]
     fn empty_lines_are_kept_once_and_not_after_an_opening_bracket() {
-        let laid = lay_out("if (a) {\n\n  b()\n\n\n  c()\n\n}\n\n", 0, None);
+        let laid = lay_out("if (a) {\n\n  b()\n\n\n  c()\n\n}\n\n", 0, None, false);
         assert_eq!(laid, "if (a) {\n    b()\n\n    c()\n}");
     }
 
     #[test]
     fn a_placed_first_line_stands_for_its_level() {
-        let laid = lay_out("{\n  a()\n        }", 2, Some(8));
+        let laid = lay_out("{\n  a()\n        }", 2, Some(8), false);
         assert_eq!(laid, "{\n            a()\n        }");
     }
 
     #[test]
     fn a_block_comment_keeps_its_distance() {
-        let laid = lay_out("  /* a\n     b */\nc()", 0, None);
+        let laid = lay_out("  /* a\n     b */\nc()", 0, None, false);
         assert_eq!(laid, "/* a\n   b */\nc()");
     }
 
     #[test]
     fn a_regex_after_a_keyword_is_text() {
         let text = "return /[(]/\nb()";
-        assert_eq!(lay_out(text, 0, None), text);
+        assert_eq!(lay_out(text, 0, None, false), text);
     }
 
     #[test]
     fn a_statement_under_an_if_is_one_level_in() {
-        let laid = lay_out("if (a)\nb()\nc()", 0, None);
+        let laid = lay_out("if (a)\nb()\nc()", 0, None, false);
         assert_eq!(laid, "if (a)\n    b()\nc()");
     }
 }

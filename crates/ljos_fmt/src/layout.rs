@@ -21,6 +21,7 @@ pub(crate) fn print(source: &str, parsed: &Parsed<'_>, ljos: bool) -> String {
     let mut printer = Printer {
         src: source,
         ljos,
+        casts: ljos_syntax::pragma_says(&parsed.document, "Scripts", "JavaScript"),
         comments: &parsed.comments,
         // Text that runs over lines inside the JavaScript: its lines are not
         // the formatter's to indent or trim.
@@ -84,6 +85,9 @@ struct Printer<'s> {
     src: &'s str,
     /// A `.ljos` file: its code is laid out, not copied.
     ljos: bool,
+    /// Its scripts are QML's JavaScript (`pragma Scripts: JavaScript`), where
+    /// a line that starts with `as Item` is a cast.
+    casts: bool,
     comments: &'s [Comment],
     /// Sorted, not overlapping.
     protected: Vec<Span>,
@@ -189,7 +193,7 @@ impl<'s> Printer<'s> {
         if self.ljos {
             let text = &self.src[start as usize..end as usize];
             self.out
-                .push_str(&crate::script::lay_out(text, level, Some(base)));
+                .push_str(&crate::script::lay_out(text, level, Some(base), self.casts));
         } else {
             self.verbatim(start, end, base, level);
         }

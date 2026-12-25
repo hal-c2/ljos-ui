@@ -360,4 +360,9 @@ fn a_line_that_starts_with_as_is_read_as_its_file_is() {
     let cast = "import Ljos.Ui\n\nItem {\n    function f() {\n        return held\n            as Item\n    }\n}\n";
     assert!(matches!(format_as(Kind::Ljos, cast), Err(Error::Syntax(_))));
     assert_eq!(fmt(cast), cast);
+    let javascript = format!("pragma Scripts: JavaScript\n{cast}");
+    assert_eq!(
+        format_as(Kind::Ljos, &javascript).as_deref(),
+        Ok(javascript.as_str())
+    );
 }
