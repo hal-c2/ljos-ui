@@ -419,6 +419,7 @@ impl ViewHost for Host {
                 | ModelChange::RowsMoved { .. }
                 | ModelChange::ModelReset
         ) {
+            st.rows_changed.set(true);
             if let Some(n) = st.order.get() {
                 crate::item::bump_node(e, n);
             }

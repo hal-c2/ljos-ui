@@ -115,6 +115,7 @@ pub(crate) fn read_geo(e: &Engine, view: ObjectId, st: &ViewState) -> Geo {
     let rtl = effective_rtl(e, view);
     let bottom_up = n(ItemView::VERTICAL_LAYOUT_DIRECTION.index) as i32
         == vertical_layout_direction::BOTTOM_TO_TOP;
+    let asked = [rtl, bottom_up];
     let (w, h) = (n(Item::WIDTH.index), n(Item::HEIGHT.index));
     let buffer = n(ItemView::CACHE_BUFFER.index).max(0.0);
     let margin_begin = n(ItemView::DISPLAY_MARGIN_BEGINNING.index);
@@ -144,6 +145,7 @@ pub(crate) fn read_geo(e: &Engine, view: ObjectId, st: &ViewState) -> Geo {
                 buffer,
                 margin_begin,
                 margin_end,
+                asked,
             }
         } else {
             Geo {
@@ -160,6 +162,7 @@ pub(crate) fn read_geo(e: &Engine, view: ObjectId, st: &ViewState) -> Geo {
                 buffer,
                 margin_begin,
                 margin_end,
+                asked,
             }
         }
     } else {
@@ -178,6 +181,7 @@ pub(crate) fn read_geo(e: &Engine, view: ObjectId, st: &ViewState) -> Geo {
             buffer,
             margin_begin,
             margin_end,
+            asked,
         }
     };
     if crate::system_prefs::screen_reader_active(e) {
@@ -487,6 +491,11 @@ struct Fill<'a> {
     spread: (f64, f64),
     /// The delegates there are, with the logical span of each.
     items: Vec<(usize, ObjectId, f64, f64)>,
+    /// Where the first line of a grid starts.
+    start: f64,
+    /// Rows are laid out by where those there are, moved by something else
+    /// than the view (see [`ViewState::loose`]).
+    loose: bool,
     /// Section headings, with where each starts and how long it is.
     heads: Vec<(ObjectId, f64, f64)>,
     used_heads: FxHashSet<RowKey>,
@@ -500,15 +509,146 @@ impl Fill<'_> {
 
     fn lay(&mut self, line: usize, at: At) -> Slot {
         if self.g.grid {
-            self.lay_cells(line)
+            self.lay_cells(line, at)
         } else {
             self.lay_row(line, at)
         }
     }
 
-    fn lay_cells(&mut self, line: usize) -> Slot {
+    /// `item`'s row was given it by a request that says `made`. One made for
+    /// the row, or taken from another, was not placed there by the last
+    /// pass: this one puts it.
+    fn given(&self, item: ObjectId, made: Made) {
+        if made == Made::Existing {
+            return;
+        }
+        let mut placed = self.st.placed.borrow_mut();
+        if let Some(i) = placed.iter().position(|p| p.1 == item) {
+            placed.remove(i);
+        }
+    }
+
+    /// Where `item` is, logically, of a view that goes by that: a row this
+    /// pass puts there is where the pass says.
+    fn own(&self, item: ObjectId) -> Option<f64> {
+        if !self.loose {
+            return None;
+        }
+        let placed = self.st.placed.borrow();
+        let p = placed.iter().find(|p| p.1 == item)?;
+        Some(moved_to(self.e, self.st, &self.g, p).unwrap_or(p.2))
+    }
+
+    /// Takes back what laying `line` out gathered.
+    fn drop_line(&mut self, line: usize) {
+        let g = self.g;
+        self.items.retain(|i| g.line_of(i.0) != line);
+        if !g.grid
+            && let Some(key) = self.d.key_at(line)
+            && self.used_heads.remove(&key)
+        {
+            let head = self.st.sections.borrow().get(&key).map(|s| s.1);
+            self.heads.retain(|h| Some(h.0) != head);
+        }
+    }
+
+    /// The rows the last pass laid out, where each is now, and what it takes
+    /// more to fill the window from there: first after the last, then before
+    /// the first. Of those that are outside it then, the ones at either end
+    /// go, one by one, until one stays.
+    fn lay_loose(&mut self, last: &[Slot], lines: usize, window: (f64, f64)) -> VecDeque<Slot> {
+        let mut slots: VecDeque<Slot> = VecDeque::new();
+        for s in last {
+            let mut laid = self.lay(s.line, At::Top(s.top()));
+            if !self.g.grid {
+                // The heading of a row that was moved stays where it is.
+                (laid.pos, laid.lead) = (s.pos, s.lead);
+                if let Some(i) = self.items.iter_mut().rfind(|i| i.0 == s.line) {
+                    i.2 = s.pos;
+                }
+            }
+            slots.push_back(laid);
+        }
+        self.extend(&mut slots, lines, window);
+        let g = self.g;
+        let span = |fill: &Self, s: &Slot| {
+            let cells = fill.items.iter().filter(|i| g.line_of(i.0) == s.line);
+            cells.fold((s.pos, s.end()), |(lo, hi), i| {
+                (lo.min(i.2), hi.max(i.2 + i.3))
+            })
+        };
+        while slots.len() > 1
+            && let Some(first) = slots.front().copied()
+            && span(&*self, &first).1 < window.0
+        {
+            slots.pop_front();
+            self.drop_line(first.line);
+        }
+        while slots.len() > 1
+            && let Some(last) = slots.back().copied()
+            && span(&*self, &last).0 > window.1
+        {
+            slots.pop_back();
+            self.drop_line(last.line);
+        }
+        slots
+    }
+
+    /// Lays out lines after the last of `slots` and before the first until
+    /// the window is full.
+    fn extend(&mut self, slots: &mut VecDeque<Slot>, lines: usize, window: (f64, f64)) {
+        let spacing = self.g.spacing;
+        let mut budget = MAX_LINES;
+        let mut empty = 0;
+        // Qt fills while the next row starts inside the window, its far
+        // edge included (observed on qml6).
+        while let Some(last) = slots.back().copied() {
+            if last.line + 1 >= lines
+                || last.end() + spacing > window.1
+                || budget == 0
+                || self.waiting
+                || self.held
+            {
+                break;
+            }
+            let s = self.lay(last.line + 1, At::Top(last.end() + spacing));
+            empty = if s.size + s.lead + spacing <= 0.0 {
+                empty + 1
+            } else {
+                0
+            };
+            slots.push_back(s);
+            budget -= 1;
+            if empty > MAX_EMPTY_LINES {
+                break;
+            }
+        }
+        empty = 0;
+        while let Some(first) = slots.front().copied() {
+            if first.line == 0 || first.top() <= window.0 || budget == 0 || self.waiting {
+                break;
+            }
+            let s = self.lay(first.line - 1, At::End(first.top() - spacing));
+            empty = if s.size + s.lead + spacing <= 0.0 {
+                empty + 1
+            } else {
+                0
+            };
+            slots.push_front(s);
+            budget -= 1;
+            if empty > MAX_EMPTY_LINES {
+                break;
+            }
+        }
+    }
+
+    fn lay_cells(&mut self, line: usize, at: At) -> Slot {
         let (e, g) = (self.e, self.g);
-        let pos = line as f64 * g.cell_main;
+        let pos = match at {
+            At::Top(top) if self.loose => top,
+            At::End(end) if self.loose => end - g.cell_main,
+            _ => self.start + line as f64 * g.cell_main,
+        };
         let shown = pos < self.zone.1 && pos + g.cell_main.max(1.0) > self.zone.0;
         let first = line * g.per_line;
         for row in first..(first + g.per_line).min(self.rows) {
@@ -521,7 +661,9 @@ impl Fill<'_> {
                 if made == Made::Reused {
                     revive(e, self.view, self.st, o);
                 }
+                self.given(o, made);
                 if is_item(e, o) {
+                    let pos = self.own(o).unwrap_or(pos);
                     self.items.push((row, o, pos, g.cell_main));
                 }
             }
@@ -601,6 +743,7 @@ impl Fill<'_> {
                 if made == Made::Reused {
                     revive(e, self.view, self.st, o);
                 }
+                self.given(o, made);
                 if is_item(e, o) {
                     item = Some(o);
                     let size = rd(e, o, size_prop(g.main));
@@ -750,12 +893,12 @@ impl Fill<'_> {
         let g = self.g;
         if g.grid {
             let line = if g.cell_main > 0.0 {
-                (v0 / g.cell_main).floor().max(0.0) as usize
+                ((v0 - self.start) / g.cell_main).floor().max(0.0) as usize
             } else {
                 0
             };
             let line = line.min(lines - 1);
-            return (line, line as f64 * g.cell_main);
+            return (line, self.start + line as f64 * g.cell_main);
         }
         let (mut a, mut t) = self.st.anchor.get();
         if a >= lines {
@@ -864,6 +1007,184 @@ fn known_size(sizes: &FxHashMap<RowKey, f64>, d: &ViewDelegates, s: &Slot) -> Op
         measured: true,
         ..*s
     })
+}
+
+/// Where something else than the view moved a row it had put, logically;
+/// `None` for one that is where it was put, or that a transition of the
+/// view's own is taking there.
+pub(crate) fn moved_to(
+    e: &Engine,
+    st: &ViewState,
+    g: &Geo,
+    &(_, o, pos, size): &(usize, ObjectId, f64, f64),
+) -> Option<f64> {
+    if !e.is_alive(o) {
+        return None;
+    }
+    let at = rd(e, o, pos_prop(g.main));
+    if at == g.in_content(pos, size)
+        // Anchors along the view say where a row is, not something else.
+        || crate::anchors::places(e, o, g.main)
+        || st.vt_places.borrow().contains_key(&o)
+        || st.running.borrow().iter().any(|r| r.1 == o)
+    {
+        return None;
+    }
+    Some(g.in_logical(at, size))
+}
+
+/// Where `row` is, logically, if it has a delegate: where the view put it,
+/// or where something else moved it.
+pub(crate) fn place_now(e: &Engine, st: &ViewState, g: &Geo, row: usize) -> Option<f64> {
+    let placed = st.placed.borrow();
+    let p = placed.iter().find(|p| p.0 == row)?;
+    Some(moved_to(e, st, g, p).unwrap_or(p.2))
+}
+
+/// Puts the header or the footer of a grid at the side its lines start
+/// from (Qt 6.12); one of a list stays where it puts itself across it.
+fn put_beside_cells(e: &Engine, g: &Geo, item: ObjectId) {
+    let cross = 1 - g.main;
+    if !g.grid || crate::anchors::places(e, item, cross) {
+        return;
+    }
+    let at = if g.cross_reversed {
+        g.per_line as f64 * g.cell_cross - rd(e, item, size_prop(cross))
+    } else {
+        0.0
+    };
+    warn(
+        e,
+        "place",
+        write_placed(e, item, pos_prop(cross), Value::Real(at)),
+    );
+}
+
+/// Whether the lines of `slots` do not follow one another, or a row is not
+/// where its line is: something else than the view moved it.
+fn apart(slots: &VecDeque<Slot>, items: &[(usize, ObjectId, f64, f64)], g: &Geo) -> bool {
+    let after = |(a, b): (&Slot, &Slot)| (b.top() - a.end() - g.spacing).abs() > 0.001;
+    slots.iter().zip(slots.iter().skip(1)).any(after)
+        || g.grid
+            && items.iter().any(|i| {
+                let line = g.line_of(i.0);
+                slots.iter().any(|s| s.line == line && s.pos != i.2)
+            })
+}
+
+/// How a pass goes about the rows that are there.
+struct Relay {
+    /// Each is put anew, on both axes. Qt 6.12: it lays its rows out again
+    /// when the model's rows, a row's length, the view's size, the spacing,
+    /// the cells, the sections or the directions change; for anything else
+    /// (a scroll, a method, the current row, a header) it leaves them where
+    /// they are, wherever something else moved them.
+    all: bool,
+    /// The row the others follow stays where it is across the list.
+    front: Option<ObjectId>,
+}
+
+/// Works out before a pass whether it puts every row anew, and from where:
+/// Qt 6.12 counts from the first row there is, where that is now.
+fn relay(e: &Engine, st: &ViewState, d: &ViewDelegates, g: &Geo, sections: bool) -> Relay {
+    let was = st.laid_by.replace(Some(*g));
+    let changed = st.rows_changed.replace(false);
+    let Some(was) = was.filter(|w| w.main == g.main && w.reversed == g.reversed) else {
+        return Relay {
+            all: true,
+            front: None,
+        };
+    };
+    let placed = st.placed.borrow();
+    let size = size_prop(g.main);
+    let grown = || {
+        !g.grid
+            && placed
+                .iter()
+                .any(|p| e.is_alive(p.1) && rd(e, p.1, size) != p.3)
+    };
+    let all = changed || sections || g.lays_anew(&was) || grown();
+    if !all {
+        if !st.loose.get() {
+            let moved = placed.iter().any(|p| moved_to(e, st, g, p).is_some());
+            st.loose.set(moved);
+        }
+        return Relay { all, front: None };
+    }
+    let turned = g.asked != was.asked;
+    let first = st.slots.borrow().first().copied();
+    let front = first.and_then(|s| {
+        let row = s.line * was.per_line;
+        placed.iter().find(|p| p.0 == row).map(|p| (s, *p))
+    });
+    let loose = st.loose.replace(false);
+    match front {
+        Some((s, p)) if !turned && d.index_of(p.1) == Some(p.0) => {
+            let moved = moved_to(e, st, g, &p);
+            if loose || moved.is_some() {
+                let at = moved.unwrap_or(p.2);
+                if g.grid {
+                    st.start.set(at - s.line as f64 * was.cell_main);
+                } else {
+                    // A row under a heading goes back under it.
+                    let top = if s.lead > 0.0 { s.top() } else { at };
+                    st.anchor.set((s.line, top));
+                    st.places.borrow_mut().clear();
+                }
+            }
+            Relay {
+                all,
+                front: (!changed && !g.grid).then_some(p.1),
+            }
+        }
+        _ => {
+            if g.grid {
+                st.start.set(0.0);
+            } else if loose && (turned || st.anchor.get().0 == 0) {
+                st.anchor.set((0, 0.0));
+                st.places.borrow_mut().clear();
+            }
+            Relay { all, front: None }
+        }
+    }
+}
+
+/// The rows the last pass laid out, each where it is now, for a view that
+/// goes by that; `None` where the window is away from all of them.
+fn loose_slots(e: &Engine, st: &ViewState, g: &Geo, window: (f64, f64)) -> Option<Vec<Slot>> {
+    if !st.loose.get() {
+        return None;
+    }
+    let mut slots = st.slots.borrow().clone();
+    let placed = st.placed.borrow();
+    let at = |row: usize| {
+        let p = placed.iter().find(|p| p.0 == row)?;
+        Some(moved_to(e, st, g, p).unwrap_or(p.2))
+    };
+    let first = slots.first()?.line;
+    for s in &mut slots {
+        // The lines after a line of a grid follow its last cell, those
+        // before it its first.
+        let cells = s.line * g.per_line..(s.line + 1) * g.per_line;
+        let row = if s.line == first {
+            cells.clone().next()
+        } else {
+            cells
+                .clone()
+                .rev()
+                .find(|r| placed.iter().any(|p| p.0 == *r))
+        };
+        if let Some(pos) = row.and_then(at) {
+            if s.lead > 0.0 {
+                s.lead += pos - s.pos;
+            }
+            s.pos = pos;
+        }
+    }
+    let length = (window.1 - window.0).max(0.0);
+    let (first, last) = (slots.first()?, slots.last()?);
+    let near = last.end() + length >= window.0 && first.top() - length <= window.1;
+    near.then_some(slots)
 }
 
 /// Where the row of `line` starts when it is outside what was laid out.
@@ -1029,6 +1350,21 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     let head = head_item.map_or(0.0, |h| rd(e, h, size_p));
     let foot = foot_item.map_or(0.0, |f| rd(e, f, size_p));
 
+    let sections = Sections::read(e, view, st);
+    let same_sections = match (&*st.laid_sections.borrow(), &sections) {
+        (Some(was), Some(now)) => {
+            was.0 == now.property && was.1 == now.first_character && was.2 == now.delegate
+        }
+        (None, None) => true,
+        _ => false,
+    };
+    if !same_sections {
+        *st.laid_sections.borrow_mut() = sections
+            .as_ref()
+            .map(|s| (s.property.clone(), s.first_character, s.delegate));
+    }
+    let anew = relay(e, st, &d, &g, !same_sections);
+
     // Where the view starts.
     let margin = rd(e, view, if g.reversed { dir.trail } else { dir.lead });
     let position = rd(e, view, dir.position);
@@ -1064,9 +1400,12 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         (zone.0 - g.buffer, zone.1 + g.buffer)
     };
 
+    let loose = loose_slots(e, st, &g, window);
+    let is_loose = loose.is_some();
+
     let reuse = e.get(view, ItemView::REUSE_ITEMS).unwrap_or(false);
     let lines = g.lines(rows);
-    if reuse {
+    if reuse && !is_loose {
         // What left the window goes to the pool first, so that the rows
         // that enter it find a delegate there.
         let gone: Vec<ObjectId> = st
@@ -1083,7 +1422,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         }
     }
 
-    let section_delegate = Sections::read(e, view, st).and_then(|s| s.delegate);
+    let section_delegate = sections.as_ref().and_then(|s| s.delegate);
     if st.section_delegate.replace(section_delegate) != section_delegate {
         // Headings of another component: none of the old ones stays.
         let old: Vec<ObjectId> = st.sections.borrow_mut().drain().map(|(_, s)| s.1).collect();
@@ -1104,7 +1443,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         zone,
         current,
         asked: st.asked.get().or(sent.map(|s| s.row)),
-        sections: Sections::read(e, view, st),
+        sections,
         guess: st.avg.get(),
         waiting: false,
         // Rows that are items of their own are all laid out anyway: none
@@ -1113,12 +1452,16 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         held: false,
         spread: (f64::INFINITY, f64::NEG_INFINITY),
         items: Vec::new(),
+        start: st.start.get(),
+        loose: is_loose,
         heads: Vec::new(),
         used_heads: FxHashSet::default(),
     };
     let avg_before = st.avg.get();
     let mut slots: VecDeque<Slot> = VecDeque::new();
-    if lines > 0 {
+    if let Some(last) = &loose {
+        slots = fill.lay_loose(last, lines, window);
+    } else if lines > 0 {
         // No row was ever measured. In a view without a length none is made
         // to be seen either, and the current one, or the one the view was
         // sent to, says how long they are: taken to be 0 long, those before
@@ -1140,48 +1483,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         }
         let (a, t) = fill.anchor(lines, v0, window);
         slots.push_back(fill.lay(a, At::Top(t)));
-        let mut budget = MAX_LINES;
-        let mut empty = 0;
-        // Qt fills while the next row starts inside the window, its far
-        // edge included (observed on qml6).
-        while let Some(last) = slots.back().copied() {
-            if last.line + 1 >= lines
-                || last.end() + g.spacing > window.1
-                || budget == 0
-                || fill.waiting
-                || fill.held
-            {
-                break;
-            }
-            let s = fill.lay(last.line + 1, At::Top(last.end() + g.spacing));
-            empty = if s.size + s.lead + g.spacing <= 0.0 {
-                empty + 1
-            } else {
-                0
-            };
-            slots.push_back(s);
-            budget -= 1;
-            if empty > MAX_EMPTY_LINES {
-                break;
-            }
-        }
-        empty = 0;
-        while let Some(first) = slots.front().copied() {
-            if first.line == 0 || first.top() <= window.0 || budget == 0 || fill.waiting {
-                break;
-            }
-            let s = fill.lay(first.line - 1, At::End(first.top() - g.spacing));
-            empty = if s.size + s.lead + g.spacing <= 0.0 {
-                empty + 1
-            } else {
-                0
-            };
-            slots.push_front(s);
-            budget -= 1;
-            if empty > MAX_EMPTY_LINES {
-                break;
-            }
-        }
+        fill.extend(&mut slots, lines, window);
     }
 
     // How long everything is.
@@ -1217,11 +1519,21 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     .unwrap_or(avg_before);
     let per = avg + g.spacing;
     let block = |s: &Slot| s.lead + s.size + g.spacing;
+    // Qt 6.12: while the rows there are stay the same ones, how long the
+    // content is stays too, wherever something else moved them.
+    let same_lines = is_loose && {
+        let ends =
+            |a: Option<&Slot>, b: Option<&Slot>| a.zip(b).is_some_and(|(a, b)| a.line == b.line);
+        let last = st.slots.borrow();
+        ends(last.first(), slots.front()) && ends(last.last(), slots.back())
+    };
     let (start0, end) = match (slots.front(), slots.back()) {
-        (Some(first), Some(last)) if g.grid => {
-            let _ = (first, last);
-            (0.0, lines as f64 * g.cell_main)
-        }
+        _ if same_lines => (st.start.get(), st.end.get()),
+        (Some(first), Some(last)) if is_loose && g.grid => (
+            first.pos - first.line as f64 * g.cell_main,
+            last.end() + (lines - 1 - last.line) as f64 * g.cell_main,
+        ),
+        _ if g.grid => (fill.start, fill.start + lines as f64 * g.cell_main),
         (Some(first), Some(last)) => (
             first.top()
                 - before.iter().map(block).sum::<f64>()
@@ -1246,15 +1558,17 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         if !is_item(e, o) {
             return None;
         }
+        fill.given(o, made);
         let line = g.line_of(row);
         let (pos, size) = if g.grid {
-            (line as f64 * g.cell_main, g.cell_main)
+            (start0 + line as f64 * g.cell_main, g.cell_main)
         } else {
             (
                 place_outside(&slots, line, per, g.spacing),
                 rd(e, o, size_p),
             )
         };
+        let pos = fill.own(o).unwrap_or(pos);
         fill.items.push((row, o, pos, size));
         Some((pos, size))
     };
@@ -1324,10 +1638,36 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         dest[g.main] = g.in_content(pos, size);
         dest[1 - g.main] = if g.grid {
             g.cross_of(row % g.per_line)
-        } else {
+        } else if crate::anchors::places(e, o, 1 - g.main) {
             rd(e, o, cross_p)
+        } else {
+            // Qt 6.12: whatever place across the delegate gives itself, the
+            // list puts it at 0.
+            0.0
         };
         dest
+    };
+    // Whether a row is put on each axis: one this pass was given, and with
+    // `anew` every row but, across a list, the one the others follow. Else
+    // the ones the pass has another place for than the last.
+    let puts = |i: usize, row: usize, o: ObjectId, pos: f64, size: f64| -> [bool; 2] {
+        let placed = st.placed.borrow();
+        let was = match placed.get(i) {
+            Some(p) if p.1 == o => Some(p),
+            _ => placed.iter().find(|p| p.1 == o),
+        };
+        let Some(was) = was else {
+            return [true; 2];
+        };
+        let mut puts = [anew.all; 2];
+        puts[g.main] |= !is_loose && g.in_content(pos, size) != g.in_content(was.2, was.3);
+        puts[1 - g.main] &= anew.front != Some(o);
+        puts[1 - g.main] |= was.0 != row;
+        // Anchors along the view take the row away whenever what they
+        // follow changes, and each pass puts it back.
+        puts[g.main] |=
+            rd(e, o, pos_p) != g.in_content(pos, size) && crate::anchors::places(e, o, g.main);
+        puts
     };
     let mut vt_start: Vec<(ObjectId, ObjectId, i32, [f64; 2])> = Vec::new();
     if over.is_none()
@@ -1396,21 +1736,20 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     }
     let running_to: FxHashMap<ObjectId, [Option<f64>; 2]> = st.vt_places.borrow().clone();
     e.batch(|| {
-        for &(row, o, pos, size) in &items {
+        for (i, &(row, o, pos, size)) in items.iter().enumerate() {
+            let puts = puts(i, row, o, pos, size);
             // An item on its way to this very place is left to its
             // transition; one on its way somewhere else is put here.
             let on_way = running_to.get(&o);
-            // A row of a list is put along the view only, so where it is
-            // across matters only to a transition.
-            let dest = if g.grid || on_way.is_some() {
-                dest_of(row, o, pos, size)
-            } else {
-                let mut dest = [0.0; 2];
-                dest[g.main] = g.in_content(pos, size);
-                dest
+            if on_way.is_none() && puts == [false; 2] {
+                super::cull::unplaced(e, o, false);
+                continue;
+            }
+            let dest = dest_of(row, o, pos, size);
+            let holds = |axis: usize| match on_way {
+                Some(to) => to[axis].is_some_and(|to| to == dest[axis]),
+                None => !puts[axis],
             };
-            let holds =
-                |axis: usize| on_way.is_some_and(|to| to[axis].is_some_and(|to| to == dest[axis]));
             if on_way.is_some() && ![X, Y].iter().any(|a| holds(*a)) {
                 super::view_transition::forget(e, view, o);
             }
@@ -1419,7 +1758,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
                 warn(e, "place", write_placed(e, o, pos_p, at));
             }
             super::cull::unplaced(e, o, false);
-            if g.grid && !holds(1 - g.main) {
+            if !holds(1 - g.main) {
                 let across = Value::Real(dest[1 - g.main]);
                 warn(e, "place", write_placed(e, o, cross_p, across));
             }
@@ -1431,10 +1770,12 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         if let Some(h) = head_item {
             let at = Value::Real(g.in_content(start0 - head, head));
             warn(e, "place", write_placed(e, h, pos_p, at));
+            put_beside_cells(e, &g, h);
         }
         if let Some(f) = foot_item {
             let at = Value::Real(g.in_content(end, foot));
             warn(e, "place", write_placed(e, f, pos_p, at));
+            put_beside_cells(e, &g, f);
         }
         // After the delegates are made and before the content is long
         // enough for them, as qml6 tells.
@@ -1543,7 +1884,8 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     st.start.set(start0);
     st.end.set(end);
     st.avg.set(avg);
-    if !g.grid {
+    st.loose.set(is_loose && apart(&slots, &items, &g));
+    if !g.grid && !is_loose {
         let mut places = st.places.borrow_mut();
         if places.len() > MAX_SIZES {
             places.clear();
@@ -1570,6 +1912,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         items.iter().filter(|i| g.line_of(i.0) == s.line).count() == cells
     };
     let keeps = over.is_none()
+        && !is_loose
         && !fill.waiting
         && !fill.held
         && slots.len() < MAX_LINES
@@ -1728,6 +2071,10 @@ fn keep_rows(e: &Engine, view: ObjectId, st: &ViewState) -> bool {
     let outside = |p: &(usize, ObjectId, f64, f64)| p.2 + p.3 <= window.0 || p.2 > window.1;
     if s.reuse && placed.iter().any(|p| outside(p) && Some(p.0) != current) {
         // The pass would give it back to the pool first.
+        return false;
+    }
+    if placed.iter().any(|p| moved_to(e, st, &g, p).is_some()) {
+        // Which rows stay goes by where they are now.
         return false;
     }
     let unshown = placed

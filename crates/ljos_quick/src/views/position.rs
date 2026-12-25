@@ -84,14 +84,22 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             let slots = st.slots.borrow();
             let found = slots.iter().find(|s| s.line == line)?;
             // With the section heading before it, as qml6 does.
-            (found.measured || !measured).then_some((found.top(), found.lead + found.size))
+            let span = if found.lead > 0.0 {
+                (found.top(), found.lead + found.size)
+            } else {
+                let at = pass::place_now(e, &st, &g, row);
+                (at.unwrap_or(found.pos), found.size)
+            };
+            (found.measured || !measured).then_some(span)
         };
         let mut guessed = false;
         let mut unmeasured = false;
         st.asked.set(Some(row));
         st.sent.set(None);
         let span = if g.grid {
-            Some((line as f64 * g.cell_main, g.cell_main))
+            let at = pass::place_now(e, &st, &g, row);
+            let at = at.unwrap_or_else(|| st.start.get() + line as f64 * g.cell_main);
+            Some((at, g.cell_main))
         } else {
             known(true)
         };
@@ -236,11 +244,12 @@ pub(crate) fn index_at(e: &Engine, view: ObjectId, x: f64, y: f64) -> Option<usi
             });
         }
         // A grid by its cells, whatever the delegates cover.
+        let start = st.start.get();
         if g.cell_main <= 0.0 || g.cell_cross <= 0.0 {
             return None;
         }
         let (along, across) = if g.main == Y { (y, x) } else { (x, y) };
-        let along = if g.reversed { -along } else { along };
+        let along = if g.reversed { -along } else { along } - start;
         let line = if g.reversed {
             // The first line ends at 0, which is not in it.
             (along / g.cell_main).ceil() - 1.0
