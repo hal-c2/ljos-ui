@@ -287,6 +287,10 @@ impl TypeOracle for Runtime {
         self.types[ty].attached.and_then(|name| self.named(name))
     }
 
+    fn prototype(&self, ty: usize) -> Option<usize> {
+        self.types[ty].prototype
+    }
+
     fn has_enum_key(&self, ty: usize, scope: Option<&str>, key: &str) -> bool {
         self.chain(ty).any(|ty| {
             ty.enums

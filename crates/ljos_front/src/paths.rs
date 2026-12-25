@@ -43,6 +43,15 @@ pub enum Lack<T> {
     /// gives a member to any of them. `of` is the type of the runtime whose
     /// property holds it; None where a file declares that.
     Any { of: Option<T>, type_name: String },
+    /// What is before it is a type that attaches nothing to another object
+    /// (`RowLayout.fillWidth`), nor the `signal` a handler of the name would
+    /// handle. `instead` is the path of the same name that a type it is
+    /// built on attaches (`Layout.fillWidth`), where the file may write it.
+    Attached {
+        of: T,
+        signal: Option<String>,
+        instead: Option<String>,
+    },
 }
 
 /// The property at the end of a path, past any alias of it.
@@ -128,6 +137,9 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
     /// The first name of `path`, written on the object at `index`, that is
     /// known not to be there.
     pub(crate) fn missing(&self, index: usize, path: &[&str]) -> Option<Missing<O::Type>> {
+        if let Some(missing) = self.unattached(path) {
+            return Some(missing);
+        }
         let (mut at, first) = self.start(index, path)?;
         for (i, name) in path.iter().enumerate().skip(first) {
             // What a type the build does not have holds is not known.
@@ -190,6 +202,46 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
         let found = self.types.find(of)?;
         let attached = self.types.oracle.attached(self.types.base(&found.kind)?)?;
         Some((At::Typed(Kind::Builtin(attached)), of.len()))
+    }
+
+    /// What is missing of a `path` that starts with a type which attaches
+    /// nothing.
+    fn unattached(&self, path: &[&str]) -> Option<Missing<O::Type>> {
+        let (written, member) = self.types.attached_path(path)?;
+        let (first, last) = (member.first()?, member.last()?);
+        let found = self.types.find(written)?;
+        if matches!(found.origin, Origin::StandIn(_)) || self.types.stands_in(&found.kind).is_some()
+        {
+            return None;
+        }
+        let of = self.types.base(&found.kind)?;
+        let oracle = self.types.oracle;
+        if !oracle.attaches_nothing(of) {
+            return None;
+        }
+        let bases = std::iter::successors(oracle.prototype(of), |ty| oracle.prototype(*ty));
+        let instead = bases.take(DEPTH).find_map(|base| {
+            let attached = At::Typed(Kind::Builtin(oracle.attached(base)?));
+            let has = match self.lookup(&attached, first) {
+                Lookup::Found(_) => true,
+                // A handler, or what the runtime adds, is there all the same.
+                Lookup::Missing => self.lack(&attached, first, member.len() == 1).is_none(),
+                Lookup::Undecided => false,
+            };
+            // Named as the file names the type it wrote.
+            let (_, qualifier) = written.split_last()?;
+            let named = [qualifier, &[oracle.name(base)]].concat();
+            let is_there = self.types.find(&named)?.kind == Kind::Builtin(base);
+            (has && is_there).then(|| [&named, member].concat().join("."))
+        });
+        Some(Missing {
+            at: written.len(),
+            lack: Lack::Attached {
+                of,
+                signal: handled(last),
+                instead,
+            },
+        })
     }
 
     fn lookup(&self, at: &At<'p, O::Type>, name: &str) -> Lookup<Member<O::Type>> {

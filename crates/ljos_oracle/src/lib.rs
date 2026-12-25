@@ -684,6 +684,13 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    fn attaches_nothing(&self, ty: EngineType) -> bool {
+        match ty {
+            EngineType::Qt(ty) => QtTypeOracle.attaches_nothing(ty),
+            EngineType::Native(i) => self.native(i).attached.is_none(),
+        }
+    }
+
     fn has_enum_key(&self, ty: EngineType, scope: Option<&str>, key: &str) -> bool {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.has_enum_key(ty, scope, key),
