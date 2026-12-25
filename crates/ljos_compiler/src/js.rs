@@ -40,6 +40,28 @@ fn line_ends(text: &str) -> usize {
     text.matches(LINE_ENDS).count() - text.matches("\r\n").count()
 }
 
+/// Whether JavaScript would read the line after `at` as more of what ends
+/// there. A type ends its statement before a `[`, a `(` or a template on
+/// the next line, as none of them goes on with a type; with the type
+/// erased, they go on with the value.
+pub(crate) fn runs_on(source: &str, at: u32) -> bool {
+    let mut rest = &source[at as usize..];
+    let mut ended = false;
+    loop {
+        let text = rest.trim_start();
+        ended |= rest[..rest.len() - text.len()].contains(LINE_ENDS);
+        rest = if let Some(line) = text.strip_prefix("//") {
+            line.find(LINE_ENDS).map_or("", |end| &line[end..])
+        } else if let Some(block) = text.strip_prefix("/*") {
+            let (inside, after) = block.split_once("*/").unwrap_or((block, ""));
+            ended |= inside.contains(LINE_ENDS);
+            after
+        } else {
+            return ended && text.starts_with(['[', '(', '`']);
+        };
+    }
+}
+
 /// How a script is written in QML.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Form {
@@ -977,14 +999,30 @@ impl Reader<'_, '_> {
         });
     }
 
+    /// Leaves out what is written from `start` to `end`, but for its line
+    /// breaks.
     fn delete(&mut self, start: u32, end: u32) {
-        if start < end && start >= self.offset {
-            let span = self.local(Span::new(start, end));
-            self.analysis.edits.push(Edit {
-                span,
-                text: String::new(),
-            });
+        if start < end {
+            self.replace(start, end, breaks(self.source, start, end));
         }
+    }
+
+    fn replace(&mut self, start: u32, end: u32, text: String) {
+        if start >= self.offset {
+            let span = self.local(Span::new(start, end));
+            self.analysis.edits.push(Edit { span, text });
+        }
+    }
+
+    /// Leaves out a type that ends an expression, from `start` to `end`.
+    /// Where a statement ends with it and the next line would go on with
+    /// the statement, a `;` ends it.
+    fn delete_last(&mut self, start: u32, end: u32) {
+        let mut text = breaks(self.source, start, end);
+        if runs_on(self.source, end) {
+            text.push(';');
+        }
+        self.replace(start, end, text);
     }
 
     /// Whether the identifier is one nothing in the script declares, and
@@ -1635,7 +1673,22 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
 
     fn visit_arrow_function_expression(&mut self, it: &oxc_ast::ast::ArrowFunctionExpression<'a>) {
         self.functions.push(it.span.start);
-        walk::walk_arrow_function_expression(self, it);
+        self.enter_scope(ScopeFlags::Function | ScopeFlags::Arrow, &it.scope_id);
+        // JavaScript lets no line end between `async` and the parentheses,
+        // nor between them and `=>`. So they take the places of the first
+        // and the last type, and the types' line breaks are inside them.
+        let (open, close) = (it.params.span.start, it.params.span.end - 1);
+        if let Some(types) = &it.type_parameters {
+            let lines = breaks(self.source, types.span.start, open);
+            self.replace(types.span.start, open + 1, format!("({lines}"));
+        }
+        self.visit_formal_parameters(&it.params);
+        if let Some(returns) = &it.return_type {
+            let lines = breaks(self.source, close, returns.span.end);
+            self.replace(close, returns.span.end, format!("{lines})"));
+        }
+        self.visit_arrow_function_body(&it.body);
+        self.leave_scope();
         self.functions.pop();
     }
 
@@ -1686,10 +1739,12 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     fn visit_ts_as_expression(&mut self, it: &TSAsExpression<'a>) {
         let Some(to) = self.cast_to(it) else {
             let (start, end) = (it.expression.span().end, it.span.end);
-            if start >= self.offset {
-                let span = self.local(Span::new(start, end));
-                let text = breaks(self.source, start, end);
-                self.analysis.edits.push(Edit { span, text });
+            // Qt reads a line after a cast that starts with `[` or `(` as
+            // more of it (Qt 6.11.2, by running qml6).
+            if self.casts == As::Assertion {
+                self.delete_last(start, end);
+            } else {
+                self.delete(start, end);
             }
             self.visit_expression(&it.expression);
             return;
@@ -1706,7 +1761,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_ts_satisfies_expression(&mut self, it: &TSSatisfiesExpression<'a>) {
-        self.delete(it.expression.span().end, it.span.end);
+        self.delete_last(it.expression.span().end, it.span.end);
         self.visit_expression(&it.expression);
     }
 
@@ -1716,7 +1771,15 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_ts_type_assertion(&mut self, it: &TSTypeAssertion<'a>) {
-        self.delete(it.span.start, it.expression.span().start);
+        let (start, value) = (it.span.start, it.expression.span());
+        let lines = breaks(self.source, start, value.start);
+        if lines.is_empty() {
+            self.delete(start, value.start);
+        } else {
+            // A `return`, a `throw` or a `yield` ends where its line does.
+            self.replace(start, value.start, format!("({lines}"));
+            self.replace(value.end, value.end, ")".into());
+        }
         self.visit_expression(&it.expression);
     }
 }
@@ -1948,6 +2011,85 @@ mod tests {
                 "{end:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_type_over_lines_leaves_its_lines() {
+        let edited = |text: &str| {
+            let analysis = analyze(text, Form::Function, &[]).unwrap();
+            apply(text, &analysis.edits)
+        };
+        for (written, runs) in [
+            (
+                "function f(\n a: {\n  x: number\n }\n): void { a }",
+                "function f(\n a\n\n\n) { a }",
+            ),
+            (
+                "function f<\n T\n>(a: T): {\n x: T\n} { a }",
+                "function f\n\n(a)\n\n { a }",
+            ),
+            (
+                "function f(a) { let b: {\n x: number\n} = g<\n T>(a); b }",
+                "function f(a) { let b\n\n = g\n(a); b }",
+            ),
+            (
+                "function f(a) { return a satisfies {\n x: number\n} }",
+                "function f(a) { return a\n\n }",
+            ),
+            // No line may end between `async`, the parentheses and `=>`,
+            // nor after `return`.
+            (
+                "function f(a) { return async <\n T\n>(b: T): Promise<\n T\n> => b }",
+                "function f(a) { return async (\n\nb\n\n) => b }",
+            ),
+            (
+                "function f(a) { return (): {\n x: number\n} => ({ x: a }) }",
+                "function f(a) { return (\n\n) => ({ x: a }) }",
+            ),
+            (
+                "function f(a) { return <{\n x: number\n}>a as T }",
+                "function f(a) { return (\n\na) }",
+            ),
+        ] {
+            let edited = edited(written);
+            assert_eq!(edited, runs, "{written}");
+            assert!(analyze(&edited, Form::Function, &[]).is_ok(), "{edited}");
+        }
+    }
+
+    #[test]
+    fn a_statement_a_type_ends_does_not_run_on_into_the_next_line() {
+        let edited = |text: &str| {
+            let analysis = analyze(text, Form::Statement, &[]).unwrap();
+            apply(text, &analysis.edits)
+        };
+        for next in ["[1].length", "(g)()", "`x`.length"] {
+            for kind in ["as", "satisfies"] {
+                assert_eq!(
+                    edited(&format!("{{ let b = a {kind} T\n{next} }}")),
+                    format!("{{ let b = a;\n{next} }}")
+                );
+            }
+            assert_eq!(
+                edited(&format!(
+                    "{{ b = a satisfies {{\n x: T }} // why\n\n{next} }}"
+                )),
+                format!("{{ b = a\n; // why\n\n{next} }}")
+            );
+            assert_eq!(
+                edited(&format!("{{ b = a satisfies T /* [\n */ {next} }}")),
+                format!("{{ b = a; /* [\n */ {next} }}")
+            );
+        }
+        // What goes on with the statement in TypeScript too, or ends it in
+        // JavaScript too.
+        for rest in ["\n+ 1", "\n, c = 1", "; [1].length", "\nc = [1]"] {
+            assert_eq!(
+                edited(&format!("{{ b = a satisfies T{rest} }}")),
+                format!("{{ b = a{rest} }}")
+            );
+        }
+        assert_eq!(edited("{ b = (a satisfies T)\n[1] }"), "{ b = (a)\n[1] }");
     }
 
     #[test]
