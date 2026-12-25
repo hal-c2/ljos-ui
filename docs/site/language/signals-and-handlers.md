@@ -63,7 +63,7 @@ When a component exposes a child object through a property or an `alias`, you ca
 
 ## Property change handlers
 
-Every property `<name>` automatically has a change signal `<name>Changed` and a corresponding handler `on<Name>Changed`. Attached properties also have change handlers, such as `LayoutMirroring.onEnabledChanged`.
+Every property `<name>` automatically has a change signal `<name>Changed` and a corresponding handler `on<Name>Changed`. Attached properties also have change handlers, such as `LayoutMirroring.onEnabledChanged`. So do the properties of a group, `border.onWidthChanged` or `border { onWidthChanged: … }`, and a script reads the signal off the group: `root.border.widthChanged.connect(f)`.
 
 ```ljos
 import Ljos.Ui
