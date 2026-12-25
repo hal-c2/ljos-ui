@@ -118,10 +118,14 @@ pub fn has_module(module: &str) -> bool {
 }
 
 /// Whether the module is one of Qt's that Ljós does not build, or builds
-/// only part of ([`is_built_in_part`]), and no table describes: all that can
-/// be said of a type of it that Ljós has not is that Ljós lacks it.
+/// only part of ([`is_built_in_part`]), and no table describes the rest of:
+/// all that can be said of a type of it that Ljós has not is that Ljós lacks
+/// it. Ljós's own table describes the part it builds and nothing else, so
+/// only Qt's can speak for a module built in part. A Qt installed without
+/// the module has a table without it.
 pub fn is_not_built(module: &str) -> bool {
-    qt_types::stands_in(module) && qt_types::module(module).is_none()
+    qt_types::stands_in(module)
+        && qt_types::module(module).is_none_or(|m| m.is_own && is_built_in_part(module))
 }
 
 /// Whether Ljós builds some types of a module that otherwise stands in.

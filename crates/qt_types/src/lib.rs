@@ -214,7 +214,7 @@ pub fn stands_in(uri: &str) -> bool {
 /// may be all built (`RuntimeLoader` of `QtQuick3D.AssetUtils` is built in
 /// `QtQuick3D`), so the import says nothing of it, and only a type of it
 /// that stands in is told, where it is written.
-const PARTLY_BUILT: &[&str] = &["QtQuick3D.AssetUtils", "QtQuick3D.Helpers"];
+pub const PARTLY_BUILT: &[&str] = &["QtQuick3D.AssetUtils", "QtQuick3D.Helpers"];
 
 /// Whether `uri`, a module that [`stands_in`], is one Ljós builds part of.
 pub fn builds_part_of(uri: &str) -> bool {

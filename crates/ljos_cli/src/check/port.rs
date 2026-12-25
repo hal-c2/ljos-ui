@@ -545,20 +545,22 @@ mod tests {
         );
     }
 
-    /// `QtQuick3D.AssetUtils`'s `RuntimeLoader` is built, so the module is
-    /// not said to be unbuilt where another name of it is missing.
+    /// Some of the module is built, so it is not said to be unbuilt where
+    /// another name of it is missing. Only a table of Qt's that describes the
+    /// module itself can say a name is not Qt's: one made from a Qt installed
+    /// without its 3D modules has none of these.
     #[test]
     fn no_ledger_name_of_a_module_ljos_builds_part_of_does_not_say_none_is() {
-        let v = verdict(None, "QtQuick3D.AssetUtils", "ZzNoSuchType", None);
-        if api::has_qt_table() {
-            assert!(matches!(v, Verdict::Unknown(_)), "{v:?}");
-        } else {
-            assert_eq!(
-                v,
-                Verdict::Missing(
-                    "Ljós builds only part of `QtQuick3D.AssetUtils`, and not this".to_owned()
-                )
-            );
+        for module in qt_types::PARTLY_BUILT {
+            let v = verdict(None, module, "ZzNoSuchType", None);
+            if qt_types::module(module).is_some_and(|m| !m.is_own) {
+                assert!(matches!(v, Verdict::Unknown(_)), "{module}: {v:?}");
+            } else {
+                assert_eq!(
+                    v,
+                    Verdict::Missing(format!("Ljós builds only part of `{module}`, and not this"))
+                );
+            }
         }
     }
 
