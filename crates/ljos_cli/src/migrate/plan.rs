@@ -264,6 +264,20 @@ pub(super) struct Failed {
     pub stuck: Vec<String>,
 }
 
+impl Failed {
+    /// What stderr says of the run once the rest of it is undone.
+    pub fn told(&self) -> impl Iterator<Item = &str> {
+        let end = if self.stuck.is_empty() {
+            "no file is lowered: what was written is put back as it was"
+        } else {
+            "no file is lowered, but the files named above are not as they were"
+        };
+        std::iter::once(self.why.as_str())
+            .chain(self.stuck.iter().map(String::as_str))
+            .chain([end])
+    }
+}
+
 impl From<String> for Failed {
     fn from(why: String) -> Self {
         let stuck = Vec::new();
@@ -392,4 +406,46 @@ fn in_the_way(file: &Path, to: &str) -> String {
         "{}: it would be renamed to {to}, but {to} is in the way",
         file.display()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One file that cannot be put back is named, with where what it held
+    /// is; the others are put back all the same.
+    #[test]
+    fn a_file_that_cannot_be_put_back_is_named_with_where_it_is_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let [first, stuck, new] = ["First.qml", "Stuck.qml", "New.lts"].map(|n| dir.path().join(n));
+        std::fs::write(&first, "first").unwrap();
+        std::fs::write(&stuck, "old").unwrap();
+        let mut journal = Journal::default();
+        for file in [&first, &stuck, &new] {
+            journal.place(Staged::new(file, "new").unwrap()).unwrap();
+        }
+        // No file is renamed over a directory with something in it.
+        std::fs::remove_file(&stuck).unwrap();
+        std::fs::create_dir(&stuck).unwrap();
+        std::fs::write(stuck.join("in the way"), "").unwrap();
+
+        let mut failure = Failed::from("Last.qml: no room".to_owned());
+        failure.stuck.extend(journal.undo());
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "first");
+        assert!(!new.exists());
+
+        let told: Vec<&str> = failure.told().collect();
+        let [why, line, end] = told[..] else {
+            panic!("{told:?}");
+        };
+        assert_eq!(why, "Last.qml: no room");
+        let named = format!("{}: could not be put back: ", stuck.display());
+        assert!(line.starts_with(&named), "{line}");
+        let (_, kept) = line.split_once("; what it held is in ").unwrap();
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "old");
+        assert_eq!(
+            end,
+            "no file is lowered, but the files named above are not as they were"
+        );
+    }
 }
