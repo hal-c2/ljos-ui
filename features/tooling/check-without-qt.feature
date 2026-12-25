@@ -9,7 +9,8 @@
 # not tagged here holds of both builds. `@no-qt-table` is what only the second says, and a build
 # with Qt's table does not run it; `@qt-table` is what only the first says. A member Qt's table does
 # not list is an error, as Qt fails to load the file; one Ljós's own table does not list is a
-# warning, as that table may lack what Qt has.
+# warning, as that table may lack what Qt has. A run has only what Ljós has, so it refuses such a
+# file in either build (features/language/value-members-in-files.feature).
 # A reported column counts the characters of the line as it is in the file, and a file given here is
 # written with the eight spaces it is indented by: the first visible column is 9.
 
@@ -192,6 +193,61 @@ Feature: Checking files on a machine that has no Qt
         Main.qml:3:11: warning: `sparkle` is not a property of `font` [unknown-property]
         1 files, 0 errors, 1 warnings
         """
+
+    @qt-table
+    Scenario Outline: <what> that is not there is an error where Qt's table lists the members of the value
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property rect area
+          property font label
+          Text { id: title }
+          <given>
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:6:<column>: error: <said> [unknown-property]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+      Examples:
+        | what                      | given                                                       | column | said                                                                                                                     |
+        | A part of a rect          | area.sparkle: 1                                             | 11     | `sparkle` is not a property of `area`                                                                                    |
+        | A part in a group         | label { sparkle: 1 }                                        | 19     | `sparkle` is not a property of `label`                                                                                   |
+        | A Behavior on such a part | Behavior on label.sparkle { NumberAnimation { } }           | 11     | Cannot assign to non-existent property "sparkle" of `label`                                                              |
+        | A part a state changes    | states: State { PropertyChanges { title.font.sparkle: 1 } } | 45     | Cannot assign to non-existent property "sparkle" of `title.font`                                                         |
+        | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give |
+
+    @no-qt-table
+    Scenario Outline: <what> that is not there is a warning where Ljós's own table describes the value
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property rect area
+          property font label
+          Text { id: title }
+          <given>
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:6:<column>: warning: <said> [unknown-property]
+        1 files, 0 errors, 1 warnings
+        """
+
+      Examples:
+        | what                      | given                                                       | column | said                                                                                                                                              |
+        | A part of a rect          | area.sparkle: 1                                             | 11     | `sparkle` is not a property of `area`                                                                                                             |
+        | A part in a group         | label { sparkle: 1 }                                        | 19     | `sparkle` is not a property of `label`                                                                                                            |
+        | A Behavior on such a part | Behavior on label.sparkle { NumberAnimation { } }           | 11     | Cannot assign to non-existent property "sparkle" of `label` in Ljós's table of types                                                              |
+        | A part a state changes    | states: State { PropertyChanges { title.font.sparkle: 1 } } | 45     | Cannot assign to non-existent property "sparkle" of `title.font` in Ljós's table of types                                                         |
+        | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give in Ljós's table of types |
 
     Scenario: A mouse area nobody named is reported as it is with Qt's types
       Given the file "Main.qml":

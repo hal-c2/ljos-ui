@@ -40,7 +40,9 @@ fn load(front: &LjosFrontEnd) -> Option<Project<QtTypeOracle>> {
         .chain(import_path)
         .map(PathBuf::as_path)
         .collect();
-    Project::load_roots(&roots, QtTypeOracle).ok()
+    let mut project = Project::load_roots(&roots, QtTypeOracle).ok()?;
+    project.set_only_checked(true);
+    Some(project)
 }
 
 /// The files and scripts of `project`, by key, of which the compiler can

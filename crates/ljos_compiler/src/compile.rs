@@ -1252,10 +1252,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// How a name `ty` lacks is reported where it is written, if it is
     /// ([`TypeOracle::members_checked`], [`TypeOracle::members_warned`]).
+    /// One the runtime is sure to have no more members of refuses a file
+    /// that is to run ([`TypeOracle::members_complete`]).
     fn missing_member(&self, ty: O::Type) -> Option<Severity> {
-        if self.types.oracle.members_checked(ty) {
+        let oracle = self.types.oracle;
+        if oracle.members_checked(ty)
+            || !self.project.is_only_checked() && oracle.members_complete(ty)
+        {
             Some(Severity::Error)
-        } else if self.types.oracle.members_warned(ty) {
+        } else if oracle.members_warned(ty) {
             Some(Severity::Warning)
         } else {
             None
@@ -1330,16 +1335,27 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         };
         let written = under(path);
         let of = under(&path[..missing.at]);
+        // What a property holds that only Ljós's own table describes is as
+        // unsure in a check as a name that table lacks.
+        let of_any = |of: Option<O::Type>| {
+            let is_warned = self.project.is_only_checked()
+                && of.is_some_and(|ty| self.types.oracle.members_warned(ty));
+            if is_warned {
+                Severity::Warning
+            } else {
+                Severity::Error
+            }
+        };
         let (severity, code, message) = match missing.lack {
-            Lack::Any { type_name } if matches!(type_name.as_str(), "var" | "variant") => (
-                Severity::Error,
+            Lack::Any { of: ty, type_name } if matches!(type_name.as_str(), "var" | "variant") => (
+                of_any(ty),
                 Code::UnknownProperty,
                 format!(
                     "Cannot assign to non-existent property \"{name}\" of `{of}`: a file gives a `{type_name}` whole"
                 ),
             ),
-            Lack::Any { type_name } => (
-                Severity::Error,
+            Lack::Any { of: ty, type_name } => (
+                of_any(ty),
                 Code::UnknownProperty,
                 format!(
                     "Invalid grouped property access: `{of}` of `{written}` is a `{type_name}`, which has no members to give"

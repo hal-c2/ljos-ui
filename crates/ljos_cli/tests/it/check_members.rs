@@ -287,7 +287,8 @@ fn a_member_a_value_does_not_have_is_said_once() {
     ] {
         let main = format!("import QtQuick\nItem {{\nproperty font f\n{written}\n}}\n");
         let found = members(&[("Main.qml", &main)], &[]);
-        let told = format!("error: {told}; did you mean `pixelSize`? [unknown-property]");
+        let severity = severity();
+        let told = format!("{severity}: {told}; did you mean `pixelSize`? [unknown-property]");
         assert_eq!(found, [told], "{written}");
     }
 }

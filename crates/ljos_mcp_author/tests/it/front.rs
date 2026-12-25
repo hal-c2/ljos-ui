@@ -103,18 +103,13 @@ fn unknown_properties_signals_and_attached_members_are_found() {
     assert!(diagnostics[3].message.contains("Layout"));
     // Errors where Qt's table describes the types, as Qt fails to load
     // the file; read against Ljós's own table, which may lack what Qt
-    // has, warnings, as the compiler's are. That table has all the members
-    // of a value, so the font's is an error with either.
-    let object = if qt_types::has_qt_table() {
+    // has, warnings, as the compiler's are.
+    let severity = if qt_types::has_qt_table() {
         Severity::Error
     } else {
         Severity::Warning
     };
-    let severities: Vec<Severity> = diagnostics.iter().map(|d| d.severity).collect();
-    assert_eq!(
-        severities,
-        [object, object, object, object, Severity::Error]
-    );
+    assert!(diagnostics.iter().all(|d| d.severity == severity));
 }
 
 #[test]

@@ -464,7 +464,17 @@ impl TypeOracle for Runtime {
         !self.chain(ty).any(|ty| ty.loose)
     }
 
-    fn members_checked(&self, ty: usize) -> bool {
+    // As Ljós's own table has it: a value's members are all there are, and
+    // a file that is only checked is warned of another.
+    fn members_checked(&self, _: usize) -> bool {
+        false
+    }
+
+    fn members_complete(&self, ty: usize) -> bool {
+        self.types[ty].value
+    }
+
+    fn members_warned(&self, ty: usize) -> bool {
         self.types[ty].value
     }
 

@@ -801,6 +801,13 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    fn members_complete(&self, ty: EngineType) -> bool {
+        match ty {
+            EngineType::Qt(ty) => QtTypeOracle.members_complete(ty),
+            EngineType::Native(_) => self.members_checked(ty),
+        }
+    }
+
     fn members_warned(&self, ty: EngineType) -> bool {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.members_warned(ty),

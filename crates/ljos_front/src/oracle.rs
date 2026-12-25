@@ -165,10 +165,9 @@ pub trait TypeOracle {
     /// Whether a name written as a member of the type that it does not
     /// have is an error where it is written, not something left for the
     /// running program to find. The oracle says so of a type it describes
-    /// in full, as Qt's table does every type whose members it lists,
-    /// Ljós's own a value type, and an application's native type, whose
-    /// members are all registered. Qt fails to make an object a file binds
-    /// such a name on.
+    /// in full, as Qt's table does every type whose members it lists, and
+    /// an application's native type, whose members are all registered. Qt
+    /// fails to make an object a file binds such a name on.
     fn members_checked(&self, _ty: Self::Type) -> bool {
         false
     }
@@ -179,6 +178,14 @@ pub trait TypeOracle {
     /// asks `typeof Text.Nowhere` loads; an application's native type,
     /// described in full, says the name is wrong.
     fn reads_checked(&self, ty: Self::Type) -> bool {
+        self.members_checked(ty)
+    }
+
+    /// Whether the runtime has no member of the type but those the oracle
+    /// lists. A program that runs then refuses a file that gives it
+    /// another, also where that is only a warning in a file that is
+    /// checked ([`members_warned`](Self::members_warned)).
+    fn members_complete(&self, ty: Self::Type) -> bool {
         self.members_checked(ty)
     }
 
@@ -635,13 +642,18 @@ impl TypeOracle for QtTypeOracle {
 
     fn members_checked(&self, ty: QtType) -> bool {
         // Ljós's own table describes what the runtime has, which may lack
-        // a member Qt has: a name it does not list may still be right. The
-        // members of a value type (`font`, `coordinate`) are all of them.
-        self.members_known(ty) && (!ty.0.is_own || has_value_members(ty))
+        // a member Qt has: a name it does not list may still be right.
+        !ty.0.is_own && self.members_known(ty)
+    }
+
+    fn members_complete(&self, ty: QtType) -> bool {
+        // An object of Ljós's may be given what only Qt has and run
+        // without. A value (`font`, `coordinate`) is its members.
+        self.members_checked(ty) || (self.members_known(ty) && has_value_members(ty))
     }
 
     fn members_warned(&self, ty: QtType) -> bool {
-        self.members_known(ty) && ty.0.is_own && !has_value_members(ty)
+        ty.0.is_own && self.members_known(ty)
     }
 
     fn is_unlisted(&self, ty: QtType) -> bool {

@@ -40,8 +40,9 @@ pub enum Lack<T> {
     /// `signal` a handler of the name would handle.
     Member { of: T, signal: Option<String> },
     /// What is before it is a number, a string, a list or a `var`: no file
-    /// gives a member to any of them.
-    Any { type_name: String },
+    /// gives a member to any of them. `of` is the type of the runtime whose
+    /// property holds it; None where a file declares that.
+    Any { of: Option<T>, type_name: String },
 }
 
 /// The property at the end of a path, past any alias of it.
@@ -148,6 +149,7 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
                 return (step.is_list || has_no_members(&end)).then(|| Missing {
                     at: i + 1,
                     lack: Lack::Any {
+                        of: end.of,
                         type_name: last(&end.type_name).to_owned(),
                     },
                 });

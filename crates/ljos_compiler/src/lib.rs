@@ -759,14 +759,15 @@ pub fn compile_project_with<O: TypeOracle>(
 /// Compiles every QML file under each of `roots` against the types
 /// `oracle` knows, each keyed from its own root ([`Project::load_roots`]).
 ///
-/// This and the two above are a check: `Name.qml` beside `Name.ljos` is an
-/// error in both files. A run reads the one and says it left the other
-/// out: [`compile_roots_to_run`].
+/// This and the two above are a check ([`Project::set_only_checked`]):
+/// `Name.qml` beside `Name.ljos` is an error in both files. A run reads the
+/// one and says it left the other out: [`compile_roots_to_run`].
 pub fn compile_roots_with<O: TypeOracle>(
     roots: &[&Path],
     oracle: O,
 ) -> Result<Vec<FileResult>, Error> {
-    let project = Project::load_roots(roots, oracle)?;
+    let mut project = Project::load_roots(roots, oracle)?;
+    project.set_only_checked(true);
     compile_project_files(project, false, Clash::Error)
 }
 

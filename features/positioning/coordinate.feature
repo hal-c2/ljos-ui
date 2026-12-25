@@ -272,34 +272,6 @@ Feature: A coordinate on the Earth
       | An animation of such a one | NumberAnimation on c.isValid { to: 1 } | is a read-only property |
       | Text for a number          | c.latitude: "x"                        | number expected         |
 
-  # Qt does not load the file. Ljós makes a file's object without what a value cannot be given and
-  # says so, for a coordinate as for a font.
-  @qt-diverges
-  Scenario Outline: A file that gives <what> loads without it
-    Given the file "Place.qml":
-      """qml
-      import QtQuick
-      import QtPositioning
-      Item {
-        property geoCoordinate c
-        c.latitude: 5
-        <given>
-        property string is: [c.latitude, c.isValid].join()
-      }
-      """
-    And the QML:
-      """qml
-      import QtQuick
-      Loader { objectName: "loader"; property string is: item?.is ?? ""; source: "Place.qml" }
-      """
-    Then the property "is" of "loader" is "5,false"
-    And the log has a warning matching "Place\.qml:6:.*.isValid. is a read-only property"
-
-    Examples:
-      | what                          | given                                  |
-      | a member that is only read    | c.isValid: true                        |
-      | an animation of such a member | NumberAnimation on c.isValid { to: 1 } |
-
   Scenario: A state gives members of a coordinate and takes them back
     Given the QML:
       """qml
