@@ -1,0 +1,242 @@
+# Sources:
+#   https://doc.qt.io/qt-6/qml-list.html
+#   https://doc.qt.io/qt-6/qqmllistproperty.html
+#   https://github.com/hal-c2/ljos-ui/issues/1911
+# The Qt docs do not say what a list does with a length it has no entries for, or which functions
+# of an array a list whose entries are not replaced has. Every scenario was run on Qt.
+# Verified on Qt 6.11.2 and 6.12.1, but for what the notes below say.
+
+@qt-parity
+Feature: The list of a native type made longer, and put in another order
+  A list that has room for a null is filled with them. Any other says that it has none, and stays
+  as it is. The lists that are the item tree have no way to replace an entry, so what would move
+  one is refused before it starts.
+
+  Rule: Longer without a push
+
+    Scenario Outline: <type>.<list>, <act>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property <type> host: <type> {}
+          property Component one: Component { <entry> { objectName: "i" } }
+          function act() {
+            const l = host.<list>, i = one.createObject(root)
+            l.push(one.createObject(root, { objectName: "a" }))
+            l.push(one.createObject(root, { objectName: "b" }))
+            let got
+            try { <act>; got = "ok" } catch (e) { got = String(e) }
+            const all = Array.from(l, o => o ? o.objectName : "null")
+            seen = got + ": " + (all.join("") || "none")
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples: A list with room for a null
+        | type       | list         | entry           | act                             | seen           |
+        | Item       | states       | State           | l.length = 4                    | ok: abnullnull |
+        | Item       | states       | State           | Array.prototype.push.call(l, i) | ok: abnull     |
+        | StateGroup | states       | State           | l.length = 3                    | ok: abnull     |
+        | Transition | animations   | NumberAnimation | l.length = 3                    | ok: abnull     |
+        | Gradient   | stops        | GradientStop    | l.length = 3                    | ok: abnull     |
+        | Path       | pathElements | PathLine        | l.length = 3                    | ok: abnull     |
+
+      Examples: A list without
+        | type              | list            | entry           | act                             | seen                                            |
+        | Item              | children        | Item            | l.length = 3                    | TypeError: List doesn't append null objects: ab |
+        | Item              | children        | Item            | Array.prototype.push.call(l, i) | TypeError: List doesn't append null objects: ab |
+        | Item              | data            | Item            | l.length = 3                    | TypeError: List doesn't append null objects: ab |
+        | Item              | data            | Item            | Array.prototype.push.call(l, i) | TypeError: List doesn't append null objects: ab |
+        | Item              | transitions     | Transition      | l.length = 3                    | TypeError: List doesn't append null objects: ab |
+        | Item              | transitions     | Transition      | Array.prototype.push.call(l, i) | TypeError: List doesn't append null objects: ab |
+        | ParallelAnimation | animations      | NumberAnimation | l.length = 3                    | TypeError: List doesn't append null objects: ab |
+        | Pane              | contentChildren | Item            | l.length = 3                    | TypeError: List doesn't append null objects: ab |
+        | Pane              | contentChildren | Item            | Array.prototype.push.call(l, i) | TypeError: List doesn't append null objects: ab |
+        | ButtonGroup       | buttons         | Button          | l.length = 3                    | TypeError: List doesn't append null objects: ab |
+        | ButtonGroup       | buttons         | Button          | Array.prototype.push.call(l, i) | TypeError: List doesn't append null objects: ab |
+
+      Examples: A write past the end adds nothing and says nothing
+        | type        | list            | entry      | act             | seen   |
+        | Item        | children        | Item       | l[l.length] = i | ok: ab |
+        | Item        | children        | Item       | l[5] = i        | ok: ab |
+        | Item        | data            | Item       | l[l.length] = i | ok: ab |
+        | Item        | transitions     | Transition | l[l.length] = i | ok: ab |
+        | Pane        | contentChildren | Item       | l[l.length] = i | ok: ab |
+        | ButtonGroup | buttons         | Button     | l[l.length] = i | ok: ab |
+
+      Examples: Shorter, and as long as it is
+        | type        | list            | entry  | act          | seen     |
+        | Item        | states          | State  | l.length = 1 | ok: a    |
+        | Item        | children        | Item   | l.length = 1 | ok: a    |
+        | Item        | children        | Item   | l.length = 2 | ok: ab   |
+        | Item        | children        | Item   | l.pop()      | ok: a    |
+        | ButtonGroup | buttons         | Button | l.pop()      | ok: a    |
+        | Pane        | contentChildren | Item   | l.length = 0 | ok: none |
+
+    # Qt 6.11.2 lets a write past the end of `states` go without a word, as it does for every
+    # native list. 6.12.1 crashes there. Ljós does what 6.11.2 does.
+    @qt-diverges
+    Scenario Outline: A write past the end of <type>.<list>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property <type> host: <type> {}
+          property Component one: Component { <entry> {} }
+          function act() {
+            host.<list>[0] = one.createObject(root)
+            host.<list>[3] = one.createObject(root)
+            seen = "length " + host.<list>.length
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "length 0"
+      And the log has no warnings
+
+      Examples:
+        | type              | list       | entry           |
+        | Item              | states     | State           |
+        | Gradient          | stops      | GradientStop    |
+        | Transition        | animations | NumberAnimation |
+        | ParallelAnimation | animations | NumberAnimation |
+        | NumberAnimation   | targets    | Item            |
+
+  Rule: The functions of an array that move entries
+
+    Scenario Outline: <act> on <type>.<list>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property <type> host: <type> {}
+          property Component one: Component { <entry> {} }
+          function names(l) { return Array.from(l, o => o.objectName).join("") || "none" }
+          function act() {
+            const l = host.<list>, i = one.createObject(root, { objectName: "i" })
+            for (const n of ["a", "b", "c"]) l.push(one.createObject(root, { objectName: n }))
+            const by = (x, y) => x.objectName < y.objectName ? 1 : -1
+            let got
+            try { got = <act> } catch (e) { got = String(e) }
+            seen = (got && got.length !== undefined && typeof got !== "string" ? names(got)
+              : got && got.objectName || got) + " " + names(l)
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples: A list that is only kept
+        | type | list   | entry | act               | seen      |
+        | Item | states | State | l.splice(0, 0, i) | none iabc |
+        | Item | states | State | l.splice(0, 1, i) | a ibc     |
+        | Item | states | State | l.splice(1, 1)    | b ac      |
+        | Item | states | State | l.splice(-2)      | bc a      |
+        | Item | states | State | l.shift()         | a bc      |
+        | Item | states | State | l.unshift(i)      | 4 iabc    |
+        | Item | states | State | l.reverse()       | cba cba   |
+        | Item | states | State | l.sort(by)        | cba cba   |
+        | Item | states | State | l.fill(i, 1)      | aii aii   |
+
+      Examples: A list whose entries are not replaced
+        | type      | list              | entry | act               | seen                                                  |
+        | Item      | children          | Item  | l.splice(0, 0, i) | TypeError: List doesn't define a Replace function abc |
+        | Item      | children          | Item  | l.splice(0, 1)    | TypeError: List doesn't define a Replace function abc |
+        | Item      | children          | Item  | l.shift()         | TypeError: List doesn't define a Replace function abc |
+        | Item      | children          | Item  | l.unshift(i)      | TypeError: List doesn't define a Replace function abc |
+        | Item      | children          | Item  | l.sort(by)        | TypeError: List doesn't define a Replace function abc |
+        | Item      | data              | Item  | l.splice(0, 1)    | TypeError: List doesn't define a Replace function abc |
+        | Item      | resources         | Timer | l.splice(0, 1)    | TypeError: List doesn't define a Replace function abc |
+        | Flickable | flickableChildren | Item  | l.shift()         | TypeError: List doesn't define a Replace function abc |
+        | Item      | children          | Item  | (l[0] = i, l[0])  | a abc                                                 |
+
+      Examples: A list without room for a null loses the last entry
+        | type | list        | entry      | act               | seen     |
+        | Item | transitions | Transition | l.splice(0, 0, i) | none iab |
+        | Item | transitions | Transition | l.splice(0, 1, i) | a ibc    |
+        | Item | transitions | Transition | l.splice(0, 1)    | a bc     |
+
+    # Qt sorts `buttons` and `contentChildren` by replacing one entry after the other. An entry
+    # that is in the list already is not put in again, so sorting three leaves two, or one. Ljós
+    # keeps all of them.
+    @qt-diverges
+    Scenario Outline: <type>.<list> sorted keeps every entry
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          property <type> host: <type> {}
+          property Component one: Component { <entry> {} }
+          function act() {
+            const l = host.<list>
+            for (const n of ["a", "b", "c"]) l.push(one.createObject(root, { objectName: n }))
+            l.sort((x, y) => x.objectName < y.objectName ? 1 : -1)
+            seen = Array.from(l, o => o.objectName).join("")
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "cba"
+
+      Examples:
+        | type        | list      | entry    |
+        | ButtonGroup | buttons   | Button   |
+        | ActionGroup | actions   | Action   |
+        | Item        | transform | Rotation |
+
+    Scenario: A button taken out leaves the group
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property string seen: ""
+          ButtonGroup { id: group; buttons: [a, b] }
+          Button { id: a; checkable: true; checked: true }
+          Button { id: b; checkable: true }
+          function act() {
+            group.buttons.pop()
+            b.checked = true
+            seen = group.buttons.length + " " + a.checked + " " + b.checked + " " + (b.ButtonGroup.group === null)
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "1 true true true"
+
+    Scenario: A model loses its rows with its children
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          objectName: "root"
+          property string seen: ""
+          ObjectModel { id: rows; Item { objectName: "a" } Item { objectName: "b" } }
+          function act() {
+            rows.children.pop()
+            seen = rows.count + " " + rows.get(0).objectName + " " + rows.children.length
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "1 a 1"

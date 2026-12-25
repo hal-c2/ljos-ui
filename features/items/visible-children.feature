@@ -288,9 +288,9 @@ Feature: The children of an item that are visible
             list: function() { visibleChildren = root.children },
             item: function() { visibleChildren = a },
             alias: function() { through = [a] },
-            push: function() { visibleChildren.push(a) },
-            pop: function() { visibleChildren.pop() },
-            clear: function() { visibleChildren.length = 0 },
+            push: function() { visibleChildren.push(a) }, pop: function() { visibleChildren.pop() },
+            clear: function() { visibleChildren.length = 0 }, grow: function() { visibleChildren.length = 5 },
+            splice: function() { visibleChildren.splice(0, 1) }, unshift: function() { visibleChildren.unshift(a) },
             nothing: function() { if (a.visibleChildren.pop() !== undefined) throw "taken" }
           })
           function run(name) {
@@ -319,10 +319,13 @@ Feature: The children of an item that are visible
       Then the property "said" of "root" is "TypeError: List doesn't define <function> function; 1"
 
       Examples:
-        | name  | function     |
-        | push  | an Append    |
-        | pop   | a RemoveLast |
-        | clear | a RemoveLast |
+        | name    | function     |
+        | push    | an Append    |
+        | pop     | a RemoveLast |
+        | clear   | a RemoveLast |
+        | grow    | an Append    |
+        | splice  | a Replace    |
+        | unshift | an Append    |
 
     Scenario: Taking the last of a list that is empty is no change, so it is not refused
       When the method "run" of "root" is called with "nothing"
