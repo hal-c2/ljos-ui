@@ -788,7 +788,7 @@ pub(crate) fn read_item_image(e: &Engine, item: ObjectId) -> Option<ImageHandle>
         let size = kurbo::Size::new(f64::from(w), f64::from(h));
         let mut tree = RenderTree::new();
         let mut b = DisplayListBuilder::new();
-        rp.paint(size, &mut b);
+        rp.paint(size, 1.0, &mut b);
         tree.set_content(tree.root(), Some(b.finish_arc()));
         let snap = tree.compose(kurbo::Rect::from_origin_size((0.0, 0.0), size), 0);
         let mut r = VelloCpuReference::new(RasterConfig::default());

@@ -7,6 +7,7 @@ use common::*;
 use ljos_engine::{Atom, Value};
 use ljos_quick::enums::{layout_direction, loader_status, wrap_mode};
 use ljos_quick::{Column, Item, Loader, Rectangle, RectanglePaint, Row, Text};
+use ljos_render::{Border, DisplayListBuilder, DrawOp, kurbo};
 
 #[test]
 fn row_right_to_left_with_padding_spacing_and_skipped_children() {
@@ -276,6 +277,47 @@ fn rectangle_border_is_drawn_only_once_assigned() {
         Value::Color(ljos_engine::Color::BLACK),
     );
     assert_eq!(RectanglePaint::read(&e, r).border_width, 1.0);
+}
+
+/// Qt 6.12.1 at the scales 1, 1.25, 1.5, 1.75 and 2: a border is drawn a
+/// whole number of device pixels wide, and none is under half a logical
+/// pixel at any of them.
+#[test]
+fn a_border_is_aligned_to_device_pixels() {
+    let device = |width: f64| {
+        [1.0, 1.25, 1.5, 1.75, 2.0].map(|s| (Border::aligned_width(width, s) * s).round())
+    };
+    assert_eq!(device(0.49), [0.0; 5]);
+    assert_eq!(device(0.5), [1.0; 5]);
+    assert_eq!(device(1.0), [1.0, 1.0, 2.0, 2.0, 2.0]);
+    assert_eq!(device(1.4), [1.0, 2.0, 2.0, 2.0, 3.0]);
+    assert_eq!(device(2.5), [3.0, 3.0, 4.0, 4.0, 5.0]);
+    // Ljós's own: a scale under one loses no border.
+    assert_eq!(Border::aligned_width(1.0, 0.25), 4.0);
+    assert_eq!(Border::aligned_width(-1.0, 1.0), 0.0);
+    assert_eq!(Border::aligned_width(f64::NAN, 1.0), 0.0);
+}
+
+/// The border painted for a scale is the one aligned to its pixels, or
+/// with `pixelAligned` off the one given.
+#[test]
+fn a_rectangle_paints_its_border_for_the_scale() {
+    let e = engine();
+    let r = make::<Rectangle>(&e, None);
+    let drawn = |scale: f64| {
+        let mut b = DisplayListBuilder::new();
+        RectanglePaint::read(&e, r).paint(kurbo::Size::new(20.0, 20.0), scale, &mut b);
+        match b.finish_arc().ops() {
+            [DrawOp::Rect { border, .. }] => border.as_ref().map_or(0.0, |b| f64::from(b.width)),
+            ops => panic!("one rectangle: {ops:?}"),
+        }
+    };
+    assert_eq!(drawn(1.0), 0.0);
+    set(&e, r, "border.width", Value::Real(1.4));
+    assert_eq!([drawn(1.0), drawn(2.0)], [1.0, 1.5]);
+    set(&e, r, "border.pixelAligned", Value::Bool(false));
+    assert_eq!([drawn(1.0), drawn(2.0)], [f64::from(1.4_f32); 2]);
+    assert_eq!(num(&e, r, "border.width"), 1.4);
 }
 
 /// A rectangle makes no bindings for corners and `antialiasing` until

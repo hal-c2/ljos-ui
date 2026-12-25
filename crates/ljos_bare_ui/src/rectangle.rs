@@ -5,7 +5,7 @@
 
 use ljos_engine::{
     Color, Cx, Engine, EngineError, LjosObject, LjosType, MetaBuilder, MetaObject, ObjectId,
-    PropIndex, Provenance, Value, ljos_impl,
+    PropIndex, Provenance, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo::{Rect, Size};
 use ljos_render::{Border, DisplayListBuilder, DrawOp, Paint, Rgba};
@@ -104,6 +104,24 @@ pub struct RectangleBorder {
     pub width: f64,
     #[ljos(notify)]
     pub color: Color,
+    /// Whether the border is drawn a whole number of pixels wide
+    /// ([`Border::aligned_width`]).
+    #[ljos(notify, change = alignment_changed)]
+    pub pixel_aligned: bool,
+}
+
+/// The change hook of `border.pixelAligned`.
+///
+/// Qt 6.12: turning it off draws the default border, one pixel of black, on
+/// a rectangle given no width and no colour, and turning it on again leaves
+/// that border. So the width is given its own value, which is what draws a
+/// border (see [`paint`]).
+fn alignment_changed(cx: &Cx, aligned: PropIndex) {
+    let (e, rect) = (cx.engine, cx.this);
+    let [width, ..] = border_props();
+    if !e.read(rect, aligned).to_boolean() && is_unset(e, rect, width) {
+        let _ = e.write(rect, width, e.read(rect, width), WriteKind::Host);
+    }
 }
 
 impl Default for RectangleBorder {
@@ -111,6 +129,7 @@ impl Default for RectangleBorder {
         Self {
             width: 1.0,
             color: Color::BLACK,
+            pixel_aligned: true,
         }
     }
 }
@@ -128,17 +147,21 @@ pub fn face() -> &'static MetaObject {
     })
 }
 
-/// `border.width` and `border.color`: leaves of a group, at an index that
-/// holds on every type made from it.
-fn border_props() -> [PropIndex; 2] {
-    static PROPS: OnceLock<[PropIndex; 2]> = OnceLock::new();
+/// `border.width`, `border.color` and `border.pixelAligned`: leaves of a
+/// group, at an index that holds on every type made from it.
+fn border_props() -> [PropIndex; 3] {
+    static PROPS: OnceLock<[PropIndex; 3]> = OnceLock::new();
     *PROPS.get_or_init(|| {
         let m = Rectangle::static_meta();
         let leaf = |name| {
             m.property_index(name)
                 .expect("Rectangle has a border group")
         };
-        [leaf("border.width"), leaf("border.color")]
+        [
+            leaf("border.width"),
+            leaf("border.color"),
+            leaf("border.pixelAligned"),
+        ]
     })
 }
 
@@ -160,7 +183,7 @@ pub fn color_of(v: &Value) -> Color {
 /// Paints `obj`, a `Rectangle`, at `size` (tracked: the scene's content
 /// effect for the item calls it).
 pub fn paint(engine: &Engine, obj: ObjectId, size: Size, out: &mut DisplayListBuilder) {
-    let [border_width, border_color] = border_props();
+    let [border_width, border_color, border_aligned] = border_props();
     let radius = engine.read(obj, Rectangle::RADIUS.index).to_number();
     // Tracked: which branch is drawn hangs on whether a property was ever
     // given, and its first value may equal its default (`antialiasing:
@@ -189,7 +212,14 @@ pub fn paint(engine: &Engine, obj: ObjectId, size: Size, out: &mut DisplayListBu
     // author assigns its width or colour.
     let has_border = assigned(border_width) || assigned(border_color);
     let border = if has_border {
-        let width = engine.read(obj, border_width).to_number();
+        let given = engine.read(obj, border_width).to_number();
+        // Read only for a border: a device keeps no value for the others.
+        let width = if engine.read(obj, border_aligned).to_boolean() {
+            // The scene draws one device pixel to the logical one.
+            Border::aligned_width(given, 1.0)
+        } else {
+            given
+        };
         let color = color_of(&engine.read(obj, border_color));
         (width > 0.0 && color.a > 0).then(|| Border {
             width: width as f32,

@@ -12,7 +12,7 @@ use ljos_render::{
 };
 
 use crate::gradient::{GradientPaint, as_gradient};
-use crate::item::{Item, is_unset};
+use crate::item::{Item, is_unset, is_unset_tracked};
 
 /// `Rectangle` (QtQuick): a filled, optionally rounded and bordered box.
 #[derive(Debug, LjosObject)]
@@ -179,10 +179,18 @@ fn no_gradient(engine: &Engine, v: &Value) -> Option<String> {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "RectangleBorder", uncreatable)]
 pub struct RectangleBorder {
-    #[ljos(notify)]
+    // The scene follows `width` and `pixelAligned` by these hooks, and is
+    // told by `given` of a first value that equals the default, which draws
+    // a border where there was none.
+    #[ljos(notify, given = crate::scene::border_changed, change = crate::scene::border_changed)]
     pub width: f64,
-    #[ljos(notify)]
+    #[ljos(notify, given = crate::scene::border_changed)]
     pub color: Color,
+    /// Whether the border is drawn a whole number of device pixels wide
+    /// ([`RenderBorder::aligned_width`]). Off, a fraction of a pixel is
+    /// drawn as one: blended where the rectangle is antialiased.
+    #[ljos(notify, change = alignment_changed)]
+    pub pixel_aligned: bool,
     /// Dash, gap, dash, gap, each in border widths, as a ShapePath's
     /// `dashPattern` counts them. Empty, the border is solid. Ljós's own:
     /// Qt's Rectangle has no dashed border.
@@ -198,10 +206,26 @@ impl Default for RectangleBorder {
         Self {
             width: 1.0,
             color: Color::BLACK,
+            pixel_aligned: true,
             dash: Vec::new(),
             dash_offset: 0.0,
         }
     }
+}
+
+/// The change hook of `border.pixelAligned`.
+///
+/// Qt 6.12: turning it off draws the default border, one pixel of black, on
+/// a rectangle given no width and no colour, and turning it on again leaves
+/// that border. So the width is given its own value, which is what draws a
+/// border (see [`RectanglePaint`]).
+fn alignment_changed(cx: &Cx, aligned: ljos_engine::PropIndex) {
+    let (e, rect) = (cx.engine, cx.this);
+    let [width, ..] = border_props();
+    if !e.read(rect, aligned).to_boolean() && is_unset(e, rect, width) {
+        let _ = e.write(rect, width, e.read(rect, width), WriteKind::Host);
+    }
+    crate::scene::border_changed(cx, aligned);
 }
 
 /// What a Rectangle paints. Built by the scene's content effect, which is
@@ -214,25 +238,28 @@ pub struct RectanglePaint {
     /// is not kept: every item's record holds a paint, so what is not
     /// painted from costs every item.
     pub radii: [f64; 4],
+    /// As given: what is drawn also follows `border_aligned` and the scale
+    /// of the display it is painted for.
     pub border_width: f64,
     pub border_color: Color,
     /// The border's dashes in pixels and where in them it starts, or
     /// `None` for a solid border (see [`RectangleBorder::dash`]). Boxed:
     /// every item's record holds a paint, and few borders are dashed.
     pub border_dash: Option<Box<(Vec<f64>, f64)>>,
+    pub border_aligned: bool,
     pub antialiasing: bool,
     /// The gradient that is painted instead of `color`, when there is one
     /// and it has stops.
     pub gradient: Option<GradientPaint>,
 }
 
-/// `border.width`, `border.color`, `border.dash` and `border.dashOffset`
-/// of a Rectangle: leaves of a group, at an index that holds on every type
-/// made from it.
-fn border_props() -> [ljos_engine::PropIndex; 4] {
+/// `border.width`, `border.color`, `border.pixelAligned`, `border.dash` and
+/// `border.dashOffset` of a Rectangle: leaves of a group, at an index that
+/// holds on every type made from it.
+fn border_props() -> [ljos_engine::PropIndex; 5] {
     use ljos_engine::LjosType;
     use std::sync::OnceLock;
-    static PROPS: OnceLock<[ljos_engine::PropIndex; 4]> = OnceLock::new();
+    static PROPS: OnceLock<[ljos_engine::PropIndex; 5]> = OnceLock::new();
     *PROPS.get_or_init(|| {
         let m = <Rectangle as LjosType>::static_meta();
         let leaf = |name| {
@@ -242,6 +269,7 @@ fn border_props() -> [ljos_engine::PropIndex; 4] {
         [
             leaf("border.width"),
             leaf("border.color"),
+            leaf("border.pixelAligned"),
             leaf("border.dash"),
             leaf("border.dashOffset"),
         ]
@@ -251,7 +279,31 @@ fn border_props() -> [ljos_engine::PropIndex; 4] {
 impl RectanglePaint {
     /// Reads the paint properties (tracked).
     pub fn read(engine: &Engine, obj: ObjectId) -> Self {
-        let [border_width, border_color, border_dash, border_dash_offset] = border_props();
+        Self::read_with(engine, obj, true)
+    }
+
+    /// As [`RectanglePaint::read`], for the scene, which the hooks of
+    /// [`RectangleBorder`] tell of its width and alignment: a tracked read
+    /// of them costs each bordered rectangle a graph value.
+    pub(crate) fn read_in_scene(engine: &Engine, obj: ObjectId) -> Self {
+        Self::read_with(engine, obj, false)
+    }
+
+    fn read_with(engine: &Engine, obj: ObjectId, tracked: bool) -> Self {
+        let [
+            border_width,
+            border_color,
+            border_aligned,
+            border_dash,
+            border_dash_offset,
+        ] = border_props();
+        let hooked = |p: ljos_engine::PropIndex| {
+            if tracked {
+                engine.read(obj, p)
+            } else {
+                engine.untrack(|| engine.read(obj, p))
+            }
+        };
         let radius = engine.read(obj, Rectangle::RADIUS.index).to_number();
         let assigned = |p: ljos_engine::PropIndex| {
             !matches!(
@@ -271,7 +323,14 @@ impl RectanglePaint {
         ];
         // Qt reads `border.width` as 1 by default but draws no border until
         // the author assigns its width or colour (checked on qml6).
-        let has_border = assigned(border_width) || assigned(border_color);
+        let unset = |p| {
+            if tracked {
+                is_unset_tracked(engine, obj, p)
+            } else {
+                is_unset(engine, obj, p)
+            }
+        };
+        let has_border = !unset(border_width) || !unset(border_color);
         // A rectangle painted before it completes has no binding yet.
         let antialiasing = if assigned(Item::ANTIALIASING.index) {
             engine.read(obj, Item::ANTIALIASING.index).to_boolean()
@@ -279,7 +338,7 @@ impl RectanglePaint {
             radius > 0.0 || radii.iter().any(|r| *r > 0.0)
         };
         let width = if has_border {
-            engine.read(obj, border_width).to_number()
+            hooked(border_width).to_number()
         } else {
             0.0
         };
@@ -316,6 +375,7 @@ impl RectanglePaint {
                 _ => Color::TRANSPARENT,
             },
             border_dash,
+            border_aligned: !has_border || hooked(border_aligned).to_boolean(),
             antialiasing,
             gradient: as_gradient(engine, &engine.read(obj, Rectangle::GRADIENT.index))
                 .and_then(|g| GradientPaint::of(engine, g)),
@@ -329,10 +389,17 @@ impl RectanglePaint {
         self.radii.map(|r| r.clamp(0.0, half) as f32)
     }
 
-    pub fn paint(&self, size: kurbo::Size, out: &mut DisplayListBuilder) {
+    /// Paints the rectangle at `size` for a display `scale` device pixels
+    /// to the logical one.
+    pub fn paint(&self, size: kurbo::Size, scale: f64, out: &mut DisplayListBuilder) {
         let rect = kurbo::Rect::from_origin_size((0.0, 0.0), size);
         let radii = self.corner_radii(size);
-        let visible = self.border_width > 0.0 && self.border_color.a > 0;
+        let width = if self.border_aligned {
+            RenderBorder::aligned_width(self.border_width, scale)
+        } else {
+            self.border_width
+        };
+        let visible = width > 0.0 && self.border_color.a > 0;
         // A border too wide to leave a line to dash fills the rectangle,
         // as a solid one does.
         let dashed = self
@@ -340,11 +407,13 @@ impl RectanglePaint {
             .as_ref()
             .filter(|_| visible)
             .and_then(|dash| {
-                let (lengths, offset) = &**dash;
-                dashed_border(rect, radii, self.border_width, lengths, *offset)
+                // Counted in widths of the border as it is drawn.
+                let drawn = width / self.border_width;
+                let lengths: Vec<f64> = dash.0.iter().map(|l| l * drawn).collect();
+                dashed_border(rect, radii, width, &lengths, dash.1 * drawn)
             });
         let border = (visible && dashed.is_none()).then(|| RenderBorder {
-            width: self.border_width as f32,
+            width: width as f32,
             paint: Paint::Solid(to_rgba(self.border_color)),
         });
         let fill = match &self.gradient {
