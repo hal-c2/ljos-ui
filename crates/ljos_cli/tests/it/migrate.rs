@@ -632,6 +632,31 @@ fn a_write_that_fails_part_way_leaves_what_was_written_before_it_as_it_was() {
     assert!(entries.iter().all(|e| e["status"] == "failed"), "{report}");
 }
 
+/// The generated `.ljos/` is written last and undoes nothing: where it cannot
+/// be, the files stay lowered, the run says why and fails, and `ljos check`
+/// writes it once it can.
+#[test]
+fn a_generated_directory_that_cannot_be_written_undoes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Z.qml", USED);
+    write(dir.path(), "app/size.ts", SIZE);
+    write(dir.path(), "app/.ljos", "in the way\n");
+    let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("cannot write "), "{err}");
+    assert!(!err.contains("no file is lowered"), "{err}");
+    assert!(out.ends_with("1 files, 1 lowered, 0 kept\n"), "{out}");
+    let there = |name: &str| dir.path().join("app").join(name).exists();
+    assert!(there("Z.ljos") && there("size.lts") && there("tsconfig.json"));
+    assert!(!there("Z.qml") && !there("size.ts"));
+    assert_eq!(read(dir.path(), "app/.ljos"), "in the way\n");
+
+    std::fs::remove_file(dir.path().join("app/.ljos")).unwrap();
+    let (status, out, err) = ljos(dir.path(), &["check", "app"]);
+    assert_eq!(status, 0, "{out}{err}");
+    assert!(there(".ljos/types/size.d.lts.ts"), "{out}{err}");
+}
+
 /// A file in Ljós's API whose new name cannot be written where it is named
 /// keeps its name and is in the report as failed; the others are lowered.
 #[cfg(unix)]
