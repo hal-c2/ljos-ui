@@ -1259,17 +1259,19 @@ fn what_qt_says_of_a_type_ljos_has() {
             };
             // What a type takes from its base is not known of one whose base
             // is not.
+            // `singleton` and `attaches` are asked of Qt's table itself: the
+            // oracle answers them from Ljós's description with either table.
             let (attaches, default_property) = if undescribed(ty.0) {
                 (ljos.attaches, ljos.default_property.clone())
             } else {
                 (
-                    oracle.attached(ty).is_some(),
+                    ty.0.attached().is_some(),
                     oracle.default_property(ty).map(str::to_owned),
                 )
             };
             let qt = Facts {
                 creatable: ty.0.is_creatable,
-                singleton: oracle.is_singleton(ty),
+                singleton: ty.0.is_singleton,
                 attaches,
                 default_property,
             };

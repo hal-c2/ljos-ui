@@ -54,6 +54,13 @@
 //! (a part of a style Ljós has no file for, or one added since `ljos.txt`
 //! was written) is marked [`Type::is_unlisted`], for the compiler to warn of.
 //!
+//! What goes into a file's IR is Ljós's own to say, whichever table is read:
+//! code compiled ahead of time is found by the IR, so one file has to have
+//! one IR in every build. That is the module a type is named by
+//! ([`Type::own_module`]), the types behind an import ([`built_names`]) and
+//! what the name of each is ([`Type::is_built_singleton`],
+//! [`Type::built_attached`]).
+//!
 //! `LJOS_QT_TYPES=/path/to/types.txt` at build time takes Qt's table from
 //! elsewhere; `LJOS_QT_TYPES=none` builds without one on a machine that has
 //! it.
@@ -327,6 +334,15 @@ pub fn type_of_class(class: &str) -> Option<&'static Type> {
     table.classes.get(class).map(|index| &table.types[*index])
 }
 
+/// The names a file that imports the module `uri` has types by that Ljós
+/// builds, each once, in order: what Ljós's own table lists, whichever table
+/// the build reads. Qt's modules bring some of those types by other imports
+/// (`Easing` is `QtQml`'s too), and a list of what is behind an import is in
+/// a file's IR, which must not depend on the table (#1898).
+pub fn built_names(uri: &str) -> Vec<&'static str> {
+    table().built_names(uri).into_iter().collect()
+}
+
 /// The types of the module `uri` that are native and not QML files: of Qt's
 /// description, what a runtime has to have of it. None when the table has no
 /// such module.
@@ -365,6 +381,15 @@ pub struct Module {
     /// Described by Ljós's own table, not by Qt's.
     pub is_own: bool,
     exports: HashMap<&'static str, usize>,
+    /// Where Qt's table describes the module, what Ljós's own lists of it.
+    listed: Option<Listed>,
+}
+
+/// What Ljós's own table lists of a module that Qt's describes.
+#[derive(Debug, Default)]
+struct Listed {
+    names: Vec<&'static str>,
+    imports: Vec<Import>,
 }
 
 #[derive(Debug)]
@@ -391,17 +416,31 @@ pub enum ImportKind {
     Optional,
 }
 
+/// Those of a module's imports that bring their modules' types with its own.
+fn followed(imports: &[Import]) -> impl Iterator<Item = &Import> {
+    let chooses = imports
+        .iter()
+        .any(|import| import.kind == ImportKind::Optional);
+    imports.iter().filter(move |import| match import.kind {
+        ImportKind::Always => true,
+        ImportKind::Default => chooses,
+        ImportKind::Optional => false,
+    })
+}
+
 impl Module {
     /// The imports that bring their modules' types with this one's.
     fn followed(&self) -> impl Iterator<Item = &Import> {
-        let chooses = self
-            .imports
-            .iter()
-            .any(|import| import.kind == ImportKind::Optional);
-        self.imports.iter().filter(move |import| match import.kind {
-            ImportKind::Always => true,
-            ImportKind::Default => chooses,
-            ImportKind::Optional => false,
+        followed(&self.imports)
+    }
+
+    /// The imports Ljós's own table follows from this module, which are
+    /// not all Qt's: none of a module only Qt's table has.
+    fn followed_here(&self) -> impl Iterator<Item = &Import> {
+        followed(match &self.listed {
+            Some(listed) => &listed.imports,
+            None if self.is_own => &self.imports,
+            None => &[],
         })
     }
 
@@ -484,6 +523,9 @@ pub struct Type {
     /// types (`font.scaleWithSystem`) are there, with what they hold, and
     /// so are the ones Qt's lists too, which are Qt's ([`Type::additions`]).
     added: Vec<Arc<Type>>,
+    /// Of a type of Ljós's own table that Qt's describes ([`added`](Self::added)):
+    /// whether it, or what it is built on there, attaches anything.
+    own_attaches: bool,
     /// Of a QML file Qt's table names but does not describe (the parts of
     /// a style, `CheckIndicator`), the type Ljós's own file is built on:
     /// the runtime has what that has.
@@ -578,10 +620,39 @@ impl Type {
     /// `QtQuick` in Ljós's own. A file that imports that module has this
     /// type by its name, as it was matched by that name.
     pub fn own_module(&'static self) -> Option<&'static str> {
-        self.added
-            .iter()
-            .find(|own| own.name == self.name)
-            .map(|own| own.module)
+        self.own().map(|own| own.module)
+    }
+
+    /// Ljós's own description of the type, where Qt's table describes it.
+    fn own(&self) -> Option<&Type> {
+        let mut added = self.added.iter();
+        added.find(|own| own.name == self.name).map(|own| &**own)
+    }
+
+    /// Whether the name of the type is, in Ljós, the one object there is of
+    /// it. Qt has an object for the keys of `Easing`, and its table says so;
+    /// Ljós has the type itself for them, with either table.
+    pub fn is_built_singleton(&self) -> bool {
+        self.own().map_or(self.is_singleton, |own| own.is_singleton)
+    }
+
+    /// What the type attaches where Ljós attaches anything by its name.
+    ///
+    /// Qt's table lists for a type what the C++ class it is built on
+    /// attaches, and Qt gives the type no such thing: `Row` is built on
+    /// `Positioner`, and `Row.isFirstItem` is undefined. Ljós's own
+    /// description has it right with either table.
+    pub fn built_attached(&'static self) -> Option<&'static Type> {
+        self.built_attached_in(table())
+    }
+
+    /// [`built_attached`](Self::built_attached) in `table`, which a test may
+    /// write itself.
+    fn built_attached_in(&'static self, table: &'static Table) -> Option<&'static Type> {
+        if self.own().is_some_and(|own| !own.own_attaches) {
+            return None;
+        }
+        self.attached_in(table)
     }
 
     /// Whether the type is, or inherits, one of `classes`. The same type has
@@ -614,7 +685,13 @@ impl Type {
     /// `Layout.fillWidth` is a property of `Layout`'s attached type, which is
     /// `RowLayout`'s too.
     pub fn attached(&'static self) -> Option<&'static Type> {
-        self.find(false, &|ty| ty.attached.map(|index| &table().types[index]))
+        self.attached_in(table())
+    }
+
+    fn attached_in(&'static self, table: &'static Table) -> Option<&'static Type> {
+        self.find_in(table, false, &|ty| {
+            ty.attached.map(|index| &table.types[index])
+        })
     }
 
     /// Whether `Name.member` is of what the type attaches. A `PathView`
@@ -1067,6 +1144,44 @@ impl Table {
         }
     }
 
+    /// [`built_names`] in this table.
+    fn built_names(&self, uri: &str) -> std::collections::BTreeSet<&'static str> {
+        let mut names = std::collections::BTreeSet::new();
+        self.names_listed(uri, &mut names, &mut Vec::new());
+        let elsewhere = BUILT_ELSEWHERE.iter().filter(|(of, _, _)| *of == uri);
+        names.extend(elsewhere.map(|(_, name, _)| *name));
+        names
+    }
+
+    fn names_listed(
+        &self,
+        uri: &str,
+        names: &mut std::collections::BTreeSet<&'static str>,
+        seen: &mut Vec<&'static str>,
+    ) {
+        let Some(module) = self.modules.get(uri) else {
+            return;
+        };
+        if seen.contains(&module.uri) {
+            return;
+        }
+        seen.push(module.uri);
+        // What Ljós builds here for another module is that one's.
+        let is_here = |name: &&str| {
+            !BUILT_ELSEWHERE
+                .iter()
+                .any(|(_, ty, home)| *home == uri && ty == name)
+        };
+        match &module.listed {
+            Some(listed) => names.extend(listed.names.iter().copied().filter(is_here)),
+            None if module.is_own => names.extend(module.exports.keys().copied().filter(is_here)),
+            None => {}
+        }
+        for import in module.followed_here() {
+            self.names_listed(import.module, names, seen);
+        }
+    }
+
     /// The type a description means by `Module.Name`: what `Name` is in a
     /// file that imports `Module`.
     fn type_meant(&self, named: &str) -> Option<usize> {
@@ -1147,6 +1262,8 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                 passed_over = is_own && table.modules.contains_key(module);
                 if passed_over {
                     over.modules.push(module);
+                    let qt = table.modules.get_mut(module).expect("a module");
+                    qt.listed = Some(Listed::default());
                     continue;
                 }
                 let empty = Module {
@@ -1154,11 +1271,15 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                     imports: Vec::new(),
                     is_own,
                     exports: HashMap::new(),
+                    listed: None,
                 };
                 table.modules.insert(module, empty);
             }
             (0, _) => {}
-            (1, "import") if passed_over => {}
+            (1, "import") if passed_over => {
+                let import = read_import(words);
+                listed(&mut table, module).imports.push(import);
+            }
             (1, "type") if passed_over => {
                 let (class, name) = (word(), word());
                 keeping = kept.contains(class);
@@ -1176,6 +1297,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
             }
             (1, name) if passed_over => {
                 let class = word();
+                listed(&mut table, module).names.push(name);
                 // A type Ljós builds here for a module Qt's table describes
                 // (`RuntimeLoader` of `QtQuick3D.AssetUtils`) is that
                 // module's, as in Qt: kept here too, it would be a second
@@ -1199,7 +1321,12 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                 match member {
                     "attached" => ty.attached = Some(word()),
                     "prototype" => ty.prototype = Some((word(), word() == "named")),
-                    "is" => ty.ty.is_template |= words.any(|flag| flag == "template"),
+                    "is" => {
+                        for flag in words {
+                            ty.ty.is_template |= flag == "template";
+                            ty.ty.is_singleton |= flag == "singleton";
+                        }
+                    }
                     _ => {
                         if read_member(&mut ty.ty, member, words) {
                             over.named.push((at, ty.ty.properties.len() - 1));
@@ -1208,14 +1335,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                 }
             }
             (1, "import") => {
-                let import = Import {
-                    module: word(),
-                    kind: match word() {
-                        "default" => ImportKind::Default,
-                        "optional" => ImportKind::Optional,
-                        _ => ImportKind::Always,
-                    },
-                };
+                let import = read_import(words);
                 table
                     .modules
                     .get_mut(module)
@@ -1307,7 +1427,7 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     // construction: a class two different own types claim keeps neither
     // (`None`), rather than whichever came first.
     let mut own_of_class: HashMap<&'static str, Option<usize>> = HashMap::new();
-    for (at, property) in over.named {
+    for (at, property) in std::mem::take(&mut over.named) {
         let written = over.types[at].ty.properties[property].type_name;
         let meant = table.type_meant(written);
         if let Some(class) = meant.map(|index| table.types[index].class) {
@@ -1325,6 +1445,11 @@ fn read(qt: &'static str, own: &'static str) -> Table {
             property.type_name = class;
             property.is_component = class::COMPONENT.contains(&class);
         }
+    }
+    let brought = over.brought(&table);
+    over.exports.extend(brought);
+    for at in 0..over.types.len() {
+        over.types[at].ty.own_attaches = over.attaches(&table, at);
     }
     let (described, over_links): (Vec<Arc<Type>>, Vec<_>) = over
         .types
@@ -1431,6 +1556,25 @@ fn read(qt: &'static str, own: &'static str) -> Table {
     }
     table.shrink();
     table
+}
+
+/// What Ljós's own table lists of the module `uri`, which Qt's describes.
+fn listed<'t>(table: &'t mut Table, uri: &str) -> &'t mut Listed {
+    let module = table.modules.get_mut(uri).expect("a module");
+    module.listed.get_or_insert_default()
+}
+
+/// The rest of an `import` line.
+fn read_import(mut words: std::str::SplitAsciiWhitespace<'static>) -> Import {
+    let mut word = || words.next().unwrap_or("");
+    Import {
+        module: word(),
+        kind: match word() {
+            "default" => ImportKind::Default,
+            "optional" => ImportKind::Optional,
+            _ => ImportKind::Always,
+        },
+    }
 }
 
 /// Puts each `(module, name, class)` in its module's exports.
@@ -1546,6 +1690,89 @@ struct PassedOver {
     named: Vec<(usize, usize)>,
 }
 
+impl PassedOver {
+    /// The types Ljós's own table has in a passed-over module only by an
+    /// import of it, where Qt's module exports one of its own: Qt's
+    /// Universal has a `BusyIndicator.qml`, and Ljós's gives Basic's. They
+    /// are what Ljós builds for those names, as the ones the module lists.
+    fn brought(&self, table: &Table) -> Vec<(&'static str, &'static str, &'static str)> {
+        let mut classes = HashMap::new();
+        for (module, name, class) in &self.exports {
+            classes.insert((*module, *name), *class);
+        }
+        let mut brought = Vec::new();
+        for uri in &self.modules {
+            let module = &table.modules[uri];
+            for (name, index) in &module.exports {
+                if table.types[*index].is_own || classes.contains_key(&(*uri, *name)) {
+                    continue;
+                }
+                let mut seen = vec![*uri];
+                let class = module
+                    .followed_here()
+                    .find_map(|import| own_class(table, &classes, import.module, name, &mut seen));
+                brought.extend(class.map(|class| (*uri, *name, class)));
+            }
+        }
+        brought
+    }
+
+    /// Whether the type at `at`, or one it is built on, attaches anything.
+    fn attaches(&self, table: &Table, at: usize) -> bool {
+        let mut at = at;
+        // The chains are short; a bound keeps a table that loops from hanging.
+        for _ in 0..64 {
+            let over = &self.types[at];
+            if over.attached.is_some() {
+                return true;
+            }
+            let Some((class, named)) = over.prototype else {
+                return false;
+            };
+            let Some(base) = self.classes.get(class) else {
+                // One read as it is, beside Qt's.
+                let base = if named {
+                    table.type_meant(class)
+                } else {
+                    table.classes.get(class).copied()
+                };
+                return std::iter::successors(base, |index| table.types[*index].prototype)
+                    .take(64)
+                    .any(|index| table.types[index].attached.is_some());
+            };
+            at = *base;
+        }
+        false
+    }
+}
+
+/// The class Ljós's own table gives `name` in a file that imports `uri`,
+/// where `classes` are the passed-over modules' own.
+fn own_class(
+    table: &Table,
+    classes: &HashMap<(&'static str, &'static str), &'static str>,
+    uri: &'static str,
+    name: &'static str,
+    seen: &mut Vec<&'static str>,
+) -> Option<&'static str> {
+    if seen.contains(&uri) {
+        return None;
+    }
+    seen.push(uri);
+    let module = table.modules.get(uri)?;
+    if let Some(class) = classes.get(&(uri, name)) {
+        return Some(*class);
+    }
+    if module.is_own
+        && let Some(index) = module.exports.get(name)
+    {
+        return Some(table.types[*index].class);
+    }
+    module
+        .followed_here()
+        .find_map(|import| own_class(table, classes, import.module, name, seen))
+}
+
 /// A type of the class `class`, named `name` where it has a QML name, of
 /// the module `module`, with nothing in it yet.
 fn new_type(class: &'static str, name: &'static str, is_own: bool, module: &'static str) -> Type {
@@ -1573,6 +1800,7 @@ fn new_type(class: &'static str, name: &'static str, is_own: bool, module: &'sta
         extension_is_namespace: false,
         attached: None,
         added: Vec::new(),
+        own_attaches: false,
         stands_on: None,
         is_unlisted: false,
         is_built: is_own,
