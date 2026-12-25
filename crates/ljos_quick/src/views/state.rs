@@ -70,9 +70,24 @@ pub(crate) struct Geo {
     pub buffer: f64,
     pub margin_begin: f64,
     pub margin_end: f64,
+    /// Whether rows are asked to run from right to left, and from bottom to
+    /// top: a list is laid out anew for either, whichever way it runs.
+    pub asked: [bool; 2],
 }
 
 impl Geo {
+    /// Whether a view laid out by `was` has to put every row anew for this:
+    /// how far outside what is shown rows are kept moves none.
+    pub fn lays_anew(&self, was: &Geo) -> bool {
+        let kept = Geo {
+            buffer: was.buffer,
+            margin_begin: was.margin_begin,
+            margin_end: was.margin_end,
+            ..*self
+        };
+        kept != *was
+    }
+
     pub fn lines(&self, rows: usize) -> usize {
         rows.div_ceil(self.per_line.max(1))
     }
@@ -357,6 +372,15 @@ pub(crate) struct ViewState {
     pub slots: RefCell<Vec<Slot>>,
     /// The delegates of the last pass with the logical span of each.
     pub placed: RefCell<Vec<(usize, ObjectId, f64, f64)>>,
+    /// What the last pass laid out by.
+    pub laid_by: Cell<Option<Geo>>,
+    /// The sections it laid out: the property, the criteria, the delegate.
+    pub laid_sections: RefCell<Option<(String, bool, Option<ObjectId>)>>,
+    /// The rows of the model changed since: every row is put anew.
+    pub rows_changed: Cell<bool>,
+    /// Something else moved a row the view had put, and the view goes by
+    /// where its rows are until it puts them all anew.
+    pub loose: Cell<bool>,
     /// Where row 0 starts and the last row ends, measured or estimated.
     pub start: Cell<f64>,
     pub end: Cell<f64>,
@@ -534,6 +558,10 @@ impl Default for ViewState {
             heading: Cell::new(0.0),
             slots: RefCell::default(),
             placed: RefCell::default(),
+            laid_by: Cell::new(None),
+            laid_sections: RefCell::default(),
+            rows_changed: Cell::new(false),
+            loose: Cell::new(false),
             start: Cell::new(0.0),
             end: Cell::new(0.0),
             header: Cell::new(None),
@@ -645,6 +673,10 @@ impl ViewState {
         *self.pending.borrow_mut() = None;
         self.sent.set(None);
         self.avg.set(0.0);
+        self.loose.set(false);
+        if self.grid.get() {
+            self.start.set(0.0);
+        }
     }
 
     /// Where the row of `line` starts as far as the last pass knows: where
@@ -684,6 +716,7 @@ mod tests {
             buffer: 320.0,
             margin_begin: 0.0,
             margin_end: 0.0,
+            asked: [false, reversed],
         }
     }
 
@@ -699,6 +732,30 @@ mod tests {
         let f = geo(false);
         assert_eq!(f.in_content(60.0, 20.0), 60.0);
         assert_eq!(f.viewport(40.0), 40.0);
+    }
+
+    #[test]
+    fn only_what_moves_rows_lays_them_out_anew() {
+        let g = geo(false);
+        let kept = Geo {
+            buffer: 0.0,
+            margin_begin: 5.0,
+            margin_end: 5.0,
+            ..g
+        };
+        assert!(!kept.lays_anew(&g));
+        assert!(Geo { spacing: 2.0, ..g }.lays_anew(&g));
+        let wider = Geo {
+            view_cross: 210.0,
+            ..g
+        };
+        assert!(wider.lays_anew(&g));
+        // Right to left moves no row of a vertical list, and still.
+        let mirrored = Geo {
+            asked: [true, false],
+            ..g
+        };
+        assert!(mirrored.lays_anew(&g));
     }
 
     #[test]

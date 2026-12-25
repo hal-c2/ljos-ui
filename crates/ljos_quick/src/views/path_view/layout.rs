@@ -10,7 +10,10 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Engine, LogLevel, ModelChange, ObjectId, Urgency, Value, ViewHost};
+use ljos_engine::{
+    DelegateSource, Engine, LogLevel, ModelChange, ObjectId, PropIndex, Urgency, Value, ViewHost,
+    WriteKind,
+};
 use ljos_render::kurbo;
 
 use super::track::Track;
@@ -213,6 +216,9 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &State) {
     }
     let mut current_item = None;
     if let Some(f) = &frame {
+        let owned = d
+            .model()
+            .is_none_or(|m| m.delegate_source() == DelegateSource::View);
         for &i in &rows {
             let Some((obj, _)) = d.request(e, i, Urgency::Now) else {
                 continue;
@@ -220,7 +226,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &State) {
             if !is_item(e, obj) {
                 continue;
             }
-            place(e, f, obj, i);
+            place(e, f, obj, i, owned);
             if let Some(att) = attached_of(e, obj) {
                 tell(e, view, st, i, att);
             }
@@ -246,21 +252,27 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &State) {
     highlight(e, view, st, frame.as_ref());
 }
 
-/// Centres `obj` on its row's point.
-fn place(e: &Engine, f: &Frame, obj: ObjectId, row: usize) {
+/// Centres `obj` on its row's point. `owned`: no other view shows it.
+fn place(e: &Engine, f: &Frame, obj: ObjectId, row: usize, owned: bool) {
     let at = f.track.point(f.len_of(row));
     let w = rd(e, obj, Item::WIDTH.index);
     let h = rd(e, obj, Item::HEIGHT.index);
-    warn(
-        e,
-        "x",
-        write_placed(e, obj, Item::X.index, Value::Real(at.x - w / 2.0)),
-    );
-    warn(
-        e,
-        "y",
-        write_placed(e, obj, Item::Y.index, Value::Real(at.y - h / 2.0)),
-    );
+    put_on_path(e, obj, "x", Item::X.index, at.x - w / 2.0, owned);
+    put_on_path(e, obj, "y", Item::Y.index, at.y - h / 2.0, owned);
+}
+
+/// Qt 6.12: the path takes a delegate's place over. A binding the delegate
+/// has for it is gone, where a list or a layout leaves it. A row the model
+/// brings keeps it (a Ljós choice): what shows the row after the path has
+/// it as it was declared.
+fn put_on_path(e: &Engine, obj: ObjectId, name: &str, p: PropIndex, at: f64, owned: bool) {
+    let at = Value::Real(at);
+    let put = if owned && e.is_bound(obj, p) {
+        e.write_internal(obj, p, at, WriteKind::Imperative)
+    } else {
+        write_placed(e, obj, p, at)
+    };
+    warn(e, name, put);
 }
 
 /// The highlight is made of its component and goes where the current row
@@ -316,7 +328,7 @@ fn highlight(e: &Engine, view: ObjectId, st: &State, f: Option<&Frame>) {
         );
     }
     if let (Some(item), Some(f), Some(row)) = (item, f, f.and_then(|f| f.current)) {
-        place(e, f, item, row);
+        place(e, f, item, row, true);
     }
 }
 

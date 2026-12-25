@@ -227,6 +227,31 @@ fn anchored(engine: &Engine, obj: ObjectId) -> bool {
     engine.authored(obj, &lines, (1 << lines.len()) - 1) != 0
 }
 
+/// Whether `obj`'s anchors say where it is along `axis` (0 across, 1 down).
+pub(crate) fn places(engine: &Engine, obj: ObjectId, axis: usize) -> bool {
+    let a = AnchorProps::get();
+    let lines = if axis == 0 {
+        [
+            a.fill,
+            a.center_in,
+            a.left,
+            a.right,
+            a.horizontal_center,
+            a.horizontal_center,
+        ]
+    } else {
+        [
+            a.fill,
+            a.center_in,
+            a.top,
+            a.bottom,
+            a.vertical_center,
+            a.baseline,
+        ]
+    };
+    engine.authored(obj, &lines, (1 << lines.len()) - 1) != 0
+}
+
 /// Stops following `obj`'s anchors for a scene that no longer shows it;
 /// the geometry they gave it stays.
 pub(crate) fn unfollow(engine: &Engine, obj: ObjectId) {

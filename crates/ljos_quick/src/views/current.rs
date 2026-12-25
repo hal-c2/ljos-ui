@@ -395,7 +395,16 @@ pub(crate) fn sync(
         }
     });
     for axis in [X, Y] {
-        let to = pass::rd(e, item, pass::pos_prop(axis));
+        // Qt 6.12: a list puts its highlight at 0 across, wherever the row
+        // is, and only when it is new; a grid's goes where the cell is.
+        let to = if g.grid || axis == g.main {
+            pass::rd(e, item, pass::pos_prop(axis))
+        } else {
+            if !st.placing.get() || crate::anchors::places(e, h, axis) {
+                continue;
+            }
+            0.0
+        };
         let at_once = st.placing.get();
         send(e, view, st, h, axis, to, at_once, (velocity, duration));
     }
