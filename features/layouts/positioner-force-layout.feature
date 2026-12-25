@@ -4,7 +4,8 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-grid.html#forceLayout-method
 #   https://doc.qt.io/qt-6/qml-qtquick-flow.html#forceLayout-method
 #   https://github.com/hal-c2/ljos-ui/issues/1648
-# Verified on Qt 6.11.2 (qml6); what a second forceLayout() does (1648) on Qt 6.12.1, whose
+#   https://github.com/hal-c2/ljos-ui/issues/1822
+# Verified on Qt 6.11.2 (qml6); what a second forceLayout() does (1648, 1822) on Qt 6.12.1, whose
 # docs do not say that it does nothing until something it reads has changed.
 
 @qt-parity
@@ -245,6 +246,87 @@ Feature: A positioner lays its children out at once when told to
       | Row  | child left and came back         | first.parent = root; first.parent = positioner          | 0    |
       | Row  | padding changed                  | positioner.leftPadding = 4                              | 14   |
       | Grid | columns changed                  | positioner.columns = 3                                  | 10   |
+
+  Scenario Outline: A <kind> told to lay out before its first frame, after its <what>, puts a moved child back
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property string seen: ""
+        Component.onCompleted: {
+          positioner.forceLayout()
+          second.<axis> = 99
+          positioner.forceLayout()
+          seen = second.<axis> + " "
+          <change>
+          positioner.forceLayout()
+          seen += second.<axis> + " "
+          second.<axis> = 99
+          positioner.forceLayout()
+          seen += second.<axis>
+        }
+        <kind> {
+          id: positioner<size>
+          Rectangle { id: first; width: 10; height: 10 }
+          Rectangle { id: second; width: 10; height: 10 }
+        }
+      }
+      """
+    Then the property "seen" of "root" is "99 <seen> 99"
+
+    Examples:
+      | kind   | size                    | axis | what                             | change                                                | seen |
+      | Row    |                         | x    | spacing changed there and back   | positioner.spacing = 5; positioner.spacing = 0        | 10   |
+      | Column |                         | y    | spacing changed there and back   | positioner.spacing = 5; positioner.spacing = 0        | 10   |
+      | Grid   |                         | x    | spacing changed there and back   | positioner.spacing = 5; positioner.spacing = 0        | 10   |
+      | Flow   | ; width: 40; height: 40 | x    | spacing changed there and back   | positioner.spacing = 5; positioner.spacing = 0        | 10   |
+      | Row    |                         | x    | padding changed there and back   | positioner.padding = 5; positioner.padding = 0        | 10   |
+      | Row    |                         | x    | child was resized there and back | first.width = 20; first.width = 10                    | 10   |
+      | Column |                         | y    | child was hidden and shown       | first.visible = false; first.visible = true           | 10   |
+      | Flow   | ; width: 40; height: 40 | x    | child was hidden and shown       | first.visible = false; first.visible = true           | 10   |
+      | Row    |                         | x    | child left and came back         | first.parent = root; first.parent = positioner        | 0    |
+      | Grid   |                         | x    | columns changed there and back   | positioner.columns = 1; positioner.columns = -1       | 10   |
+      | Flow   | ; width: 40; height: 40 | x    | width changed there and back     | positioner.width = 20; positioner.width = 40          | 10   |
+      | Row    |                         | x    | spacing was written as it was    | positioner.spacing = 0                                | 99   |
+      | Row    |                         | x    | child changed its opacity        | first.opacity = 0; first.opacity = 1                  | 99   |
+
+  # The frame after a pass a script asked for is no pass of its own.
+  Scenario Outline: A <kind> told to lay out before its first frame keeps in it what a script moved since
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        width: 400; height: 400
+        property string seen: ""
+        function look() { seen = second.x + "" }
+        Component.onCompleted: {
+          positioner.forceLayout()
+          second.x = 99
+          <change>
+        }
+        <kind> {
+          id: positioner
+          width: 200
+          Rectangle { id: first; width: 10; height: 10 }
+          Rectangle { id: second; width: 10; height: 10 }
+        }
+      }
+      """
+    When 100 milliseconds pass
+    And the method "look" of "root" is called
+    Then the property "seen" of "root" is "<seen>"
+
+    Examples:
+      | kind | change                                         | seen |
+      | Row  |                                                | 99   |
+      | Grid |                                                | 99   |
+      | Row  | positioner.spacing = 5; positioner.spacing = 0 | 10   |
+      | Grid | positioner.spacing = 5; positioner.spacing = 0 | 10   |
 
   Scenario Outline: A <kind> told to lay out leaves alone what a script moves after that, later on too
     Given the QML:
