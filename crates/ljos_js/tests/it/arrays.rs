@@ -192,3 +192,31 @@ fn a_proxy_of_an_array_is_an_object_not_an_array() {
         JsValue::Bool(true)
     );
 }
+
+/// Emptying an array that has a hole deletes its entries one by one, and
+/// QuickJS moves the ones left as it goes: none may be passed by.
+#[test]
+fn an_array_with_a_hole_is_shortened_whole() {
+    let host = JsHost::new(JsConfig::default()).unwrap();
+    let src = "\
+        export function shorten(count, to) {\n\
+          const t = Array.from({ length: count }, (_, i) => i);\n\
+          t[count * 2] = 'far';\n\
+          t.name = 'kept';\n\
+          t.length = to;\n\
+          const left = Object.keys(t).join();\n\
+          t[count * 2] = 'new';\n\
+          return left + ' ' + t.length;\n\
+        }\n";
+    let m = host.load_module("shorten.js", src).unwrap();
+    for count in [4, 7, 8, 9, 20, 100] {
+        for to in [0, 1, count / 2] {
+            let left: String = (0..to).map(|i| format!("{i},")).collect();
+            assert_eq!(
+                call(&host, &m, "shorten", &[count.into(), to.into()]),
+                JsValue::String(format!("{left}name {}", count * 2 + 1)),
+                "{count} entries shortened to {to}"
+            );
+        }
+    }
+}
