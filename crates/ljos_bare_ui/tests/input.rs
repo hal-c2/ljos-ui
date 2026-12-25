@@ -537,7 +537,7 @@ Item {
         width: 24
         height: 24
         containmentMask: Item { width: 18; height: 24 }
-        Tap { onTapped: root.log += "left " }
+        Tap { objectName: "leftTap"; onTapped: root.log += "left " }
     }
 
     Item {
@@ -567,6 +567,7 @@ Item {
             height: 20
             containmentMask: Item { x: -20; y: -20; width: 60; height: 60 }
             Tap {
+                objectName: "dotTap"
                 gesturePolicy: Tap.ReleaseWithinBounds
                 onTapped: root.log += "dot "
             }
@@ -592,6 +593,45 @@ fn a_finger_finds_an_item_where_its_containment_mask_says() {
         app.tap(x, y);
         let log = app.read("root", "log").to_js_string();
         assert_eq!(log.as_str(), heard, "at {x}, {y}");
+    }
+}
+
+/// Off its item is off its mask for a tap that is let go, whatever the
+/// policy. A margin is around the rectangle and takes in the whole of it,
+/// and a mask that reaches further still counts.
+#[test]
+fn a_tap_let_go_off_the_containment_mask_is_no_tap() {
+    for policy in 0..4 {
+        for (tap, margin, from, to, heard) in [
+            ("leftTap", 0.0, 34, 37, "left "),
+            ("leftTap", 0.0, 34, 38, ""),
+            ("leftTap", 0.0, 34, 40, ""),
+            ("leftTap", 1.0, 34, 40, "left "),
+            ("leftTap", -4.0, 34, 37, "left "),
+            ("leftTap", -4.0, 34, 40, ""),
+            ("dotTap", 0.0, 84, 82, "dot "),
+            ("dotTap", 5.0, 84, 82, "dot "),
+            ("dotTap", 5.0, 84, 78, ""),
+        ] {
+            let app = load(MASKED);
+            let y = if tap == "dotTap" { 110 } else { 30 };
+            let handler = app.find(tap);
+            app.engine
+                .write_by_name(handler, "gesturePolicy", Value::Int(policy))
+                .expect("gesturePolicy");
+            app.engine
+                .write_by_name(handler, "margin", Value::Real(margin))
+                .expect("margin");
+            app.touch(Phase::Down, from, y);
+            app.touch(Phase::Move, to, y);
+            app.touch(Phase::Up, to, y);
+            let log = app.read("root", "log").to_js_string();
+            assert_eq!(
+                log.as_str(),
+                heard,
+                "{tap}, policy {policy}, margin {margin}, let go at {to}"
+            );
+        }
     }
 }
 

@@ -200,6 +200,31 @@ Feature: The pointer finds an item where its containment mask says it is
       When the user moves the pointer to 152, 150
       Then the property "pressed" of "tap" is false
 
+    # The item ends at x 200, its mask at 150. A margin is around the item's
+    # rectangle and takes in the whole of it.
+    Scenario Outline: A tap let go at <x> with a margin of <margin> under policy <policy>
+      When the property "gesturePolicy" of "tap" is set to <policy>
+      And the property "margin" of "tap" is set to <margin>
+      And the user presses the pointer at 146, 150
+      And the user moves the pointer to <x>, 150
+      And the user releases the pointer at <x>, 150
+      Then the property "taps" of "root" is <taps>
+
+      Examples:
+        | policy | margin | x   | taps |
+        | 0      | 0      | 149 | 1    |
+        | 1      | 0      | 149 | 1    |
+        | 2      | 0      | 149 | 1    |
+        | 3      | 0      | 149 | 1    |
+        | 0      | 0      | 150 | 0    |
+        | 1      | 0      | 150 | 0    |
+        | 2      | 0      | 150 | 0    |
+        | 3      | 0      | 150 | 0    |
+        | 0      | 1      | 153 | 1    |
+        | 2      | 1      | 153 | 1    |
+        | 0      | -4     | 149 | 1    |
+        | 0      | -4     | 153 | 0    |
+
   Rule: Beyond the item's own bounds
 
     Background:
@@ -377,6 +402,39 @@ Feature: The pointer finds an item where its containment mask says it is
         | x   | count |
         | 50  | 1     |
         | 150 | 0     |
+
+    # As in the rule above, Qt mostly passes over an item outside its bounds.
+    @qt-diverges
+    Scenario Outline: A tap in a mask larger than its item, let go at <x> with a margin of <margin> under policy <policy>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          width: 300; height: 300
+          property int taps: 0
+          Item {
+            x: 100; y: 100; width: 40; height: 40
+            containmentMask: Item { x: -20; y: -20; width: 80; height: 80 }
+            TapHandler { gesturePolicy: <policy>; margin: <margin>; onTapped: root.taps += 1 }
+          }
+        }
+        """
+      When the user presses the pointer at 84, 120
+      And the user moves the pointer to <x>, 120
+      And the user releases the pointer at <x>, 120
+      Then the property "taps" of "root" is <taps>
+
+      Examples:
+        | policy                         | margin | x  | taps |
+        | TapHandler.DragThreshold       | 0      | 82 | 1    |
+        | TapHandler.DragThreshold       | 5      | 82 | 1    |
+        | TapHandler.DragThreshold       | 0      | 78 | 0    |
+        | TapHandler.DragThreshold       | 5      | 78 | 0    |
+        | TapHandler.ReleaseWithinBounds | 0      | 82 | 1    |
+        | TapHandler.ReleaseWithinBounds | 5      | 82 | 1    |
+        | TapHandler.ReleaseWithinBounds | 5      | 78 | 0    |
 
     Scenario Outline: A DropArea is entered where its mask is
       Given the QML:
