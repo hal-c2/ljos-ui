@@ -64,6 +64,9 @@ fn only_a_child_is_put_straight_in() {
     e.list_append(a, KIDS, b).unwrap();
     let got = e.list_insert_before(a, KIDS, c, b);
     assert!(matches!(got, Err(EngineError::NotPlaced(_))), "{got:?}");
+    let change = e.list_difference(a, KIDS, [b, c].into_iter()).unwrap();
+    let got = e.list_splice(a, KIDS, &change);
+    assert!(matches!(got, Err(EngineError::NotPlaced(_))), "{got:?}");
     assert_eq!((kids(&e, a), kids(&e, b)), (vec![b], vec![]));
 
     // Written whole, watched or not: what is no child is left out.

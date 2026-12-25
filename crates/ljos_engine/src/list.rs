@@ -599,7 +599,7 @@ impl Engine {
 
     /// Whether `item` may be put straight in the list property `prop` of
     /// `obj`: in a list of placed children only when it is one.
-    fn check_placed(
+    pub(crate) fn check_placed(
         &self,
         obj: ObjectId,
         prop: PropIndex,

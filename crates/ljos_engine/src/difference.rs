@@ -95,13 +95,18 @@ impl Engine {
     }
 
     /// Makes a change [`Engine::list_difference`] found, without the
-    /// property's hooks. The list is changed where it is, in one change.
+    /// property's hooks. The list is changed where it is, in one change. It
+    /// takes the objects [`Engine::list_push`] takes, and none of them when
+    /// it refuses one.
     pub fn list_splice(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         change: &Difference,
     ) -> Result<(), EngineError> {
+        for item in &change.put {
+            self.check_placed(obj, prop, *item)?;
+        }
         self.list_edit(obj, prop, &|items| {
             let from = change.at.min(items.len());
             let to = from.saturating_add(change.gone).min(items.len());
