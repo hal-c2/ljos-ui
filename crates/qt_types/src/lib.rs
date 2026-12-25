@@ -826,6 +826,7 @@ impl Type {
                 && self.class != "QtQml.Qt"
                 && self.find(false, &|ty| ty.is_value.then_some(())).is_none()
                 && (self.is_creatable
+                    || self.is_singleton
                     || self.prototype.is_some()
                     || self.attached.is_some()
                     || !self.properties.is_empty()

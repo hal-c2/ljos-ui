@@ -2184,3 +2184,29 @@ fn a_value_and_a_name_of_enums_alone_have_no_destroy() {
     let qt = ty("QtQml", "Qt");
     assert_eq!(qt.has_unlisted_method(DESTROY), !qt.is_own);
 }
+
+/// A singleton's name stands for its one object, whatever the type declares.
+/// Measured on Qt 6.12 and on Ljós: `typeof Kinds.destroy` is `function` for
+/// a singleton that declares an enum alone, and `undefined` for a type that
+/// is none.
+#[test]
+fn a_singleton_of_enums_alone_has_destroy() {
+    let table: &'static Table = Box::leak(Box::new(read(
+        "\
+module Shared
+\tKinds QKinds
+\tCodec QCodec
+\ttype QKinds Kinds
+\t\tis singleton uncreatable
+\t\tenum Kind Audio Video
+\ttype QCodec Codec
+\t\tis uncreatable
+\t\tenum Kind Audio Video
+",
+        "",
+    )));
+    for (class, destroy) in [("QKinds", true), ("QCodec", false)] {
+        let ty = &table.types[table.classes[class]];
+        assert_eq!(ty.has_unlisted_method(DESTROY), destroy, "{class}");
+    }
+}
