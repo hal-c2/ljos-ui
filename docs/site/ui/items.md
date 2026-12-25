@@ -127,11 +127,13 @@ The dots are 8 pixels wide with 24-pixel targets that would overlap. Each mask g
 
 ## Rectangle, corners and antialiasing
 
-`Rectangle` paints a filled box with an optional border and rounded corners. Its defaults are `color: "#ffffff"`, `radius: 0`, `border.width: 1` and `border.color: "#000000"`, where `border` is a grouped `RectangleBorder` property. A `Rectangle` reports its colour as lowercase hex, so `"#0000FF"` reads back as `"#0000ff"`.
+`Rectangle` paints a filled box with an optional border and rounded corners. Its defaults are `color: "#ffffff"`, `radius: 0`, `border.width: 1`, `border.color: "#000000"` and `border.pixelAligned: true`, where `border` is a grouped `RectangleBorder` property. A `Rectangle` reports its colour as lowercase hex, so `"#0000FF"` reads back as `"#0000ff"`.
 
 You can set `radius` to a value larger than the box, or round individual corners with `topLeftRadius`, `topRightRadius`, `bottomLeftRadius` and `bottomRightRadius`. Each corner defaults to `radius`: a corner that has not been given its own value follows `radius` when `radius` is bound or changed later, while a corner given an explicit value keeps it when `radius` changes.
 
 `antialiasing` is `false` for a plain `Item` and for a `Rectangle` with `radius: 0`, and `true` for a `Rectangle` with a radius or corner radius (as well as for `Text`). Once you assign a value to `antialiasing`, your value stays even if the radius changes. `smooth` is `true` on every item by default and can be set to `false` on a `Rectangle`.
+
+The border is drawn a whole number of the display's pixels wide, so that its edge is sharp: `border.width: 1.4` draws one pixel at a scale of 1 and three at a scale of 2, and a width under half a pixel draws no border. `border.width` still reads as the value you gave. Set `border.pixelAligned: false` to draw the width as it is, with the last part of a pixel blended when the rectangle is antialiased, as for a border that grows in an animation.
 
 To draw the border in dashes, list their lengths in `border.dash`: dash, gap, dash, gap, each in border widths, as a `ShapePath`'s `dashPattern` counts them. `border.dash: [3, 2]` on a 1 pixel border draws 3 pixels on and 2 off, and `[1, 1]` draws a dotted line. The dashes follow the rounded corners, and they are stretched or shrunk a little so that a whole number of them goes around the box. `border.dashOffset` moves them along it, also in border widths. The fill shows between the dashes. The default, an empty list, draws a solid border. Qt's `Rectangle` has no dashed border; this is Ljós's own.
 
