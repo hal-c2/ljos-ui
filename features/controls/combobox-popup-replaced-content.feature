@@ -637,3 +637,65 @@ Feature: The rows of a popup list whose content item was replaced
       And 100 milliseconds pass
       And the method "look" of "root" is called
       Then the property "seen" of "root" is "0,1,2"
+
+  # Qt 6.12.1 crashes on proxies whose rows come from each other.
+  Rule: A view of proxies that are each other's model, beside the control
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property Item box; property int beside: -1; property string seen: ""; property int picked: -1
+          component NumberRow: ItemDelegate { width: 90; height: 20; text: index }
+          SortFilterProxyModel { id: first }
+          SortFilterProxyModel { id: second; model: first }
+          ListView { id: list; y: 200; width: 90; height: 60; model: second; delegate: Item { height: 20 } }
+          ComboBox { id: combo; model: 3; delegate: NumberRow {} popup: Popup { contentItem: Column {} } onActivated: index => root.picked = index }
+          SearchField { id: search; suggestionModel: 3; delegate: NumberRow {} popup: Popup { contentItem: Column {} } onActivated: index => root.picked = index }
+          function open(kind) { box = kind === "combo" ? combo : search; box.popup.open() }
+          function join() { first.model = second }
+          function rows() { return Array.from(box.popup.contentItem.children).filter(k => k.text !== undefined).sort((a, b) => a.y - b.y) }
+          function look() { seen = rows().map(k => k.text).join(","); beside = list.count }
+          function pick(row) { rows().find(r => r.text === row).clicked() }
+        }
+        """
+
+    @ljos-only
+    Scenario Outline: The <kind> opens with its rows, and the proxies have none
+      When the method "join" of "root" is called
+      And 100 milliseconds pass
+      And the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the log has a warning matching "QML SortFilterProxyModel: its model has its rows from this one"
+      And the property "beside" of "root" is 0
+      And the property "seen" of "root" is "0,1,2"
+      When the method "pick" of "root" is called with "1"
+      Then the property "picked" of "root" is 1
+
+      Examples:
+        | kind   |
+        | combo  |
+        | search |
+
+    @ljos-only
+    Scenario Outline: The open <kind> keeps its rows once the proxies are joined
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "join" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the log has a warning matching "QML SortFilterProxyModel: its model has its rows from this one"
+      And the property "beside" of "root" is 0
+      And the property "seen" of "root" is "0,1,2"
+      When the method "pick" of "root" is called with "1"
+      Then the property "picked" of "root" is 1
+
+      Examples:
+        | kind   |
+        | combo  |
+        | search |

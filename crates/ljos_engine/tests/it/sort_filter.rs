@@ -129,3 +129,59 @@ Item {
     let inst = h.find(root, "inst");
     assert_eq!(h.get(inst, "count").to_number(), 2.0, "log: {:?}", h.log());
 }
+
+/// Proxies that would have their rows from themselves: the last to be
+/// given its model has none, and says so.
+#[test]
+fn a_proxy_takes_no_model_that_has_its_rows_from_it() {
+    let itself = "SortFilterProxyModel { id: a; objectName: \"a\"; model: a }";
+    let pair = "SortFilterProxyModel { id: a; objectName: \"a\"; model: b }
+  SortFilterProxyModel { id: b; model: a }";
+    let three = "SortFilterProxyModel { id: a; objectName: \"a\"; model: b }
+  SortFilterProxyModel { id: b; model: c }
+  SortFilterProxyModel { id: c; model: a }";
+    for proxies in [itself, pair, three] {
+        let h = engine();
+        let root = h.load(&format!(
+            "import QtQuick
+import QtQml.Models
+Item {{
+  {proxies}
+  Instantiator {{ objectName: \"inst\"; model: a; QtObject {{}} }}
+}}
+"
+        ));
+        let inst = h.find(root, "inst");
+        assert_eq!(h.get(inst, "count").to_number(), 0.0, "{proxies}");
+        let warnings = h.warnings();
+        assert_eq!(warnings.len(), 1, "{proxies}: {warnings:?}");
+        assert!(
+            warnings[0].contains("QML SortFilterProxyModel: its model has its rows from this one"),
+            "{warnings:?}"
+        );
+    }
+}
+
+#[test]
+fn a_proxy_that_refused_its_model_takes_another() {
+    let h = engine();
+    let root = h.load(&PLAIN.replace(
+        "sorters: [rs]; filters: [vf] }",
+        "sorters: [rs]; filters: [vf] }
+  SortFilterProxyModel { id: over; objectName: \"over\"; model: pm }",
+    ));
+    let e = &h.engine;
+    let (pm, over) = (h.find(root, "pm"), h.find(root, "over"));
+    let shown = e.object_model(over).expect("the proxy object is a model");
+    assert_eq!(names(&h, &shown), "abc");
+    let source = h.get(pm, "model");
+
+    h.set(pm, "model", Value::Object(over));
+    assert_eq!(shown.row_count(), 0);
+    let warnings = h.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+
+    h.set(pm, "model", source);
+    assert_eq!(names(&h, &shown), "abc");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
