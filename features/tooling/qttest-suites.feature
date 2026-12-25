@@ -461,6 +461,151 @@ Feature: Test files, test cases and what they import
         | A    |
         | N    |
 
+    # What a module takes types alone from is gone from what it runs, and it is still checked
+    # against it (#1888). Qt has no TypeScript.
+    @ljos-only
+    Scenario Outline: A module outside the directory of the tests has the types it imports
+      Given the file "lib/types.ts":
+        """ts
+        export interface Entry { title: string }
+        """
+      And the file "lib/<module>":
+        """ts
+        <import>
+        export function entry(): <type> { return { title: "a" } }
+        """
+      And the file "tests/tst_far.ljos":
+        """ljos
+        import QtTest
+        import "../lib/<module>" as Lib
+        TestCase {
+          name: "Far"
+          function test_it() { const title: string = Lib.entry().title; compare(title, "a") }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        PASS   : Far::test_it()
+        """
+      And the test run exits with status 0
+
+      Examples:
+        | module | import                                                                           | type    |
+        | a.ts   | import type { Entry } from "./types.ts"                                          | Entry   |
+        | a.ts   | import { type Entry } from "./types.ts"                                          | Entry   |
+        | a.ts   | import { Entry } from "./types.ts"                                               | Entry   |
+        | a.ts   | import type * as T from "./types.ts"                                             | T.Entry |
+        | a.ts   | import type { Entry } from "./types.ts"; export type { Entry } from "./types.ts" | Entry   |
+        | a.lts  | import type { Entry } from "./types.ts"                                          | Entry   |
+
+    @ljos-only
+    Scenario: The types a module outside the directory of the tests imports have the types they import
+      Given the file "lib/deep/title.ts":
+        """ts
+        export type Title = "a" | "b"
+        """
+      And the file "lib/types.ts":
+        """ts
+        import type { Title } from "./deep/title.ts"
+        export interface Entry { title: Title }
+        """
+      And the file "lib/a.ts":
+        """ts
+        import type { Entry } from "./types.ts"
+        export function entry(): Entry { return { title: "c" } }
+        """
+      And the file "tests/tst_far.ljos":
+        """ljos
+        import QtTest
+        import "../lib/a.ts" as Lib
+        TestCase {
+          name: "Far"
+          function test_it() { compare(Lib.entry().title, "a") }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        FAIL!  : tst_far::compile() `title` is `"a" | "b"`; this gives it `"c"`
+        """
+      And the test run exits with status 1
+
+    @ljos-only
+    Scenario Outline: A JavaScript file outside the directory of the tests has the declarations beside it
+      Given the file "lib/<script>":
+        """js
+        export function entry() { return { title: "a" } }
+        """
+      And the file "lib/<declarations>":
+        """ts
+        import type { Entry } from "./types.ts"
+        export function entry(): Entry
+        """
+      And the file "lib/types.ts":
+        """ts
+        export interface Entry { title: string }
+        """
+      And the file "lib/a.ts":
+        """ts
+        export { entry } from "./<script>"
+        """
+      And the file "tests/tst_far.ljos":
+        """ljos
+        import QtTest
+        import "../lib/<imported>" as Lib
+        TestCase {
+          name: "Far"
+          function test_it() { const title: string = Lib.entry().title; compare(title, "a") }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        PASS   : Far::test_it()
+        """
+      And the test run exits with status 0
+
+      Examples:
+        | script | declarations | imported |
+        | b.js   | b.d.ts       | a.ts     |
+        | b.js   | b.d.ts       | b.js     |
+        | b.mjs  | b.d.mts      | a.ts     |
+
+    @ljos-only
+    Scenario: A Worker of a file outside the directory of the tests has the module it runs
+      Given the file "lib/double.ts":
+        """ts
+        export function onMessage(message: number): number { return message * 2 }
+        """
+      And the file "lib/Twice.ljos":
+        """ljos
+        Item {
+          id: root
+          property int shown: 0
+          function send(n: number) { worker.postMessage(n) }
+          Worker { id: worker; module: "./double.ts"; onMessage: (n) => root.shown = n }
+        }
+        """
+      And the file "tests/tst_far.ljos":
+        """ljos
+        import QtTest
+        import "../lib"
+        Item {
+          Twice { id: twice }
+          TestCase {
+            name: "Far"
+            function test_it() { twice.send(4); tryCompare(twice, "shown", 8) }
+          }
+        }
+        """
+      When the tests in "tests" are run
+      Then the test report has the lines:
+        """
+        PASS   : Far::test_it()
+        """
+      And the test run exits with status 0
+
     # The runner's project does not hold a file outside the tests' directory, so one a test
     # loads by its address is compiled as it is reached. Its address says its dialect: a
     # `.ljos` file is Ljós's API, and its `import Ljos.Ui` is not refused as a `.qml` file's

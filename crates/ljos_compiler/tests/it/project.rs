@@ -937,3 +937,69 @@ fn a_ljos_file_that_is_a_link_is_said_to_be_and_the_qml_one_is_not_read_for_it()
         ]
     );
 }
+
+/// What a project says it lacks is what its check goes by, not only what
+/// its scripts run: a module they take types alone from is gone from what
+/// runs (#1888).
+#[test]
+fn a_project_names_the_scripts_its_modules_take_types_alone_from() {
+    let unread = |files: &[(&str, &str)]| {
+        let mut project = ljos_compiler::Project::new(Runtime::new());
+        for (path, text) in files {
+            if path.ends_with(".d.ts") || path.ends_with(".d.mts") {
+                project.add_declarations(path, *text);
+            } else if project.add_file(path, *text).is_none() {
+                project.add_script(path, *text);
+            }
+        }
+        (project.unread_scripts(), project.unread_declarations())
+    };
+    for text in [
+        "import type { Entry } from \"./types.ts\";",
+        "import { type Entry } from \"./types.ts\";",
+        "import { Entry } from \"./types.ts\";",
+        "import type * as T from \"./types.ts\";",
+        "export type { Entry } from \"./types.ts\";",
+        "export { type Entry } from \"./types.ts\";",
+        "export type * from \"./types.ts\";",
+    ] {
+        for name in ["../lib/a.ts", "../lib/a.lts"] {
+            let (scripts, declarations) = unread(&[(name, text)]);
+            assert_eq!(scripts, ["../lib/types.ts"], "{name}: {text}");
+            assert!(declarations.is_empty(), "{name}: {text}");
+        }
+        // The declarations of a JavaScript file take types from others too.
+        let (scripts, _) = unread(&[("../lib/b.d.ts", text)]);
+        assert_eq!(scripts, ["../lib/types.ts"], "b.d.ts: {text}");
+    }
+
+    // A module with Ljós's syntax in it still names what it imports.
+    let matching = "import type { Kind } from \"./types.ts\"\n\
+                    export function size(kind: Kind): number {\n  \
+                    return match (kind) { when \"a\": 1; default: 2; }\n}\n";
+    for name in ["../lib/a.lts", "../lib/a.ts"] {
+        assert_eq!(unread(&[(name, matching)]).0, ["../lib/types.ts"], "{name}");
+    }
+
+    // A JavaScript file is wanted with the declarations beside it, and one
+    // the project has already is still asked for the declarations it lacks.
+    let file = ("Main.ljos", "import \"../lib/a.ts\" as Lib\nItem {}\n");
+    let script = ("../lib/a.ts", "export { entry } from \"./b.js\";");
+    assert_eq!(
+        unread(&[file, script]),
+        (vec!["../lib/b.js".into()], vec!["../lib/b.d.ts".into()])
+    );
+    let module = ("../lib/b.js", "export function entry() { return 1 }");
+    let (scripts, declarations) = unread(&[file, script, module]);
+    assert!(scripts.is_empty(), "{scripts:?}");
+    assert_eq!(declarations, ["../lib/b.d.ts"]);
+
+    // A classic script's `.import` lines name scripts, and what stands in
+    // no import names none.
+    let classic = ".import \"more.js\" as More\nfunction path() { return \"./no.js\" }\n";
+    assert_eq!(unread(&[("../lib/s.js", classic)]).0, ["../lib/more.js"]);
+
+    // What the Workers of a file run is a script the file names.
+    let worker = "Item { Worker { module: \"../lib/w.ts\"; onMessage: (n) => n } }\n";
+    assert_eq!(unread(&[("Main.ljos", worker)]).0, ["../lib/w.ts"]);
+}

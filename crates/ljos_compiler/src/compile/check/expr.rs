@@ -10592,6 +10592,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let arguments = self.type_arguments(arguments);
             return self.given_arguments(ty, &arguments, name, span);
         }
+        // A name the file imports is the module's type, even where it is
+        // one of TypeScript's library or of the type table too.
+        if let Some(ty) = self.module_type(&[name], span) {
+            let arguments = self.type_arguments(arguments);
+            return self.given_arguments(ty, &arguments, name, span);
+        }
         match (name, arguments) {
             ("Array", [elem]) => {
                 let elem = self.annot(elem);

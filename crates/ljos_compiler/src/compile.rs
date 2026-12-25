@@ -3675,6 +3675,21 @@ fn outside_project(key: &str) -> bool {
     key == ".." || key.starts_with("../") || key.starts_with('/')
 }
 
+/// The modules the Workers written in a file whose text is `source` run, as
+/// it writes them.
+pub(crate) fn worker_modules(source: &str) -> Vec<String> {
+    // Most files write no Worker, and are not parsed to learn so.
+    if !source.contains("Worker") {
+        return Vec::new();
+    }
+    let allocator = Allocator::default();
+    let lowered = ljos_syntax::parse_lowered(&allocator, source);
+    check::written_modules(&lowered.parsed.document)
+        .into_iter()
+        .map(|(path, _)| path.to_owned())
+        .collect()
+}
+
 /// The shaders the file `key` imports that are there and cannot be read
 /// ([`Project::unread_import`]).
 fn unread_shaders<O: TypeOracle>(

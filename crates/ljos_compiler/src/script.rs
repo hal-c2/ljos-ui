@@ -596,6 +596,19 @@ pub(crate) fn script_imports(source: &str) -> impl Iterator<Item = &str> {
         .filter_map(|directive| directive.kind.script())
 }
 
+/// The keys of the scripts the one at `key` names, whatever it takes from
+/// them: the modules of its imports and its `export … from`s, those of
+/// types alone too, or a classic script's `.import` lines.
+pub(crate) fn written_imports(key: &str, source: &str) -> Vec<String> {
+    if is_module(key) || module::is_javascript_module(key, source) {
+        return module::written_imports(key, source);
+    }
+    let directory = ljos_front::project::directory(key);
+    script_imports(source)
+        .map(|path| ljos_front::project::join(directory, path))
+        .collect()
+}
+
 /// A script's text with its `.pragma` and `.import` directives blank, which
 /// are not JavaScript: every position stays where it was.
 pub(crate) fn without_directives(source: &str) -> String {

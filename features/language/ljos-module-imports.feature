@@ -107,6 +107,135 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
         ljos: 1 errors
         """
 
+  Rule: A type imported by name is read wherever an annotation names it
+
+    Scenario: A function's annotations read a type imported by name
+      Given the file "rows.ts":
+        """ts
+        export type Row = { size: string }
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import { type Row } from "./rows.ts"
+        Item {
+          function takes(row: Row): void { console.log(row.nope) }
+          function gives(): Row { return { size: 1 } }
+          function holds(): void { const row: Row = { size: 2 }; console.log(row) }
+          function lists(rows: Row[]): string[] { return rows.map((row: Row) => row.nope) }
+          function maybe(row: Row | undefined): number { return row?.size ?? 0 }
+          onWidthChanged: { const row: Row = { size: 3 }; console.log(row) }
+          Timer { onTriggered: { const row: Row = { size: 4 }; console.log(row) } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:52: error: `nope` has no type: `{ size: string }` has no member of that name [ts-no-any]
+        Main.ljos:4:36: error: `size` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:5:47: error: `row.size` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:6:77: error: `nope` has no type: `{ size: string }` has no member of that name [ts-no-any]
+        Main.ljos:7:50: error: this function returns a number; this gives it a string or a number [ts-assign-type]
+        Main.ljos:8:40: error: `row.size` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:9:45: error: `row.size` is a string; this gives it a number [ts-assign-type]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
+        """
+
+    Scenario: A type imported by name is an argument, a bound and a part of another type
+      Given the file "rows.ts":
+        """ts
+        export type Row = { size: string }
+        export type Pair<T> = { first: T; second: T }
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import { type Row, type Pair as Two } from "./rows.ts"
+        Item {
+          function pair(two: Two<number>): string { return two.first }
+          function rows(two: Two<Row>): number { return two.first.size }
+          function few(two: Two): void { console.log(two) }
+          function map(by: Map<string, Row>): void { by.set("a", { size: 1 }) }
+          function made(): void { new Map<string, Row>().set("a", { size: 2 }) }
+          function bound<T extends Row>(row: T): number { return row.size }
+          function named(): void {
+            type Held = { row: Row }
+            const held: Held = { row: { size: 3 } }
+            console.log(held, { size: 4 } satisfies Row)
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:45: error: this function returns a string; this gives it a number [ts-assign-type]
+        Main.ljos:4:42: error: this function returns a number; this gives it a string [ts-assign-type]
+        Main.ljos:5:21: error: `Two` takes 1 type argument, and is given 0 [ts-assign-type]
+        Main.ljos:6:60: error: `value.size` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:7:61: error: `value.size` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:8:51: error: this function returns a number; this gives it a string [ts-assign-type]
+        Main.ljos:11:33: error: `held.row.size` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:12:25: error: `size` is a string; this gives it a number [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+    Scenario: An annotation that names what the module does not export as a type is an error
+      Given the file "rows.ts":
+        """ts
+        export type Row = { size: string }
+        export const row: Row = { size: "a" }
+        type Own = { size: string }
+        export const own: Own = { size: "b" }
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import { type Rows, type Own, row } from "./rows.ts"
+        Item {
+          function wrong(rows: Rows): void { console.log(rows) }
+          function kept(own: Own): void { console.log(own) }
+          function value(held: row): void { console.log(held) }
+          function read(held: typeof row): void { console.log(held.nope) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:3:24: error: `Rows` is not a type rows.ts exports: it exports the types `Row` [unknown-type]
+        Main.ljos:4:22: error: `Own` is not a type rows.ts exports: export it there (`export type Own`) [unknown-type]
+        Main.ljos:5:24: error: `row` is not a type rows.ts exports: it exports the types `Row` [unknown-type]
+        Main.ljos:6:60: error: `nope` has no type: `{ size: string }` has no member of that name [ts-no-any]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
+    Scenario: A type of the script's own hides an imported one, and an imported one hides the library's
+      Given the file "rows.ts":
+        """ts
+        export type Row = { size: string }
+        export type Request = { path: string }
+        """
+      And the file "Main.ljos" without its indentation:
+        """ljos
+        import { type Row, type Request } from "./rows.ts"
+        Item {
+          function own<Row>(row: Row): Row { return row }
+          function inner(): number {
+            type Row = { size: number }
+            const row: Row = { size: 1 }
+            return row.size
+          }
+          function sent(request: Request): string { return request.path }
+          function page(request: Request): string { return request.url }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:10:60: error: `url` has no type: `{ path: string }` has no member of that name [ts-no-any]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
   Rule: A file exports components, and another imports them by name
 
     Scenario: A file of components exports two, keeps one, and has no root

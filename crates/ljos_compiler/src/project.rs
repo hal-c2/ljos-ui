@@ -863,26 +863,49 @@ impl<O: TypeOracle> Project<O> {
         self.compat.as_ref().is_some_and(|l| l.wrote(path))
     }
 
-    /// The keys of the JavaScript files that the files and the scripts of
-    /// the project import and it does not have. What is added for them may
-    /// import others, so this is asked again after they are added.
+    /// The keys of the scripts that the files, the scripts and the
+    /// declarations of the project name and it does not have: what they
+    /// import, for its types alone too, as they are checked against it, and
+    /// the modules their Workers run. What is added for them may name
+    /// others, so this is asked again after they are added.
     pub fn unread_scripts(&self) -> Vec<String> {
-        let imported = self.scripts.iter().flat_map(|(key, text)| {
-            crate::script::lower("", key, text)
-                .imports
-                .into_iter()
-                .map(|import| import.key)
-        });
-        let wanted: BTreeSet<String> = self
-            .front
-            .imported_scripts()
-            .into_iter()
-            .chain(imported)
-            .collect();
-        wanted
+        self.named_scripts()
             .into_iter()
             .filter(|key| !self.scripts.contains_key(key))
             .collect()
+    }
+
+    /// The paths of the declarations (`calc.d.ts`) of the JavaScript files
+    /// that [`unread_scripts`](Self::unread_scripts) goes by, read already
+    /// or not, that the project does not have. A JavaScript file need not
+    /// have any, so one that is not there is no fault; one that is there may
+    /// name other scripts.
+    pub fn unread_declarations(&self) -> Vec<String> {
+        self.named_scripts()
+            .iter()
+            .filter_map(|key| crate::script::module::declarations_of(key))
+            .filter(|path| !self.declarations.contains_key(path))
+            .collect()
+    }
+
+    /// The keys of the scripts the files, the scripts and the declarations
+    /// name, each once.
+    fn named_scripts(&self) -> BTreeSet<String> {
+        let mut named: BTreeSet<String> = self.front.imported_scripts().into_iter().collect();
+        for (key, source) in &self.sources {
+            named.extend(
+                crate::compile::worker_modules(source)
+                    .iter()
+                    .map(|path| self.front.import_dir(key, path)),
+            );
+        }
+        for (key, text) in &self.scripts {
+            named.extend(crate::script::written_imports(key, text));
+        }
+        for (key, text) in &self.declarations {
+            named.extend(crate::script::module::written_imports(key, text));
+        }
+        named
     }
 
     /// Forgets the JavaScript file at `path`. A lowered file whose rows
