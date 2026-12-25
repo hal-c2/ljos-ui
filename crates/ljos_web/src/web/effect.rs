@@ -5,15 +5,18 @@
 //! - `effect(face, run, tell)` calls `run` while tracking, now and again
 //!   when something it read changed, and `tell` after each run, where
 //!   signals may be written. It returns what stops it, and stops by itself
-//!   with `face`.
+//!   with `face`; once stopped it calls neither.
+//!
+//! What a run may do, when that is told and how long an effect lives is
+//! `tells.rs`.
 
-use std::cell::{Cell, RefCell};
-use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::cell::RefCell;
 
 use js_sys::{Function, Reflect};
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast, JsValue};
+
+use crate::tells::Effects;
 
 use super::store::{
     ENGINE, Engine, EngineError, ObjectId, face_of, tell_all, tracking, untracked, while_reading,
@@ -23,18 +26,18 @@ use super::store::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NodeId(u32);
 
+/// One in the kernel. It may end in a call of its own `tell`: the glue frees
+/// a closure as its last call returns.
 struct Effect {
-    owner: ObjectId,
-    alive: Rc<Cell<bool>>,
     stop: Function,
     _run: Closure<dyn Fn()>,
     _tell: Closure<dyn Fn()>,
 }
 
-#[derive(Default)]
-struct Effects {
-    made: u32,
-    running: BTreeMap<u32, Effect>,
+impl Effect {
+    fn end(self) {
+        let _ = self.stop.call0(&JsValue::NULL);
+    }
 }
 
 struct Tools {
@@ -49,7 +52,7 @@ thread_local! {
             effect: None,
         })
     };
-    static EFFECTS: RefCell<Effects> = RefCell::default();
+    static EFFECTS: Effects<ObjectId, Effect> = const { Effects::new() };
 }
 
 /// Every bind of a page gives the same ones, so the first that has them does.
@@ -69,21 +72,9 @@ pub(super) fn install(tools: &JsValue) {
 
 /// The struct's own go with it: its face may outlive it by a flush.
 pub(super) fn free(owner: ObjectId) {
-    let gone: Vec<u32> = EFFECTS.with_borrow(|e| {
-        let theirs = e.running.iter().filter(|(_, e)| e.owner == owner);
-        theirs.map(|(node, _)| *node).collect()
-    });
-    for node in gone {
-        stop(NodeId(node));
+    for effect in EFFECTS.with(|e| e.free(owner)) {
+        effect.end();
     }
-}
-
-fn stop(node: NodeId) {
-    let Some(effect) = EFFECTS.with_borrow_mut(|e| e.running.remove(&node.0)) else {
-        return;
-    };
-    effect.alive.set(false);
-    let _ = effect.stop.call0(&JsValue::NULL);
 }
 
 impl Engine {
@@ -114,9 +105,9 @@ impl Engine {
     /// is gone or [`Engine::stop_effect`], as natively. In the page:
     ///
     /// - While `obj` is being made, the first run is once it is complete.
-    /// - `f` reads; what it writes to an object's base (`implicitWidth`),
-    ///   and who hears of what it writes to a type's own properties, waits
-    ///   until it returns.
+    /// - `f` reads; what it writes to an object's base (`implicitWidth`), a
+    ///   repaint it asks for, and who hears of what it writes to a type's
+    ///   own properties, wait until it returned.
     /// - `obj` needs its face, so an effect in a constructor is an error. So
     ///   is one with a runtime that is too old to give effects.
     pub fn effect_in(
@@ -128,38 +119,41 @@ impl Engine {
         let make = TOOLS
             .with_borrow(|t| t.effect.clone())
             .ok_or_else(|| EngineError::Invoke("this runtime has no effects".to_owned()))?;
-        let alive = Rc::new(Cell::new(true));
+        let (node, runs) = EFFECTS.with(|e| e.start(obj));
         let f = RefCell::new(f);
-        let runs = Rc::clone(&alive);
         let run = Closure::<dyn Fn()>::new(move || {
-            // One a run of itself asks for is the kernel's to give later.
-            if runs.get()
-                && let Ok(mut f) = f.try_borrow_mut()
-            {
-                while_reading(|| tracking(|| f(&ENGINE)));
+            runs.run(|| while_reading(|| tracking(|| (f.borrow_mut())(&ENGINE))));
+        });
+        let tell = Closure::<dyn Fn()>::new(move || {
+            tell_all();
+            if let Some(effect) = EFFECTS.with(|e| e.told(node)) {
+                effect.end();
             }
         });
-        let tell = Closure::<dyn Fn()>::new(tell_all);
         let stop = make
             .call3(&JsValue::NULL, &face, run.as_ref(), tell.as_ref())
             .and_then(|stop| stop.dyn_into::<Function>())
-            .map_err(|_| EngineError::Invoke("the runtime made no effect".to_owned()))?;
-        Ok(EFFECTS.with_borrow_mut(|e| {
-            e.made += 1;
-            let effect = Effect {
-                owner: obj,
-                alive,
-                stop,
-                _run: run,
-                _tell: tell,
-            };
-            e.running.insert(e.made, effect);
-            NodeId(e.made)
-        }))
+            .map_err(|_| {
+                EFFECTS.with(|e| e.stop(node));
+                EngineError::Invoke("the runtime made no effect".to_owned())
+            })?;
+        let effect = Effect {
+            stop,
+            _run: run,
+            _tell: tell,
+        };
+        if let Some(effect) = EFFECTS.with(|e| e.hold(node, effect)) {
+            effect.end();
+            return Err(EngineError::DeadObject(obj));
+        }
+        Ok(NodeId(node))
     }
 
-    /// Stops an effect made by [`Engine::effect_in`]: it runs no more.
+    /// Stops an effect made by [`Engine::effect_in`]: it runs no more. What
+    /// one that stops itself did in this run is still told.
     pub fn stop_effect(&self, effect: NodeId) {
-        stop(effect);
+        if let Some(effect) = EFFECTS.with(|e| e.stop(effect.0)) {
+            effect.end();
+        }
     }
 }

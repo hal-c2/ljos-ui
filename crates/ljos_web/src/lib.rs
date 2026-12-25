@@ -5,6 +5,7 @@
 //! arithmetic below, which is what can be tested there.
 
 pub mod pure;
+pub mod tells;
 
 #[cfg(target_arch = "wasm32")]
 mod web;
