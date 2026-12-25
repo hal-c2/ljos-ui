@@ -377,7 +377,8 @@ fn brings_rows(st: &ListState) -> bool {
 /// Listens to the objects that show the rows of a model that brings them,
 /// and no more to those of the model before.
 fn hear_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListState) {
-    for (_, connections) in st.listened.take() {
+    for (object, connections) in st.listened.take() {
+        st.own_places.borrow_mut().remove(&object);
         disconnect(engine, connections);
     }
     if st.brought.get() {
