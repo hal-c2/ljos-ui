@@ -587,8 +587,8 @@ fn add_components(
 fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
     let mut read = std::collections::HashSet::new();
     loop {
-        let scripts = project.unread_scripts().into_iter().map(|key| (key, false));
-        let declarations = project.unread_declarations();
+        let (scripts, declarations) = project.unread_scripts();
+        let scripts = scripts.into_iter().map(|key| (key, false));
         let declarations = declarations.into_iter().map(|key| (key, true));
         let unread: Vec<(String, bool)> = scripts
             .chain(declarations)
