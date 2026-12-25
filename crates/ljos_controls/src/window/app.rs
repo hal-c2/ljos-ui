@@ -202,7 +202,7 @@ pub struct Application {
     /// signal of its change, and a binding that reads it follows it anyway.
     #[ljos(readonly)]
     pub font: Font,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "ScreenInfo")]
     pub screens: LjosList,
     /// What the program was started with; a host fills it.
     #[ljos(notify)]

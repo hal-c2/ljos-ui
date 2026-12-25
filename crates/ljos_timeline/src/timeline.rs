@@ -47,7 +47,7 @@ pub struct KeyframeGroup {
     pub target: Option<ObjectId>,
     #[ljos(notify)]
     pub property: Atom,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "Keyframe")]
     pub keyframes: LjosList,
     /// A file of keyframes; while it holds some, `keyframes` is not used.
     #[ljos(notify)]
@@ -105,9 +105,9 @@ pub struct Timeline {
     pub current_frame: f64,
     #[ljos(notify)]
     pub enabled: bool,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "KeyframeGroup")]
     pub keyframe_groups: LjosList,
-    #[ljos(list)]
+    #[ljos(list, holds = "TimelineAnimation")]
     pub animations: LjosList,
     #[ljos(skip)]
     parts: Vec<Part>,

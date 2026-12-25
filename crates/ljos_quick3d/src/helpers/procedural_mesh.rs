@@ -63,7 +63,7 @@ pub struct ProceduralMesh {
     indexes: Vec<i32>,
     #[ljos(notify, change = changed::<ProceduralMesh>, enumeration = "PrimitiveMode")]
     primitive_mode: i32,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "ProceduralMeshSubset")]
     subsets: LjosList,
 }
 

@@ -52,7 +52,7 @@ fn standard_code() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
 pub struct AbstractDialog {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "QtObject")]
     pub data: LjosList,
     #[ljos(notify, reset = ljos_engine::Reset::Default)]
     pub parent_window: Option<ObjectId>,

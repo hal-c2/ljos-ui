@@ -4105,7 +4105,7 @@ module Ljos.Core
 		prototype QtQml.QtObject named
 		default data
 		prop host QtQuick.Item named pointer readonly
-		prop data QtQml.var named list
+		prop data QtQml.QtObject named list pointer
 		signal hostChanged
 		signal attached host:QtObject
 		signal detached
@@ -6408,7 +6408,7 @@ module Qt.labs.platform
 	type Qt.labs.platform.Menu Menu
 		prototype QtQml.QtObject named
 		default items
-		prop items QtQml.var named list
+		prop items QtQml.QtObject named list pointer
 		prop title QtQml.string named
 		prop enabled QtQml.bool named
 		prop visible QtQml.bool named
@@ -6419,7 +6419,7 @@ module Qt.labs.platform
 	type Qt.labs.platform.MenuBar MenuBar
 		prototype QtQml.QtObject named
 		default menus
-		prop menus QtQml.var named list
+		prop menus Qt.labs.platform.Menu named list pointer
 		prop window QtQuick.Window named pointer
 		signal menusChanged
 		signal windowChanged
@@ -6456,7 +6456,7 @@ module Qt.labs.qmlmodels
 	type Qt.labs.qmlmodels.TableModel TableModel
 		prototype QtQml.QtObject named
 		default columns
-		prop columns QtQml.var named list readonly
+		prop columns Qt.labs.qmlmodels.TableModelColumn named list pointer readonly
 		prop columnCount QtQml.int named readonly
 		prop rowCount QtQml.int named readonly
 		prop rows QtQml.var named
@@ -6506,7 +6506,7 @@ module Qt.labs.qmlmodels
 	type Qt.labs.qmlmodels.TreeModel TreeModel
 		prototype QtQml.QtObject named
 		default columns
-		prop columns QtQml.var named list readonly
+		prop columns Qt.labs.qmlmodels.TableModelColumn named list pointer readonly
 		prop columnCount QtQml.int named readonly
 		prop rows QtQml.var named
 		signal columnCountChanged
@@ -7014,7 +7014,7 @@ module QtPositioning
 		default parameters
 		flags PositioningMethods NoPositioningMethods=0 SatellitePositioningMethods=255 NonSatellitePositioningMethods=-256 AllPositioningMethods=-1
 		enum SourceError AccessError=0 ClosedError=1 UnknownSourceError=2 NoError=3 UpdateTimeoutError=4
-		prop parameters QtQml.var named list
+		prop parameters QtPositioning.PluginParameter named list pointer
 		prop active QtQml.bool named
 		prop name QtQml.string named
 		prop position QtPositioning.Position named pointer readonly
@@ -7364,7 +7364,7 @@ module QtQml.Models
 		prototype QtQml.Component named
 		default choices
 		prop role QtQml.string named
-		prop choices QtQml.var named list readonly
+		prop choices QtQml.Models.DelegateChoice named list pointer readonly
 		signal roleChanged
 	type QtQml.Models.DelegateModel DelegateModel
 		prototype QtQml.QtObject named
@@ -7375,7 +7375,7 @@ module QtQml.Models
 		prop count QtQml.int named readonly
 		prop items QtQml.Models.DelegateModelGroup named pointer readonly
 		prop persistedItems QtQml.Models.DelegateModelGroup named pointer readonly
-		prop groups QtQml.var named list
+		prop groups QtQml.Models.DelegateModelGroup named list pointer
 		prop filterOnGroup QtQml.string named reset
 		prop parts QtQml.QtObject named pointer readonly
 		prop rootIndex QtQml.var named
@@ -7490,7 +7490,7 @@ module QtQml.Models
 		attached QtQml.Models.ObjectModelAttached
 		default children
 		prop count QtQml.int named readonly
-		prop children QtQml.var named list
+		prop children QtQml.QtObject named list pointer
 		signal countChanged
 		signal childrenChanged
 		method get
@@ -7512,8 +7512,8 @@ module QtQml.Models
 		prototype QtQml.QtObject named
 		prop model QtQml.var named
 		prop sourceModel QtQml.var named
-		prop filters QtQml.var named list readonly
-		prop sorters QtQml.var named list readonly
+		prop filters QtQml.Models.FilterBase named list pointer readonly
+		prop sorters QtQml.Models.SorterBase named list pointer readonly
 		prop dynamicSortFilter QtQml.bool named
 		prop recursiveFiltering QtQml.bool named
 		prop autoAcceptChildRows QtQml.bool named
@@ -7592,7 +7592,7 @@ module QtQml.XmlListModel
 		enum Status Null=0 Ready=1 Loading=2 Error=3
 		prop source QtQml.url named
 		prop query QtQml.string named
-		prop roles QtQml.var named list readonly
+		prop roles QtQml.XmlListModel.XmlListModelRole named list pointer readonly
 		prop count QtQml.int named readonly
 		prop progress QtQml.real named readonly
 		prop status Status readonly
@@ -7819,12 +7819,12 @@ module QtQuick
 		enum AnnouncementPoliteness Polite=0 Assertive=1
 	type QtQuick.AnchorAnimation AnchorAnimation
 		prototype QtQuick.Animation named
-		prop targets QtQml.var named list
+		prop targets QtQuick.Item named list pointer
 		prop duration QtQml.int named
 		prop easing QtQuick.EasingCurve pointer readonly
 		signal durationChanged
 	type QtQuick.AnchorChanges AnchorChanges
-		prototype QtQml.QtObject named
+		prototype QtQuick.StateOperation
 		prop target QtQml.QtObject named pointer
 		prop anchors QtQuick.AnchorChangesAnchors pointer readonly
 		signal targetChanged
@@ -7892,7 +7892,7 @@ module QtQuick
 		prop domain QtQml.string named
 		prop layoutDirection Qt::LayoutDirection readonly
 		prop font QtQuick.font named readonly
-		prop screens QtQml.var named list
+		prop screens QtQuick.ScreenInfo named list pointer
 		prop arguments QtQml.var named list
 		prop styleHints QtQml.QtObject named pointer readonly
 		prop quitOnLastWindowClosed QtQml.bool named
@@ -8099,8 +8099,8 @@ module QtQuick
 		prop contentWidth QtQml.real named
 		prop contentHeight QtQml.real named
 		prop contentItem QtQml.QtObject named pointer readonly
-		prop flickableData QtQml.var named list
-		prop flickableChildren QtQml.var named list
+		prop flickableData QtQml.QtObject named list pointer
+		prop flickableChildren QtQuick.Item named list pointer
 		prop originX QtQml.real named readonly
 		prop originY QtQml.real named readonly
 		prop topMargin QtQml.real named
@@ -8335,7 +8335,7 @@ module QtQuick
 		prototype QtQml.QtObject named
 		default stops
 		enum Orientation Vertical=2 Horizontal=1
-		prop stops QtQml.var named list
+		prop stops QtQuick.GradientStop named list pointer
 		prop orientation Orientation
 		signal orientationChanged
 		signal updated
@@ -8470,9 +8470,9 @@ module QtQuick
 		prop scale QtQml.real named
 		prop transformOrigin TransformOrigin
 		prop parent QtQml.QtObject named pointer final
-		prop data QtQml.var named list
-		prop children QtQml.var named list
-		prop resources QtQml.var named list
+		prop data QtQml.QtObject named list pointer
+		prop children QtQuick.Item named list pointer
+		prop resources QtQml.QtObject named list pointer
 		prop childrenRect QtQml.rect named readonly final
 		prop visibleChildren QtQuick.Item named list pointer readonly
 		prop baselineOffset QtQml.real named
@@ -8489,10 +8489,10 @@ module QtQuick
 		prop focus QtQml.bool named final
 		prop activeFocus QtQml.bool named readonly final
 		prop activeFocusOnTab QtQml.bool named final
-		prop states QtQml.var named list
+		prop states QtQuick.State named list pointer
 		prop state QtQml.string named
-		prop transitions QtQml.var named list
-		prop transform QtQml.var named list final
+		prop transitions QtQuick.Transition named list pointer
+		prop transform QtQuick.Transform list pointer final
 		prop layer QtQuick.ItemLayer pointer readonly final
 		prop containmentMask QtQml.QtObject named pointer
 		prop palette QtQuick.Palette named pointer reset
@@ -8752,7 +8752,7 @@ module QtQuick
 	type QtQuick.ParallelAnimation ParallelAnimation
 		prototype QtQuick.Animation named
 		default animations
-		prop animations QtQml.var named list
+		prop animations QtQuick.Animation named list pointer
 	type QtQuick.ParentAnimation ParentAnimation
 		prototype QtQuick.ParallelAnimation named
 		default animations
@@ -8763,7 +8763,7 @@ module QtQuick
 		signal newParentChanged
 		signal viaChanged
 	type QtQuick.ParentChange ParentChange
-		prototype QtQml.QtObject named
+		prototype QtQuick.StateOperation
 		prop target QtQml.QtObject named pointer
 		prop parent QtQml.QtObject named pointer
 		prop x QtQml.var named
@@ -8783,7 +8783,7 @@ module QtQuick
 	type QtQuick.Path Path
 		prototype QtQml.QtObject named
 		default pathElements
-		prop pathElements QtQml.var named list
+		prop pathElements QtQuick.PathElement list pointer
 		prop startX QtQml.real named
 		prop startY QtQml.real named
 		prop closed QtQml.bool named readonly
@@ -9135,7 +9135,7 @@ module QtQuick
 	type QtQuick.PropertyAction PropertyAction
 		prototype QtQuick.Animation named
 		prop target QtQml.QtObject named pointer
-		prop targets QtQml.var named list
+		prop targets QtQml.QtObject named list pointer
 		prop property QtQml.string named
 		prop properties QtQml.string named
 		prop value QtQml.var named
@@ -9146,7 +9146,7 @@ module QtQuick
 	type QtQuick.PropertyAnimation PropertyAnimation
 		prototype QtQuick.Animation named
 		prop target QtQml.QtObject named pointer
-		prop targets QtQml.var named list
+		prop targets QtQml.QtObject named list pointer
 		prop property QtQml.string named
 		prop properties QtQml.string named
 		prop from QtQml.var named
@@ -9160,7 +9160,7 @@ module QtQuick
 		signal toChanged
 		signal durationChanged
 	type QtQuick.PropertyChanges PropertyChanges
-		prototype QtQml.QtObject named
+		prototype QtQuick.StateOperation
 		is parser
 		prop target QtQml.QtObject named pointer
 		prop explicit QtQml.bool named
@@ -9314,7 +9314,7 @@ module QtQuick
 	type QtQuick.SequentialAnimation SequentialAnimation
 		prototype QtQuick.Animation named
 		default animations
-		prop animations QtQml.var named list
+		prop animations QtQuick.Animation named list pointer
 	type QtQuick.ShaderEffect ShaderEffect
 		prototype QtQuick.Item named
 		enum CullMode NoCulling=0 BackFaceCulling=1 FrontFaceCulling=2
@@ -9455,7 +9455,7 @@ module QtQuick
 	type QtQuick.SpriteSequence SpriteSequence
 		prototype QtQuick.Item named
 		default sprites
-		prop sprites QtQml.var named list
+		prop sprites QtQuick.Sprite named list pointer
 		prop running QtQml.bool named
 		prop interpolate QtQml.bool named
 		prop goalSprite QtQml.string named
@@ -9475,12 +9475,12 @@ module QtQuick
 		prop name QtQml.string named
 		prop when QtQml.bool named
 		prop extend QtQml.string named
-		prop changes QtQml.var named list
+		prop changes QtQuick.StateOperation list pointer
 		signal nameChanged
 		signal whenChanged
 		signal extendChanged
 	type QtQuick.StateChangeScript StateChangeScript
-		prototype QtQml.QtObject named
+		prototype QtQuick.StateOperation
 		prop name QtQml.string named
 		prop script QtQml.var named script
 		signal nameChanged
@@ -9488,8 +9488,8 @@ module QtQuick
 	type QtQuick.StateGroup StateGroup
 		prototype QtQml.QtObject named
 		prop state QtQml.string named
-		prop states QtQml.var named list
-		prop transitions QtQml.var named list
+		prop states QtQuick.State named list pointer
+		prop transitions QtQuick.Transition named list pointer
 		signal stateChanged
 		signal statesChanged
 		signal transitionsChanged
@@ -9899,7 +9899,7 @@ module QtQuick
 	type QtQuick.Transition Transition
 		prototype QtQml.QtObject named
 		default animations
-		prop animations QtQml.var named list
+		prop animations QtQuick.Animation named list pointer
 		prop enabled QtQml.bool named
 		prop from QtQml.string named
 		prop to QtQml.string named
@@ -10162,6 +10162,9 @@ module QtQuick
 		signal overshootChanged
 		signal periodChanged
 		signal bezierCurveChanged
+	type QtQuick.StateOperation StateOperation
+		prototype QtQml.QtObject named
+		is uncreatable
 	type QtQuick.AnchorChangesAnchors AnchorChangesAnchors
 		is uncreatable
 		prop left QtQml.var named reset
@@ -10485,7 +10488,7 @@ module QtQuick
 		is uncreatable
 		enum Priority BeforeItem=0 AfterItem=1
 		prop enabled QtQml.bool named
-		prop forwardTo QtQml.var named list
+		prop forwardTo QtQuick.Item named list pointer
 		prop priority Priority
 		signal enabledChanged
 		signal forwardToChanged
@@ -14474,7 +14477,7 @@ module QtQuick.Dialogs
 		default data
 		is uncreatable
 		enum StandardCode Rejected=0 Accepted=1
-		prop data QtQml.var named list
+		prop data QtQml.QtObject named list pointer
 		prop parentWindow QtQml.QtObject named pointer reset
 		prop title QtQml.string named
 		prop flags Qt::WindowFlags
@@ -15564,7 +15567,7 @@ module QtQuick.Templates
 		prototype QtQml.QtObject named
 		attached QtQuick.Templates.ActionGroupAttached
 		default actions
-		prop actions QtQml.var named list
+		prop actions QtQuick.Templates.Action named list pointer
 		prop checkedAction QtQml.QtObject named pointer
 		prop exclusive QtQml.bool named
 		prop enabled QtQml.bool named
@@ -15585,8 +15588,8 @@ module QtQuick.Templates
 		prop header QtQuick.Item named pointer
 		prop footer QtQuick.Item named pointer
 		prop menuBar QtQuick.Item named pointer
-		prop contentData QtQml.var named list
-		prop contentChildren QtQml.var named list
+		prop contentData QtQml.QtObject named list pointer
+		prop contentChildren QtQuick.Item named list pointer
 		signal fontChanged
 		signal localeChanged
 		signal backgroundChanged
@@ -15608,7 +15611,7 @@ module QtQuick.Templates
 	type QtQuick.Templates.ButtonGroup ButtonGroup
 		prototype QtQml.QtObject named
 		attached QtQuick.Templates.ButtonGroupAttached
-		prop buttons QtQml.var named list
+		prop buttons QtQuick.Templates.AbstractButton named list pointer
 		prop checkedButton QtQml.QtObject named pointer
 		prop exclusive QtQml.bool named
 		prop checkState Qt::CheckState
@@ -15703,8 +15706,8 @@ module QtQuick.Templates
 	type QtQuick.Templates.Container Container
 		prototype QtQuick.Templates.Control named
 		default contentData
-		prop contentData QtQml.var named list
-		prop contentChildren QtQml.var named list
+		prop contentData QtQml.QtObject named list pointer
+		prop contentChildren QtQuick.Item named list pointer
 		prop contentModel QtQml.var named readonly
 		prop count QtQml.int named readonly
 		prop currentIndex QtQml.int named
@@ -15870,8 +15873,8 @@ module QtQuick.Templates
 		enum ButtonLayout WinLayout=0 MacLayout=1 KdeLayout=2 GnomeLayout=3 AndroidLayout=4
 		enum ButtonRole InvalidRole=-1 AcceptRole=0 RejectRole=1 DestructiveRole=2 ActionRole=3 HelpRole=4 YesRole=5 NoRole=6 ResetRole=7 ApplyRole=8
 		flags StandardButton NoButton=0 Ok=1024 Save=2048 SaveAll=4096 Open=8192 Yes=16384 YesToAll=32768 No=65536 NoToAll=131072 Abort=262144 Retry=524288 Ignore=1048576 Close=2097152 Cancel=4194304 Discard=8388608 Help=16777216 Apply=33554432 Reset=67108864 RestoreDefaults=134217728
-		prop contentData QtQml.var named list
-		prop contentChildren QtQml.var named list
+		prop contentData QtQml.QtObject named list pointer
+		prop contentChildren QtQuick.Item named list pointer
 		prop count QtQml.int named readonly
 		prop alignment Qt::Alignment
 		prop buttonLayout ButtonLayout
@@ -16030,11 +16033,11 @@ module QtQuick.Templates
 	type QtQuick.Templates.MenuBar MenuBar
 		prototype QtQuick.Templates.Control named
 		default contentData
-		prop contentData QtQml.var named list
-		prop contentChildren QtQml.var named list
+		prop contentData QtQml.QtObject named list pointer
+		prop contentChildren QtQuick.Item named list pointer
 		prop count QtQml.int named readonly
 		prop delegate QtQml.Component named pointer
-		prop menus QtQml.var named list
+		prop menus QtQuick.Templates.Menu named list pointer
 		prop contentWidth QtQml.real named reset
 		prop contentHeight QtQml.real named reset
 		prop menubarKeys QtQml.bool named
@@ -16114,8 +16117,8 @@ module QtQuick.Templates
 	type QtQuick.Templates.Pane Pane
 		prototype QtQuick.Templates.Control named
 		default contentData
-		prop contentData QtQml.var named list
-		prop contentChildren QtQml.var named list
+		prop contentData QtQml.QtObject named list pointer
+		prop contentChildren QtQuick.Item named list pointer
 		prop contentWidth QtQml.real named reset
 		prop contentHeight QtQml.real named reset
 		signal contentDataChanged
@@ -16162,8 +16165,8 @@ module QtQuick.Templates
 		prop implicitContentHeight QtQml.real named readonly
 		prop background QtQuick.Item named pointer
 		prop contentItem QtQuick.Item named pointer
-		prop contentData QtQml.var named list
-		prop contentChildren QtQml.var named list
+		prop contentData QtQml.QtObject named list pointer
+		prop contentChildren QtQuick.Item named list pointer
 		prop parent QtQuick.Item named pointer reset
 		prop visible QtQml.bool named
 		prop opened QtQml.bool named readonly
@@ -17010,7 +17013,7 @@ module QtQuick.Timeline
 		default keyframes
 		prop target QtQml.QtObject named pointer
 		prop property QtQml.string named
-		prop keyframes QtQml.var named list
+		prop keyframes QtQuick.Timeline.Keyframe named list pointer
 		prop keyframeSource QtQml.url named
 		signal targetChanged
 		signal propertyChanged
@@ -17022,8 +17025,8 @@ module QtQuick.Timeline
 		prop endFrame QtQml.real named
 		prop currentFrame QtQml.real named
 		prop enabled QtQml.bool named
-		prop keyframeGroups QtQml.var named list
-		prop animations QtQml.var named list
+		prop keyframeGroups QtQuick.Timeline.KeyframeGroup named list pointer
+		prop animations QtQuick.Timeline.TimelineAnimation named list pointer
 		signal startFrameChanged
 		signal endFrameChanged
 		signal currentFrameChanged
@@ -17292,7 +17295,7 @@ module QtQuick3D
 		signal lockShadowmapTexelsChanged
 	type QtQuick3D.Effect Effect
 		prototype QtQuick3D.Object3D named
-		prop passes QtQml.var named list
+		prop passes QtQuick3D.Pass named list pointer
 		signal passesChanged
 	type QtQuick3D.FileInstancing FileInstancing
 		prototype QtQuick3D.Instancing named
@@ -17356,7 +17359,7 @@ module QtQuick3D
 	type QtQuick3D.InstanceList InstanceList
 		prototype QtQuick3D.Instancing named
 		default instances
-		prop instances QtQml.var named list
+		prop instances QtQuick3D.InstanceListEntry named list pointer
 		prop instanceCount QtQml.int named readonly
 		signal instancesChanged
 		signal instanceCountChanged
@@ -17497,7 +17500,7 @@ module QtQuick3D
 	type QtQuick3D.Model Model
 		prototype QtQuick3D.Node named
 		prop source QtQml.url named
-		prop materials QtQml.var named list
+		prop materials QtQuick3D.Material named list pointer
 		prop geometry QtQuick3D.Geometry named pointer
 		prop castsShadows QtQml.bool named
 		prop receivesShadows QtQml.bool named
@@ -17508,7 +17511,7 @@ module QtQuick3D
 		prop skeleton QtQuick3D.Skeleton named pointer
 		prop inverseBindPoses QtQml.var named
 		prop depthBias QtQml.real named
-		prop morphTargets QtQml.var named list
+		prop morphTargets QtQuick3D.MorphTarget named list pointer
 		prop castsReflections QtQml.bool named
 		prop receivesReflections QtQml.bool named
 		prop levelOfDetailBias QtQml.real named
@@ -17595,11 +17598,11 @@ module QtQuick3D
 		prototype QtQml.QtObject named
 		default data
 		is uncreatable
-		prop data QtQml.var named list
+		prop data QtQml.QtObject named list pointer
 		prop parent QtQuick3D.Object3D named pointer
-		prop states QtQml.var named list
+		prop states QtQuick.State named list pointer
 		prop state QtQml.string named
-		prop transitions QtQml.var named list
+		prop transitions QtQuick.Transition named list pointer
 		signal dataChanged
 		signal parentChanged
 		signal statesChanged
@@ -17617,9 +17620,9 @@ module QtQuick3D
 		signal verticalMagnificationChanged
 	type QtQuick3D.Pass Pass
 		prototype QtQuick3D.Object3D named
-		prop commands QtQml.var named list
+		prop commands QtQuick3D.Command named list pointer
 		prop output QtQuick3D.Buffer named pointer
-		prop shaders QtQml.var named list
+		prop shaders QtQuick3D.Shader named list pointer
 		signal commandsChanged
 		signal outputChanged
 		signal shadersChanged
@@ -17859,8 +17862,8 @@ module QtQuick3D
 		method objectAt
 	type QtQuick3D.ResourceLoader ResourceLoader
 		prototype QtQuick3D.Object3D named
-		prop textures QtQml.var named list
-		prop geometries QtQml.var named list
+		prop textures QtQuick3D.Texture named list pointer
+		prop geometries QtQuick3D.Geometry named list pointer
 		prop meshSources QtQml.var named
 		signal texturesChanged
 		signal geometriesChanged
@@ -17895,7 +17898,7 @@ module QtQuick3D
 		prop skyBoxCubeMap QtQuick3D.CubeMapTexture named pointer
 		prop antialiasingMode AntialiasingMode
 		prop antialiasingQuality AntialiasingQuality
-		prop effects QtQml.var named list
+		prop effects QtQuick3D.Effect named list pointer
 		prop aoEnabled QtQml.bool named
 		prop aoStrength QtQml.real named
 		prop aoDistance QtQml.real named
@@ -17957,7 +17960,7 @@ module QtQuick3D
 		prototype QtQuick3D.Node named
 	type QtQuick3D.Skin Skin
 		prototype QtQuick3D.Object3D named
-		prop joints QtQml.var named list
+		prop joints QtQuick3D.Node named list pointer
 		prop inverseBindPoses QtQml.var named
 		signal jointsChanged
 		signal inverseBindPosesChanged
@@ -18624,7 +18627,7 @@ module QtQuick3D.Helpers
 		prop colors QtQml.var named
 		prop indexes QtQml.var named
 		prop primitiveMode PrimitiveMode
-		prop subsets QtQml.var named list
+		prop subsets QtQuick3D.Helpers.ProceduralMeshSubset named list pointer
 		signal positionsChanged
 		signal normalsChanged
 		signal tangentsChanged
@@ -18864,7 +18867,7 @@ module QtQuick3D.Particles3D
 		prototype QtQuick3D.Node named
 		is uncreatable
 		prop system QtQuick3D.Particles3D.ParticleSystem3D named pointer
-		prop particles QtQml.var named list
+		prop particles QtQuick3D.Particles3D.Particle3D named list pointer
 		prop enabled QtQml.bool named
 		signal systemChanged
 		signal particlesChanged
@@ -18998,7 +19001,7 @@ module QtQuick3D.Particles3D
 		prototype QtQuick3D.Node named
 		enum EmitMode Default=0 SurfaceNormal=1 SurfaceReflected=2
 		prop system QtQuick3D.Particles3D.ParticleSystem3D named pointer
-		prop emitBursts QtQml.var named list
+		prop emitBursts QtQuick3D.Particles3D.EmitBurst3D named list pointer
 		prop velocity QtQuick3D.Particles3D.Direction3D named pointer
 		prop particle QtQuick3D.Particles3D.Particle3D named pointer
 		prop enabled QtQml.bool named
@@ -19050,7 +19053,7 @@ module QtQuick3D.Particles3D
 		prop sceneCenter QtQuick.vector3d named
 		prop sceneExtents QtQuick.vector3d named
 		prop shapeResolution QtQml.real named
-		prop excludedNodes QtQml.var named list
+		prop excludedNodes QtQuick3D.Node named list pointer
 		prop geometry QtQuick3D.Geometry named pointer
 		signal sceneChanged
 		signal sceneCenterChanged
@@ -19145,7 +19148,7 @@ module QtQuick3D.Particles3D
 		prop billboard QtQml.bool named
 		prop particleScale QtQml.real named
 		prop colorTable QtQuick3D.Texture named pointer
-		prop lights QtQml.var named list
+		prop lights QtQuick3D.Light named list pointer
 		prop offsetX QtQml.real named
 		prop offsetY QtQml.real named
 		prop castsReflections QtQml.bool named
@@ -19404,7 +19407,7 @@ module QtQuick3D.Physics
 	type QtQuick3D.Physics.PhysicsNode PhysicsNode
 		prototype QtQuick3D.Node named
 		is uncreatable
-		prop collisionShapes QtQml.var named list
+		prop collisionShapes QtQuick3D.Physics.CollisionShape named list pointer
 		prop sendContactReports QtQml.bool named
 		prop receiveContactReports QtQml.bool named
 		prop sendTriggerReports QtQml.bool named

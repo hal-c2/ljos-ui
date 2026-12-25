@@ -130,13 +130,14 @@ pub struct Flickable {
     pub content_item: Option<ObjectId>,
     /// What was declared inside the Flickable. An `Item` goes onto the
     /// content item, anything else is a resource of the Flickable.
-    #[ljos(notify, list, append = flickable_append, insert = flickable_insert)]
+    #[ljos(notify, list, append = flickable_append, insert = flickable_insert, holds = "QtObject")]
     pub flickable_data: LjosList,
     #[ljos(
         notify,
         list,
         append = flickable_children_append,
-        insert = flickable_insert
+        insert = flickable_insert,
+        holds = "Item"
     )]
     pub flickable_children: LjosList,
     #[ljos(notify, readonly)]

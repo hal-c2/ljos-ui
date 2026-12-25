@@ -68,7 +68,7 @@ pub struct Router {
     pub item: Item,
     /// The routes at the top of the tree. What else is declared in the
     /// router is its own, as in any item.
-    #[ljos(list, append = router_append, holds = "Route")]
+    #[ljos(list, append = router_append, holds = "Route", takes_any)]
     pub routes: LjosList,
     /// Where the router starts, unless the application was opened at a
     /// link it takes.

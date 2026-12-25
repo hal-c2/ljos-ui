@@ -24,7 +24,7 @@ use ljos_engine::{
 pub struct PlatformMenuBar {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Menu")]
     pub menus: LjosList,
     /// The window whose bar this is; unset, the window it is declared in.
     #[ljos(notify, object = "Window")]
@@ -51,7 +51,7 @@ pub struct PlatformMenu {
     #[ljos(base)]
     pub object: QtObject,
     /// `MenuItem`s, `MenuSeparator`s and sub-menus, in order.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "QtObject")]
     pub items: LjosList,
     #[ljos(notify)]
     pub title: Atom,

@@ -394,7 +394,7 @@ pub struct PositionSource {
     #[ljos(base)]
     pub object: QtObject,
     /// Kept for a backend; no service reads them.
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "PluginParameter")]
     pub parameters: LjosList,
     #[ljos(notify)]
     pub active: bool,

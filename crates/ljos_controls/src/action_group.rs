@@ -36,7 +36,7 @@ use crate::util::{check, flag, is_a, object, set_computed};
 pub struct ActionGroup {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, list, append = group_append)]
+    #[ljos(notify, list, append = group_append, remove = group_remove, replaces, holds = "Action")]
     pub actions: LjosList,
     #[ljos(notify)]
     pub checked_action: Option<ObjectId>,
@@ -90,6 +90,10 @@ fn group_of(engine: &Engine, action: ObjectId) -> Option<ObjectId> {
 
 fn group_append(cx: &Cx, action: ObjectId) -> Result<(), EngineError> {
     add(cx.engine, cx.this, action)
+}
+
+fn group_remove(cx: &Cx, action: ObjectId) -> Result<(), EngineError> {
+    remove(cx.engine, cx.this, action)
 }
 
 #[ljos_impl]

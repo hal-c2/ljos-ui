@@ -1532,9 +1532,25 @@ pub struct ApplicationWindow {
     /// Lies across the top of the window, above the header.
     #[ljos(notify, holds = "Item")]
     pub menu_bar: Option<ObjectId>,
-    #[ljos(notify, list, append = window_append, insert = window_insert, remove = window_remove, replaces)]
+    #[ljos(
+        notify,
+        list,
+        append = window_append,
+        insert = window_insert,
+        remove = window_remove,
+        replaces,
+        holds = "QtObject"
+    )]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = window_children_append, insert = window_insert, remove = window_remove, replaces)]
+    #[ljos(
+        notify,
+        list,
+        append = window_children_append,
+        insert = window_insert,
+        remove = window_remove,
+        replaces,
+        holds = "Item"
+    )]
     pub content_children: LjosList,
 }
 

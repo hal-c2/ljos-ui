@@ -286,7 +286,7 @@ pub struct PropertyAnimation {
     pub animation: Animation,
     #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "QtObject")]
     pub targets: LjosList,
     #[ljos(notify)]
     pub property: Atom,
@@ -348,7 +348,7 @@ pub struct ColorAnimation {
 pub struct SequentialAnimation {
     #[ljos(base)]
     pub animation: Animation,
-    #[ljos(list)]
+    #[ljos(list, holds = "Animation")]
     pub animations: LjosList,
 }
 
@@ -363,7 +363,7 @@ pub struct SequentialAnimation {
 pub struct ParallelAnimation {
     #[ljos(base)]
     pub animation: Animation,
-    #[ljos(list)]
+    #[ljos(list, holds = "Animation")]
     pub animations: LjosList,
 }
 

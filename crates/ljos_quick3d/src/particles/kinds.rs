@@ -204,7 +204,7 @@ pub struct SpriteParticle3D {
     pub particle_scale: f64,
     #[ljos(notify, object = "Texture")]
     pub color_table: Option<ObjectId>,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Light")]
     pub lights: LjosList,
     #[ljos(notify)]
     pub offset_x: f64,

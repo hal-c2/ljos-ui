@@ -27,10 +27,10 @@ pub struct ResourceLoader {
     #[ljos(base)]
     pub object3d: Object3D,
     /// `Texture`s.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Texture")]
     pub textures: LjosList,
     /// `Geometry` objects.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Geometry")]
     pub geometries: LjosList,
     /// Mesh files by URL, as a `Model`'s `source` names one.
     #[ljos(notify)]

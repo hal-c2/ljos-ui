@@ -30,7 +30,7 @@ use ljos_render::ImageHandle;
 use ljos_runtime::{Time, TimerId};
 
 use crate::image::{Image, ImageBase, ImageKey, ImageStore};
-use crate::item::{Item, is_a, write_computed};
+use crate::item::{Item, write_computed};
 
 const CATEGORY: &str = "sprites";
 
@@ -121,7 +121,7 @@ impl Sprite {}
 pub struct SpriteSequence {
     #[ljos(base)]
     pub item: Item,
-    #[ljos(list, append = sprite_append)]
+    #[ljos(list, nulls, holds = "Sprite")]
     pub sprites: LjosList,
     #[ljos(notify)]
     pub running: bool,
@@ -260,17 +260,6 @@ impl SpriteSequence {
             WriteKind::Imperative,
         )
     }
-}
-
-fn sprite_append(cx: &Cx, sprite: ObjectId) -> Result<(), EngineError> {
-    if !is_a::<Sprite>(cx.engine, sprite) {
-        return Err(EngineError::WrongType {
-            ty: "SpriteSequence.sprites".into(),
-            expected: "Sprite".into(),
-        });
-    }
-    cx.engine
-        .list_push(cx.this, SpriteSequence::SPRITES.index, sprite)
 }
 
 fn with_run<R>(e: &Engine, me: ObjectId, f: impl FnOnce(&mut Run) -> R) -> Option<R> {

@@ -22,7 +22,7 @@ use crate::{Node, Object3D};
 pub struct Skin {
     #[ljos(base)]
     pub object3d: Object3D,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Node")]
     pub joints: LjosList,
     /// `Qt.matrix4x4` values; a missing one is the identity.
     #[ljos(notify)]

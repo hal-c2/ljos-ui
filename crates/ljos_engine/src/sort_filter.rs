@@ -1047,9 +1047,9 @@ pub struct SortFilterProxyModel {
     /// each other up to date.
     #[ljos(notify, rename = "sourceModel")]
     pub source_model: Value,
-    #[ljos(notify, list, readonly)]
+    #[ljos(notify, list, readonly, holds = "FilterBase")]
     pub filters: LjosList,
-    #[ljos(notify, list, readonly)]
+    #[ljos(notify, list, readonly, holds = "SorterBase")]
     pub sorters: LjosList,
     /// Read and written; the proxy does not yet hold its order when
     /// this is false (see the module's notes).

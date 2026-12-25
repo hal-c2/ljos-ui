@@ -314,7 +314,7 @@ pub struct PropertyAnimation {
     pub animation: Animation,
     #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "QtObject")]
     pub targets: LjosList,
     #[ljos(notify)]
     pub property: Atom,
@@ -672,7 +672,7 @@ impl SpringAnimation {
 pub struct SequentialAnimation {
     #[ljos(base)]
     pub animation: Animation,
-    #[ljos(list)]
+    #[ljos(list, holds = "Animation")]
     pub animations: LjosList,
 }
 
@@ -687,7 +687,7 @@ pub struct SequentialAnimation {
 pub struct ParallelAnimation {
     #[ljos(base)]
     pub animation: Animation,
-    #[ljos(list)]
+    #[ljos(list, holds = "Animation")]
     pub animations: LjosList,
 }
 
@@ -734,7 +734,7 @@ pub struct PropertyAction {
     pub animation: Animation,
     #[ljos(notify)]
     pub target: Option<ObjectId>,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "QtObject")]
     pub targets: LjosList,
     #[ljos(notify)]
     pub property: Atom,
@@ -752,7 +752,7 @@ pub struct AnchorAnimation {
     #[ljos(base)]
     pub animation: Animation,
     /// The items it moves; none: every item the state anchored otherwise.
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "Item")]
     pub targets: LjosList,
     /// Milliseconds.
     #[ljos(notify)]

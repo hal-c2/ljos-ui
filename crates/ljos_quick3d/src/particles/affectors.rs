@@ -27,7 +27,7 @@ pub struct Affector3D {
     pub node: Node,
     #[ljos(notify, object = "ParticleSystem3D")]
     pub system: Option<ObjectId>,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Particle3D")]
     pub particles: LjosList,
     #[ljos(notify)]
     pub enabled: bool,

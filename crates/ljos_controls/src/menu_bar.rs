@@ -209,9 +209,9 @@ pub(crate) struct BarState {
 pub struct MenuBar {
     #[ljos(base)]
     pub control: Control,
-    #[ljos(notify, list, append = bar_append)]
+    #[ljos(notify, list, append = bar_append, holds = "QtObject")]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = bar_append)]
+    #[ljos(notify, list, append = bar_append, holds = "Item")]
     pub content_children: LjosList,
     /// How many items the bar has.
     #[ljos(notify, readonly)]
@@ -220,7 +220,7 @@ pub struct MenuBar {
     #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// The menus of the items, in the order of the bar.
-    #[ljos(notify, list, append = menus_append)]
+    #[ljos(notify, list, append = menus_append, holds = "Menu")]
     pub menus: LjosList,
     #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,

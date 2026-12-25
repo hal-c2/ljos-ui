@@ -31,7 +31,7 @@ pub struct State {
     /// The state whose changes this one starts from.
     #[ljos(notify)]
     pub extend: Atom,
-    #[ljos(list)]
+    #[ljos(list, holds = "StateOperation")]
     pub changes: LjosList,
 }
 
@@ -98,9 +98,9 @@ pub struct StateGroup {
     pub object: QtObject,
     #[ljos(notify)]
     pub state: Atom,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, nulls, holds = "State")]
     pub states: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Transition")]
     pub transitions: LjosList,
 }
 
@@ -113,6 +113,15 @@ impl StateGroup {
     }
 }
 
+/// What the changes of a state have in common: `State.changes` holds these
+/// and nothing else. No file can make one.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "StateOperation", extends = QtObject, uncreatable)]
+pub struct StateOperation {
+    #[ljos(base)]
+    pub object: QtObject,
+}
+
 /// `PropertyChanges` (QtQuick): values for properties of another object
 /// while the state lasts.
 ///
@@ -120,10 +129,10 @@ impl StateGroup {
 /// over as written ([`ljos_engine::Engine::register_foreign_members`]):
 /// `width: 10` is of `target`, `box.width: 10` of the object with that id.
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick", name = "PropertyChanges", extends = QtObject)]
+#[ljos(module = "QtQuick", name = "PropertyChanges", extends = StateOperation)]
 pub struct PropertyChanges {
     #[ljos(base)]
-    pub object: QtObject,
+    pub operation: StateOperation,
     #[ljos(notify)]
     pub target: Option<ObjectId>,
     /// An expression is worked out once, when the state is entered,
@@ -141,7 +150,7 @@ pub struct PropertyChanges {
 impl Default for PropertyChanges {
     fn default() -> Self {
         Self {
-            object: QtObject::default(),
+            operation: StateOperation::default(),
             target: None,
             explicit: false,
             restore_entry_values: true,
@@ -153,10 +162,10 @@ impl Default for PropertyChanges {
 /// `AnchorChanges` (QtQuick): other anchors for an item while the state
 /// lasts.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "AnchorChanges", extends = QtObject)]
+#[ljos(module = "QtQuick", name = "AnchorChanges", extends = StateOperation)]
 pub struct AnchorChanges {
     #[ljos(base)]
-    pub object: QtObject,
+    pub operation: StateOperation,
     #[ljos(notify)]
     pub target: Option<ObjectId>,
     #[ljos(group)]
@@ -218,10 +227,10 @@ pub struct AnchorChangesAnchors {
 /// lasts. The item stays where it is on screen unless the change says
 /// where it goes.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "ParentChange", extends = QtObject)]
+#[ljos(module = "QtQuick", name = "ParentChange", extends = StateOperation)]
 pub struct ParentChange {
     #[ljos(base)]
-    pub object: QtObject,
+    pub operation: StateOperation,
     #[ljos(notify)]
     pub target: Option<ObjectId>,
     #[ljos(notify)]
@@ -244,10 +253,10 @@ pub struct ParentChange {
 /// `StateChangeScript` (QtQuick): a statement that runs when the state is
 /// entered, at its place among the changes.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(module = "QtQuick", name = "StateChangeScript", extends = QtObject)]
+#[ljos(module = "QtQuick", name = "StateChangeScript", extends = StateOperation)]
 pub struct StateChangeScript {
     #[ljos(base)]
-    pub object: QtObject,
+    pub operation: StateOperation,
     /// What a `ScriptAction` of a transition names to run the script in
     /// its own time instead.
     #[ljos(notify)]

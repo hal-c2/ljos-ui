@@ -158,7 +158,7 @@ pub struct ParticleEmitter3D {
     pub node: Node,
     #[ljos(notify, object = "ParticleSystem3D")]
     pub system: Option<ObjectId>,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "EmitBurst3D")]
     pub emit_bursts: LjosList,
     #[ljos(notify, object = "Direction3D")]
     pub velocity: Option<ObjectId>,

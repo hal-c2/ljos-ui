@@ -46,7 +46,7 @@ pub struct PathGeometry {
 pub struct Path {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, list, append = element_append)]
+    #[ljos(notify, list, nulls, holds = "PathElement")]
     pub path_elements: LjosList,
     #[ljos(notify)]
     pub start_x: f64,
@@ -124,17 +124,6 @@ impl Path {
             .unwrap_or_default();
         ljos_engine::Point { x: at.x, y: at.y }
     }
-}
-
-fn element_append(cx: &Cx, element: ObjectId) -> Result<(), EngineError> {
-    if Kind::of(cx.engine, element).is_none() {
-        return Err(EngineError::WrongType {
-            ty: "Path.pathElements".into(),
-            expected: "a path element".into(),
-        });
-    }
-    cx.engine
-        .list_push(cx.this, Path::PATH_ELEMENTS.index, element)
 }
 
 /// Holds the node a path's geometry hangs on: `revision` is a lazy binding

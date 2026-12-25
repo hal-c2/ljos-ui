@@ -73,7 +73,7 @@ impl Default for GradientStop {
 pub struct Gradient {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(list, append = stop_append)]
+    #[ljos(list, nulls, holds = "GradientStop")]
     pub stops: LjosList,
     #[ljos(notify, enumeration = "Orientation")]
     pub orientation: i32,
@@ -110,16 +110,6 @@ impl Gradient {
         })?;
         Ok(())
     }
-}
-
-fn stop_append(cx: &Cx, stop: ObjectId) -> Result<(), EngineError> {
-    if !is_a::<GradientStop>(cx.engine, stop) {
-        return Err(EngineError::WrongType {
-            ty: "Gradient.stops".into(),
-            expected: "a GradientStop".into(),
-        });
-    }
-    cx.engine.list_push(cx.this, Gradient::STOPS.index, stop)
 }
 
 /// Whether `v` holds a `Gradient` that is still there.

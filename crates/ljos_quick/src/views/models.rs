@@ -38,7 +38,14 @@ pub struct ObjectModel {
     pub object: QtObject,
     #[ljos(notify, readonly)]
     pub count: i32,
-    #[ljos(notify, list, append = child_append, insert = child_insert)]
+    #[ljos(
+        notify,
+        list,
+        append = child_append,
+        insert = child_insert,
+        remove = child_remove,
+        holds = "QtObject"
+    )]
     pub children: LjosList,
     #[ljos(skip)]
     pub(crate) rows: Rc<ObjectRows>,
@@ -73,6 +80,37 @@ fn child_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), Engine
     let rows = cx.with(|m: &ObjectModel| m.rows.clone())?;
     let at = rows.index_of(anchor).unwrap_or(rows.len());
     put(cx.engine, cx.this, &rows, at, child)
+}
+
+/// Takes the last row of `child` out: a script shortens the list from its
+/// end.
+fn child_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    let rows = cx.with(|m: &ObjectModel| m.rows.clone())?;
+    match rows.objects().iter().rposition(|o| *o == child) {
+        Some(at) => take(cx.engine, cx.this, &rows, at, 1),
+        None => Ok(()),
+    }
+}
+
+/// Takes `n` rows from `first` out, and tells of it.
+fn take(
+    e: &Engine,
+    model: ObjectId,
+    rows: &ObjectRows,
+    first: usize,
+    n: usize,
+) -> Result<(), EngineError> {
+    let edits = rows.edits() + 1;
+    let gone = rows.remove(e, first, n);
+    if gone.is_empty() {
+        return Ok(());
+    }
+    let edit = RowsEdit {
+        gone,
+        places: first..rows.len(),
+        edits,
+    };
+    sync(e, model, rows, &edit)
 }
 
 /// Makes `object` row `at`, and tells of it.
@@ -262,17 +300,7 @@ impl ObjectModel {
             return;
         };
         if first.checked_add(n).is_some_and(|end| end <= rows.len()) {
-            let edits = rows.edits() + 1;
-            let gone = rows.remove(cx.engine, first, n);
-            if !gone.is_empty() {
-                let places = first..rows.len();
-                let edit = RowsEdit {
-                    gone,
-                    places,
-                    edits,
-                };
-                let _ = sync(cx.engine, cx.this, &rows, &edit);
-            }
+            let _ = take(cx.engine, cx.this, &rows, first, n);
         }
     }
 
@@ -490,7 +518,7 @@ pub struct DelegateModel {
     pub items: Option<ObjectId>,
     #[ljos(notify, readonly, object = "DelegateModelGroup")]
     pub persisted_items: Option<ObjectId>,
-    #[ljos(list)]
+    #[ljos(list, append = group_append, holds = "DelegateModelGroup")]
     pub groups: LjosList,
     #[ljos(notify, reset)]
     pub filter_on_group: Atom,
@@ -570,6 +598,13 @@ fn list_objects(v: &Value) -> Vec<ObjectId> {
         Value::List(items) => items.iter().filter_map(Value::as_object).collect(),
         _ => Vec::new(),
     }
+}
+
+/// Only appends: with a hook of its own the list lets no script put another
+/// group in the place of one, as Qt's does not.
+fn group_append(cx: &Cx, group: ObjectId) -> Result<(), EngineError> {
+    cx.engine
+        .list_push(cx.this, DelegateModel::GROUPS.index, group)
 }
 
 #[ljos_impl]

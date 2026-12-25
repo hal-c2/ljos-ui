@@ -135,6 +135,9 @@ impl LjosList {
         LjosList(NOTHING.with(Arc::clone))
     }
 
+    /// The objects, in order. A `null` a list holds
+    /// ([`PropertyFlags::NULLS`](crate::PropertyFlags::NULLS)) is stepped
+    /// over, though [`len`](Self::len) counts it.
     pub fn iter(&self) -> impl Iterator<Item = ObjectId> + '_ {
         self.0.iter().filter_map(Value::as_object)
     }
@@ -169,7 +172,13 @@ impl FromIterator<ObjectId> for LjosList {
 // allocation each sits in (a `Value::List` is equal only to itself).
 impl PartialEq for LjosList {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0) || self.iter().eq(other.iter())
+        Arc::ptr_eq(&self.0, &other.0)
+            || self.len() == other.len()
+                && self
+                    .0
+                    .iter()
+                    .map(Value::as_object)
+                    .eq(other.0.iter().map(Value::as_object))
     }
 }
 
@@ -193,13 +202,21 @@ impl LjosValue for LjosList {
     fn from_value(v: &Value) -> Result<Self, ConvertError> {
         match Self::type_tag().coerce(v)? {
             // A list of objects keeps only the objects, as Qt drops what a
-            // QQmlListProperty cannot hold. The usual list holds nothing
+            // QQmlListProperty cannot hold, and the `null`s the property let
+            // through ([`Engine::for_list`]). The usual list holds nothing
             // else and is shared as it is.
-            Value::List(l) if l.iter().all(|v| matches!(v, Value::Object(_))) => Ok(LjosList(l)),
-            Value::List(l) => Ok(l.iter().filter_map(Value::as_object).collect()),
+            Value::List(l) if l.iter().all(is_entry) => Ok(LjosList(l)),
+            Value::List(l) => Ok(LjosList(Arc::new(
+                l.iter().filter(|v| is_entry(v)).cloned().collect(),
+            ))),
             _ => unreachable!("coerce returns a list"),
         }
     }
+}
+
+/// Whether a [`LjosList`] can hold `v`.
+fn is_entry(v: &Value) -> bool {
+    matches!(v, Value::Object(_) | Value::Null)
 }
 
 /// See [`Engine::list_kept`].
@@ -215,7 +232,10 @@ pub(crate) enum ListKept {
 
 impl Engine {
     /// Appends `item` to the list property `prop` of `obj`, through the
-    /// property's append hook if it has one.
+    /// property's append hook if it has one. An object of another type than
+    /// a native list holds is warned about and left out, or a `null` in a
+    /// list that has them
+    /// ([`PropertyFlags::NULLS`](crate::PropertyFlags::NULLS)).
     pub fn list_append(
         &self,
         obj: ObjectId,
@@ -246,11 +266,28 @@ impl Engine {
                 return self.write_internal(obj, prop, Value::Object(item), WriteKind::Initial);
             }
             p.list_append
+                .map(|f| (f, p.flags.contains(PropertyFlags::TAKES_ANY)))
         };
         match hook {
-            Some(f) => f(&Cx::new(self, obj), item),
+            Some((f, true)) => f(&Cx::new(self, obj), item),
+            Some((f, false)) => match self.list_entry_of(obj, prop, "append", Some(item)) {
+                Some(Value::Object(item)) => f(&Cx::new(self, obj), item),
+                _ => Ok(()),
+            },
             None => self.list_push(obj, prop, item),
         }
+    }
+
+    /// Appends a `null` to the list property `prop` of `obj`, which only a
+    /// list that has them takes
+    /// ([`PropertyFlags::NULLS`](crate::PropertyFlags::NULLS)).
+    pub(crate) fn list_append_null(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+    ) -> Result<(), EngineError> {
+        let len = self.untrack(|| self.list_count(obj, prop));
+        self.list_grow(obj, prop, len + 1).map(|_| ())
     }
 
     /// Puts `item` right before `anchor` in the list property `prop` of
@@ -333,20 +370,79 @@ impl Engine {
         })
     }
 
+    /// Makes the list property `prop` of `obj` at least `len` entries long,
+    /// as a script does by setting its length: with `null`s, in a list that
+    /// holds them ([`PropertyFlags::NULLS`](crate::PropertyFlags::NULLS)).
+    /// `false`, and nothing done, in any other, which has nothing to fill it
+    /// with.
+    pub fn list_grow(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        len: usize,
+    ) -> Result<bool, EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        {
+            let store = self.inner.store.borrow();
+            let h = store
+                .objects
+                .get(obj)
+                .ok_or_else(|| EngineError::dead(obj))?;
+            let p = h.meta.property(prop).filter(|p| p.is_list());
+            if p.is_some_and(|p| p.is_fixed()) {
+                return Err(EngineError::FixedList("an Append"));
+            }
+            if !p.is_some_and(|p| p.flags.contains(PropertyFlags::NULLS)) {
+                return Ok(false);
+            }
+        }
+        if self.untrack(|| self.list_count(obj, prop)) < len {
+            self.list_edit(obj, prop, &|items| {
+                if items.len() < len {
+                    items.resize(len, Value::Null);
+                }
+            })?;
+        }
+        Ok(true)
+    }
+
+    /// Whether a script may put an object in the place of an entry of the
+    /// list property `prop` of `obj`: in every list a native type keeps as
+    /// it is given, and in one with an append hook when it says so
+    /// ([`PropertyFlags::REPLACES`](crate::PropertyFlags::REPLACES)).
+    pub fn list_replaces(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let (obj, prop) = self.redirect(obj, prop);
+        let store = self.inner.store.borrow();
+        store
+            .objects
+            .get(obj)
+            .and_then(|h| h.meta.property(prop))
+            .is_some_and(|p| {
+                p.list_field.is_some()
+                    && !p.is_fixed()
+                    && (p.list_append.is_none() || p.flags.contains(PropertyFlags::REPLACES))
+            })
+    }
+
     /// Puts `item` in the place of entry `index` of the list property `prop`
-    /// of `obj`, as a script does by assigning that entry: the insert hook
-    /// puts it before the old entry and the remove hook takes that one out.
-    /// `false`, and nothing done, when there is no such entry, the list is
-    /// not one that has its entries replaced
-    /// ([`PropertyFlags::REPLACES`](crate::PropertyFlags::REPLACES)), `item`
-    /// is another entry of it, or it is refused because the list's owner is
-    /// inside it, which is warned about.
+    /// of `obj`, as a script does by assigning that entry. `None`, and an
+    /// object of another type than the list holds, is a `null` in a list
+    /// that has them; any other then only loses the old entry.
+    ///
+    /// In a list with an append hook the insert hook puts `item` before the
+    /// old entry and the remove hook takes that one out; without both, the
+    /// entries from `index` on are taken out, and `item` and those after
+    /// the old one appended again. An item that would go inside itself is
+    /// warned about, and the list left as it is.
+    ///
+    /// `false`, and nothing done, when there is no such entry or the list
+    /// does not have its entries replaced ([`Engine::list_replaces`]).
     pub fn list_replace(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         index: usize,
-        item: ObjectId,
+        item: Option<ObjectId>,
     ) -> Result<bool, EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
         let hooks = {
@@ -357,36 +453,54 @@ impl Engine {
                 .ok_or_else(|| EngineError::dead(obj))?;
             h.meta
                 .property(prop)
-                .filter(|p| p.flags.contains(PropertyFlags::REPLACES))
-                .and_then(|p| p.list_insert.zip(p.list_remove))
+                .map(|p| (p.list_append, p.list_insert.zip(p.list_remove)))
         };
-        let Some((insert, remove)) = hooks else {
+        let Some((append, placers)) = hooks.filter(|_| self.list_replaces(obj, prop)) else {
             return Ok(false);
         };
-        let old = match self.untrack(|| self.read(obj, prop)) {
-            Value::List(l) => {
-                let old = l.get(index).and_then(Value::as_object);
-                if old != Some(item) && l.iter().any(|v| v.as_object() == Some(item)) {
-                    return Ok(false);
-                }
-                old
-            }
-            _ => None,
-        };
-        let Some(old) = old else {
+        let held = self.list_items(obj, prop);
+        let Some(old) = held.get(index) else {
             return Ok(false);
         };
-        if old == item {
+        let entry = self.list_entry_of(obj, prop, "insert", item);
+        if entry.as_ref() == Some(old) {
             return Ok(true);
         }
-        self.batch(|| {
-            let cx = Cx::new(self, obj);
-            match insert(&cx, item, old) {
-                Err(err @ EngineError::InsideItself) => {
-                    self.warn_if_inside(item, Err(err))?;
-                    return Ok(false);
+        if append.is_none() {
+            self.list_edit(obj, prop, &|items| match (&entry, items.get_mut(index)) {
+                (Some(v), Some(at)) => *at = v.clone(),
+                (None, Some(_)) => {
+                    items.remove(index);
                 }
-                r => r?,
+                (_, None) => {}
+            })?;
+            return Ok(true);
+        }
+        let item = entry.as_ref().and_then(Value::as_object);
+        self.batch(|| {
+            let (Some((insert, remove)), Some(old)) = (placers, old.as_object()) else {
+                self.list_truncate(obj, prop, index)?;
+                let after = held[index + 1..].iter().filter_map(Value::as_object);
+                for o in item.into_iter().chain(after) {
+                    if self.is_alive(o) {
+                        self.list_give(obj, prop, o)?;
+                    }
+                }
+                return Ok(true);
+            };
+            let cx = Cx::new(self, obj);
+            // One the list has further on stays there.
+            let later = |v: &Value| v.as_object() == item;
+            if let Some(item) = item
+                && !held[index + 1..].iter().any(later)
+            {
+                match insert(&cx, item, old) {
+                    Err(err @ EngineError::InsideItself) => {
+                        self.warn_if_inside(item, Err(err))?;
+                        return Ok(true);
+                    }
+                    r => r?,
+                }
             }
             remove(&cx, old)?;
             Ok(true)
@@ -657,23 +771,35 @@ impl Engine {
         }
     }
 
-    /// Whether `item` may be put straight in the list property `prop` of
-    /// `obj`: in a list of placed children only when it is one.
-    pub(crate) fn check_placed(
+    /// What `item` is once it is put straight in the list property `prop` of
+    /// `obj`: [`Engine::list_entry_of`], and nothing but a child in a list
+    /// of placed ones, whose hook has looked at the type.
+    pub(crate) fn list_entry_put(
         &self,
         obj: ObjectId,
         prop: PropIndex,
+        put: &str,
         item: ObjectId,
-    ) -> Result<(), EngineError> {
+    ) -> Result<Option<Value>, EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
-        let store = self.inner.store.borrow();
-        let p = store.objects.get(obj).and_then(|h| h.meta.property(prop));
-        match p {
-            Some(p) if p.flags.contains(PropertyFlags::PLACED) && !store.is_child(obj, item) => {
-                Err(EngineError::NotPlaced(p.name.to_string()))
+        let placed = {
+            let store = self.inner.store.borrow();
+            match store.objects.get(obj).and_then(|h| h.meta.property(prop)) {
+                Some(p) if p.flags.contains(PropertyFlags::PLACED) => {
+                    if !store.is_child(obj, item) {
+                        return Err(EngineError::NotPlaced(p.name.to_string()));
+                    }
+                    true
+                }
+                // The edit says that there is no such object or list.
+                None => true,
+                Some(_) => false,
             }
-            _ => Ok(()),
+        };
+        if placed {
+            return Ok(Some(Value::Object(item)));
         }
+        Ok(self.list_entry_of(obj, prop, put, Some(item)))
     }
 
     fn stop_list_binding(&self, (live, effect): Live) {
@@ -706,15 +832,18 @@ impl Engine {
         given: &Value,
     ) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
-        let objects: Vec<ObjectId> = match self.for_slot(obj, prop, given.clone()) {
-            Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
-            Value::Object(o) => vec![o],
-            _ => Vec::new(),
+        let entries: Vec<Value> = match self.for_slot(obj, prop, given.clone()) {
+            Value::List(l) => (*l).clone(),
+            one => vec![one],
         };
         self.batch(|| {
             self.list_truncate(obj, prop, 0)?;
-            for o in objects.into_iter().filter(|o| self.is_alive(*o)) {
-                self.list_give(obj, prop, o)?;
+            for entry in entries {
+                match entry {
+                    Value::Object(o) if self.is_alive(o) => self.list_give(obj, prop, o)?,
+                    Value::Null => self.list_append_null(obj, prop)?,
+                    _ => {}
+                }
             }
             Ok(())
         })
@@ -772,22 +901,25 @@ impl Engine {
     /// the list it routes to. The list is changed where it is, so the cost
     /// does not grow with its length. A list of placed children
     /// ([`PropertyFlags::PLACED`]) takes only an object whose visual parent
-    /// `obj` already is.
+    /// `obj` already is, any other what [`Engine::list_append`] says.
     pub fn list_push(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         item: ObjectId,
     ) -> Result<(), EngineError> {
-        self.check_placed(obj, prop, item)?;
+        let Some(entry) = self.list_entry_put(obj, prop, "append", item)? else {
+            return Ok(());
+        };
         self.list_edit(obj, prop, &|items| {
-            room::push(items, Value::Object(item));
+            room::push(items, entry.clone());
         })
     }
 
     /// Puts `item` right before `anchor`, which is looked for from the end
     /// of the list. `false`, and no change, when `anchor` is not in it. It
-    /// takes the objects [`Engine::list_push`] takes.
+    /// takes the objects [`Engine::list_push`] takes, and is done with one
+    /// that is warned about and left out.
     pub fn list_insert_before(
         &self,
         obj: ObjectId,
@@ -795,7 +927,6 @@ impl Engine {
         item: ObjectId,
         anchor: ObjectId,
     ) -> Result<bool, EngineError> {
-        self.check_placed(obj, prop, item)?;
         // The clone of the list is gone before the edit, which would
         // otherwise have to copy what the clone still shares.
         let at = match self.untrack(|| self.read(obj, prop)) {
@@ -805,8 +936,11 @@ impl Engine {
         let Some(at) = at else {
             return Ok(false);
         };
+        let Some(entry) = self.list_entry_put(obj, prop, "insert", item)? else {
+            return Ok(true);
+        };
         self.list_edit(obj, prop, &|items| {
-            items.insert(at.min(items.len()), Value::Object(item));
+            items.insert(at.min(items.len()), entry.clone());
         })?;
         Ok(true)
     }
@@ -1048,8 +1182,8 @@ impl ListSlot<'_> {
         }
     }
 
-    /// Stores a list the engine made: objects only, which is why a field
-    /// takes it as it is.
+    /// Stores a list the engine made: objects and the `null`s its property
+    /// has, which is why a field takes it as it is.
     fn put(self, v: Value) {
         match self {
             ListSlot::Field(list) => {

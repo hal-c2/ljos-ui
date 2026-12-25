@@ -474,9 +474,25 @@ pub(crate) fn content_size(engine: &Engine, obj: ObjectId, host: Host, size: Pro
 pub struct Pane {
     #[ljos(base)]
     pub control: Control,
-    #[ljos(notify, list, append = pane_append, insert = pane_insert, remove = pane_remove, replaces)]
+    #[ljos(
+        notify,
+        list,
+        append = pane_append,
+        insert = pane_insert,
+        remove = pane_remove,
+        replaces,
+        holds = "QtObject"
+    )]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = pane_children_append, insert = pane_insert, remove = pane_remove, replaces)]
+    #[ljos(
+        notify,
+        list,
+        append = pane_children_append,
+        insert = pane_insert,
+        remove = pane_remove,
+        replaces,
+        holds = "Item"
+    )]
     pub content_children: LjosList,
     #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,

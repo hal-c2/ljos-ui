@@ -64,11 +64,11 @@ struct Item {
     height: f64,
     #[ljos(notify)]
     visible: bool,
-    #[ljos(notify, list, append = item_data_append)]
+    #[ljos(notify, list, append = item_data_append, holds = "QtObject")]
     data: LjosList,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Item")]
     children: LjosList,
-    #[ljos(list)]
+    #[ljos(list, holds = "QtObject")]
     resources: LjosList,
 }
 

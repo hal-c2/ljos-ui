@@ -186,7 +186,7 @@ pub struct XmlListModel {
     #[ljos(notify)]
     pub query: Atom,
     /// The roles to make available for this model.
-    #[ljos(list, readonly, append = roles_append)]
+    #[ljos(list, readonly, append = roles_append, replaces, holds = "XmlListModelRole")]
     pub roles: LjosList,
     /// The number of data entries in the model.
     #[ljos(notify, readonly)]

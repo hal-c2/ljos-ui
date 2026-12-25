@@ -135,11 +135,21 @@ bitflags::bitflags! {
         /// down such a list then walks the engine's tree, which has no
         /// ring ([`Engine::set_visual_parent`](crate::Engine::set_visual_parent)).
         const PLACED = 1 << 10;
-        /// A list a script may give another entry in the place of one
-        /// (`contentData[0] = item` of a pane), which it may not in any
-        /// other list of objects a type keeps: the insert hook puts the new
-        /// one in and the remove hook takes the old one out.
+        /// A list with an append hook that a script may give another entry
+        /// in the place of one (`contentData[0] = item` of a pane), which it
+        /// may not in one without the flag (`Item.data`). A list with no
+        /// hook always may ([`Engine::list_replace`](crate::Engine::list_replace)).
         const REPLACES = 1 << 11;
+        /// A native list that holds a `null` it is given (`Item.states`),
+        /// and one in the place of an object it cannot hold, where any
+        /// other native list leaves both out. Whoever walks such a list
+        /// steps over its nulls, as [`LjosList::iter`](crate::LjosList::iter)
+        /// does.
+        const NULLS = 1 << 13;
+        /// A list whose append hook is given objects of any type and puts
+        /// those the list does not hold elsewhere (`Router.routes`, which
+        /// makes what is no `Route` the router's own child).
+        const TAKES_ANY = 1 << 14;
     }
 }
 
@@ -325,6 +335,8 @@ pub struct PropertyInfo {
     /// For an object property that takes any object, the class a
     /// description of the type says it holds: a control's part holds an
     /// `Item` once made, though a style gives it as a `Component` first.
+    /// For the list a native type keeps, the type of its entries: an object
+    /// of another type is not let in, and `QtObject` is any.
     pub holds: Option<Atom>,
     /// What is told when the property is given a value, a binding or an
     /// override.
@@ -1501,7 +1513,7 @@ impl MetaBuilder {
     }
 
     /// Says what class of object the property just added is described as
-    /// holding ([`PropertyInfo::holds`]).
+    /// holding, and for a list lets in ([`PropertyInfo::holds`]).
     #[inline(never)]
     pub fn holds(mut self, class: &str) -> Self {
         if let Some(p) = self.last_property() {
