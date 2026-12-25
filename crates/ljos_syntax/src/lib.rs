@@ -175,10 +175,18 @@ pub struct Alone<'a> {
 
 /// Parses `text`, one expression copied out of a QML document's script; None
 /// where it is anything else. It is read as in a function, which may have
-/// been around it, so `new.target`, `await` and `yield` are what they were.
+/// been around it, so `new.target`, `await` and `yield` are what they were:
+/// first as in one that awaits and yields, then as in one that does not,
+/// where `await` is a name (`qsTr("%1").arg(await)`).
 pub fn parse_alone<'a>(allocator: &'a Allocator, text: &str) -> Option<Alone<'a>> {
-    const HEAD: &str = "async function* $() {";
-    let source = allocator.alloc_str(&format!("{HEAD}{text}\n}}"));
+    ["async function* $() {", "function $() {"]
+        .into_iter()
+        .find_map(|head| parse_alone_in(allocator, head, text))
+}
+
+/// [`parse_alone`], as the body of the function `head` opens.
+fn parse_alone_in<'a>(allocator: &'a Allocator, head: &str, text: &str) -> Option<Alone<'a>> {
+    let source = allocator.alloc_str(&format!("{head}{text}\n}}"));
     let parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml_script();
     if parsed.panicked || !parsed.diagnostics.is_empty() {
         return None;
@@ -190,7 +198,7 @@ pub fn parse_alone<'a>(allocator: &'a Allocator, text: &str) -> Option<Alone<'a>
     match function.body.as_ref()?.statements.as_slice() {
         [js::Statement::ExpressionStatement(statement)] => Some(Alone {
             source,
-            at: HEAD.len() as u32,
+            at: u32::try_from(head.len()).ok()?,
             expression: &statement.expression,
         }),
         _ => None,

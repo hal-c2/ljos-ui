@@ -745,6 +745,8 @@ fn an_expression_alone_is_read_as_in_a_function() {
         "new.target",
         "await size()",
         "yield size",
+        "await",
+        "size(await, yield)",
         "n\n  as int",
         "a // so",
     ] {
