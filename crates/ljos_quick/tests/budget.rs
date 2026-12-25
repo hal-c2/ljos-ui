@@ -957,10 +957,17 @@ fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
     );
     let mut s = scene(&e, root, 100.0, 100.0);
     settle(&mut s, &e, 0);
+    // What is counted is bytes, so a script may take the time it takes: on a
+    // busy machine a debug build's limit would stop it halfway, and the
+    // counts would be those of a part.
+    let long = std::time::Duration::from_secs(600);
+    e.set_js_dispatch_budget(long, long).unwrap();
     let mut from = 1000;
     let mut asked = |name: &str, args: &[Value]| {
         let a = ASKED.with(Cell::get);
-        e.invoke_by_name(root, name, args).unwrap();
+        let (done, faults) = e.noting_faults(|| e.invoke_by_name(root, name, args));
+        done.unwrap();
+        assert!(faults.is_empty(), "{name} of {body}: {faults:?}");
         settle(&mut s, &e, from);
         from += 1000;
         (ASKED.with(Cell::get) - a) / i64::from(n)
