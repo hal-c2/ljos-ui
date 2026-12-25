@@ -67,6 +67,7 @@ Feature: Where the rows a popup list gets back from a view lie
         function open(kind) { choose(kind); box.popup.open() }
         function lend(to) { view = views.children[["list", "row", "grid", "path"].indexOf(to)]; view.model = box.delegateModel }
         function go(row) { view.positionViewAtIndex(row, ListView.Beginning) }
+        function shut() { box.popup.close() }
         function takeBack() { view.model = null }
         function look() {
           const rows = Array.from(box.popup.contentItem.children).filter(k => k.text !== undefined && k.visible)
@@ -159,13 +160,40 @@ Feature: Where the rows a popup list gets back from a view lie
       | combo  |
       | search |
 
-  Scenario Outline: The <kind> opens with its rows where their delegate puts them, those a <view> made too
-    When the method "choose" of "root" is called with "<kind>"
+  # A view keeps the rows it shows when the popup opens, as on Qt.
+  Scenario Outline: The <kind> opened again has its rows where they were, those a <view> took while it was closed too
+    When the method "open" of "root" is called with "<kind>"
+    And 100 milliseconds pass
+    And the method "shut" of "root" is called
     And the method "lend" of "root" is called with "<view>"
+    And 100 milliseconds pass
+    And the method "go" of "root" is called with 29
     And 100 milliseconds pass
     And the method "go" of "root" is called with 4
     And 100 milliseconds pass
     And the method "open" of "root" is called with "<kind>"
+    And 100 milliseconds pass
+    And the method "takeBack" of "root" is called
+    And 100 milliseconds pass
+    And the method "look" of "root" is called
+    Then the property "seen" of "root" is "r0@7,10 r1@7,35 r4@7,110 r5@7,135 r29@7,735"
+    And the property "count" of "root" is 30
+
+    Examples:
+      | kind   | view |
+      | combo  | list |
+      | combo  | grid |
+      | combo  | path |
+      | search | list |
+      | search | path |
+
+  Scenario Outline: The <kind> first opened while a <view> has its model has every row back in place
+    When the method "choose" of "root" is called with "<kind>"
+    And the method "lend" of "root" is called with "<view>"
+    And 100 milliseconds pass
+    And the method "open" of "root" is called with "<kind>"
+    And 100 milliseconds pass
+    And the method "takeBack" of "root" is called
     And 100 milliseconds pass
     And the method "look" of "root" is called
     Then the property "seen" of "root" is "r0@7,10 r1@7,35 r4@7,110 r5@7,135 r29@7,735"
