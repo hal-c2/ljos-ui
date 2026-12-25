@@ -14,7 +14,7 @@ use rquickjs::{
     function::{Args, Rest, This},
     object::{Accessor, Property},
 };
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use slotmap::{SlotMap, new_key_type};
 
 mod answer;
@@ -29,10 +29,7 @@ use crate::{
     MethodFace, PlainValue, PropDef, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
     ValueKind,
     heap::{Counted, HeapCount, MallocOwners, MallocPeak, ObjectDigest, is_oom_error},
-    objects::{
-        HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_listing,
-        wrapper_named,
-    },
+    objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_named},
     value::{Pending, WeakRef},
 };
 
@@ -2075,7 +2072,11 @@ impl JsHost {
         }
         // SAFETY: the runtime is alive.
         let wrapper_class = unsafe {
-            register_wrapper_class(rquickjs::qjs::JS_GetRuntime(raw.as_ptr()), &answer::EXOTIC)
+            register_wrapper_class(
+                rquickjs::qjs::JS_GetRuntime(raw.as_ptr()),
+                &answer::EXOTIC,
+                answer::own_flags,
+            )
         }
         .ok_or(rquickjs::Error::Allocation)?;
         // SAFETY: as above.
@@ -2544,6 +2545,21 @@ impl JsHost {
         })
     }
 
+    /// Gives scripts the function `name`, which says whether a value is an
+    /// object of the host's, whatever members it has. One of a type scripts
+    /// see as plain data ([`TypeDef::plain`]) is none. It is asked here, as
+    /// a host function would have a script's own objects copied to it.
+    pub fn set_object_test(&self, name: &str) -> Result<(), JsFault> {
+        self.enter("set_object_test", self.cfg.load_slice, |scope| {
+            let class = scope.state.wrapper_class;
+            let f = Function::new(scope.ctx.clone(), move |v: Value<'_>| {
+                // SAFETY: the class is the runtime's.
+                unsafe { answer::is_object(class, v.as_raw()) }
+            })?;
+            scope.ctx.globals().set(name, f)
+        })
+    }
+
     /// Calls an exported function under the default slice.
     pub fn call(&self, f: FnId, args: &[JsValue]) -> Result<JsValue, JsFault> {
         let label = self
@@ -2640,13 +2656,29 @@ impl JsHost {
                     .find(|e| e.is_some_and(|e| of(e) == name))?
                     .take()
             }
+            // As `own` does for a property. A signal or method of a
+            // property's name takes its place on the prototype, as a QML
+            // method named `state` hides Item's, and in the slots.
+            let raw = ctx.as_raw().as_ptr();
+            let member = |name: &str, hidden: bool, listing: &mut Listing| {
+                // SAFETY: a live context; the prototype's entry keeps the
+                // atom.
+                let atom = unsafe {
+                    let atom =
+                        rquickjs::qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
+                    rquickjs::qjs::JS_FreeAtom(raw, atom);
+                    atom
+                };
+                listing.slots.insert(atom, Slot::Member { hidden });
+            };
             // The base's slots are for the entries copied from it: the
             // same atoms, kept by this prototype too.
             let own = |p: &PropDef, listing: &mut Listing| -> rquickjs::Result<()> {
                 let atom = install_prop(&proto, p)?;
-                let slot = Slot {
+                let slot = Slot::Prop {
                     prop: p.id,
                     writable: p.writable,
+                    part: p.part,
                 };
                 listing.slots.insert(atom, slot);
                 Ok(())
@@ -2673,8 +2705,10 @@ impl JsHost {
                     }
                     if let Some(sig) = take(&mut own_signals, name, |s| s.name.as_str()) {
                         signal_fn::install(&proto, sig)?;
+                        member(name, false, &mut listing);
                     } else if let Some(m) = take(&mut own_methods, name, |m| m.name.as_str()) {
                         install_method(&proto, weak.clone(), m)?;
+                        member(name, m.hidden, &mut listing);
                     } else {
                         copy_entry(ctx, from, &proto, name)?;
                     }
@@ -2683,40 +2717,28 @@ impl JsHost {
             }
             for sig in own_signals.into_iter().flatten() {
                 signal_fn::install(&proto, sig)?;
+                member(&sig.name, false, &mut listing);
                 listing.members.push(sig.name.clone());
             }
             for m in own_methods.into_iter().flatten() {
                 install_method(&proto, weak.clone(), m)?;
+                member(&m.name, m.hidden, &mut listing);
                 listing.members.push(m.name.clone());
-            }
-            // A signal or method of a property's name replaced it on the
-            // prototype, as a QML method named `state` hides Item's: the
-            // wrapper must not answer for it.
-            let raw = ctx.as_raw().as_ptr();
-            for name in &listing.members {
-                // SAFETY: a live context; the atom is freed after the look.
-                unsafe {
-                    let atom =
-                        rquickjs::qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
-                    listing.slots.remove(&atom);
-                    rquickjs::qjs::JS_FreeAtom(raw, atom);
-                }
             }
             if !def.plain && !def.name.is_empty() {
                 install_to_string(ctx, &proto, def.name.clone())?;
             }
             if !def.plain {
+                // Every object has a `toString` of its own, though its
+                // type is named later or declares another. Its atom is one
+                // QuickJS is made with.
+                member(TO_STRING, true, &mut listing);
                 // A member declared by the name is what a script calls.
-                if !listing.names(Given::ToJson.name()) {
+                if !listing.names(TO_JSON) {
                     install_to_json(ctx, &proto)?;
                 }
-                if !listing.names(Given::HasOwn.name()) {
-                    match &base {
-                        Some((from, _)) => copy_entry(ctx, from, &proto, Given::HasOwn.name())?,
-                        None => install_has_own(ctx, &proto)?,
-                    }
-                }
             }
+            listing.put_in_order(raw);
             let proto = Persistent::save(ctx, proto);
             if let Some(outside) = outside_share {
                 outside.keep();
@@ -3565,7 +3587,9 @@ fn install_prop(proto: &Object<'_>, p: &PropDef) -> rquickjs::Result<rquickjs::q
             qjs::JS_FreeValue(ctx, setter);
             return Err(rquickjs::Error::Exception);
         }
-        let flags = (qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_ENUMERABLE) as std::ffi::c_int;
+        // Not enumerable: the object lists the name as its own
+        // (host/answer.rs), and `for…in` goes on to the prototype.
+        let flags = qjs::JS_PROP_CONFIGURABLE as std::ffi::c_int;
         let r = qjs::JS_DefinePropertyGetSet(ctx, proto.as_raw(), atom, getter, setter, flags);
         qjs::JS_FreeAtom(ctx, atom);
         if r < 0 {
@@ -3993,7 +4017,7 @@ fn install_method<'js>(
     state: Weak<HostState>,
     def: &MethodDef,
 ) -> rquickjs::Result<()> {
-    let (method, copied) = (def.id, def.copied);
+    let (method, copied, hidden) = (def.id, def.copied, def.hidden);
     let key = def.name.clone();
     let getter =
         move |ctx: Ctx<'js>, This(this): This<Value<'js>>| -> rquickjs::Result<Value<'js>> {
@@ -4005,15 +4029,48 @@ fn install_method<'js>(
                 MethodFace::Direct(f) => (f, true),
                 MethodFace::Call { keep } => (make_method(&ctx, id, method, copied, &key)?, keep),
             };
-            if keep && let Some(o) = this.as_object() {
-                o.prop(
-                    key.as_str(),
-                    Property::from(f.clone()).writable().configurable(),
-                )?;
+            if keep {
+                keep_method(&ctx, &this, &key, &f, hidden)?;
             }
             Ok(f.into_value())
         };
     proto.prop(def.name.as_str(), Accessor::new_get(getter).configurable())
+}
+
+/// Keeps the method `f` on the wrapper `this` for its next read, as the
+/// property its type's slot says it is (`Slot::own_flags`). An object the
+/// script made inextensible keeps none and is asked each time.
+fn keep_method<'js>(
+    ctx: &Ctx<'js>,
+    this: &Value<'js>,
+    name: &str,
+    f: &Function<'js>,
+    hidden: bool,
+) -> rquickjs::Result<()> {
+    use rquickjs::qjs;
+    let raw = ctx.as_raw().as_ptr();
+    let flags = Slot::Member { hidden }.own_flags().unwrap_or_default();
+    // SAFETY: the context is alive and entered; the define takes the
+    // reference made for it, and the atom is freed after it.
+    let kept = unsafe {
+        let atom = qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
+        if atom == qjs::JS_ATOM_NULL {
+            return Err(rquickjs::Error::Exception);
+        }
+        let kept = qjs::JS_DefinePropertyValue(
+            raw,
+            this.as_raw(),
+            atom,
+            qjs::JS_DupValue(raw, f.as_raw()),
+            flags | qjs::JS_PROP_NO_EXOTIC as std::ffi::c_int,
+        );
+        qjs::JS_FreeAtom(raw, atom);
+        kept
+    };
+    if kept < 0 {
+        return Err(rquickjs::Error::Exception);
+    }
+    Ok(())
 }
 
 /// A method bound to the object `id`: plain C, as a global host function
@@ -4888,9 +4945,12 @@ fn panic_message(p: &(dyn Any + Send)) -> String {
 pub(crate) struct Listing {
     props: Vec<String>,
     members: Vec<String>,
-    /// The property each name a wrapper answers itself is, by its atom,
-    /// which the prototype's entry keeps (host/answer.rs).
+    /// What each name a wrapper answers itself is, by its atom, which the
+    /// prototype's entry keeps (host/answer.rs).
     pub(crate) slots: FxHashMap<rquickjs::qjs::JSAtom, Slot>,
+    /// The names an object of the type lists, in the order Qt lists them:
+    /// its properties, then its signals and methods.
+    pub(crate) order: Vec<rquickjs::qjs::JSAtom>,
     /// A write of a name the type has not is thrown an `Error`, as a QML
     /// object holds only the properties its type gives it.
     pub(crate) closed: bool,
@@ -4905,13 +4965,71 @@ impl Listing {
     fn names(&self, name: &str) -> bool {
         self.props.iter().chain(&self.members).any(|n| n == name)
     }
+
+    /// Fills `order` from the names and what their slots say of them. A
+    /// name is listed once, where it was first declared.
+    fn put_in_order(&mut self, ctx: *mut rquickjs::qjs::JSContext) {
+        let mut met = FxHashSet::default();
+        for name in self.props.iter().chain(&self.members) {
+            // SAFETY: a live context; the prototype's entry keeps the atom.
+            let atom = unsafe {
+                let atom = rquickjs::qjs::JS_NewAtomLen(ctx, name.as_ptr().cast(), name.len() as _);
+                rquickjs::qjs::JS_FreeAtom(ctx, atom);
+                atom
+            };
+            let listed = self.slots.get(&atom).is_some_and(|s| s.is_listed());
+            if listed && met.insert(atom) {
+                self.order.push(atom);
+            }
+        }
+    }
 }
 
-/// A property of a type, as its wrappers answer for it.
+/// What a name of a type is, as its wrappers answer for it.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Slot {
-    prop: u32,
-    writable: bool,
+pub(crate) enum Slot {
+    /// A property, by the host's number for it. `part`: [`PropDef::part`].
+    Prop {
+        prop: u32,
+        writable: bool,
+        part: bool,
+    },
+    /// A signal or a method, read through the prototype's accessor.
+    /// `hidden`: [`MethodDef::hidden`].
+    Member { hidden: bool },
+}
+
+impl Slot {
+    /// QuickJS's flags of the object's own property the name is, if it is
+    /// one. Qt says of a member it refuses to write that it is writable;
+    /// here the flag tells what a write does.
+    fn own_flags(self) -> Option<std::ffi::c_int> {
+        use rquickjs::qjs::{JS_PROP_CONFIGURABLE, JS_PROP_ENUMERABLE, JS_PROP_WRITABLE};
+        let flags = match self {
+            Self::Prop { part: true, .. } => return None,
+            Self::Prop { writable: true, .. } => {
+                JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE | JS_PROP_WRITABLE
+            }
+            Self::Prop { .. } | Self::Member { hidden: false } => {
+                JS_PROP_CONFIGURABLE | JS_PROP_ENUMERABLE
+            }
+            Self::Member { hidden: true } => JS_PROP_CONFIGURABLE,
+        };
+        Some(flags as std::ffi::c_int)
+    }
+
+    fn is_listed(self) -> bool {
+        matches!(
+            self,
+            Self::Prop { part: false, .. } | Self::Member { hidden: false }
+        )
+    }
+}
+
+/// The message of the `TypeError` for a write of a member that takes none,
+/// which is qml6's.
+fn read_only(name: &str) -> String {
+    format!("Cannot assign to read-only property \"{name}\"")
 }
 
 /// Gives `to` the entry `name` of `from` as it is: the same accessor
@@ -4980,111 +5098,29 @@ fn install_to_string<'js>(
                     None
                 }
             };
+            // SAFETY: the context of the call.
+            let own = unsafe { raw_state(ctx.as_raw().as_ptr()) }
+                .and_then(|state| state.host().ok()?.class_of(id));
+            let name = own.as_ref().unwrap_or(&name);
             Ok(match named {
                 Some(n) => format!("{name}({id:#x}, \"{n}\")"),
                 None => format!("{name}({id:#x})"),
             })
         },
     )?
-    .with_name(Given::ToString.name())?;
-    Given::ToString.give(proto, to_string)
+    .with_name(TO_STRING)?;
+    give(proto, TO_STRING, to_string)
 }
 
 /// What the host itself gives a type's prototype, beside the entries of the
-/// type's members. Everything it gives goes through [`Given::give`], so
-/// that `hasOwnProperty` knows it from a member.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Given {
-    ToString,
-    HasOwn,
-    ToJson,
-}
+/// type's members.
+const TO_STRING: &str = "toString";
+/// Stands in for what `JSON.stringify` does on Qt with no method, so it is
+/// not an object's own.
+const TO_JSON: &str = "toJSON";
 
-impl Given {
-    const ALL: [Self; 3] = [Self::ToString, Self::HasOwn, Self::ToJson];
-
-    const fn name(self) -> &'static str {
-        match self {
-            Self::ToString => "toString",
-            Self::HasOwn => "hasOwnProperty",
-            Self::ToJson => "toJSON",
-        }
-    }
-
-    /// Whether it is the object's own where no member has its name. Qt
-    /// gives each object a `toString`, as it does `destroy`, which is a
-    /// member here. The others stand in for what JavaScript finds further
-    /// up (`Object.prototype`) or, for `toJSON`, does with no method.
-    const fn is_own(self) -> bool {
-        match self {
-            Self::ToString => true,
-            Self::HasOwn | Self::ToJson => false,
-        }
-    }
-
-    fn give<'js>(self, proto: &Object<'js>, f: Function<'js>) -> rquickjs::Result<()> {
-        proto.prop(self.name(), Property::from(f).writable().configurable())
-    }
-}
-
-/// Gives `proto` a `hasOwnProperty` that is true for every member of its
-/// type and what else is the object's own ([`Given::is_own`]). They are
-/// entries of the prototype, which JavaScript's own method does not look
-/// at; on Qt they are the object's.
-fn install_has_own<'js>(ctx: &Ctx<'js>, proto: &Object<'js>) -> rquickjs::Result<()> {
-    let has_own = Function::new(
-        ctx.clone(),
-        |ctx: Ctx<'js>, This(this): This<Object<'js>>, name: Rest<Value<'js>>| {
-            let Some(name) = name.0.first() else {
-                return Ok(false);
-            };
-            if owns(&ctx, &this, name)? {
-                return Ok(true);
-            }
-            let given = name.as_string().and_then(|n| n.to_string().ok());
-            let given = given.and_then(|n| Given::ALL.into_iter().find(|g| g.name() == n));
-            if let Some(given) = given.filter(|g| !g.is_own()) {
-                return Ok(declares(&ctx, this.as_value(), given.name()));
-            }
-            match this.get_prototype() {
-                Some(proto) => owns(&ctx, &proto, name),
-                None => Ok(false),
-            }
-        },
-    )?
-    .with_name(Given::HasOwn.name())?;
-    Given::HasOwn.give(proto, has_own)
-}
-
-/// Whether the type of the object `this` wraps has a member `name`.
-fn declares(ctx: &Ctx<'_>, this: &Value<'_>, name: &str) -> bool {
-    // SAFETY: the context is live; the class is its runtime's.
-    let listing = unsafe {
-        raw_state(ctx.as_raw().as_ptr())
-            .and_then(|st| wrapper_listing(st.wrapper_class, this.as_raw()))
-    };
-    listing.is_some_and(|l| l.names(name))
-}
-
-/// Whether `o` itself has a property `name`; its getter is not run.
-fn owns<'js>(ctx: &Ctx<'js>, o: &Object<'js>, name: &Value<'js>) -> rquickjs::Result<bool> {
-    use rquickjs::qjs;
-    let c = ctx.as_raw().as_ptr();
-    // SAFETY: the context is alive for the call, and the object and the
-    // name are its. With no descriptor to fill, nothing is handed over.
-    let has = unsafe {
-        let atom = qjs::JS_ValueToAtom(c, name.as_raw());
-        if atom == qjs::JS_ATOM_NULL {
-            return Err(rquickjs::Error::Exception);
-        }
-        let has = qjs::JS_GetOwnProperty(c, std::ptr::null_mut(), o.as_raw(), atom);
-        qjs::JS_FreeAtom(c, atom);
-        has
-    };
-    if has < 0 {
-        return Err(rquickjs::Error::Exception);
-    }
-    Ok(has > 0)
+fn give<'js>(proto: &Object<'js>, name: &str, f: Function<'js>) -> rquickjs::Result<()> {
+    proto.prop(name, Property::from(f).writable().configurable())
 }
 
 /// Gives `proto` a `toJSON` for `JSON.stringify` of an object of its type.
@@ -5108,8 +5144,8 @@ fn install_to_json<'js>(ctx: &Ctx<'js>, proto: &Object<'js>) -> rquickjs::Result
             Ok(this.into_value())
         },
     )?
-    .with_name(Given::ToJson.name())?;
-    Given::ToJson.give(proto, to_json)
+    .with_name(TO_JSON)?;
+    give(proto, TO_JSON, to_json)
 }
 
 /// Whether `o` has a parent, whose children hold it, or holds an object

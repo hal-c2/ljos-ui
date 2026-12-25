@@ -59,6 +59,8 @@ impl Default for ButtonGroup {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ButtonGroupAttached")]
 pub struct ButtonGroupAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub group: Option<ObjectId>,
 }

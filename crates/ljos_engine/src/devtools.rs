@@ -68,7 +68,8 @@ const RUNNER: &str = r#"(function (self, src, depthMax, itemsMax, charsMax, node
       return out;
     }
     var proto = Object.getPrototypeOf(v);
-    if (proto !== Object.prototype && proto !== null) return word(v);
+    // A group (`font`, `anchors`) has its methods on an object of its own.
+    if (proto !== Object.prototype && proto !== null && !('__ljosGroupOf' in v)) return word(v);
     var keys = Object.keys(v), obj = {};
     for (var k = 0; k < keys.length && k < itemsMax; k++) {
       spent += keys[k].length;

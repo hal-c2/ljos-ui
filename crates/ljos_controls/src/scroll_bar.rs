@@ -23,7 +23,7 @@ use std::rc::Rc;
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
     Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, OverrideId,
-    PropIndex, RestoreMode, Value, ljos_impl,
+    PropIndex, QtObject, RestoreMode, Value, ljos_impl,
 };
 use ljos_quick::{
     AccessibleAction, AccessibleItem, Flickable, Item, PointerEvent, PointerItem, flickable,
@@ -169,6 +169,8 @@ struct Held {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ScrollBarAttached")]
 pub struct ScrollBarAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, holds = "ScrollBar")]
     pub horizontal: Option<ObjectId>,
     #[ljos(notify, holds = "ScrollBar")]
@@ -230,6 +232,8 @@ impl Default for ScrollIndicator {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ScrollIndicatorAttached")]
 pub struct ScrollIndicatorAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, holds = "ScrollIndicator")]
     pub horizontal: Option<ObjectId>,
     #[ljos(notify, holds = "ScrollIndicator")]

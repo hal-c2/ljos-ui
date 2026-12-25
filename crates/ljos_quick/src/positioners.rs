@@ -16,7 +16,7 @@ use std::collections::HashMap;
 
 use ljos_engine::{
     Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, NodeId, ObjectId, PropIndex,
-    Value, ljos_impl,
+    QtObject, Value, ljos_impl,
 };
 
 use crate::enums::{EnumTable, align, layout_direction};
@@ -285,6 +285,8 @@ pub struct Positioner {}
 #[derive(Debug, LjosObject)]
 #[ljos(name = "PositionerAttached")]
 pub struct PositionerAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The child's place among the positioned children; -1 when it is not
     /// positioned.
     #[ljos(notify, readonly)]
@@ -298,6 +300,7 @@ pub struct PositionerAttached {
 impl Default for PositionerAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             index: -1,
             is_first_item: false,
             is_last_item: false,

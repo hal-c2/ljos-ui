@@ -6,8 +6,8 @@
 //! key arrives.
 
 use ljos_engine::{
-    Engine, LjosList, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, PropIndex, Value,
-    WriteKind, ljos_impl,
+    Engine, LjosList, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, PropIndex, QtObject,
+    Value, WriteKind, ljos_impl,
 };
 
 use super::key;
@@ -46,6 +46,8 @@ pub struct Keys {}
 #[derive(Debug, LjosObject)]
 #[ljos(name = "KeysAttached", enums = priority_enums)]
 pub struct KeysAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub enabled: bool,
     /// Items that get every key before this item's own handlers.
@@ -59,6 +61,7 @@ pub struct KeysAttached {
 impl Default for KeysAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             enabled: true,
             forward_to: LjosList::default(),
             priority: priority::BEFORE_ITEM,
@@ -227,6 +230,8 @@ pub struct KeyNavigation {}
 #[derive(Debug, LjosObject)]
 #[ljos(name = "KeyNavigationAttached", enums = priority_enums)]
 pub struct KeyNavigationAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub left: Option<ObjectId>,
     #[ljos(notify)]
@@ -247,6 +252,7 @@ pub struct KeyNavigationAttached {
 impl Default for KeyNavigationAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             left: None,
             right: None,
             up: None,

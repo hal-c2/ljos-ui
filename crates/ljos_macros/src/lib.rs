@@ -18,7 +18,9 @@
 //!   stores that part beside the struct (`object::with_implied_base`), so
 //!   the type has `objectName` without a field for it;
 //! - `default = "data"`: the default property;
-//! - `attached = KeysAttached`: the type `Name.` attaches;
+//! - `attached = KeysAttached`: the type `Name.` attaches. Each it
+//!   makes is an object of its own, so its struct says
+//!   `#[ljos(base)] object: QtObject`, or another base;
 //! - `uncreatable`: not creatable from QML. Otherwise the type must
 //!   implement `Default`, which is how the engine creates it.
 //! - `plain_object`: scripts see a plain object, not a QObject: it prints

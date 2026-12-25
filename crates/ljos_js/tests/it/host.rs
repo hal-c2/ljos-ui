@@ -1530,6 +1530,7 @@ fn wide(props: u32, engine_owned: bool) -> ljos_js::TypeDef {
                 name: format!("wide{i}"),
                 id: i,
                 writable: true,
+                part: false,
             })
             .collect(),
         engine_owned,
@@ -2814,6 +2815,53 @@ fn the_wrapper_answers_its_properties_with_no_accessor_call() {
     assert_eq!(JsHost::accessor_calls(), before + 1);
 }
 
+/// `Object.keys` and the rest list a wrapper from its type's table: the
+/// members in their order, then what a script added, and nothing hidden or
+/// a part of a group. None of it reads a property.
+#[test]
+fn listing_a_wrapper_gives_its_members_and_reads_none() {
+    let host = JsHost::new(ljos_js::JsConfig::default()).unwrap();
+    let store = std::rc::Rc::new(Store::default());
+    host.set_host_objects(store.clone());
+    let mut def = type_def();
+    def.props[1].part = true;
+    def.methods[1].hidden = true;
+    let ty = host.register_type(&def).unwrap();
+    *store.ty.borrow_mut() = Some(ty);
+    store.insert(1, 3.0, 4.0);
+    let m = host
+        .load_module(
+            "list.js",
+            "const listed = (o) => { const n = []; for (const k in o) n.push(k); return n; };\n\
+             export function f(o) { Object.defineProperty(o, 'extra', { value: 1, enumerable: true });\n\
+               o.add;\n\
+               const all = [listed(o), Object.keys(o), Object.getOwnPropertyNames(o)];\n\
+               return all.map((l) => l.join()).join('\\n'); }\n\
+             export function g(o) { return ['width', 'height', 'add', 'echo', 'nope'].map((n) =>\n\
+               [n in o, Object.hasOwn(o, n), Object.prototype.propertyIsEnumerable.call(o, n)]\n\
+                 .map(Number).join('')).join(); }",
+        )
+        .unwrap();
+    let keys = "width,derived,ro,fail,child,add,extra";
+    let before = (store.gets.get(), JsHost::accessor_calls());
+    let JsValue::String(got) = host
+        .call(m.function("f").unwrap(), &[JsValue::Object(1)])
+        .unwrap()
+    else {
+        panic!("the lists are a text");
+    };
+    let lists: Vec<&str> = got.split('\n').collect();
+    assert_eq!(lists[..2], [keys, keys]);
+    // What is hidden is left out here too, as in Qt.
+    assert_eq!(lists[2], keys);
+    assert_eq!(
+        host.call(m.function("g").unwrap(), &[JsValue::Object(1)])
+            .unwrap(),
+        JsValue::String("111,100,111,110,000".into())
+    );
+    assert_eq!((store.gets.get(), JsHost::accessor_calls()), before);
+}
+
 #[test]
 fn a_method_of_a_property_name_hides_the_property() {
     let host = JsHost::new(ljos_js::JsConfig::default()).unwrap();
@@ -3863,7 +3911,11 @@ fn a_key_of_the_type_is_not_written_through_the_object() {
     };
     let caught =
         run("let e; try { named.Contain = 9 } catch (x) { e = x } `${e.name}: ${e.message}`");
-    assert_eq!(caught, "TypeError: property is read-only");
+    // The object has no property of the name, as in Qt.
+    assert_eq!(
+        caught,
+        "Error: Cannot assign to non-existent property \"Contain\""
+    );
     assert_eq!(run("`${delete named.Contain} ${named.Contain}`"), "true 4");
 }
 

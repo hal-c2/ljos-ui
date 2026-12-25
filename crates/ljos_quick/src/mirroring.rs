@@ -17,7 +17,8 @@
 use std::cell::Cell;
 
 use ljos_engine::{
-    Engine, LjosObject, LjosType, LogLevel, MetaRef, NodeId, ObjectId, PropIndex, Reset, Value,
+    Engine, LjosObject, LjosType, LogLevel, MetaRef, NodeId, ObjectId, PropIndex, QtObject, Reset,
+    Value,
 };
 
 use crate::item::is_unset_tracked;
@@ -37,6 +38,8 @@ pub struct LayoutMirroring {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "LayoutMirroringAttached")]
 pub struct LayoutMirroringAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, reset = Reset::Follow(passed_on))]
     pub enabled: bool,
     #[ljos(notify)]

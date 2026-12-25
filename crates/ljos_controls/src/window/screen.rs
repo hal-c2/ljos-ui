@@ -7,7 +7,7 @@
 //! `Window.screen` and `Screen.`. Pinned by
 //! `features/window/screen-attached.feature`.
 
-use ljos_engine::{Atom, Cx, Engine, LjosObject, ObjectId, PropIndex, Value, ljos_impl};
+use ljos_engine::{Atom, Cx, Engine, LjosObject, ObjectId, PropIndex, QtObject, Value, ljos_impl};
 
 use super::app::ScreenInfo;
 use super::system::WindowSystem;
@@ -28,6 +28,8 @@ pub struct Screen {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ScreenAttached")]
 pub struct ScreenAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub name: Atom,
     #[ljos(notify, readonly)]

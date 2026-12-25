@@ -1494,6 +1494,15 @@ pub(crate) fn register(engine: &Engine) {
     app::register(engine);
 }
 
+/// What `ApplicationWindow.` attaches to an item: an object of its own
+/// beside the one `Window.` attaches, which says the same.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ApplicationWindowAttached")]
+pub struct ApplicationWindowAttached {
+    #[ljos(base)]
+    pub window: WindowAttached,
+}
+
 /// `ApplicationWindow`: a window with a header, a footer and a
 /// background, whose children go between the two bars.
 #[derive(Debug, Default, LjosObject)]
@@ -1501,6 +1510,7 @@ pub(crate) fn register(engine: &Engine) {
     module = "QtQuick.Templates",
     name = "ApplicationWindow",
     extends = Window,
+    attached = ApplicationWindowAttached,
     default = "contentData"
 )]
 pub struct ApplicationWindow {

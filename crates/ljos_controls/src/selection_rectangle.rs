@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Cx, Engine, EngineError, ItemSelectionModel, LjosObject, LjosType, MetaRef, NodeId, ObjectId,
-    Value, Version, ljos_impl,
+    QtObject, Value, Version, ljos_impl,
 };
 use ljos_quick::{
     CellBlock, CellSelector, Item, TableView, cell_block_rect, flickable, select_by,
@@ -98,6 +98,8 @@ impl Default for SelectionRectangle {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SelectionRectangleAttached")]
 pub struct SelectionRectangleAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly, object = "SelectionRectangle")]
     pub control: Option<ObjectId>,
     #[ljos(notify, readonly)]

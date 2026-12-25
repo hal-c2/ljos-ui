@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Engine, LjosObject, MetaRef, ObjectId, Point, PropIndex, Value};
+use ljos_engine::{Engine, LjosObject, MetaRef, ObjectId, Point, PropIndex, QtObject, Value};
 
 use super::state::SharedTargets;
 use super::{ItemView, state_of, warn};
@@ -38,6 +38,8 @@ pub struct ViewTransition {}
 #[derive(Debug, LjosObject)]
 #[ljos(name = "ViewTransitionAttached")]
 pub struct ViewTransitionAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub item: Option<ObjectId>,
     #[ljos(notify, readonly)]
@@ -53,6 +55,7 @@ pub struct ViewTransitionAttached {
 impl Default for ViewTransitionAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             item: None,
             index: -1,
             destination: Point::default(),

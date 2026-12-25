@@ -17,7 +17,9 @@
 //! pinned by `features/controls/overlay.feature`, `overlay-window.feature`,
 //! `popup-close-policy.feature` and `popup-pointer.feature`.
 
-use ljos_engine::{Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, WriteKind};
+use ljos_engine::{
+    Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, QtObject, Value, WriteKind,
+};
 use ljos_quick::{
     Item, LayerHooks, PointerEvent, child_items, contains_point, is_item, scene_transform,
     set_parent_item,
@@ -51,6 +53,8 @@ pub struct Overlay {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "OverlayAttached")]
 pub struct OverlayAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The overlay of the window the item is in, an item.
     #[ljos(notify, readonly, holds = "Item")]
     pub overlay: Option<ObjectId>,

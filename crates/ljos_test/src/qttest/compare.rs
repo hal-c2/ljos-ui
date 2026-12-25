@@ -23,6 +23,10 @@ const DEEP_EQUAL: &str = r"(function () {
             return false;
         if (a instanceof Date || b instanceof Date)
             return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
+        // An object of the engine's is only itself. Its members lead to its
+        // parent and children, and from them back to it.
+        if (Qt.isQtObject(a) || Qt.isQtObject(b))
+            return false;
         var i;
         if (Array.isArray(a) !== Array.isArray(b))
             return false;

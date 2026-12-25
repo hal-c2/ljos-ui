@@ -16,8 +16,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef,
-    ObjectFlags, ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind,
-    ljos_impl,
+    ObjectFlags, ObjectId, OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value,
+    WriteKind, ljos_impl,
 };
 use ljos_quick::{Item, follows_implicit_size, set_parent_item};
 
@@ -323,6 +323,8 @@ impl Default for DialogButtonBox {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "DialogButtonBoxAttached", enums = box_enums)]
 pub struct DialogButtonBoxAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The box the button is in.
     #[ljos(notify, readonly)]
     pub button_box: Option<ObjectId>,
@@ -333,6 +335,7 @@ pub struct DialogButtonBoxAttached {
 impl Default for DialogButtonBoxAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             button_box: None,
             button_role: role::INVALID,
         }

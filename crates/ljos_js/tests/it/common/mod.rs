@@ -139,6 +139,7 @@ pub fn type_def() -> ljos_js::TypeDef {
         name: name.into(),
         id,
         writable,
+        part: false,
     };
     TypeDef {
         name: "Item".into(),
@@ -155,11 +156,13 @@ pub fn type_def() -> ljos_js::TypeDef {
                 name: "add".into(),
                 id: M_ADD,
                 copied: 0,
+                hidden: false,
             },
             MethodDef {
                 name: "echo".into(),
                 id: M_ECHO,
                 copied: 0,
+                hidden: false,
             },
         ],
         ..Default::default()

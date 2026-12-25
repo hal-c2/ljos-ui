@@ -22,7 +22,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Component, Cx, Engine, EngineError, Initial, LjosObject, LjosType, MetaRef, Migrate, NodeId,
-    ObjectId, OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
+    ObjectId, OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_quick::{Item, Passage, Transition, follows_implicit_size, is_item, set_parent_item};
 
@@ -210,6 +211,8 @@ pub struct StackView {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "StackViewAttached", enums = stack_view_enums)]
 pub struct StackViewAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub index: i32,
     #[ljos(notify, readonly)]
@@ -241,6 +244,7 @@ fn shown_by_view(e: &Engine, att: ObjectId, _: PropIndex) -> Value {
 impl Default for StackViewAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             index: -1,
             view: None,
             status: status::INACTIVE,

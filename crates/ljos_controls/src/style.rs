@@ -17,7 +17,7 @@ use std::sync::Arc;
 use ljos_a11y::ColorScheme;
 use ljos_engine::{
     Color, ComponentSource, Cx, Engine, EngineError, LjosObject, LjosType, LjosValue, MetaRef,
-    NodeId, ObjectId, PropIndex, Provenance, Reset, Value, Version, ljos_singleton,
+    NodeId, ObjectId, PropIndex, Provenance, QtObject, Reset, Value, Version, ljos_singleton,
 };
 use ljos_ir::CompiledFile;
 use ljos_quick::Item;
@@ -979,6 +979,8 @@ pub struct Material {}
 #[derive(Debug, LjosObject)]
 #[ljos(name = "MaterialAttached", enums = material_enums)]
 pub struct MaterialAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, enumeration = "Theme", reset = MATERIAL_THEME_RESET)]
     pub theme: i32,
     #[ljos(notify, reset = MATERIAL_PRIMARY_RESET)]
@@ -1095,6 +1097,7 @@ impl Default for MaterialAttached {
             text_field_height,
         ] = material_sizes(0);
         Self {
+            object: QtObject::default(),
             theme: 0,
             primary: Value::Color(primary),
             accent: Value::Color(accent),
@@ -2297,6 +2300,8 @@ pub struct Universal {}
 #[derive(Debug, LjosObject)]
 #[ljos(name = "UniversalAttached", enums = universal_enums)]
 pub struct UniversalAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, enumeration = "Theme", reset = UNIVERSAL_THEME_RESET)]
     pub theme: i32,
     #[ljos(notify, reset = UNIVERSAL_ACCENT_RESET)]
@@ -2377,6 +2382,7 @@ impl Default for UniversalAttached {
         let fg = rgb(0x000000);
         let bg = rgb(0xffffff);
         Self {
+            object: QtObject::default(),
             theme: 0,
             accent: Value::Color(accent),
             foreground: Value::Color(fg),

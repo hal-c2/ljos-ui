@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, NodeId, ObjectId, PropIndex,
-    Provenance, Value, ljos_impl,
+    Provenance, QtObject, Value, ljos_impl,
 };
 
 use crate::enums::{EnumTable, align, layout_direction};
@@ -248,6 +248,8 @@ fn margins_written(cx: &Cx, m: f64) -> Option<f64> {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "LayoutAttached")]
 pub struct LayoutAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub fill_width: bool,
     #[ljos(notify)]
@@ -299,6 +301,7 @@ pub struct LayoutAttached {
 impl Default for LayoutAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             fill_width: false,
             fill_height: false,
             preferred_width: -1.0,

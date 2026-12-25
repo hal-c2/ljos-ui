@@ -39,7 +39,8 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Value, ljos_impl,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, QtObject, Value,
+    ljos_impl,
 };
 use ljos_quick::keys::{KeyItem, key, register_key_item};
 use ljos_quick::{
@@ -155,6 +156,8 @@ impl Default for SplitView {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "SplitViewAttached")]
 pub struct SplitViewAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
     #[ljos(notify, reset)]
@@ -179,6 +182,7 @@ pub struct SplitViewAttached {
 impl Default for SplitViewAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             view: None,
             minimum_width: 0.0,
             minimum_height: 0.0,
@@ -206,6 +210,8 @@ pub struct SplitHandle {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SplitHandleAttached")]
 pub struct SplitHandleAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub hovered: bool,
     #[ljos(notify, readonly)]

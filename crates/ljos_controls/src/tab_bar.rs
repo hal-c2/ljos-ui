@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
-    OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
+    OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::{Item, follows_implicit_size};
 
@@ -64,6 +64,8 @@ pub struct TabBar {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "TabBarAttached", enums = tab_bar_enums)]
 pub struct TabBarAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub index: i32,
     #[ljos(notify, readonly)]
@@ -75,6 +77,7 @@ pub struct TabBarAttached {
 impl Default for TabBarAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             index: -1,
             tab_bar: None,
             position: 0,

@@ -27,7 +27,7 @@ use std::collections::HashMap;
 
 use ljos_engine::{
     Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, OverrideId,
-    PropIndex, RestoreMode, Value,
+    PropIndex, QtObject, RestoreMode, Value,
 };
 use ljos_platform::{Platform, SystemToolbar, ToolbarEntry, ToolbarItem, ToolbarStyle as Style};
 use ljos_quick::Item;
@@ -54,6 +54,8 @@ pub struct SystemToolBarAttacher {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SystemToolBarAttached", enums = system_toolbar_enums)]
 pub struct SystemToolBarAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// Of a bar: shown as the system's toolbar where there is one. Read
     /// when the bar is complete.
     #[ljos(notify)]
