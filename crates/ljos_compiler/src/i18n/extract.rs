@@ -589,6 +589,19 @@ mod tests {
     }
 
     #[test]
+    fn a_script_that_cannot_be_analysed_is_counted() {
+        // QML takes any name for a signal's parameter. The handler's script
+        // is a function of it, which `in` cannot be a parameter of.
+        let source = "Item {\n  signal moved(at: int, in: string)\n  onMoved: console.log(t`Moved`)\n  property string a: t`Open`\n}\n";
+        let allocator = Allocator::default();
+        let parsed = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::Typed);
+        assert_eq!(crate::i18n::syntax_errors(&parsed), 0);
+        let found = messages_qml(source, Dialect::Ljos);
+        assert_eq!(found.syntax_errors, 1);
+        assert_eq!(keys(&found), vec![("Open".to_owned(), None, 4)]);
+    }
+
+    #[test]
     fn a_form_inside_a_message_is_part_of_it() {
         let source = "import Ljos.Core\nItem {\n  property string a: t`${name} has ${plural(n, { one: \"# file\", other: \"# files\" })}`\n  property string b: t`x ${t`inner`}`\n}\n";
         let found = messages_qml(source, Dialect::Qml);
