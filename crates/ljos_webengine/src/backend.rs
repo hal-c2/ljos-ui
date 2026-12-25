@@ -216,6 +216,8 @@ pub struct Start {
 
 /// What shows the pages of one view.
 pub trait Browser {
+    /// Goes to `url`, or runs it in the page shown when it is a script
+    /// (`javascript:`): that is no load.
     fn navigate(&self, url: &str);
     /// Whether going to `url` only moves within the page the view shows:
     /// nobody is asked about that, and it is no load.

@@ -38,7 +38,7 @@ use crate::types::{
     DEFERRED, DOCUMENT_CREATION, DOCUMENT_READY, ProfileSpec, Script, WebEngineProfile,
     permissions_policy,
 };
-use crate::view::RELOAD_NAVIGATION;
+use crate::view::{RELOAD_NAVIGATION, is_script};
 
 #[cfg(target_os = "linux")]
 mod glib;
@@ -1437,6 +1437,9 @@ struct Boot {
     loaded: bool,
     /// Where the view asked to go before both: it goes there then.
     url: Option<String>,
+    /// The scripts the view was given as its URL before both: they run in
+    /// the blank page then, before the view goes anywhere.
+    scripts: Vec<String>,
     /// The blank page is still in the history behind the view's pages.
     behind: bool,
     /// The view's first page began: a redirect before the blank page goes
@@ -2177,13 +2180,35 @@ impl Shared {
             if !boot.done() {
                 return;
             }
-            (boot.url.take(), std::mem::take(&mut boot.redraw))
+            (
+                std::mem::take(&mut boot.scripts),
+                boot.url.take(),
+                std::mem::take(&mut boot.redraw),
+            )
         };
-        match next {
-            (Some(url), _) => self.load(&url),
-            (None, true) => self.redraw(),
-            (None, false) => {}
+        let (scripts, url, redraw) = next;
+        for script in &scripts {
+            self.run(script);
         }
+        if let Some(url) = url {
+            self.load(&url);
+        } else if redraw || !scripts.is_empty() {
+            self.redraw();
+        }
+    }
+
+    /// The view's browser is being made, to show `url` once the blank page
+    /// is in.
+    fn begins_with(&self, url: &str) {
+        if url.is_empty() {
+            return;
+        }
+        if is_script(url) {
+            Self::lock(&self.boot).scripts.push(url.to_owned());
+            return;
+        }
+        self.load_step(|l| l.go(url));
+        Self::lock(&self.boot).url = Some(url.to_owned());
     }
 
     /// The blank page leaves the history as the view's first page comes in,
@@ -2211,14 +2236,26 @@ impl Shared {
         }
     }
 
+    fn main_frame(&self) -> Option<Frame> {
+        Self::lock(&self.browser)
+            .as_ref()
+            .and_then(|b| b.main_frame())
+    }
+
     /// The main frame goes to `url`, a page the view asked for.
     fn load(&self, url: &str) {
-        let frame = Self::lock(&self.browser)
-            .as_ref()
-            .and_then(|b| b.main_frame());
-        if let Some(frame) = frame {
+        if let Some(frame) = self.main_frame() {
             *Self::lock(&self.typed) = Some(url.to_owned());
             frame.load_url(Some(&cef_string(url)));
+        }
+    }
+
+    /// `script`, a `javascript:` address, runs in the page shown. It is no
+    /// load, and one on its way goes on; Chromium runs it rather than a
+    /// call of DevTools, as text it gives replaces the page.
+    fn run(&self, script: &str) {
+        if let Some(frame) = self.main_frame() {
+            frame.load_url(Some(&cef_string(script)));
         }
     }
 
@@ -2975,8 +3012,7 @@ wrap_life_span_handler! {
             };
             start.url = url.clone();
             if let Err(why) = begin(&e, &adopted, start) {
-                adopted.load_step(|l| l.go(&url));
-                Shared::lock(&adopted.boot).url = Some(url);
+                adopted.begins_with(&url);
                 not_born(&adopted, &why);
             }
         }
@@ -4214,10 +4250,7 @@ fn begin(e: &Engine, shared: &Arc<Shared>, mut start: Start) -> Result<(), Strin
     match profile {
         Some((context, ready)) if unready => {
             // The first page waits as it does for the blank one.
-            if !start.url.is_empty() {
-                shared.load_step(|l| l.go(&start.url));
-                Shared::lock(&shared.boot).url = Some(std::mem::take(&mut start.url));
-            }
+            shared.begins_with(&std::mem::take(&mut start.url));
             let wait = crate::backend::profile_wait();
             *Shared::lock(&shared.unborn) = Some(Unborn {
                 start,
@@ -4262,7 +4295,12 @@ fn born(shared: &Arc<Shared>) {
 /// A view's browser was not made (`why`): the page it waited to show
 /// fails, once.
 fn not_born(shared: &Arc<Shared>, why: &str) {
-    let url = Shared::lock(&shared.boot).url.take();
+    let url = {
+        let mut boot = Shared::lock(&shared.boot);
+        // The view's next page is not the one they were for.
+        boot.scripts.clear();
+        boot.url.take()
+    };
     if let Some(e) = engine_of(shared) {
         e.log(
             LogLevel::Warning,
@@ -4454,10 +4492,7 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
             &start.scripts,
             &mut out,
         );
-        if !start.url.is_empty() {
-            shared.load_step(|l| l.go(&start.url));
-            Shared::lock(&shared.boot).url = Some(start.url.clone());
-        }
+        shared.begins_with(&start.url);
         out.push(dev.call(
             "Page.navigate",
             json!({ "url": "about:blank" }),
@@ -4727,6 +4762,18 @@ impl Page for CefPage {
             return;
         }
         let _telling = Telling::new();
+        if is_script(url) {
+            let mut boot = Shared::lock(&self.shared.boot);
+            if boot.done() {
+                drop(boot);
+                self.shared.run(url);
+            } else {
+                boot.scripts.push(url.to_owned());
+                drop(boot);
+                reborn(&self.shared);
+            }
+            return;
+        }
         if self.within(url) {
             self.move_within(url);
             return;
@@ -5952,6 +5999,26 @@ mod tests {
             notes[BOOT_ASKED_AGAIN].contains("goes without waiting longer"),
             "{notes:?}"
         );
+    }
+
+    /// Text a script gives replaces the page, so it is Chromium's to run;
+    /// before there is a page, it waits for the blank one.
+    #[test]
+    fn a_script_given_before_the_first_page_waits_and_is_no_load() {
+        let engine = Engine::new();
+        let shared = shared_of(&engine);
+        shared.begins_with("javascript:void 0");
+        {
+            let boot = Shared::lock(&shared.boot);
+            assert_eq!(boot.scripts, ["javascript:void 0"]);
+            assert_eq!(boot.url, None);
+        }
+        assert!(!Shared::lock(&shared.loads).under_way());
+        // The page the view was going to is still gone to.
+        shared.begins_with("https://a.example/");
+        let boot = Shared::lock(&shared.boot);
+        assert_eq!(boot.scripts.len(), 1);
+        assert_eq!(boot.url.as_deref(), Some("https://a.example/"));
     }
 
     #[test]
