@@ -9,7 +9,8 @@
 //! the columns in sight get delegates, and the same goes for
 //! `contentWidth`. A column is as wide as its widest delegate in sight,
 //! or as the `columnWidthProvider` or `setColumnWidth` says. Delegates of cells that leave go
-//! to the pool with `reuseItems`, hidden there.
+//! to the pool with `reuseItems`, hidden there, and so do those of rows
+//! that left the model.
 //!
 //! A view with a `syncView` lays out by it in the directions
 //! `syncDirection` gives: the other's columns, rows, spacing and content
@@ -19,10 +20,11 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Engine, ItemModel, ItemSelectionModel, Made, ObjectId, PropIndex, PropertyFlags, Urgency,
-    Value, WriteKind,
+    Engine, ItemModel, ItemSelectionModel, Made, ObjectId, PropIndex, PropertyFlags, Value,
+    WriteKind,
 };
 
+use super::delegates::CellDelegates;
 use super::{TableState, TableView, state_of};
 use crate::flickable::Flickable;
 use crate::item::{Item, write_computed, write_placed};
@@ -238,12 +240,16 @@ pub(crate) fn read_sizes(e: &Engine, st: &TableState) {
     let Some(d) = st.delegates() else {
         return;
     };
-    for (_, o) in d.live() {
+    let read = |o: ObjectId| {
         if e.is_alive(o) && !st.hidden.borrow().contains(&o) {
             let _ = e.read(o, Item::IMPLICIT_WIDTH.index);
             let _ = e.read(o, Item::IMPLICIT_HEIGHT.index);
         }
-    }
+    };
+    d.live(e).into_iter().for_each(|(_, o)| read(o));
+    // And of the rows another view shows.
+    let elsewhere: Vec<ObjectId> = st.elsewhere.borrow().iter().copied().collect();
+    elsewhere.into_iter().for_each(read);
 }
 
 /// What a size provider gives for `i`; `None` for no provider, or for a
@@ -274,6 +280,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         return;
     };
     st.passes.set(st.passes.get() + 1);
+    st.elsewhere.borrow_mut().clear();
     let rows = st.cells.line_count();
     let cols = st.cells.columns();
     let n = |p: PropIndex| rd(e, view, p);
@@ -290,6 +297,20 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     let row_provider = e.read(view, TableView::ROW_HEIGHT_PROVIDER.index);
     let col_provider = e.read(view, TableView::COLUMN_WIDTH_PROVIDER.index);
     let reuse = e.read(view, TableView::REUSE_ITEMS.index).to_boolean();
+
+    // The delegates whose row left go first, to show the rows that came.
+    for o in st.leaving.take() {
+        let left = |d: &CellDelegates| d.all.is_left(o);
+        if !left(&d) {
+            continue;
+        }
+        if st.editing.get().is_some_and(|ed| ed.delegate == o) {
+            super::edit::close(e, view, st, false);
+        }
+        if left(&d) {
+            release(e, st, &d, o, reuse);
+        }
+    }
 
     let mut heights = std::mem::take(&mut *st.heights.borrow_mut());
     heights.resize(rows, f64::NAN);
@@ -324,7 +345,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     if reuse && cols > 0 {
         let last_y = st.row_y.borrow();
         let gone: Vec<ObjectId> = d
-            .live()
+            .held()
             .into_iter()
             .filter(|&(i, o)| {
                 let row = i / cols;
@@ -398,7 +419,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
 
     // Cells that left: their delegates go, but for the edited cell's,
     // which is kept out of the way.
-    for (i, o) in d.live() {
+    for (i, o) in d.held() {
         if wanted.contains(&i) {
             continue;
         }
@@ -416,7 +437,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     let edited_in_sight = st
         .editing
         .get()
-        .and_then(|ed| d.index_of(ed.delegate))
+        .and_then(|ed| d.index_of(e, ed.delegate))
         .is_some_and(|i| wanted.contains(&i));
     super::edit::set_away(st, st.editing.get().is_some() && !edited_in_sight);
 
@@ -425,7 +446,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     for &c in &shown {
         let widest = loaded_rows
             .iter()
-            .filter_map(|row| d.object_at(row * cols + c))
+            .filter_map(|row| d.sized_at(e, row * cols + c))
             .map(|o| implicit(e, o, Item::IMPLICIT_WIDTH.index))
             .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x))));
         if let Some(widest) = widest {
@@ -466,7 +487,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         for &c in &shown {
             let (x, wide) = column_x[c];
             let i = row * cols + c;
-            let Some(o) = d.object_at(i) else {
+            let Some(o) = d.object_at(e, i) else {
                 continue;
             };
             for (p, v) in [
@@ -545,7 +566,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
 fn columns_in_sight(
     e: &Engine,
     st: &TableState,
-    d: &ljos_engine::ViewDelegates,
+    d: &CellDelegates,
     row: usize,
     given: &[Option<f64>],
     widths: &mut [f64],
@@ -580,9 +601,14 @@ fn columns_in_sight(
     shown
 }
 
-/// The delegate of cell `i`, made or taken from the pool.
-fn load(e: &Engine, st: &TableState, d: &ljos_engine::ViewDelegates, i: usize) -> Option<ObjectId> {
-    let (o, made) = d.request(e, i, Urgency::Now)?;
+/// The delegate of cell `i`, made or taken from the pool; what another
+/// view shows the cell's row with, to measure it by, when one does.
+fn load(e: &Engine, st: &TableState, d: &CellDelegates, i: usize) -> Option<ObjectId> {
+    let Some((o, made)) = d.request(e, i) else {
+        let o = d.sized_at(e, i)?;
+        st.elsewhere.borrow_mut().insert(o);
+        return Some(o);
+    };
     if made == Made::Reused {
         revive(e, st, o);
     }
@@ -674,30 +700,50 @@ pub(crate) fn decorate(
         ("tableView", Value::Object(view)),
         ("headerView", Value::Object(view)),
     ];
-    let required = |p: ljos_engine::PropIndex| {
+    // What the rows of other models have as roles, the view gives those
+    // that bring their delegate: `required property int row`.
+    let row = line.path.last().map_or(-1, |r| *r as i32);
+    let in_table = [("row", Value::Int(row)), ("column", Value::Int(0))];
+    let lacks = |name: &str| !st.brought_roles.borrow().iter().any(|r| &**r == name);
+    let in_table = if st.brought.get() { &in_table[..] } else { &[] };
+    let tree_part = if tree { &in_tree[..] } else { &[] };
+    let always = tree_part.iter().chain(&in_any).map(|g| (g, tree));
+    let where_required = in_table
+        .iter()
+        .filter(|(name, _)| lacks(name))
+        .chain(&views);
+    for ((name, v), always) in always.chain(where_required.map(|g| (g, false))) {
+        tell(e, obj, name, v.clone(), always, first);
+    }
+}
+
+/// Gives the delegate `obj` the property `name` if it has it and, unless
+/// told `always`, declares it `required`.
+fn tell(e: &Engine, obj: ObjectId, name: &str, v: Value, always: bool, first: bool) {
+    let Ok(p) = e.property_index(obj, name) else {
+        return;
+    };
+    let required = || {
         e.meta_of(obj).is_some_and(|meta| {
             meta.properties
                 .get(p.0 as usize)
                 .is_some_and(|d| d.flags.contains(PropertyFlags::REQUIRED))
         })
     };
-    let tree_part = if tree { &in_tree[..] } else { &[] };
-    let given = tree_part.iter().chain(&in_any).map(|g| (g, tree));
-    for ((name, v), always) in given.chain(views.iter().map(|g| (g, false))) {
-        let (name, v) = (*name, v.clone());
-        let Ok(p) = e.property_index(obj, name) else {
-            continue;
-        };
-        if !always && !required(p) {
-            continue;
-        }
-        let r = if first {
-            e.write_internal(obj, p, v, WriteKind::Imperative)
-        } else {
-            write_computed(e, obj, p, v)
-        };
-        warn(e, name, r);
+    if !always && !required() {
+        return;
     }
+    let r = if first {
+        e.write_internal(obj, p, v, WriteKind::Imperative)
+    } else {
+        write_computed(e, obj, p, v)
+    };
+    warn(e, name, r);
+}
+
+/// Tells a delegate whose row is gone that its editor is.
+pub(crate) fn not_editing(e: &Engine, st: &TableState, obj: ObjectId) {
+    tell(e, obj, "editing", Value::Bool(false), st.tree.get(), false);
 }
 
 /// A delegate was tapped: its cell is the current one.
@@ -705,7 +751,7 @@ pub(crate) fn tapped(e: &Engine, view: ObjectId, obj: ObjectId, double: bool) {
     let Some(st) = state_of(e, view) else {
         return;
     };
-    let Some(i) = st.delegates().and_then(|d| d.index_of(obj)) else {
+    let Some(i) = st.delegates().and_then(|d| d.index_of(e, obj)) else {
         return;
     };
     let cols = st.cells.columns().max(1);
@@ -763,13 +809,7 @@ pub(crate) fn let_go(e: &Engine, st: &TableState, obj: ObjectId) {
 }
 
 /// Gives a delegate back: to the pool with `reuse`, not shown there.
-fn release(
-    e: &Engine,
-    st: &TableState,
-    d: &ljos_engine::ViewDelegates,
-    obj: ObjectId,
-    reuse: bool,
-) {
+fn release(e: &Engine, st: &TableState, d: &CellDelegates, obj: ObjectId, reuse: bool) {
     if !d.release(e, obj, reuse) {
         return;
     }

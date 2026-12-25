@@ -22,8 +22,8 @@ use std::collections::BTreeSet;
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Atom, Engine, ItemModel, ItemTree, ModelChange, ModelListener, ModelListeners, TreeChange,
-    Value,
+    Atom, DelegateSource, Engine, ItemModel, ItemTree, ModelChange, ModelListener, ModelListeners,
+    TreeChange, Value,
 };
 
 /// A row of the view.
@@ -71,7 +71,10 @@ struct ListTree(Rc<dyn ItemModel>);
 
 impl ItemTree for ListTree {
     fn row_count(&self, parent: &[usize]) -> usize {
-        if parent.is_empty() {
+        // Rows that bring their delegate and have none: Qt 6.12 shows a
+        // table of no rows, whatever delegate the table has.
+        let unmade = self.0.delegate_source() == DelegateSource::Component(None);
+        if parent.is_empty() && !unmade {
             self.0.row_count()
         } else {
             0
@@ -172,6 +175,12 @@ pub(crate) fn tree_of(model: Rc<dyn ItemModel>) -> Rc<dyn ItemTree> {
     model.tree().unwrap_or_else(|| Rc::new(ListTree(model)))
 }
 
+/// The rows of a model that brings its rows' objects, as one column: a
+/// `DelegateModel` of a table or a tree is a list too, as in Qt.
+pub(crate) fn list_of(model: Rc<dyn ItemModel>) -> Rc<dyn ItemTree> {
+    Rc::new(ListTree(model))
+}
+
 /// Where `path` is after rows were inserted (`delta` > 0) or removed
 /// under `parent` from `first`; `None` when it was removed.
 fn shifted(
@@ -231,6 +240,17 @@ impl Cells {
             .binary_search_by(|l| l.path.as_slice().cmp(path))
             .ok()
             .map(|l| visual(&self.row_order, l))
+    }
+
+    /// The row of the model row `row` of the view shows, when none of the
+    /// model's rows has rows under it.
+    pub(crate) fn logical_row(&self, row: usize) -> usize {
+        logical(&self.row_order, row)
+    }
+
+    /// The view's row that shows the row `row` of such a model.
+    pub(crate) fn visual_row(&self, row: usize) -> usize {
+        visual(&self.row_order, row)
     }
 
     /// The model's column column `column` of the view shows.
