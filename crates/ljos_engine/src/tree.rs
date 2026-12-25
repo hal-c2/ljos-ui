@@ -73,6 +73,12 @@ pub trait ItemTree {
         let _ = (engine, path);
     }
 
+    /// The list model whose rows are the top level, for a list shown as a
+    /// tree of one level.
+    fn list(&self) -> Option<Rc<dyn ItemModel>> {
+        None
+    }
+
     /// The columns every row has.
     fn column_count(&self) -> usize {
         1

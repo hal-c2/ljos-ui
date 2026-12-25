@@ -1380,6 +1380,10 @@ impl ItemModel for GroupState {
         }
     }
 
+    fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.inner.borrow().underlying.clone()
+    }
+
     fn row_key(&self, row: usize) -> RowKey {
         self.inner
             .borrow()

@@ -317,6 +317,7 @@ pub(crate) struct ViewState {
     pub in_pass: Cell<bool>,
     /// Something asked for a pass while one was running.
     pub dirty: Cell<bool>,
+    pub read_on: super::fetch::End,
     /// How many times the rows were laid out.
     pub passes: Cell<u64>,
     /// The model changed since the last pass: the rows are laid out when
@@ -522,6 +523,7 @@ impl Default for ViewState {
             order: Cell::new(None),
             in_pass: Cell::new(false),
             dirty: Cell::new(false),
+            read_on: super::fetch::End::default(),
             passes: Cell::new(0),
             anchor: Cell::new((0, 0.0)),
             sizes: RefCell::default(),

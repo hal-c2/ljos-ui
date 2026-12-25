@@ -267,7 +267,7 @@ pub use model::{
     DelegateFreed, DelegateGone, DelegateListener, DelegateMade, DelegateNews, DelegateRows,
     DelegateSource, LetGo, Listeners, ObjectRows, RowObjects, RowsEdit, TookFreed,
 };
-pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
+pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, models_read};
 pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};
 pub use number::{number_to_string, string_to_number, to_int32};
 pub use number_slot::NumberSlot;

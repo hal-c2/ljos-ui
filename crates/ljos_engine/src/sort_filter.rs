@@ -742,6 +742,10 @@ impl ItemModel for ProxyState {
         }
     }
 
+    fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.model()
+    }
+
     fn row_key(&self, row: usize) -> RowKey {
         self.order.borrow().get(row).copied().unwrap_or(RowKey::MAX)
     }

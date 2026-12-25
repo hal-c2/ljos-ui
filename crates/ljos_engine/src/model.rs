@@ -129,10 +129,17 @@ pub trait ItemModel {
         false
     }
 
+    /// The model this one has its rows from, for one that shows another's
+    /// in its own way, as a `SortFilterProxyModel` or a `DelegateModel`
+    /// does. That one is asked for more rows when this one is.
+    fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
+        None
+    }
+
     /// Whether there are rows past the last that the model has not read
     /// yet, as a model that reads in pages has.
     fn can_fetch_more(&self) -> bool {
-        false
+        self.rows_from().is_some_and(|m| m.can_fetch_more())
     }
 
     /// Something wants the rows past the last, which
@@ -141,7 +148,9 @@ pub trait ItemModel {
     /// row. The model reads them, now or later, and tells its listeners
     /// ([`ModelChange::RowsInserted`]) when it has them.
     fn fetch_more(&self, engine: &Engine) {
-        let _ = engine;
+        if let Some(m) = self.rows_from() {
+            m.fetch_more(engine);
+        }
     }
 
     fn row_key(&self, row: usize) -> RowKey {
@@ -1561,6 +1570,10 @@ impl ItemModel for DelegateRows {
             .is_some_and(|m| m.set_data(engine, row, role, value))
     }
 
+    fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.model()
+    }
+
     fn row_key(&self, row: usize) -> RowKey {
         self.model().map_or(row as RowKey, |m| m.row_key(row))
     }
@@ -2577,9 +2590,23 @@ impl ModelSeen {
 /// ([`ItemModel::delegates_from`]), the one whose that one hands on, and so
 /// on. Each comes once, also where models hand on each other's.
 pub(crate) fn models_behind(model: Rc<dyn ItemModel>) -> impl Iterator<Item = Rc<dyn ItemModel>> {
+    each_behind(model, |m| m.delegates_from())
+}
+
+/// `model`, the one it has its rows from ([`ItemModel::rows_from`]), the
+/// one that one has them from, and so on. The last is the one that reads
+/// when a view asks for more.
+pub fn models_read(model: Rc<dyn ItemModel>) -> impl Iterator<Item = Rc<dyn ItemModel>> {
+    each_behind(model, |m| m.rows_from())
+}
+
+fn each_behind(
+    model: Rc<dyn ItemModel>,
+    next: fn(&dyn ItemModel) -> Option<Rc<dyn ItemModel>>,
+) -> impl Iterator<Item = Rc<dyn ItemModel>> {
     let mut seen: smallvec::SmallVec<[Rc<dyn ItemModel>; 2]> = smallvec::smallvec![model.clone()];
     core::iter::successors(Some(model), move |m| {
-        let next = m.delegates_from()?;
+        let next = next(&**m)?;
         if seen.iter().any(|s| is_model(s, &*next)) {
             return None;
         }
