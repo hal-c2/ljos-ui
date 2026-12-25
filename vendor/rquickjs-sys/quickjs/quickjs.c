@@ -345,6 +345,10 @@ typedef struct JSClass {
     JSClassCall *call;
     /* pointers for exotic behavior, can be NULL if none are present */
     const JSClassExoticMethods *exotic;
+    /* Ljós: the flags of an own property the class answers for itself, or
+       -1 for a name it does not (JS_SetClassOwnFlags). NULL for a class
+       that leaves it to get_own_property. */
+    int (*own_flags)(JSContext *ctx, JSValueConst obj, JSAtom prop);
 } JSClass;
 
 struct JSRuntime {
@@ -1670,6 +1674,16 @@ static JSValue js_number(double d)
         return js_int32((int32_t)d);
     else
         return js_float64(d);
+}
+
+/* Ljós: the property key a whole double names, as the int the indexed fast
+   paths look for. The host hands a script a whole `real` as a double, so an
+   index worked out from one is a double too. Any other key is itself. */
+static inline JSValue js_index_key(JSValue v)
+{
+    if (JS_TAG_IS_FLOAT64(JS_VALUE_GET_TAG(v)))
+        return js_number(JS_VALUE_GET_FLOAT64(v));
+    return v;
 }
 
 /* If v is a number (int or float64), store it as a double and return true.
@@ -4528,6 +4542,7 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
     cl->gc_mark = class_def->gc_mark;
     cl->call = class_def->call;
     cl->exotic = class_def->exotic;
+    cl->own_flags = NULL; /* Ljós */
     return 0;
 }
 
@@ -4547,6 +4562,34 @@ int JS_NewClass(JSRuntime *rt, JSClassID class_id, const JSClassDef *class_def)
     ret = JS_NewClass1(rt, class_id, class_def, name);
     JS_FreeAtomRT(rt, name);
     return ret;
+}
+
+/* Ljós: makes a registered exotic class answer for its own properties by
+   `own_flags`, which gives the flags of one and reads nothing, so asking
+   whether an object has a name, or listing its names, runs no getter. A
+   name it gives flags for stays the class's though the object keeps a
+   value under it (a method kept for its next read): it is listed where
+   get_own_property_names puts it, and a write or a definition of it goes to
+   the class as for a name that is not kept. The class lists its names ahead
+   of the ones scripts added to the object. */
+void JS_SetClassOwnFlags(JSRuntime *rt, JSClassID class_id,
+                         int (*own_flags)(JSContext *ctx, JSValueConst obj, JSAtom prop));
+void JS_SetClassOwnFlags(JSRuntime *rt, JSClassID class_id,
+                         int (*own_flags)(JSContext *ctx, JSValueConst obj, JSAtom prop))
+{
+    assert(JS_IsRegisteredClass(rt, class_id));
+    rt->class_array[class_id].own_flags = own_flags;
+}
+
+/* Ljós: the flags p's class gives its own property `prop`, or -1. */
+static int js_class_own_flags(JSContext *ctx, JSObject *p, JSAtom prop)
+{
+    const JSClass *cl;
+
+    if (likely(!p->is_exotic) || p->fast_array)
+        return -1;
+    cl = &ctx->rt->class_array[p->class_id];
+    return cl->own_flags ? cl->own_flags(ctx, JS_MKPTR(JS_TAG_OBJECT, p), prop) : -1;
 }
 
 static inline JSValue js_empty_string(JSRuntime *rt)
@@ -9837,7 +9880,8 @@ static int __exception JS_GetOwnPropertyNamesInternal(JSContext *ctx,
     JSAtom atom;
     uint32_t num_keys_count, str_keys_count, sym_keys_count, atom_count;
     uint32_t num_index, str_index, sym_index, exotic_count, exotic_keys_count;
-    bool is_enumerable, num_sorted;
+    uint32_t exotic_index; /* Ljós */
+    bool is_enumerable, num_sorted, class_owns;
     uint32_t num_key;
     JSAtomKindEnum kind;
 
@@ -9852,10 +9896,14 @@ static int __exception JS_GetOwnPropertyNamesInternal(JSContext *ctx,
     exotic_keys_count = 0;
     exotic_count = 0;
     tab_exotic = NULL;
+    /* Ljós: names the class answers for come from it alone */
+    class_owns = p->is_exotic && !p->fast_array &&
+        ctx->rt->class_array[p->class_id].own_flags != NULL;
     sh = p->shape;
     for(i = 0, prs = get_shape_prop(sh); i < sh->prop_count; i++, prs++) {
         atom = prs->atom;
-        if (atom != JS_ATOM_NULL) {
+        if (atom != JS_ATOM_NULL &&
+            !(class_owns && js_class_own_flags(ctx, p, atom) >= 0)) {
             is_enumerable = ((prs->flags & JS_PROP_ENUMERABLE) != 0);
             kind = JS_AtomGetKind(ctx, atom);
             if ((!(flags & JS_GPN_ENUM_ONLY) || is_enumerable) &&
@@ -9937,12 +9985,19 @@ static int __exception JS_GetOwnPropertyNamesInternal(JSContext *ctx,
     num_index = 0;
     str_index = num_keys_count;
     sym_index = str_index + str_keys_count;
+    exotic_index = sym_index + sym_keys_count;
+    if (class_owns) { /* Ljós: the class's names first */
+        exotic_index = num_keys_count;
+        str_index += exotic_keys_count;
+        sym_index += exotic_keys_count;
+    }
 
     num_sorted = true;
     sh = p->shape;
     for(i = 0, prs = get_shape_prop(sh); i < sh->prop_count; i++, prs++) {
         atom = prs->atom;
-        if (atom != JS_ATOM_NULL) {
+        if (atom != JS_ATOM_NULL &&
+            !(class_owns && js_class_own_flags(ctx, p, atom) >= 0)) {
             is_enumerable = ((prs->flags & JS_PROP_ENUMERABLE) != 0);
             kind = JS_AtomGetKind(ctx, atom);
             if ((!(flags & JS_GPN_ENUM_ONLY) || is_enumerable) &&
@@ -9990,9 +10045,9 @@ static int __exception JS_GetOwnPropertyNamesInternal(JSContext *ctx,
                 kind = JS_AtomGetKind(ctx, atom);
                 if ((!(flags & JS_GPN_ENUM_ONLY) || is_enumerable) &&
                     ((flags >> kind) & 1) != 0) {
-                    tab_atom[sym_index].atom = atom;
-                    tab_atom[sym_index].is_enumerable = is_enumerable;
-                    sym_index++;
+                    tab_atom[exotic_index].atom = atom;
+                    tab_atom[exotic_index].is_enumerable = is_enumerable;
+                    exotic_index++;
                 } else {
                     JS_FreeAtom(ctx, atom);
                 }
@@ -10002,8 +10057,15 @@ static int __exception JS_GetOwnPropertyNamesInternal(JSContext *ctx,
     }
 
     assert(num_index == num_keys_count);
-    assert(str_index == num_keys_count + str_keys_count);
-    assert(sym_index == atom_count);
+    if (class_owns) { /* Ljós */
+        assert(exotic_index == num_keys_count + exotic_keys_count);
+        assert(str_index == exotic_index + str_keys_count);
+        assert(sym_index == atom_count);
+    } else {
+        assert(str_index == num_keys_count + str_keys_count);
+        assert(sym_index == str_index + sym_keys_count);
+        assert(exotic_index == atom_count);
+    }
 
     if (num_keys_count != 0 && !num_sorted) {
         rqsort(tab_atom, num_keys_count, sizeof(tab_atom[0]), num_keys_cmp,
@@ -10106,6 +10168,16 @@ retry:
             }
         } else {
             const JSClassExoticMethods *em = ctx->rt->class_array[p->class_id].exotic;
+            /* Ljós: no value is read for the flags of a name the class
+               lists; get_own_property may know one it does not list */
+            if (!desc) {
+                int own = js_class_own_flags(ctx, p, prop);
+                if (own >= 0) {
+                    if (pflags)
+                        *pflags = own;
+                    return true;
+                }
+            }
             if (em && em->get_own_property) {
                 if (flags_only) {
                     /* Call the exotic handler with a temporary desc,
@@ -10349,6 +10421,7 @@ static JSAtom JS_ValueToAtomInternal(JSContext *ctx, JSValueConst val,
 {
     JSAtom atom;
     uint32_t tag;
+    val = safe_const(js_index_key(unsafe_unconst(val))); /* Ljós */
     tag = JS_VALUE_GET_TAG(val);
     if (tag == JS_TAG_INT &&
         (uint32_t)JS_VALUE_GET_INT(val) <= JS_ATOM_MAX_INT) {
@@ -10446,6 +10519,7 @@ static JSValue JS_GetPropertyValue(JSContext *ctx, JSValueConst this_obj,
     JSValue ret;
     uint32_t tag;
 
+    prop = js_index_key(prop); /* Ljós */
     tag = JS_VALUE_GET_TAG(this_obj);
     if (likely(tag == JS_TAG_OBJECT)) {
         if (JS_VALUE_GET_TAG(prop) == JS_TAG_INT) {
@@ -11012,7 +11086,8 @@ static int JS_SetPropertyInternal2(JSContext *ctx, JSValueConst obj, JSAtom prop
 
 retry:
     prs = find_own_property(&pr, p1, prop);
-    if (prs) {
+    /* Ljós: a kept value of the class's is written through the class */
+    if (prs && likely(js_class_own_flags(ctx, p1, prop) < 0)) {
         if (likely((prs->flags & (JS_PROP_TMASK | JS_PROP_WRITABLE |
                                   JS_PROP_LENGTH)) == JS_PROP_WRITABLE)) {
             /* fast case */
@@ -11145,7 +11220,7 @@ retry:
 
     retry2:
         prs = find_own_property(&pr, p1, prop);
-        if (prs) {
+        if (prs && likely(js_class_own_flags(ctx, p1, prop) < 0)) { /* Ljós */
             if ((prs->flags & JS_PROP_TMASK) == JS_PROP_GETSET) {
                 return call_setter(ctx, pr->u.getset.setter, this_obj, val, flags);
             } else if ((prs->flags & JS_PROP_TMASK) == JS_PROP_AUTOINIT) {
@@ -11262,6 +11337,7 @@ int JS_SetProperty(JSContext *ctx, JSValueConst this_obj, JSAtom prop, JSValue v
 static int JS_SetPropertyValue(JSContext *ctx, JSValueConst this_obj,
                                JSValue prop, JSValue val, int flags)
 {
+    prop = js_index_key(prop); /* Ljós */
     if (likely(JS_VALUE_GET_TAG(this_obj) == JS_TAG_OBJECT &&
                JS_VALUE_GET_TAG(prop) == JS_TAG_INT)) {
         JSObject *p;
@@ -11676,6 +11752,15 @@ int JS_DefineProperty(JSContext *ctx, JSValueConst this_obj,
         return -1;
     }
     p = JS_VALUE_GET_OBJ(this_obj);
+
+    /* Ljós: the class defines its own names, kept on the object or not */
+    if (!(flags & JS_PROP_NO_EXOTIC) &&
+        unlikely(js_class_own_flags(ctx, p, prop) >= 0)) {
+        const JSClassExoticMethods *em = ctx->rt->class_array[p->class_id].exotic;
+        if (em->define_own_property)
+            return em->define_own_property(ctx, this_obj, prop, val,
+                                           getter, setter, flags);
+    }
 
  redo_prop_update:
     prs = find_own_property(&pr, p, prop);
@@ -21074,14 +21159,21 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
             BREAK;
 
 
+/* Ljós: two numbers are compared here whatever their tags: the host hands a
+   script a whole `real` as a double. */
 #define OP_CMP(opcode, binary_op, slow_call)              \
             CASE(opcode):                                 \
                 {                                         \
                 JSValue op1, op2;                         \
+                double d1, d2;                            \
                 op1 = sp[-2];                             \
                 op2 = sp[-1];                                   \
                 if (likely(JS_VALUE_IS_BOTH_INT(op1, op2))) {           \
                     sp[-2] = js_bool(JS_VALUE_GET_INT(op1) binary_op JS_VALUE_GET_INT(op2)); \
+                    sp--;                                               \
+                } else if (js_arith_to_float64(op1, &d1) &&             \
+                           js_arith_to_float64(op2, &d2)) {             \
+                    sp[-2] = js_bool(d1 binary_op d2);                  \
                     sp--;                                               \
                 } else {                                                \
                     sf->cur_pc = pc;                                    \

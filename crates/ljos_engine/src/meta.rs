@@ -60,7 +60,7 @@ impl MetaRef {
 
     /// The identity used as an attached-type key.
     pub fn type_id(&self) -> AttachedTypeId {
-        AttachedTypeId(core::ptr::from_ref::<MetaObject>(self) as usize)
+        self.attached_id()
     }
 }
 
@@ -785,6 +785,11 @@ impl MetaObject {
     /// This type and its bases, most derived first.
     pub fn chain(&self) -> impl Iterator<Item = &MetaObject> {
         core::iter::successors(Some(self), |m| m.base.as_deref())
+    }
+
+    /// [`MetaRef::type_id`], of a description at hand.
+    pub(crate) fn attached_id(&self) -> AttachedTypeId {
+        AttachedTypeId(core::ptr::from_ref(self) as usize)
     }
 
     /// What `make` works out about this type, worked out once: a fact

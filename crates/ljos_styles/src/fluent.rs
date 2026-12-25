@@ -6,7 +6,7 @@
 //! `Appearance` per item, through `FluentLook` of its `.impl` module.
 
 use ljos_controls::look_scope::{self, Look, LookScope, LookState};
-use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex};
+use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, QtObject};
 
 /// `FluentLook` (`Ljos.Controls.Fluent.impl`): attaches [`FluentLookScope`], the
 /// scheme an item is drawn with in the Fluent look
@@ -26,6 +26,8 @@ pub struct FluentLookType {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "FluentLookScope")]
 pub struct FluentLookScope {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(readonly, notify, object = "FluentScheme")]
     pub scheme: Option<ObjectId>,
     #[ljos(skip)]

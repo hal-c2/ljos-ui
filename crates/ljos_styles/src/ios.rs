@@ -9,7 +9,7 @@
 //! item, through `IOSLook` of its `.impl` module.
 
 use ljos_controls::look_scope::{self, Look, LookScope, LookState};
-use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex};
+use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, QtObject};
 
 /// `IOSLook` (`Ljos.Controls.iOS.impl`): attaches [`IOSLookScope`], the
 /// scheme an item is drawn with in the iOS look
@@ -29,6 +29,8 @@ pub struct IOSLookType {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "IOSLookScope")]
 pub struct IOSLookScope {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(readonly, notify, object = "IOSScheme")]
     pub scheme: Option<ObjectId>,
     #[ljos(skip)]

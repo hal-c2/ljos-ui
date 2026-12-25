@@ -19,7 +19,8 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LjosObject, NodeId, ObjectId, Rect, Value, ljos_impl,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, NodeId, ObjectId, QtObject, Rect, Value,
+    ljos_impl,
 };
 use ljos_quick::focus::FocusReason;
 use ljos_quick::{
@@ -87,6 +88,8 @@ pub struct TextArea {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "TextAreaAttached")]
 pub struct TextAreaAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The area the Flickable scrolls.
     #[ljos(notify, holds = "TextArea")]
     pub flickable: Option<ObjectId>,

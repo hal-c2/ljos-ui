@@ -31,8 +31,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point, Reset,
-    Size, Strings, Timer, Url, Value, WriteKind, ljos_impl,
+    Cx, Engine, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point, QtObject,
+    Reset, Size, Strings, Timer, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_render::kurbo;
 
@@ -142,6 +142,8 @@ impl Default for Drag {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "DragAttached", enums = drag_enums)]
 pub struct DragAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The item is being dragged.
     #[ljos(notify)]
     pub active: bool,
@@ -177,6 +179,7 @@ pub struct DragAttached {
 impl Default for DragAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             active: false,
             source: None,
             target: None,

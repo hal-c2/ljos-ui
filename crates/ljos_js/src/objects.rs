@@ -16,6 +16,9 @@ pub struct PropDef {
     pub id: u32,
     /// Without a setter, assignment throws a `TypeError` in strict code.
     pub writable: bool,
+    /// Read and written by its name, but neither listed nor the object's
+    /// own: a part of a group (`anchors.margins`), which the group lists.
+    pub part: bool,
 }
 
 /// One method on a host type.
@@ -29,6 +32,9 @@ pub struct MethodDef {
     ///
     /// [`Scope::copy_of`]: crate::Scope::copy_of
     pub copied: u32,
+    /// The object's own, but not listed: what every object is given
+    /// (`destroy`) beside the members its type declares.
+    pub hidden: bool,
 }
 
 /// One signal on a host type. JS reads it as a function: calling it emits,
@@ -260,6 +266,12 @@ pub trait HostObjects {
     /// from C: it neither runs script nor panics.
     fn threw_out(&self, _obj: u64) {}
 
+    /// The class `obj` prints as, where that is not its type's name: one
+    /// type may stand for what several attach to an object.
+    fn class_of(&self, _obj: u64) -> Option<String> {
+        None
+    }
+
     /// `obj.signal(args)` from JS.
     fn emit<'js>(
         &self,
@@ -358,6 +370,15 @@ impl Drop for HostWrapper {
     }
 }
 
+/// The flags of an object's own property, or -1 for a name it does not own.
+pub(crate) type OwnFlags =
+    unsafe extern "C" fn(*mut qjs::JSContext, qjs::JSValue, qjs::JSAtom) -> std::ffi::c_int;
+
+// Ljós's patch to the vendored quickjs.c (vendor/QUICKJS.md).
+unsafe extern "C" {
+    fn JS_SetClassOwnFlags(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, own_flags: OwnFlags);
+}
+
 /// Registers the wrappers' class in `rt` and gives its id.
 ///
 /// A class of its own rather than an rquickjs class: rquickjs gives every
@@ -365,13 +386,15 @@ impl Drop for HostWrapper {
 /// lookups per access; here `JS_GetOpaque` with the id is the whole check.
 ///
 /// `exotic` answers for the wrappers' properties; QuickJS keeps the
-/// pointer and never writes through it.
+/// pointer and never writes through it. `own_flags` says which are an
+/// object's own.
 ///
 /// # Safety
 /// `rt` is a live runtime.
 pub(crate) unsafe fn register_wrapper_class(
     rt: *mut qjs::JSRuntime,
     exotic: &'static qjs::JSClassExoticMethods,
+    own_flags: OwnFlags,
 ) -> Option<qjs::JSClassID> {
     let mut id: qjs::JSClassID = 0;
     let def = qjs::JSClassDef {
@@ -384,7 +407,11 @@ pub(crate) unsafe fn register_wrapper_class(
     // SAFETY: as the caller's; QuickJS copies the definition.
     unsafe {
         qjs::JS_NewClassID(rt, &raw mut id);
-        (qjs::JS_NewClass(rt, id, &raw const def) == 0).then_some(id)
+        if qjs::JS_NewClass(rt, id, &raw const def) != 0 {
+            return None;
+        }
+        JS_SetClassOwnFlags(rt, id, own_flags);
+        Some(id)
     }
 }
 
@@ -444,24 +471,5 @@ pub(crate) unsafe fn wrapper_named(class: qjs::JSClassID, v: qjs::JSValue) -> Op
     unsafe {
         let p = qjs::JS_GetOpaque(v, class).cast::<HostWrapper>();
         if p.is_null() { None } else { (*p).named() }
-    }
-}
-
-/// The names of the type of the object `v` wraps, if it is a wrapper of
-/// `class` and its type is still registered.
-///
-/// # Safety
-/// As [`wrapper_id`].
-pub(crate) unsafe fn wrapper_listing(
-    class: qjs::JSClassID,
-    v: qjs::JSValue,
-) -> Option<Rc<crate::host::Listing>> {
-    // SAFETY: the opaque of the class is a live `HostWrapper`.
-    unsafe {
-        let p = qjs::JS_GetOpaque(v, class).cast::<HostWrapper>();
-        if p.is_null() {
-            return None;
-        }
-        (*p).listing.clone()
     }
 }

@@ -43,7 +43,7 @@
 use std::cell::RefCell;
 
 use ljos_engine::{
-    Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, Value,
+    Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, QtObject, Value,
 };
 use ljos_platform::{
     KeyEquivalent, MenuRole, Platform, StandardAction, SystemBar, SystemEntry, SystemItem,
@@ -79,6 +79,8 @@ pub struct SystemMenuAttacher {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SystemMenuAttached", enums = system_menu_enums)]
 pub struct SystemMenuAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// Of a menu: `SystemMenu.TextHeuristicRole` (the title says),
     /// `NoRole` or `WindowRole` (the system lists the windows in it). Of
     /// an item: one of the system's own items, `CutRole` to

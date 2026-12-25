@@ -17,7 +17,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
-    OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
+    OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::{Flickable, Item, ItemView};
 
@@ -95,6 +95,8 @@ impl Default for SwipeView {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "SwipeViewAttached")]
 pub struct SwipeViewAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub index: i32,
     #[ljos(notify, readonly)]
@@ -110,6 +112,7 @@ pub struct SwipeViewAttached {
 impl Default for SwipeViewAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             index: -1,
             is_current_item: false,
             is_next_item: false,

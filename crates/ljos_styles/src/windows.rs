@@ -12,7 +12,7 @@
 //! the manifest's `fallback` says.
 
 use ljos_controls::look_scope::{self, Look, LookScope, LookState};
-use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex};
+use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, QtObject};
 
 /// `WindowsLook` (`Ljos.Controls.Windows.impl`): attaches [`WindowsLookScope`], the
 /// scheme an item is drawn with in the Windows look
@@ -32,6 +32,8 @@ pub struct WindowsLookType {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "WindowsLookScope")]
 pub struct WindowsLookScope {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(readonly, notify, object = "WindowsScheme")]
     pub scheme: Option<ObjectId>,
     #[ljos(skip)]

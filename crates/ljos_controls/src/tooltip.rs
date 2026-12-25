@@ -16,7 +16,7 @@ use std::rc::Rc;
 
 use ljos_a11y::Role;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Timer, Value,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, QtObject, Timer, Value,
     WriteKind, ljos_impl,
 };
 
@@ -267,6 +267,8 @@ pub(crate) fn waiting(e: &Engine, tip: ObjectId) -> bool {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "ToolTipAttached")]
 pub struct ToolTipAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub text: Atom,
     #[ljos(notify)]
@@ -284,6 +286,7 @@ pub struct ToolTipAttached {
 impl Default for ToolTipAttached {
     fn default() -> Self {
         Self {
+            object: QtObject::default(),
             text: Atom::EMPTY,
             delay: 0,
             timeout: -1,

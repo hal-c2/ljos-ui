@@ -33,7 +33,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, Migrate, NodeId,
-    ObjectId, Value, Version, ViewDelegates, WriteKind, ljos_impl,
+    ObjectId, QtObject, Value, Version, ViewDelegates, WriteKind, ljos_impl,
 };
 use rustc_hash::FxHashMap;
 
@@ -457,6 +457,8 @@ impl Default for GridView {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ItemViewAttached")]
 pub struct ViewAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The view, which a typed file reads a flickable's members off:
     /// `ListView.view.width`. One type attaches to every view, and
     /// `ItemView` has no name a file can say, so it is `Flickable`.

@@ -33,7 +33,8 @@ use crate::error::EngineError;
 use crate::ids::{ConnectionId, MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::js_common::PARENT_ID;
 pub(crate) use crate::js_common::{
-    NEEDS_JS, QT_ENUM_KEYS, forwarded_prop, holds_js, obj_to_u64, qt_class, qt_enum_key, u64_to_obj,
+    NEEDS_JS, QT_ENUM_KEYS, forwarded_prop, group_class, holds_js, obj_to_u64, qt_attached_class,
+    qt_class, qt_enum_key, u64_to_obj,
 };
 use crate::list::ListKept;
 use crate::log::LogLevel;
@@ -519,6 +520,16 @@ fn writable(p: &crate::PropertyInfo) -> bool {
     !p.flags.contains(PropertyFlags::GROUP) || p.reset.is_some()
 }
 
+/// Whether `name` is a member of one of `meta`'s groups, which lists it as
+/// its own. A key with a dot in it, which a `PropertyMap` may hold, is none.
+fn is_part(meta: &MetaRef, name: &str) -> bool {
+    let group = name.split_once('.').map(|(group, _)| group);
+    group
+        .and_then(|group| meta.property_index(group))
+        .and_then(|p| meta.property(p))
+        .is_some_and(|p| p.flags.contains(PropertyFlags::GROUP))
+}
+
 /// The JS shape of a type: an entry for each name, for what a script finds
 /// by it ([`MetaObject::member`](crate::meta::MetaObject::member)). Every
 /// property is an accessor, dotted grouped leaves included
@@ -533,6 +544,7 @@ fn type_def(meta: &MetaRef) -> TypeDef {
             name: "destroy".into(),
             id: DESTROY_ID,
             copied: 0,
+            hidden: true,
         });
     }
     def
@@ -544,6 +556,7 @@ fn parent_def() -> PropDef {
         name: "parent".into(),
         id: PARENT_ID,
         writable: false,
+        part: false,
     }
 }
 
@@ -577,6 +590,7 @@ fn entries(meta: &MetaRef, props: u32, methods: u32, signals: u32) -> TypeDef {
                         name: name.to_string(),
                         id: p.0,
                         writable: writable(info),
+                        part: is_part(meta, name),
                     });
                 }
             }
@@ -586,6 +600,7 @@ fn entries(meta: &MetaRef, props: u32, methods: u32, signals: u32) -> TypeDef {
                         name: name.to_string(),
                         id: m.0,
                         copied: copied_params(&info.params),
+                        hidden: false,
                     });
                 }
             }
@@ -670,6 +685,10 @@ impl HostObjects for EngineHost {
     /// A `var` property holds the script's own array (script_arrays.rs).
     fn arrays_by_reference(&self) -> bool {
         true
+    }
+
+    fn class_of(&self, obj: u64) -> Option<String> {
+        self.engine().ok()?.attached_class(u64_to_obj(obj))
     }
 
     fn type_of(&self, obj: u64) -> Result<Option<HostTypeId>, HostError> {
@@ -1331,23 +1350,58 @@ fn group_proxy<'js>(
     name: &str,
 ) -> rquickjs::Result<JsValue> {
     let prefix = format!("{name}.");
+    let meta = engine.meta_of(obj);
     let mut leaves = Vec::new();
     // A group's own type says whether Qt has a value there (`button.icon`).
     let mut value = false;
-    if let Some(m) = engine.meta_of(obj) {
-        for p in &m.properties {
-            if let Some(leaf) = p.name.strip_prefix(prefix.as_str()) {
-                leaves.push(JsValue::String(leaf.to_owned()));
-                value |=
-                    matches!(p.access, PropertyAccess::Group { meta, .. } if meta.plain_object);
-            }
+    for p in meta.iter().flat_map(|m| &m.properties) {
+        if let Some(leaf) = p.name.strip_prefix(prefix.as_str()) {
+            leaves.push(JsValue::String(leaf.to_owned()));
+            value |= matches!(p.access, PropertyAccess::Group { meta, .. } if meta.plain_object);
         }
     }
+    let at = meta.as_ref().and_then(|m| m.property_index(name));
+    let ty = at.and_then(|p| match &meta.as_ref()?.property(p)?.ty {
+        TypeTag::Group(ty) => Some(ty.clone()),
+        _ => None,
+    });
+    let class = group_class(ty.as_ref().map_or(name, |ty| ty.as_str()));
+    // An address of its own, which no two groups of an object share.
+    let address = obj_to_u64(obj) ^ (u64::from(at.map_or(0, |p| p.0)) + 1) << 48;
+    let address = if value {
+        JsValue::Undefined
+    } else {
+        JsValue::String(format!("{address:#x}"))
+    };
     let make: rquickjs::Function = scope.globals().get("__ljos_group")?;
     let wrapper = scope.wrapper(obj_to_u64(obj))?;
     let leaves = scope.to_value(&JsValue::Array(leaves))?;
-    let v: rquickjs::Value = make.call((wrapper, prefix, leaves, value))?;
+    let address = scope.to_value(&address)?;
+    let v: rquickjs::Value = make.call((wrapper, prefix, leaves, class, address))?;
     scope.from_value(&v)
+}
+
+impl Engine {
+    /// The class `obj` prints as when it is what a type attached to its
+    /// owner. Its description does not say which type did: `ListView` and
+    /// `GridView` attach the same one.
+    fn attached_class(&self, obj: ObjectId) -> Option<String> {
+        let key = {
+            let store = self.inner.store.borrow();
+            let owner = store.objects.get(store.objects.get(obj)?.owner?)?;
+            owner.attached.iter().find(|(_, a)| *a == obj)?.0
+        };
+        let types = self.inner.registry.borrow().registered();
+        types.iter().filter_map(|t| t.meta.as_ref()).find_map(|t| {
+            let attacher = t.chain().find(|m| m.attached_id() == key)?;
+            // Only a type of Qt's own has a class there; an application's
+            // attached type prints its name.
+            let module = attacher.module.as_ref()?;
+            module
+                .starts_with("Qt")
+                .then(|| qt_attached_class(attacher))
+        })
+    }
 }
 
 /// How deep [`Engine::deep_copy`] goes: past it an object is left to the
@@ -2412,6 +2466,9 @@ impl Engine {
             .set_global_function("__ljos_attached", attached)
             .map_err(EngineError::js)?;
         js.host
+            .set_object_test("__ljos_isObject")
+            .map_err(EngineError::js)?;
+        js.host
             .set_global_function("__ljos_single", single)
             .map_err(EngineError::js)?;
         js.host
@@ -2798,27 +2855,41 @@ const PRELUDE: &str = r##"
   const groupStays = function destroy() {
     throw new Error("Invalid attempt to destroy() an indestructible object");
   };
-  const groups = new WeakSet();
-  // Those that are objects to Qt, not values. Asked of the set, as an object
-  // of a script's own may have any member.
-  g.__ljos_isGroup = (v) => groups.has(v);
-  g.__ljos_group = function (obj, prefix, leaves, value) {
-    const o = {};
-    if (!value) groups.add(o);
+  // The script objects that stand for an object, for Qt.isQtObject(): the
+  // groups that are one of their owner's, and `Qt` itself.
+  const objects = new WeakSet();
+  Object.defineProperty(g, "__ljos_objects", { value: objects });
+  // Asked of the set, as an object of a script's own may have any member.
+  g.__ljos_isGroup = (v) => objects.has(v);
+  g.__ljos_group = function (obj, prefix, leaves, name, address) {
+    // What is no member of the group's is on an object under it, so that
+    // listing the group gives its members and nothing else.
+    const under = {};
+    const hidden = (key, value) => Object.defineProperty(under, key, { value });
     // What assigning the group elsewhere copies.
-    Object.defineProperty(o, "__ljosGroupOf", { value: obj });
-    Object.defineProperty(o, "__ljosGroupPrefix", { value: prefix });
+    hidden("__ljosGroupOf", obj);
+    hidden("__ljosGroupPrefix", prefix);
+    hidden("toString", function toString() {
+      if (address === undefined) {
+        return name + "(" + Object.keys(o).map((k) => String(o[k])).join(", ") + ")";
+      }
+      const called = o.objectName;
+      return name + "(" + address + (called ? ", \"" + called + "\"" : "") + ")";
+    });
+    const o = Object.create(under);
+    if (address !== undefined) {
+      objects.add(o);
+      // Its owner's, so no script's to destroy. A value has no such method.
+      hidden("destroy", groupStays);
+      o.objectName = "";
+    }
     for (const leaf of leaves) {
-      Object.defineProperty(o, leaf, {
+      // A group's own group ("disabled.window") lists its members itself.
+      Object.defineProperty(leaf.includes(".") ? under : o, leaf, {
         get() { return obj[prefix + leaf]; },
         set(v) { obj[prefix + leaf] = v; },
-        enumerable: true,
+        enumerable: !leaf.includes("."),
       });
-    }
-    // An object of its owner's, as Qt has it, so no script's to destroy.
-    // One that is a value there (`icon`) has no such method.
-    if (!value && !leaves.includes("destroy")) {
-      Object.defineProperty(o, "destroy", { value: groupStays });
     }
     return o;
   };
@@ -3122,6 +3193,11 @@ const PRELUDE: &str = r##"
     takes(2, arguments.length);
     return enumValueToStrings(type, value)[0];
   }
+  const hostObject = g.__ljos_isObject;
+  function isQtObject(o) {
+    takes(1, arguments.length);
+    return typeof o === "object" && o !== null && (objects.has(o) || hostObject(o));
+  }
   const Qt = {
     rgba, hsla, hsva, btoa, atob, url, md5, escapeHtml, exit,
     enumStringToValue, enumValueToString, enumValueToStrings,
@@ -3136,12 +3212,13 @@ const PRELUDE: &str = r##"
     quit() { g.__ljos_quit(); },
     // formatDateTime, formatDate and formatTime write with a locale's
     // formats, so the localisation prelude (i18n.rs) defines them.
-    isQtObject: (o) => o !== null && typeof o === "object" && typeof o.destroy === "function",
+    isQtObject,
     // The colours Qt names are numbers in QML, not colours.
     color0: 0, color1: 1, black: 2, white: 3, darkGray: 4, gray: 5, lightGray: 6, red: 7,
     green: 8, blue: 9, cyan: 10, magenta: 11, yellow: 12, darkRed: 13, darkGreen: 14,
     darkBlue: 15, darkCyan: 16, darkMagenta: 17, darkYellow: 18, transparent: 19,
   };
+  objects.add(Qt);
   Object.defineProperty(g, "Qt", { value: Qt, writable: true, configurable: true });
 
   // What `match` and `is` are lowered to (docs/DIALECT.md §4.18), after
@@ -3326,8 +3403,6 @@ const PRELUDE: &str = r##"
     const snapshot = (o) => {
       const s = {};
       for (const k in o) {
-        // A grouped property's own keys ("anchors.left") are not the object's.
-        if (k.includes(".")) continue;
         let v;
         try { v = o[k]; } catch (e) { continue; }
         if (typeof v === "function") continue;

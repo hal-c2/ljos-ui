@@ -22,7 +22,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaBuilder, MetaRef, NodeId, ObjectId,
-    PropertyFlags, TypeTag, Value, Version, ViewDelegates, ljos_impl,
+    PropertyFlags, QtObject, TypeTag, Value, Version, ViewDelegates, ljos_impl,
 };
 
 use super::state::position_mode;
@@ -202,6 +202,8 @@ impl Default for PathView {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "PathViewAttached")]
 pub struct PathViewAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
     #[ljos(notify, readonly)]

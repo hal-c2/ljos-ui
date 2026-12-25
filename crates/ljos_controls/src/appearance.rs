@@ -26,7 +26,8 @@ use ljos_design::color::Srgb;
 use ljos_design::module::HUE_STEP;
 use ljos_design::palette::{Contrast, Scheme, Seed, palette};
 use ljos_engine::{
-    Color, Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Provenance, Value, Version,
+    Color, Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Provenance, QtObject, Value,
+    Version,
 };
 
 use crate::material_scope::{MaterialScope, MaterialScopeType};
@@ -54,6 +55,8 @@ pub struct AppearanceType {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "AppearanceScope")]
 pub struct AppearanceScope {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub dark: bool,
     #[ljos(notify)]

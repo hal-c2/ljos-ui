@@ -258,7 +258,10 @@ impl Component {
 /// attached type's constructor. It is in no module, so QML cannot name it.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ComponentAttached")]
-pub struct ComponentAttached {}
+pub struct ComponentAttached {
+    #[ljos(base)]
+    pub object: crate::QtObject,
+}
 
 #[ljos_impl]
 impl ComponentAttached {

@@ -130,6 +130,53 @@ pub(crate) fn qt_class(meta: &crate::meta::MetaObject) -> String {
     }
 }
 
+/// The class of what a type of Qt attaches to an object: its own with
+/// `Attached` after it, but for the one that attaches itself.
+#[cfg(feature = "js")]
+pub(crate) fn qt_attached_class(attacher: &crate::meta::MetaObject) -> String {
+    match attacher.name.as_str() {
+        "SafeArea" => qt_class(attacher),
+        // The type a file names is a class of its own over the window's.
+        "Window" => "QQuickWindowAttached".to_owned(),
+        _ => format!("{}Attached", qt_class(attacher)),
+    }
+}
+
+/// The class a group of the type `name` prints as. A group no type
+/// of Qt has prints its own name.
+#[cfg(feature = "js")]
+pub(crate) fn group_class(name: &str) -> String {
+    let class = match name {
+        "RectangleBorder" => "QQuickPen",
+        "BorderImageBorder" => "QQuickScaleGrid",
+        "SpinButton" => "QQuickIndicatorButton",
+        "AnchorChangesAnchors" => "QQuickAnchorSet",
+        "ButtonIcon" => "QQuickIcon",
+        "HandlerPoint" => "QQuickHandlerPoint",
+        "EasingCurve" => "QEasingCurve",
+        "BehaviorTarget" => "QQmlProperty",
+        "SafeMargins" | "SafeAdditionalMargins" => "QMarginsF",
+        "Anchors"
+        | "ColorGroup"
+        | "Drag"
+        | "DragAxis"
+        | "DropAreaDrag"
+        | "FileNameFilter"
+        | "FlickableVisibleArea"
+        | "ItemLayer"
+        | "Palette"
+        | "Pinch"
+        | "PopupAnchors"
+        | "RangeSliderNode"
+        | "ViewSection"
+        | "WebEngineSettings" => {
+            return format!("QQuick{name}");
+        }
+        _ => name,
+    };
+    class.to_owned()
+}
+
 /// The enum keys of the `Qt` namespace this runtime knows.
 ///
 /// One table for both readers: JS reads them off the `Qt` global, and a

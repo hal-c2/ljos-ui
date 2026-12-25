@@ -6,7 +6,7 @@
 //! rest (`window`, `contentItem`, `width`, `height`, `visibility`) is bound
 //! by whoever provides the `Window` type, which knows what a window is.
 
-use ljos_engine::{Engine, LjosObject, LogLevel, ObjectId, Value};
+use ljos_engine::{Engine, LjosObject, LogLevel, ObjectId, QtObject, Value};
 
 use super::tree;
 
@@ -24,6 +24,8 @@ pub struct Window {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "WindowAttached", enums = visibility_enum)]
 pub struct WindowAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The item with active focus in the item's window; null when there
     /// is none, the window is inactive or the item is in no window.
     #[ljos(notify, readonly)]

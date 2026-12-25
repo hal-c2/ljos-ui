@@ -30,7 +30,7 @@ use std::rc::Rc;
 use ljos_a11y::{NodeData, Range};
 use ljos_engine::{
     Cx, Engine, EngineError, ItemModel, LjosObject, LjosType, MetaRef, ModelChange, ObjectId,
-    OverrideContent, OverrideId, PropIndex, RestoreMode, Value, WriteKind, ljos_impl,
+    OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
@@ -178,6 +178,8 @@ impl Default for Tumbler {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "TumblerAttached")]
 pub struct TumblerAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub tumbler: Option<ObjectId>,
     #[ljos(notify, readonly)]

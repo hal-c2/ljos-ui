@@ -99,7 +99,8 @@ pub(super) fn install(proto: &Object<'_>, sig: &SignalDef) -> rquickjs::Result<(
             qjs::JS_FreeValue(ctx, getter);
             return Err(rquickjs::Error::Exception);
         }
-        let flags = (qjs::JS_PROP_CONFIGURABLE | qjs::JS_PROP_ENUMERABLE) as std::ffi::c_int;
+        // Not enumerable, as a property's accessor is not (`install_prop`).
+        let flags = qjs::JS_PROP_CONFIGURABLE as std::ffi::c_int;
         let r = qjs::JS_DefinePropertyGetSet(
             ctx,
             proto.as_raw(),

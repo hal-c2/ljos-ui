@@ -67,6 +67,8 @@ impl Default for ActionGroup {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ActionGroupAttached")]
 pub struct ActionGroupAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub group: Option<ObjectId>,
 }

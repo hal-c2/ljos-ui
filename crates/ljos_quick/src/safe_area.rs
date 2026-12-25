@@ -15,7 +15,9 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_engine::{Engine, LjosObject, LogLevel, NodeId, ObjectId, PropIndex, Value, WriteKind};
+use ljos_engine::{
+    Engine, LjosObject, LogLevel, NodeId, ObjectId, PropIndex, QtObject, Value, WriteKind,
+};
 
 use crate::item::Item;
 use crate::scene::SCENE_CATEGORY;
@@ -34,6 +36,8 @@ pub struct SafeArea {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SafeAreaAttached")]
 pub struct SafeAreaAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(group)]
     pub margins: SafeMargins,
     #[ljos(group)]

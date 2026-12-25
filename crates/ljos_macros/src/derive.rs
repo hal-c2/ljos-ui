@@ -313,8 +313,9 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         }
         base = Some((ident, field.ty.clone()));
     }
-    // A group's or an attached type's struct is not an object the engine
-    // stores, so only a type QML makes by name has the implied base.
+    // A group's struct is not an object the engine stores, and nothing here
+    // tells it from an attached type's, so only a type QML makes by name has
+    // the implied base; an attached type names its own.
     let implied_base = base.is_none()
         && c.extends.is_none()
         && c.module.is_some()

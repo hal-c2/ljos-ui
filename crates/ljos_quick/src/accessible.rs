@@ -53,6 +53,8 @@ pub struct Accessible {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "AccessibleAttached", enums = accessible_enums)]
 pub struct AccessibleAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// A `QAccessible::Role` number ([`ljos_a11y::Role`]).
     #[ljos(notify, enumeration = "Role", write = role_written)]
     pub role: i32,

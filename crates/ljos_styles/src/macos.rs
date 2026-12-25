@@ -3,7 +3,7 @@
 //! item, through `MacOSLook` of its `.impl` module.
 
 use ljos_controls::look_scope::{self, Look, LookScope, LookState};
-use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex};
+use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, QtObject};
 
 /// `MacOSLook` (`Ljos.Controls.macOS.impl`): attaches [`MacOSLookScope`], the
 /// scheme an item is drawn with in the macOS look
@@ -23,6 +23,8 @@ pub struct MacOSLookType {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "MacOSLookScope")]
 pub struct MacOSLookScope {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(readonly, notify, object = "MacOSScheme")]
     pub scheme: Option<ObjectId>,
     #[ljos(skip)]

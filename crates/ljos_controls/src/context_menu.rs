@@ -10,8 +10,8 @@
 //! `features/controls/text-editing-menu.feature`.
 
 use ljos_engine::{
-    Atom, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Point, SignalIndex, Value,
-    ljos_impl,
+    Atom, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, Point, QtObject,
+    SignalIndex, Value, ljos_impl,
 };
 use ljos_quick::text_input::TextEditor;
 use ljos_quick::{ContextMenuHook, ContextMenuReason, register_context_menu};
@@ -37,6 +37,8 @@ pub struct ContextMenu {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ContextMenuAttached")]
 pub struct ContextMenuAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     /// The menu the item opens; an editor's own once it has opened it.
     #[ljos(notify, object = "Menu")]
     pub menu: Option<ObjectId>,

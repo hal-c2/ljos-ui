@@ -43,8 +43,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, Value, WriteKind,
-    ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId, PropIndex, QtObject, Value,
+    WriteKind, ljos_impl,
 };
 use ljos_quick::{Item, is_item, run_transition_to, set_parent_item, stop_transition};
 use ljos_render::kurbo;
@@ -104,6 +104,8 @@ impl SwipeDelegate {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "SwipeDelegateAttached")]
 pub struct SwipeDelegateAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub pressed: bool,
 }

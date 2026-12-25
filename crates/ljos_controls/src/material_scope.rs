@@ -23,7 +23,7 @@ use std::cell::{Cell, RefCell};
 
 use ljos_engine::{
     Color, Engine, LjosObject, LjosType, MetaRef, ObjectId, OverrideContent, OverrideId, PropIndex,
-    Provenance, RestoreMode, Value, Version,
+    Provenance, QtObject, RestoreMode, Value, Version,
 };
 
 use crate::appearance::{self, given};
@@ -56,6 +56,8 @@ pub struct MaterialScopeType {}
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "MaterialScope")]
 pub struct MaterialScope {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub dark: bool,
     #[ljos(notify)]

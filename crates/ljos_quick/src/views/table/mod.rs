@@ -23,7 +23,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Cx, Engine, EngineError, ItemSelectionModel, LjosObject, LjosType, LogLevel, MetaRef,
-    ModelChange, NodeId, ObjectId, Value, Version, ViewDelegates, ViewHost, WriteKind, ljos_impl,
+    ModelChange, NodeId, ObjectId, QtObject, Value, Version, ViewDelegates, ViewHost, WriteKind,
+    ljos_impl,
 };
 
 use ljos_reactive::NodeKind;
@@ -285,6 +286,8 @@ impl Default for TableView {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "TableViewAttached")]
 pub struct TableViewAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub view: Option<ObjectId>,
     /// What edits the cell: `edit()` makes one over its delegate.

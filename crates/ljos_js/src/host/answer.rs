@@ -11,42 +11,46 @@
 //! methods, signals and everything of `Object.prototype` read as before.
 //! The prototype keeps its accessors for what asks the prototype itself.
 //!
+//! The members of its type are the wrapper's own, as on Qt, so every way a
+//! script lists or tests an object's names comes here and gives the same
+//! names in the same order ([`Listing::order`](super::Listing)). A name is
+//! answered for from the slots alone: neither a listing nor a test reads a
+//! property, where Qt's reads every one of them.
+//!
 //! An object a script names by its type, what the type attached or a
 //! singleton, has the type's keys too, after everything of its own
 //! ([`HostObjects::named_type`](crate::HostObjects::named_type)): nothing
 //! is asked about them until a name is not found. After those comes the
-//! name of a signal's handler (`item.onMoved`), for a read alone.
+//! name of a signal's handler (`item.onMoved`), for a read alone. As on Qt
+//! a script that asks about such a name hears that it is the wrapper's own,
+//! and no listing has it.
 
 use std::ffi::c_int;
 use std::mem::MaybeUninit;
 
 use rquickjs::{Ctx, Exception, qjs};
 
-use super::{Slot, owned_raw, prop_get, prop_set, raw_entry, raw_plain, signal_fn};
+use super::{Slot, owned_raw, prop_get, prop_set, raw_entry, raw_plain, read_only, signal_fn};
 use crate::objects::HostWrapper;
 
 pub(super) static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
-    get_own_property: None,
-    get_own_property_names: None,
+    get_own_property: Some(own_property),
+    get_own_property_names: Some(own_names),
     delete_property: None,
-    define_own_property: None,
+    define_own_property: Some(define),
     has_property: Some(has),
     get_property: Some(get),
     set_property: Some(set),
 };
 
-/// The slot `obj`'s type has for `atom`, and the id of the object the
-/// receiver wraps when it is `obj` itself, as it is unless `obj` is the
-/// prototype of another object.
+/// The slot `obj`'s type has for `atom`, and the id of the object `obj`
+/// wraps: a member is that object's whoever is asked for it, as when `obj`
+/// is the prototype of what `Object.create` made.
 ///
 /// # Safety
 /// `obj` is a wrapper: QuickJS calls the class's methods only with one.
 #[inline]
-unsafe fn slot(
-    obj: qjs::JSValue,
-    atom: qjs::JSAtom,
-    receiver: qjs::JSValue,
-) -> Option<(Slot, Option<u64>)> {
+unsafe fn slot(obj: qjs::JSValue, atom: qjs::JSAtom) -> Option<(Slot, u64)> {
     let mut class = 0;
     // SAFETY: the opaque of the class is a live `HostWrapper`, or null.
     unsafe {
@@ -55,9 +59,7 @@ unsafe fn slot(
             return None;
         }
         let slot = (*w).listing.as_ref()?.slots.get(&atom).copied()?;
-        let own = qjs::JS_VALUE_GET_TAG(receiver) == qjs::JS_TAG_OBJECT
-            && qjs::JS_VALUE_GET_PTR(obj) == qjs::JS_VALUE_GET_PTR(receiver);
-        Some((slot, own.then_some((*w).id)))
+        Some((slot, (*w).id))
     }
 }
 
@@ -76,6 +78,19 @@ unsafe fn closed(obj: qjs::JSValue, receiver: qjs::JSValue) -> bool {
     }
 }
 
+/// Whether `v` is an object of a host type whose members are a QML
+/// object's, not the fields of plain data.
+///
+/// # Safety
+/// `class` is the wrapper class of `v`'s runtime.
+pub(crate) unsafe fn is_object(class: qjs::JSClassID, v: qjs::JSValue) -> bool {
+    // SAFETY: the opaque of the class is a live `HostWrapper`.
+    unsafe {
+        let w = qjs::JS_GetOpaque(v, class).cast::<HostWrapper>();
+        !w.is_null() && (*w).listing.as_ref().is_none_or(|l| l.closed)
+    }
+}
+
 unsafe extern "C" fn get(
     ctx: *mut qjs::JSContext,
     obj: qjs::JSValue,
@@ -84,10 +99,157 @@ unsafe extern "C" fn get(
 ) -> qjs::JSValue {
     // SAFETY: QuickJS calls with a live context and a wrapper.
     unsafe {
-        match slot(obj, atom, receiver) {
-            Some((s, id)) => prop_get(ctx, receiver, id, s.prop),
+        match slot(obj, atom) {
+            Some((Slot::Prop { prop, .. }, id)) => prop_get(ctx, obj, Some(id), prop),
+            Some((Slot::Member { .. }, _)) => proto_get(ctx, obj, atom, obj),
             None => proto_get(ctx, obj, atom, receiver),
         }
+    }
+}
+
+/// The flags of the own property `atom` of the wrapper `obj`, or -1
+/// (`JS_SetClassOwnFlags`): whether the object keeps the method it names or
+/// was never asked for it, it is the same property.
+pub(super) unsafe extern "C" fn own_flags(
+    _ctx: *mut qjs::JSContext,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> c_int {
+    // SAFETY: QuickJS calls with a wrapper.
+    unsafe { slot(obj, atom) }
+        .and_then(|(s, _)| s.own_flags())
+        .unwrap_or(-1)
+}
+
+unsafe extern "C" fn own_property(
+    ctx: *mut qjs::JSContext,
+    desc: *mut qjs::JSPropertyDescriptor,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> c_int {
+    // SAFETY: QuickJS calls with a live context and a wrapper; `desc` is
+    // null or room for a descriptor, whose value the caller frees.
+    unsafe {
+        let flags = own_flags(ctx, obj, atom);
+        if flags < 0 {
+            return match unlisted(ctx, obj, atom) {
+                Err(()) => -1,
+                Ok(None) => 0,
+                Ok(Some(d)) if desc.is_null() => {
+                    free(ctx, &d);
+                    1
+                }
+                Ok(Some(d)) => {
+                    desc.write(d);
+                    1
+                }
+            };
+        }
+        if desc.is_null() {
+            return 1;
+        }
+        let value = get(ctx, obj, atom, obj);
+        if qjs::JS_IsException(value) {
+            return -1;
+        }
+        desc.write(qjs::JSPropertyDescriptor {
+            flags,
+            value,
+            getter: qjs::JS_UNDEFINED,
+            setter: qjs::JS_UNDEFINED,
+        });
+        1
+    }
+}
+
+/// What `obj` has by the name `atom` that is its own and in no listing: a
+/// key of the type a script names it by, or the handler of a signal. The
+/// descriptor has the value a read gives, where Qt's has `undefined`.
+///
+/// # Safety
+/// As [`entry`].
+unsafe fn unlisted(
+    ctx: *mut qjs::JSContext,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> Result<Option<qjs::JSPropertyDescriptor>, ()> {
+    // SAFETY: as the caller's; what is found and not given back is freed.
+    unsafe {
+        if let Some(d) = find(ctx, obj, atom)? {
+            free(ctx, &d);
+            return Ok(None);
+        }
+        let shown = (qjs::JS_PROP_ENUMERABLE | qjs::JS_PROP_CONFIGURABLE) as c_int;
+        if let Some(mut d) = key(ctx, obj, atom)? {
+            d.flags = d.flags & qjs::JS_PROP_GETSET as c_int | shown;
+            return Ok(Some(d));
+        }
+        Ok(
+            handler(ctx, obj, atom)?.map(|value| qjs::JSPropertyDescriptor {
+                flags: shown,
+                value,
+                getter: qjs::JS_UNDEFINED,
+                setter: qjs::JS_UNDEFINED,
+            }),
+        )
+    }
+}
+
+unsafe extern "C" fn own_names(
+    ctx: *mut qjs::JSContext,
+    table: *mut *mut qjs::JSPropertyEnum,
+    len: *mut u32,
+    obj: qjs::JSValue,
+) -> c_int {
+    let mut class = 0;
+    // SAFETY: QuickJS calls with a live context and a wrapper, and frees
+    // the table and the atoms in it. The type's prototype, which the
+    // wrapper holds, keeps the atoms of `order`.
+    unsafe {
+        let w = qjs::JS_GetAnyOpaque(obj, &raw mut class).cast::<HostWrapper>();
+        let listing = if w.is_null() {
+            None
+        } else {
+            (*w).listing.clone()
+        };
+        let order = listing.as_ref().map_or(&[][..], |l| &l.order);
+        let size = size_of::<qjs::JSPropertyEnum>() * order.len().max(1);
+        let to = qjs::js_malloc(ctx, size as _).cast::<qjs::JSPropertyEnum>();
+        if to.is_null() {
+            return -1;
+        }
+        for (i, atom) in order.iter().enumerate() {
+            to.add(i).write(qjs::JSPropertyEnum {
+                is_enumerable: true,
+                atom: qjs::JS_DupAtom(ctx, *atom),
+            });
+        }
+        *table = to;
+        *len = order.len() as u32;
+        0
+    }
+}
+
+/// `Object.defineProperty`. A member stays what its type declares: Qt
+/// answers a script that would replace one as though it had, and changes
+/// nothing. Any other name is an entry of the wrapper's.
+unsafe extern "C" fn define(
+    ctx: *mut qjs::JSContext,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+    value: qjs::JSValue,
+    getter: qjs::JSValue,
+    setter: qjs::JSValue,
+    flags: c_int,
+) -> c_int {
+    // SAFETY: QuickJS calls with a live context and a wrapper; the values
+    // are borrowed, here and by the call.
+    unsafe {
+        if own_flags(ctx, obj, atom) >= 0 {
+            return 1;
+        }
+        let flags = flags | qjs::JS_PROP_NO_EXOTIC as c_int;
+        qjs::JS_DefineProperty(ctx, obj, atom, value, getter, setter, flags)
     }
 }
 
@@ -102,21 +264,24 @@ unsafe extern "C" fn set(
     // SAFETY: QuickJS calls with a live context and a wrapper; `value` is
     // borrowed, the caller frees it.
     unsafe {
-        match slot(obj, atom, receiver) {
+        match slot(obj, atom) {
             Some((
-                Slot {
+                Slot::Prop {
                     writable: true,
                     prop,
+                    ..
                 },
                 id,
             )) => {
-                if qjs::JS_IsException(prop_set(ctx, receiver, id, prop, value)) {
+                if qjs::JS_IsException(prop_set(ctx, obj, Some(id), prop, value)) {
                     -1
                 } else {
                     1
                 }
             }
-            Some(_) => refuse(ctx, flags, "no setter for property"),
+            // What every object is given is no property of its type.
+            Some((Slot::Member { hidden: true }, _)) if closed(obj, receiver) => missing(ctx, atom),
+            Some(_) => refuse(ctx, flags, &read_only(&name(ctx, atom))),
             None => proto_set(
                 ctx,
                 obj,
@@ -130,8 +295,8 @@ unsafe extern "C" fn set(
     }
 }
 
-/// Whether `obj` has `atom`, its own, its type's or along the prototypes,
-/// as QuickJS would look, or as a key of the type it is named by.
+/// Whether `obj` has `atom`, its own or along the prototypes, as QuickJS
+/// would look.
 unsafe extern "C" fn has(ctx: *mut qjs::JSContext, obj: qjs::JSValue, atom: qjs::JSAtom) -> c_int {
     // SAFETY: QuickJS calls with a live context and a wrapper; the
     // descriptor's values are owned.
@@ -140,23 +305,11 @@ unsafe extern "C" fn has(ctx: *mut qjs::JSContext, obj: qjs::JSValue, atom: qjs:
         if own != 0 {
             return own;
         }
-        if slot(obj, atom, obj).is_some() {
-            return 1;
-        }
-        match entry(ctx, obj, atom) {
+        match find(ctx, obj, atom) {
             Err(()) => -1,
-            Ok(None) => match handler(ctx, obj, atom) {
-                Err(()) => -1,
-                Ok(None) => 0,
-                Ok(Some(h)) => {
-                    qjs::JS_FreeValue(ctx, h);
-                    1
-                }
-            },
+            Ok(None) => 0,
             Ok(Some(d)) => {
-                qjs::JS_FreeValue(ctx, d.value);
-                qjs::JS_FreeValue(ctx, d.getter);
-                qjs::JS_FreeValue(ctx, d.setter);
+                free(ctx, &d);
                 1
             }
         }
@@ -179,20 +332,32 @@ unsafe fn refuse(ctx: *mut qjs::JSContext, flags: c_int, message: &str) -> c_int
 /// qml6's `Error` for a write of a property the object has not, which it
 /// throws whether the code writing is strict or not.
 unsafe fn missing(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> c_int {
-    // SAFETY: a live context; the name's value is owned by the `Value`.
+    // SAFETY: a live context.
     unsafe {
+        let text = name(ctx, atom);
         let ctx = Ctx::from_raw(std::ptr::NonNull::new_unchecked(ctx));
-        let name = rquickjs::Value::from_raw(
-            ctx.clone(),
-            qjs::JS_AtomToString(ctx.as_raw().as_ptr(), atom),
-        );
-        let text = name.get::<String>().unwrap_or_default();
         let _ = Exception::throw_message(
             &ctx,
             &format!("Cannot assign to non-existent property \"{text}\""),
         );
     }
     -1
+}
+
+/// The text of `atom`, for a message.
+///
+/// # Safety
+/// A live context.
+unsafe fn name(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> String {
+    // SAFETY: as the caller's; the name's value is owned by the `Value`.
+    unsafe {
+        let ctx = Ctx::from_raw(std::ptr::NonNull::new_unchecked(ctx));
+        let name = rquickjs::Value::from_raw(
+            ctx.clone(),
+            qjs::JS_AtomToString(ctx.as_raw().as_ptr(), atom),
+        );
+        name.get::<String>().unwrap_or_default()
+    }
 }
 
 /// The entry `atom` of the first of `obj`'s prototypes that has one, or
@@ -242,11 +407,26 @@ unsafe fn entry(
     obj: qjs::JSValue,
     atom: qjs::JSAtom,
 ) -> Result<Option<qjs::JSPropertyDescriptor>, ()> {
+    // SAFETY: as the caller's.
+    unsafe {
+        match find(ctx, obj, atom)? {
+            Some(d) => Ok(Some(d)),
+            None => key(ctx, obj, atom),
+        }
+    }
+}
+
+/// The key `atom` of the type a script names `obj` by.
+///
+/// # Safety
+/// As [`entry`].
+unsafe fn key(
+    ctx: *mut qjs::JSContext,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> Result<Option<qjs::JSPropertyDescriptor>, ()> {
     // SAFETY: as the caller's; the statics' value is owned and freed.
     unsafe {
-        if let Some(d) = find(ctx, obj, atom)? {
-            return Ok(Some(d));
-        }
         let mut class = 0;
         let w = qjs::JS_GetAnyOpaque(obj, &raw mut class).cast::<HostWrapper>();
         if w.is_null() {
@@ -331,9 +511,9 @@ unsafe fn handler(
             return Err(());
         }
         // A property of the name is no signal, and is not read to see so.
-        let found = match slot(obj, name, obj) {
-            Some(_) => Ok(None),
-            None => find(ctx, obj, name),
+        let found = match slot(obj, name) {
+            Some((Slot::Prop { .. }, _)) => Ok(None),
+            _ => find(ctx, obj, name),
         };
         qjs::JS_FreeAtom(ctx, name);
         let Some(d) = found? else {
@@ -356,6 +536,19 @@ unsafe fn handler(
             return Err(());
         }
         Ok((qjs::JS_VALUE_GET_TAG(handler) == qjs::JS_TAG_OBJECT).then_some(handler))
+    }
+}
+
+/// Frees what `d` holds.
+///
+/// # Safety
+/// A live context, and values that are owned and not used again.
+unsafe fn free(ctx: *mut qjs::JSContext, d: &qjs::JSPropertyDescriptor) {
+    // SAFETY: as the caller's.
+    unsafe {
+        qjs::JS_FreeValue(ctx, d.value);
+        qjs::JS_FreeValue(ctx, d.getter);
+        qjs::JS_FreeValue(ctx, d.setter);
     }
 }
 
@@ -425,14 +618,28 @@ unsafe fn proto_set(
                 return 1;
             }
             Ok(Some(d)) => {
-                qjs::JS_FreeValue(ctx, d.value);
-                qjs::JS_FreeValue(ctx, d.getter);
-                qjs::JS_FreeValue(ctx, d.setter);
+                free(ctx, &d);
+                // `valueOf` and the like are JavaScript's, not the type's.
+                if closed {
+                    return missing(ctx, atom);
+                }
                 if d.flags & qjs::JS_PROP_WRITABLE as c_int == 0 {
                     return refuse(ctx, flags, "property is read-only");
                 }
             }
-            Ok(None) if closed => return missing(ctx, atom),
+            Ok(None) if closed => {
+                return match handler(ctx, obj, atom) {
+                    Err(()) => -1,
+                    Ok(None) => missing(ctx, atom),
+                    // A write to a handler is one to its signal, as in Qt.
+                    Ok(Some(found)) => {
+                        qjs::JS_FreeValue(ctx, found);
+                        let name = name(ctx, atom);
+                        let signal = signal_fn::handled(&name).unwrap_or(name);
+                        refuse(ctx, flags, &read_only(&signal))
+                    }
+                };
+            }
             Ok(None) => {}
         }
         // A new entry of the receiver's own, or the one it has when it is
@@ -455,9 +662,7 @@ unsafe fn proto_set(
             got if got < 0 => -1,
             _ => {
                 let d = d.assume_init();
-                qjs::JS_FreeValue(ctx, d.value);
-                qjs::JS_FreeValue(ctx, d.getter);
-                qjs::JS_FreeValue(ctx, d.setter);
+                free(ctx, &d);
                 if is_accessor(&d) || d.flags & qjs::JS_PROP_WRITABLE as c_int == 0 {
                     return refuse(ctx, flags, "property is read-only");
                 }

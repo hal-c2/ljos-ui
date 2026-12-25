@@ -48,13 +48,18 @@ pub struct ObjectModel {
 #[derive(Debug, LjosObject)]
 #[ljos(name = "ObjectModelAttached")]
 pub struct ObjectModelAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub index: i32,
 }
 
 impl Default for ObjectModelAttached {
     fn default() -> Self {
-        Self { index: -1 }
+        Self {
+            object: QtObject::default(),
+            index: -1,
+        }
     }
 }
 
@@ -440,6 +445,8 @@ impl DelegateModelGroup {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "DelegateModelAttached")]
 pub struct DelegateModelAttached {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify, readonly)]
     pub model: Option<ObjectId>,
     #[ljos(notify)]
