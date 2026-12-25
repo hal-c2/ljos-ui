@@ -25,9 +25,9 @@ REPO = "owner/repo"
 # The stand-in gh. STATE is a JSON file: `refs` (name -> sha), `runs` (gh run list's
 # answer), `issues` (gh issue list's, and gh issue view's by number), `compare` ("a...b" -> the
 # compare API's answer), `jobs` (the jobs API's), `runs_at` (sha -> run id -> the jobs of a run
-# on it), and `ref_error`, `issues_error`, `view_error` and `jobs_error` (an HTTP status every
-# ref read, issue list, issue view or jobs read fails with). A
-# failure answers as gh does: the error body on stdout, `gh: ... (HTTP n)` on stderr. Every
+# on it), `page` (how many runs or jobs an answer holds, 100 unless given), and `ref_error`,
+# `issues_error`, `view_error` and `jobs_error` (an HTTP status every ref read, issue list,
+# issue view or jobs read fails with). A failure answers as gh does: the error body on stdout, `gh: ... (HTTP n)` on stderr. Every
 # call is appended to CALLS, one JSON list per line.
 GH = textwrap.dedent('''\
     #!/usr/bin/env python3
@@ -55,6 +55,15 @@ GH = textwrap.dedent('''\
             sys.stdout.write(text)
         else:
             print(text)
+        sys.exit(0)
+
+    def answer_list(name, items, path):
+        # A page at a time, each through --jq on its own, and only the first without --paginate.
+        size = state.get("page", 100)
+        pages = [items[n:n + size] for n in range(0, len(items), size)] or [[]]
+        for page in pages if "--paginate" in args else pages[:1]:
+            text = json.dumps({name: page})
+            subprocess.run(["jq", "-r", value("--jq")], input=text, text=True, check=True)
         sys.exit(0)
 
     if args[:2] == ["run", "list"]:
@@ -85,15 +94,15 @@ GH = textwrap.dedent('''\
             answer(found)
         if path.startswith("actions/runs?"):
             query = dict(q.split("=") for q in path.split("?")[1].split("&"))
-            answer({"workflow_runs": [{"id": int(n)} for n in state.get("runs_at", {}).get(query["head_sha"], {})]})
+            answer_list("workflow_runs", [{"id": int(n)} for n in state.get("runs_at", {}).get(query["head_sha"], {})], path)
         if path.startswith("actions/runs/"):
             if "jobs_error" in state:
                 fail(state["jobs_error"], "Server Error")
             for runs in state.get("runs_at", {}).values():
                 for n, jobs in runs.items():
                     if path.startswith(f"actions/runs/{n}/"):
-                        answer({"jobs": jobs})
-            answer({"jobs": state.get("jobs", [])})
+                        answer_list("jobs", jobs, path)
+            answer_list("jobs", state.get("jobs", []), path)
     sys.exit(0)
 ''')
 
@@ -425,6 +434,25 @@ class Report(Stand):
         self.ahead(runs_at={OLD: {"7": ran}})
         self.assertEqual(self.report(QT_FAILED).returncode, 1)
         self.assertNotIn("No main check is known", self.text(self.made()[-1]))
+
+    def test_a_pass_past_the_first_page_of_runs_counts(self):
+        # A commit checked again and again has more runs than a page of the API holds.
+        skipped = [{"name": "qt-types", "conclusion": "skipped"}]
+        passed = [{"name": "qt-types", "conclusion": "success"}]
+        self.ahead(page=2, runs_at={OLD: {"7": skipped, "8": skipped, "9": passed}})
+        self.assertEqual(self.report(QT_FAILED).returncode, 1)
+        self.assertNotIn("No main check is known", self.text(self.made()[-1]))
+
+    def test_a_job_passes_when_its_shards_on_every_page_do(self):
+        # One of the shards is past the first page of the run's jobs.
+        for last, known in (("success", True), ("failure", False)):
+            with self.subTest(last=last):
+                self.calls.write_text("")
+                shards = [{"name": f"qt-types {n}/3", "conclusion": c} for n, c in enumerate(("success", "success", last), 1)]
+                self.ahead(page=2, runs_at={OLD: {"7": shards}})
+                self.assertEqual(self.report(QT_FAILED).returncode, 1)
+                said = "No main check is known" in self.text(self.made()[-1])
+                self.assertEqual(said, not known)
 
     def test_a_failure_behind_a_verified_that_skipped_the_job_is_filed(self):
         # The later commit's pass says nothing of a job it did not run, nor does one shard of two.
