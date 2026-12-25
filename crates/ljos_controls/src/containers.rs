@@ -122,8 +122,8 @@ fn host_put(
 /// The remove hook of the same lists, as a script that takes entries out
 /// runs it (`contentData.length = 0`): a following host's list is its
 /// content item's `data`, so the entry leaves that (checked on qml6: the
-/// content item is emptied, children too); another's only leaves the
-/// host's lists.
+/// content item is emptied, children too); an item leaves the content item
+/// of another too, unless it was moved out of it before.
 pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), EngineError> {
     let e = cx.engine;
     let complete = e
@@ -139,7 +139,21 @@ pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), En
         return mirror_content(e, cx.this, host);
     }
     e.list_remove(cx.this, host.content_children, child)?;
-    e.list_remove(cx.this, host.content_data, child).map(drop)
+    e.list_remove(cx.this, host.content_data, child)?;
+    if host.follows || !is_item(e, child) {
+        return Ok(());
+    }
+    let (parent, content) = e.untrack(|| {
+        (
+            object(e, child, Item::PARENT.index),
+            object(e, cx.this, host.content_item),
+        )
+    });
+    // The host itself holds it until the host is complete.
+    if parent.is_some() && (parent == content || parent == Some(cx.this)) {
+        set_parent_item(e, child, None)?;
+    }
+    Ok(())
 }
 
 /// Whether `obj`'s content lists follow its content item. A `ScrollView`

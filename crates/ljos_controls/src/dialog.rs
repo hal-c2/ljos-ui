@@ -22,7 +22,7 @@ use ljos_engine::{
 use ljos_quick::{Item, follows_implicit_size, set_parent_item};
 
 use crate::button::{AbstractButton, Button};
-use crate::containers::{Host, Page, host_append, host_complete};
+use crate::containers::{Host, Page, host_append, host_complete, host_remove};
 use crate::control::Control;
 use crate::popup::{self, Popup};
 use crate::util::{bind_default, check, emit, is_a, num, object, set_computed};
@@ -261,7 +261,7 @@ pub struct DialogButtonBox {
     pub control: Control,
     #[ljos(notify, list, append = box_append)]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = box_append)]
+    #[ljos(notify, list, append = box_append, remove = box_child_remove)]
     pub content_children: LjosList,
     /// How many buttons the box has.
     #[ljos(notify, readonly)]
@@ -359,6 +359,17 @@ fn box_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
         sort(e, cx.this)?;
     }
     Ok(())
+}
+
+/// The remove hook of `contentChildren`: what a script takes out of it
+/// leaves the box, as with `takeItem`.
+// Qt 6.11: `contentData` has none, so emptying that one empties the list
+// alone, and the buttons stay in the box.
+fn box_child_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    if leave(cx.engine, cx.this, child)? {
+        return sort(cx.engine, cx.this);
+    }
+    host_remove(cx, child, BOX)
 }
 
 #[ljos_impl]

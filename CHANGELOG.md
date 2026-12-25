@@ -5,6 +5,14 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- `StackView.push`, `replace` and `initialItem` with an object among the
+  pages that is no page (a `Window`, a `QtObject`) take none of the pages,
+  as on Qt, where they took the others. `pushItems` and `replaceCurrentItem`
+  do the same.
+- An item taken out of the `contentData` of an `ApplicationWindow`
+  (`length = 0`, `pop()`, `= []`) leaves the window, and one taken out of the
+  `contentChildren` of a `DialogButtonBox` leaves the box and its `count`, as
+  on Qt. They stayed where they were, and on the screen.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does
