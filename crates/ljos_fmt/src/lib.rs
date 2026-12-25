@@ -189,7 +189,7 @@ fn module(source: &str) -> Result<String, Error> {
             .collect();
         return Err(Error::Syntax(errors));
     }
-    let mut out = script::lay_out(&source, 0, None);
+    let mut out = script::lay_out(&source, 0, None, false);
     if !out.is_empty() {
         out.push('\n');
     }

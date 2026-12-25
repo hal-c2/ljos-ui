@@ -254,6 +254,39 @@ Feature: Formatting QML from the command line
         """
       And the command exits with status 0
 
+    Scenario: A cast on a line of its own stays the cast it is
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            property Item held: null
+            function found() {
+                return held
+                    as Item
+            }
+        }
+        """
+      And the file "Held.ljos":
+        """ljos
+        pragma Scripts: JavaScript
+        import Ljos.Ui
+
+        Item {
+            property Item held: null
+            function found() {
+                return held
+                    as Item
+            }
+        }
+        """
+      When the author runs "ljos fmt --check ."
+      Then the command prints:
+        """text
+        3 files, 0 would be formatted
+        """
+      And the command exits with status 0
+
     Scenario: A module that does not parse is reported and left alone
       Given the file "app/Broken.lts":
         """ts
