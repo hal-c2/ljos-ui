@@ -243,7 +243,7 @@ impl Engine {
     }
 
     /// The class of the type named `name`, as a script sees it printed.
-    fn class_named(&self, name: &Atom) -> String {
+    pub(crate) fn class_named(&self, name: &Atom) -> String {
         self.lookup_type_any(name)
             .map_or_else(|| name.to_string(), |meta| self.printed_class(&meta))
     }

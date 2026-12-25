@@ -1095,7 +1095,16 @@ impl Engine {
                     let inner = (!p.names_component)
                         .then(|| self.faced_name(file, inner_ty))
                         .flatten();
-                    TypeTag::List(Some(Atom::intern(inner.as_deref().unwrap_or(inner_ty))))
+                    // `Controls.Button`, where `Controls` is an import's
+                    // name, is `Button`, as a property of the type is.
+                    let bare = match property_type(inner_ty, &own_enums, &aliases) {
+                        TypeTag::Object(Some(name)) => Some(name),
+                        _ => None,
+                    };
+                    TypeTag::List(Some(match inner {
+                        Some(inner) => Atom::intern(&inner),
+                        None => bare.unwrap_or_else(|| Atom::intern(inner_ty)),
+                    }))
                 } else {
                     let tag = property_type(&p.ty, &own_enums, &aliases);
                     if p.names_component {
