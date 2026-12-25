@@ -821,14 +821,21 @@ impl<'p, O: TypeOracle> Types<'p, O> {
 
     /// The names of the type that attaches what `path` names, and what is
     /// named of it: `Layout` and `fillWidth`, `C.ScrollBar` and
-    /// `vertical.policy`. `None` for a path that starts with no type, but a
-    /// property (`border.width`).
+    /// `vertical.policy`, `Kit.View` and `isCurrentItem` where the file
+    /// `Kit` exports `View`. `None` for a path that starts with no type, but
+    /// a property (`border.width`).
     pub fn attached_path<'s, 'n>(
         &self,
         path: &'s [&'n str],
     ) -> Option<(&'s [&'n str], &'s [&'n str])> {
-        names_type(path.first()?)
-            .then(|| split_attached(path, |name| self.namespace(name).is_some()))
+        names_type(path.first()?).then(|| {
+            // What is imported as a whole holds types and is none, so a name
+            // it lacks is told as its own; a file that exports some may be
+            // a type itself.
+            split_attached(path, |holder, name| {
+                self.import_named(holder).is_some() || self.find(&[holder, name]).is_some()
+            })
+        })
     }
 
     /// The builtin type a component's objects are, however many components

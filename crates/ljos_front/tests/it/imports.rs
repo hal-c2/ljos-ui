@@ -370,6 +370,40 @@ fn a_value_imported_from_a_script_is_that_scripts() {
     });
 }
 
+/// A type a file exports is qualified by the file's name, or by the name it
+/// is imported whole under, where a member it attaches is written too.
+#[test]
+fn what_an_exported_type_attaches_is_of_that_type() {
+    let kit = "export component View: ListView {}\n";
+    let beside = [("Main.qml", "import QtQuick\nItem {}\n"), ("Kit", kit)];
+    let whole = [
+        (
+            "app/Main",
+            "import * as Kit from \"../parts/Kit.ljos\"\nItem {}\n",
+        ),
+        ("parts/Kit", kit),
+    ];
+    for (files, name) in [(&beside, "Main.qml"), (&whole, "app/Main")] {
+        analyzed(files, name, |tree, types, _| {
+            let of = |path: &[&str]| types.attached_path(path).map(|(of, _)| of.join("."));
+            let lacks = |path: &[&str]| tree.missing(types, 0, path).map(|missing| missing.at);
+            assert_eq!(
+                of(&["Kit", "View", "isCurrentItem"]).as_deref(),
+                Some("Kit.View"),
+                "{name}"
+            );
+            assert_eq!(lacks(&["Kit", "View", "isCurrentItem"]), None, "{name}");
+            assert_eq!(lacks(&["Kit", "View", "nowhere"]), Some(2), "{name}");
+        });
+    }
+    // One that is not exported is told as that where the name can be
+    // nothing but what holds types.
+    analyzed(&whole, "app/Main", |_, types, _| {
+        let path = ["Kit", "Spacer", "isCurrentItem"];
+        assert_eq!(types.attached_path(&path).unwrap().0, ["Kit", "Spacer"]);
+    });
+}
+
 #[test]
 fn a_qml_file_reaches_a_ljos_files_components_as_qt_reaches_its_own() {
     let files = [

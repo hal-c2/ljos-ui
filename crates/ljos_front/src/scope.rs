@@ -30,13 +30,13 @@ use crate::{
 /// `path`, a member written on an object, cut where the type that attaches
 /// it ends: `Layout` and `fillWidth`, `C.ScrollBar` and `vertical.policy`.
 /// The type is qualified where its second name is written as a type is and
-/// `is_module` says the first is what a module is imported `as`;
-/// `Drag.hotSpot.x` is of `Drag`, however much follows.
+/// `is_qualified` says that the first holds it; `Drag.hotSpot.x` is of
+/// `Drag`, however much follows.
 pub(crate) fn split_attached<'p, 'n>(
     path: &'p [&'n str],
-    is_module: impl FnOnce(&str) -> bool,
+    is_qualified: impl FnOnce(&str, &str) -> bool,
 ) -> (&'p [&'n str], &'p [&'n str]) {
-    let qualified = path.len() >= 3 && names_type(path[1]) && is_module(path[0]);
+    let qualified = path.len() >= 3 && names_type(path[1]) && is_qualified(path[0], path[1]);
     path.split_at(if qualified { 2 } else { 1.min(path.len()) })
 }
 
@@ -50,7 +50,7 @@ pub(crate) fn names_type(name: &str) -> bool {
 /// by its name and has no types at hand. [`Types::attached_path`] is for
 /// what has them.
 pub fn unqualified<'p, 'n>(path: &'p [&'n str]) -> &'p [&'n str] {
-    let (of, _) = split_attached(path, names_type);
+    let (of, _) = split_attached(path, |holder, _| names_type(holder));
     &path[of.len().saturating_sub(1)..]
 }
 

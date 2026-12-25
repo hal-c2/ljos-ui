@@ -1088,6 +1088,30 @@ fn a_member_of_an_attached_value_is_a_use_of_the_type_that_attaches() {
     );
 }
 
+/// `Helpers` is the file that exports `View`, not a type that attaches: what
+/// `Helpers.View` attaches is looked for there, and is no use of a type of
+/// the runtime's called `Helpers`.
+#[test]
+fn a_member_an_exported_type_attaches_is_not_the_files() {
+    let main = "import QtQuick\nItem {\n    Helpers.View.delayRemove: true\n    \
+                Helpers.View.nowhere: true\n}\n";
+    let files = [
+        ("Main.qml", main),
+        ("Helpers.ljos", "export component View: ListView { }\n"),
+    ];
+    assert_eq!(uses(&files, &[], &[]), ["QtQuick:Item"]);
+    let dir = project(&files);
+    let diagnostics = run(dir.path(), &["Main.qml"], false);
+    assert_eq!(brief(&diagnostics), ["4:5 unknown-property"]);
+    assert!(
+        diagnostics[0]
+            .message
+            .contains("not a member of what `Helpers.View` attaches"),
+        "{:?}",
+        diagnostics[0]
+    );
+}
+
 /// A method holds no value whose member could be set, so such a binding is
 /// not one of a member the type has. Without Qt's table no name is told to be
 /// absent here: `api_status` answers for it.
