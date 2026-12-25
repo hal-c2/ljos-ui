@@ -10,7 +10,8 @@
 //!   was in.
 //! - The newest wins: what a handler changes or destroys while things are
 //!   told is not overtaken by what was still to be told of it.
-//! - What a run left when it panicked is told with whatever is told next.
+//! - What a run or a handler left when it panicked is told with whatever is
+//!   told next.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
@@ -63,11 +64,31 @@ pub trait Page<Id, V> {
     fn told(&self, id: Id, told: Told<V>);
 }
 
+type Batch<Id, T> = VecDeque<(Id, T)>;
+
 /// What waits, and what is being told of it, by the flushes under way.
 #[derive(Debug)]
 struct Queue<Id, T> {
-    waiting: RefCell<VecDeque<(Id, T)>>,
-    going: RefCell<Vec<VecDeque<(Id, T)>>>,
+    waiting: RefCell<Batch<Id, T>>,
+    going: RefCell<Vec<Batch<Id, T>>>,
+}
+
+/// One flush's place in [`Queue::going`]. What it has not handed out as it
+/// ends, which is by a panic, waits again.
+struct Going<'a, Id, T> {
+    queue: &'a Queue<Id, T>,
+    level: usize,
+    /// Puts what was left before what waits, which is newer.
+    before: fn(Batch<Id, T>, &mut Batch<Id, T>),
+}
+
+impl<Id, T> Drop for Going<'_, Id, T> {
+    fn drop(&mut self) {
+        let left = self.queue.going.borrow_mut().pop();
+        if let Some(left) = left.filter(|left| !left.is_empty()) {
+            (self.before)(left, &mut self.queue.waiting.borrow_mut());
+        }
+    }
 }
 
 impl<Id, T> Queue<Id, T> {
@@ -84,16 +105,19 @@ impl<Id, T> Queue<Id, T> {
 
     /// Hands out what waits now. Nothing is borrowed meanwhile, so `tell`
     /// may add to it, drop from it, and hand out what it added itself.
-    fn each(&self, mut tell: impl FnMut(Id, T)) {
+    fn each(&self, before: fn(Batch<Id, T>, &mut Batch<Id, T>), mut tell: impl FnMut(Id, T)) {
         let batch = self.waiting.take();
-        let level = self.going.borrow().len();
         self.going.borrow_mut().push(batch);
+        let going = Going {
+            queue: self,
+            level: self.going.borrow().len() - 1,
+            before,
+        };
         loop {
-            let next = self.going.borrow_mut()[level].pop_front();
+            let next = self.going.borrow_mut()[going.level].pop_front();
             let Some((id, what)) = next else { break };
             tell(id, what);
         }
-        self.going.borrow_mut().truncate(level);
     }
 
     /// Keeps what `keep` does of all that was not handed out yet.
@@ -234,9 +258,31 @@ impl<Id: Copy + PartialEq, V> Tells<Id, V> {
         // A handler may call back in: that call is an outermost one, which
         // tells of itself before it returns.
         while !(self.later.is_empty() && self.pending.is_empty()) {
-            self.later.each(|id, what| page.later(id, what));
-            self.pending.each(|id, told| page.told(id, told));
+            self.later.each(
+                |mut left, waiting| {
+                    left.append(waiting);
+                    *waiting = left;
+                },
+                |id, what| page.later(id, what),
+            );
+            self.pending
+                .each(Self::told_before, |id, told| page.told(id, told));
         }
+    }
+
+    /// Each object stays one entry, as [`Self::of`] finds only the first. No
+    /// property is in both: one that is set leaves what is being told.
+    fn told_before(mut left: Batch<Id, Told<V>>, waiting: &mut Batch<Id, Told<V>>) {
+        for (id, newer) in waiting.drain(..) {
+            match left.iter_mut().find(|(who, _)| *who == id) {
+                Some((_, told)) => {
+                    told.properties.extend(newer.properties);
+                    told.signals.extend(newer.signals);
+                }
+                None => left.push_back((id, newer)),
+            }
+        }
+        *waiting = left;
     }
 }
 
@@ -388,10 +434,11 @@ mod tests {
     impl Page<u32, i32> for World {
         fn later(&self, id: u32, what: Later<i32>) {
             assert!(!self.tells.reading.get(), "a face is written in a run");
-            self.say(match what {
+            self.say(match &what {
                 Later::Set(name, value) => format!("{id}.{name} = {value}"),
                 Later::Call(name, _) => format!("{id}.{name}()"),
             });
+            assert_ne!(what, Later::Call("$panics", None), "in a face");
         }
 
         fn told(&self, id: u32, told: Told<i32>) {
@@ -658,6 +705,84 @@ mod tests {
         assert!(again.get(), "it runs again");
         w.tell(node);
         assert_eq!(w.heard(), ["1.implicitWidth = 40"]);
+        w.at_rest();
+    }
+
+    fn panics(f: impl FnOnce()) {
+        assert!(catch_unwind(AssertUnwindSafe(f)).is_err());
+    }
+
+    #[test]
+    fn what_a_handler_that_panics_left_is_told_next() {
+        let w = World::default();
+        *w.handler.borrow_mut() = Some(Box::new(|_: &World, _: u32| panic!("in a handler")));
+        panics(|| {
+            w.call(|| {
+                w.own(1, 0, 1);
+                w.own(2, 0, 2);
+                w.own(2, 1, 3);
+                w.tells.signal(2, "clicked", 0);
+                w.own(3, 0, 3);
+            });
+        });
+        assert_eq!(w.heard(), ["1#0 is 1"]);
+        w.own(2, 1, 30);
+        assert_eq!(
+            w.heard(),
+            ["2#0 is 2", "2#1 is 30", "2 clicked", "3#0 is 3"]
+        );
+        w.at_rest();
+    }
+
+    #[test]
+    fn what_a_face_that_panics_left_is_done_next() {
+        let w = World::default();
+        let (node, run) = w.effect(1);
+        w.runs(&run, || {
+            w.set(1, "implicitWidth", 40);
+            assert_eq!(w.tells.later(1, Later::Call("$panics", None)), None);
+            w.set(1, "implicitHeight", 30);
+            w.set(2, "implicitWidth", 20);
+            w.own(1, 0, 1);
+        });
+        panics(|| w.tell(node));
+        assert_eq!(w.heard(), ["1.implicitWidth = 40", "1.$panics()"]);
+        w.at_rest_but_for(2);
+        // Set by now, so what was left of it is not done after it.
+        w.set(2, "implicitWidth", 21);
+        assert_eq!(
+            w.heard(),
+            ["2.implicitWidth = 21", "1.implicitHeight = 30", "1#0 is 1"]
+        );
+        w.at_rest();
+    }
+
+    #[test]
+    fn a_panic_in_a_flush_in_another_loses_neither_s_rest() {
+        let w = World::default();
+        *w.handler.borrow_mut() = Some(Box::new(|w: &World, _: u32| {
+            *w.handler.borrow_mut() = Some(Box::new(|_: &World, _: u32| panic!("in a handler")));
+            w.call(|| {
+                w.own(3, 0, 3);
+                w.own(4, 0, 4);
+                w.own(2, 0, 20);
+                w.tells.signal(2, "again", 0);
+            });
+        }));
+        panics(|| {
+            w.call(|| {
+                w.own(1, 0, 1);
+                w.own(2, 0, 2);
+                w.own(2, 1, 5);
+                w.tells.signal(2, "clicked", 0);
+            });
+        });
+        assert_eq!(w.heard(), ["1#0 is 1", "3#0 is 3"]);
+        w.tells.tell_all(&w);
+        assert_eq!(
+            w.heard(),
+            ["2#1 is 5", "2#0 is 20", "2 clicked", "2 again", "4#0 is 4"]
+        );
         w.at_rest();
     }
 
