@@ -2864,6 +2864,11 @@ fn listing_a_wrapper_gives_its_members_and_reads_none() {
 
 /// A whole number the host holds as a double stays one in a script, comes
 /// back as one, and is an index all the same.
+///
+/// This guards the crossing (`JsValue::Double` both ways) and the answers.
+/// It does not guard QuickJS's fast paths for a whole double as an index or
+/// in a comparison (`js_index_key`, `OP_CMP`): the slow ones give the same
+/// answers, so a build without them passes too and is only slower.
 #[test]
 fn a_whole_double_crosses_as_one_and_indexes_an_array() {
     let (host, _store) = host_with_store();

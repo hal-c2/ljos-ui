@@ -372,6 +372,56 @@ fn a_number_written_as_text_after_an_emit_is_the_text_a_script_writes() {
     assert_eq!((stats.runs, stats.fallbacks), (2, 0), "{stats:?}");
 }
 
+/// A handler that emits, and writes what a value's int member gives.
+const WRITES_LENGTH: &str = r#"import QtQuick
+Item {
+    id: root
+    property string name: ""
+    property string order: ""
+    signal ping(int n)
+    onNameChanged: { ping(1); order = name.length * 250000 }
+}
+"#;
+
+static WRITES_LENGTH_PROPS: &[PropSite] = &[
+    PropSite {
+        name: "name",
+        kind: Kind::String,
+        write: false,
+    },
+    PropSite {
+        name: "order",
+        kind: Kind::String,
+        write: true,
+    },
+];
+
+// A register holds every number as a double, and a length is an int still.
+#[test]
+fn a_length_written_as_text_after_an_emit_is_an_int_s_text() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", WRITES_LENGTH)]);
+    let code: Code = |f| {
+        let o = f.object(0, 0)?;
+        let ping = f.signal(o, 0)?;
+        f.emit(o, ping, &[Value::Real(1.0)])?;
+        let name = f.prop(o, 0)?;
+        let name = Value::String(f.str(o, name)?);
+        let length = f.get(&name, "length")?;
+        let n = f.number(&length)?;
+        let order = f.prop(o, 1)?;
+        f.set(o, order, Value::Real(n * 250_000.0))?;
+        Ok(Value::Undefined)
+    };
+    register_sites(&h, "Main", WRITES_LENGTH_PROPS, &[(7, code)]).unwrap();
+    let root = made(&h);
+    h.set(root, "name", Value::from("four"));
+    assert_eq!(h.get(root, "order"), Value::from("1000000"));
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.runs, stats.fallbacks), (1, 0), "{stats:?}");
+}
+
 /// `MAIN` without what only QuickJS runs (its handlers), so that it loads
 /// with QuickJS kept off; `go()` is on line 10.
 const MAIN_WITHOUT_JS: &str = r#"import QtQuick

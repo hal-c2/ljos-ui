@@ -11757,7 +11757,7 @@ int JS_DefineProperty(JSContext *ctx, JSValueConst this_obj,
     if (!(flags & JS_PROP_NO_EXOTIC) &&
         unlikely(js_class_own_flags(ctx, p, prop) >= 0)) {
         const JSClassExoticMethods *em = ctx->rt->class_array[p->class_id].exotic;
-        if (em->define_own_property)
+        if (em && em->define_own_property)
             return em->define_own_property(ctx, this_obj, prop, val,
                                            getter, setter, flags);
     }
