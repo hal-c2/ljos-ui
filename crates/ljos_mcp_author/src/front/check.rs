@@ -9,6 +9,7 @@ use std::{
 use ljos_front::{
     Code, QtType, QtTypeOracle, Special, TypeOracle,
     names::Names,
+    paths::Lack,
     project::{Project, summarize},
     scope::{Declared, Object, Tree, handled, is_group},
     types::{Kind, Lookup, Member, Origin, Types},
@@ -579,7 +580,9 @@ impl<'a> Walker<'_, 'a> {
     }
 
     fn binding(&mut self, owner: usize, path: &[&'a str], binding: &LjosBinding<'a>) {
-        let owner = self.changed(owner, path[0]).unwrap_or(owner);
+        let changed = self.changed(owner, path[0]);
+        let written_on = owner;
+        let owner = changed.unwrap_or(owner);
         if !matches!(self.shapes[owner], Shape::Complete(_)) || path == ["id"] {
             return;
         }
@@ -595,9 +598,25 @@ impl<'a> Walker<'_, 'a> {
         }
         if path.len() == 1 && is_handler_name(first) {
             self.handler(owner, first, at);
-        } else {
+        } else if changed.is_some() || !self.is_the_compiler_s(written_on, path) {
             self.property(owner, path, at);
         }
+    }
+
+    /// Whether what is wrong with `path` is not that a type lacks a name:
+    /// it goes on past what has no members to give
+    /// (`font.pixelSize.sparkle`), or through what no file may write. The
+    /// compiler says so, of the whole path.
+    fn is_the_compiler_s(&self, owner: usize, path: &[&str]) -> bool {
+        path.len() > 1
+            && (self
+                .tree
+                .read_only(self.types, owner, path, false)
+                .is_some()
+                || self
+                    .tree
+                    .missing(self.types, owner, path)
+                    .is_some_and(|missing| matches!(missing.lack, Lack::Any { .. })))
     }
 
     /// The object a PropertyChanges `owner` changes `name` of, when its
@@ -795,10 +814,14 @@ impl<'a> Walker<'_, 'a> {
         };
         let known = attaches(member) || handled(member).is_some_and(|signal| attaches(&signal));
         if !known {
+            let code = match handled(member) {
+                Some(_) => Code::UnknownSignal,
+                None => Code::UnknownProperty,
+            };
             self.report(
                 at,
                 missing_severity(ty),
-                Code::UnknownProperty.as_str(),
+                code.as_str(),
                 format!(
                     "`{member}` is not a member of what `{}` attaches",
                     type_parts.join(".")

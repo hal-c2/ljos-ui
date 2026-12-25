@@ -221,6 +221,7 @@ Feature: Checking files on a machine that has no Qt
         | A Behavior on such a part | Behavior on label.sparkle { NumberAnimation { } }           | 11     | Cannot assign to non-existent property "sparkle" of `label`                                                              |
         | A part a state changes    | states: State { PropertyChanges { title.font.sparkle: 1 } } | 45     | Cannot assign to non-existent property "sparkle" of `title.font`                                                         |
         | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give |
+        | A member of a list        | data.sparkle: 1                                             | 11     | Invalid grouped property access: `data` of `data.sparkle` is a `list`, which has no members to give                      |
 
     @no-qt-table
     Scenario Outline: <what> that is not there is a warning where Ljós's own table describes the value
@@ -248,6 +249,7 @@ Feature: Checking files on a machine that has no Qt
         | A Behavior on such a part | Behavior on label.sparkle { NumberAnimation { } }           | 11     | Cannot assign to non-existent property "sparkle" of `label` in Ljós's table of types                                                              |
         | A part a state changes    | states: State { PropertyChanges { title.font.sparkle: 1 } } | 45     | Cannot assign to non-existent property "sparkle" of `title.font` in Ljós's table of types                                                         |
         | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give in Ljós's table of types |
+        | A member of a list        | data.sparkle: 1                                             | 11     | Invalid grouped property access: `data` of `data.sparkle` is a `list`, which has no members to give in Ljós's table of types                      |
 
     Scenario: A mouse area nobody named is reported as it is with Qt's types
       Given the file "Main.qml":
