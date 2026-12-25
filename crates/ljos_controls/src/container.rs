@@ -179,7 +179,8 @@ fn container_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), En
 /// out of it is no item of the container any more.
 fn container_child_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let (e, me) = (cx.engine, cx.this);
-    match items(e, me).iter().position(|i| *i == child) {
+    let at = each(e, me).position(|i| i == child);
+    match at {
         Some(at) => take(e, me, at).map(drop),
         None => Ok(()),
     }
