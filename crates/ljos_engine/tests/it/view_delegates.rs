@@ -1457,6 +1457,72 @@ fn a_replaced_list_lets_go_of_its_rows_and_gets_no_more() {
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
+/// Delegates that do `then` once the first of them is told to go.
+struct ThenDo<F> {
+    placed: Placed,
+    then: RefCell<Option<F>>,
+}
+
+impl<F: FnOnce(&Engine)> DelegateHost for ThenDo<F> {
+    fn added(&self, e: &Engine, index: usize, object: ObjectId) {
+        self.placed.added(e, index, object);
+    }
+    fn removed(&self, e: &Engine, index: usize, object: ObjectId) {
+        self.placed.removed(e, index, object);
+        let then = self.then.borrow_mut().take();
+        if let Some(then) = then {
+            then(e);
+        }
+    }
+    fn count_changed(&self, _: &Engine, _: usize) {}
+}
+
+/// Four rows' delegates in an item that was replaced, called back, with
+/// `then` done as the first goes: what they were told since, and which rows
+/// have a delegate.
+fn called_back(then: impl Fn(&Engine, &Labels, ObjectId) + 'static) -> (Vec<String>, Vec<bool>) {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let labels = Labels::of(4);
+    let holder = model_object(&h, root, &labels);
+    let rows = shared_rows(&h, root, e.object_model(holder));
+    let owner = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let host = Rc::new(ThenDo {
+        placed: Placed::default(),
+        then: RefCell::new(Some(move |e: &Engine| then(e, &labels, owner))),
+    });
+    let repeater = Delegates::new(owner, host.clone(), RemovalOrder::FirstToLast);
+    repeater.set_source(e, Some(rows.clone()), None);
+    assert_eq!(repeater.objects().len(), 4);
+    host.placed.log.borrow_mut().clear();
+
+    e.put_out_of_use(owner, OutOfUse::UntilPlaced);
+    rows.recall(e);
+    let have = (0..repeater.count()).map(|i| repeater.object_at(i).is_some());
+    let have = have.collect();
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+    (host.placed.log.take(), have)
+}
+
+#[test]
+fn rows_that_change_while_they_are_called_back_all_go() {
+    let (told, have) = called_back(|e, labels, _| labels.remove(e, 0, 1));
+    assert_eq!(told, ["removed0", "removed0", "removed1", "removed2"]);
+    assert_eq!(have, [false; 3]);
+
+    let (told, have) = called_back(|e, labels, _| labels.insert(e, 0, 9));
+    assert_eq!(told, ["removed0", "removed2", "removed3", "removed4"]);
+    assert_eq!(have, [false; 5]);
+}
+
+#[test]
+fn a_view_put_back_in_use_while_its_rows_are_called_back_has_them_all() {
+    let (told, have) = called_back(|e, _, owner| e.put_in_use(owner));
+    assert_eq!(told, ["removed0", "added0"]);
+    assert_eq!(have, [true; 4]);
+}
+
 #[test]
 fn a_list_in_what_was_replaced_is_called_back_while_it_has_its_place() {
     let h = engine();
