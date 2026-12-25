@@ -14,11 +14,11 @@ use ljos_syntax::{
     js::{
         Argument, ArrayExpressionElement, ArrowFunctionBody, AssignmentOperator, AssignmentTarget,
         AssignmentTargetMaybeDefault, AssignmentTargetProperty, BinaryOperator, BindingPattern,
-        CallExpression, ChainElement, ComputedMemberExpression, Expression, FormalParameters,
-        Function, IdentifierReference, LogicalOperator, MemberExpression, ObjectPropertyKind,
-        PropertyKey, PropertyKind, SimpleAssignmentTarget, SpreadElement, Statement,
-        StaticMemberExpression, TSIndexSignature, TSLiteral, TSQualifiedName, TSSignature,
-        TSTupleElement, TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator,
+        CallExpression, ChainElement, ComputedMemberExpression, DoWhileStatement, Expression,
+        FormalParameters, Function, IdentifierReference, LogicalOperator, MemberExpression,
+        ObjectPropertyKind, PropertyKey, PropertyKind, SimpleAssignmentTarget, SpreadElement,
+        Statement, StaticMemberExpression, TSIndexSignature, TSLiteral, TSQualifiedName,
+        TSSignature, TSTupleElement, TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator,
         TSTypeParameterDeclaration, TSTypeParameterInstantiation, TSTypePredicateName, TSTypeQuery,
         TSTypeQueryExprName, UnaryOperator, VariableDeclaration, VariableDeclarationKind,
         YieldExpression,
@@ -27,6 +27,7 @@ use ljos_syntax::{
 use oxc_ast_visit::Visit;
 
 use super::super::past_comments;
+use super::breaks;
 use super::duplicates::Twice;
 use super::module::{Space, bases_first, is_value, listed};
 use super::shadow::{Between, Shadows};
@@ -10569,10 +10570,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 true
             }
             Statement::DoWhileStatement(statement) => {
-                self.lap(None, |checker| {
-                    checker.statement(&statement.body);
-                });
-                self.test(&statement.test, "`while`");
+                self.do_while(statement, &[]);
                 true
             }
             Statement::ForStatement(statement) => {
@@ -10837,7 +10835,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 true
             }
             Statement::LabeledStatement(statement) => {
-                self.statement(&statement.body);
+                let mut labels = vec![statement.label.name.as_str()];
+                let mut body = &statement.body;
+                while let Statement::LabeledStatement(inner) = body {
+                    labels.push(inner.label.name.as_str());
+                    body = &inner.body;
+                }
+                if let Statement::DoWhileStatement(body) = body {
+                    self.do_while(body, &labels);
+                    return true;
+                }
+                let assigned = self.assigned.len();
+                self.statement(body);
+                // What a `break` out of a block skips may not have run, as
+                // an `if`'s branch may not. A loop forgets its own.
+                if !breaks::is_loop(body) && breaks::leaves(body, &labels, false) {
+                    self.forget_assigned(assigned);
+                }
                 true
             }
             Statement::BreakStatement(_) | Statement::ContinueStatement(_) => false,
@@ -10930,6 +10944,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         walk(self);
         self.facts.truncate(mark);
         self.forget_assigned(assigned);
+    }
+
+    /// A `do … while`, named by `labels`. A `break` leaves it without
+    /// running its test, so a name the test assigns is then what it was, or
+    /// what the test gave it.
+    fn do_while(&mut self, statement: &DoWhileStatement<'a>, labels: &[&str]) {
+        self.lap(None, |checker| {
+            checker.statement(&statement.body);
+        });
+        if !breaks::leaves(&statement.body, labels, true) {
+            self.test(&statement.test, "`while`");
+            return;
+        }
+        let assigned = self.assigned.len();
+        let mark = self.facts.len();
+        self.test(&statement.test, "`while`");
+        let ran = self.facts.split_off(mark);
+        self.meet_branches(assigned, [ran, Vec::new()]);
     }
 
     /// A `for…of` or `for…in` over values of type `elem`.
