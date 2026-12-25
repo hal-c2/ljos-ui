@@ -1184,12 +1184,17 @@ enum Pending {
     Isolated(i32),
     AddScript,
     FrameTree,
-    /// The renderer of the boot page has what every page gets.
+    /// The renderer of the boot page has what every page gets; refused, it
+    /// says nothing of the renderer there is now (see [`Boot::refused`]).
     Boot,
     /// The blank page is out of the history.
     Forgot,
-    /// The page of this origin heard whether it may do what it asked
-    /// for, a `WebEnginePermission.PermissionType`.
+    /// The page heard whether it may do what it asked for; refused, the
+    /// page waits on, and nothing else would say so.
+    Answered,
+    /// As [`Pending::Answered`], for the page of this origin, which asked
+    /// for a `WebEnginePermission.PermissionType` the profile is not to
+    /// keep.
     Heard(String, i32),
     /// The page asked Chromium to read the clipboard as one with the
     /// focus (see [`pass_to_chromium`]): it has Chromium's answer, and is
@@ -1424,6 +1429,10 @@ struct Boot {
     /// first page loads. Scripts set before the browser is made are in its
     /// start, and are told before the first call.
     untold: usize,
+    /// How many of those calls Chromium refused, as it does when the
+    /// renderer they were for is not the blank page's any more: each is
+    /// asked again, up to [`BOOT_ASKED_AGAIN`] times.
+    refused: usize,
     /// The blank page loaded.
     loaded: bool,
     /// Where the view asked to go before both: it goes there then.
@@ -1456,6 +1465,21 @@ impl Boot {
     }
 }
 
+/// How often a view asks again whether the renderer has what every page
+/// gets. A renderer is swapped once as the blank page loads; one that
+/// refuses this often is not going to say, and the first page goes anyway.
+const BOOT_ASKED_AGAIN: usize = 8;
+
+/// Asks whether the renderer has what every page gets: it answers this
+/// after all that came before it.
+fn ask_booted(dev: &mut Dev) -> Vec<u8> {
+    dev.call(
+        "Runtime.evaluate",
+        json!({ "expression": "0" }),
+        Pending::Boot,
+    )
+}
+
 /// Every new document gets `scripts`; while the view's first page still
 /// waits for the blank one, it waits for these too.
 fn install_before_first_page(
@@ -1466,13 +1490,8 @@ fn install_before_first_page(
 ) {
     install_scripts(dev, scripts, false, out);
     if !boot.done() {
-        // A renderer answers this after all that came before it.
         boot.untold += 1;
-        out.push(dev.call(
-            "Runtime.evaluate",
-            json!({ "expression": "0" }),
-            Pending::Boot,
-        ));
+        out.push(ask_booted(dev));
     }
 }
 
@@ -1595,10 +1614,10 @@ impl Asked {
                 kind,
             } => {
                 // The profile keeps the answer, as it does one to a prompt,
-                // and Chromium follows it without asking again. Chromium
-                // refuses a file's page notifications itself, and one
-                // allowed them anyway never hears back; with no display
-                // it refuses the rest too (see the binding).
+                // and Chromium follows it without asking again. It keeps
+                // none for a file's page: notifications are refused it
+                // below, and with no display Chromium refuses it the rest
+                // (see the binding).
                 let profile = if origin.starts_with("file:") {
                     None
                 } else {
@@ -1613,7 +1632,7 @@ impl Asked {
                         // Chromium is not told: the page hears what it
                         // had, and nothing is left to forget.
                         not_written(&origin, &why);
-                        pass_to_chromium(shared, context, number, Pending::Ignore);
+                        pass_to_chromium(shared, context, number, Pending::Answered);
                         return;
                     }
                     let origin = cef_string(&origin);
@@ -1630,10 +1649,17 @@ impl Asked {
                         );
                     }
                 }
+                // Chromium refuses a file's page whatever the view said,
+                // but only once the page has been seen for a while: one
+                // nobody sees would wait for ever.
+                if kind == NOTIFICATIONS_KIND && origin.starts_with("file:") {
+                    refuse_page(shared, context, number);
+                    return;
+                }
                 // The page asks Chromium now, which says what the view
                 // did; what the profile is not to keep goes once it has.
                 let then = if shared.keep == Keep::Always || origin.starts_with("file:") {
-                    Pending::Ignore
+                    Pending::Answered
                 } else {
                     Pending::Heard(origin, kind)
                 };
@@ -1802,6 +1828,19 @@ fn forget_answer(context: &RequestContext, origin: &str, kind: i32) {
 /// one is heard by Chromium as from a page with the focus, which Chromium
 /// looks at as the page's call starts, before this call is answered.
 fn pass_to_chromium(shared: &Shared, context: i64, number: u64, then: Pending) {
+    answer_page(shared, context, &number.to_string(), then);
+}
+
+/// The page's question `number` in `context`, for notifications, is
+/// refused without Chromium hearing of it.
+fn refuse_page(shared: &Shared, context: i64, number: u64) {
+    let refused = format!("{number}, \"denied\"");
+    answer_page(shared, context, &refused, Pending::Answered);
+}
+
+/// The script of [`ASK_FIRST`] in `context` is told `answer`: a question's
+/// number, and what the page hears if Chromium is not to be asked.
+fn answer_page(shared: &Shared, context: i64, answer: &str, then: Pending) {
     let mut dev = Shared::lock(&shared.dev);
     let mut out = Vec::new();
     if matches!(then, Pending::Focused(_)) {
@@ -1813,7 +1852,7 @@ fn pass_to_chromium(shared: &Shared, context: i64, number: u64, then: Pending) {
     out.push(dev.call(
         "Runtime.evaluate",
         json!({
-            "expression": format!("globalThis.{ANSWERED}({number})"),
+            "expression": format!("globalThis.{ANSWERED}({answer})"),
             "contextId": context,
             "awaitPromise": true,
         }),
@@ -1853,13 +1892,14 @@ const ANSWERED: &str = "__ljosAnswered";
 const ASK_FIRST: &str = r#"((EVERY_TIME, MARK) => {
   const waiting = new Map();
   let next = 0;
-  // Settles once the page has Chromium's answer.
+  // Settles once the page has its answer: Chromium's, or `refused` in its
+  // place.
   Object.defineProperty(globalThis, "__ljosAnswered", {
-    value: number => {
+    value: (number, refused) => {
       const question = waiting.get(number);
       waiting.delete(number);
       if (!question) return;
-      question.go();
+      question.go(refused);
       return question.answer.then(() => true, () => false);
     }
   });
@@ -1894,7 +1934,7 @@ const ASK_FIRST: &str = r#"((EVERY_TIME, MARK) => {
             asking(kind + ":" + number);
           });
         });
-    const answer = asked.then(call);
+    const answer = asked.then(refused => refused === undefined ? call() : refused);
     question.answer = answer;
     return answer;
   };
@@ -3383,7 +3423,10 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
                             out.push(evaluate(&mut dev, script, &source, Some(context)));
                         }
                     }
-                    None => answered.extend(waiting.into_iter().map(|(s, _)| (s, false))),
+                    None => {
+                        note = Some(no_world(world, waiting.len(), &result));
+                        answered.extend(waiting.into_iter().map(|(s, _)| (s, false)));
+                    }
                 }
             }
             Some(Pending::AddScript) => {
@@ -3397,7 +3440,22 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
                     dev.main_frame = Some(id.to_owned());
                 }
             }
-            Some(Pending::Boot) => booted = true,
+            Some(Pending::Boot) if success => booted = true,
+            // What came before the question may still be on its way to the
+            // renderer that took over, so its answer is not in yet.
+            Some(Pending::Boot) => {
+                let again = {
+                    let mut boot = Shared::lock(&shared.boot);
+                    boot.refused += 1;
+                    boot.refused <= BOOT_ASKED_AGAIN
+                };
+                if again {
+                    out.push(ask_booted(&mut dev));
+                } else {
+                    booted = true;
+                }
+                note = Some(boot_refused(&result, again));
+            }
             Some(Pending::Forgot) if success => {
                 Shared::lock(&shared.boot).behind = false;
                 // The browser's own answer is the one before: the page is
@@ -3409,7 +3467,13 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
             }
             // Asked again when the page is done.
             Some(Pending::Forgot) => Shared::lock(&shared.boot).forgetting = false,
-            Some(Pending::Heard(origin, kind)) => heard = Some((origin, kind)),
+            Some(Pending::Answered) if !success => note = Some(page_not_told(&result)),
+            Some(Pending::Heard(origin, kind)) => {
+                heard = Some((origin, kind));
+                if !success {
+                    note = Some(page_not_told(&result));
+                }
+            }
             Some(Pending::Setup(what)) if !success => note = Some(setup_refused(what, &result)),
             Some(Pending::AsksFirst(origin, began))
                 if success && result["result"]["value"].as_str() == Some("undefined") =>
@@ -3417,7 +3481,11 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
                 note = Some(without_asking_script(&origin, began));
             }
             Some(
-                Pending::Ignore | Pending::Setup(_) | Pending::AsksFirst(..) | Pending::Focused(_),
+                Pending::Ignore
+                | Pending::Answered
+                | Pending::Setup(_)
+                | Pending::AsksFirst(..)
+                | Pending::Focused(_),
             )
             | None => {}
         }
@@ -3437,10 +3505,49 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
     }
 }
 
+/// Chromium's own reason for refusing a call.
+fn refusal(result: &Json) -> &str {
+    result["message"].as_str().unwrap_or("no reason given")
+}
+
+/// What the engine's log says when Chromium refused to say whether the
+/// renderer has what every page gets; `again`: it is asked again.
+fn boot_refused(result: &Json, again: bool) -> String {
+    let why = refusal(result);
+    let then = if again {
+        "it is asked again"
+    } else {
+        "the view's first page goes without waiting longer, and may miss the view's scripts"
+    };
+    format!(
+        "WebEngineView: Chromium did not say whether its blank first page has what every page \
+         gets ({why}): {then}"
+    )
+}
+
+/// What the engine's log says when `scripts` that were to run in `world`
+/// cannot, as Chromium did not make it.
+fn no_world(world: i32, scripts: usize, result: &Json) -> String {
+    format!(
+        "WebEngineView: Chromium made no world {world} in the page ({}): {scripts} scripts for \
+         it did not run, and answer undefined",
+        refusal(result)
+    )
+}
+
+/// What the engine's log says when a page did not hear the answer to what
+/// it asked for, as one that is gone does not.
+fn page_not_told(result: &Json) -> String {
+    format!(
+        "WebEngineView: a page did not hear whether it may do what it asked for ({})",
+        refusal(result)
+    )
+}
+
 /// What the engine's log says when Chromium refused `what` (see
 /// [`Pending::Setup`]), with Chromium's own reason.
 fn setup_refused(what: &str, result: &Json) -> String {
-    let why = result["message"].as_str().unwrap_or("no reason given");
+    let why = refusal(result);
     format!(
         "WebEngineView: Chromium refused {what} ({why}), and the view is not asked: \
          Chromium answers every page's question itself"
@@ -3634,7 +3741,7 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
                 Ok(kind) => kind,
                 Err(note) => {
                     shared.sink.send(Ev::Note(note));
-                    pass_to_chromium(shared, context, number, Pending::Ignore);
+                    pass_to_chromium(shared, context, number, Pending::Answered);
                     return;
                 }
             };
@@ -3642,7 +3749,7 @@ fn dev_event(shared: &Shared, method: &str, params: &Json) {
                 shared
                     .sink
                     .send(Ev::Note(not_asked(&origin, kind, Unasked::NoOrigin)));
-                pass_to_chromium(shared, context, number, Pending::Ignore);
+                pass_to_chromium(shared, context, number, Pending::Answered);
                 return;
             }
             // As a URL, the way a view is told an origin.
@@ -5193,6 +5300,7 @@ mod tests {
     fn the_asking_script_calls_the_names_the_view_uses() {
         assert!(ASK_FIRST.contains(&format!("globalThis.{ASKING};")));
         assert!(ASK_FIRST.contains(&format!("\"{ANSWERED}\"")));
+        assert!(ASK_FIRST.contains("value: (number, refused) =>"));
     }
 
     #[test]
@@ -5776,6 +5884,108 @@ mod tests {
         install_before_first_page(&mut dev, &mut boot, &[script], &mut out);
         assert_eq!(boot.untold, 0);
         assert!(out.iter().all(|m| method(m) != "Runtime.evaluate"));
+    }
+
+    /// A view with no browser, and what it told its browser.
+    fn shared_of(engine: &Engine) -> Shared {
+        let geometry = Geometry {
+            width: 200.0,
+            height: 100.0,
+            scale: 1.0,
+        };
+        let sink = Sink::new(engine, ObjectId::default());
+        Shared::new(Keep::Always, sink, geometry, 1.0)
+    }
+
+    /// The blank page's renderer is swapped as it loads: Chromium refuses
+    /// the question the first one was asked, while the script told before
+    /// it is on its way to the second (#1835).
+    #[test]
+    fn a_first_page_waits_on_when_the_renderer_it_asked_is_gone() {
+        let engine = Engine::new();
+        let shared = shared_of(&engine);
+        let refused = json!({ "code": -32000, "message": "navigated" });
+        let mut out = Vec::new();
+        install_before_first_page(
+            &mut Shared::lock(&shared.dev),
+            &mut Shared::lock(&shared.boot),
+            &[],
+            &mut out,
+        );
+        shared.boot_step(|b| b.loaded = true);
+        let first = Shared::lock(&shared.dev).next_id;
+        dev_result(&shared, first, false, refused.clone());
+        assert!(shared.booting(), "nothing is known of the renderer");
+        assert_eq!(
+            shared.sink.notes(),
+            [
+                "WebEngineView: Chromium did not say whether its blank first page has what \
+                 every page gets (navigated): it is asked again"
+            ]
+        );
+        let again = Shared::lock(&shared.dev).next_id;
+        assert_ne!(first, again, "it is asked again");
+        dev_result(&shared, again, true, json!({ "result": { "value": 0 } }));
+        assert!(!shared.booting());
+    }
+
+    #[test]
+    fn a_first_page_goes_when_no_renderer_ever_says() {
+        let engine = Engine::new();
+        let shared = shared_of(&engine);
+        install_before_first_page(
+            &mut Shared::lock(&shared.dev),
+            &mut Shared::lock(&shared.boot),
+            &[],
+            &mut Vec::new(),
+        );
+        shared.boot_step(|b| b.loaded = true);
+        for _ in 0..=BOOT_ASKED_AGAIN {
+            assert!(shared.booting());
+            let asked = Shared::lock(&shared.dev).next_id;
+            dev_result(&shared, asked, false, Json::Null);
+        }
+        assert!(!shared.booting());
+        let notes = shared.sink.notes();
+        assert_eq!(notes.len(), BOOT_ASKED_AGAIN + 1);
+        assert!(
+            notes[BOOT_ASKED_AGAIN].contains("goes without waiting longer"),
+            "{notes:?}"
+        );
+    }
+
+    #[test]
+    fn a_script_that_could_not_run_and_a_page_not_told_are_logged() {
+        let engine = Engine::new();
+        let shared = shared_of(&engine);
+        let gone = json!({ "code": -32000, "message": "no frame" });
+        let (world, told, kept) = {
+            let mut dev = Shared::lock(&shared.dev);
+            dev.waiting
+                .insert(3, vec![(1, "a".into()), (2, "b".into())]);
+            let mut ask = |pending| {
+                dev.call("Runtime.evaluate", json!({}), pending);
+                dev.next_id
+            };
+            (
+                ask(Pending::Isolated(3)),
+                ask(Pending::Answered),
+                ask(Pending::Answered),
+            )
+        };
+        dev_result(&shared, kept, true, json!({}));
+        assert_eq!(shared.sink.notes(), Vec::<String>::new());
+        dev_result(&shared, world, false, gone.clone());
+        dev_result(&shared, told, false, gone);
+        assert_eq!(
+            shared.sink.notes(),
+            [
+                "WebEngineView: Chromium made no world 3 in the page (no frame): 2 scripts for \
+                 it did not run, and answer undefined",
+                "WebEngineView: a page did not hear whether it may do what it asked for (no \
+                 frame)",
+            ]
+        );
     }
 
     #[test]
