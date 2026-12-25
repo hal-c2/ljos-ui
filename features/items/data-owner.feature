@@ -191,3 +191,29 @@ Feature: What is put in data is the item's own
       | Node   | data.push(node)  | none      |
       | View3D | data.push(timer) | the timer |
       | View3D | data.push(node)  | none      |
+
+  Scenario Outline: A timer put in a <host> it is in is there once
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      <host> {
+        objectName: "host"
+        property int added: -1
+        Timer { id: t }
+        function act() {
+          const before = <list>.length
+          <list>.push(t)
+          added = <list>.length - before
+        }
+      }
+      """
+    When the method "act" of "host" is called
+    Then the property "added" of "host" is 0
+    And the log has 1 warning matching "List didn't append all objects"
+
+    Examples:
+      | host              | list        |
+      | Item              | data        |
+      | Pane              | contentData |
+      | ApplicationWindow | contentData |

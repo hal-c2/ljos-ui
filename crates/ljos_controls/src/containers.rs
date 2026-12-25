@@ -145,6 +145,13 @@ fn host_put(
     if !is_item(e, child) {
         if host.owns {
             e.adopt(child, cx.this)?;
+            // One that is there already is not listed again.
+            if complete
+                && e.untrack(|| declared_others(e, cx.this, host))
+                    .contains(&child)
+            {
+                return Ok(());
+            }
         }
         put(host.content_data)?;
         if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
