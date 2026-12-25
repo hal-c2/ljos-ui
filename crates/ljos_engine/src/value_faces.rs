@@ -747,12 +747,21 @@ pub(crate) const FACES: &str = r##"
 
   // `object.name.member = v`, compiled: what `object.name` is, or, for a
   // value, a stand-in whose writes go back to `object.name`. The stand-in
-  // is not the value itself, which is frozen and shared.
-  const standIn = (first, put) => {
+  // is not the value itself, which is frozen and shared. `at` is the
+  // property the value was read from, if one was: that takes no function,
+  // where a value of a script's own makes what it can of one (Qt 6.12.1).
+  const standIn = (first, put, at) => {
     let now = first;
     return new Proxy({}, {
       get(_, member) { return now[member]; },
       set(_, member, v) {
+        if (typeof v === "function" && at
+          // What is no member is passed over, whatever it is given.
+          && !["undefined", "function"].includes(typeof now[member])
+          && g.__ljos_refusesFunction(at.object, at.name)) {
+          // Qt throws the text alone, which has no place in a file.
+          throw new Error("Cannot assign JavaScript function to value-type property");
+        }
         const next = now.__ljos_with(member, v, true);
         if (next !== undefined && put(next) !== false) now = next;
         return true;
@@ -770,7 +779,7 @@ pub(crate) const FACES: &str = r##"
         if (e instanceof TypeError && e.message.startsWith("Cannot assign to read-only property")) return false;
         throw e;
       }
-    }) : now;
+    }, { object, name }) : now;
   };
   // The same for a variable, which only its own script can assign to.
   g.__ljos_vl = function (now, put) {
@@ -793,7 +802,7 @@ pub(crate) const FACES: &str = r##"
       const back = at.object[at.name];
       at.v = isValue(back) ? back : next;
       put(at.v);
-    });
+    }, at);
   };
 })();
 "##;

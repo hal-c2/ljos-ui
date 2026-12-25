@@ -137,6 +137,36 @@ Feature: What a member of a value does not take leaves it as it was
         | -1    |
         | 0.4   |
 
+    Scenario Outline: A font keeps the point size it has when it is given <given>, which is none
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property var v: 11
+          property font f
+          f.pointSize: root.v
+          property font g
+          property string is: [f.pointSize, g.pointSize].join()
+          state: "on"
+          states: State {
+            name: "on"
+            PropertyChanges { root.g.pointSize: root.v }
+          }
+          function give() { v = <given> }
+        }
+        """
+      When the property "v" of "root" is set to 20
+      And the method "give" of "root" is called
+      Then the property "is" of "root" is "20,20"
+
+      Examples:
+        | given |
+        | 0     |
+        | -1    |
+        | NaN   |
+
   Rule: A member that holds a real number refuses undefined alone
 
     Scenario Outline: A binding gives <member> of a <type> nothing
@@ -282,6 +312,105 @@ Feature: What a member of a value does not take leaves it as it was
         | pixelSize         | 11                  | give      | Unable to assign a function to a property of any type other than var |
         | bold              | true                | give      | Unable to assign a function to a property of any type other than var |
 
+    Scenario Outline: A binding gives <member> of a font <given>, which is no map
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property var v: ({ <first> })
+          property font f
+          f.<member>: root.v
+          property string is: Object.entries(f.<member>).join()
+          function give() { v = <given> }
+        }
+        """
+      Then the property "is" of "root" is "<kept>"
+      When the method "give" of "root" is called
+      Then the property "is" of "root" is "<kept>"
+      And the log has a warning matching ":7:.*Unable to assign <what>"
+
+      Examples:
+        | member       | first       | kept     | given     | what                                                |
+        | features     | "liga": 0   | liga,0   | 5         | int to QVariantMap                                  |
+        | features     | "liga": 0   | liga,0   | "x"       | QString to QVariantMap                              |
+        | features     | "liga": 0   | liga,0   | true      | bool to QVariantMap                                 |
+        | features     | "liga": 0   | liga,0   | null      | null to QVariantMap                                 |
+        | features     | "liga": 0   | liga,0   | undefined | .undefined. to QVariantMap                        |
+        | features     | "liga": 0   | liga,0   | give      | a function to a property of any type other than var |
+        | variableAxes | "wght": 300 | wght,300 | 5         | int to QVariantMap                                  |
+        | variableAxes | "wght": 300 | wght,300 | undefined | .undefined. to QVariantMap                        |
+        | variableAxes | "wght": 300 | wght,300 | give      | a function to a property of any type other than var |
+
+    Scenario Outline: A state gives <member> of a font <given>, which is no map
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property var v: ({ <first> })
+          property font f
+          property string is: Object.entries(f.<member>).join()
+          states: State {
+            name: "on"
+            PropertyChanges { root.f.<member>: root.v }
+          }
+          function give() { v = <given> }
+        }
+        """
+      When the property "state" of "root" is set to "on"
+      Then the property "is" of "root" is "<kept>"
+      When the method "give" of "root" is called
+      Then the property "is" of "root" is "<kept>"
+      And the log has a warning matching ":10:.*Unable to assign <what> to QVariantMap"
+
+      Examples:
+        | member       | first       | kept     | given | what    |
+        | features     | "liga": 0   | liga,0   | 5     | int     |
+        | features     | "liga": 0   | liga,0   | null  | null    |
+        | variableAxes | "wght": 300 | wght,300 | "x"   | QString |
+
+    Scenario Outline: The member <member> of a font, which was <first>, takes <given> as <is>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property var v: <first>
+          property font f
+          f.<member>: root.v
+          property font g
+          property string is: [f.<member>, g.<member>].join()
+          state: "on"
+          states: State {
+            name: "on"
+            PropertyChanges { root.g.<member>: root.v }
+          }
+          function give() { v = <given> }
+        }
+        """
+      When the method "give" of "root" is called
+      Then the property "is" of "root" is "<is>,<is>"
+      And the log has no warnings
+
+      # Of a number no enum has, the bits the font has room for stay.
+      Examples:
+        | member            | first | given | is    |
+        | capitalization    | 1     | 5     | 5     |
+        | capitalization    | 1     | 9     | 1     |
+        | capitalization    | 1     | 10    | 2     |
+        | capitalization    | 1     | -1    | 7     |
+        | hintingPreference | 1     | 5     | 1     |
+        | hintingPreference | 1     | 10    | 2     |
+        | hintingPreference | 1     | -1    | 3     |
+        | bold              | false | "x"   | true  |
+        | bold              | false | 5     | true  |
+        | bold              | true  | null  | false |
+        | bold              | true  | 0     | false |
+
   Rule: A script that writes an alias of a member is told with an error
 
     Scenario Outline: A script gives an alias of a pixel size <given>
@@ -310,3 +439,121 @@ Feature: What a member of a value does not take leaves it as it was
         | 3.6       | ,3                                             |
         | NaN       | ,11                                            |
         | 0         | ,11                                            |
+
+    Scenario Outline: A script gives an alias of <member> <given>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string is
+          property <type> value
+          value.<member>: <first>
+          property alias part: root.value.<member>
+          id: root
+          Component.onCompleted: {
+            const was = JSON.stringify(part)
+            try { part = <given> } catch (e) { is = "" + e }
+            is += "," + (was === JSON.stringify(part))
+          }
+        }
+        """
+      Then the property "is" of "root" is "Error: Cannot assign <what>,true"
+
+      Examples:
+        | type  | member       | first           | given    | what                           |
+        | font  | features     | ({ "liga": 0 }) | 5        | int to QVariantMap             |
+        | font  | variableAxes | ({ "wght": 9 }) | "x"      | QString to QVariantMap         |
+        | font  | features     | ({ "liga": 0 }) | () => 1  | JavaScript function to QFont   |
+        | font  | variableAxes | ({ "wght": 9 }) | () => 1  | JavaScript function to QFont   |
+        | font  | pixelSize    | 11              | () => 1  | JavaScript function to QFont   |
+        | font  | bold         | true            | () => 1  | JavaScript function to QFont   |
+        | point | x            | 11              | () => 1  | JavaScript function to QPointF |
+
+    Scenario: A script gives an alias of a whole value a function
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string is
+          Text { id: words; font.pixelSize: 11 }
+          property alias whole: words.font
+          Component.onCompleted: {
+            try { whole = () => 1 } catch (e) { is = "" + e }
+            is += "," + whole.pixelSize
+          }
+        }
+        """
+      Then the property "is" of "root" is "Error: Cannot assign JavaScript function to QFont,11"
+
+  Rule: A script that writes a member of a property's value is told of a function
+
+    # What is thrown is a text on Qt and an Error on Ljós, which has a place.
+    Scenario Outline: A script gives <member> of a <type> a function
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property <type> value
+          value.<member>: <first>
+          property string was
+          property bool kept: was === JSON.stringify(value.<member>)
+          property bool go
+          onGoChanged: {
+            was = JSON.stringify(value.<member>)
+            value.<member> = () => 1
+            was = "went on"
+          }
+        }
+        """
+      When the property "go" of "root" is set to true
+      Then the property "kept" of "root" is true
+      And the log has a warning matching ":12:.*Cannot assign JavaScript function to value-type property"
+
+      Examples:
+        | type  | member       | first           |
+        | font  | pixelSize    | 11              |
+        | font  | family       | "Mono"          |
+        | font  | bold         | true            |
+        | font  | features     | ({ "liga": 0 }) |
+        | font  | variableAxes | ({ "wght": 9 }) |
+        | point | x            | 11              |
+        | color | r            | 0.5             |
+
+    Scenario: A script gives a member of a grouped colour a function
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          objectName: "root"
+          border.color: "red"
+          property string is: "" + border.color
+          property bool go
+          onGoChanged: border.color.r = () => 1
+        }
+        """
+      When the property "go" of "root" is set to true
+      Then the property "is" of "root" is "#ff0000"
+      And the log has a warning matching ":7:.*Cannot assign JavaScript function to value-type property"
+
+    Scenario: A value of a script's own, and one in a var, make a number of a function
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string is
+          property var held: Qt.point(1, 2)
+          Component.onCompleted: {
+            let own = Qt.point(1, 2)
+            own.x = () => 1
+            held.x = () => 1
+            is = [own.x, held.x].join()
+          }
+        }
+        """
+      Then the property "is" of "root" is "NaN,NaN"
+      And the log has no warnings

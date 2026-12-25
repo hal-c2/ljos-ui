@@ -215,6 +215,12 @@ impl Engine {
         how: WriteKind,
         internal: bool,
     ) -> Result<(), EngineError> {
+        // Only a var takes a function, and Qt 6.12.1 names the type of the
+        // whole value.
+        if self.is_callable(v) {
+            let ty = self.check_member(to, tp, &member)?;
+            return Err(ConvertError::new("JavaScript function", ty.qt_name()).into());
+        }
         // Qt 6.12.1: a script's number for an int is cut, where a binding's
         // is rounded.
         let cut = match v {

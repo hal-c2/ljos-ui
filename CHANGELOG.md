@@ -96,7 +96,9 @@ The rest is in `git log`.
   type does while a program runs: `font.pixelSize` bound to `undefined`,
   `null`, a text that is no number, `{}` or NaN keeps the size it had, with
   a warning, where it used to become 0; 3.6 makes it 4, not 3, and a size
-  of 0 or less is ignored. `Value::with_member` gives `None` for a value
+  of 0 or less is ignored. A script that gives a member a function gets an
+  error, as on Qt, unless the value is its own or a `var`'s.
+  `Value::with_member` gives `None` for a value
   the member does not take; `Engine::give_member` says why.
 - A tap is one only when it is let go over the item its `TapHandler` is in
   (or within the handler's `margin` of it), whatever the `gesturePolicy`.

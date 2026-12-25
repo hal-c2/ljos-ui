@@ -447,6 +447,14 @@ impl JsState {
 }
 
 impl Engine {
+    /// The type of `obj`'s `prop`, or of what it is an alias of, when that
+    /// takes no function: only a var does.
+    fn takes_no_function(&self, obj: ObjectId, prop: PropIndex) -> Option<TypeTag> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let ty = self.meta_of(obj)?.property(prop)?.ty.clone();
+        (!matches!(ty, TypeTag::Var | TypeTag::Data | TypeTag::Copied)).then_some(ty)
+    }
+
     /// The class an object of `meta` prints as ([`JsState::printed`]).
     pub(crate) fn printed_class(&self, meta: &MetaRef) -> String {
         match self.inner.js.borrow().as_ref() {
@@ -891,6 +899,18 @@ impl HostObjects for EngineHost {
                     e => host_err(e),
                 });
         }
+        // An alias of a member is refused in the name of the whole value's
+        // type (Qt 6.12.1).
+        if let JsValue::Handle(r) = &value
+            && scope.wrapped(r).is_none()
+            && scope.is_function(r)
+            && let Some(of) = engine.takes_no_function(id, p)
+        {
+            return Err(HostError::msg(format!(
+                "Cannot assign JavaScript function to {}",
+                engine.qt_type(&of)
+            )));
+        }
         // What Qt's engine calls the value when it is refused, where that
         // is not what the conversion calls it.
         let from = match &value {
@@ -899,16 +919,6 @@ impl HostObjects for EngineHost {
             JsValue::Object(_) => Some("QObject*"),
             JsValue::Handle(r) if scope.wrapped(r).is_some() => Some("QObject*"),
             JsValue::LiveList { .. } => Some("QQmlListReference"),
-            // No property but a var takes a function.
-            JsValue::Handle(r)
-                if !matches!(ty, TypeTag::Var | TypeTag::Data | TypeTag::Copied)
-                    && scope.is_function(r) =>
-            {
-                return Err(HostError::msg(format!(
-                    "Cannot assign JavaScript function to {}",
-                    engine.qt_type(&ty)
-                )));
-            }
             _ => None,
         };
         // Looked at only when the write is refused.
@@ -2424,6 +2434,38 @@ impl Engine {
             .map_err(EngineError::js)?;
         js.host
             .set_global_function("__ljos_md5", md5)
+            .map_err(EngineError::js)?;
+        let w = Rc::downgrade(&self.inner);
+        // Whether the property a value was read from refuses a function, and
+        // each member of the value with it (value_faces.rs).
+        let refuses_function: HostFn = Rc::new(move |scope, args| {
+            let (Some(inner), [object, JsValue::String(name)]) = (w.upgrade(), args) else {
+                return Ok(JsValue::Bool(false));
+            };
+            let engine = Engine::from_inner(inner);
+            let place = match object {
+                // `color` of `border` is its object's `border.color`.
+                JsValue::Handle(r) if scope.wrapped(r).is_none() => {
+                    match (
+                        scope.get_field(r, "__ljosGroupOf"),
+                        scope.get_field(r, "__ljosGroupPrefix"),
+                    ) {
+                        (Ok(JsValue::Object(of)), Ok(JsValue::String(prefix))) => {
+                            Some((of, format!("{}{}", prefix.as_str(), name.as_str())))
+                        }
+                        _ => None,
+                    }
+                }
+                v => scope.object_of(v).map(|o| (o, name.as_str().to_owned())),
+            };
+            let refuses = place.and_then(|(o, name)| {
+                let o = u64_to_obj(o);
+                engine.takes_no_function(o, engine.find_property(o, &name)?)
+            });
+            Ok(JsValue::Bool(refuses.is_some()))
+        });
+        js.host
+            .set_global_function("__ljos_refusesFunction", refuses_function)
             .map_err(EngineError::js)?;
         // The value types first: the prelude puts their makers on `Qt`.
         value_faces::define(&js.host).map_err(EngineError::js)?;
