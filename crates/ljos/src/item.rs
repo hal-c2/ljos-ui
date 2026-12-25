@@ -120,6 +120,8 @@ pub use ljos_quick::LoadError as ImageLoadError;
 pub use ljos_quick::focus::{FocusReason, active_focus_item, force_active_focus};
 pub use ljos_quick::keys::{KeyItem, key};
 pub use ljos_quick::keys::{Surrounding, TextInputClient};
+/// For a module crate whose objects are placed by a `parent`, as items are.
+pub use ljos_quick::placed_by_parent;
 pub use ljos_quick::text_input::{
     CharFormatSpan, HighlightSpan, Highlighter, char_formats, highlights, set_highlighter,
     set_highlights,

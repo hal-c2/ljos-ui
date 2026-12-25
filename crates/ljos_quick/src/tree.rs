@@ -16,13 +16,15 @@ use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex, Value, WriteKind
 use crate::item::{Item, is_item};
 
 /// The `Item.data` append hook: an `Item` becomes a visual child, anything
-/// else a resource.
+/// else a resource that is this item's own from now on. One put in
+/// `resources` stays with the owner it has.
 pub(crate) fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
     if is_item(e, child) {
         crate::loader::note_child::<crate::loader::Loader>(e, cx.this, child);
         set_parent_item(e, child, Some(cx.this))
     } else {
+        own_resource(e, cx.this, child)?;
         keep_resource(e, cx.this, child)
     }
 }
@@ -40,6 +42,7 @@ pub(crate) fn item_data_insert(
         crate::loader::note_child::<crate::loader::Loader>(e, cx.this, child);
         set_parent_item_before(e, child, cx.this, anchor).map(drop)
     } else {
+        own_resource(e, cx.this, child)?;
         item_resources_insert(cx, child, anchor)
     }
 }
@@ -63,6 +66,39 @@ pub fn take_from_data(engine: &Engine, item: ObjectId, child: ObjectId) -> Resul
     } else {
         forget_resource(engine, item, child)
     }
+}
+
+/// Says which objects a `parent` of their own places, as an item's does.
+type Placed = fn(&Engine, ObjectId) -> bool;
+
+/// What is no item and yet keeps its owner when it is put in an item's
+/// `data`: see [`placed_by_parent`].
+#[derive(Default)]
+struct PlacedByParent(RefCell<Vec<Placed>>);
+
+/// Has the objects `placed` says yes to keep the owner they have when a
+/// script puts them in the `data` of an item. A 3D node is one: like an
+/// item, and unlike a timer, it is placed by its `parent`, and outlives
+/// the view it was given to.
+pub fn placed_by_parent(engine: &Engine, placed: Placed) {
+    engine
+        .extension::<PlacedByParent>()
+        .0
+        .borrow_mut()
+        .push(placed);
+}
+
+/// Makes `child`, which is no item, `item`'s own as its `data` takes it.
+fn own_resource(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
+    // What is declared in the item is its own already.
+    if engine.owner(child) == Some(item) {
+        return Ok(());
+    }
+    let placed = engine.extension::<PlacedByParent>();
+    if placed.0.borrow().iter().any(|is| is(engine, child)) {
+        return Ok(());
+    }
+    engine.adopt(child, item)
 }
 
 /// Who is told that an item's `data` changed, by item: `data` has no
