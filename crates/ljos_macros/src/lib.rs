@@ -65,7 +65,9 @@
 //! `fn(&Cx, ObjectId, ObjectId) -> Result<(), EngineError>` that puts an
 //! item before another), `remove = path` (with `append`: a
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` that takes an item out
-//! when a script shortens the list), `placed` (with `list`: it lists the
+//! when a script shortens the list), `replaces` (with `insert` and
+//! `remove`: a script may put an item in the place of another, which these
+//! two do, `PropertyFlags::REPLACES`), `placed` (with `list`: it lists the
 //! objects whose visual parent the owner is, and a raw write of it takes no
 //! other), `skip`, `rename = "name"`, `enumeration = "Name"` (on an `i32`
 //! field: the property holds a key of that enum of the type, one of those

@@ -333,6 +333,66 @@ impl Engine {
         })
     }
 
+    /// Puts `item` in the place of entry `index` of the list property `prop`
+    /// of `obj`, as a script does by assigning that entry: the insert hook
+    /// puts it before the old entry and the remove hook takes that one out.
+    /// `false`, and nothing done, when there is no such entry, the list is
+    /// not one that has its entries replaced
+    /// ([`PropertyFlags::REPLACES`](crate::PropertyFlags::REPLACES)), `item`
+    /// is another entry of it, or it is refused because the list's owner is
+    /// inside it, which is warned about.
+    pub fn list_replace(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        index: usize,
+        item: ObjectId,
+    ) -> Result<bool, EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let hooks = {
+            let store = self.inner.store.borrow();
+            let h = store
+                .objects
+                .get(obj)
+                .ok_or_else(|| EngineError::dead(obj))?;
+            h.meta
+                .property(prop)
+                .filter(|p| p.flags.contains(PropertyFlags::REPLACES))
+                .and_then(|p| p.list_insert.zip(p.list_remove))
+        };
+        let Some((insert, remove)) = hooks else {
+            return Ok(false);
+        };
+        let old = match self.untrack(|| self.read(obj, prop)) {
+            Value::List(l) => {
+                let old = l.get(index).and_then(Value::as_object);
+                if old != Some(item) && l.iter().any(|v| v.as_object() == Some(item)) {
+                    return Ok(false);
+                }
+                old
+            }
+            _ => None,
+        };
+        let Some(old) = old else {
+            return Ok(false);
+        };
+        if old == item {
+            return Ok(true);
+        }
+        self.batch(|| {
+            let cx = Cx::new(self, obj);
+            match insert(&cx, item, old) {
+                Err(err @ EngineError::InsideItself) => {
+                    self.warn_if_inside(item, Err(err))?;
+                    return Ok(false);
+                }
+                r => r?,
+            }
+            remove(&cx, old)?;
+            Ok(true)
+        })
+    }
+
     /// Whether the list property `prop` of `obj` has an append hook: what
     /// it holds is what the hook makes of each entry, so a value given it
     /// whole goes in through [`Engine::list_assign`].

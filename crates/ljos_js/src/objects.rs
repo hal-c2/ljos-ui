@@ -228,6 +228,20 @@ pub trait HostObjects {
         Ok(())
     }
 
+    /// A script put `item` in the place of entry `index` of that list.
+    /// `false`, and nothing done, when the list does not have its entries
+    /// replaced.
+    fn list_replace<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        _obj: u64,
+        _prop: u32,
+        _index: u32,
+        _item: JsValue,
+    ) -> Result<bool, HostError> {
+        Ok(false)
+    }
+
     fn call<'js>(
         &self,
         scope: &Scope<'js>,
