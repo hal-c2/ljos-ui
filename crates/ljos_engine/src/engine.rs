@@ -182,6 +182,9 @@ pub(crate) struct Inner {
     /// hold the dead, cleaned once at the end instead of once for each
     /// object destroyed (`Engine::forget_in_lists`).
     pub(crate) list_holders: RefCell<Option<crate::collections::FxHashSet<ObjectId>>>,
+    /// The objects in a list of one that does not own them, with those
+    /// that said so ([`Engine::note_listed`]). Empty in most programs.
+    listed_away: RefCell<crate::collections::FxHashMap<ObjectId, SmallVec<[ObjectId; 1]>>>,
     context_serial: Cell<u64>,
     /// Interceptors, value sources and per-engine extensions.
     pub(crate) hooks: crate::hooks::Hooks,
@@ -409,6 +412,7 @@ impl Engine {
             destruction_handlers: Cell::new(false),
             owners_changed: Cell::new(0),
             list_holders: RefCell::new(None),
+            listed_away: Default::default(),
             context_serial: Cell::new(0),
             hooks: crate::hooks::Hooks::default(),
             reload: Default::default(),
@@ -1129,9 +1133,9 @@ impl Engine {
         let mut orphans = Vec::new();
         let unused = self.out_of_use_among(&order);
         // Survivors that may still list the dead: the owner and the
-        // visual parent of the object destroyed, and the visual parent of
+        // visual parent of the object destroyed, the visual parent of
         // anything it owns that was put in another item (a popup's item in
-        // the overlay).
+        // the overlay), and whoever said that it lists one of them.
         let mut holders: SmallVec<[ObjectId; 2]> = SmallVec::new();
         {
             let mut store = self.inner.store.borrow_mut();
@@ -1159,6 +1163,19 @@ impl Engine {
                     holders.push(p);
                 }
             }
+            let mut listed = self.inner.listed_away.borrow_mut();
+            if !listed.is_empty() {
+                for p in headers
+                    .iter()
+                    .filter_map(|(id, _)| listed.remove(id))
+                    .flatten()
+                {
+                    if s.objects.contains_key(p) && !holders.contains(&p) {
+                        holders.push(p);
+                    }
+                }
+            }
+            drop(listed);
             // Unlink survivors from the dead. A survivor lists only the dead
             // it holds directly, each a header here, so each is taken out by
             // itself: a holder of many siblings destroyed one by one (a
@@ -1252,6 +1269,19 @@ impl Engine {
             self.destroy_now(obj);
         }
         true
+    }
+
+    /// Notes that a native list of `holder` has `obj` now, so that `obj`
+    /// leaves it when it is destroyed. One that `holder` owns needs no
+    /// note, nor does one that is only listed as its visual child.
+    pub fn note_listed(&self, obj: ObjectId, holder: ObjectId) {
+        if !self.is_alive(obj) || self.owner(obj) == Some(holder) {
+            return;
+        }
+        let mut listed = self.inner.listed_away.borrow_mut();
+        let by = listed.entry(obj).or_default();
+        by.retain(|p| *p != holder && self.is_alive(*p));
+        by.push(holder);
     }
 
     /// Takes the dead out of the native list properties of `holder`

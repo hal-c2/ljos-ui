@@ -181,6 +181,7 @@ pub(crate) fn item_resources_insert(
     if is_resource(e, cx.this, child) {
         return Ok(());
     }
+    e.note_listed(child, cx.this);
     e.batch(|| {
         list_put_before(e, cx.this, Item::RESOURCES.index, child, anchor)?;
         list_put_before(e, cx.this, Item::DATA.index, child, anchor)
@@ -389,6 +390,7 @@ pub(crate) fn keep_resource(
     if is_resource(engine, parent, child) {
         return Ok(());
     }
+    engine.note_listed(child, parent);
     engine.batch(|| {
         engine.list_push(parent, Item::RESOURCES.index, child)?;
         engine.list_push(parent, Item::DATA.index, child)
