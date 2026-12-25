@@ -366,6 +366,74 @@ Feature: Flickable
       Then the property "visibleArea.widthRatio" of "f" is within 0.0001 of 0.2222
       And the property "visibleArea.xPosition" of "f" is within 0.0001 of 0.2667
 
+  # Seen on Qt 6.12.1 (qml6, offscreen).
+  Rule: A file may give the content item members before anything is on it
+
+    @api-QtQuick.Flickable.contentItem
+    Scenario: Values, a binding and a handler given through a Flickable's contentItem
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int k: 3
+          property int raised: 0
+          function raise() { f.contentItem.z = 2 }
+          Flickable {
+            id: f
+            objectName: "f"
+            width: 50; height: 50
+            contentItem.z: 4
+            contentItem.opacity: root.k / 10
+            contentItem.objectName: "mine"
+            contentItem.onZChanged: root.raised++
+            Item { objectName: "a" }
+          }
+        }
+        """
+      Then the property "contentItem.z" of "f" is 4
+      And the property "contentItem.objectName" of "f" is "mine"
+      And the property "contentItem.opacity" of "f" is within 0.0001 of 0.3
+      And the property "contentItem.children.length" of "f" is 1
+      And the property "raised" of "root" is 0
+      When the property "k" of "root" is set to 7
+      Then the property "contentItem.opacity" of "f" is within 0.0001 of 0.7
+      When the method "raise" of "root" is called
+      Then the property "raised" of "root" is 1
+      And the property "contentItem.height" of "f" is 50
+      And the log has no warnings
+
+    Scenario Outline: A <view> has its content item as early, and keeps its own children
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property bool ownChild: declared.parent === view
+          property bool contentFirst: view.children[0] === view.contentItem
+            && view.children[1] === declared
+          <view> {
+            id: view
+            objectName: "view"
+            width: 50; height: 50
+            contentItem.z: 5
+            model: 2
+            delegate: Item { width: 9; height: 9 }
+            Item { id: declared }
+          }
+        }
+        """
+      Then the property "contentItem.z" of "view" is 5
+      And the property "ownChild" of "root" is true
+      And the property "contentFirst" of "root" is true
+      And the log has no warnings
+
+      Examples:
+        | view     |
+        | ListView |
+        | GridView |
+
   Rule: A position that was declared
 
     Scenario: A declared position outside the content stays

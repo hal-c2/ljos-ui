@@ -346,7 +346,7 @@ impl Default for DialogButtonBoxAttached {
     }
 }
 
-const BOX: Host = Host {
+pub(crate) const BOX: Host = Host {
     content_item: Control::CONTENT_ITEM.index,
     content_data: DialogButtonBox::CONTENT_DATA.index,
     content_children: DialogButtonBox::CONTENT_CHILDREN.index,

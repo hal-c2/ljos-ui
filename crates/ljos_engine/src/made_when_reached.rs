@@ -13,7 +13,8 @@ use core::cell::RefCell;
 
 use crate::engine::Engine;
 use crate::ids::ObjectId;
-use crate::meta::MetaObject;
+use crate::meta::{MetaObject, PropertyFlags};
+use crate::value::Value;
 
 /// Makes, when it is still to be made, the object `obj`'s property `name`
 /// (dotted for a group's: `up.indicator`) is to hold.
@@ -41,22 +42,33 @@ impl Engine {
     /// Before members are written through `path` from `obj`: makes what
     /// each step of it is to hold.
     pub(crate) fn make_when_reached(&self, obj: ObjectId, path: &[ljos_ir::Text]) {
-        let make = {
-            let makers = self.extension::<Makers>();
-            let all = makers.by_type.borrow();
-            if all.is_empty() {
-                return;
-            }
-            let Some(meta) = self.meta_of(obj) else {
-                return;
-            };
-            match all.iter().find(|(m, _)| meta.inherits(m)) {
-                Some((_, f)) => f.clone(),
-                None => return,
-            }
+        let Some(make) = self.maker(obj) else {
+            return;
         };
         for end in 1..=path.len() {
             make(self, obj, &path[..end].join("."));
         }
+    }
+
+    /// Whether what `obj`'s property `name` is to hold may still be made by
+    /// [`Engine::make_when_reached`]: it holds nothing now.
+    pub(crate) fn to_be_made_when_reached(&self, obj: ObjectId, name: &str) -> bool {
+        self.maker(obj).is_some()
+            && self.find_property(obj, name).is_some_and(|p| {
+                !self.property_flags(obj, p).contains(PropertyFlags::GROUP)
+                    && matches!(self.untrack(|| self.try_read(obj, p)), Ok(Value::Null))
+            })
+    }
+
+    /// What was registered for the type of `obj`.
+    fn maker(&self, obj: ObjectId) -> Option<MakeWhenReached> {
+        let makers = self.extension::<Makers>();
+        let all = makers.by_type.borrow();
+        if all.is_empty() {
+            return None;
+        }
+        let meta = self.meta_of(obj)?;
+        let (_, make) = all.iter().find(|(m, _)| meta.inherits(m))?;
+        Some(make.clone())
     }
 }

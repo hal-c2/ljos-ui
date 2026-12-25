@@ -1462,17 +1462,31 @@ impl Engine {
         if let Some(pick) = waits.now(cr) {
             self.apply_members(inst, id, &od.members, &[], id, plan_members, pick);
         }
-        for (k, g) in od.grouped.iter().enumerate() {
+        let apply_group = |cr: &mut Creation, k: usize, g: &ljos_ir::Group, own: bool| {
             let gp = plan.and_then(|p| p.grouped.get(k));
-            // A group of the object's own (`anchors`) is no value: what
-            // finds out whether it is need not be asked each time.
-            let own = gp.is_some_and(|gp| self.own_group(id, &g.path, &gp.head));
             let whole = whole_binding(&od.members, &g.path);
             let waits = self.wait_for_ways(cr, i, id, &g.members, Some((k, &g.path[..])));
-            let Some(pick) = waits.now(cr) else { continue };
+            let Some(pick) = waits.now(cr) else { return };
             if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole, None) {
                 let gp = gp.map(|g| &g.members);
                 self.apply_members(inst, id, &g.members, &g.path, id, gp, pick);
+            }
+        };
+        // What a type makes when it is reached may depend on the children:
+        // a `ScrollView` scrolls the one Flickable declared in it, and makes
+        // one of its own for anything else. So they are there first, as they
+        // are on Qt.
+        let mut after_children = Vec::new();
+        for (k, g) in od.grouped.iter().enumerate() {
+            // A group of the object's own (`anchors`) is no value: what
+            // finds out whether it is need not be asked each time.
+            let own = plan
+                .and_then(|p| p.grouped.get(k))
+                .is_some_and(|gp| self.own_group(id, &g.path, &gp.head));
+            if !own && !od.children.is_empty() && self.to_be_made_when_reached(id, &g.path[0]) {
+                after_children.push((k, g));
+            } else {
+                apply_group(cr, k, g, own);
             }
         }
         // Children written here go to the default property of the type
@@ -1531,6 +1545,9 @@ impl Engine {
                     }
                 }
             }
+        }
+        for (k, g) in after_children {
+            apply_group(cr, k, g, false);
         }
         for f in &od.functions {
             self.install_function(inst, id, f);
@@ -2260,7 +2277,7 @@ impl Engine {
         // `cur`'s own, whose members are written dotted (`up.indicator` of
         // a `SpinBox`, where `up` is a group and `indicator` an object).
         let mut group = String::new();
-        for seg in path {
+        for (i, seg) in path.iter().enumerate() {
             if !group.is_empty() {
                 group.push('.');
             }
@@ -2278,6 +2295,7 @@ impl Engine {
                 .as_object()
                 .ok_or_else(|| unknown(cur))?;
             group.clear();
+            self.make_when_reached(cur, &path[i + 1..]);
         }
         let prop = if group.is_empty() {
             self.property_index(cur, name)?
@@ -2322,7 +2340,7 @@ impl Engine {
         self.make_when_reached(obj, path);
         let mut cur = obj;
         let mut name = String::new();
-        for seg in path {
+        for (i, seg) in path.iter().enumerate() {
             if !name.is_empty() {
                 name.push('.');
             }
@@ -2343,6 +2361,7 @@ impl Engine {
                 return None;
             }
             name.clear();
+            self.make_when_reached(cur, &path[i + 1..]);
         }
         name.is_empty().then_some(cur)
     }
