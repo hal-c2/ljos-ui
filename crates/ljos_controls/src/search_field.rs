@@ -226,7 +226,7 @@ static LIST: ListKind = ListKind {
     pick,
     // The popup stays as it is, and so do the current and the highlighted
     // suggestion, whatever rows they then name (read off qml6).
-    rows_changed: |_, _| {},
+    rows_changed: |_, _, _| {},
     switched: popup_switched,
     shown_at: SearchField::HIGHLIGHTED_INDEX.index,
     hover_highlights: false,

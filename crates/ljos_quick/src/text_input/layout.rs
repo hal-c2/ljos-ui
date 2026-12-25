@@ -2,10 +2,11 @@
 //! an input method's composition in it), the layout of that, and where the
 //! layout sits in the item.
 
+use std::borrow::Cow;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Engine, EngineError, Font, ObjectId, Rect, Value};
+use ljos_engine::{Atom, Engine, EngineError, Font, ObjectId, Rect, Value};
 use ljos_render::kurbo;
 use ljos_text::{
     EditLayout, EditParams, Ranged, TextModel, TextStyle, WrapMode, byte_to_utf16, utf16_len,
@@ -71,10 +72,8 @@ impl Shown {
                 text.push_str(&source[..at]);
                 text.push_str(preedit);
                 text.push_str(&source[at..]);
-                if !multi && text.contains(['\n', '\r']) {
-                    // One line shows a line break as a space; both are one
-                    // byte, so positions stay where they are.
-                    text = text.replace(['\n', '\r'], " ");
+                if !multi && let Cow::Owned(line) = one_line(&text) {
+                    text = line;
                 }
                 (text, Mode::Plain)
             }
@@ -143,6 +142,38 @@ impl Shown {
     pub fn preedit_bytes(&self) -> std::ops::Range<usize> {
         self.byte_at_units(self.cursor)..self.byte_at_units(self.cursor + self.preedit_units)
     }
+}
+
+/// `text` as a one-line editor shows it: a line break is a space. Both are
+/// one byte, so positions stay where they are.
+fn one_line(text: &str) -> Cow<'_, str> {
+    if text.contains(['\n', '\r']) {
+        text.replace(['\n', '\r'], " ").into()
+    } else {
+        text.into()
+    }
+}
+
+/// The implicit width a `TextInput` without padding would have for the
+/// widest of `texts` in `font`, which is set in `style`
+/// ([`crate::shown_text_style`]).
+pub fn widest_line(font: &Font, style: &TextStyle, texts: impl Iterator<Item = Atom>) -> f64 {
+    let engine = text_engine();
+    let params = EditParams {
+        width: None,
+        wrap: WrapMode::NoWrap,
+    };
+    texts
+        .map(|text| {
+            let line = one_line(text.as_str());
+            let drawn = font.drawn(&line);
+            engine
+                .borrow_mut()
+                .edit_layout(&drawn, style, &params)
+                .content_width
+        })
+        .fold(0.0, f64::max)
+        .ceil()
 }
 
 /// `echoMode` as it applies now.
@@ -304,13 +335,13 @@ fn layout_of(st: &SharedState, inputs: &LayoutInputs) -> Rc<EditLayout> {
     // Positions are counted in the shown string, and every letter stays
     // one of the same length in them. A mask is not a letter of the text.
     if echo == Echo::Plain
-        && let std::borrow::Cow::Owned(drawn) = inputs.font.drawn(&shown.text)
+        && let Cow::Owned(drawn) = inputs.font.drawn(&shown.text)
     {
         shown.text = drawn;
     }
     // An image's character is laid out as nothing; its box takes the room.
     if s.rich.is_some()
-        && let std::borrow::Cow::Owned(text) = ljos_text::rich::RichText::shown(&shown.text)
+        && let Cow::Owned(text) = ljos_text::rich::RichText::shown(&shown.text)
     {
         shown.text = text;
     }
