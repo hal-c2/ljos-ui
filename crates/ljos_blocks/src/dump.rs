@@ -38,6 +38,10 @@ pub struct DumpedType {
     #[serde(default)]
     pub base_module: Option<String>,
     #[serde(default)]
+    singleton: bool,
+    #[serde(default)]
+    creatable: bool,
+    #[serde(default)]
     pub default_property: Option<String>,
     #[serde(default)]
     pub attached: Option<String>,
@@ -54,6 +58,14 @@ pub struct DumpedType {
 }
 
 impl DumpedType {
+    /// Whether the name stands for enums alone: no object is ever of it.
+    pub fn is_enums_only(&self) -> bool {
+        !(self.creatable || self.singleton || self.base.is_some() || self.attached.is_some())
+            && self.properties.is_empty()
+            && self.signals.is_empty()
+            && self.methods.is_empty()
+    }
+
     /// The signals of the type itself: those it declares, and then the
     /// change signals its properties imply, which the dump does not list.
     pub fn own_signals(&self) -> Vec<DumpedSignal> {

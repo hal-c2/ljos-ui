@@ -233,8 +233,9 @@ pub(super) fn project_type_info(
         properties,
         signals,
         methods: ty.methods.iter().map(|m| m.name.clone()).collect(),
-        // A type of the dump is one of QML's objects.
-        object_methods: object_methods(|_| true),
+        // The dump holds no value types, so only a name without objects has
+        // no `destroy`, as in the table (`Type::has_unlisted_method`).
+        object_methods: object_methods(|name| name != qt_types::DESTROY || !ty.is_enums_only()),
         enums,
         attached: ty.attached.clone(),
     }))

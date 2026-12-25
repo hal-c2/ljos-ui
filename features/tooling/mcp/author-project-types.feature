@@ -28,7 +28,10 @@ Feature: Looking up a type's signals
            "notify": "volumeChanged"}],
          "signals": [{"name": "finished", "parameters": [{"name": "position", "type": "real"}]}],
          "methods": [{"name": "seek", "parameters": [{"name": "to", "type": "real"}],
-           "returnType": "bool"}]}]}]}
+           "returnType": "bool"}]},
+        {"name": "Codec", "since": "1.0", "base": null, "creatable": false,
+         "defaultProperty": null, "attached": null, "properties": [], "signals": [],
+         "methods": [], "enums": [{"name": "Kind", "keys": [["Audio", 0], ["Video", 1]]}]}]}]}
       """
     And the authoring tools are connected
 
@@ -67,3 +70,16 @@ Feature: Looking up a type's signals
       """
     Then the agent is refused with "not_found"
     And the refusal mentions "Nothing"
+
+  # Nothing is ever of a type that only names enums, so there is nothing to destroy.
+  Scenario Outline: What every object has is listed for <type> of the file
+    When the agent calls the tool "type_lookup" with:
+      """json
+      {"module": "App.Media", "type": "<type>"}
+      """
+    Then the answer's "/object_methods/0" is "<first>"
+
+    Examples:
+      | type   | first          |
+      | Player | destroy        |
+      | Codec  | hasOwnProperty |
