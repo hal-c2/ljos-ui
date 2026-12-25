@@ -5,7 +5,7 @@
 //! or none (`ljos migrate --write`).
 
 use std::{
-    fs::{File, OpenOptions, Permissions},
+    fs::{File, Metadata, OpenOptions},
     io::{Error, ErrorKind, Result},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
@@ -26,14 +26,18 @@ pub struct Staged {
 
 impl Staged {
     /// Writes `text` beside the file at `path`, there or not, with the
-    /// permissions of the one there.
+    /// permissions and the group of the one there.
     ///
     /// DECISION: the file is replaced, not written in place, so a hard link
     /// to it keeps the old text; a file that is not writable is refused, as
-    /// a write in place would refuse it, rather than replaced.
+    /// a write in place would refuse it, rather than replaced. So is one
+    /// whose group the new file cannot be given, as another group could
+    /// then read it. Its owner is kept only where whoever runs this may
+    /// give files away.
     ///
     /// # Errors
-    /// The file is read-only, or `text` cannot be written beside it.
+    /// The file is read-only, its group cannot be kept, or `text` cannot be
+    /// written beside it.
     pub fn new(path: &Path, text: &str) -> Result<Self> {
         Self::with(path, text, synced)
     }
@@ -48,22 +52,22 @@ impl Staged {
         write: impl Fn(&Path, &mut File, &str) -> Result<()>,
     ) -> Result<Self> {
         let named = path.to_owned();
-        let permissions = writable(path)?;
-        let path = match permissions {
+        let there = writable(path)?;
+        let path = match there {
             Some(_) => std::fs::canonicalize(path)?,
             None => path.to_owned(),
         };
-        let (staged, mut file) = beside(&path, |new| made(new, permissions.as_ref()))?;
+        let (staged, mut file) = beside(&path, |new| made(new, there.as_ref()))?;
         // Before the write, so one that fails takes what it wrote away.
         let staged = Self {
             named,
             path,
             beside: Some(staged),
-            there: permissions.is_some(),
+            there: there.is_some(),
         };
         write(&staged.named, &mut file, text)?;
-        if let Some(permissions) = permissions {
-            file.set_permissions(permissions)?;
+        if let Some(there) = there {
+            file.set_permissions(there.permissions())?;
         }
         Ok(staged)
     }
@@ -149,17 +153,18 @@ impl Drop for Placed {
     }
 }
 
-/// The permissions of the file at `path`, or none where there is no file.
+/// What the disk says of the file at `path`, or none where there is no
+/// file.
 ///
 /// # Errors
 /// The file is read-only.
-pub fn writable(path: &Path) -> Result<Option<Permissions>> {
+pub fn writable(path: &Path) -> Result<Option<Metadata>> {
     match std::fs::metadata(path) {
         Ok(there) if there.permissions().readonly() => Err(Error::new(
             ErrorKind::PermissionDenied,
             "the file is read-only",
         )),
-        Ok(there) => Ok(Some(there.permissions())),
+        Ok(there) => Ok(Some(there)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e),
     }
@@ -179,11 +184,16 @@ fn kept(path: &Path) -> Result<PathBuf> {
     if let Ok((was, ())) = beside(path, |new| std::fs::hard_link(path, new)) {
         return Ok(was);
     }
+    copied(path)
+}
+
+/// A copy of the file at `path` beside it, for no others to read.
+fn copied(path: &Path) -> Result<PathBuf> {
     let mut from = File::open(path)?;
-    let permissions = from.metadata()?.permissions();
-    let (was, mut to) = beside(path, |new| made(new, Some(&permissions)))?;
+    let there = from.metadata()?;
+    let (was, mut to) = beside(path, |new| made(new, Some(&there)))?;
     let copied = std::io::copy(&mut from, &mut to)
-        .and_then(|_| to.set_permissions(permissions))
+        .and_then(|_| to.set_permissions(there.permissions()))
         .and_then(|()| to.sync_all());
     if let Err(e) = copied {
         let _ = std::fs::remove_file(&was);
@@ -193,19 +203,51 @@ fn kept(path: &Path) -> Result<PathBuf> {
 }
 
 /// A new file at `path`, open to write: never one that is there, nor what
-/// a link there leads to. It is for no more to read than `permissions`
-/// let, from the start.
-fn made(path: &Path, permissions: Option<&Permissions>) -> Result<File> {
+/// a link there leads to. Where it is to stand in for the file `there` is
+/// of, it has that one's group, and is for its owner alone until it is
+/// given the permissions: a new file's group is this process's, or its
+/// directory's.
+fn made(path: &Path, there: Option<&Metadata>) -> Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
-    if let Some(permissions) = permissions {
-        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
-        options.mode(permissions.mode() & 0o777);
+    if there.is_some() {
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    }
+    let file = options.open(path)?;
+    #[cfg(unix)]
+    if let Some(there) = there
+        && let Err(e) = given(&file, there)
+    {
+        let _ = std::fs::remove_file(path);
+        return Err(e);
     }
     #[cfg(not(unix))]
-    let _ = permissions;
-    options.open(path)
+    let _ = there;
+    Ok(file)
+}
+
+/// Gives `file` the group of the file `there` is of, and its owner where
+/// this process may.
+#[cfg(unix)]
+fn given(file: &File, there: &Metadata) -> Result<()> {
+    use std::os::unix::fs::{MetadataExt as _, fchown};
+    let now = file.metadata()?;
+    // Asked for only where it differs: some disks refuse any change.
+    if now.gid() != there.gid() {
+        fchown(file, None, Some(there.gid())).map_err(|e| {
+            Error::new(
+                e.kind(),
+                format!("its group ({}) cannot be kept: {e}", there.gid()),
+            )
+        })?;
+    }
+    if now.uid() != there.uid() {
+        // Only root may. Another's file one may write becomes one's own,
+        // for the same group and with the same permissions.
+        let _ = fchown(file, Some(there.uid()), None);
+    }
+    Ok(())
 }
 
 /// How many names are tried for a file beside another. A name is taken
@@ -236,6 +278,9 @@ fn beside<T>(path: &Path, make: impl Fn(&Path) -> Result<T>) -> Result<(PathBuf,
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
+    use std::{fs::Permissions, os::unix::fs::MetadataExt as _};
+
     use super::*;
 
     fn names(dir: &Path) -> Vec<String> {
@@ -363,6 +408,59 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    /// The new text, and a copy of the old, are for the file's group, and
+    /// not for the one a new file gets, before anything is written.
+    #[cfg(unix)]
+    #[test]
+    fn a_staged_text_has_the_group_of_the_file() {
+        use std::os::unix::fs::{PermissionsExt as _, chown};
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Main.qml");
+        std::fs::write(&file, "old").unwrap();
+        let own = std::fs::metadata(&file).unwrap().gid();
+        // Another group this process is in, or any for root. One in a
+        // single group can give a file no other, so has none to lose.
+        let groups = std::process::Command::new("id").arg("-G").output().unwrap();
+        let groups = String::from_utf8(groups.stdout).unwrap();
+        let mut others = (groups.split_whitespace())
+            .filter_map(|group| group.parse().ok())
+            .chain([own + 1])
+            .filter(|group| *group != own);
+        let Some(group) = others.find(|group| chown(&file, None, Some(*group)).is_ok()) else {
+            return;
+        };
+        std::fs::set_permissions(&file, Permissions::from_mode(0o640)).unwrap();
+        let of = |there: Metadata| (there.gid(), there.permissions().mode() & 0o777);
+        let seen = |_: &Path, staged: &mut File, text: &str| {
+            assert_eq!(of(staged.metadata()?), (group, 0o600));
+            std::io::Write::write_all(staged, text.as_bytes())
+        };
+        let copy = copied(&file).unwrap();
+        assert_eq!(of(std::fs::metadata(&copy).unwrap()), (group, 0o640));
+        drop(Staged::with(&file, "new", seen).unwrap().place().unwrap());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(of(std::fs::metadata(&file).unwrap()), (group, 0o640));
+    }
+
+    /// Where the file's group cannot be kept, there is no file for another
+    /// group to read, and none is left behind.
+    #[cfg(unix)]
+    #[test]
+    fn a_group_that_cannot_be_kept_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let new = dir.path().join("Main.qml");
+        // The root directory's group is one only root gives a file.
+        let there = std::fs::metadata("/").unwrap();
+        match made(&new, Some(&there)) {
+            Ok(file) => assert_eq!(file.metadata().unwrap().gid(), there.gid()),
+            Err(e) => {
+                let why = format!("its group ({}) cannot be kept: ", there.gid());
+                assert!(e.to_string().starts_with(&why), "{e}");
+                assert_eq!(names(dir.path()), [""; 0]);
+            }
+        }
     }
 
     /// A read-only file is refused, and a link is written through: the

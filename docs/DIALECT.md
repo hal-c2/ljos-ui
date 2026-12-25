@@ -5642,6 +5642,9 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   says why and the exit status is 2, but the files stay lowered and
   renamed: nothing in it is the author's, and `ljos check` on the same
   directory writes it again once it can.
+  A file is replaced, not written in place, by one with its permissions
+  and its group. DECISION: one whose group the user cannot give a file is
+  not written, as another group could read the new one.
 - A file whose constant ListModels became typed lists gets their row types
   in `<File>.rows.ts` beside it (§4.8), said as `would write` or `wrote`
   under the file's line. Where that module is there with other bytes, or
