@@ -488,15 +488,19 @@ struct Memory {
     gave_up: bool,
     /// What the pass it made as it was completed read, or one asked for
     /// since, while no scene follows it: a pass that reads the same is one
-    /// Qt does not make, and is left out with its warning.
+    /// Qt does not make, and is left out with its warning. Forgotten once
+    /// it is known that a change came since ([`follow_itself`]).
     completed: Option<Box<Inputs>>,
     /// A change reached what it places its children by since its last
     /// pass, and the scene was told to lay it out again ([`mark_due`]).
     due: bool,
-    /// The effect of the scene that shows it, which follows what it places
-    /// its children by. None, or one that is gone, when no scene does: then
-    /// nothing says that a change reached it.
+    /// The effect that follows what it places its children by: that of the
+    /// scene that shows it, or its [`own`](Memory::own). None, or one that
+    /// is gone, says of nobody that a change reached it.
     follower: Option<NodeId>,
+    /// `follower` was made by a script's asking for a pass while no scene
+    /// showed the positioner ([`follow_itself`]).
+    own: bool,
 }
 
 /// Which pass one is.
@@ -893,13 +897,28 @@ pub(crate) fn lay_out_now(engine: &Engine, obj: ObjectId, which: Which) -> Resul
 
 /// Whether the positioner is to be laid out now, which it is not due for
 /// afterwards. The effect that follows its inputs reads them first, so that
-/// it hears of what changes from here on, by the pass itself too. One no
-/// scene follows, or whose effects wait for a thaw, always is: [`run`]
-/// compares what it reads while it has nobody to tell it.
+/// it hears of what changes from here on, by the pass itself too. One
+/// nothing follows follows itself from here on, and [`run`] compares what
+/// it reads with what its last pass read. So does one whose effects wait
+/// for a thaw, each time.
 fn take_due(engine: &Engine, obj: ObjectId, which: Which) -> bool {
-    let Some(n) = follower(engine, obj, which).filter(|_| !engine.is_frozen(obj)) else {
+    if engine.is_frozen(obj) {
+        return true;
+    }
+    let Some(n) = follower(engine, obj, which) else {
+        follow_itself(engine, obj, which);
         return true;
     };
+    if follows_itself(engine, obj, which) {
+        engine.graph().run_if_due(n);
+        let due = with_memory(engine, obj, which, |m| std::mem::take(&mut m.due));
+        if due != Some(true) {
+            return false;
+        }
+        engine.stop_effect(n);
+        follow_itself(engine, obj, which);
+        return true;
+    }
     match which {
         Which::Row | Which::Column => {
             if !due(engine, obj, which) {
@@ -923,10 +942,43 @@ fn follower(engine: &Engine, obj: ObjectId, which: Which) -> Option<NodeId> {
         .filter(|n| engine.graph().is_alive(*n))
 }
 
+fn follows_itself(engine: &Engine, obj: ObjectId, which: Which) -> bool {
+    with_memory(engine, obj, which, |m| m.own).unwrap_or(false)
+}
+
+/// Follows what the positioner `obj` places its children by until the
+/// next change of it, while no scene does, so that one there and back
+/// counts. Only a positioner a script asked for a pass has this: any other
+/// is followed first by the scene. The change is noted and nothing is read
+/// for it, so that further ones cost nothing until the next pass.
+fn follow_itself(engine: &Engine, obj: ObjectId, which: Which) {
+    let mut reads = true;
+    let effect = engine.effect_now_in(obj, move |e| {
+        if std::mem::take(&mut reads) {
+            track(e, obj, which);
+        } else {
+            with_memory(e, obj, which, |m| {
+                m.due = true;
+                m.completed = None;
+            });
+        }
+    });
+    with_memory(engine, obj, which, |m| {
+        m.follower = effect.ok();
+        m.own = true;
+    });
+}
+
 /// Notes the effect by which a scene follows what the positioner `obj`
-/// places its children by.
+/// places its children by. It does so in place of the positioner itself.
 pub(crate) fn followed_by(engine: &Engine, obj: ObjectId, which: Which, effect: NodeId) {
-    with_memory(engine, obj, which, |m| m.follower = Some(effect));
+    let before = with_memory(engine, obj, which, |m| {
+        let before = m.follower.replace(effect);
+        std::mem::take(&mut m.own).then_some(before).flatten()
+    });
+    if let Some(own) = before.flatten() {
+        engine.stop_effect(own);
+    }
 }
 
 /// Notes that a change reached what the positioner `obj` places its
@@ -998,7 +1050,9 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, pass: Pass) -> Result<(), E
         m.completed.take()
     })
     .flatten();
-    if pass == Pass::Completing || completed.is_some() {
+    // Nothing but itself follows it, so the scene's first pass is to come.
+    let alone = follower(engine, obj, which).is_none() || follows_itself(engine, obj, which);
+    if pass == Pass::Completing || completed.is_some() || alone {
         let inputs = Inputs {
             pad,
             spacing,
@@ -1012,7 +1066,7 @@ fn run(engine: &Engine, obj: ObjectId, which: Which, pass: Pass) -> Result<(), E
         // everyone where they are and warn a second time.
         let same = completed.is_some_and(|c| *c == inputs);
         // A scene that follows it says from here on when one is due.
-        if follower(engine, obj, which).is_none() {
+        if alone {
             with_memory(engine, obj, which, |m| m.completed = Some(Box::new(inputs)));
         }
         if same {
