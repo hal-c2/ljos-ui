@@ -1,13 +1,19 @@
-//! What `ljos migrate` does to the disk for the files it lowers.
+//! What `ljos migrate --write` does to the disk.
 //!
 //! Files that use one another are lowered to match, so one of them written
 //! without the others is a program that does not run. What each file needs
 //! is therefore tried before any is touched: its new text and the modules
 //! it imports are written beside where they go, and what its rename would
-//! rewrite is looked at. A file that fails there is kept, and the files
-//! that use it or that it uses are lowered again beside it as Qt's. Then
-//! everything is put in its place, and if something fails even so, all of
+//! rewrite is looked at. A file that fails there is left as it is, and the
+//! files that use it or that it uses are lowered again beside it as Qt's.
+//! Then everything is put in its place, through one [`Journal`] of the
+//! whole run: the `.ts` modules it renames and the project's
+//! `tsconfig.json` first, then the texts, then the names, as a name is
+//! written in the texts that give it. If something fails even so, all of
 //! it is undone.
+//!
+//! What is not in the journal is `.ljos/`, which is generated and written
+//! only once everything is in its place, and the `--json` report.
 
 use std::{
     cell::RefCell,
@@ -18,32 +24,52 @@ use std::{
 };
 
 use ljos_compiler::{
-    rename::{LjosPlan, LtsRename, plan_ljos, plan_ljos_with},
+    rename::{LjosPlan, LtsRename, QtImports, plan_ljos, plan_ljos_with},
     roots::absolute,
     staged::{Placed, Staged, writable},
 };
 use qml_compat::{Lowering, Outcome};
 
-/// A file the pass lowered, with where it goes.
-pub(super) struct Lowered<'a> {
+/// A file the command writes or renames, with where it goes.
+pub(super) struct Planned<'a> {
     pub file: &'a Path,
     /// Where what names the file is looked for ([`super::base_of`]).
     pub base: PathBuf,
-    /// As it was, and as the pass made it.
+    /// As it was.
     pub text: &'a str,
-    pub done: &'a qml_compat::Lowered,
+    pub becomes: Becomes<'a>,
 }
 
-impl Lowered<'_> {
-    /// The file's new text: typed, or its scripts JavaScript.
-    pub fn migrated(&self, typed: bool) -> String {
-        qml_compat::migrated(self.text, &self.done.text, typed)
+/// What a file is written as before it is renamed.
+pub(super) enum Becomes<'a> {
+    /// What the pass made of it.
+    Lowered(&'a qml_compat::Lowered),
+    /// Ljós's API already, this text of it with its imports of Qt's modules
+    /// rewritten.
+    Rewritten(&'a str),
+    /// Ljós's API already, as it is.
+    Same,
+}
+
+impl Planned<'_> {
+    /// The file's new text: of one the pass lowered typed, or its scripts
+    /// JavaScript. `None` where it keeps the one it has.
+    fn written(&self, typed: bool) -> Option<String> {
+        match self.becomes {
+            Becomes::Lowered(done) => Some(qml_compat::migrated(self.text, &done.text, typed)),
+            Becomes::Rewritten(text) => Some(text.to_owned()),
+            Becomes::Same => None,
+        }
     }
 
     /// Each module the lowered file imports, where it goes.
     fn modules(&self) -> impl Iterator<Item = (PathBuf, &str)> {
+        let modules = match self.becomes {
+            Becomes::Lowered(done) => done.modules.as_slice(),
+            Becomes::Rewritten(_) | Becomes::Same => &[],
+        };
         let dir = self.file.parent().unwrap_or(Path::new("."));
-        (self.done.modules.iter()).map(move |(name, text)| (dir.join(name), text.as_str()))
+        (modules.iter()).map(move |(name, text)| (dir.join(name), text.as_str()))
     }
 
     /// The modules to write. Only one that is not there is free to: one
@@ -68,35 +94,48 @@ impl Lowered<'_> {
     }
 }
 
-/// What one file's lowering puts on the disk.
+/// What one file puts on the disk.
 pub(super) struct Ready {
     /// The modules it imports that are not there yet.
     pub modules: Vec<PathBuf>,
     /// Its rename to `.ljos`, with what names it: as made, once it is
-    /// [`put`].
+    /// [`put`](Journal::put).
     pub rename: Option<Rc<LtsRename>>,
-    /// Its modules' texts, then its own; none in a dry run.
+    /// Its modules' texts, then its own where it has a new one; none in a
+    /// dry run.
     staged: Vec<Staged>,
 }
 
-/// The files `lowering` lowers of `shown`, by their keys.
-pub(super) fn lowered<'s: 'a, 'a>(
+/// The files of `shown` to write or rename, by their keys: those `lowering`
+/// lowers, and those of `own`, in Ljós's API already, whose imports let
+/// them be `.ljos` files. `left` says which of the latter are left as they
+/// are.
+pub(super) fn planned<'s: 'a, 'a>(
     lowering: &'a Lowering,
     shown: &'s BTreeMap<String, &'s PathBuf>,
+    own: &'a BTreeMap<String, QtImports>,
+    left: impl Fn(&str) -> bool,
     base: impl Fn(&str) -> PathBuf,
-) -> BTreeMap<&'s str, Lowered<'a>> {
+) -> BTreeMap<&'s str, Planned<'a>> {
     (shown.iter())
         .filter_map(|(key, file)| {
-            let Some(Outcome::Lowered(done)) = lowering.lowering(key) else {
-                return None;
+            let becomes = if let Outcome::Lowered(done) = lowering.lowering(key)? {
+                Becomes::Lowered(done)
+            } else {
+                match own.get(key)? {
+                    _ if left(key) => return None,
+                    QtImports::None => Becomes::Same,
+                    QtImports::Lowered { text, .. } => Becomes::Rewritten(text),
+                    _ => return None,
+                }
             };
-            let lowered = Lowered {
+            let planned = Planned {
                 file,
                 base: base(key),
                 text: lowering.written(key)?,
-                done,
+                becomes,
             };
-            Some((key.as_str(), lowered))
+            Some((key.as_str(), planned))
         })
         .collect()
 }
@@ -107,13 +146,13 @@ pub(super) fn lowered<'s: 'a, 'a>(
 /// # Errors
 /// Each file that cannot be had, with why.
 pub(super) fn ready<'a>(
-    files: &BTreeMap<&'a str, Lowered<'_>>,
+    files: &BTreeMap<&'a str, Planned<'_>>,
     write: bool,
 ) -> Result<BTreeMap<&'a str, Ready>, Vec<(&'a str, String)>> {
     let texts: HashMap<PathBuf, String> = if write {
         // Read as they will be written: the pragma names no file.
         (files.values())
-            .map(|lowered| (absolute(lowered.file), lowered.migrated(false)))
+            .filter_map(|planned| Some((absolute(planned.file), planned.written(false)?)))
             .collect()
     } else {
         HashMap::new()
@@ -121,20 +160,20 @@ pub(super) fn ready<'a>(
     let disk = Disk::default();
     let mut ready = BTreeMap::new();
     let mut refused = Vec::new();
-    for (key, lowered) in files {
+    for (key, planned) in files {
         let one = || -> Result<Ready, String> {
-            let modules = lowered.new_modules()?;
+            let modules = planned.new_modules()?;
             let mut staged = Vec::new();
-            if let Some(own) = texts.get(&absolute(lowered.file)) {
-                let own = (lowered.file.to_owned(), own.as_str());
+            if let Some(own) = texts.get(&absolute(planned.file)) {
+                let own = (planned.file.to_owned(), own.as_str());
                 for (path, text) in modules.iter().cloned().chain([own]) {
                     staged.push(Staged::new(&path, text).map_err(|e| said(&path, &e))?);
                 }
-            } else {
-                writable(lowered.file).map_err(|e| said(lowered.file, &e))?;
+            } else if !matches!(planned.becomes, Becomes::Same) {
+                writable(planned.file).map_err(|e| said(planned.file, &e))?;
             }
             Ok(Ready {
-                rename: renames(lowered, &texts, &disk, write)?.map(Rc::new),
+                rename: renames(planned, &texts, &disk, write)?.map(Rc::new),
                 modules: modules.into_iter().map(|(path, _)| path).collect(),
                 staged,
             })
@@ -161,10 +200,10 @@ struct Disk {
     tried: RefCell<HashMap<PathBuf, Option<String>>>,
 }
 
-/// The rename of `lowered`'s file to `.ljos` once `texts` are written, or
+/// The rename of `planned`'s file to `.ljos` once `texts` are written, or
 /// why it, or a file that names it, cannot be had.
 fn renames(
-    lowered: &Lowered<'_>,
+    planned: &Planned<'_>,
     texts: &HashMap<PathBuf, String>,
     disk: &Disk,
     write: bool,
@@ -180,11 +219,11 @@ fn renames(
         disk.read.borrow_mut().insert(path.to_owned(), text.clone());
         Ok(text)
     };
-    let file = lowered.file.display();
-    let plan = match plan_ljos_with(&lowered.base, lowered.file, read) {
+    let file = planned.file.display();
+    let plan = match plan_ljos_with(&planned.base, planned.file, read) {
         Ok(LjosPlan::Rename(plan)) => plan,
         Ok(LjosPlan::NotQml | LjosPlan::Outside) => return Ok(None),
-        Ok(LjosPlan::InTheWay { to }) => return Err(in_the_way(lowered.file, &to)),
+        Ok(LjosPlan::InTheWay { to }) => return Err(in_the_way(planned.file, &to)),
         Err(e) => {
             return Err(format!(
                 "{e}; {file} is left as it is, as what cannot be read may name it"
@@ -192,18 +231,24 @@ fn renames(
         }
     };
     for importer in &plan.importers {
-        // One of the files lowered is tried as it is staged.
-        if importer.path == plan.target || texts.contains_key(&absolute(&importer.path)) {
+        // A file that names itself has its old name still.
+        let at = if importer.path == plan.target {
+            planned.file
+        } else {
+            importer.path.as_path()
+        };
+        // One of the files written is tried as it is staged.
+        if texts.contains_key(&absolute(at)) {
             continue;
         }
         let mut tried = disk.tried.borrow_mut();
-        let why = tried.entry(importer.path.clone()).or_insert_with(|| {
+        let why = tried.entry(at.to_owned()).or_insert_with(|| {
             let tried = if write {
-                Staged::new(&importer.path, &importer.renamed).map(drop)
+                Staged::new(at, &importer.renamed).map(drop)
             } else {
-                writable(&importer.path).map(drop)
+                writable(at).map(drop)
             };
-            tried.err().map(|e| said(&importer.path, &e))
+            tried.err().map(|e| said(at, &e))
         });
         if let Some(why) = why {
             return Err(format!("{why}; {file}, which it names, is left as it is"));
@@ -212,30 +257,26 @@ fn renames(
     Ok(Some(plan))
 }
 
-/// Puts what is `ready` in its place and renames each file, `first` before
-/// any. `typed` says which files are written typed.
-///
-/// # Errors
-/// What failed, and what then could not be put back. All else is as it
-/// was.
-pub(super) fn put<'a>(
-    files: &BTreeMap<&'a str, Lowered<'_>>,
-    ready: &mut BTreeMap<&'a str, Ready>,
-    first: Option<Staged>,
-    typed: impl Fn(&str) -> bool,
-) -> Result<(), Vec<String>> {
-    let mut journal = Journal::default();
-    journal
-        .put(files, ready, first, typed)
-        .map_err(|mut failed| {
-            failed.extend(journal.undo());
-            failed
-        })
+/// Why something could not be done, which itself left nothing behind but
+/// the files `stuck` says could not be put back.
+pub(super) struct Failed {
+    pub why: String,
+    pub stuck: Vec<String>,
 }
 
-/// What was done to the disk, in order, so it can be undone.
+impl From<String> for Failed {
+    fn from(why: String) -> Self {
+        let stuck = Vec::new();
+        Self { why, stuck }
+    }
+}
+
+/// What a run did to the disk, in order, so it can be undone. The files it
+/// replaced are kept beside the new ones until it is dropped, which is to
+/// be before the first line on stdout: a pipe closed there ends the
+/// process, and leaves them.
 #[derive(Default)]
-struct Journal(Vec<Did>);
+pub(super) struct Journal(Vec<Did>);
 
 enum Did {
     Placed(Placed),
@@ -243,27 +284,34 @@ enum Did {
 }
 
 impl Journal {
-    fn put<'a>(
+    /// Puts what is `ready` in its place, `first` before any, and then
+    /// renames each file. `typed` says which files are written typed.
+    ///
+    /// # Errors
+    /// What failed; what was done before it is still to be undone.
+    pub fn put<'a>(
         &mut self,
-        files: &BTreeMap<&'a str, Lowered<'_>>,
+        files: &BTreeMap<&'a str, Planned<'_>>,
         ready: &mut BTreeMap<&'a str, Ready>,
         first: Option<Staged>,
         typed: impl Fn(&str) -> bool,
-    ) -> Result<(), Vec<String>> {
+    ) -> Result<(), Failed> {
         if let Some(first) = first {
             self.place(first)?;
         }
-        for (key, lowered) in files {
+        for (key, planned) in files {
             let Some(ready) = ready.get_mut(key) else {
                 continue;
             };
             let mut staged = std::mem::take(&mut ready.staged);
             // Staged with its scripts JavaScript, as which of them are
             // typed is known only once every file has its text.
-            if typed(key) {
+            if typed(key)
+                && let Some(text) = planned.written(true)
+            {
                 staged.pop();
-                let typed = Staged::new(lowered.file, &lowered.migrated(true));
-                staged.push(typed.map_err(|e| vec![said(lowered.file, &e)])?);
+                let typed = Staged::new(planned.file, &text);
+                staged.push(typed.map_err(|e| said(planned.file, &e))?);
             }
             for staged in staged {
                 self.place(staged)?;
@@ -271,15 +319,14 @@ impl Journal {
         }
         // Every file has its new text by now, so a name one rename writes
         // in a file is not written over.
-        for (key, lowered) in files {
-            let plan = match plan_ljos(&lowered.base, lowered.file) {
+        for (key, planned) in files {
+            let plan = match plan_ljos(&planned.base, planned.file) {
                 Ok(LjosPlan::Rename(plan)) => Rc::new(plan),
                 Ok(LjosPlan::NotQml | LjosPlan::Outside) => continue,
-                Ok(LjosPlan::InTheWay { to }) => return Err(vec![in_the_way(lowered.file, &to)]),
-                Err(e) => return Err(vec![e.to_string()]),
+                Ok(LjosPlan::InTheWay { to }) => return Err(in_the_way(planned.file, &to).into()),
+                Err(e) => return Err(e.to_string().into()),
             };
-            plan.apply().map_err(all_said)?;
-            self.0.push(Did::Renamed(plan.clone()));
+            self.rename(plan.clone())?;
             if let Some(ready) = ready.get_mut(key) {
                 ready.rename = Some(plan);
             }
@@ -287,15 +334,35 @@ impl Journal {
         Ok(())
     }
 
-    fn place(&mut self, staged: Staged) -> Result<(), Vec<String>> {
+    /// Makes the rename `plan`, with the files it rewrites.
+    ///
+    /// # Errors
+    /// What failed. The rename is then undone.
+    pub fn rename(&mut self, plan: Rc<LtsRename>) -> Result<(), Failed> {
+        plan.apply().map_err(|failed| {
+            let mut failed = failed.iter();
+            Failed {
+                why: (failed.next()).map_or_else(String::new, |(path, e)| said(path, e)),
+                stuck: failed.map(|(path, e)| stuck(path, e)).collect(),
+            }
+        })?;
+        self.0.push(Did::Renamed(plan));
+        Ok(())
+    }
+
+    /// Puts `staged` in its place.
+    ///
+    /// # Errors
+    /// What failed. The file is then as it was.
+    pub fn place(&mut self, staged: Staged) -> Result<(), String> {
         let path = staged.named().to_owned();
-        let placed = staged.place().map_err(|e| vec![said(&path, &e)])?;
+        let placed = staged.place().map_err(|e| said(&path, &e))?;
         self.0.push(Did::Placed(placed));
         Ok(())
     }
 
     /// Undoes what was done, the last first: what could not be.
-    fn undo(self) -> Vec<String> {
+    pub fn undo(self) -> Vec<String> {
         let mut failed = Vec::new();
         for did in self.0.into_iter().rev() {
             match did {
@@ -308,18 +375,16 @@ impl Journal {
                 }
             }
         }
-        (failed.iter())
-            .map(|(path, e)| format!("{}: could not be put back: {e}", path.display()))
-            .collect()
+        failed.iter().map(|(path, e)| stuck(path, e)).collect()
     }
 }
 
-fn said(path: &Path, e: &std::io::Error) -> String {
+pub(super) fn said(path: &Path, e: &std::io::Error) -> String {
     format!("{}: {e}", path.display())
 }
 
-fn all_said(failed: Vec<(PathBuf, std::io::Error)>) -> Vec<String> {
-    failed.iter().map(|(path, e)| said(path, e)).collect()
+fn stuck(path: &Path, e: &std::io::Error) -> String {
+    format!("{}: could not be put back: {e}", path.display())
 }
 
 fn in_the_way(file: &Path, to: &str) -> String {

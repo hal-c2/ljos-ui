@@ -560,6 +560,109 @@ fn a_write_that_fails_part_way_leaves_every_file_as_it_was() {
     assert_eq!(read(dir.path(), "app/qmldir"), qmldir);
 }
 
+/// A file in Ljós's API that imports one of Qt's modules whose types Ljós
+/// has under their names.
+const MIXED: &str = "import Ljos.Ui\nimport QtQuick.Effects\nMultiEffect { shadowEnabled: true; property url at: \"Z.qml\" }\n";
+
+/// Such a file is written with its import taken out before any file is
+/// renamed, so the new name of one after it is in the text written.
+#[test]
+fn a_new_name_is_in_the_file_whose_import_is_taken_out() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/A.qml", MIXED);
+    write(dir.path(), "app/Z.qml", USED);
+    let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+    assert_eq!(status, 0, "{out}{err}");
+    assert_eq!(names(dir.path()), ["A.ljos", "Z.ljos"]);
+    let a = read(dir.path(), "app/A.ljos");
+    assert!(a.contains("property url at: \"Z.ljos\""), "{a}");
+    assert!(!a.contains("QtQuick.Effects"), "{a}");
+}
+
+/// Everything a run writes is put back with the files it lowers: a file
+/// already in Ljós's API it writes or only renames, the module it renames
+/// to `.lts` with what imports it, and `tsconfig.json`. Nor does it say it
+/// did any of it, or leave the generated `.ljos/`.
+#[cfg(unix)]
+#[test]
+fn a_write_that_fails_part_way_leaves_what_was_written_before_it_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    // As in `a_write_that_fails_part_way_leaves_every_file_as_it_was`.
+    let listed = "module Shapes\nMixed 1.0 Mixed.qml\nOwn 1.0 Own.qml\nZ 1.0 Z.qml\n#";
+    let qmldir = format!("{listed}{}\n", "-".repeat(1022 - listed.len() - 1));
+    assert_eq!(qmldir.len(), 1022);
+    let files = [
+        ("Mixed.qml", MIXED),
+        ("Own.qml", PAD),
+        ("Z.qml", USED),
+        ("qmldir", qmldir.as_str()),
+        ("size.ts", SIZE),
+    ];
+    for (name, text) in files {
+        write(dir.path(), &format!("app/{name}"), text);
+    }
+    let run = Command::new("bash")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 1; exec \"$0\" migrate --write --json report.json app")
+        .arg(env!("CARGO_BIN_EXE_ljos"))
+        .current_dir(dir.path())
+        .output()
+        .expect("bash runs");
+    let (out, err) = (
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr),
+    );
+    assert_eq!(run.status.code(), Some(2), "{out}{err}");
+    assert!(err.contains("app/qmldir: "), "{err}");
+    assert!(
+        err.ends_with("no file is lowered: what was written is put back as it was\n"),
+        "{err}"
+    );
+    assert_eq!(out, "3 files, 0 lowered, 0 kept\n");
+    assert_eq!(names(dir.path()), files.map(|(name, _)| name));
+    for (name, text) in files {
+        assert_eq!(read(dir.path(), &format!("app/{name}")), text);
+    }
+    for made in ["tsconfig.json", "app/tsconfig.json", ".ljos", "app/.ljos"] {
+        assert!(!dir.path().join(made).exists(), "{made}: {out}{err}");
+    }
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    let entries = report["report"].as_array().unwrap();
+    assert_eq!(entries.len(), 3, "{report}");
+    assert!(entries.iter().all(|e| e["status"] == "failed"), "{report}");
+}
+
+/// A file in Ljós's API whose new name cannot be written where it is named
+/// keeps its name and is in the report as failed; the others are lowered.
+#[cfg(unix)]
+#[test]
+fn a_file_in_ljos_api_whose_name_cannot_be_rewritten_is_reported_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    let own = "import Ljos.Ui\nItem { }\n";
+    let qmldir = "module Shapes\nOwn 1.0 Own.qml\n";
+    write(dir.path(), "app/Own.qml", own);
+    write(dir.path(), "app/Z.qml", USED);
+    write(dir.path(), "app/qmldir", qmldir);
+    read_only(dir.path(), "app/qmldir");
+    let (status, out, err) = ljos(
+        dir.path(),
+        &["migrate", "--write", "--json", "report.json", "app"],
+    );
+    assert_eq!(status, 2, "{out}{err}");
+    assert!(err.contains("app/qmldir: "), "{err}");
+    assert_eq!(names(dir.path()), ["Own.qml", "Z.ljos", "qmldir"]);
+    assert_eq!(read(dir.path(), "app/Own.qml"), own);
+    assert_eq!(read(dir.path(), "app/qmldir"), qmldir);
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    let status_of = |name: &str| {
+        let entries = report["report"].as_array().unwrap();
+        let of = |e: &&serde_json::Value| e["file"].as_str().is_some_and(|f| f.ends_with(name));
+        entries.iter().find(of).map(|e| e["status"].clone())
+    };
+    assert_eq!(status_of("Own.qml"), Some("failed".into()), "{report}");
+    assert_eq!(status_of("Z.qml"), Some("lowered".into()), "{report}");
+}
+
 /// A file asked for that cannot be read is in the JSON report as failed,
 /// beside the files that could be: every file counted has its entry.
 #[test]

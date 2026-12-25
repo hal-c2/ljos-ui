@@ -5633,8 +5633,13 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   files that give it) is tried before any file is touched. A file that
   cannot have it stays Qt's, and the files it uses and that use it are
   lowered again as beside any kept file. Where a write fails even so,
-  as on a disk that fills, what was written is put back and no file is
-  lowered.
+  as on a disk that fills, no file is lowered and all the run wrote is
+  put back: the files and their names, and also the `.ts` modules it
+  renamed `.lts`, the imports that name them and `tsconfig.json`. The
+  generated `.ljos/` is written last, once the rest is. A file that
+  cannot be put back either is named on stderr (`could not be put back`),
+  with where its old text is if it was kept; the exit status is 2 both
+  ways.
 - A file whose constant ListModels became typed lists gets their row types
   in `<File>.rows.ts` beside it (§4.8), said as `would write` or `wrote`
   under the file's line. Where that module is there with other bytes, or

@@ -2144,6 +2144,35 @@ Feature: Qt's QML lowered to Ljós's API
         }
         """
 
+    # `Shadow.qml` is in Ljós's API but for one import, which is taken out before `Tile.qml`, after
+    # it, is renamed.
+    @ljos-only @headless
+    Scenario: The new name of a file is in the file whose import of Qt is taken out
+      Given the file "app/Shadow.qml":
+        """qml
+        import Ljos.Ui
+        import QtQuick.Effects
+        MultiEffect {
+          shadowEnabled: true
+          property url at: "Tile.qml"
+        }
+        """
+      And the file "app/Tile.qml":
+        """qml
+        import QtQuick
+        Rectangle { width: 20; height: 20; color: "red" }
+        """
+      When the author runs "ljos migrate --write app"
+      Then the command exits with status 0
+      And the file "app/Shadow.ljos" is:
+        """ljos
+        import Ljos.Ui
+        MultiEffect {
+          shadowEnabled: true
+          property url at: "Tile.ljos"
+        }
+        """
+
   Rule: A property Ljós's type has as a final member keeps the file
 
     # Ljós's `Item` holds its geometry, its anchor lines, its focus and its layer as final members, and
