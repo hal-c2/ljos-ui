@@ -99,5 +99,7 @@ pub(crate) const PRELUDE: &str = r##"
       throw new Error("Invalid attempt to destroy() an indestructible object");
     },
   });
+  // Qt's list of `Qt`'s names has none of the three.
+  g.__ljos_unlisted("__ljosSelf", "toString", "destroy");
 })();
 "##;

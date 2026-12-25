@@ -2787,6 +2787,17 @@ impl Engine {
         // The value types first: the prelude puts their makers on `Qt`.
         value_faces::define(&js.host).map_err(EngineError::js)?;
         self.install_custom_values(js)?;
+        // `Qt` with its enums' keys, which the scripts below add the rest to.
+        // The enums by name and the older tables have some keys in common,
+        // with the same numbers.
+        let enums = crate::qt_enums::QT_ENUMS
+            .iter()
+            .flat_map(|e| e.keys)
+            .chain(QT_ENUM_KEYS)
+            .chain(crate::qt_keys::QT_KEY_ENUMS);
+        js.host
+            .set_namespace("Qt", enums.copied(), "__ljos_unlisted", "__ljos_overQt")
+            .map_err(EngineError::js)?;
         js.host
             .eval_script("prelude", PRELUDE)
             .map_err(EngineError::js)?;
@@ -2811,11 +2822,6 @@ impl Engine {
         self.install_list_globals(js)?;
         // The `URL` and `URLSearchParams` globals: see url_global.rs.
         crate::url_global::install(js)?;
-        // The enums by name first: a key the older tables also have is
-        // written again with the same number.
-        js.host
-            .eval_script("qt-enums", &qt_enums_script())
-            .map_err(EngineError::js)?;
         Ok(())
     }
 }
@@ -2831,19 +2837,6 @@ globalThis.__ljos_module = (module) => {
   });
 };
 "#;
-
-/// The enums by name on `Qt`. The older tables come after: a key they also
-/// have is written again with the same number.
-fn qt_enums_script() -> String {
-    let keys: Vec<String> = crate::qt_enums::QT_ENUMS
-        .iter()
-        .flat_map(|e| e.keys.iter())
-        .chain(QT_ENUM_KEYS)
-        .chain(crate::qt_keys::QT_KEY_ENUMS)
-        .map(|(k, v)| format!("{k}:{v}"))
-        .collect();
-    format!("Object.assign(Qt, {{{}}});", keys.join(","))
-}
 
 /// Starts compiling the scripts [`Engine::install_globals`] runs, once per
 /// process: every script host then reads them instead of parsing them,
@@ -2866,7 +2859,6 @@ pub(crate) fn compile_globals_ahead() {
         ]
         .into_iter()
         .map(|(name, source)| (name.to_owned(), source.to_owned()))
-        .chain([("qt-enums".to_owned(), qt_enums_script())])
         .collect()
     });
 }
@@ -3457,7 +3449,8 @@ const PRELUDE: &str = r##"
     takes(1, arguments.length);
     return typeof o === "object" && o !== null && (objects.has(o) || hostObject(o));
   }
-  const Qt = {
+  // The engine made it, with the enums' keys as members no listing has.
+  const Qt = Object.assign(g.Qt, {
     rgba, hsla, hsva, btoa, atob, url, md5, escapeHtml, exit,
     enumStringToValue, enumValueToString, enumValueToStrings,
     rgb: (r, gr, b) => hostColor(to16(r), to16(gr), to16(b), 65535),
@@ -3472,13 +3465,10 @@ const PRELUDE: &str = r##"
     // formatDateTime, formatDate and formatTime write with a locale's
     // formats, so the localisation prelude (i18n.rs) defines them.
     isQtObject,
-    // The colours Qt names are numbers in QML, not colours.
-    color0: 0, color1: 1, black: 2, white: 3, darkGray: 4, gray: 5, lightGray: 6, red: 7,
-    green: 8, blue: 9, cyan: 10, magenta: 11, yellow: 12, darkRed: 13, darkGreen: 14,
-    darkBlue: 15, darkCyan: 16, darkMagenta: 17, darkYellow: 18, transparent: 19,
-  };
+  });
+  // Not Qt's, so not in its list either.
+  g.__ljos_unlisted("rgb");
   objects.add(Qt);
-  Object.defineProperty(g, "Qt", { value: Qt, writable: true, configurable: true });
 
   // What `match` and `is` are lowered to (docs/DIALECT.md §4.18), after
   // the pattern-matching proposal at ba73ffe. The engine has no

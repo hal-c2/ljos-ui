@@ -824,23 +824,19 @@ pub(crate) const PRELUDE: &str = r##"
       }),
     }),
   });
-  const define = (to, from) => {
-    for (const name of Object.keys(from)) {
-      Object.defineProperty(to, name, { value: from[name], writable: true, configurable: true });
-    }
-    return to;
-  };
-  define(Qt, makers(""));
-  // The `Qt` of one module: everything the global one has, and makers
-  // that know where the module's file is. One for each file while a script
-  // has it, so that `Q[key]` for a `key` that says `Qt` is the file's `Qt`.
+  const over = g.__ljos_overQt;
+  Object.assign(Qt, makers(""));
+  // The `Qt` of one module: everything the global one has, as its own,
+  // and makers that know where the module's file is. One for each file
+  // while a script has it, so that `Q[key]` for a `key` that says `Qt` is
+  // the file's `Qt`.
   const made_at = new Map();
   Object.defineProperty(g, "__ljos_qt", {
     value: (url) => {
       const at = String(url);
       let qt = made_at.get(at)?.deref();
       if (qt === undefined) {
-        qt = define(Object.create(Qt), makers(at));
+        qt = Object.assign(over(), makers(at));
         objects.add(qt);
         made_at.set(at, new WeakRef(qt));
       }
