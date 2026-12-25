@@ -1029,12 +1029,16 @@ pub(crate) fn moved_to(
     if at == g.in_content(pos, size)
         // Anchors along the view say where a row is, not something else.
         || crate::anchors::places(e, o, g.main)
-        || st.vt_places.borrow().contains_key(&o)
-        || st.running.borrow().iter().any(|r| r.1 == o)
+        || settling(st, o)
     {
         return None;
     }
     Some(g.in_logical(at, size))
+}
+
+/// Whether a transition of the view moves the delegate `o` to its place.
+pub(crate) fn settling(st: &ViewState, o: ObjectId) -> bool {
+    st.vt_places.borrow().contains_key(&o) || st.running.borrow().iter().any(|r| r.1 == o)
 }
 
 /// Where `row` is, logically, if it has a delegate: where the view put it,
@@ -1125,10 +1129,12 @@ fn relay(e: &Engine, st: &ViewState, d: &ViewDelegates, g: &Geo, sections: bool)
     match front {
         Some((s, p)) if !turned && d.index_of(p.1) == Some(p.0) => {
             let moved = moved_to(e, st, g, &p);
-            if loose || moved.is_some() {
+            if loose || moved.is_some() || g.grid && st.start.get() != 0.0 {
                 let at = moved.unwrap_or(p.2);
                 if g.grid {
-                    st.start.set(at - s.line as f64 * was.cell_main);
+                    // The lines before it are as many and as long as the
+                    // cells make them now.
+                    st.start.set(at - g.line_of(p.0) as f64 * g.cell_main);
                 } else {
                     // A row under a heading goes back under it.
                     let top = if s.lead > 0.0 { s.top() } else { at };

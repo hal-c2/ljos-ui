@@ -259,6 +259,116 @@ Feature: Rows that something else than their view moved
         | GridView | cellWidth: 100; cellHeight: 20 | [1]          | 2   | 40  |
         | GridView | cellWidth: 100; cellHeight: 20 | [0, 1, 2, 3] | 10  | 200 |
 
+    Scenario Outline: The first cell there is stays where it was moved to when <what>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got
+          GridView {
+            id: view
+            width: 90; height: 100; cellWidth: 30; cellHeight: 20; cacheBuffer: 0; model: 60
+            delegate: Item { width: 30; height: 20 }
+          }
+          function at() { return [6, 7, 8, 9].map(i => view.itemAtIndex(i)).map(o => `${o.x},${o.y}`).join(" ") }
+          Component.onCompleted: {
+            view.forceLayout()
+            view.contentY = 59
+            view.forceLayout()
+            for (const i of [6, 7, 8]) view.itemAtIndex(i).y += 7
+            <act>
+            view.forceLayout()
+            got = `${at()} from ${view.originY}`
+          }
+        }
+        """
+      Then the property "got" of "root" is "<rows>"
+
+      Examples:
+        | what                             | act                                                           | rows                           |
+        | the cells get taller             | view.cellHeight = 26                                          | 0,47 30,47 60,47 0,73 from -5  |
+        | the cells get lower              | view.cellHeight = 16                                          | 0,47 30,47 60,47 0,63 from 15  |
+        | the cells get wider              | view.cellWidth = 45                                           | 0,47 45,47 0,67 45,67 from -13 |
+        | the view gets narrower           | view.width = 60                                               | 0,47 30,47 0,67 30,67 from -13 |
+        | the cells get taller, then wider | view.cellHeight = 26; view.forceLayout(); view.cellWidth = 45 | 0,47 45,47 0,73 45,73 from -31 |
+
+    Scenario Outline: The cell at a point of a grid with <what> is the one that is there
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got
+          GridView {
+            id: view
+            width: 90; height: 60; cellWidth: 30; cellHeight: 20; cacheBuffer: 0; model: 30
+            <settings>
+            delegate: Item { width: <size>; height: <size> }
+          }
+          function at(x, y) {
+            const row = view.indexAt(x, y)
+            if (view.itemAt(x, y) !== view.itemAtIndex(row)) throw new Error("itemAt")
+            return row
+          }
+          Component.onCompleted: {
+            view.forceLayout()
+            <act>
+            got = <points>.map(p => at(...p)).join(" ")
+          }
+        }
+        """
+      Then the property "got" of "root" is "<rows>"
+
+      Examples:
+        | what                                | settings                                      | size | act                                                                                  | points                                                  | rows           |
+        | nothing moved                       |                                               | 20   |                                                                                      | [[5, 5], [35, 19], [35, 20], [5, 90], [-1, 5], [90, 5]] | 0 1 4 -1 -1 -1 |
+        | delegates smaller than it           |                                               | 5    |                                                                                      | [[1, 1], [29, 19], [30, 19], [29, 20]]                  | 0 0 1 3        |
+        | delegates larger than it            |                                               | 50   |                                                                                      | [[1, 1], [29, 19], [30, 19], [29, 20]]                  | 0 0 1 3        |
+        | the first one moved down            |                                               | 20   | view.itemAtIndex(0).y = 7                                                            | [[5, 5], [5, 8], [29, 26], [5, 27], [35, 5]]            | -1 0 0 3 1     |
+        | the first one moved right           |                                               | 20   | view.itemAtIndex(0).x = 7                                                            | [[3, 5], [8, 5], [36, 5], [38, 5]]                      | -1 0 0 1       |
+        | a later one moved right             |                                               | 20   | view.itemAtIndex(4).x = 47                                                           | [[32, 25], [48, 25], [76, 25], [78, 25]]                | -1 4 4 5       |
+        | one of the next line down           |                                               | 20   | view.itemAtIndex(3).y = 27                                                           | [[5, 22], [5, 28], [5, 45], [5, 47]]                    | -1 3 3 6       |
+        | the first one held by a line        |                                               | 20   | const o = view.itemAtIndex(1); o.anchors.top = o.parent.top; o.anchors.topMargin = 7 | [[35, 3], [35, 8], [35, 25], [35, 28]]                  | -1 1 1 4       |
+        | one moved, from the bottom          | verticalLayoutDirection: GridView.BottomToTop | 20   | view.itemAtIndex(0).y -= 7                                                           | [[5, -3], [5, -8], [5, -26], [5, -28]]                  | -1 0 0 3       |
+        | one moved, from the right           | layoutDirection: Qt.RightToLeft               | 20   | view.itemAtIndex(0).x -= 7                                                           | [[5, 5], [52, 5], [54, 5], [82, 5], [84, 5]]            | 2 1 0 0 -1     |
+        | one moved, down its columns         | flow: GridView.FlowTopToBottom                | 20   | view.itemAtIndex(0).x = 7                                                            | [[3, 5], [8, 5], [36, 5], [38, 5]]                      | -1 0 0 3       |
+        | the first one moved, laid out again |                                               | 20   | view.itemAtIndex(0).y = 7; view.cellHeight = 26; view.forceLayout()                  | [[5, 5], [5, 8], [5, 32], [5, 34]]                      | -1 0 0 3       |
+
+    Scenario Outline: A row of a <view> that a transition moves is at the point it goes to
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got
+          ListModel { id: rows }
+          <view> {
+            id: view
+            width: 90; height: 60; model: rows
+            <settings>
+            displaced: Transition { NumberAnimation { properties: "x,y"; duration: 60000 } }
+            delegate: Item { width: 30; height: 20 }
+          }
+          Component.onCompleted: { for (let n = 0; n < 9; n++) rows.append({ n }) }
+          Timer {
+            interval: 50; running: true
+            onTriggered: {
+              rows.insert(0, { n: 9 })
+              view.forceLayout()
+              got = [[5, 5], [35, 5], [65, 5], [5, 25], [35, 25], [5, 45]].map(p => view.indexAt(...p)).join(" ")
+            }
+          }
+        }
+        """
+      When 200 milliseconds pass
+      Then the property "got" of "root" is "<rows>"
+
+      Examples:
+        | view     | settings                      | rows           |
+        | ListView |                               | 0 -1 -1 1 -1 2 |
+        | GridView | cellWidth: 30; cellHeight: 20 | 0 1 2 3 4 6    |
+
     Scenario: A heading stays when its row is moved, and the row goes back under it
       Given the QML:
         """qml
