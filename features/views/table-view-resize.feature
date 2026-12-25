@@ -9,7 +9,8 @@ Feature: Resizing a TableView's columns and rows
   setColumnWidth and setRowHeight give a column or a row an explicit
   size, which the next layout takes instead of the delegates' implicit
   one: 0 hides it, and a negative size takes the explicit size away. A
-  columnWidthProvider or rowHeightProvider still wins. A view synced to
+  columnWidthProvider or rowHeightProvider still wins. A column (row)
+  that is moved takes its explicit size along. A view synced to
   another shares the explicit sizes of the synced directions with it.
   With resizableColumns (resizableRows) the user drags the end of a
   column (row) to resize it: the press is the view's within 4 of the
@@ -84,6 +85,32 @@ Feature: Resizing a TableView's columns and rows
     Then the property "out" of "root" is "-1,-1,-1,-1"
     When the method "sizes" of "root" is called
     Then the property "out" of "root" is "100,100,100,-1,30,30"
+
+  Scenario: A column or row that is moved takes its explicit size along
+    Given the QML:
+      """qml
+      import QtQuick
+      Sized {
+        function size() { tv.setColumnWidth(0, 40); tv.setRowHeight(0, 60) }
+        function move() { tv.moveColumn(0, 2); tv.moveRow(0, 1) }
+        function sizeMoved() { tv.setColumnWidth(0, 70); tv.setRowHeight(0, 50) }
+        function back() { tv.clearColumnReordering(); tv.clearRowReordering() }
+      }
+      """
+    When 50 milliseconds pass
+    And the method "size" of "root" is called
+    And the method "move" of "root" is called
+    And 100 milliseconds pass
+    And the method "sizes" of "root" is called
+    Then the property "out" of "root" is "100,100,40,100,30,60"
+    When the method "sizeMoved" of "root" is called
+    And 100 milliseconds pass
+    And the method "sizes" of "root" is called
+    Then the property "out" of "root" is "70,100,40,100,50,60"
+    When the method "back" of "root" is called
+    And 100 milliseconds pass
+    And the method "sizes" of "root" is called
+    Then the property "out" of "root" is "40,70,100,100,60,50"
 
   Scenario: A size provider wins over an explicit size, which stays
     Given the QML:

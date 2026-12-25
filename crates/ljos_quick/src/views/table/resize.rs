@@ -37,7 +37,8 @@ const LEAST: f64 = 0.001;
 /// What a table view keeps of its explicit sizes and of a resize.
 #[derive(Debug, Default)]
 pub(crate) struct ResizeState {
-    /// The explicit column widths, then row heights.
+    /// The explicit column widths, then row heights, by the model's column
+    /// and row: a column takes its width along when it is moved (qml6).
     explicit: [RefCell<HashMap<usize, f64>>; 2],
     /// The column, then the row, a press resizes.
     grab: Cell<[Option<Line>; 2]>,
@@ -80,6 +81,15 @@ fn owner(e: &Engine, view: ObjectId, axis: usize) -> ObjectId {
     at
 }
 
+/// The model's column or row that line `i` of the view shows.
+fn logical(st: &TableState, axis: usize, i: usize) -> usize {
+    if axis == COLUMNS {
+        st.cells.logical_column(i)
+    } else {
+        st.cells.logical_row(i)
+    }
+}
+
 /// Gives line `i` along `axis` the explicit size `size`; a negative
 /// size takes it away.
 pub(crate) fn set(e: &Engine, view: ObjectId, axis: usize, i: usize, size: f64) {
@@ -87,6 +97,7 @@ pub(crate) fn set(e: &Engine, view: ObjectId, axis: usize, i: usize, size: f64) 
         return;
     };
     {
+        let i = logical(&st, axis, i);
         let mut sizes = st.resize.explicit[axis].borrow_mut();
         if size >= 0.0 {
             sizes.insert(i, size);
@@ -100,12 +111,13 @@ pub(crate) fn set(e: &Engine, view: ObjectId, axis: usize, i: usize, size: f64) 
 /// The explicit size of line `i` along `axis`, -1 for none.
 pub(crate) fn explicit(e: &Engine, view: ObjectId, axis: usize, i: usize) -> f64 {
     state_of(e, owner(e, view, axis))
-        .and_then(|st| st.resize.explicit[axis].borrow().get(&i).copied())
+        .and_then(|st| own(&st, axis, i))
         .unwrap_or(-1.0)
 }
 
 /// The explicit size `st`'s own layout takes for line `i` along `axis`.
 pub(crate) fn own(st: &TableState, axis: usize, i: usize) -> Option<f64> {
+    let i = logical(st, axis, i);
     st.resize.explicit[axis].borrow().get(&i).copied()
 }
 
