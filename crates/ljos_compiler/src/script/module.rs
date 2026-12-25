@@ -307,6 +307,43 @@ impl<'s> Eraser<'s> {
         }
     }
 
+    /// Blank a type that ends an expression, from `start` to `end`, with a
+    /// `;` where a statement ends with it and the next line would go on
+    /// with the statement.
+    fn blank_last(&mut self, start: u32, end: u32) {
+        if !crate::js::runs_on(self.source, end) {
+            return self.blank(start, end);
+        }
+        let mut text = blanked(&self.source[start as usize..end as usize]);
+        text.pop();
+        self.replace(Span::new(start, end), format!(";{text}"));
+    }
+
+    /// Blank the types of an arrow function that go over lines. JavaScript
+    /// lets no line end between `async` and the parentheses, nor between
+    /// them and `=>`, so they take the places of the first and the last
+    /// type, and the line breaks are inside them.
+    fn blank_arrow(&mut self, it: &ArrowFunctionExpression<'_>) {
+        let source = self.source;
+        let over_lines = |span: Span| {
+            let text = &source[span.start as usize..span.end as usize];
+            text.contains(crate::js::LINE_ENDS)
+                .then(|| (span, blanked(text)))
+        };
+        let (open, close) = (it.params.span.start, it.params.span.end - 1);
+        if let Some(types) = &it.type_parameters
+            && let Some((span, text)) = over_lines(Span::new(types.span.start, open + 1))
+        {
+            self.replace(span, format!("({}", &text[1..]));
+        }
+        if let Some(returns) = &it.return_type
+            && let Some((span, mut text)) = over_lines(Span::new(close, returns.span.end))
+        {
+            text.pop();
+            self.replace(span, format!("{text})"));
+        }
+    }
+
     fn replace(&mut self, span: Span, text: String) {
         self.edits.push(Edit {
             span,
@@ -692,6 +729,7 @@ impl<'a> Visit<'a> for Eraser<'_> {
     }
 
     fn visit_arrow_function_expression(&mut self, it: &ArrowFunctionExpression<'a>) {
+        self.blank_arrow(it);
         self.functions += 1;
         walk::walk_arrow_function_expression(self, it);
         self.functions -= 1;
@@ -843,12 +881,12 @@ impl<'a> Visit<'a> for Eraser<'_> {
     }
 
     fn visit_ts_as_expression(&mut self, it: &TSAsExpression<'a>) {
-        self.blank(it.expression.span().end, it.span.end);
+        self.blank_last(it.expression.span().end, it.span.end);
         self.visit_expression(&it.expression);
     }
 
     fn visit_ts_satisfies_expression(&mut self, it: &TSSatisfiesExpression<'a>) {
-        self.blank(it.expression.span().end, it.span.end);
+        self.blank_last(it.expression.span().end, it.span.end);
         self.visit_expression(&it.expression);
     }
 
@@ -923,9 +961,15 @@ fn quoted_key(name: &str) -> String {
     }
 }
 
-/// `source` with the edits made, a blank keeping each line break and
-/// putting a space for every other character. An edit inside one already
-/// made is part of it.
+/// `text` with a space for every character but its line breaks.
+fn blanked(text: &str) -> String {
+    text.chars()
+        .map(|c| if c == '\n' || c == '\r' { c } else { ' ' })
+        .collect()
+}
+
+/// `source` with the edits made, what is erased `blanked`. An edit inside
+/// one already made is part of it.
 fn apply(source: &str, mut edits: Vec<Edit>) -> String {
     edits.sort_by_key(|edit| (edit.span.start, std::cmp::Reverse(edit.span.end)));
     let mut out = String::with_capacity(source.len());
@@ -939,11 +983,7 @@ fn apply(source: &str, mut edits: Vec<Edit>) -> String {
         out.push_str(&source[at..start]);
         match edit.text {
             Some(text) => out.push_str(&text),
-            None => out.extend(
-                source[start..end]
-                    .chars()
-                    .map(|c| if c == '\n' || c == '\r' { c } else { ' ' }),
-            ),
+            None => out.push_str(&blanked(&source[start..end])),
         }
         at = end;
     }
@@ -1543,6 +1583,42 @@ mod tests {
         assert_eq!(lines[6].trim(), "const n = label");
         let exports: Vec<&str> = out.exports.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(exports, ["only", "label"]);
+    }
+
+    #[test]
+    fn an_arrow_s_types_over_lines_leave_an_arrow() {
+        for (written, runs) in [
+            (
+                "const f = (a: number): {\n  x: number\n} => ({ x: a })",
+                "const f = (a············\n···········\n) => ({ x: a })",
+            ),
+            (
+                "const f = async <\n  T\n>(a: T): Promise<T> => a",
+                "const f = async (\n···\n··a···)············ => a",
+            ),
+            ("const f = (): T => 1", "const f = ()··· => 1"),
+        ] {
+            let out = erased(written);
+            assert!(out.faults.is_empty(), "{:?}", out.faults);
+            assert_eq!(out.text, runs.replace('·', " "));
+            assert!(parsed(&out.text, SourceType::mjs()).1, "{}", out.text);
+        }
+    }
+
+    #[test]
+    fn a_statement_a_type_ends_does_not_run_on_into_the_next_line() {
+        for next in ["[1].length", "(g)()", "`x`.length"] {
+            for kind in ["as", "satisfies"] {
+                assert_eq!(
+                    erased(&format!("let b = a {kind} T // why\n{next}\n")).text,
+                    format!("let b = a;{} // why\n{next}\n", " ".repeat(kind.len() + 2))
+                );
+            }
+        }
+        assert_eq!(
+            erased("let b = a satisfies T\n+ 1\n").text,
+            format!("let b = a{}\n+ 1\n", " ".repeat(12))
+        );
     }
 
     #[test]
