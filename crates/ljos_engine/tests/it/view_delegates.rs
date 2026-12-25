@@ -1319,11 +1319,7 @@ fn a_model_is_told_of_the_views_that_come_and_go() {
     let root = h.load(SHARED);
     let e = &h.engine;
     let rows = shared_rows(&h, root, None);
-    let told: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
-    let log = told.clone();
-    rows.on_views(Some(Rc::new(move |_: &Engine, view| {
-        log.borrow_mut().push(view);
-    })));
+    let told = views_told(&rows);
     let (first, list) = view_of(&h, root, &rows);
     let (second, _other) = view_of(&h, root, &rows);
     assert_eq!(*told.borrow(), [first, second]);
@@ -1332,6 +1328,101 @@ fn a_model_is_told_of_the_views_that_come_and_go() {
     list.set_source(e, None, None);
     e.destroy_now(second);
     assert_eq!(*told.borrow(), [first, second, first, second]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// The views `rows` is told of from now on, in order.
+fn views_told(rows: &DelegateRows) -> Rc<RefCell<Vec<ObjectId>>> {
+    let told: Rc<RefCell<Vec<ObjectId>>> = Rc::default();
+    let log = told.clone();
+    rows.on_views(Some(Rc::new(move |_: &Engine, view| {
+        log.borrow_mut().push(view);
+    })));
+    told
+}
+
+#[test]
+fn a_model_is_told_of_the_views_of_a_proxy_that_come_and_go() {
+    let h = engine();
+    let (root, rows, proxy) = turned_around(&h);
+    let e = &h.engine;
+    let told = views_told(&rows);
+    let (first, list, _) = view_over(&h, root, proxy.clone());
+    let (second, _other, _) = view_over(&h, root, proxy.clone());
+    assert_eq!(*told.borrow(), [first, second]);
+    let (mut showing, mut both) = (e.views_showing(&*rows), [first, second]);
+    showing.sort_unstable();
+    both.sort_unstable();
+    assert_eq!(showing, both);
+    // The proxy's row 0 is their row 2.
+    assert_eq!(e.row_shown(first, &*proxy, 0), Some(0));
+    assert_eq!(e.row_shown(first, &*rows, 0), Some(2));
+    assert_eq!(e.row_shown(first, &*rows, 3), None);
+
+    list.set_source(e, None, None);
+    e.destroy_now(second);
+    assert_eq!(*told.borrow(), [first, second, first, second]);
+    assert!(e.views_showing(&*rows).is_empty());
+    assert_eq!(e.row_shown(first, &*rows, 0), None);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_model_is_told_of_the_views_of_a_proxy_that_gets_or_loses_it() {
+    let h = engine();
+    let (root, rows, proxy) = turned_around(&h);
+    let e = &h.engine;
+    let pm = h.find(root, "pm");
+    let source = h.get(pm, "model");
+    let (taker_owner, _taker, placed) = taker_over(&h, root, rows.clone());
+    placed.log.borrow_mut().clear();
+    let (owner, list, _) = view_over(&h, root, proxy.clone());
+    let (top, _) = list.request(e, 0, Urgency::Now).expect("row 0");
+    // Out of sight, it is left to the list for as long as that has them.
+    assert!(!list.release(e, top, false));
+    assert!(placed.log.borrow().is_empty());
+
+    let told = views_told(&rows);
+    h.set(pm, "model", Value::Null);
+    assert_eq!(*told.borrow(), [owner]);
+    assert_eq!(e.views_showing(&*rows), [taker_owner]);
+    assert_eq!(*placed.log.borrow(), ["added2"], "it went back");
+    assert_eq!(rows.delegate_shower(e, top), Some(taker_owner));
+    assert_eq!(list.count(), 0);
+
+    h.set(pm, "model", source);
+    assert_eq!(*told.borrow(), [owner, owner]);
+    assert_eq!(list.request(e, 0, Urgency::Now).map(|r| r.0), Some(top));
+    assert_eq!(rows.delegate_shower(e, top), Some(owner));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_view_shows_the_delegates_a_proxy_gets_later() {
+    let h = engine();
+    let (root, rows, proxy) = turned_around(&h);
+    let e = &h.engine;
+    let pm = h.find(root, "pm");
+    let source = h.get(pm, "model");
+    let labels = Labels::of(2);
+    let plain = model_object(&h, root, &labels);
+    for (key, first) in [(8, Value::Null), (9, Value::Object(plain))] {
+        h.set(pm, "model", first);
+        // Neither view was given a delegate, so they have no rows yet.
+        let (_, list, _) = view_over(&h, root, proxy.clone());
+        let (owner, each, _) = taker_over(&h, root, proxy.clone());
+        labels.insert(e, 0, key);
+        assert_eq!((list.count(), each.count()), (0, 0));
+        assert_eq!(list.request(e, 0, Urgency::Now), None);
+
+        h.set(pm, "model", source.clone());
+        assert_eq!((list.count(), each.count()), (3, 3));
+        let row = each.object_at(0).expect("row 0");
+        assert_eq!(rows.shared_delegate(e, 2), Some((row, true)));
+        assert_eq!(rows.delegate_shower(e, row), Some(owner));
+        each.set_source(e, None, None);
+        list.set_source(e, None, None);
+    }
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

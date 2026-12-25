@@ -36,7 +36,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::list::LjosList;
-use crate::model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey};
+use crate::model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, same_model};
 use crate::value::Value;
 use crate::{LjosObject, ljos_impl};
 
@@ -601,6 +601,7 @@ impl ProxyState {
             }));
             (m, id)
         });
+        let before = self.model();
         let takers: Vec<_> = self
             .takers
             .borrow()
@@ -621,6 +622,24 @@ impl ProxyState {
         let (order, at) = self.build(engine);
         self.set_order(order, at);
         self.listeners.emit(engine, &ModelChange::ModelReset);
+        self.tell_sources(engine, before);
+    }
+
+    /// Tells the source the proxy had `before` and the one it has now of
+    /// the proxy's views, which went from the one and came to the other.
+    fn tell_sources(&self, engine: &Engine, before: Option<Rc<dyn ItemModel>>) {
+        let now = self.model();
+        if same_model(before.as_ref(), now.as_ref()) {
+            return;
+        }
+        for view in engine.views_showing(self) {
+            if let Some(m) = &before {
+                m.wants_none_back(engine, view);
+            }
+            for m in before.iter().chain(&now) {
+                m.views_changed(engine, view);
+            }
+        }
     }
 
     /// Watches the sorters and filters not watched yet, so a change
@@ -672,6 +691,16 @@ impl ItemModel for ProxyState {
         }
     }
 
+    fn can_fetch_more(&self) -> bool {
+        self.model().is_some_and(|m| m.can_fetch_more())
+    }
+
+    fn fetch_more(&self, engine: &Engine) {
+        if let Some(m) = self.model() {
+            m.fetch_more(engine);
+        }
+    }
+
     fn row_key(&self, row: usize) -> RowKey {
         self.order.borrow().get(row).copied().unwrap_or(RowKey::MAX)
     }
@@ -698,9 +727,12 @@ impl ItemModel for ProxyState {
 
     fn delegate_source(&self) -> crate::model::DelegateSource {
         // The source's own say in its delegates (an `ObjectModel`'s
-        // items, a `DelegateModel`'s component) goes through.
+        // items, a `DelegateModel`'s component) goes through. It may
+        // come after the view: without one there may yet be a delegate.
         self.model()
-            .map_or(crate::model::DelegateSource::View, |m| m.delegate_source())
+            .map_or(crate::model::DelegateSource::Component(None), |m| {
+                m.delegate_source()
+            })
     }
 
     fn delegate_allocated(&self, engine: &Engine, row: usize, object: ObjectId) {
@@ -713,6 +745,11 @@ impl ItemModel for ProxyState {
         if let (Some(m), Some(at)) = (self.model(), self.source_at(row)) {
             m.delegate_made(engine, at, object);
         }
+    }
+
+    fn delegate_retained(&self, engine: &Engine, object: ObjectId) -> bool {
+        self.holding(object)
+            .is_some_and(|m| m.delegate_retained(engine, object))
     }
 
     fn delegate_gone(&self, engine: &Engine, object: ObjectId) {
@@ -775,6 +812,20 @@ impl ItemModel for ProxyState {
         if let Some(m) = self.model() {
             m.wants_none_back(engine, holder);
         }
+    }
+
+    fn views_changed(&self, engine: &Engine, view: ObjectId) {
+        if let Some(m) = self.model() {
+            m.views_changed(engine, view);
+        }
+    }
+
+    fn delegates_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.model()
+    }
+
+    fn row_behind(&self, row: usize) -> Option<usize> {
+        self.source_at(row)
     }
 
     fn shows_delegate(&self, engine: &Engine, object: ObjectId, holder: ObjectId) -> bool {

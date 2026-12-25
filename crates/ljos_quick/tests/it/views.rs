@@ -1209,7 +1209,14 @@ Item {
 "##;
 
 fn hidden_persisted_delegate(e: &Engine) -> (ObjectId, ObjectId, ObjectId, ObjectId, QuickScene) {
-    let root = load(e, PERSISTED_DELEGATES);
+    hidden_persisted_delegate_of(e, PERSISTED_DELEGATES)
+}
+
+fn hidden_persisted_delegate_of(
+    e: &Engine,
+    qml: &str,
+) -> (ObjectId, ObjectId, ObjectId, ObjectId, QuickScene) {
+    let root = load(e, qml);
     let (view, dm) = (find(e, root, "view"), find(e, root, "dm"));
     let mut s = settled(e, root);
     let delegate = row(e, view, "ra");
@@ -1236,6 +1243,22 @@ fn hidden_persisted_delegate_is_destroyed_when_persistence_ends() {
     assert!(!e.is_alive(delegate));
     assert_eq!(num(&e, root, "gone"), 1.0);
     assert!(e.object_count() < before);
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
+fn a_proxy_between_leaves_a_persisted_delegate_to_its_model() {
+    let e = engine();
+    let given = "model: dm }";
+    assert!(PERSISTED_DELEGATES.contains(given));
+    let between = "model: SortFilterProxyModel { model: dm } }";
+    let qml = PERSISTED_DELEGATES.replace(given, between);
+    let (root, _view, _dm, delegate, mut s) = hidden_persisted_delegate_of(&e, &qml);
+    e.invoke_by_name(root, "release", &[]).unwrap();
+    s.frame(&e, Time::from_millis(2000));
+    s.frame(&e, Time::from_millis(2016));
+    assert!(!e.is_alive(delegate));
+    assert_eq!(num(&e, root, "gone"), 1.0);
     assert_eq!(warnings(&e), Vec::<String>::new());
 }
 

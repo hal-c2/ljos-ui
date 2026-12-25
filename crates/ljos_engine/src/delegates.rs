@@ -270,7 +270,24 @@ struct Later {
     at: Option<usize>,
 }
 
+/// Whether something can make the delegates of `model` in a view given
+/// `component`: a model that brings them needs none.
+fn has_delegate(model: &Rc<dyn ItemModel>, component: Option<ObjectId>) -> bool {
+    component.is_some() || model.delegate_source() != DelegateSource::View
+}
+
+/// Whether `model` may bring delegates later: it hands on those of a model
+/// that may be another by then.
+fn may_get_one(model: &Rc<dyn ItemModel>) -> bool {
+    model.delegates_from().is_some()
+}
+
 impl State {
+    /// Whether there are no rows as nothing can make their delegates.
+    fn lacks_delegate(&self, model: &Rc<dyn ItemModel>) -> bool {
+        !has_delegate(model, self.component)
+    }
+
     fn position(&self, id: u64) -> Option<usize> {
         let near = self.near.get();
         let is = |i: usize| self.rows.get(i).is_some_and(|r| r.id == id);
@@ -466,9 +483,7 @@ impl Delegates {
             // What hears of it runs once the new model is in.
             let rows: Weak<dyn RowsView> = Rc::<Shared>::downgrade(s);
             engine.note_shown_model(s.owner, model.as_ref(), rows);
-            // A model that brings its delegates needs no component.
-            let model = model
-                .filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
+            let model = model.filter(|m| has_delegate(m, component) || may_get_one(m));
             // Measured on Qt 6.11: a new delegate takes the old objects
             // away as clearing the model would; a new model leaves them
             // their index and goes in the view's order.
@@ -589,7 +604,8 @@ impl Shared {
     fn populate(s: &Rc<Shared>, engine: &Engine) {
         let ids = {
             let mut st = s.state.borrow_mut();
-            let n = st.model.as_ref().map_or(0, |m| m.row_count());
+            let model = st.model.as_ref().filter(|m| !st.lacks_delegate(m));
+            let n = model.map_or(0, |m| m.row_count());
             st.placeholders(0, n)
         };
         s.host.count_changed(engine, ids.len());
@@ -1117,6 +1133,13 @@ impl Shared {
 
     fn on_change(s: &Rc<Shared>, engine: &Engine, change: &ModelChange) {
         if !engine.is_alive(s.owner) {
+            return;
+        }
+        let no_rows = {
+            let st = s.state.borrow();
+            st.model.as_ref().is_some_and(|m| st.lacks_delegate(m))
+        };
+        if no_rows && !matches!(change, ModelChange::ModelReset) {
             return;
         }
         match change {
@@ -1941,8 +1964,7 @@ impl ViewDelegates {
         // model is in.
         engine.batch(|| {
             engine.note_shown_model(s.owner, model.as_ref(), rows);
-            let model = model
-                .filter(|m| component.is_some() || m.delegate_source() != DelegateSource::View);
+            let model = model.filter(|m| has_delegate(m, component) || may_get_one(m));
             s.destroy_all(engine);
             let old = {
                 let mut st = s.state.borrow_mut();
@@ -1970,12 +1992,14 @@ impl ViewDelegates {
     /// The number of rows. None while nothing can make their delegates.
     pub fn count(&self) -> usize {
         let st = self.shared.state.borrow();
-        match &st.model {
-            Some(m) if m.delegate_source() == DelegateSource::Component(None) => {
+        let Some(m) = &st.model else {
+            return 0;
+        };
+        match m.delegate_source() {
+            DelegateSource::View | DelegateSource::Component(None) => {
                 usize::from(st.component.is_some()) * m.row_count()
             }
-            Some(m) => m.row_count(),
-            None => 0,
+            _ => m.row_count(),
         }
     }
 
