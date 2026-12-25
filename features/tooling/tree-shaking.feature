@@ -1162,6 +1162,19 @@ Feature: A program built from a directory carries only what its files reach
         | message |
         | Open    |
 
+    Scenario: A file that takes t from the prelude keeps its messages
+      Given the file "Main.ljos":
+        """ljos
+        Item {
+          property bool shut: false
+          Text { text: shut ? t`Close` : "" }
+        }
+        """
+      When the project is packed shaken
+      Then the pack's catalogue "is" carries the messages:
+        | message |
+        | Close   |
+
     Scenario: A build that does not shake keeps every message
       When the project is packed
       Then the pack's catalogue "is" carries the messages:

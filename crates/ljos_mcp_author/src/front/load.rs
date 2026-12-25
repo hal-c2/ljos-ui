@@ -21,7 +21,7 @@ use ljos_front::{
 };
 
 /// Whether the file at `path` is written in Ljós's API (`.ljos`).
-fn is_ljos(path: &Path) -> bool {
+pub(super) fn is_ljos(path: &Path) -> bool {
     matches!(
         ljos_ir::files::Dialect::of(&path.to_string_lossy()),
         Some(ljos_ir::files::Dialect::Ljos)
@@ -149,18 +149,13 @@ impl<'r> Loader<'r> {
         self.open_modules.contains(uri)
     }
 
-    /// Records the file at `path`, which the caller already parsed.
-    pub fn insert(&mut self, key: &str, path: &Path, summary: Option<Summary>) {
+    /// Records the file `key`, which the caller already parsed.
+    pub fn insert(&mut self, key: &str, summary: Option<Summary>) {
         if !self.added.insert(key.to_owned()) {
             return;
         }
         match summary {
-            Some(mut summary) => {
-                // A `.ljos` file has the prelude (DIALECT.md §4.24), which
-                // its summary alone does not know.
-                summary.ljos = is_ljos(path);
-                self.project.insert(key, summary);
-            }
+            Some(summary) => self.project.insert(key, summary),
             None => self.mark_broken(key),
         }
     }

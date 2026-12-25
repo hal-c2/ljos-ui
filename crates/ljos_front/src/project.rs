@@ -16,7 +16,7 @@ use ljos_syntax::{
 };
 use oxc_ast_visit::Visit;
 
-use crate::{Code, Error, oracle::TypeOracle, scope::unqualified};
+use crate::{Code, Error, imports::PRELUDE, oracle::TypeOracle, scope::unqualified};
 
 /// The files of a project, by the key each is added under: its path from the
 /// project's root without `.qml` (`content/Clock`).
@@ -108,6 +108,15 @@ impl Summary {
     /// without importing them.
     pub fn prelude(&self) -> bool {
         self.ljos && !self.prelude_none
+    }
+
+    /// Whether the file has the names of the module `uri` as they are: it
+    /// imports the module, not `as` a name, or has it from the prelude.
+    pub fn sees(&self, uri: &str) -> bool {
+        (self.prelude() && PRELUDE.contains(&uri))
+            || self.imports.iter().any(|import| {
+                import.alias.is_none() && matches!(&import.source, Source::Module(m) if m == uri)
+            })
     }
 
     /// The import that gives the file the name `local` by name, and the
@@ -542,6 +551,17 @@ impl Project {
     /// [`is_partial`](Self::is_partial) is true of it, so that whoever reads
     /// its members knows more may have been declared.
     pub fn add(&mut self, name: &str, source: &str) -> Result<(), Vec<Error>> {
+        self.read(name, source, false)
+    }
+
+    /// Adds the `.ljos` file `name`, as [`add`](Self::add) does: it sees the
+    /// prelude, and what it imports by TC39's forms is resolved as
+    /// [`crate::imports`] says.
+    pub fn add_ljos(&mut self, name: &str, source: &str) -> Result<(), Vec<Error>> {
+        self.read(name, source, true)
+    }
+
+    fn read(&mut self, name: &str, source: &str, ljos: bool) -> Result<(), Vec<Error>> {
         let allocator = Allocator::default();
         let parsed = ljos_syntax::parse(&allocator, source);
         let is_ok = parsed.is_ok();
@@ -564,23 +584,12 @@ impl Project {
             self.diagnostics.insert(name.to_string(), errors.clone());
             return Err(errors);
         }
-        self.insert(name, summarize(&parsed.document));
+        self.insert(name, summarize(&parsed.document, ljos));
         if is_ok {
             return Ok(());
         }
         self.diagnostics.insert(name.to_string(), errors.clone());
         Err(errors)
-    }
-
-    /// Adds the `.ljos` file `name`, as [`add`](Self::add) does: it sees the
-    /// prelude, and what it imports by TC39's forms is resolved as
-    /// [`crate::imports`] says.
-    pub fn add_ljos(&mut self, name: &str, source: &str) -> Result<(), Vec<Error>> {
-        let added = self.add(name, source);
-        if let Some(summary) = self.files.get_mut(name) {
-            summary.ljos = true;
-        }
-        added
     }
 
     /// Adds a summary. The file is taken to have parsed whole.
@@ -898,8 +907,9 @@ impl Project {
     }
 }
 
-/// What a parsed file says, as far as the other files care.
-pub fn summarize(document: &LjosDocument<'_>) -> Summary {
+/// What a parsed file says, as far as the other files care. `ljos` is
+/// whether it is a `.ljos` file, which its text does not say.
+pub fn summarize(document: &LjosDocument<'_>, ljos: bool) -> Summary {
     let mut summary = Summary {
         imports: document
             .imports
@@ -919,7 +929,7 @@ pub fn summarize(document: &LjosDocument<'_>) -> Summary {
             .any(|pragma| pragma.name == "Singleton"),
         is_bound: pragma_says(document, "ComponentBehavior", "Bound"),
         shapes: Vec::new(),
-        ljos: false,
+        ljos,
         prelude_none: pragma_says(document, "Prelude", "none"),
         rootless: document.rootless,
         module_imports: document

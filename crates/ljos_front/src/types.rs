@@ -786,13 +786,9 @@ impl<'p, O: TypeOracle> Types<'p, O> {
     /// Whether the file imports the module `uri` itself, not `as` a name:
     /// also a module of the prelude of a `.ljos` file.
     pub fn imports(&self, uri: &str) -> bool {
-        self.project.summary(self.file).is_some_and(|summary| {
-            (summary.prelude() && PRELUDE.contains(&uri))
-                || summary.imports.iter().any(|import| {
-                    import.alias.is_none()
-                        && matches!(&import.source, Source::Module(m) if m == uri)
-                })
-        })
+        self.project
+            .summary(self.file)
+            .is_some_and(|summary| summary.sees(uri))
     }
 
     /// What the file imports `as` `name`, if anything.

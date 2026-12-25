@@ -189,6 +189,63 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
     Then the command exits with status 1
     And the command's output mentions "is.po is behind the sources: 1 new, 2 gone"
 
+  Scenario: A file that takes t from the prelude gives its messages, and its catalogue is current
+    Given the file "Main.ljos":
+      """ljos
+      Item {
+        property string name: "Ada"
+        property string hello: t`Hello ${name}`
+      }
+      """
+    And the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command prints:
+      """
+      is.po: 1 messages, 0 new, 1 translated, 0 obsolete
+      """
+    When the author runs "ljos i18n extract . -o is.po --check"
+    Then the command exits with status 0
+
+  Scenario: A file without the prelude has Ljós's messages only where it imports them
+    Given the file "Bare.ljos":
+      """ljos
+      pragma Prelude: none
+      import Ljos.Ui
+      Item {
+        property string bare: t`Bare`
+      }
+      """
+    And the file "Asked.ljos":
+      """ljos
+      pragma Prelude: none
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string asked: t`Asked`
+      }
+      """
+    And the file "Plain.qml":
+      """qml
+      import QtQuick
+      Item {
+        property string plain: t`Plain`
+      }
+      """
+    When the author runs "ljos i18n extract . -o is.po --language is"
+    Then the command prints:
+      """
+      is.po: 3 messages, 3 new, 0 translated, 0 obsolete
+      """
+    And the file "is.po" mentions "Asked"
+
   Scenario: A template has every message and no translation
     Given the file "is.po":
       """po

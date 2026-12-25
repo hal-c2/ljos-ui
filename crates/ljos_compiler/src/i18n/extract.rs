@@ -5,9 +5,10 @@
 //! §4.13).
 //!
 //! The reading is of the syntax alone, as [`extract_qml`](super::extract_qml)
-//! is: a QML file's macros are those of a file that imports `Ljos.Core`, a
-//! module's those it imports from `@ljos/core` under their own names. It
-//! needs no types, so a file the compiler cannot compile yet is still read.
+//! is: a QML file's macros are those of a file that sees `Ljos.Core`, by the
+//! rule the compiler has (`ljos_front::project::Summary::sees`), a module's
+//! those it imports from `@ljos/core` under their own names. It needs no
+//! types, so a file the compiler cannot compile yet is still read.
 //!
 //! A macro, or a choice (`plural`, `select`, `selectOrdinal`) inside a
 //! message, is one only where the name is the macro, as the compiler reads
@@ -26,7 +27,8 @@
 use oxc_allocator::Allocator;
 use std::collections::HashSet;
 
-use ljos_syntax::ast::{LjosBindingValue, LjosImportSource, LjosMember, LjosObject};
+use ljos_ir::Dialect;
+use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 use oxc_ast::ast::{
     CallExpression, Expression, IdentifierReference, ImportDeclarationSpecifier,
     ImportOrExportKind, ModuleDeclaration, TaggedTemplateExpression,
@@ -63,20 +65,19 @@ pub struct Messages {
     pub syntax_errors: usize,
 }
 
-/// The messages of a QML file. Only a file that imports `Ljos.Core`
-/// itself, without `as`, has the macros (docs/DIALECT.md §4.3).
-pub fn messages_qml(source: &str) -> Messages {
+/// The messages of a QML file, a `.ljos` or a `.qml` one as `dialect` says.
+/// Only a file that sees `Ljos.Core` has the macros: it imports the module
+/// itself, without `as` (docs/DIALECT.md §4.3), or is a `.ljos` file with
+/// the prelude (§4.24).
+pub fn messages_qml(source: &str, dialect: Dialect) -> Messages {
+    let ljos = dialect == Dialect::Ljos;
     let allocator = Allocator::default();
     // `match` and `is` are read as the scripts they stand for, as the
     // compiler reads them, and each message put back where the file has it.
     let ljos_syntax::Lowered {
         text, parsed, map, ..
     } = ljos_syntax::parse_lowered(&allocator, source);
-    let core = parsed.document.imports.iter().any(|import| {
-        import.alias.is_none()
-            && matches!(&import.source,
-                LjosImportSource::Module(name) if name.to_string() == ljos_front::names::CORE)
-    });
+    let core = ljos_front::project::summarize(&parsed.document, ljos).sees(ljos_front::names::CORE);
     let mut scripts = Scripts {
         source: text,
         found: Vec::new(),
@@ -521,7 +522,7 @@ mod tests {
     #[test]
     fn a_qml_file_that_imports_core() {
         let source = "import Ljos.Ui\nimport Ljos.Core\nItem {\n  property string name: \"Ada\"\n  property string hello: t`Hello ${name}`\n  property string open: t({ message: \"Open\", context: \"menu\", comment: \"The File menu\" })\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(
             keys(&found),
             vec![
@@ -537,14 +538,36 @@ mod tests {
 
     #[test]
     fn a_qml_file_without_core_has_no_macros() {
-        let found = messages_qml("import QtQuick\nItem {\n  property string a: t`Open`\n}\n");
+        let found = messages_qml(
+            "import QtQuick\nItem {\n  property string a: t`Open`\n}\n",
+            Dialect::Qml,
+        );
         assert!(found.messages.is_empty());
+    }
+
+    #[test]
+    fn the_prelude_gives_a_ljos_file_the_macros() {
+        let source = "Item {\n  property string a: t`Open`\n}\n";
+        let open = vec![("Open".to_owned(), None, 2)];
+        assert_eq!(keys(&messages_qml(source, Dialect::Ljos)), open);
+        assert!(messages_qml(source, Dialect::Qml).messages.is_empty());
+
+        // A file that turns the prelude off has them from the import, as a
+        // `.qml` file has; one that imports the module `as` a name keeps
+        // the prelude's.
+        let off = format!("pragma Prelude: none\nimport Ljos.Ui\n{source}");
+        assert!(messages_qml(&off, Dialect::Ljos).messages.is_empty());
+        let on = off.replace("import Ljos.Ui", "import Ljos.Core");
+        assert_eq!(messages_qml(&on, Dialect::Ljos).messages.len(), 1);
+        let named = format!("import Ljos.Core as Core\n{source}");
+        assert_eq!(messages_qml(&named, Dialect::Ljos).messages.len(), 1);
+        assert!(messages_qml(&named, Dialect::Qml).messages.is_empty());
     }
 
     #[test]
     fn a_form_inside_a_message_is_part_of_it() {
         let source = "import Ljos.Core\nItem {\n  property string a: t`${name} has ${plural(n, { one: \"# file\", other: \"# files\" })}`\n  property string b: t`x ${t`inner`}`\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(
             keys(&found),
             vec![
@@ -562,7 +585,7 @@ mod tests {
     #[test]
     fn a_message_made_elsewhere_is_not_found_and_a_wrong_one_is_noted() {
         let source = "import Ljos.Core\nItem {\n  property var m\n  property string a: t(m)\n  property string b: plural(n, { one: \"# file\" })\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert!(found.messages.is_empty());
         assert_eq!(found.notes.len(), 1);
         assert_eq!(found.notes[0].line, 5);
@@ -571,7 +594,7 @@ mod tests {
     #[test]
     fn an_empty_message_is_noted_and_not_found() {
         let source = "import Ljos.Core\nItem {\n  property string a: t``\n  property string b: t({ message: \"\" })\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert!(found.messages.is_empty());
         let lines: Vec<u32> = found.notes.iter().map(|n| n.line).collect();
         assert_eq!(lines, vec![3, 4]);
@@ -611,7 +634,7 @@ mod tests {
     #[test]
     fn a_choice_the_document_binds_itself_is_a_value() {
         let source = "import QtQuick\nimport Ljos.Core\nItem {\n  function select(role, forms) { return forms.other }\n  property string a: t`${select(\"admin\", { other: \"Member\" })}`\n  property string b: t`${plural(n, { one: \"# file\", other: \"# files\" })}`\n  Item {\n    property string c: t`${select(\"admin\", { other: \"Member\" })}`\n    property string d: { const plural = (n) => n; return t`${plural(n, { other: \"#\" })}` }\n  }\n  Component {\n    Item {\n      property string e: t`${select(\"admin\", { other: \"Member\" })}`\n    }\n  }\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(
             keys(&found),
             vec![
@@ -631,7 +654,7 @@ mod tests {
     #[test]
     fn a_choice_a_component_binds_is_a_value_only_inside_it() {
         let source = "import QtQuick\nimport Ljos.Core\nItem {\n  Component {\n    Item {\n      property string select\n    }\n  }\n  Item {\n    property string a: t`${select(r, { other: \"Member\" })}`\n  }\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(
             keys(&found),
             vec![("{r, select, other {Member}}".to_owned(), None, 10)]
@@ -643,7 +666,7 @@ mod tests {
     #[test]
     fn a_choice_a_delegate_binds_is_a_value_inside_it() {
         let source = "import QtQuick\nimport Ljos.Core\nItem {\n  ListView {\n    delegate: Item {\n      property string select\n      Text { text: t`${select(r, { other: \"Member\" })}` }\n    }\n  }\n  property Component row: Item {\n    function plural(n, forms) { return forms.other }\n    Text { text: t`${plural(n, { other: \"# rows\" })}` }\n  }\n  property string outside: t`${select(r, { other: \"Guest\" })}`\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(
             keys(&found),
             vec![
@@ -657,7 +680,7 @@ mod tests {
     #[test]
     fn a_macro_a_script_declares_is_its_own() {
         let source = "import Ljos.Core\nItem {\n  function f() { const t = (s) => s; return t`Not a message` }\n  function g(msg) { return msg`Nor this` }\n  property string a: t`Hello`\n  property string b: { let t = String.raw; return t`Not this either` }\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(keys(&found), vec![("Hello".to_owned(), None, 5)]);
     }
 
@@ -666,14 +689,14 @@ mod tests {
     #[test]
     fn a_macro_the_document_binds_is_its_own() {
         let source = "import Ljos.Core\nItem {\n  Item {\n    function t(parts) { return parts[0] }\n    property string a: t`Not a message`\n  }\n  Item { id: msg }\n  property string b: msg`Nor this`\n  property string c: t`Hello`\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(keys(&found), vec![("Hello".to_owned(), None, 9)]);
     }
 
     #[test]
     fn an_id_is_in_sight_of_its_component_and_those_inside_it() {
         let source = "import Ljos.Core\nItem {\n  Component { Item { id: t } }\n  ListView { delegate: Item { property string a: msg`Not a message` } }\n  Item { id: msg }\n  property string b: t`Outer`\n  component Row: Item { property string c: msg`Row` }\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         // The inner component's `t` is not the outer one's; the outer `msg`
         // is the delegate's too; an inline component sees nothing around it.
         assert_eq!(
@@ -691,7 +714,7 @@ mod tests {
         // `select` is the Text's own function, so the choice is a value.
         for source in [grouped, dotted.as_str()] {
             assert_eq!(
-                keys(&messages_qml(source)),
+                keys(&messages_qml(source, Dialect::Qml)),
                 vec![("{0}".to_owned(), None, 6)],
                 "{source}"
             );
@@ -701,7 +724,7 @@ mod tests {
     #[test]
     fn a_component_written_out_for_a_delegate_is_not_its_root() {
         let source = "import Ljos.Core\nListView {\n  delegate: Component {\n    property string t\n    Item { property string a: t`Kept` }\n  }\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         // The delegate's root is the Item: the Component's `t` is no
         // member of it, so `t` there is the macro.
         assert_eq!(keys(&found), vec![("Kept".to_owned(), None, 5)]);
@@ -710,7 +733,7 @@ mod tests {
     #[test]
     fn a_parameter_of_a_signal_the_object_declares_is_its_handlers() {
         let source = "import Ljos.Core\nItem {\n  signal picked(string t)\n  signal chosen(string t)\n  property string shown\n  onPicked: shown = t`Not a message`\n  onChosen: function (u) { shown = t`Chosen` }\n  onShownChanged: console.log(t`Shown`)\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         // A handler that is a function declares its own parameters: the
         // signal's `t` is not one of them, so `t` there is the macro.
         assert_eq!(
@@ -725,7 +748,7 @@ mod tests {
     #[test]
     fn a_message_beside_match_keeps_its_line() {
         let source = "import Ljos.Core\nItem {\n  property int n: 1\n  property string a: match (n) { when 1: t`One`; default: t`Many`; }\n  property string b: t`After`\n}\n";
-        let found = messages_qml(source);
+        let found = messages_qml(source, Dialect::Qml);
         assert_eq!(
             keys(&found),
             vec![

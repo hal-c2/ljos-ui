@@ -1118,6 +1118,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     /// `qsTr` and its family, and Ljós's messages (`` t`…` ``).
     fn translated_in(&self, here: &Here<'r>, source: &str, w: &mut Walk) {
         let stem = here.file.key.rsplit('/').next().unwrap_or(here.file.key);
+        let dialect = here.file.compiled.dialect;
         let extraction = crate::i18n::extract_qml(source, stem);
         for message in &extraction.messages {
             w.text(&message.source);
@@ -1127,7 +1128,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 .or_default()
                 .insert(message.id.clone().unwrap_or_else(|| message.source.clone()));
         }
-        let messages = crate::i18n::extract::messages_qml(source);
+        let messages = crate::i18n::extract::messages_qml(source, dialect);
         for found in &messages.messages {
             let call = &found.call;
             if let Some(message) = &call.message {
@@ -2689,7 +2690,7 @@ fn anywhere(text: &str) -> Option<String> {
 fn imported_names(source: &str) -> HashMap<String, String> {
     let allocator = ljos_syntax::Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, source);
-    let summary = ljos_front::project::summarize(&parsed.document);
+    let summary = ljos_front::project::summarize(&parsed.document, true);
     summary
         .module_imports
         .iter()

@@ -1558,10 +1558,12 @@ Ljós file says what it means.
   (`.pot`: a template, with no translations), keeping translations and keeping a translated message
   that left the sources as obsolete; `-o app_is.ts` writes `qsTr` and its family to `.ts` as
   before, honouring the `//:` `//~` `//=` comments. `--check` mode runs in CI.
-  - For PO it reads every QML file below `<dir>` that imports `Ljos.Core` and every `.ts`/`.lts`
-    module that imports the macros from `@ljos/core` (a `.ts` that is a Qt Linguist catalogue is
-    skipped). The reading is syntactic, through `message_of`, so a file that does not compile yet
-    still gives its messages. A form inside a message is part of it, not an entry of its own.
+  - For PO it reads every QML file below `<dir>` that sees `Ljos.Core`, by importing it or by the
+    prelude of a `.ljos` file (`Summary::sees`, which the compiler, `catalogue-lacks` and a shaken
+    build ask too), and every `.ts`/`.lts` module that imports the macros from `@ljos/core` (a `.ts`
+    that is a Qt Linguist catalogue is skipped). The reading is syntactic, through `message_of`, so
+    a file that does not compile yet still gives its messages. A form inside a message is part of
+    it, not an entry of its own.
   - Places (`#:`) are paths from the catalogue's directory, as in a `.ts` file. A message found in
     several places is one entry with every place.
   - The summary is one line: `is.po: N messages, N new, N translated, N obsolete`. A tree with
