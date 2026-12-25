@@ -9,7 +9,8 @@ use ljos_controls::{
     WindowShow, WindowSystem,
 };
 use ljos_engine::{Engine, ObjectId, Value};
-use ljos_quick::{Item, QuickScene, on_screen};
+use ljos_quick::keys::key;
+use ljos_quick::{Item, KeyEvent, Modifiers, QuickScene, on_screen};
 use ljos_render::kurbo;
 use ljos_runtime::Time;
 
@@ -1698,4 +1699,54 @@ fn only_the_scene_s_own_root_is_drawn_without_being_shown() {
         stage.drive().settle().unwrap();
         assert!(!draws(&stage.scene, 17.0, 9.0), "{top}: hidden again");
     }
+}
+
+#[test]
+fn a_modal_popup_keeps_the_shortcuts_of_its_own_scene_only() {
+    let e = engine();
+    let main = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Controls.Basic
+Item {
+    id: main
+    width: 400; height: 400
+    property int fired: 0
+    property int besideFired: 0
+    Shortcut { sequence: "Ctrl+K"; onActivated: main.fired += 1 }
+    property Item second: Item {
+        width: 400; height: 400
+        Shortcut { sequence: "Ctrl+J"; onActivated: main.besideFired += 1 }
+        Window {
+            visible: true
+            width: 100; height: 100
+            Popup { objectName: "popup"; modal: true; visible: true; width: 50; height: 50 }
+        }
+    }
+}
+"#,
+    );
+    let second = (e.read_by_name(main, "second").as_object()).expect("the second scene's root");
+    let mut first_scene = scene(&e, main);
+    let mut second_scene = scene(&e, second);
+    let popup = find(&e, second, "popup");
+    assert!(flag(&e, popup, "opened"));
+
+    let ctrl = |k: i32| KeyEvent::press(k).with_modifiers(Modifiers::CONTROL);
+    let (j, k) = (key::A + 9, key::A + 10);
+    first_scene.key_event(&e, &ctrl(k));
+    assert_eq!(
+        int(&e, main, "fired"),
+        1,
+        "a popup of another scene is open"
+    );
+    second_scene.key_event(&e, &ctrl(j));
+    assert_eq!(int(&e, main, "besideFired"), 0, "the popup is modal");
+
+    call(&e, popup, "close");
+    ljos_drive::settle_at(&e, &mut second_scene, Time::ZERO).unwrap();
+    assert!(!flag(&e, popup, "visible"));
+    second_scene.key_event(&e, &ctrl(j));
+    assert_eq!(int(&e, main, "besideFired"), 1);
 }

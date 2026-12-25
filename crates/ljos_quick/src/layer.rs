@@ -165,11 +165,13 @@ pub(crate) fn shortcut_acts(engine: &Engine, item: ObjectId, shortcut: ObjectId)
     };
     engine.untrack(|| {
         let root = window_item(engine, item);
-        // Off-screen all of them are one window to the keyboard, so a popup
-        // open in any that is shown keeps the keys of the shortcuts beside
-        // it.
+        // Off-screen all of a scene are one window to the keyboard, so a
+        // popup open in any that is shown keeps the keys of the shortcuts
+        // beside it. Those of another scene of the engine are not beside it.
         let nested = (nested(engine).into_iter())
-            .filter(|(window, _)| crate::item::on_screen_now(engine, *window))
+            .filter(|(window, _)| {
+                crate::item::on_screen_now(engine, *window) && window_item(engine, *window) == root
+            })
             .map(|n| n.1);
         (layer_of(engine, root).into_iter().chain(nested))
             .all(|layer| hook(engine, layer, shortcut))
