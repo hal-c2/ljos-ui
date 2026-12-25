@@ -2077,14 +2077,10 @@ impl Engine {
                         _ => None,
                     });
                 // `PropertyChanges { other.current.opacity: 0.5 }` has no
-                // `target`: the name starts at an id beside it.
+                // `target`: the name starts at an id in sight.
                 let by_id = |n: &str| {
                     let (id, rest) = n.split_once('.')?;
-                    let at = comp
-                        .objects
-                        .iter()
-                        .position(|o| o.id.as_deref() == Some(id))?;
-                    Some((*inst.objects.get(at)?, rest.to_owned()))
+                    Some((self.keeper_id(inst, id)?, rest.to_owned()))
                 };
                 let held = given_names(od).chain(named).any(|n| match target {
                     Some(Value::Object(t)) => self.in_place_walks_through(t, &n, &owners),

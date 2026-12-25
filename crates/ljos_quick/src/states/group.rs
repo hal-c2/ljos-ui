@@ -1229,7 +1229,8 @@ impl Group {
         };
         let aimed = engine
             .untrack(|| engine.read(change, PropertyChanges::TARGET.index))
-            .as_object();
+            .as_object()
+            .filter(|t| engine.is_alive(*t));
         let flag = |p: PropIndex| engine.untrack(|| engine.read(change, p)).to_boolean();
         let explicit = flag(PropertyChanges::EXPLICIT.index);
         let restore = if flag(PropertyChanges::RESTORE_ENTRY_VALUES.index) {
@@ -1240,13 +1241,20 @@ impl Group {
         let mut parts: Vec<Part> = Vec::new();
         for ForeignMember {
             object,
+            id,
             name,
             attached,
             value,
             at,
         } in members
         {
-            let Some(mut target) = object.or(aimed).filter(|t| engine.is_alive(*t)) else {
+            // Qt 6.11: `border.width` is the target's when there is one,
+            // whatever has the id `border`.
+            let (aim, name) = match (aimed, id) {
+                (Some(t), Some(id)) => (Some(t), format!("{id}.{name}")),
+                _ => (object.or(aimed), name),
+            };
+            let Some(mut target) = aim.filter(|t| engine.is_alive(*t)) else {
                 continue;
             };
             if let Some(meta) = &attached {

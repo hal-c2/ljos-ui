@@ -28,6 +28,9 @@ pub struct ForeignMember {
     /// (`box.width`); `None` when the member is of whatever the keeping
     /// object aims at (`width`).
     pub object: Option<ObjectId>,
+    /// The id the path starts at, when `object` is one: a type whose own
+    /// aim has a group of that name may mean the group.
+    pub id: Option<ljos_ir::Text>,
     /// The property, dotted for a group's (`border.width`); the signal's
     /// name for a handler (`clicked` of `button.onClicked`).
     pub name: String,

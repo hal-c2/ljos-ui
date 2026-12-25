@@ -116,6 +116,10 @@ The rest is in `git log`.
   of its name whatever kind that is, so `property string clear` on a
   TextField reads as the property. A tool that looks a name up as a script
   does asks `MetaObject::member`.
+- A `Binding` and a `PropertyChanges` inside a `Component` may name an object
+  of the component around it by its id (`Binding { label.text: … }`,
+  `PropertyChanges { label.text: … }`), as on Qt. What they gave it was
+  dropped without a word.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.
