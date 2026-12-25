@@ -589,12 +589,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// A script's `worker.module = path` on a Worker typed from its
     /// module: the Worker keeps that type, so the module changed to is one
     /// the file ships, written in place, and takes and gives what the
-    /// first one does. True when what is given is said here.
+    /// first one does. A pattern takes the module from a value, so there is
+    /// no `value`, and it is said at `target`, the member written. True when
+    /// what is given is said here.
     pub(super) fn worker_module_write(
         &mut self,
         object: Ty,
         name: &str,
-        value: &Expression<'a>,
+        value: Option<&Expression<'a>>,
+        target: Span,
     ) -> bool {
         if name != "module" {
             return false;
@@ -609,13 +612,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         else {
             return false;
         };
-        let Expression::StringLiteral(literal) = value.without_parentheses() else {
+        let Some(Expression::StringLiteral(literal)) = value.map(Expression::without_parentheses)
+        else {
             self.report(
                 Code::WorkerModule,
                 format!(
                     "a Worker typed from \"{was}\" changes `module` to a relative path written in place, so the checker can read it: `module = \"{EXAMPLE}\"`"
                 ),
-                value.span(),
+                value.map_or(target, |value| value.span()),
             );
             return true;
         };

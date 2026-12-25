@@ -448,7 +448,8 @@ Feature: The items Ljós's API has as Qt Quick has them
       Then the pictures "kept.png" and "lowered.png" have the same pixels
 
     # What `getContext` gives is not typed yet, so the canvas's script keeps the file's scripts
-    # JavaScript; the file itself is lowered.
+    # JavaScript: the write to `fillStyle` and the call of `fillRect` are each refused. The file
+    # itself is lowered.
     @ljos-only @headless
     Scenario: A Qt Quick file of a grid, a path view, a canvas and key navigation would be lowered whole
       Given the file "Main.qml":
@@ -483,7 +484,7 @@ Feature: The items Ljós's API has as Qt Quick has them
       Then the command prints:
         """
         would lower ./Main.qml (5 edits)
-        scripts of ./Main.qml stay JavaScript: typed, ljos check finds 1
+        scripts of ./Main.qml stay JavaScript: typed, ljos check finds 2
         would rename ./Main.qml to Main.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """

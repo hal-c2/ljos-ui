@@ -1887,6 +1887,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           function inLoop(all: Item[]): void { for (const { destroy } of all) { destroy() } }
           function assigned(): void { let end = (): void => {}; ({ destroy: end } = shown); end() }
           function listed(all: Item[]): void { let end = (): void => {}; [{ destroy: end }] = all; end() }
+          function inHead(all: Item[]): void { let destroy = (): void => {}; for ({ destroy } of all) { destroy() } }
         }
         """
       When the files are checked
@@ -1904,8 +1905,9 @@ Feature: Checking the scripts of a file written in Ljós's API
         Gauge.ljos:14:61: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
         Gauge.ljos:15:68: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
         Gauge.ljos:16:77: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
-        1 files, 12 errors, 0 warnings
-        ljos: 12 errors
+        Gauge.ljos:17:85: error: `destroy` is not in Ljós's API: have a view's model or a `Loader` make the object, and remove its row or set `active` to false [ts-forbidden]
+        1 files, 13 errors, 0 warnings
+        ljos: 13 errors
         """
 
     Scenario: A `match` and an `is` pattern take no member a script may not name
@@ -2057,6 +2059,133 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 6 errors
         """
 
+    # TypeScript: TS2339 where a member is said to have no type, TS2322 where a value or an optional
+    # member is, TS18048 at 12.
+    Scenario: A member a script writes is one its object has, and takes what a pattern gives it
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function dotted(o: { a: number }): void { o.b = 1; o.a = "x" }
+          function listed(o: { a: number }): void { [o.b] = [1]; [o.a] = ["x"] }
+          function keyed(o: { a: number }): void { ({ v: o.b } = { v: 1 }); ({ v: o.a } = { v: "x" }) }
+          function changed(o: { a: number }): void { o.b += 1; o.b++ }
+          function looped(o: { a: number }): void { for (o.a of ["x"]) {} for ([o.b] of [[1]]) {} }
+          function named(n: number): void { [n] = ["x"]; ({ n } = { n: "x" }) }
+          function defaulted(o: { a: number }, all: { v?: number }): void { ({ v: o.a = "x" } = all) }
+          function itself(dst: { n: number }): void { [dst, dst.run] = [dst, 1] }
+          function left(o: { s?: string }): void { [o.s] = [undefined] }
+          function maybe(o: { a: number } | undefined): void { o.a = 1; [o.a] = [1] }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:3:55: error: `b` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:3:62: error: `a` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:56: error: `b` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:4:67: error: `a` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:60: error: `b` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:5:83: error: `a` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:6:56: error: `b` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:6:66: error: `b` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:7:58: error: `a` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:7:83: error: `b` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:8:46: error: `n` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:8:61: error: `n` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:9:83: error: `a` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:10:65: error: `run` has no type: `{ n: number }` has no member of that name [ts-no-any]
+        Gauge.ljos:11:53: error: `s` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+        Gauge.ljos:12:64: error: `o` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Gauge.ljos:12:74: error: `o` may be undefined: compare it with `undefined` first [ts-assign-type]
+        1 files, 17 errors, 0 warnings
+        ljos: 17 errors
+        """
+
+    Scenario: A member that takes what a pattern gives it has nothing to report
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function given(o: { a: number; s?: string; m: "x" | "y" }): void { [o.a, o.m] = [1, "x"]; ({ v: o.s } = { v: "y" }); [o.a = 1] = [] }
+          function keyed(all: { [key: string]: number }, key: string): void { [all["any"], all[key]] = [1, 2] }
+          function swapped(o: { a: number; b: number }): void { [o.a, o.b] = [o.b, o.a] }
+          function read(): number { let s: string | undefined = undefined; [s] = ["a"]; return s.length }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    # TypeScript: TS2322 at each. The name keeps the type written, so what it gives is not said again.
+    Scenario: A default does not fit a parameter or a pattern whose type is written
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function taken({ n = "x" }: { n?: number }): number { return n }
+          function plain(n: number = "x"): number { return n }
+          function local(held: { n?: number }): number { const { n = "x" }: { n?: number } = held; return n }
+          function nested({ a: { b = "q" } }: { a: { b?: number } }): number { return b }
+          function listed([n = "x"]: number[]): number { return n }
+          function whole({ a }: { a: number } = "x"): number { return a }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:3:28: error: `n` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:4:26: error: `n` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:5:66: error: `n` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:6:34: error: `b` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:7:28: error: `n` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:8:26: error: `{ a }` is `{ a: number }`; this gives it a string [ts-assign-type]
+        1 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    Scenario: A default leaves a parameter that may be undefined narrowed to what it gives
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function defaulted(n: number | undefined = 1): string { return n.toFixed() }
+          function again(n: number | undefined = 1): void { n = undefined }
+          function taken({ n = 1 }: { n?: number | undefined }): string { return n.toFixed() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    # TypeScript: TS18048 at 3, 4 and 5. A `continue` goes to the test, and a loop within has breaks
+    # of its own.
+    Scenario: What a `break` skips is not taken as done
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          function last(stop: boolean): string { let n: number | undefined = undefined; do { if (stop) { break } } while ((n = 1) > 2); return n.toFixed() }
+          function labelled(stop: boolean): string { let n: number | undefined = undefined; out: do { for (;;) { if (stop) { break out } break } } while ((n = 1) > 2); return n.toFixed() }
+          function skipped(stop: boolean): string { let n: number | undefined = undefined; out: { if (stop) { break out } n = 1 } return n.toFixed() }
+          function again(stop: boolean): string { let n: number | undefined = undefined; do { if (stop) { continue } } while ((n = 1) > 2); return n.toFixed() }
+          function inner(): string { let n: number | undefined = undefined; do { for (;;) { break } } while ((n = 1) > 2); return n.toFixed() }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:3:144: error: `n` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Gauge.ljos:4:176: error: `n` may be undefined: compare it with `undefined` first [ts-assign-type]
+        Gauge.ljos:5:138: error: `n` may be undefined: compare it with `undefined` first [ts-assign-type]
+        1 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     Scenario: Every member a script may not name is refused in brackets and in a pattern too
       Given the file "Gauge.ljos":
         """ljos
@@ -2066,6 +2195,7 @@ Feature: Checking the scripts of a file written in Ljós's API
           function dotted(): void { const made = shown.constructor; const base = shown.prototype; const above = shown.__proto__ }
           function bracketed(): void { const made = shown["constructor"]; const base = shown["prototype"]; const above = shown["__proto__"] }
           function taken(): void { const { constructor: made, prototype: base, __proto__: above } = shown }
+          function counted(): void { shown.constructor++; shown["prototype"]--; ++shown.__proto__ }
         }
         """
       When the files are checked
@@ -2080,8 +2210,11 @@ Feature: Checking the scripts of a file written in Ljós's API
         Gauge.ljos:6:44: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
         Gauge.ljos:6:63: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
         Gauge.ljos:6:80: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
-        1 files, 9 errors, 0 warnings
-        ljos: 9 errors
+        Gauge.ljos:7:44: error: `constructor` has no type: a Rectangle has no member of that name [ts-no-any]
+        Gauge.ljos:7:65: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        Gauge.ljos:7:89: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+        1 files, 12 errors, 0 warnings
+        ljos: 12 errors
         """
 
     Scenario: A `destroy` a file declares is its own in brackets and in a pattern, and any other member is read
