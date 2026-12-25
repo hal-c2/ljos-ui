@@ -24,7 +24,7 @@ ids=()
 check="${usage_check:-false}"
 for a in "$@"; do
   case "$a" in
-    --check) check=true ;;
+    --check) ;;
     *) ids+=("$a") ;;
   esac
 done

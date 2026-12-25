@@ -55,56 +55,266 @@ asked_in() {
   fi
 }
 
-# The task's name for its messages: mise's (own_task), else the one its path
-# under mise-tasks/ gives (check/wasm is check:wasm), else "this task".
+# The task whose script is running, or nothing when what sourced this is no
+# task: its file, and its name by its path under mise-tasks/ (check/wasm is
+# check:wasm). Asked once, as $0 may be relative and the task changes
+# directory.
+ljos_task_file="$(
+  [ -f "$0" ] && dir="$(physical "$(dirname "$0")" 2>/dev/null)" || exit 0
+  tasks="$(physical "$ljos_root/mise-tasks" 2>/dev/null)" || exit 0
+  case "$dir/" in "$tasks"/*) printf '%s\n' "$dir/${0##*/}" ;; esac
+)"
+ljos_task="${ljos_task_file##*/mise-tasks/}"
+ljos_task="${ljos_task%/_default}"
+ljos_task="${ljos_task//\//:}"
+# Whether it was run by its path: mise names the one file it runs, and a task
+# that starts another hands that name down.
+ljos_by_path=
+if [ -n "$ljos_task" ] && ! [ "${MISE_TASK_FILE:-}" -ef "$ljos_task_file" ]; then ljos_by_path=1; fi
+
+# The task's name for its messages: mise's (own_task), else ljos_task, else
+# "this task".
 task_name() {
-  local rel
   if [ -n "${MISE_TASK_NAME:-}" ] && own_task; then
     printf '%s\n' "$MISE_TASK_NAME"
-    return
+  else
+    printf '%s\n' "${ljos_task:-this task}"
   fi
-  case "$0" in
-    mise-tasks/* | */mise-tasks/*)
-      rel="${0##*mise-tasks/}"
-      rel="${rel%/_default}"
-      printf '%s\n' "${rel//\//:}"
-      ;;
-    *) printf 'this task\n' ;;
-  esac
 }
 
-# What a task is and takes, from its `#MISE description` and `#USAGE` lines.
-task_help() {
-  local line said text='"(([^"\\]|\\.)*)"' escaped='\"' quote='"'
-  local argument="^#USAGE (flag|arg) $text.* help=$text"
+# --- The words a task is given ---------------------------------------------------
+
+# The lines mise reads a task's description and arguments from: those at its
+# top, up to the first comment or command.
+task_header() {
+  local line
   while IFS= read -r line; do
-    if [[ "$line" =~ ^'#MISE description='$text ]]; then
-      said="${BASH_REMATCH[1]}"
-      printf '%s: %s\n\n' "$(task_name)" "${said//"$escaped"/$quote}"
-    elif [[ "$line" =~ $argument ]]; then
-      said="${BASH_REMATCH[4]}"
-      printf '  %s\n      %s\n' "${BASH_REMATCH[2]}" "${said//"$escaped"/$quote}"
-    fi
+    case "$line" in
+      '#!'* | '') ;;
+      '#MISE '* | '#USAGE '*) printf '%s\n' "$line" ;;
+      *) return 0 ;;
+    esac
   done <"$1"
 }
 
-# `mise run <task> --help` is mise's to answer. A task run by its path
-# (`mise-tasks/features/lint --help`) gets the word itself, and most hand it to
-# cargo, which builds a program to ask it. So it is answered here, where every
-# task passes before it does anything. Under mise a --help is one written after
-# `--`, for the program the task runs.
-case "$0" in
-  mise-tasks/* | */mise-tasks/*)
-    case "${1:-}" in
-      --help | -h)
-        if ! own_task; then
-          task_help "$0"
-          exit 0
-        fi
-        ;;
+# A quoted value in one of those lines, and how a quote is written in it.
+quoted_text='"(([^"\\]|\\.)*)"'
+escaped_quote='\"'
+
+# What a task is and takes, from its `#MISE description` and `#USAGE` lines.
+task_help() {
+  local line said quote='"'
+  local argument="^#USAGE (flag|arg) $quoted_text.* help=$quoted_text"
+  while IFS= read -r line; do
+    if [[ "$line" =~ ^'#MISE description='$quoted_text ]]; then
+      said="${BASH_REMATCH[1]}"
+      printf '%s: %s\n\n' "$(task_name)" "${said//"$escaped_quote"/$quote}"
+    elif [[ "$line" =~ $argument ]]; then
+      said="${BASH_REMATCH[4]}"
+      printf '  %s\n      %s\n' "${BASH_REMATCH[2]}" "${said//"$escaped_quote"/$quote}"
+    fi
+  done < <(task_header "$1")
+}
+
+# give <name> <value> <many>: usage_<name> as mise sets it; one that may be
+# given many times is a list a shell reads, each value quoted when it has to be.
+give() {
+  local name="usage_${1//-/_}" value="$2" quote="'" inside="'\\''"
+  if [ -n "$3" ]; then
+    case "$value" in
+      '' | *[!A-Za-z0-9_./:,@+=-]*) value="'${value//$quote/$inside}'" ;;
     esac
-    ;;
-esac
+    [ -z "${!name:-}" ] || value="${!name} $value"
+  fi
+  export "$name=$value"
+}
+
+# read_declared <script>: its `#USAGE` lines, into the caller's `specs` (a
+# flag as it is written, `-n --name <regex>`), `spellings` (`-n --name`),
+# `flag_names`, `flag_values` (1 when it takes one) and `flag_many`, `flags` of
+# them; `arg_names` and `arg_many`, `args` of them; and `presets`, a name and
+# its default, two words each.
+read_declared() {
+  local line rest key many preset spelling word
+  local declared="^#USAGE (flag|arg) $quoted_text(.*)\$" attribute="^ +([a-z_]+)=($quoted_text|[^ \"]+)(.*)\$"
+  while IFS= read -r line; do
+    case "$line" in '#USAGE '*) ;; *) continue ;; esac
+    [[ "$line" =~ $declared ]] || die "$ljos_task: mise-tasks/_lib/env.sh cannot read $line"
+    key="${BASH_REMATCH[1]}"
+    spelling="${BASH_REMATCH[2]}"
+    rest="${BASH_REMATCH[4]}"
+    many=''
+    preset=''
+    while [[ "$rest" =~ $attribute ]]; do
+      rest="${BASH_REMATCH[5]}"
+      case "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}" in
+        'var=#true') many=1 ;;
+        'default='*) preset="${BASH_REMATCH[3]//"$escaped_quote"/\"}" ;;
+      esac
+    done
+    if [ "$key" = flag ]; then
+      specs[flags]="$spelling"
+      spellings[flags]="${spelling%% <*}"
+      flag_values[flags]=''
+      [ "${spelling%% <*}" = "$spelling" ] || flag_values[flags]=1
+      # Named by its long spelling: `-t --tags <expr>` is usage_tags.
+      word="${spellings[flags]##*--}"
+      word="${word%% *}"
+      word="${word#-}"
+      flag_names[flags]="$word"
+      flag_many[flags]="$many"
+      flags=$((flags + 1))
+    else
+      word="${spelling%...}"
+      word="${word#[<[]}"
+      word="${word%[]>]}"
+      arg_names[args]="$word"
+      arg_many[args]="$many"
+      args=$((args + 1))
+    fi
+    [ -z "$preset" ] || presets+=("$word" "$preset")
+  done < <(task_header "$1")
+}
+
+# find_flag <word>: sets the caller's `at` to the flag the word is, by its place
+# in read_declared's lists, or to nothing; and `value` to `=` and the value the
+# word carries (`--x=v`, `-x=v`, `-xv`), or to nothing.
+find_flag() {
+  local i=0 spelling
+  at=''
+  value=''
+  while [ -z "$at" ] && [ "$i" -lt "$flags" ]; do
+    for spelling in ${spellings[i]}; do
+      case "$1" in
+        "$spelling") at=$i ;;
+        "$spelling"=*) at=$i && value="=${1#*=}" ;;
+        "$spelling"*)
+          # -xv; --x is not the start of --xy.
+          [ -n "${flag_values[i]}" ] && [ "${spelling#--}" = "$spelling" ] || continue
+          at=$i
+          value="=${1#"$spelling"}"
+          ;;
+      esac
+    done
+    i=$((i + 1))
+  done
+}
+
+# take_words <script> <word>...: the words as mise reads them by the script's
+# `#USAGE` lines, into usage_*. mise's own rules (2026.12), so a task does the
+# same however it is started: flags anywhere, `--x v`, `--x=v`, `-x v` and
+# `-xv`; the first `--` is dropped and the second ends the flags; a word no
+# flag takes is the next argument's. Where mise would refuse, so does this, and
+# also an undeclared flag that mise would hand to an argument that is no list
+# (`compile --release` has no directory --release). An argument left out is
+# for the task to miss.
+take_words() {
+  local word at value next=0 ended='' dropped='' given=()
+  local flags=0 args=0 spellings=() specs=() flag_names=() flag_values=() flag_many=() arg_names=() arg_many=() presets=()
+  read_declared "$1"
+  shift
+  # What a task mise runs hands to the ones it starts is not theirs.
+  unset "${!usage_@}"
+  for word in "$@"; do
+    if [ "$word" = -- ] && [ -z "$dropped" ]; then dropped=1; else given+=("$word"); fi
+  done
+  set -- ${given[@]+"${given[@]}"}
+  while [ $# -gt 0 ]; do
+    word="$1"
+    shift
+    if [ "$word" = -- ] && [ -z "$ended" ]; then
+      ended=1
+      continue
+    fi
+    at=''
+    [ -n "$ended" ] || find_flag "$word"
+    if [ -n "$at" ] && [ -z "${flag_values[at]}" ]; then
+      give "${flag_names[at]}" true ''
+    elif [ -n "$at" ]; then
+      if [ -z "$value" ]; then
+        case "${1--x}" in
+          -[0-9]* | -) ;;
+          -*) refuse_words "$word needs a value (${specs[at]})" ;;
+        esac
+        value="=$1"
+        shift
+      fi
+      give "${flag_names[at]}" "${value#=}" "${flag_many[at]}"
+    else
+      case "$ended$word" in
+        -?*) [ "$args" -gt 0 ] && [ -n "${arg_many[args - 1]}" ] || refuse_words "no option $word" ;;
+      esac
+      [ "$next" -lt "$args" ] || refuse_words "nothing to do with $word"
+      give "${arg_names[next]}" "$word" "${arg_many[next]}"
+      [ -n "${arg_many[next]}" ] || next=$((next + 1))
+    fi
+  done
+  set -- ${presets[@]+"${presets[@]}"}
+  while [ $# -gt 0 ]; do
+    word="usage_${1//-/_}"
+    [ -n "${!word+given}" ] || give "$1" "$2" ''
+    shift 2
+  done
+}
+
+# spell_out <word>...: the words into `words`, for a task that walks its own
+# because it hands the rest to a program. Each flag the task declares is there
+# by its long spelling and its value is the word after it, however they were
+# written, so the task has one form of each to know: a loop that missed
+# `--top=5` took it for a file or an id. The first `--` is left out, as mise
+# leaves it out of what it hands a task; from the next one on, the words are
+# another program's and stay as they are.
+spell_out() {
+  local word at='' value
+  local flags=0 args=0 spellings=() specs=() flag_names=() flag_values=() flag_many=() arg_names=() arg_many=() presets=()
+  read_declared "$ljos_task_file"
+  words=()
+  if [ -n "$ljos_by_path" ]; then
+    for word in "$@"; do
+      if [ -z "$at" ] && [ "$word" = -- ]; then at=1; else words+=("$word"); fi
+    done
+    set -- ${words[@]+"${words[@]}"}
+    words=()
+  fi
+  while [ $# -gt 0 ]; do
+    if [ "$1" = -- ]; then
+      words+=("$@")
+      return 0
+    fi
+    word="$1"
+    shift
+    find_flag "$word"
+    if [ -z "$at" ]; then
+      words+=("$word")
+      continue
+    fi
+    words+=("${spellings[at]##* }")
+    if [ -n "$value" ] && [ -n "${flag_values[at]}" ]; then
+      words+=("${value#=}")
+    elif [ -n "${flag_values[at]}" ] && [ $# -gt 0 ]; then
+      words+=("$1")
+      shift
+    fi
+  done
+}
+refuse_words() { die "$ljos_task: $1; mise run $ljos_task --help says what it takes"; }
+
+# mise reads the words of the task it runs, and `mise run <task> --help` is its
+# to answer. A script run by its path (`mise-tasks/features/lint --help`, or a
+# task that starts another) gets them as they are, so they are read here, where
+# every task passes before it does anything. A --help below a mise task is one
+# written after `--`, for the program the task runs.
+if [ -n "$ljos_by_path" ]; then
+  case "${1:-}" in
+    --help | -h)
+      if ! own_task; then
+        task_help "$ljos_task_file"
+        exit 0
+      fi
+      ;;
+  esac
+  take_words "$ljos_task_file" "$@"
+fi
 
 # A path a person typed, absolute from where they typed it (asked_in). It
 # need not exist yet.

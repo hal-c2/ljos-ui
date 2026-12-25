@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-#MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, a task run by its path answers --help before it builds anything, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
+#MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, a task run by its path answers --help before it builds anything and takes its flags as mise reads them or refuses, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
 set -euo pipefail
 # What the caller's shell says is not what is tested: a workflow to read the
-# pin from, setup's flags as mise hands them over, a git repository to work in.
-unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD LJOS_FEATURES_KEEP usage_check usage_webengine usage_no_corpus usage_no_types \
+# pin from, a git repository to work in.
+unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD LJOS_FEATURES_KEEP \
   GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM \
   GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
@@ -764,7 +764,7 @@ if out="$(RAN=0 required_run --input "$real/desktop" -t @desktop)"; then
   bad "features:desktop passed when its filters kept no @desktop scenario" "$out"
 else
   case "$out" in
-    *"ledger: ran 0"*"features: no @desktop scenario of $real/desktop -t @desktop ran: the tag and name filters kept none"*)
+    *"ledger: ran 0"*"features: no @desktop scenario of $real/desktop --tags @desktop ran: the tag and name filters kept none"*)
       ok "features:desktop fails when its filters keep no @desktop scenario, naming what was asked for" ;;
     *) bad "features:desktop failed when its filters kept no @desktop scenario, but not naming what was asked for" "$out" ;;
   esac
@@ -778,7 +778,7 @@ if out="$(required_run --input "$real/desktop" -t @desktop)"; then
   bad "features:desktop passed though the ledger did not say how many scenarios it ran" "$out"
 else
   case "$out" in
-    *"features: the ledger did not say how many scenarios of $real/desktop -t @desktop it ran"*)
+    *"features: the ledger did not say how many scenarios of $real/desktop --tags @desktop it ran"*)
       ok "features:desktop fails when the ledger does not say how many scenarios it ran" ;;
     *) bad "features:desktop failed when the ledger did not say how many scenarios it ran, but not saying so" "$out" ;;
   esac
@@ -787,7 +787,7 @@ if out="$(RAN=1 required_run --input "$real/no-desktop" -t @desktop)"; then
   bad "features:desktop passed on files with no @desktop scenario" "$out"
 elif case "$out" in *"ledger:"*) true ;; *) false ;; esac; then
   bad "features:desktop on files with no @desktop scenario failed, but only after the ledger ran" "$out"
-elif case "$out" in *"features: no file of $real/no-desktop -t @desktop has a @desktop scenario, so there is nothing to run"*) true ;; *) false ;; esac; then
+elif case "$out" in *"features: no file of $real/no-desktop --tags @desktop has a @desktop scenario, so there is nothing to run"*) true ;; *) false ;; esac; then
   ok "features:desktop on files with no @desktop scenario fails before the ledger, naming them"
 else
   bad "features:desktop on files with no @desktop scenario failed, but not naming them" "$out"
@@ -837,9 +837,11 @@ for tool in bash dirname; do
 done
 cat >"$helpless/bin/cargo" <<EOF
 #!$(command -v bash)
-echo "cargo \$*" >>"$helpless/ran"
+echo "cargo \$*" >>"\${0%/*}/../ran"
 EOF
 chmod +x "$helpless/bin/cargo"
+# header <script>: its lines mise reads, up to the first that is none of these.
+header() { sed -n -e '/^#!/b say' -e '/^#MISE /b say' -e '/^#USAGE /b say' -e '/^$/b say' -e q -e ': say' -e p "$1"; }
 # help_of <script> <word>...: what the script says, run by its path.
 help_of() {
   local script="$1"
@@ -868,7 +870,7 @@ while IFS= read -r task; do
             *"$argument"*) ;;
             *) silent+=("mise-tasks/${task#"$ljos_root/mise-tasks/"} $word leaves out $argument") ;;
           esac
-        done < <(grep '^#USAGE ' "$task" || true)
+        done < <(header "$task" | grep '^#USAGE ' || true)
         ;;
       *) silent+=("mise-tasks/${task#"$ljos_root/mise-tasks/"} $word: exit $status, ${said%%$'\n'*}") ;;
     esac
@@ -918,6 +920,304 @@ if [ "$said" = "ran: --help" ]; then
 else
   bad "a --help mise handed a task did not reach the program" "$said"
 fi
+
+# --- A task run by its path takes its flags, or refuses ------------------------
+
+# mise reads a task's flags into usage_* and refuses what the task does not
+# declare. A script run by its path got plain words, so `tasks/smoke --list`
+# ran the whole smoke test. Every task is held to it here, each from its own
+# `#USAGE` lines, in a copy of mise-tasks/ alone: one that goes on after all
+# finds no checkout, no scripts/ and no program but the stand-in cargo.
+copy="$helpless/copy"
+dumps="$helpless/dump"
+mkdir -p "$copy" "$dumps"
+cp -R "$ljos_root/mise-tasks" "$copy/mise-tasks"
+cp -R "$ljos_root/mise-tasks" "$dumps/mise-tasks"
+# What a script that has sourced env.sh knows of its words.
+dump='for v in "${!usage_@}"; do printf "%s=%s\n" "$v" "${!v}"; done'
+# unread <script>: what the script declares and its code does nothing with, by
+# reading the code. A flag is read as usage_<name>, or by a loop over the words
+# that spells it, both ways when it takes a value (`--top 5` and `--top=5`: a
+# word such a loop does not know is often taken for a file or an id), which
+# spell_out sees to; or its
+# words all go to another program, "$@" whole or each one the loop does not know.
+unread() {
+  local code line spec name
+  code="$(grep -vE '^[[:space:]]*#' "$1")"
+  while IFS= read -r line; do
+    spec="${line#*\"}"
+    spec="${spec%%\"*}"
+    name="${spec%% <*}"
+    name="${name##* }"
+    case "$line" in
+      '#USAGE flag '*)
+        ! grep -qE -- "usage_$(printf '%s' "${name#--}" | tr - _)([^a-z0-9_]|\$)" <<<"$code" || continue
+        if ! grep -qE -- "(^|[[:space:]\"|])$name([]\"|)[:space:]]|\$)" <<<"$code"; then
+          ! grep -vE '(for [a-z_]+ in|set --) "\$@"' <<<"$code" | grep -qE -e '"\$@"' -e '-\*\) [a-z]+\+=\("\$' || continue
+        elif [ "${spec% <*}" = "$spec" ] || grep -qF -e "$name=" -e 'spell_out "$@"' <<<"$code"; then
+          continue
+        fi
+        ;;
+      *)
+        name="$(printf '%s' "$spec" | tr -d '[]<>.' | tr - _)"
+        ! grep -qE -e "usage_$name([^a-z0-9_]|\$)" -e '"\$@"|\$\{?1[^0-9]' <<<"$code" || continue
+        ;;
+    esac
+    printf '%s\n' "$spec"
+  done < <(header "$1" | grep '^#USAGE ' || true)
+}
+# drops <script>: what the task would lose of its words, a line each.
+drops() {
+  local task="$1" file name declared line spec flag value rest="" takes="" n=0 form status said lacks wrong
+  local words=() joined=() expected=() given=() wrongs=()
+  file="${task#"$ljos_root/"}"
+  name="${file#mise-tasks/}"
+  name="${name%/_default}"
+  name="${name//\//:}"
+  # Each task has its own note of what ran, as they are asked side by side (and
+  # no `:` in its directory, which is on PATH).
+  local helpless="$helpless/asked/${name//:/.}"
+  mkdir -p "$helpless"
+  cp -RP "$real/helpless/bin" "$helpless/bin"
+  # The task's own header over a body that only says what it was given.
+  { header "$task" && printf '. "%s"\n%s\n' "$dumps/mise-tasks/_lib/env.sh" "$dump"; } >"$dumps/$file"
+  declared="$(header "$task" | grep '^#USAGE ' || true)"
+  [ "$declared" = "$(sed -n '/^#/!q;p' "$task" | grep '^#USAGE ' || true)" ] ||
+    echo "$file has a #USAGE line below a comment, where mise does not read it"
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    n=$((n + 1))
+    spec="${line#*\"}"
+    spec="${spec%%\"*}"
+    case "$line" in
+      '#USAGE flag '*)
+        flag="${spec%% <*}"
+        value=true
+        if [ "$flag" = "$spec" ]; then
+          words+=("${flag%% *}")
+          joined+=("${flag##* }")
+        else
+          value="v$n"
+          takes="${flag##* }"
+          words+=("${flag%% *}" "$value")
+          joined+=("$takes=$value")
+        fi
+        expected+=("usage_$(printf '%s' "${flag##*--}" | tr - _)=$value")
+        ;;
+      *var=#true*) rest="$spec" ;;
+    esac
+  done <<<"$declared"
+  for form in words joined; do
+    given=(${words[@]+"${words[@]}"})
+    [ "$form" = words ] || given=(${joined[@]+"${joined[@]}"})
+    status=0
+    said="$(help_of "$dumps/$file" ${given[@]+"${given[@]}"})" || status=$?
+    lacks=""
+    for line in ${expected[@]+"${expected[@]}"}; do
+      grep -qxF -- "$line" <<<"$said" || lacks="$lacks $line"
+    done
+    [ -z "$lacks" ] || echo "$file ${given[*]}: exit $status, without$lacks: ${said//$'\n'/ }"
+  done
+  # What it does not declare: for the program behind it when it takes any
+  # words, else refused before anything runs.
+  if [ -n "$rest" ]; then
+    said="$(help_of "$dumps/$file" --no-such-option)" || true
+    grep -q '^usage_[a-z0-9_]*=--no-such-option$' <<<"$said" ||
+      echo "$file takes any words, but --no-such-option did not reach it: ${said//$'\n'/ }"
+  else
+    wrongs+=(--no-such-option "1 2 3 4 5")
+  fi
+  # A flag that takes a value, without one.
+  [ -z "$takes" ] || wrongs+=("$takes")
+  for wrong in ${wrongs[@]+"${wrongs[@]}"}; do
+    status=0
+    # shellcheck disable=SC2086 # each its own word
+    said="$(help_of "$copy/$file" $wrong)" || status=$?
+    case "$status $said" in
+      "1 $name: "*"mise run $name --help"*) ;;
+      *) echo "$file $wrong was not refused: exit $status, ${said%%$'\n'*}" ;;
+    esac
+    [ ! -s "$helpless/ran" ] || echo "$file $wrong ran $(cat "$helpless/ran")"
+  done
+  while IFS= read -r spec; do
+    [ -z "$spec" ] || echo "$file declares $spec and does not read it, or not as --flag=value too"
+  done < <(unread "$task")
+}
+# Eight at a time: some five hundred scripts are started here.
+mkdir "$helpless/said"
+(
+  n=0
+  while IFS= read -r task; do
+    n=$((n + 1))
+    { drops "$task" || echo "${task#"$ljos_root/"} could not be asked"; } >"$helpless/said/$n" 2>&1 &
+    [ $((n % 8)) -ne 0 ] || wait
+  done < <(find "$ljos_root/mise-tasks" -type f -perm -u+x ! -path '*/_lib/*' | sort)
+  wait
+)
+dropped=()
+while IFS= read -r line; do dropped+=("$line"); done < <(cat "$helpless/said/"*)
+if [ ${#dropped[@]} -eq 0 ]; then
+  ok "every task run by its path takes the flags it declares, and refuses what it does not"
+else
+  bad "tasks run by their path drop what they are given" "${dropped[@]}"
+fi
+printf '%s\n' '#!/usr/bin/env bash' '#USAGE flag "--quick" help="q"' '#USAGE flag "--slow" help="s"' '#USAGE flag "--top <n>" help="t"' \
+  '#USAGE flag "--dir <d>" help="d"' '#USAGE flag "--out <o>" help="o"' '#USAGE arg "[dir]" help="d"' '# --quick is only spoken of' \
+  'for a in "$@"; do case "$a" in --slow) ;; --top) ;; --dir | --dir=*) ;; esac; done' 'echo "$usage_out"' >"$helpless/deaf"
+if [ "$(unread "$helpless/deaf")" = $'--quick\n--top <n>' ]; then
+  ok "a flag a task declares and never reads, or reads in one form, is found"
+else
+  bad "a flag a task declares and never reads was not found, or another was" "$(unread "$helpless/deaf")"
+fi
+
+# Each form of a word, against what mise 2026.12.3 made of the same words and
+# the same declarations.
+cat >"$helpless/repo/mise-tasks/words" <<EOF
+#!/usr/bin/env bash
+#MISE description="Say what was given"
+#USAGE flag "--check" help="c, default=\"no\""
+#USAGE flag "-n --dry-name <n>" help="n"
+#USAGE flag "--style <s>" var=#true help="s"
+#USAGE flag "--top <n>" default="10" help="t"
+#USAGE arg "[file]" help="f" default="feed"
+#USAGE arg "[args]..." var=#true help="a"
+# mise reads no #USAGE line below a comment.
+#USAGE flag "--late" help="l"
+set -euo pipefail
+. "\$(dirname "\$0")/_lib/env.sh"
+$dump
+EOF
+sed '/\[args\]/d' "$helpless/repo/mise-tasks/words" >"$helpless/repo/mise-tasks/few"
+took=()
+# takes <task> <what it says, a line each> <word>...
+takes() {
+  local task="$1" want="$2" said
+  shift 2
+  said="$(help_of "$helpless/repo/mise-tasks/$task" "$@")" || true
+  [ "$said" = "$want" ] || took+=("$task $*: ${said//$'\n'/ }, not ${want//$'\n'/ }")
+}
+refuses() {
+  local task="$1" want="$2" said status=0
+  shift 2
+  said="$(help_of "$helpless/repo/mise-tasks/$task" "$@")" || status=$?
+  [ "$status $said" = "1 $task: $want; mise run $task --help says what it takes" ] || took+=("$task $*: exit $status, $said")
+}
+takes words $'usage_file=feed\nusage_top=10'
+takes words $'usage_check=true\nusage_file=feed\nusage_top=10' --check --check
+takes words $'usage_dry_name=q\nusage_file=feed\nusage_top=10' --dry-name q
+takes words $'usage_dry_name=q\nusage_file=feed\nusage_top=10' --dry-name=q
+takes words $'usage_dry_name=q\nusage_file=feed\nusage_top=10' -n=q
+takes words $'usage_dry_name=$x\nusage_file=feed\nusage_top=10' -nq -n '$x'
+takes words $'usage_dry_name=-5\nusage_file=feed\nusage_top=10' -n -5
+takes words $'usage_dry_name=\nusage_file=feed\nusage_top=' -n '' --top=
+takes words $'usage_dry_name=z\nusage_file=feed\nusage_top=10' -n -- z
+takes words "usage_file=feed
+usage_style='it'\\''s' 'a b' plain/x.y ''
+usage_top=10" --style "it's" --style 'a b' --style plain/x.y --style ''
+takes words $'usage_args=\'x y\' --nope b\nusage_check=true\nusage_file=a\nusage_top=3' a 'x y' --nope --check b --top 3
+takes words $'usage_args=b --check\nusage_file=a\nusage_top=10' a -- b -- --check
+takes words $'usage_check=true\nusage_file=a\nusage_top=10' a -- --check
+takes words $'usage_args=x\nusage_file=--late\nusage_top=10' --late x
+takes few $'usage_file=-\nusage_top=10' -
+refuses few 'no option --nope' --nope
+refuses few 'no option --chec' a --chec
+refuses few 'no option --late' --late
+refuses few 'nothing to do with b' a b
+refuses few '--dry-name needs a value (-n --dry-name <n>)' --dry-name
+refuses few '-n needs a value (-n --dry-name <n>)' -n --check
+refuses words '--top needs a value (--top <n>)' --top --nope
+# A task that walks its words has one form of each to know, under mise too,
+# which drops the first `--` itself.
+{ sed '$d' "$helpless/repo/mise-tasks/words" && printf '%s\n' 'cd /' 'spell_out "$@"' 'printf "[%s]" ${words[@]+"${words[@]}"}'; } \
+  >"$helpless/repo/mise-tasks/walks"
+spells() {
+  local want="$1" said
+  shift
+  said="$(help_of "$helpless/repo/mise-tasks/walks" "$@")" || true
+  [ "$said" = "$want" ] || took+=("walks $*: $said, not $want")
+  [ "${1-}" != -- ] || shift
+  said="$(MISE_TASK_NAME=walks MISE_TASK_FILE="$helpless/repo/mise-tasks/walks" bash "$helpless/repo/mise-tasks/walks" "$@" 2>&1)" || true
+  [ "$said" = "$want" ] || took+=("walks $* under mise: $said, not $want")
+}
+spells '[]'
+spells '[--dry-name][q][--dry-name][q][--dry-name][q][--dry-name][q][--dry-name][q]' -n q -nq -n=q --dry-name q --dry-name=q
+spells '[--dry-name][][--top][a b]' --dry-name= '--top=a b'
+spells '[--check][a][--nope=1][-p][x][--check]' --check a --nope=1 -p x --check
+spells '[--top][5][--][--top=6][-nq]' -- --top=5 -- --top=6 -nq
+if [ ${#took[@]} -eq 0 ]; then
+  ok "a task run by its path reads each form of a flag and of a word as mise does"
+else
+  bad "a task run by its path reads words otherwise than mise does" "${took[@]}"
+fi
+# usage_* are this task's only when mise ran this very file. One mise task
+# starts another by its path, and an agent under `mise run` starts any.
+words_under() {
+  # $1 the task mise runs; the rest the words.
+  local under="$1"
+  shift
+  (cd "$real/tmp" && MISE_TASK_NAME="$under" MISE_TASK_FILE="$helpless/repo/mise-tasks/$under" usage_check=true usage_other=1 usage_top=7 \
+    bash "$helpless/repo/mise-tasks/words" "$@" 2>&1) || true
+}
+said="$(words_under few --dry-name q)"
+if [ "$said" = $'usage_dry_name=q\nusage_file=feed\nusage_top=10' ]; then
+  ok "a task that another one starts reads its own words, not the flags of the other"
+else
+  bad "a task that another one starts did not read its own words alone" "$said"
+fi
+said="$(words_under words --dry-name q)"
+if [ "$said" = $'usage_check=true\nusage_other=1\nusage_top=7' ]; then
+  ok "a task mise runs has the flags as mise read them"
+else
+  bad "a task mise runs has not the flags as mise read them" "$said"
+fi
+# However the path is typed.
+odd=()
+for typed in ./words words ../mise-tasks/words; do
+  said="$(cd "$helpless/repo/mise-tasks" && unset "${!MISE_@}" && bash "$typed" --check 2>&1)" || true
+  [ "$said" = $'usage_check=true\nusage_file=feed\nusage_top=10' ] || odd+=("$typed --check: $said")
+  said="$(cd "$helpless/repo/mise-tasks" && unset "${!MISE_@}" && bash "$typed" --help 2>&1)" || true
+  case "$said" in "words: Say what was given"*) ;; *) odd+=("$typed --help: $said") ;; esac
+done
+if [ ${#odd[@]} -eq 0 ]; then
+  ok "a task run from inside mise-tasks/ takes its flags and answers --help"
+else
+  bad "a task run from inside mise-tasks/ is not known for one" "${odd[@]}"
+fi
+
+# The tasks that lost a flag, by what cargo is asked in the copy.
+by_path() {
+  local task="$1"
+  shift
+  : >"$helpless/ran"
+  (
+    unset "${!MISE_@}"
+    cd "$real/tmp" && GIT_CEILING_DIRECTORIES="$real" PATH="$helpless/bin:$PATH" exec bash "$copy/mise-tasks/$task" "$@"
+  ) </dev/null 2>&1
+}
+lost=()
+asks() {
+  # $1 what cargo's words have to hold; the rest the task and its words.
+  local want="$1" said
+  shift
+  said="$(by_path "$@")" || true
+  grep -qF -- "$want" "$helpless/ran" || lost+=("$*: cargo was asked $(cat "$helpless/ran"), not $want: $said")
+}
+asks "build -p ljos_cli --bin ljos" build
+asks "build --release -p ljos_cli --bin ljos" build --release
+asks "build --release --workspace" build --workspace --release
+asks "--root $real/tmp/kept" install --root kept
+asks "--root $real/kept" install --root="$real/kept"
+if [ ${#lost[@]} -eq 0 ]; then
+  ok "build and install run by their path hand cargo the flags they were given"
+else
+  bad "build or install run by its path lost a flag" "${lost[@]}"
+fi
+status=0
+said="$(by_path tasks/smoke --list)" || status=$?
+case "$status $said" in
+  "0 TASK "*"check:memory "*) ok "tasks/smoke --list run by its path lists the tasks" ;;
+  *) bad "tasks/smoke --list run by its path did not list the tasks" "exit $status" "$said" ;;
+esac
 
 # --- Where builds go -------------------------------------------------------------
 
@@ -2096,8 +2396,7 @@ smoke_git() {
     -c core.hooksPath=/dev/null "$@"
 }
 smoke_run() {
-  (cd "$smoke" && PATH="$smoke/bin:$PATH" usage_list='' usage_dry=false usage_only=check:memory \
-    bash mise-tasks/tasks/smoke 2>&1)
+  (cd "$smoke" && PATH="$smoke/bin:$PATH" bash mise-tasks/tasks/smoke --only check:memory 2>&1)
 }
 if ! out="$(smoke_git init -q && smoke_git add -A && smoke_git commit -qm smoke 2>&1)"; then
   bad "tasks:smoke's test checkout could not be made" "$out"

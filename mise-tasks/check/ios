@@ -9,11 +9,26 @@ set -euo pipefail
 cd "$ljos_root"
 need_pinned_rust
 targets="aarch64-apple-ios aarch64-apple-ios-sim"
-if [ "${1:-}" = "--target" ]; then
-  targets="${2:?--target needs a target}"
-  shift 2
-fi
-[ $# -gt 0 ] || set -- -p ljos_shell -p ljos_styles
+checked=()
+spell_out "$@"
+set -- ${words[@]+"${words[@]}"}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --target)
+      targets="${2:?--target needs a target}"
+      shift 2
+      ;;
+    --)
+      checked+=("$@")
+      break
+      ;;
+    *)
+      checked+=("$1")
+      shift
+      ;;
+  esac
+done
+[ ${#checked[@]} -gt 0 ] || checked=(-p ljos_shell -p ljos_styles)
 for target in $targets; do
   need_rust_target "$target"
 done
@@ -37,7 +52,7 @@ for target in $targets; do
       mkdir -p "$SDKROOT"
       export SDKROOT RUSTC_WRAPPER=
     fi
-    cargo check --target "$target" "$@"
+    cargo check --target "$target" "${checked[@]}"
   ) || failed="${failed:+$failed }$target"
 done
 [ -z "$failed" ] || die "$(task_name): iOS does not check for $failed (cargo's errors are above)"

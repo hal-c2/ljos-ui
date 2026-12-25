@@ -7,7 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/../_lib/env.sh"
 cd "$ljos_root"
 need_python3
-base="${usage_base:-${1:-origin/main}}"
+base="${usage_base:-origin/main}"
 git rev-parse -q --verify "$base^{commit}" >/dev/null ||
   die "ci:changes: $base is not a revision here: git fetch origin, or name another base"
 exec python3 scripts/ci_changes.py --mode pr --base "$base" --head HEAD

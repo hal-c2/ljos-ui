@@ -19,6 +19,8 @@ target="$(target_dir)"
 args=()
 globs=()
 input=
+spell_out "$@"
+set -- ${words[@]+"${words[@]}"}
 while [ $# -gt 0 ]; do
   case "$1" in
     --backend)

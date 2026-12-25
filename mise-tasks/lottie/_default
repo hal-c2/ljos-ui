@@ -2,7 +2,7 @@
 #MISE description="Play a Lottie file in a window: lottie [file.json|file.qml] [--qt] [--check] [ljos run args…]; bench/lottie/mid.json by default, --qt plays it on qml6 instead, click to pause. --check builds it and plays it for 2 s with no window"
 #MISE dir="{{config_root}}"
 #USAGE arg "[file]" help="Lottie .json or a .qml that plays one (default bench/lottie/mid.json)"
-#USAGE flag "--qt" help="Play it on qml6 instead (comes right after the file)"
+#USAGE flag "--qt" help="Play it on qml6 instead"
 #USAGE flag "--check" help="Build ljos (debug: no frame is timed) and play the file for 2 s with no window or display, then stop; with --qt, only see that qml6 is there. Fails when it does not build or load"
 #USAGE arg "[args]..." var=#true help="Arguments for ljos run"
 set -euo pipefail
@@ -12,19 +12,19 @@ cd "$ljos_root"
 root="$ljos_root"
 
 check=
+qt=
 args=()
 for a in "$@"; do
-  if [ "$a" = --check ]; then check=1; else args+=("$a"); fi
+  case "$a" in
+    --check) check=1 ;;
+    --qt) qt=1 ;;
+    *) args+=("$a") ;;
+  esac
 done
 set -- ${args[@]+"${args[@]}"}
 file="$root/bench/lottie/mid.json"
 if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
   file="$(from_asked "$1")"
-  shift
-fi
-qt=
-if [ $# -gt 0 ] && [ "$1" = --qt ]; then
-  qt=1
   shift
 fi
 [ -f "$file" ] || die "lottie: no such file: $file"

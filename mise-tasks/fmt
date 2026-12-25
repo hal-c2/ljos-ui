@@ -7,12 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/_lib/env.sh"
 cd "$ljos_root"
 check=
-case " $* " in
-  *" --check "*) check=--check ;;
-esac
-if [ "${usage_check:-false}" = true ]; then
-  check=--check
-fi
+[ "${usage_check:-false}" = false ] || check=--check
 cargo fmt --all ${check:+"$check"}
 
 # A crate `cargo fmt --all` does not see: one with a [workspace] table of

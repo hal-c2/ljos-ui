@@ -19,6 +19,8 @@ build=yes
 shot=
 shots=
 count=
+spell_out "$@"
+set -- ${words[@]+"${words[@]}"}
 while [ $# -gt 0 ]; do
   case "$1" in
     --program)
