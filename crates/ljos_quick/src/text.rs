@@ -476,7 +476,7 @@ impl Text {
 
     /// A line was laid out. A handler may move it (`x`, `y`), give it more
     /// room (`height`) or another width to break the text at (`width`).
-    #[ljos(signal, name = "lineLaidOut")]
+    #[ljos(signal, name = "lineLaidOut", object = "TextLine")]
     fn line_laid_out(line: Option<ObjectId>);
 
     /// `linkAt(x, y)`: the address of the link at a point of the item, or

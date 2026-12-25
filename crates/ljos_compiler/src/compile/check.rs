@@ -1642,18 +1642,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 resets: property.has_reset || empties,
             });
         }
-        if let Some(names) = oracle.signal(ty, name) {
-            let types = oracle.signal_types(ty, name);
-            let scope = self.c.types;
-            let mut params = Vec::new();
-            for (at, param_name) in names.iter().enumerate() {
-                let ty = match types.as_ref().and_then(|types| types.get(at)) {
-                    Some(written) => self.written(written, false, &scope),
-                    None => Ty::ERROR,
-                };
-                params.push(param(param_name, ty));
-            }
-            let ty = self.signal_ty(params);
+        if let Some(ty) = self.native_signal(ty, name) {
             return Some(Own {
                 ty,
                 written: None,
@@ -1701,6 +1690,23 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             .additions(ty)
             .into_iter()
             .find_map(|added| self.native_member(added, name))
+    }
+
+    /// The type of the signal `name` of a native type.
+    fn native_signal(&mut self, ty: O::Type, name: &str) -> Option<Ty> {
+        let oracle = self.c.types.oracle;
+        let names = oracle.signal(ty, name)?;
+        let types = oracle.signal_types(ty, name);
+        let scope = self.c.types;
+        let mut params = Vec::new();
+        for (at, param_name) in names.iter().enumerate() {
+            let ty = match types.as_ref().and_then(|types| types.get(at)) {
+                Some(written) => self.native_written(written, ty, &scope),
+                None => Ty::ERROR,
+            };
+            params.push(param(param_name, ty));
+        }
+        Some(self.signal_ty(params))
     }
 
     /// The enum a property of `owner` declared as `written` holds.
@@ -2364,14 +2370,23 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// The type of the signal a handler written at `group` of `owner`
     /// handles.
     fn handler_signal(&mut self, owner: usize, group: &[&str], signal: &str) -> Option<Ty> {
+        let tree = self.c.tree;
         let own = match group {
             [] => {
                 let object = if self.special(owner) == Some(Special::Connections) {
-                    self.c.tree.target(owner)?
+                    tree.target(owner)?
                 } else {
                     owner
                 };
-                self.instance_member(object, signal)?
+                let own = self.instance_member(object, signal)?;
+                // A `PointerArea` has a property and a signal `pressed`: a
+                // script reads the property, and `onPressed:` handles the
+                // signal.
+                if own.property {
+                    let base = self.c.types.base(tree.objects[object].kind.as_ref()?)?;
+                    return self.native_signal(base, signal);
+                }
+                own
             }
             ["Component"] if matches!(signal, "completed" | "destruction" | "reloaded") => {
                 return Some(self.signal_ty(Vec::new()));

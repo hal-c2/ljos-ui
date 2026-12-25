@@ -708,6 +708,67 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 4 errors
         """
 
+    Scenario: A handler is told the event by its type, and no annotation is needed
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Window {
+          id: root; property real at: 0
+          component Card: Rectangle { property int place: 0 }
+          onClosing: function (close) { close.accepted = false }
+          PointerArea {
+            Accessible.name: "Dial"
+            onPressed: (mouse) => { mouse.accepted = false; root.at = mouse.x }
+            onWheel: (wheel) => { wheel.accepted = false; root.at = wheel.angleDelta.y }
+          }
+          DropArea {
+            onEntered: (drag) => { drag.accepted = false; root.at = drag.x }
+            onDropped: (drop) => { drop.accept() }
+          }
+          Repeater {
+            model: 3
+            Rectangle {}
+            onItemAdded: (index, item) => { item.width = index }
+          }
+          Repeater {
+            model: 3
+            Card {}
+            onItemAdded: (index: int, item: Card) => { item.place = index }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: A member an event lacks is refused, written as it is read
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Window {
+          id: root
+          property real at: 0
+          onClosing: function (close) { close.acepted = false }
+          PointerArea {
+            Accessible.name: "Dial"
+            onPressed: (mouse) => { mouse.accept = false; root.at = mouse.wide }
+          }
+          DropArea { onEntered: (drag) => { drag.acepted = false } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:47: error: `acepted` has no type: a CloseEvent has no member of that name [ts-no-any]
+        Gauge.ljos:8:43: error: `accept` has no type: a MouseEvent has no member of that name [ts-no-any]
+        Gauge.ljos:8:75: error: `wide` has no type: a MouseEvent has no member of that name [ts-no-any]
+        Gauge.ljos:10:50: error: `acepted` has no type: a DragEvent has no member of that name [ts-no-any]
+        1 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
   Rule: Nothing a script reads is without a type
 
     Scenario: A parameter, or a local, with nothing to type it is reported

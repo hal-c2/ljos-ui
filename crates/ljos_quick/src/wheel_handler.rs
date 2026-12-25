@@ -146,7 +146,7 @@ impl Default for WheelHandler {
 impl WheelHandler {
     /// `wheel(event)`: the handler took the event. Refusing it there
     /// changes nothing, as in Qt.
-    #[ljos(signal)]
+    #[ljos(signal, object = "WheelEvent")]
     fn wheel(event: Option<ObjectId>);
 
     #[ljos(on_complete)]

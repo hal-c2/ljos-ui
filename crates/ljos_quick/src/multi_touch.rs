@@ -200,7 +200,7 @@ impl MultiPointTouchArea {
     fn released(touch_points: Value);
     #[ljos(signal)]
     fn canceled(touch_points: Value);
-    #[ljos(signal, name = "gestureStarted")]
+    #[ljos(signal, name = "gestureStarted", object = "GestureEvent")]
     fn gesture_started(gesture: ObjectId);
     #[ljos(signal, name = "touchUpdated")]
     fn touch_updated(touch_points: Value);

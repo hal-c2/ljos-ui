@@ -1549,6 +1549,8 @@ Built: each signal of `Keys` hands its handler a `KeyEvent`, so
 `event.key === Key.Home` is checked. `Keys` has `homePressed` and
 `endPressed` beside Qt's arrow signals (Qt has none): WAI-ARIA's keyboard
 patterns move to the first and the last of a group with them.
+The mouse, wheel, drag, drop, pinch and close signals hand theirs by class
+too (`MouseEvent`, `CloseEvent`, …), so `mouse.accept = false` is refused.
 `nextItemInFocusChain(forward)` returns an `Item`, so a group moves its
 arrow keys along the tab chain checked:
 

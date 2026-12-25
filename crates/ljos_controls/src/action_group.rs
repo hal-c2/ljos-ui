@@ -99,7 +99,7 @@ fn group_remove(cx: &Cx, action: ObjectId) -> Result<(), EngineError> {
 #[ljos_impl]
 impl ActionGroup {
     /// An action of the group was triggered.
-    #[ljos(signal)]
+    #[ljos(signal, object = "Action")]
     fn triggered(action: Option<ObjectId>);
 
     #[ljos(invokable, name = "addAction")]

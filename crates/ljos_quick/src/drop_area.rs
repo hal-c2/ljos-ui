@@ -68,13 +68,13 @@ pub struct DropArea {
 
 #[ljos_impl]
 impl DropArea {
-    #[ljos(signal)]
+    #[ljos(signal, object = "DragEvent")]
     fn entered(drag: Option<ObjectId>);
     #[ljos(signal)]
     fn exited();
-    #[ljos(signal, name = "positionChanged")]
+    #[ljos(signal, name = "positionChanged", object = "DragEvent")]
     fn position_changed(drag: Option<ObjectId>);
-    #[ljos(signal)]
+    #[ljos(signal, object = "DragEvent")]
     fn dropped(drop: Option<ObjectId>);
     #[ljos(signal, name = "sourceChanged")]
     fn source_changed();

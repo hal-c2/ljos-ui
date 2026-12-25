@@ -16,8 +16,11 @@ use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 ///
 /// An Item's `parent` is an Item. One written in a Column has the Column
 /// for its parent when it is made, so what the Column declares is read
-/// through `parent`. Only an object that is an Item, and does not bind its
-/// own `parent`, is one.
+/// through `parent`. The same holds of a Timer, a pointer handler or a
+/// Popup, which is no Item but has a `parent` all the same. An object that
+/// binds its own `parent`, or whose component does, is not one.
+///
+/// Qt 6.11: in a Column each of them has the Column for its `parent`.
 ///
 /// DECISION: a script may still move it (`note.parent = root`); what is read
 /// is the item the file puts it in, as a binding of the size reads it.
@@ -44,7 +47,7 @@ fn walk<O: TypeOracle>(
         tree.index_of(object)
     };
     if let (Some(parent), Some(index)) = (parent, index)
-        && is_item(index, tree, types)
+        && is_given_parent(index, tree, types)
         && !binds_parent(object)
         && tree.objects[parent]
             .kind
@@ -87,21 +90,34 @@ fn value<O: TypeOracle>(
     }
 }
 
-fn is_item<O: TypeOracle>(index: usize, tree: &Tree<'_, O::Type>, types: &Types<'_, O>) -> bool {
+/// Whether the item an object is put in is what the object's `parent` says:
+/// the property is its type's, not one a component declares over it nor one
+/// it binds, and holds an Item. The type of the property may be a base of
+/// Item's, as the table has it for a Timer; an Object3D's holds an Object3D.
+fn is_given_parent<O: TypeOracle>(
+    index: usize,
+    tree: &Tree<'_, O::Type>,
+    types: &Types<'_, O>,
+) -> bool {
     let oracle = types.oracle;
-    let (Some(kind), Some(item)) = (
-        tree.objects[index].kind.as_ref(),
-        oracle.module_type("QtQuick", "Item"),
-    ) else {
+    let Some(kind) = tree.objects[index].kind.as_ref() else {
         return false;
     };
-    let mut at = types.base(kind);
+    let Some(held) = types
+        .base(kind)
+        .and_then(|base| oracle.property(base, "parent"))
+        .and_then(|parent| parent.value)
+    else {
+        return false;
+    };
+    let mut at = oracle.module_type("QtQuick", "Item");
     for _ in 0..64 {
         let Some(here) = at else {
             return false;
         };
-        if here == item {
-            return true;
+        if here == held {
+            return !types.bound_by_components(kind).contains("parent")
+                && !types.component_properties(kind).contains(&"parent");
         }
         at = oracle.prototype(here);
     }

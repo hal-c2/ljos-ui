@@ -160,14 +160,14 @@ pub struct PinchArea {
 
 #[ljos_impl]
 impl PinchArea {
-    #[ljos(signal, name = "pinchStarted")]
+    #[ljos(signal, name = "pinchStarted", object = "PinchEvent")]
     fn pinch_started(pinch: ObjectId);
-    #[ljos(signal, name = "pinchUpdated")]
+    #[ljos(signal, name = "pinchUpdated", object = "PinchEvent")]
     fn pinch_updated(pinch: ObjectId);
-    #[ljos(signal, name = "pinchFinished")]
+    #[ljos(signal, name = "pinchFinished", object = "PinchEvent")]
     fn pinch_finished(pinch: ObjectId);
     /// Never sent: no platform here tells a smart zoom.
-    #[ljos(signal, name = "smartZoom")]
+    #[ljos(signal, name = "smartZoom", object = "PinchEvent")]
     fn smart_zoom(pinch: ObjectId);
 }
 
