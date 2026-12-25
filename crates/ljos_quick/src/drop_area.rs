@@ -358,6 +358,9 @@ fn areas_at(
                 && engine.untrack(|| item_enabled(engine, a))
                 && shown(engine, a)
                 && crate::handlers::reaches(engine, a, pos, 0.0)
+                // Qt 6.11: the clips of what an area is in cut it off, its
+                // own does not, however far its mask reaches.
+                && crate::containment::clips_let_through(engine, a, pos)
                 && takes_keys(engine, a, keys)
                 // Qt does not offer a drag to the areas of its source, so an
                 // item that is dragged over its peers is not dropped on itself.

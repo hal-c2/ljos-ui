@@ -21,6 +21,8 @@ The rest is in `git log`.
   `height` to know whether the pointer is on it asks
   `ljos_quick::contains_point` instead. A `ljos_render::PaintItem` made by
   hand has a `hit_beyond`, false for a node hit in its rectangle alone.
+- A `DropArea` takes no drag over a part of it that the `clip` of an item it
+  is in cuts away, as on Qt.
 - The items of a hidden `Window`, and of one in a hidden or disabled
   `WindowContainer`, keep their `visible` and `enabled`, as on Qt: hiding a
   window no longer makes them read `visible: false`. An animation of an

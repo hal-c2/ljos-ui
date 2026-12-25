@@ -829,8 +829,9 @@ fn objects(v: Value) -> Vec<ObjectId> {
 }
 
 /// The items under the scene point `pos`, topmost first: shown and
-/// enabled, inside the clip of the items they are in, and holding the
-/// point themselves (their `containmentMask` says, where they have one).
+/// enabled, inside their own clip and that of the items they are in, and
+/// holding the point themselves (their `containmentMask` says, where they
+/// have one).
 pub fn items_at(engine: &Engine, root: ObjectId, pos: Point) -> Vec<ObjectId> {
     let mut out = Vec::new();
     let parent = engine
@@ -858,16 +859,19 @@ fn collect(
     }
     let to_scene = parent * own_transform(engine, item);
     let local = to_scene.inverse() * pos;
-    if in_bounds(engine, item, local) || !flag(engine, item, Item::CLIP.index) {
-        // Drawn last is on top: by `z`, then in the order of `children`.
-        let mut kids: Vec<(f64, ObjectId)> = objects(engine.read(item, Item::CHILDREN.index))
-            .into_iter()
-            .map(|k| (engine.read_number(k, Item::Z.index), k))
-            .collect();
-        kids.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for &(_, k) in kids.iter().rev() {
-            collect(engine, k, to_scene, pos, depth + 1, out);
-        }
+    // As on the desktop, an item that clips is cut to its rectangle with
+    // what is in it, however far its mask reaches.
+    if !in_bounds(engine, item, local) && flag(engine, item, Item::CLIP.index) {
+        return;
+    }
+    // Drawn last is on top: by `z`, then in the order of `children`.
+    let mut kids: Vec<(f64, ObjectId)> = objects(engine.read(item, Item::CHILDREN.index))
+        .into_iter()
+        .map(|k| (engine.read_number(k, Item::Z.index), k))
+        .collect();
+    kids.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for &(_, k) in kids.iter().rev() {
+        collect(engine, k, to_scene, pos, depth + 1, out);
     }
     if contains(engine, item, local) {
         out.push(item);

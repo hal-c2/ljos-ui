@@ -246,13 +246,20 @@ Feature: The pointer finds an item where its containment mask says it is
         | 75  | 120 | false |       |
         | 165 | 120 | false |       |
 
-    Scenario: What an item is in clips by its rectangle, whatever the mask
-      When the property "clip" of "holder" is set to true
+    Scenario Outline: An item and what it is in clip by their rectangles, whatever the mask
+      When the property "clip" of "<clips>" is set to true
       And the user moves the pointer to 90, 120
       Then the property "containsMouse" of "area" is false
       When the user presses the pointer at 90, 120
       And the user releases the pointer at 90, 120
       Then the property "log" of "root" is ""
+      When the user moves the pointer to 120, 120
+      Then the property "containsMouse" of "area" is true
+
+      Examples:
+        | clips  |
+        | holder |
+        | area   |
 
     Scenario: A press dragged out of the item but not out of its mask clicks
       When the user presses the pointer at 120, 120
@@ -394,6 +401,42 @@ Feature: The pointer finds an item where its containment mask says it is
         | x   | over  |
         | 70  | true  |
         | 120 | false |
+
+    # Its own clip is not asked, as on Qt.
+    Scenario Outline: A DropArea is not entered where an item it is in clips it away
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          width: 400; height: 200
+          property alias over: drop.containsDrag
+          function start() { thing.Drag.active = true }
+          Item {
+            x: 50; y: 50; width: 50; height: 100
+            clip: <holder>
+            Item {
+              width: 100; height: 100
+              DropArea { id: drop; width: 100; height: 100; clip: <own>; containmentMask: <mask> }
+            }
+          }
+          Item { id: thing; objectName: "thing"; x: 350; y: 100; width: 10; height: 10 }
+        }
+        """
+      When the method "start" of "root" is called
+      And the property "x" of "thing" is set to <x>
+      And 50 milliseconds pass
+      Then the property "over" of "root" is <over>
+
+      Examples:
+        | x   | holder | own   | mask                                             | over  |
+        | 70  | true   | false | null                                             | true  |
+        | 120 | false  | false | null                                             | true  |
+        | 120 | true   | false | null                                             | false |
+        | 170 | false  | false | Item { x: -20; y: -20; width: 180; height: 180 } | true  |
+        | 170 | true   | false | Item { x: -20; y: -20; width: 180; height: 180 } | false |
+        | 170 | false  | true  | Item { x: -20; y: -20; width: 180; height: 180 } | true  |
 
     # The mask of a popup is that of the item its content is in.
     Scenario Outline: A press in the part a Popup's item gave up is beside it
