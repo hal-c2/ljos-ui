@@ -456,6 +456,146 @@ Feature: The rows of a popup list whose content item was replaced
         | combo  | r4,r5,r6 |
         | search | r4,r5,r6 |
 
+  # Qt 6.12 takes no `DelegateModel` as the model of a SortFilterProxyModel.
+  Rule: A list that shows the rows through a SortFilterProxyModel
+
+    The proxy turns the rows around by their text, so "r8" is the second
+    row of the list.
+
+    Background:
+      Given the file "TurnedRows.qml":
+        """qml
+        import QtQuick
+        import QtQml.Models
+        SortFilterProxyModel { sorters: RoleSorter { roleName: "name"; sortOrder: Qt.DescendingOrder } }
+        """
+      And the file "RowList.qml":
+        """qml
+        import QtQuick
+        ListView { width: 90; height: 60; cacheBuffer: 0 }
+        """
+      And the file "NameRow.qml":
+        """qml
+        import QtQuick.Controls.Basic
+        ItemDelegate { required property string name; width: 90; height: 20; text: name }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property Item box; property Item list; property int beside: -1; property string seen: ""; property int picked: -1
+          ListModel { id: names; Component.onCompleted: { for (let i = 0; i < 30; i++) append({ name: "r" + i }) } }
+          component Holder: Popup { implicitWidth: 90; implicitHeight: 180; contentItem: Item {} }
+          ComboBox { id: combo; model: names; textRole: "name"; delegate: NameRow {} popup: Holder {} onActivated: index => root.picked = index }
+          SearchField { id: search; suggestionModel: names; textRole: "name"; delegate: NameRow {} popup: Holder {} onActivated: index => root.picked = index }
+          TurnedRows { id: turned }
+          Component { id: over; RowList { model: turned } }
+          Component { id: within; RowList { model: TurnedRows { model: root.box.delegateModel } } }
+          Component { id: twice; RowList { model: SortFilterProxyModel { model: turned } } }
+          function make(what) { turned.model = box.delegateModel; list = what.createObject(box.popup.contentItem) }
+          function showOver() { make(over) } function showWithin() { make(within) } function showTwice() { make(twice) }
+          function open(kind) { box = kind === "combo" ? combo : search; box.popup.open() }
+          function loseModel() { list.model = null } function destroyList() { list.destroy() } function loseSource() { turned.model = null }
+          function rowsIn(item) { return Array.from(item.children).filter(k => k.text !== undefined && k.visible).sort((a, b) => a.y - b.y) }
+          function all() { return (list ? rowsIn(list.contentItem) : []).concat(rowsIn(box.popup.contentItem)) }
+          function look() { beside = rowsIn(box.popup.contentItem).length; seen = all().slice(0, 3).map(r => r.text).join(",") }
+          function pick(row) { all().find(r => r.text === row).clicked() }
+        }
+        """
+
+    @ljos-only
+    Scenario Outline: A list that comes to the open <kind> (<comes>) has the rows, and none are beside it
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "<comes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r9,r8,r7"
+      And the property "beside" of "root" is 0
+      When the method "pick" of "root" is called with "r8"
+      Then the property "picked" of "root" is 8
+
+      Examples:
+        | kind   | comes      |
+        | combo  | showOver   |
+        | combo  | showWithin |
+        | combo  | showTwice  |
+        | search | showOver   |
+        | search | showWithin |
+        | search | showTwice  |
+
+    @ljos-only
+    Scenario Outline: The open <kind> shows the rows itself once such a list goes (<comes>, <goes>)
+      When the method "open" of "root" is called with "<kind>"
+      And 100 milliseconds pass
+      And the method "<comes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "<goes>" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r0,r1,r2"
+      And the property "beside" of "root" is 30
+      When the method "pick" of "root" is called with "r1"
+      Then the property "picked" of "root" is 1
+
+      Examples:
+        | kind   | comes      | goes        |
+        | combo  | showOver   | loseModel   |
+        | combo  | showOver   | destroyList |
+        | combo  | showOver   | loseSource  |
+        | combo  | showWithin | destroyList |
+        | combo  | showTwice  | loseSource  |
+        | search | showOver   | loseModel   |
+        | search | showOver   | destroyList |
+        | search | showOver   | loseSource  |
+        | search | showWithin | destroyList |
+        | search | showTwice  | loseSource  |
+
+  Rule: A list declared in the popup with a SortFilterProxyModel over the rows
+
+    @ljos-only
+    Scenario Outline: The rows of a <control> are in the list, in the proxy's order
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property int beside: -1; property string seen: ""; property int picked: -1
+          ListModel { id: names; Component.onCompleted: { for (let i = 0; i < 30; i++) append({ name: "r" + i }) } }
+          SortFilterProxyModel { id: turned; model: box.delegateModel; sorters: RoleSorter { roleName: "name"; sortOrder: Qt.DescendingOrder } }
+          <control> {
+            id: box; <model>: names; textRole: "name"
+            delegate: ItemDelegate { required property string name; width: 90; height: 20; text: name }
+            onActivated: index => root.picked = index
+            popup: Popup {
+              implicitWidth: 90; implicitHeight: 180
+              contentItem: Item { ListView { id: list; width: 90; height: 60; cacheBuffer: 0; model: turned } }
+            }
+          }
+          function rowsIn(item) { return Array.from(item.children).filter(k => k.text !== undefined && k.visible).sort((a, b) => a.y - b.y) }
+          function open() { box.popup.open() }
+          function look() { beside = rowsIn(box.popup.contentItem).length; seen = rowsIn(list.contentItem).slice(0, 3).map(r => r.text).join(",") }
+          function pick(row) { rowsIn(list.contentItem).find(r => r.text === row).clicked() }
+        }
+        """
+      When the method "open" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "r9,r8,r7"
+      And the property "beside" of "root" is 0
+      When the method "pick" of "root" is called with "r8"
+      Then the property "picked" of "root" is 8
+
+      Examples:
+        | control     | model           |
+        | ComboBox    | model           |
+        | SearchField | suggestionModel |
+
   # Qt 6.12 leaves the rows in the list of the popup the control had first,
   # and no other popup shows any.
   Rule: Another popup given to the control
