@@ -2,7 +2,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-applicationwindow.html
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-dialogbuttonbox.html
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-container.html
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: What a script takes out of the content of a window or a button box leaves it
