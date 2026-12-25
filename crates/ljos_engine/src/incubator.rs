@@ -1088,6 +1088,9 @@ impl Engine {
                     TypeTag::Var
                 } else if p.is_list {
                     flags |= PropertyFlags::LIST;
+                    if file.ir.dialect == ljos_ir::Dialect::Ljos {
+                        flags |= PropertyFlags::LJOS_LIST;
+                    }
                     let inner_ty =
                         p.ty.strip_prefix("list<")
                             .and_then(|r| r.strip_suffix('>'))

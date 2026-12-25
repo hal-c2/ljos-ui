@@ -110,6 +110,11 @@ bitflags::bitflags! {
         /// A QML `list<T>` property: read as `Value::List`, filled through
         /// [`Engine::list_append`](crate::Engine::list_append).
         const LIST = 1 << 6;
+        /// A list a `.ljos` file declares, whoever makes the object that has
+        /// it: Ljós's API has no `null`, so a value that is no object, given
+        /// as the whole of a list of objects, is refused, where it makes a
+        /// list of `null` of one a `.qml` file declares.
+        const LJOS_LIST = 1 << 12;
         /// A `property alias`: reads, writes and bindings go to the target
         /// the object creator sets with
         /// [`Engine::set_alias`](crate::Engine::set_alias).
