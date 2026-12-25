@@ -2623,6 +2623,9 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:7:75: error: this function returns a boolean; this gives it a string or undefined [ts-assign-type]
         objects.ts:8:87: error: `o[n]` has no type: `{ b: number }` has no index signature of number keys [ts-no-any]
         objects.ts:9:88: error: `o[n]` has no type: `{ b: number }` has no index signature of number keys [ts-no-any]
+        """
+      And the check reports the lines:
+        """
         2 files, 11 errors, 0 warnings
         ljos: 11 errors
         """
