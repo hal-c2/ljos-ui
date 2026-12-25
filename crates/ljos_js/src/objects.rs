@@ -213,6 +213,9 @@ pub trait HostObjects {
         Ok(())
     }
 
+    /// A `push` gave that list items it did not take, or had already.
+    fn list_left_some_out(&self, _obj: u64, _prop: u32) {}
+
     /// A script set that list's length to `len`, which is shorter than
     /// it: the entries after it go.
     fn list_truncate<'js>(

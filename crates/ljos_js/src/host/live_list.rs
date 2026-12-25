@@ -13,7 +13,7 @@
 use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use rquickjs::{Object, Persistent, Value, qjs};
+use rquickjs::{Function, Object, Persistent, Value, qjs};
 
 use super::{Scope, raw_entry, raw_out, raw_state};
 use crate::JsValue;
@@ -63,9 +63,11 @@ static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
 /// would only fail if an entry had to move. `push` puts each item at the
 /// length there is by then: a list may refuse one, and
 /// `Array.prototype.push`, which counts from the length it began with,
-/// has to stop at that one.
+/// has to stop at that one. As on Qt it looks at all it is given first,
+/// and puts none when one is neither an object nor `null`; and it tells the
+/// host when the list did not grow by as many.
 const PROTO: &str = r#"
-(function () {
+(function (takes, short) {
   const p = Object.create(Array.prototype);
   Object.defineProperty(p, Symbol.toStringTag, { value: "QML List" });
   Object.defineProperty(p, "sort", {
@@ -74,13 +76,19 @@ const PROTO: &str = r#"
   });
   Object.defineProperty(p, "push", {
     value: function push(item) {
-      for (let i = 0; i < arguments.length; i++) this[this.length] = arguments[i];
-      return this.length;
+      const n = arguments.length;
+      for (let i = 0; i < n; i++)
+        if (!takes(arguments[i])) throw new TypeError("Type error");
+      const was = this.length;
+      for (let i = 0; i < n; i++) this[this.length] = arguments[i];
+      const now = this.length;
+      if (now !== was + n) short(this);
+      return now;
     },
     writable: true, configurable: true,
   });
   return [p, Object.create(p)];
-})()
+})
 "#;
 
 const REPLACE: &str = "an entry of a list of objects cannot be replaced";
@@ -99,9 +107,11 @@ impl<'js> Scope<'js> {
         let proto = match cached {
             Some(p) => p.restore(&self.ctx)?,
             None => {
-                let made: rquickjs::Array<'js> = self
+                let make: Function<'js> = self
                     .ctx
                     .eval(PROTO.replace("REPLACE", &format!("{REPLACE:?}")))?;
+                let made: rquickjs::Array<'js> =
+                    make.call((self.push_helper(TAKES)?, self.push_helper(SHORT)?))?;
                 let (p, keeper): (Object<'js>, Object<'js>) = (made.get(0)?, made.get(1)?);
                 *self.state.list_proto.borrow_mut() = Some((
                     Persistent::save(&self.ctx, p.clone()),
@@ -123,6 +133,20 @@ impl<'js> Scope<'js> {
         }
     }
 
+    /// One of the two functions `push` asks: [`TAKES`] or [`SHORT`].
+    fn push_helper(&self, which: c_int) -> rquickjs::Result<Value<'js>> {
+        let raw = self.ctx.as_raw().as_ptr();
+        // SAFETY: the context is entered, and the Value owns the function.
+        unsafe {
+            let f =
+                qjs::JS_NewCFunctionData(raw, Some(push_help), 1, which, 0, std::ptr::null_mut());
+            if qjs::JS_IsException(f) {
+                return Err(rquickjs::Error::Exception);
+            }
+            Ok(Value::from_raw(self.ctx.clone(), f))
+        }
+    }
+
     /// The list `v` reads, if it is a list object.
     pub(super) fn live_list_of(&self, v: &Value<'js>) -> Option<JsValue> {
         // SAFETY: the opaque of the class is a live `Target`.
@@ -133,6 +157,41 @@ impl<'js> Scope<'js> {
                 prop: (*p).prop,
             })
         }
+    }
+}
+
+/// Whether a list of objects can be given the argument.
+const TAKES: c_int = 0;
+/// The list did not take everything it was given.
+const SHORT: c_int = 1;
+
+unsafe extern "C" fn push_help(
+    ctx: *mut qjs::JSContext,
+    _this: qjs::JSValue,
+    argc: c_int,
+    argv: *mut qjs::JSValue,
+    which: c_int,
+    _data: *mut qjs::JSValue,
+) -> qjs::JSValue {
+    // SAFETY: QuickJS calls with a live context and `argc` arguments, one at
+    // least as the function is made for one; they are borrowed.
+    unsafe {
+        if argc < 1 {
+            return qjs::JS_UNDEFINED;
+        }
+        let given = *argv;
+        raw_entry(ctx, |scope| {
+            let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, given));
+            if which == SHORT {
+                // `push.call` runs it on anything.
+                if let Some(JsValue::LiveList { obj, prop }) = scope.live_list_of(&v) {
+                    scope.state.host()?.list_left_some_out(obj, prop);
+                }
+                return Ok(qjs::JS_UNDEFINED);
+            }
+            let takes = matches!(scope.script_value(&v)?, JsValue::Object(_) | JsValue::Null);
+            Ok(qjs::JS_MKVAL(qjs::JS_TAG_BOOL, i32::from(takes)))
+        })
     }
 }
 

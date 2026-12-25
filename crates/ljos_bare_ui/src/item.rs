@@ -850,10 +850,19 @@ fn item_data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
 /// An item given to `children` gets this one for a parent; what is not an
 /// item is no child.
 fn item_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
-    if !is_item(cx.engine, child) {
+    let e = cx.engine;
+    if !is_item(e, child) {
         return Ok(());
     }
-    set_parent_item(cx.engine, child, Some(cx.this))
+    // One that is a child already goes to the end, without a parent on the
+    // way, as in Quick.
+    if e.with(child, |i: &Item| i.synced_parent)? == Some(cx.this) {
+        set_parent_item(e, child, None)?;
+        if !e.is_alive(child) || !e.is_alive(cx.this) {
+            return Ok(());
+        }
+    }
+    set_parent_item(e, child, Some(cx.this))
 }
 
 fn item_children_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
