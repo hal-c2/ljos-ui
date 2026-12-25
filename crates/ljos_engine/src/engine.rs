@@ -1408,6 +1408,32 @@ impl Engine {
         Ok(())
     }
 
+    /// Makes `obj`, just put in a list of `holder`, `holder`'s own: it goes
+    /// when `holder` does, and no longer with the owner it had or with the
+    /// scripts that held it. One that `holder` is itself inside is left
+    /// with its owner, since a ring of owners has no first to go.
+    pub fn adopt(&self, obj: ObjectId, holder: ObjectId) -> Result<(), EngineError> {
+        let had = self.owner(obj);
+        if had == Some(holder) {
+            return Ok(());
+        }
+        match self.set_owner(obj, Some(holder)) {
+            Err(EngineError::WrongType { .. }) => return Ok(()),
+            done => done?,
+        }
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj)
+            && h.flags.contains(ObjectFlags::JS_OWNED)
+        {
+            h.flags.remove(ObjectFlags::JS_OWNED);
+            h.flags.insert(ObjectFlags::SCRIPT_MAY_DESTROY);
+        }
+        // The lists of the owner it had may still have it.
+        if let Some(had) = had {
+            self.note_listed(obj, had);
+        }
+        Ok(())
+    }
+
     /// The Item parent. Inside a binding or effect the read is tracked:
     /// it re-runs when [`Engine::set_visual_parent`] changes it.
     pub fn visual_parent(&self, obj: ObjectId) -> Option<ObjectId> {

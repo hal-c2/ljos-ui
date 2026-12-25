@@ -770,6 +770,31 @@ fn ownership_tree_and_deferred_delete() {
     assert_eq!(fired.get(), 0);
 }
 
+#[test]
+fn an_adopted_object_goes_with_its_new_holder_and_a_ring_is_left_alone() {
+    let e = engine();
+    let (first, second) = (rect(&e), rect(&e));
+    let made = e.create_by_name("Test", "Item", Some(first)).unwrap();
+    e.adopt(made, second).unwrap();
+    assert_eq!(e.owner(made), Some(second));
+    assert!(e.children(first).is_empty());
+    e.destroy(first);
+    e.process_deferred_deletes();
+    assert!(e.is_alive(made), "it no longer goes with what made it");
+
+    // `made` is `second`'s: it cannot be its owner as well.
+    e.adopt(second, made).unwrap();
+    assert_eq!(e.owner(second), None);
+    assert_eq!(e.owner(made), Some(second));
+    // Nor its own.
+    e.adopt(made, made).unwrap();
+    assert_eq!(e.owner(made), Some(second));
+
+    e.destroy(second);
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(made));
+}
+
 /// Finds the change signal of a property (test helper).
 trait IntoSignal {
     fn into_signal(

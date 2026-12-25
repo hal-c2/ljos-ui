@@ -31,6 +31,10 @@ pub(crate) struct Host {
     /// panes, rather than what was declared in the host: see
     /// [`mirror_content`].
     pub follows: bool,
+    /// Whether what is no item and is put in `contentData` is the host's
+    /// own from then on, as what is put in an item's `data` is. On Qt it is
+    /// everywhere but in a `Container`, which only lists it.
+    pub owns: bool,
 }
 
 /// The append hook of a host's `contentData`, its default property, and of
@@ -139,6 +143,9 @@ fn host_put(
         None => e.list_push(cx.this, prop, child),
     };
     if !is_item(e, child) {
+        if host.owns {
+            e.adopt(child, cx.this)?;
+        }
         put(host.content_data)?;
         if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
             ljos_quick::controller::adopt(e, child, holder(e, cx.this, ci))?;
@@ -380,9 +387,10 @@ pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Resul
     if follows(engine, obj, host) {
         if let Some(ci) = first.filter(|c| is_item(engine, *c)) {
             // What is not an item is the content item's too, as Qt's
-            // resources are.
+            // resources are. It stays the host's own, which it was
+            // declared in: another content item leaves it alone.
             for child in engine.untrack(|| declared_others(engine, obj, host)) {
-                engine.list_append(ci, Item::DATA.index, child)?;
+                engine.list_append(ci, Item::RESOURCES.index, child)?;
             }
         }
         // Declared content stays where it was put, as in Qt: a content
@@ -505,6 +513,7 @@ const PANE: Host = Host {
     content_data: Pane::CONTENT_DATA.index,
     content_children: Pane::CONTENT_CHILDREN.index,
     follows: true,
+    owns: true,
 };
 
 /// `contentWidth = undefined`: a pane that is given no content size has

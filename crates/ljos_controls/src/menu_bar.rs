@@ -293,6 +293,7 @@ const BAR: Host = Host {
     content_data: MenuBar::CONTENT_DATA.index,
     content_children: MenuBar::CONTENT_CHILDREN.index,
     follows: false,
+    owns: false,
 };
 
 fn bar_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {

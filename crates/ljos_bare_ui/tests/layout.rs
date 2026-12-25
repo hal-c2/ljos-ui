@@ -1005,6 +1005,34 @@ fn what_is_given_to_resources_is_in_data_too() {
     }
 }
 
+/// What is no item and is put in `data` is that item's own from then on;
+/// `resources` only lists it (`features/items/data-owner.feature`).
+#[test]
+fn what_is_put_in_data_goes_with_the_item() {
+    use ljos_bare_ui::Item;
+    let (e, root) = load(&forced_source("Row", r#"Item { objectName: "first" }"#));
+    let [box_, first, second] = ["box", "first", "second"].map(|n| find(&e, root, n));
+    let timer = |owner| {
+        e.create_native(ljos_engine::Timer::default(), Some(owner))
+            .unwrap()
+    };
+    let (kept, listed_only, gone) = (timer(first), timer(first), timer(box_));
+    e.list_append(second, Item::DATA.index, kept).unwrap();
+    e.list_append(second, Item::RESOURCES.index, listed_only)
+        .unwrap();
+    e.list_append(first, Item::DATA.index, gone).unwrap();
+    e.destroy(first);
+    e.process_deferred_deletes();
+    assert_eq!(
+        [kept, listed_only, gone].map(|o| e.is_alive(o)),
+        [true, false, false]
+    );
+    assert_eq!(listed(&e, second, Item::DATA.index), [kept]);
+    // Out of the list again, it still goes with the item.
+    e.list_truncate(second, Item::DATA.index, 0).unwrap();
+    assert_eq!(e.owner(kept), Some(second));
+}
+
 /// An item cannot go inside itself: whichever way it is asked, the tree
 /// stays as it was, its `parent` says so, and a box asked to lay out goes
 /// through the tree once.

@@ -834,13 +834,14 @@ pub fn sync_parent(
 }
 
 /// Items become visual children; anything else (a timer, an animation) a
-/// resource.
+/// resource that is this item's own from now on, as in Quick.
 fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
     if is_item(e, child) {
         // `children` and `data` are `sync_parent`'s to keep.
         set_parent_item(e, child, Some(cx.this))
     } else {
+        e.adopt(child, cx.this)?;
         item_resources_append(cx, child)
     }
 }

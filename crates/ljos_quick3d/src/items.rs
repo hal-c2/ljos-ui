@@ -39,8 +39,12 @@ pub(crate) fn data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     if e.is::<Object3D>(child) {
         return crate::space::put(e, child, cx.this);
     }
+    let item = e.is::<Item>(child);
+    if !item {
+        e.adopt(child, cx.this)?;
+    }
     e.list_push(cx.this, Object3D::DATA.index, child)?;
-    if !e.is::<Item>(child) || !e.is::<Node>(cx.this) {
+    if !item || !e.is::<Node>(cx.this) {
         return Ok(());
     }
     let holder = holder(e, cx.this)?;
