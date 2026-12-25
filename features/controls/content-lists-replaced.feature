@@ -26,7 +26,7 @@ Feature: A script puts an item in the place of another in the content of a contr
           property string seen
           <control> { id: box; Item { id: a; objectName: "a" } Item { id: b; objectName: "b" } }
           Item { id: c; objectName: "c" }
-          function names(list) { return Array.from(list).map(o => o.objectName).join("") }
+          function names(list) { return Array.from(list).map(o => o.objectName).join("") || "none" }
           function edit() {
             const l = box.<list>
             <edit>
@@ -40,18 +40,42 @@ Feature: A script puts an item in the place of another in the content of a contr
       And the log has no warnings
 
       Examples:
-        | control  | list            | edit              | seen                  |
-        | Pane     | contentChildren | l[0] = c          | cb cb cb true false   |
-        | Pane     | contentChildren | l[1] = c          | ac ac ac false true   |
-        | Pane     | contentChildren | l.splice(0, 1, c) | cb cb cb true false   |
-        | Pane     | contentChildren | l[0] = a          | ab ab ab false false  |
-        | Pane     | contentData     | l[0] = c          | cb cb cb true false   |
-        | Pane     | contentData     | l.splice(1, 1, c) | ac ac ac false true   |
-        | GroupBox | contentChildren | l[0] = c          | cb cb cb true false   |
-        | Page     | contentData     | l[0] = c          | cb cb cb true false   |
-        | Popup    | contentChildren | l[0] = c          | cb cb cb true false   |
-        | Popup    | contentChildren | l.splice(0, 1, c) | cb cb cb true false   |
-        | Popup    | contentData     | l[1] = c          | ac ac ac false true   |
+        | control  | list            | edit              | seen                 |
+        | Pane     | contentChildren | l[0] = c          | cb cb cb true false  |
+        | Pane     | contentChildren | l[1] = c          | ac ac ac false true  |
+        | Pane     | contentChildren | l.splice(0, 1, c) | cb cb cb true false  |
+        | Pane     | contentChildren | l[0] = a          | ab ab ab false false |
+        | Pane     | contentData     | l[0] = c          | cb cb cb true false  |
+        | Pane     | contentData     | l.splice(1, 1, c) | ac ac ac false true  |
+        | GroupBox | contentChildren | l[0] = c          | cb cb cb true false  |
+        | Page     | contentData     | l[0] = c          | cb cb cb true false  |
+        | Popup    | contentChildren | l[0] = c          | cb cb cb true false  |
+        | Popup    | contentChildren | l.splice(0, 1, c) | cb cb cb true false  |
+        | Popup    | contentData     | l[1] = c          | ac ac ac false true  |
+
+      Examples: Qt replaces the entries of a control's list one after the other when they move, and drops the rest
+        | control  | list            | edit              | seen                     |
+        | Pane     | contentChildren | l.splice(0, 0, c) | c c c true true          |
+        | Pane     | contentChildren | l.splice(0, 1)    | none none none true true |
+        | Pane     | contentChildren | l[l.length] = c   | ab ab ab false false     |
+        | Pane     | contentData     | l.splice(0, 0, c) | c c c true true          |
+        | Pane     | contentData     | l.splice(0, 1)    | none none none true true |
+        | Pane     | contentData     | l[l.length] = c   | ab ab ab false false     |
+        | Frame    | contentChildren | l.splice(0, 0, c) | c c c true true          |
+        | Frame    | contentChildren | l.splice(0, 1)    | none none none true true |
+        | Frame    | contentChildren | l[l.length] = c   | ab ab ab false false     |
+        | GroupBox | contentData     | l.splice(0, 0, c) | c c c true true          |
+        | GroupBox | contentData     | l.splice(0, 1)    | none none none true true |
+        | GroupBox | contentData     | l[l.length] = c   | ab ab ab false false     |
+        | Page     | contentChildren | l.splice(0, 0, c) | c c c true true          |
+        | Page     | contentChildren | l.splice(0, 1)    | none none none true true |
+        | Page     | contentChildren | l[l.length] = c   | ab ab ab false false     |
+        | Popup    | contentChildren | l.splice(0, 0, c) | c c c true true          |
+        | Popup    | contentChildren | l.splice(0, 1)    | none none none true true |
+        | Popup    | contentChildren | l[l.length] = c   | ab ab ab false false     |
+        | Popup    | contentData     | l.splice(0, 0, c) | c c c true true          |
+        | Popup    | contentData     | l.splice(0, 1)    | none none none true true |
+        | Popup    | contentData     | l[l.length] = c   | ab ab ab false false     |
 
   Rule: An ApplicationWindow
 
