@@ -1097,6 +1097,7 @@ struct Relay {
 fn relay(e: &Engine, st: &ViewState, d: &ViewDelegates, g: &Geo, sections: bool) -> Relay {
     let was = st.laid_by.replace(Some(*g));
     let changed = st.rows_changed.replace(false);
+    let seen = st.was_sized.replace(st.was_sized.get() || g.sized());
     let Some(was) = was.filter(|w| w.main == g.main && w.reversed == g.reversed) else {
         return Relay {
             all: true,
@@ -1120,6 +1121,19 @@ fn relay(e: &Engine, st: &ViewState, d: &ViewDelegates, g: &Geo, sections: bool)
         return Relay { all, front: None };
     }
     let turned = g.asked != was.asked;
+    if g.grid {
+        drop(placed);
+        if turned || d.count() == 0 {
+            st.start.set(0.0);
+        } else if seen {
+            st.start.set(grid_start(e, st, g, &was));
+        }
+        // Otherwise the lines were made for a width that was not there
+        // yet, and where they are says nothing.
+        st.first_line.set(None);
+        st.loose.set(false);
+        return Relay { all, front: None };
+    }
     let first = st.slots.borrow().first().copied();
     let front = first.and_then(|s| {
         let row = s.line * was.per_line;
@@ -1129,34 +1143,52 @@ fn relay(e: &Engine, st: &ViewState, d: &ViewDelegates, g: &Geo, sections: bool)
     match front {
         Some((s, p)) if !turned && d.index_of(p.1) == Some(p.0) => {
             let moved = moved_to(e, st, g, &p);
-            if loose || moved.is_some() || g.grid && st.start.get() != 0.0 {
-                let at = moved.unwrap_or(p.2);
-                if g.grid {
-                    // The lines before it are as many and as long as the
-                    // cells make them now.
-                    st.start.set(at - g.line_of(p.0) as f64 * g.cell_main);
+            if loose || moved.is_some() {
+                // A row under a heading goes back under it.
+                let top = if s.lead > 0.0 {
+                    s.top()
                 } else {
-                    // A row under a heading goes back under it.
-                    let top = if s.lead > 0.0 { s.top() } else { at };
-                    st.anchor.set((s.line, top));
-                    st.places.borrow_mut().clear();
-                }
+                    moved.unwrap_or(p.2)
+                };
+                st.anchor.set((s.line, top));
+                st.places.borrow_mut().clear();
             }
             Relay {
                 all,
-                front: (!changed && !g.grid).then_some(p.1),
+                front: (!changed).then_some(p.1),
             }
         }
         _ => {
-            if g.grid {
-                st.start.set(0.0);
-            } else if loose && (turned || st.anchor.get().0 == 0) {
+            if loose && (turned || st.anchor.get().0 == 0) {
                 st.anchor.set((0, 0.0));
                 st.places.borrow_mut().clear();
             }
             Relay { all, front: None }
         }
     }
+}
+
+/// Where the lines of a grid laid out by `was` start when they are put anew.
+/// Qt 6.12: the first line there is stays where it is, which is where its
+/// first cell is as long as that begins it, and the lines before it are as
+/// many and as long as the cells make them now.
+fn grid_start(e: &Engine, st: &ViewState, g: &Geo, was: &Geo) -> f64 {
+    let Some(first) = st.slots.borrow().first().copied() else {
+        return 0.0;
+    };
+    let row = first.line * was.per_line;
+    let followed = st.first_line.get();
+    let placed = st.placed.borrow();
+    let cell = placed
+        .iter()
+        .find(|p| p.0 == row && followed.is_none_or(|l| l.is_same()));
+    let moved = cell.and_then(|p| moved_to(e, st, g, p));
+    let line = g.line_of(followed.map_or(row, |l| l.row()));
+    if moved.is_none() && !st.loose.get() && line == first.line && g.cell_main == was.cell_main {
+        return st.start.get();
+    }
+    let at = moved.or(cell.map(|p| p.2)).unwrap_or(first.pos);
+    at - line as f64 * g.cell_main
 }
 
 /// The rows the last pass laid out, each where it is now, for a view that
@@ -1397,7 +1429,18 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         // A place that was declared is where the view starts.
         st.positioned.set(true);
     }
-    if let Some(c) = st.carried_anchor.take()
+    if g.grid {
+        if g.sized()
+            && let Some(c) = st.carried_anchor.take()
+            && c.main == g.main
+            && st.positioned.get()
+        {
+            // The line the old view was at is where it was: how many cells
+            // are before it does not say where that is.
+            let (row, at) = c.anchor;
+            st.start.set(at - g.line_of(row) as f64 * g.cell_main);
+        }
+    } else if let Some(c) = st.carried_anchor.take()
         && first_pass
         && c.main == g.main
         && st.positioned.get()

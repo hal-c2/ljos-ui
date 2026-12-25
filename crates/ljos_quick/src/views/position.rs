@@ -94,11 +94,23 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
         };
         let mut guessed = false;
         let mut unmeasured = false;
+        // Qt 6.12: a grid that is to begin with its first row, and does not
+        // show it, starts over at 0. The current row has a delegate anyway.
+        let over = g.grid
+            && row == 0
+            && mode == position_mode::BEGINNING
+            && st.start.get() != 0.0
+            && st.slots.borrow().first().is_none_or(|s| s.line > 0);
+        if over {
+            st.start.set(0.0);
+            st.slots.borrow_mut().clear();
+            st.rows_changed.set(true);
+        }
         st.asked.set(Some(row));
         st.sent.set(None);
         let span = if g.grid {
-            let at = pass::place_now(e, &st, &g, row);
-            let at = at.unwrap_or_else(|| st.start.get() + line as f64 * g.cell_main);
+            let there = (!over).then(|| pass::place_now(e, &st, &g, row)).flatten();
+            let at = there.unwrap_or_else(|| st.start.get() + line as f64 * g.cell_main);
             Some((at, g.cell_main))
         } else {
             known(true)
@@ -159,7 +171,7 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             && !st.dirty.get()
             && st.pending.borrow().is_none()
             && !e.graph().batching();
-        if current && !guessed && place(&b0) == p0 {
+        if current && !guessed && !over && place(&b0) == p0 {
             st.bounds.set((b0.min, b0.max, 0.0));
             st.at_edge.set(edge.map(|end| (end, p0)));
             skipped = true;

@@ -49,6 +49,85 @@ impl Slot {
     }
 }
 
+/// The first line a grid laid out, followed through the changes of the
+/// model until the next pass, which leaves it where it is.
+///
+/// Qt 6.12: rows that come or go before it move it on by the whole lines
+/// they fill, counting those that came and those that went apart. The line
+/// stays, and its cells are the next ones, where they fill less. Where its
+/// first cell went, it is the line of the first cell left of those there
+/// were; with none left it is the line of the same number.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FirstLine {
+    per_line: usize,
+    /// The row it started with when the last of this began.
+    row: usize,
+    /// The rows that were laid out, by the numbers they have now.
+    there: (usize, usize),
+    came: usize,
+    went: usize,
+    /// Another cell begins it now, or none that was there.
+    other: bool,
+}
+
+impl FirstLine {
+    pub fn new(per_line: usize, first: usize, last: usize) -> Self {
+        let per_line = per_line.max(1);
+        let row = first * per_line;
+        Self {
+            per_line,
+            row,
+            there: (row, (last + 1) * per_line),
+            came: 0,
+            went: 0,
+            other: false,
+        }
+    }
+
+    pub fn insert(&mut self, first: usize, count: usize) {
+        let (from, to) = &mut self.there;
+        if first < *from {
+            *from += count;
+            self.came += count;
+        } else if first == *from {
+            self.other = true;
+        }
+        if first < *to {
+            *to += count;
+        }
+    }
+
+    pub fn remove(&mut self, first: usize, count: usize) {
+        let (from, to) = self.there;
+        if from == to {
+            return;
+        }
+        let end = first + count;
+        let less = |row: usize| row - row.min(end).saturating_sub(first);
+        self.there = (less(from), less(to));
+        if end <= from {
+            self.went += count;
+        } else if first <= from {
+            self.other = true;
+            if self.there.0 < self.there.1 {
+                self.row = first - first % self.per_line;
+                (self.came, self.went) = (0, 0);
+            }
+        }
+    }
+
+    /// Whether the cell it started with still begins it.
+    pub fn is_same(&self) -> bool {
+        !self.other
+    }
+
+    /// The row it starts with now.
+    pub fn row(&self) -> usize {
+        let lines = |rows: usize| rows - rows % self.per_line;
+        (self.row + lines(self.came)).saturating_sub(lines(self.went))
+    }
+}
+
 /// How a view is laid out, read once a pass.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Geo {
@@ -378,6 +457,10 @@ pub(crate) struct ViewState {
     pub laid_sections: RefCell<Option<(String, bool, Option<ObjectId>)>>,
     /// The rows of the model changed since: every row is put anew.
     pub rows_changed: Cell<bool>,
+    /// What they did to the first line of a grid.
+    pub first_line: Cell<Option<FirstLine>>,
+    /// A pass has laid rows out that can be seen ([`Geo::sized`]).
+    pub was_sized: Cell<bool>,
     /// Something else moved a row the view had put, and the view goes by
     /// where its rows are until it puts them all anew.
     pub loose: Cell<bool>,
@@ -533,6 +616,7 @@ pub struct CarriedView {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarriedAnchor {
     pub(crate) main: usize,
+    /// The first row in sight, or of the line in sight, and where it was.
     pub(crate) anchor: (usize, f64),
     pub(crate) avg: f64,
 }
@@ -561,6 +645,8 @@ impl Default for ViewState {
             laid_by: Cell::new(None),
             laid_sections: RefCell::default(),
             rows_changed: Cell::new(false),
+            first_line: Cell::new(None),
+            was_sized: Cell::new(false),
             loose: Cell::new(false),
             start: Cell::new(0.0),
             end: Cell::new(0.0),
@@ -674,6 +760,7 @@ impl ViewState {
         self.sent.set(None);
         self.avg.set(0.0);
         self.loose.set(false);
+        self.first_line.set(None);
         if self.grid.get() {
             self.start.set(0.0);
         }
@@ -718,6 +805,46 @@ mod tests {
             margin_end: 0.0,
             asked: [false, reversed],
         }
+    }
+
+    /// Every number is Qt 6.12's for a grid of three columns that shows
+    /// the lines of rows 6 to 26.
+    #[test]
+    fn the_first_line_of_a_grid_goes_with_its_rows() {
+        let after = |changes: &[(char, usize, usize)]| {
+            let mut line = FirstLine::new(3, 2, 8);
+            for &(what, first, count) in changes {
+                match what {
+                    '+' => line.insert(first, count),
+                    _ => line.remove(first, count),
+                }
+            }
+            line.row()
+        };
+        for (count, row) in [(1, 6), (3, 9), (4, 9), (7, 12), (30, 36)] {
+            assert_eq!(after(&[('+', 0, count)]), row, "{count} came");
+        }
+        assert_eq!(after(&[('+', 6, 3)]), 6);
+        assert_eq!(after(&[('+', 9, 3)]), 6);
+        assert_eq!(after(&[('+', 0, 2), ('+', 0, 2)]), 9);
+        for (count, row) in [(1, 6), (3, 3), (5, 3), (6, 0), (26, 0), (27, 6), (30, 6)] {
+            assert_eq!(after(&[('-', 0, count)]), row, "{count} went");
+        }
+        for (first, count, row) in [
+            (2, 20, 0),
+            (4, 3, 3),
+            (5, 2, 3),
+            (3, 3, 3),
+            (3, 6, 3),
+            (3, 30, 6),
+            (6, 3, 6),
+            (7, 9, 6),
+        ] {
+            assert_eq!(after(&[('-', first, count)]), row, "{count} from {first}");
+        }
+        assert_eq!(after(&[('+', 0, 3), ('-', 0, 1)]), 9);
+        assert_eq!(after(&[('-', 0, 27), ('+', 0, 6)]), 6);
+        assert_eq!(after(&[('-', 6, 3), ('+', 3, 3)]), 9);
     }
 
     #[test]

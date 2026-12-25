@@ -942,6 +942,9 @@ impl Migrate for ItemView {
         let st = state_of(engine, obj)?;
         // A view that never laid out has nothing the file does not say.
         st.seen_index.get()?;
+        let (line, at) = st.anchor.get();
+        // By its row, in a grid too: the new one may have more to a line.
+        let per_line = st.laid_by.get().map_or(1, |g| g.per_line);
         Some(state::CarriedView {
             current: state::CarriedCurrent {
                 auto_index: st.auto_index.get(),
@@ -949,7 +952,7 @@ impl Migrate for ItemView {
             },
             anchor: st.last_main.get().map(|(main, _)| state::CarriedAnchor {
                 main,
-                anchor: st.anchor.get(),
+                anchor: (line * per_line, at),
                 avg: st.avg.get(),
             }),
         })
