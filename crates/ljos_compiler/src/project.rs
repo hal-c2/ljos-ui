@@ -862,26 +862,24 @@ impl<O: TypeOracle> Project<O> {
     /// The keys of the scripts that the files, the scripts and the
     /// declarations of the project name and it does not have: what they
     /// import, for its types alone too, as they are checked against it, and
-    /// the modules their Workers run. What is added for them may name
-    /// others, so this is asked again after they are added.
-    pub fn unread_scripts(&self) -> Vec<String> {
-        self.named_scripts()
-            .into_iter()
-            .filter(|key| !self.scripts.contains_key(key))
-            .collect()
-    }
-
-    /// The paths of the declarations (`calc.d.ts`) of the JavaScript files
-    /// that [`unread_scripts`](Self::unread_scripts) goes by, read already
-    /// or not, that the project does not have. A JavaScript file need not
-    /// have any, so one that is not there is no fault; one that is there may
-    /// name other scripts.
-    pub fn unread_declarations(&self) -> Vec<String> {
-        self.named_scripts()
+    /// the modules their Workers run. Beside them, the paths of the
+    /// declarations (`calc.d.ts`) it does not have of the JavaScript files
+    /// named, read already or not: such a file need not have any, so one
+    /// that is not there is no fault. What is added for either may name
+    /// others, so this is asked again after they are added. Both at once, as
+    /// each needs every import read.
+    pub fn unread_scripts(&self) -> (Vec<String>, Vec<String>) {
+        let named = self.named_scripts();
+        let declarations = named
             .iter()
             .filter_map(|key| crate::script::module::declarations_of(key))
             .filter(|path| !self.declarations.contains_key(path))
-            .collect()
+            .collect();
+        let scripts = named
+            .into_iter()
+            .filter(|key| !self.scripts.contains_key(key))
+            .collect();
+        (scripts, declarations)
     }
 
     /// The keys of the scripts the files, the scripts and the declarations
