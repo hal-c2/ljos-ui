@@ -1940,6 +1940,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.refuse_member(receiver, name, named) {
             return Ty::ERROR;
         }
+        self.member_let(receiver, (name, named), object)
+    }
+
+    /// `member_at`, of a member `refuse_member` was asked about already and
+    /// let by.
+    fn member_let(
+        &mut self,
+        receiver: Ty,
+        (name, named): (&str, Span),
+        object: &Expression<'a>,
+    ) -> Ty {
         let parts = self.arena.members(receiver);
         for &part in &parts {
             if let Some((elem, true)) = self.arena.elem_of(part)
@@ -2366,7 +2377,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let named = m.expression.span();
             let read: Vec<Ty> = names
                 .iter()
-                .map(|name| self.member_at(object, (name, named), &m.object))
+                .map(|name| self.member_let(object, (name, named), &m.object))
                 .collect();
             return self.arena.union(read);
         }
@@ -6869,7 +6880,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                     {
                                         Ty::ERROR
                                     } else {
-                                        self.member_at(object, (name, named), &m.object)
+                                        self.member_let(object, (name, named), &m.object)
                                     }
                                 }
                                 MemberExpression::ComputedMemberExpression(m) => {

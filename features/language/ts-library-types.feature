@@ -631,6 +631,79 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 10 errors
         """
 
+    # TypeScript 7.0.2: TS2540 at 1:47, 2:51, 3:48, 4:70, 5:56, 6:49, 7:46 and 8:48. Line 9 is accepted.
+    Scenario: A member the platform's classes keep readonly is not written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function status(r: Response): void { r.status = 1 }
+        export function aborted(s: AbortSignal): void { s.aborted = true }
+        export function size(b: ArrayBuffer): void { b.byteLength = 0 }
+        export function signal(c: AbortController, s: AbortSignal): void { c.signal = s }
+        export function disposed(s: DisposableStack): void { s.disposed = true }
+        export function length(b: Uint8Array): void { b.length = 0 }
+        export function named(r: Response): void { r["status"] = 1 }
+        export function counted(r: Response): void { r.status++ }
+        export function heard(s: AbortSignal, f: () => void): void { s.onabort = f }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:47: error: `status` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:2:51: error: `aborted` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:3:48: error: `byteLength` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:4:70: error: `signal` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:5:56: error: `disposed` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:6:49: error: `length` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:7:46: error: `r["status"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:8:48: error: `status` is readonly: a script reads it and never writes it [ts-readonly]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+    # TypeScript 7.0.2: TS2540 at 1:35, 2:39, 3:38 and 4:42, TS2322 at 5:14.
+    Scenario: A constant of Math or Number is not written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function pi(): void { Math.PI = 1 }
+        export function most(): void { Number.MAX_VALUE = 1 }
+        export function named(): void { Math["PI"] = 1 }
+        export function counted(): void { Number.EPSILON += 1 }
+        export const read: string = Math.PI
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:35: error: `PI` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:2:39: error: `MAX_VALUE` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:3:38: error: `Math["PI"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:4:42: error: `EPSILON` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:5:14: error: `read` is a string; this gives it a number [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 4:14, TS2769 at 5:49. The other lines are accepted.
+    Scenario: A number is written in the locales a script names
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const price: string = (5).toLocaleString("en-US")
+        export const none: string = (5).toLocaleString()
+        export const either: string = (5).toLocaleString(["is-IS", "en-US"])
+        export const wrong: number = (5).toLocaleString("en-US")
+        export const given: string = (5).toLocaleString(5)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `wrong` is a number; this gives it a string [ts-assign-type]
+        objects.ts:5:49: error: `locales` is a string or a readonly string[]; this gives it a number [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: A library type over a call's type parameter is the type a call puts in its place
 
     # TypeScript: TS2322 at 4, 11 and 20, TS2741 at 5, 7 and 13, TS2540 at 16; 3, 6, 8, 10, 15, 19

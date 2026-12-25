@@ -2593,6 +2593,40 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 10 errors
         """
 
+    # TypeScript 7.0.2: TS2322 at 3:73, 4:80, 5:90, 6:77 and 7:75; TS7053 at 8:87, 9:88, 10:90, 11:91,
+    # 12:107 and 13:94. The reports of the last four name every member of a list, so the count holds them.
+    Scenario: A list spread alone is indexed by a number, and one with a member written beside it is not
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Pair = [number, string]
+        type Names = { [at: number]: string }
+        export function pair(t: Pair, n: number): boolean { const o = { ...t }; return o[n] }
+        export function twice(t: Pair, n: number): boolean { const o = { ...t, ...t }; return o[n] }
+        export function rest(t: [number, ...string[]], n: number): boolean { const o = { ...t }; return o[n] }
+        export function list(t: string[], n: number): boolean { const o = { ...t }; return o[n] }
+        export function names(t: Names, n: number): boolean { const o = { ...t }; return o[n] }
+        export function after(t: Names, n: number): string { const o = { ...t, b: 1 }; return o[n] }
+        export function before(t: Names, n: number): string { const o = { b: 1, ...t }; return o[n] }
+        export function pairAfter(t: Pair, n: number): string { const o = { ...t, b: 1 }; return o[n] }
+        export function pairBefore(t: Pair, n: number): string { const o = { b: 1, ...t }; return o[n] }
+        export function restAfter(t: [number, ...string[]], n: number): string { const o = { ...t, b: 1 }; return o[n] }
+        export function listAfter(t: string[], n: number): string { const o = { ...t, b: 1 }; return o[n] }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports the lines:
+        """
+        objects.ts:3:73: error: this function returns a boolean; this gives it a string or a number or undefined [ts-assign-type]
+        objects.ts:4:80: error: this function returns a boolean; this gives it a string or a number or undefined [ts-assign-type]
+        objects.ts:5:90: error: this function returns a boolean; this gives it a string or a number or undefined [ts-assign-type]
+        objects.ts:6:77: error: this function returns a boolean; this gives it a string or undefined [ts-assign-type]
+        objects.ts:7:75: error: this function returns a boolean; this gives it a string or undefined [ts-assign-type]
+        objects.ts:8:87: error: `o[n]` has no type: `{ b: number }` has no index signature of number keys [ts-no-any]
+        objects.ts:9:88: error: `o[n]` has no type: `{ b: number }` has no index signature of number keys [ts-no-any]
+        2 files, 11 errors, 0 warnings
+        ljos: 11 errors
+        """
+
     # TypeScript 7.0.2: TS2783 at 2:66, 3:73, 6:75; TS1117 at 7:79. The other lines are accepted.
     Scenario: A member a spread always writes again is said, though what is spread is a type parameter's or a union's
       Given the file "objects.ts" without its indentation:
