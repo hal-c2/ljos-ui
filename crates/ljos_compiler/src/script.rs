@@ -633,26 +633,53 @@ pub(crate) fn syntax_error(source: &str, key: &str) -> Option<(u32, u32, String)
         return Some((line as u32, column as u32, error.message.clone()));
     }
     let allocator = Allocator::default();
-    let (text, module) = if is_module(key) {
-        (without_directives(source), Some(module::source_type()))
-    } else if module::is_javascript_module(key, source) {
-        // A module has no directives: one is the error it is.
-        (source.to_string(), Some(SourceType::mjs()))
+    let (offset, message) = if is_module(key) {
+        let text = without_directives(source);
+        let parsed = Parser::new(&allocator, &text, module::source_type()).parse();
+        first_error(&parsed)?
     } else {
-        (without_directives(source), None)
+        javascript_error(&parse_javascript(&allocator, key, source))?
     };
-    let parsed = match module {
-        Some(kind) => Parser::new(&allocator, &text, kind).parse(),
-        None => parse_script(&allocator, &text),
-    };
-    let error = parsed.diagnostics.first()?;
-    let offset = error.labels.first().map_or(0, |label| label.offset());
-    let (line, column) = ljos_syntax::position(&text, offset);
+    let (line, column) = ljos_syntax::position(source, offset);
     Some((
         u32::try_from(line).unwrap_or(u32::MAX),
         u32::try_from(column).unwrap_or(u32::MAX),
-        error.message.to_string(),
+        message,
     ))
+}
+
+/// The first error of `parsed`, and where in the text it is.
+fn first_error(parsed: &ParserReturn<'_>) -> Option<(u32, String)> {
+    let error = parsed.diagnostics.first()?;
+    let offset = error.labels.first().map_or(0, |label| label.offset());
+    Some((offset, error.message.to_string()))
+}
+
+/// Why a JavaScript file, `parsed` as [`parse_javascript`] does, does not
+/// run, and where. The first load of a file that imports it, a save of it
+/// and `ljos check` all say this.
+pub(crate) fn javascript_error(parsed: &ParserReturn<'_>) -> Option<(u32, String)> {
+    let (offset, message) = first_error(parsed)?;
+    Some((
+        offset,
+        format!("the script does not parse as JavaScript: {message}"),
+    ))
+}
+
+/// The JavaScript file at `key`, a module or a script, as what runs it
+/// reads it. Every position is that of `source`.
+pub(crate) fn parse_javascript<'a>(
+    allocator: &'a Allocator,
+    key: &str,
+    source: &str,
+) -> ParserReturn<'a> {
+    if module::is_javascript_module(key, source) {
+        // A module has no directives: one is the error it is.
+        let text = allocator.alloc_str(source);
+        return Parser::new(allocator, text, SourceType::mjs()).parse();
+    }
+    let text = allocator.alloc_str(&without_directives(source));
+    parse_script(allocator, text)
 }
 
 /// `text`, a JavaScript file a document imports, its directives taken out,

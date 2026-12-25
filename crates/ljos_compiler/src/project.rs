@@ -18,6 +18,7 @@ use ljos_ir::files::{self as file_names, Dialect};
 
 use crate::Error;
 use crate::alias::{Aliases, Mount};
+use crate::compile::JavaScript;
 use crate::style::{controls_style, selectors};
 
 /// The key of the file `key` is a variant of: `dir/+Material/App` of
@@ -130,6 +131,9 @@ pub struct Project<O> {
     /// Per file, the functions of its root object another file may call
     /// in place. Worked out when first asked for.
     callable: RefCell<HashMap<String, Arc<Vec<String>>>>,
+    /// Per JavaScript file, what each file that reaches it looks for in it
+    /// ([`Self::javascript`]). Read when first asked for.
+    javascript: RefCell<HashMap<String, Arc<JavaScript>>>,
     /// The routes the files declare, read when a file is first checked
     /// against them.
     routes: OnceCell<crate::compile::routes::Known>,
@@ -228,6 +232,7 @@ impl<O: TypeOracle> Project<O> {
             module_dirs: BTreeSet::new(),
             dynamic: OnceCell::new(),
             callable: RefCell::new(HashMap::new()),
+            javascript: RefCell::new(HashMap::new()),
             routes: OnceCell::new(),
             summarising: Cell::new(false),
             tree: None,
@@ -745,6 +750,7 @@ impl<O: TypeOracle> Project<O> {
     fn put_script(&mut self, path: &str, source: String) {
         let made = crate::controller::files(path, &source);
         self.scripts.insert(path.to_string(), source);
+        self.javascript.get_mut().remove(path);
         self.callable.get_mut().clear();
         self.put_controllers(path, made);
     }
@@ -843,6 +849,16 @@ impl<O: TypeOracle> Project<O> {
         self.scripts.get(path).map(String::as_str)
     }
 
+    /// What there is to say of the JavaScript file at `path`, whose text is
+    /// `source`: any number of files may reach it, and it is read once.
+    pub(crate) fn javascript(&self, path: &str, source: &str) -> Arc<JavaScript> {
+        self.javascript
+            .borrow_mut()
+            .entry(path.to_owned())
+            .or_insert_with(|| Arc::new(crate::compile::read_javascript(path, source)))
+            .clone()
+    }
+
     /// [`scripts`](Self::scripts) without those the compat pass wrote
     /// beside the files it lowered: what the project was given.
     pub fn own_scripts(&self) -> impl Iterator<Item = (&str, &str)> {
@@ -922,6 +938,7 @@ impl<O: TypeOracle> Project<O> {
 
     fn drop_script(&mut self, path: &str) {
         if self.scripts.remove(path).is_some() {
+            self.javascript.get_mut().remove(path);
             self.callable.get_mut().clear();
             self.put_controllers(path, Vec::new());
         }

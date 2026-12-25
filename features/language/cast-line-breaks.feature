@@ -385,6 +385,30 @@ Feature: A line of a script may start with the `as` of a cast
         | an interface      | interface Held { text: string }                 | 10     | Expected a semicolon or an implicit semicolon after a statement, but found none |
         | `satisfies`       | function text(item) { return item satisfies x } | 30     | Type satisfaction expressions can only be used in TypeScript files.             |
 
+    Scenario: A script that does not parse is told in the script for a file in Qt's QML too
+      Given the file "typed.js":
+        """
+        function text(item: Text) { return item.text }
+        """
+      And the file "over.js":
+        """
+        .import "typed.js" as Typed
+        function text(item) { return Typed.text(item) }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "over.js" as Over
+        Text { text: Over.text("a") }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        typed.js:2:19: error: the script does not parse as JavaScript: Expected `,` or `)` but found `:` [script-syntax]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
   # Hot reload and `ljos i18n` are Ljós's own too.
   @ljos-only
   Rule: What reads a JavaScript file after it has run takes the cast as what runs it does

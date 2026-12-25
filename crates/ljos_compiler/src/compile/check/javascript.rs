@@ -18,6 +18,11 @@
 //! `import.meta`, a top-level `await`) is an ECMAScript module, as it is to
 //! Node, and runs as one (#1472, #1496); so it is read as one here, and
 //! what it imports is reached as a script's `.import` is.
+//!
+//! That a script parses is asked for a file in Qt's QML too, and nothing
+//! else is: such a file may import any JavaScript, but a script that does
+//! not parse gives it none of its names, and Qt refuses the file.
+//!
 //! DECISION: that follows from what the file holds, not only from its
 //! name, rather than check refusing the module: a `.js` file written for a
 //! bundler or for Node is what a project brings, and a classic script can
@@ -31,13 +36,13 @@ use ljos_syntax::{
 use oxc_ast::ast::{IdentifierReference, Statement};
 use oxc_ast_visit::Visit;
 use oxc_semantic::{Scoping, SemanticBuilder};
-use oxc_span::SourceType;
 
 use super::super::{Compiler, Lines};
 use crate::{CheckedModule, Code, Diagnostic, script::module as erase};
 
-/// Says each classic script `document` imports, and holds each script it
-/// reaches to what the subset leaves out.
+/// Holds each script `document` reaches to being one that runs. Where the
+/// document is in Ljós's API, says each script it imports too, and holds
+/// each it reaches to what the subset leaves out.
 pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
     compiler: &mut Compiler<'_, 'a, '_, O>,
     document: &LjosDocument<'a>,
@@ -51,6 +56,13 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
         if !project::is_script(path) || erase::is_module(path) {
             continue;
         }
+        let key = project.front().import_dir(compiler.key, path);
+        if !scripts.contains(&key) {
+            scripts.push(key);
+        }
+        if !compiler.dialect {
+            continue;
+        }
         let at = quoted(compiler.source, import.span);
         let span = compiler.span(at);
         // In its place among the file's findings, which are in order.
@@ -62,10 +74,6 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
         compiler
             .diagnostics
             .insert(at, Diagnostic::warning(Code::JsScript, said(path), span));
-        let key = project.front().import_dir(compiler.key, path);
-        if !scripts.contains(&key) {
-            scripts.push(key);
-        }
     }
     let mut next = 0;
     while next < scripts.len() {
@@ -75,9 +83,9 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
             continue;
         };
         let directory = project::directory(&key);
-        let (fault, found, imported) = left_out(&key, source);
+        let read = project.javascript(&key, source);
         let imports = crate::script::script_imports(source)
-            .chain(imported.iter().map(String::as_str))
+            .chain(read.imports.iter().map(String::as_str))
             .filter(|path| project::is_script(path) && !erase::is_module(path));
         for path in imports {
             let reached = project::join(directory, path);
@@ -85,17 +93,25 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
                 scripts.push(reached);
             }
         }
+        let requests = if compiler.dialect {
+            read.requests.as_slice()
+        } else {
+            &[]
+        };
         // A script with nothing to say is not one more file of the report.
-        if (fault.is_none() && found.is_empty()) || compiler.modules.iter().any(|m| m.key == key) {
+        if (read.fault.is_none() && requests.is_empty())
+            || compiler.modules.iter().any(|m| m.key == key)
+        {
             continue;
         }
         let lines = Lines::new(source);
-        let fault = fault.map(|(span, message)| {
-            Diagnostic::error(Code::ScriptSyntax, message, lines.at(source, span))
+        let fault = read.fault.as_ref().map(|(at, message)| {
+            let at = Span::new(*at, *at);
+            Diagnostic::error(Code::ScriptSyntax, message.clone(), lines.at(source, at))
         });
         let diagnostics = fault
             .into_iter()
-            .chain(found.into_iter().map(|span| {
+            .chain(requests.iter().map(|&span| {
                 Diagnostic::error(
                     Code::TsForbidden,
                     "`XMLHttpRequest` is not in Ljós's API: use `fetch`".to_owned(),
@@ -129,36 +145,29 @@ fn quoted(source: &str, span: Span) -> Span {
     Span::new(span.start + offset, span.end)
 }
 
-/// Why the script at `key` does not run, if it does not, and where; where
-/// it names `XMLHttpRequest` as nothing it declares; and the paths its
-/// ECMAScript `import`s and `export … from`s name.
-type LeftOut = (Option<(Span, String)>, Vec<Span>, Vec<String>);
+/// What is looked for in a JavaScript file, whichever file reaches it.
+#[derive(Debug, Default)]
+pub(crate) struct JavaScript {
+    /// Why it does not run, if it does not, and where.
+    fault: Option<(u32, String)>,
+    /// Where it names `XMLHttpRequest` as nothing it declares.
+    requests: Vec<Span>,
+    /// The paths its ECMAScript `import`s and `export … from`s name.
+    imports: Vec<String>,
+}
 
-fn left_out(key: &str, source: &str) -> LeftOut {
+/// Reads the JavaScript file at `key`.
+pub(crate) fn read(key: &str, source: &str) -> JavaScript {
     let allocator = Allocator::default();
-    // A module has no directives: one is the error it is.
-    let module = erase::is_javascript_module(key, source);
-    let text = if module {
-        source.to_string()
-    } else {
-        crate::script::without_directives(source)
-    };
-    let parsed = if module {
-        oxc_parser::Parser::new(&allocator, &text, SourceType::mjs()).parse()
-    } else {
-        crate::script::parse_script(&allocator, &text)
-    };
-    let fault = parsed.diagnostics.first().map(|error| {
-        let at = error.labels.first().map_or(0, |label| label.offset());
-        (
-            Span::new(at, at),
-            format!("the script does not parse as JavaScript: {}", error.message),
-        )
-    });
-    if !parsed.diagnostics.is_empty() {
-        return (fault, Vec::new(), Vec::new());
+    let parsed = crate::script::parse_javascript(&allocator, key, source);
+    let fault = crate::script::javascript_error(&parsed);
+    if fault.is_some() {
+        return JavaScript {
+            fault,
+            ..JavaScript::default()
+        };
     }
-    let imported = parsed
+    let imports = parsed
         .program
         .body
         .iter()
@@ -179,7 +188,11 @@ fn left_out(key: &str, source: &str) -> LeftOut {
         found: Vec::new(),
     };
     finder.visit_program(&parsed.program);
-    (fault, finder.found, imported)
+    JavaScript {
+        fault: None,
+        requests: finder.found,
+        imports,
+    }
 }
 
 struct Finder<'s> {
