@@ -10,11 +10,12 @@ use js_sys::Function;
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
 
+use crate::tells::Later;
+
 use super::list::LjosList;
 use super::paint::{Ctx, replay};
 use super::store::{
-    self, ENGINE, Engine, LjosType, ObjectId, Prop, by_ref_face, paint_of, set_paint, tracking,
-    type_of,
+    self, ENGINE, Engine, LjosType, ObjectId, Prop, paint_of, set_paint, to_face, tracking, type_of,
 };
 use super::value::LjosValue;
 
@@ -214,9 +215,8 @@ pub enum FocusReason {
 }
 
 pub fn force_active_focus(_engine: &Engine, item: ObjectId, reason: FocusReason) {
-    if let Some((face, f)) = by_ref_face(item, "forceActiveFocus") {
-        let _ = f.call1(&face, &JsValue::from(reason as i32));
-    }
+    let reason = JsValue::from(reason as i32);
+    let _ = to_face(item, Later::Call("forceActiveFocus", Some(reason)));
 }
 
 pub fn device_pixel_ratio(_engine: &Engine, _item: ObjectId) -> f64 {
@@ -226,10 +226,8 @@ pub fn device_pixel_ratio(_engine: &Engine, _item: ObjectId) -> f64 {
         .unwrap_or(1.0)
 }
 
-fn call_face(item: ObjectId, method: &str) {
-    if let Some((face, f)) = by_ref_face(item, method) {
-        let _ = f.call0(&face);
-    }
+fn call_face(item: ObjectId, method: &'static str) {
+    let _ = to_face(item, Later::Call(method, None));
 }
 
 /// A picture failed to come; what the browser said.

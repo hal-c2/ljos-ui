@@ -1,7 +1,7 @@
 //! The structs, the faces they are told to and the tellings on their way.
 
 use std::any::{Any, TypeId};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fmt;
 use std::marker::PhantomData;
@@ -11,6 +11,8 @@ use std::rc::Rc;
 use js_sys::{Array, Function, Reflect};
 use wasm_bindgen::JsValue;
 use wasm_bindgen::prelude::wasm_bindgen;
+
+use crate::tells::{During, Later, Page, Tells, Told};
 
 use super::item::ItemPaint;
 use super::list::{ListHooks, LjosList};
@@ -293,26 +295,19 @@ type Make = Rc<dyn Fn() -> Rc<dyn Any>>;
 
 thread_local! {
     static STORE: RefCell<Store> = RefCell::default();
-    static TELLS: RefCell<Tells> = RefCell::default();
+    static TELLS: Tells<ObjectId, JsValue> = const { Tells::new() };
     static FACTORIES: RefCell<HashMap<TypeId, Make>> = RefCell::default();
     // Inside a paint item's `read`, a read goes to the face so that the
     // runtime's tracking sees it.
-    static TRACKING: Cell<bool> = const { Cell::new(false) };
-}
-
-fn with_tracking<R>(on: bool, work: impl FnOnce() -> R) -> R {
-    let before = TRACKING.replace(on);
-    let r = work();
-    TRACKING.set(before);
-    r
+    static TRACKING: During = const { During::new() };
 }
 
 pub(super) fn tracking<R>(work: impl FnOnce() -> R) -> R {
-    with_tracking(true, work)
+    TRACKING.with(|t| t.run(true, work))
 }
 
 pub(super) fn untracked<R>(work: impl FnOnce() -> R) -> R {
-    with_tracking(false, work)
+    TRACKING.with(|t| t.run(false, work))
 }
 
 fn insert(slot: Slot) -> ObjectId {
@@ -427,7 +422,7 @@ pub(super) fn list_hooks(id: ObjectId, prop: PropIndex) -> Result<ListHooks, Eng
 /// that adding or taking out an object paints again, as natively a list read
 /// is tracked. `with` is not, there as here.
 fn track(id: ObjectId, name: &str) {
-    if !TRACKING.with(Cell::get) {
+    if !TRACKING.with(During::get) {
         return;
     }
     if let Some(face) = face_of(id) {
@@ -495,6 +490,7 @@ fn insert_data<T: LjosType>(data: Rc<dyn Any>) -> ObjectId {
 /// A wrapper was dropped: the object went with its face.
 pub fn free(id: ObjectId) {
     super::effect::free(id);
+    TELLS.with(|t| t.forget(id));
     STORE.with_borrow_mut(|store| {
         if let Some(slot) = store.slots.get_mut(id.0 as usize) {
             *slot = None;
@@ -580,66 +576,81 @@ pub struct Call(());
 
 impl Call {
     pub fn enter() -> Self {
-        TELLS.with_borrow_mut(|t| t.depth += 1);
+        TELLS.with(Tells::enter);
         Self(())
     }
 }
 
 impl Drop for Call {
     fn drop(&mut self) {
-        let outermost = TELLS.with_borrow_mut(|t| {
-            t.depth -= 1;
-            t.depth == 0
-        });
-        if outermost {
-            flush();
-        }
+        TELLS.with(|t| t.leave(&Faces));
     }
 }
 
-#[derive(Default)]
-struct Told {
-    properties: Vec<(u32, JsValue)>,
-    signals: Vec<(&'static str, JsValue)>,
-}
-
-#[derive(Default)]
-struct Tells {
-    depth: u32,
-    pending: Vec<(ObjectId, Told)>,
-    /// An effect runs, which may only read: what it writes waits.
-    reading: bool,
-    writes: Vec<(ObjectId, &'static str, JsValue)>,
-}
-
-/// Runs an effect's `f`. What it tells and what it writes to a face stays
-/// until [`tell_all`], as no signal is written while a kernel computes.
+/// Runs an effect's `f`: what it does to a face and what it tells waits
+/// (`tells.rs`).
 pub(super) fn while_reading(f: impl FnOnce()) {
-    let before = TELLS.with_borrow_mut(|t| {
-        t.depth += 1;
-        std::mem::replace(&mut t.reading, true)
-    });
-    f();
-    TELLS.with_borrow_mut(|t| {
-        t.depth -= 1;
-        t.reading = before;
-    });
+    TELLS.with(|t| t.while_reading(f));
 }
 
 /// Tells what effects left, once the kernel is done computing.
 pub(super) fn tell_all() {
-    drop(Call::enter());
+    TELLS.with(|t| t.tell_all(&Faces));
 }
 
-fn told<R>(id: ObjectId, f: impl FnOnce(&mut Told) -> R) -> R {
-    TELLS.with_borrow_mut(|t| {
-        let at = t.pending.iter().position(|(who, _)| *who == id);
-        let at = at.unwrap_or_else(|| {
-            t.pending.push((id, Told::default()));
-            t.pending.len() - 1
-        });
-        f(&mut t.pending[at].1)
-    })
+/// Does `what` to the face of `id` now, or, from an effect, after its run.
+pub(super) fn to_face(id: ObjectId, what: Later<JsValue>) -> Result<(), JsValue> {
+    TELLS
+        .with(|t| t.later(id, what))
+        .map_or(Ok(()), |now| do_to_face(id, now))
+}
+
+fn do_to_face(id: ObjectId, what: Later<JsValue>) -> Result<(), JsValue> {
+    match what {
+        Later::Set(name, value) => {
+            if let Some(face) = face_of(id) {
+                Reflect::set(&face, &JsValue::from_str(name), &value)?;
+            }
+        }
+        Later::Call(name, with) => {
+            if let Some((face, f)) = by_ref_face(id, name) {
+                match with {
+                    Some(with) => f.call1(&face, &with)?,
+                    None => f.call0(&face)?,
+                };
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The page, as `tells.rs` tells it.
+struct Faces;
+
+impl Page<ObjectId, JsValue> for Faces {
+    fn later(&self, id: ObjectId, what: Later<JsValue>) {
+        if let Err(error) = do_to_face(id, what) {
+            console_error(&error);
+        }
+    }
+
+    fn told(&self, id: ObjectId, told: Told<JsValue>) {
+        let Some(listener) = at(id, |slot| slot.listener.clone()).flatten() else {
+            return;
+        };
+        let flat = Array::new();
+        for (index, value) in told.properties {
+            flat.push(&JsValue::from(index));
+            flat.push(&value);
+        }
+        for (name, args) in told.signals {
+            flat.push(&JsValue::from_str(name));
+            flat.push(&args);
+        }
+        if let Err(error) = listener.call1(&JsValue::NULL, &flat) {
+            console_error(&error);
+        }
+    }
 }
 
 fn has_listener(id: ObjectId) -> bool {
@@ -653,12 +664,7 @@ pub fn tell(id: ObjectId, index: u32, value: JsValue) {
         return;
     }
     let _call = Call::enter();
-    told(id, |t| {
-        match t.properties.iter_mut().find(|(k, _)| *k == index) {
-            Some(slot) => slot.1 = value,
-            None => t.properties.push((index, value)),
-        }
-    });
+    TELLS.with(|t| t.property(id, index, value));
 }
 
 /// A signal: told after the properties of the call that emitted it.
@@ -668,42 +674,8 @@ pub fn emit(cx: &Cx<'_>, name: &'static str, args: &[JsValue]) -> Result<(), Eng
     }
     let _call = Call::enter();
     let args: Array = args.iter().collect();
-    told(cx.this, |t| t.signals.push((name, args.into())));
+    TELLS.with(|t| t.signal(cx.this, name, args.into()));
     Ok(())
-}
-
-fn flush() {
-    let writes = TELLS.with_borrow_mut(|t| std::mem::take(&mut t.writes));
-    for (id, name, value) in writes {
-        if let Some(face) = face_of(id)
-            && let Err(error) = Reflect::set(&face, &JsValue::from_str(name), &value)
-        {
-            console_error(&error);
-        }
-    }
-    // A handler may call back in: the queue is out of the way by then, and
-    // that call is an outermost one that tells of itself before it returns.
-    while let Some(work) =
-        TELLS.with_borrow_mut(|t| (!t.pending.is_empty()).then(|| std::mem::take(&mut t.pending)))
-    {
-        for (id, told) in work {
-            let Some(listener) = at(id, |slot| slot.listener.clone()).flatten() else {
-                continue;
-            };
-            let flat = Array::new();
-            for (index, value) in told.properties {
-                flat.push(&JsValue::from(index));
-                flat.push(&value);
-            }
-            for (name, args) in told.signals {
-                flat.push(&JsValue::from_str(name));
-                flat.push(&args);
-            }
-            if let Err(error) = listener.call1(&JsValue::NULL, &flat) {
-                console_error(&error);
-            }
-        }
-    }
 }
 
 /// What a hook or an invokable works through, as natively.
@@ -775,7 +747,7 @@ impl Engine {
     /// An own property reads the struct, which holds it. Inside a paint
     /// item's `read`, or for a base's, it reads the face.
     pub fn get<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>) -> Result<T, EngineError> {
-        let face = (TRACKING.with(Cell::get) || p.get.is_none())
+        let face = (TRACKING.with(During::get) || p.get.is_none())
             .then(|| face_of(obj))
             .flatten();
         match (face, p.get) {
@@ -794,15 +766,10 @@ impl Engine {
         if let Some(set) = p.set {
             return set(&Cx::new(self, obj), v);
         }
-        let face = face_of(obj).ok_or(EngineError::DeadObject(obj))?;
-        let value = v.to_js();
-        if TELLS.with_borrow(|t| t.reading) {
-            TELLS.with_borrow_mut(|t| t.writes.push((obj, p.name, value)));
-            return Ok(());
+        if face_of(obj).is_none() {
+            return Err(EngineError::DeadObject(obj));
         }
-        Reflect::set(&face, &JsValue::from_str(p.name), &value)
-            .map_err(|_| EngineError::DeadObject(obj))?;
-        Ok(())
+        to_face(obj, Later::Set(p.name, v.to_js())).map_err(|_| EngineError::DeadObject(obj))
     }
 
     /// Calls the method `name` of `obj`, as natively: a function written
