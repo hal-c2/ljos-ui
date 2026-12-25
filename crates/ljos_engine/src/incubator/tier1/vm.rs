@@ -16,7 +16,9 @@ use alloc::string::ToString;
 use ljos_ir::{Arg, Binding, BindingKind, ExprId, Op, Tier1};
 use smallvec::SmallVec;
 
-use super::{Key, Looked, MethodFn, Program, builtins, has_js, normal, ops, passed, signed_zero};
+use super::{
+    Doubles, Key, Looked, MethodFn, Program, builtins, has_js, normal, ops, passed, signed_zero,
+};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex};
@@ -42,6 +44,9 @@ pub(super) struct Run<'a> {
     /// The arguments are registers of the program that made the call, so
     /// an array among them is the caller's own.
     pub(super) called: bool,
+    /// Whether a number read was a double, by this run or by one it is part
+    /// of: a function it calls works with its numbers and gives it more.
+    pub(super) doubles: &'a Doubles,
 }
 
 /// What a member of an object is, found while the store is borrowed and
@@ -96,9 +101,10 @@ impl Run<'_> {
                             .get(usize::from(index))
                             .map_or(Value::Undefined, |v| {
                                 if self.called {
+                                    // The caller noted what it read.
                                     passed(self.e, v.clone())
                                 } else {
-                                    normal(self.e, v.clone())
+                                    self.doubles.taken_in(self.e, v.clone())
                                 }
                             });
                 }
@@ -317,7 +323,8 @@ impl Run<'_> {
 
     /// Mirrors `Engine::arg_js`, for what has a value in a register.
     fn arg(&self, inst: &Instance, arg: &Arg) -> Option<Value> {
-        resolve_arg(self.e, inst, arg, self.b.kind == BindingKind::Function)
+        let function = self.b.kind == BindingKind::Function;
+        resolve_arg(self.e, inst, arg, function, self.doubles)
     }
 
     /// `Type.Key`: the last key of that name among the type's enums, as
@@ -358,7 +365,10 @@ impl Run<'_> {
     fn read(&self, o: ObjectId, p: PropIndex) -> Option<Value> {
         match self.e.try_read(o, p) {
             Ok(Value::List(_)) if self.hands_on(o, p) => None,
-            Ok(v) => Some(v),
+            Ok(v) => {
+                self.doubles.note(&v);
+                Some(v)
+            }
             // Destroyed by something the read ran.
             Err(EngineError::DeadObject(_)) => Some(Value::Undefined),
             Err(_) => None,
@@ -405,7 +415,13 @@ impl Run<'_> {
                 Value::Js(h) if h.0.is_array() && name == "length" => {
                     Value::Real(self.e.array_len(&h.0)? as f64)
                 }
-                other => field(other, name)?,
+                // The numbers of a record in a register have lost their kind.
+                Value::Map(fields) => record_field(fields, name)?,
+                other => {
+                    let v = field(other, name)?;
+                    self.doubles.note(&v);
+                    v
+                }
             };
             i += 1;
         }
@@ -501,6 +517,7 @@ impl Run<'_> {
             p,
             args,
             called: true,
+            doubles: self.doubles,
         }
         .run();
         depth.set(depth.get() - 1);
@@ -531,7 +548,15 @@ impl Run<'_> {
 /// passed it: mirrors `Engine::arg_js`, for what has a value without
 /// JavaScript. `function`: the binding is a function, which may hand on a
 /// `list<T>` property's own list, so one is not read as a copy here.
-pub(crate) fn resolve_arg(e: &Engine, inst: &Instance, arg: &Arg, function: bool) -> Option<Value> {
+/// `doubles`: where the kind of a number is noted.
+pub(in crate::incubator) fn resolve_arg(
+    e: &Engine,
+    inst: &Instance,
+    arg: &Arg,
+    function: bool,
+    doubles: &Doubles,
+) -> Option<Value> {
+    let taken_in = |v| doubles.taken_in(e, v);
     match arg {
         Arg::Property { object, name } => {
             let v = e.arg_value(inst, arg);
@@ -547,29 +572,28 @@ pub(crate) fn resolve_arg(e: &Engine, inst: &Instance, arg: &Arg, function: bool
             {
                 return None;
             }
-            Some(v.map_or(Value::Undefined, |v| normal(e, v)))
+            Some(v.map_or(Value::Undefined, taken_in))
         }
-        Arg::Object(_) | Arg::Attached { .. } => Some(
-            e.arg_value(inst, arg)
-                .map_or(Value::Undefined, |v| normal(e, v)),
-        ),
+        Arg::Object(_) | Arg::Attached { .. } => {
+            Some(e.arg_value(inst, arg).map_or(Value::Undefined, taken_in))
+        }
         Arg::Context {
             component,
             name,
             fallback,
         } => match e.context_arg(inst, *component, name) {
-            Some(v) => Some(normal(e, v)),
+            Some(v) => Some(taken_in(v)),
             // Without a fallback JavaScript looks at its globals.
-            None => resolve_arg(e, inst, fallback.as_deref()?, function),
+            None => resolve_arg(e, inst, fallback.as_deref()?, function, doubles),
         },
-        Arg::Dynamic(name) => e.context_name(inst.context, name).map(|v| normal(e, v)),
+        Arg::Dynamic(name) => e.context_name(inst.context, name).map(taken_in),
         Arg::MadeIn {
             writes: Some(_), ..
         } => None,
         Arg::MadeIn { name, fallback, .. } => {
             match e.context_id(inst.context, &inst.file.url, name) {
-                Some(v) => Some(normal(e, v)),
-                None => resolve_arg(e, inst, fallback.as_deref()?, function),
+                Some(v) => Some(taken_in(v)),
+                None => resolve_arg(e, inst, fallback.as_deref()?, function, doubles),
             }
         }
         // Made here if this is the first read.
@@ -652,23 +676,26 @@ pub(crate) fn element(obj: &Value, index: &Value) -> Option<Value> {
     }
 }
 
-/// A member of a value that is not an object.
+/// A member of a value that is not an object, an int where a script has one:
+/// [`normal`] makes it a register's, once its kind is noted ([`Doubles`]).
 pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
     let d = |x: f64| Some(Value::Real(x + 0.0));
     let s = |x: f32| Some(Value::Real(f64::from(x + 0.0)));
+    let i = |x: i32| Some(Value::Int(x));
+    let count = |n: usize| i32::try_from(n).map_or(Value::Real(n as f64), Value::Int);
     match v {
         Value::String(text) | Value::Url(text) => {
-            (name == "length").then(|| Value::Real(ops::utf16_len(text) as f64))
+            (name == "length").then(|| count(ops::utf16_len(text)))
         }
-        Value::List(items) => (name == "length").then(|| Value::Real(items.len() as f64)),
+        Value::List(items) => (name == "length").then(|| count(items.len())),
         Value::Point(p) => match name {
             "x" => d(p.x),
             "y" => d(p.y),
             _ => None,
         },
         Value::IntPoint(p) => match name {
-            "x" => d(f64::from(p.x)),
-            "y" => d(f64::from(p.y)),
+            "x" => i(p.x),
+            "y" => i(p.y),
             _ => None,
         },
         Value::Size(z) => match name {
@@ -720,16 +747,16 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
                 f.families().map(|a| Value::String(a.clone())).collect(),
             ))),
             "bold" => Some(Value::Bool(f.bold())),
-            "weight" => Some(Value::Real(f64::from(f.weight))),
+            "weight" => i(f.weight),
             "italic" => Some(Value::Bool(f.italic)),
             "underline" => Some(Value::Bool(f.underline)),
             "strikeout" => Some(Value::Bool(f.strikeout)),
             "pointSize" => d(f.read_point_size()),
-            "pixelSize" | "size" => Some(Value::Real(f64::from(f.read_pixel_size()))),
+            "pixelSize" | "size" => i(f.read_pixel_size()),
             "letterSpacing" => d(f.letter_spacing),
             "wordSpacing" => d(f.word_spacing),
-            "capitalization" => Some(Value::Real(f64::from(f.capitalization))),
-            "hintingPreference" => Some(Value::Real(f64::from(f.hinting_preference))),
+            "capitalization" => i(f.capitalization),
+            "hintingPreference" => i(f.hinting_preference),
             "scaleWithSystem" => Some(Value::Bool(f.scale_with_system)),
             "styleName" => Some(Value::String(f.style_name.clone())),
             "overline" => Some(Value::Bool(f.overline)),
@@ -745,10 +772,9 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
         },
         Value::Color(c) => color_field(*c, name),
         Value::Map(fields) => record_field(fields, name),
-        // A number as a register holds it; anything else JS answers.
+        // Anything else JS answers.
         Value::Custom(c) => match c.member(name)? {
-            Value::Int(i) => Some(Value::Real(f64::from(i))),
-            v @ (Value::Real(_) | Value::Bool(_) | Value::String(_)) => Some(v),
+            v @ (Value::Int(_) | Value::Real(_) | Value::Bool(_) | Value::String(_)) => Some(v),
             _ => None,
         },
         // `null.x` throws; a number's or a boolean's members are methods.

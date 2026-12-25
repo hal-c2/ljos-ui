@@ -76,9 +76,10 @@ pub(crate) use builtins::{call as builtin, check as builtin_takes};
 pub(crate) use builtins::{hsla, hsva};
 pub(crate) use ops::{binary, concat, equals, number as to_number, unary};
 pub(crate) use ops::{compare, pow, utf16_len};
+pub(super) use vm::resolve_arg;
 pub(crate) use vm::{
     Member, element, field, field as member_of, member_of as member_named, record_field,
-    resolve_arg, writable_of,
+    writable_of,
 };
 
 /// What tier 1 has done in one engine.
@@ -774,6 +775,43 @@ pub(super) enum Whole {
     Double,
 }
 
+/// Whether a number a run of compiled code has read was a double: what its
+/// whole numbers are when no script can be asked. Tier 1 and the code of
+/// [`aot`](super::aot) both have one kind of number, and keep this one mark,
+/// so that an expression gives one text whichever of them runs it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Doubles(Cell<bool>);
+
+impl Doubles {
+    /// Looks at `v` as it was read, before [`normal`] makes its int a double.
+    pub(super) fn note(&self, v: &Value) {
+        if matches!(v, Value::Real(_)) {
+            self.0.set(true);
+        }
+    }
+
+    /// Takes over what a run this one made has read: what that was given and
+    /// gives back is this run's numbers.
+    pub(super) fn note_all(&self, of: &Doubles) {
+        self.0.set(self.0.get() | of.0.get());
+    }
+
+    /// `v` as a register holds it ([`normal`]), its number's kind noted.
+    pub(super) fn taken_in(&self, e: &Engine, v: Value) -> Value {
+        self.note(&v);
+        normal(e, v)
+    }
+
+    /// Arithmetic with a double gives a double, so one double read makes the
+    /// numbers that follow doubles.
+    pub(super) fn known(&self) -> Whole {
+        match self.0.get() {
+            true => Whole::Double,
+            false => Whole::Int,
+        }
+    }
+}
+
 /// Makes the whole numbers of `v` the ints a script has them as. False when
 /// one could be either, it shows, and the script is to say.
 fn as_script_number(v: &mut Value, whole: Whole) -> bool {
@@ -1021,6 +1059,7 @@ impl Engine {
         }
         let b = file.ir.expr(expr);
         let t = b.tier1.as_ref()?;
+        let doubles = Doubles::default();
         let run = vm::Run {
             e: self,
             inst,
@@ -1029,6 +1068,7 @@ impl Engine {
             p,
             args,
             called: false,
+            doubles: &doubles,
         };
         // What a binding reads is what it depends on: the check compares
         // what the two tiers read too, and tier 2's reads are the ones kept.
@@ -1037,7 +1077,9 @@ impl Engine {
         } else {
             None
         };
-        let done = run.run().and_then(|d| self.leaving(d, hint, b.kind));
+        let done = run
+            .run()
+            .and_then(|d| self.leaving(d, hint, b.kind, &doubles));
         let tier1_reads = spy.as_ref().map(|s| self.spied_reads(s, done.is_some()));
         let Some(done) = done else {
             if let Some(spy) = spy {
@@ -1168,9 +1210,15 @@ impl Engine {
     }
 
     /// What a run came to, as a script would hand it on ([`Sink::take`]).
-    fn leaving(&self, done: vm::Done, hint: &TypeTag, kind: BindingKind) -> Option<vm::Done> {
+    fn leaving(
+        &self,
+        done: vm::Done,
+        hint: &TypeTag,
+        kind: BindingKind,
+        doubles: &Doubles,
+    ) -> Option<vm::Done> {
         let whole = match self.without_js() {
-            true => Whole::Int,
+            true => doubles.known(),
             false => Whole::Ask,
         };
         let value = match kind {

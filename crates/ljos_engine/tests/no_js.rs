@@ -512,6 +512,76 @@ fn a_fully_typed_app_runs_the_same_with_quickjs_kept_off() {
     assert!(!h.engine.js_started());
 }
 
+/// What a whole number is as text with no script to say whether it has it
+/// as an int or a double, each expression a string property's binding and a
+/// handler's write (features/language/number-as-string-property.feature).
+const WHOLE_NUMBERS: &[(&str, &str)] = &[
+    ("d", "1e+06"),
+    ("d + 0", "1e+06"),
+    ("d * 2", "2e+06"),
+    ("-d", "-1e+06"),
+    ("i > 0 ? d : i", "1e+06"),
+    ("Math.max(d, 1)", "1e+06"),
+    ("at.x + 0", "1e+06"),
+    ("root.d + 0", "1e+06"),
+    ("same(d)", "1e+06"),
+    ("big()", "1e+06"),
+    ("i", "1000000"),
+    ("i + 0", "1000000"),
+    ("i + i", "2000000"),
+    ("-i", "-1000000"),
+    ("Math.max(i, 1)", "1000000"),
+    ("root.i + 0", "1000000"),
+    ("name.length * 250000", "1000000"),
+    ("font.weight * 2500", "1000000"),
+    ("same(i)", "1000000"),
+    ("count()", "1000000"),
+];
+
+#[test]
+fn a_whole_number_is_the_text_of_what_it_was_read_as_without_quickjs() {
+    let mut wrong = Vec::new();
+    for (expression, text) in WHOLE_NUMBERS {
+        let h = without_js();
+        let source = format!(
+            "import QtQuick\n\
+             Item {{\n\
+               id: root\n\
+               property real d: 1000000\n\
+               property int i: 1000000\n\
+               property point at: Qt.point(1000000, 0)\n\
+               property font font\n\
+               font.weight: 400\n\
+               property string name: \"four\"\n\
+               property bool go: false\n\
+               function same(n) {{ return n }}\n\
+               function big() {{ return d }}\n\
+               function count() {{ return i }}\n\
+               property string bound: {expression}\n\
+               property string written\n\
+               onGoChanged: written = {expression}\n\
+             }}\n"
+        );
+        h.files(&[("Main", &source)]);
+        let root = match h.engine.create_from_url("Main", None, Vec::new()) {
+            Ok(root) => root,
+            Err(refused) => {
+                wrong.push(format!("{expression}: {refused}"));
+                continue;
+            }
+        };
+        h.set(root, "go", Value::Bool(true));
+        for place in ["bound", "written"] {
+            let got = h.get(root, place);
+            if got != Value::from(*text) {
+                wrong.push(format!("{place}: {expression} is {got:?}, not {text}"));
+            }
+        }
+        wrong.extend(h.warnings());
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[cfg(feature = "js")]
 #[test]
 fn quickjs_once_started_cannot_be_kept_off() {

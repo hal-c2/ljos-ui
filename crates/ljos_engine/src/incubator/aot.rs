@@ -51,7 +51,9 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::incubator::Instance;
-use crate::incubator::tier1::{Noted, Sink, Whole, checked_same, holds_whole, js_text, normal};
+use crate::incubator::tier1::{
+    Doubles, Noted, Sink, Whole, checked_same, holds_whole, js_text, normal,
+};
 use crate::loader::LoadedFile;
 use crate::meta::{MemberIndex, MetaRef, PropertyFlags};
 use crate::types::TypeTag;
@@ -288,8 +290,8 @@ pub struct Frame<'a> {
     /// The held run is the cross-check's: a read after a held effect
     /// cannot be compared. Ahead of a real run, it reads what was held.
     checking: bool,
-    /// Whether a number it read was a double ([`Frame::known`]).
-    doubles: Cell<bool>,
+    /// Whether a number it read was a double.
+    doubles: Doubles,
     /// Loop turns, and when the first look at the clock was.
     turns: Cell<u32>,
     since: Cell<Option<Instant>>,
@@ -477,20 +479,13 @@ impl Frame<'_> {
     }
 
     fn number_of(&self, v: &Value) -> Result<f64, Stop> {
-        self.note_double(v);
+        self.doubles.note(v);
         number(v).ok_or_else(|| self.stop())
     }
 
     /// `v` as the code works with it ([`normal`]), its number's kind noted.
     pub(super) fn taken_in(&self, v: Value) -> Value {
-        self.note_double(&v);
-        normal(self.e, v)
-    }
-
-    fn note_double(&self, v: &Value) {
-        if matches!(v, Value::Real(_)) {
-            self.doubles.set(true);
-        }
+        self.doubles.taken_in(self.e, v)
     }
 
     pub fn bool(&self, o: Obj, p: Prop) -> Result<bool, Stop> {
@@ -507,23 +502,13 @@ impl Frame<'_> {
         }
     }
 
-    /// What a whole number of the code's is when no script can be asked:
-    /// arithmetic with a double gives a double, so one double read makes
-    /// the numbers that follow doubles.
-    fn known(&self) -> Whole {
-        match self.doubles.get() {
-            true => Whole::Double,
-            false => Whole::Int,
-        }
-    }
-
     /// `v` as a script would hand it to `to`. One only the script can tell
     /// ([`Sink::take`]) stops a run with its effects held. A real run is
     /// past asking: the held one before it may have stopped at a read after
     /// an effect, and never got this far.
     fn leaving(&self, to: Sink, v: Value) -> Result<Value, Stop> {
         let whole = match self.held.is_none() || self.e.without_js() {
-            true => self.known(),
+            true => self.doubles.known(),
             false => Whole::Ask,
         };
         to.take(v, whole).ok_or_else(|| self.stop())
@@ -1144,7 +1129,7 @@ impl Engine {
             handed: RefCell::default(),
             held: held.then(RefCell::default),
             checking: check,
-            doubles: Cell::new(false),
+            doubles: Doubles::default(),
             turns: Cell::new(0),
             since: Cell::new(None),
         };
@@ -1159,7 +1144,7 @@ impl Engine {
         // The run that counts, once the one ahead has shown it may go on.
         let for_real = || {
             let frame = new_frame(false);
-            code(&frame).and_then(|v| given(v, frame.known()).ok_or(Stop::Fallback))
+            code(&frame).and_then(|v| given(v, frame.doubles.known()).ok_or(Stop::Fallback))
         };
         if !check {
             let ahead = code(&frame);
@@ -1170,7 +1155,7 @@ impl Engine {
             let done = match ahead {
                 Ok(v) if !held => {
                     let whole = match self.without_js() {
-                        true => frame.known(),
+                        true => frame.doubles.known(),
                         false => Whole::Ask,
                     };
                     given(v, whole).ok_or(Stop::Fallback)

@@ -52,9 +52,7 @@ impl Frame<'_> {
         {
             return Ok(v);
         }
-        resolve_arg(self.e, self.inst, &p.arg, function)
-            .map(|v| self.taken_in(v))
-            .ok_or_else(|| self.stop())
+        resolve_arg(self.e, self.inst, &p.arg, function, &self.doubles).ok_or_else(|| self.stop())
     }
 
     /// A parameter read in a run whose writes are held: a property's is
@@ -548,7 +546,7 @@ impl Frame<'_> {
             held: held.map(RefCell::new),
             checking: self.checking,
             // What it is given and gives back is this run's numbers.
-            doubles: Cell::new(self.doubles.get()),
+            doubles: self.doubles.clone(),
             // One clock for the whole run: a function's loops spend its time.
             turns: Cell::new(self.turns.get()),
             since: Cell::new(self.since.get()),
@@ -556,7 +554,7 @@ impl Frame<'_> {
         let done = code(&inner);
         self.turns.set(inner.turns.get());
         self.since.set(inner.since.get());
-        self.doubles.set(inner.doubles.get());
+        self.doubles.note_all(&inner.doubles);
         if let (Some(mine), Some(theirs)) = (&self.held, inner.held) {
             *mine.borrow_mut() = theirs.into_inner();
         }

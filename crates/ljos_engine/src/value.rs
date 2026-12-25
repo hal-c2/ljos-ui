@@ -2111,10 +2111,10 @@ pub(crate) mod tests {
         let sized = font
             .with_member(&TypeTag::Font, "size", &Value::Int(24))
             .unwrap();
-        assert_eq!(sized.member("pixelSize"), Some(Value::Real(24.0)));
+        assert_eq!(sized.member("pixelSize"), Some(Value::Int(24)));
         let pixels = font
             .with_member(&TypeTag::Font, "pixelSize", &Value::Int(24))
             .unwrap();
-        assert_eq!(pixels.member("size"), Some(Value::Real(24.0)));
+        assert_eq!(pixels.member("size"), Some(Value::Int(24)));
     }
 }
