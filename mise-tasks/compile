@@ -7,7 +7,7 @@ set -euo pipefail
 . "$(dirname "$0")/_lib/env.sh"
 cd "$ljos_root"
 corpus="$ljos_root/corpus/qtdoc/examples"
-dir="${usage_dir:-${1:-}}"
+dir="${usage_dir:-}"
 # A directory given is from where mise was started; it is the corpus only
 # when it leads there.
 if [ -n "$dir" ]; then

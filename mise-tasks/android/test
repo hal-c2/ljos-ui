@@ -19,14 +19,29 @@ if [ -z "${ANDROID_SERIAL:-}" ] && [ "$(printf '%s\n' "$devices" | wc -l)" -gt 1
   die "$(task_name): more than one device is attached; set ANDROID_SERIAL to one of: $(printf '%s\n' "$devices" | tr '\n' ' ')"
 fi
 abi=""
-if [ "${1:-}" = "--abi" ]; then
-  abi="${2:?--abi needs an ABI}"
-  shift 2
-fi
+tested=()
+spell_out "$@"
+set -- ${words[@]+"${words[@]}"}
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --abi)
+      abi="${2:?--abi needs an ABI}"
+      shift 2
+      ;;
+    --)
+      tested+=("$@")
+      break
+      ;;
+    *)
+      tested+=("$1")
+      shift
+      ;;
+  esac
+done
 [ -n "$abi" ] || abi="$("$adb" shell getprop ro.product.cpu.abi | tr -d '\r')"
 triple="$(android_rust_target "$abi")"
 need_rust_target "$triple"
-[ $# -gt 0 ] || set -- -p ljos_js
+[ ${#tested[@]} -gt 0 ] || tested=(-p ljos_js)
 android_cross_env "$triple"
 var="$(printf '%s' "$triple" | tr '[:lower:]-' '[:upper:]_')"
 # Cargo splits a runner given as a string at spaces, so the runner is
@@ -34,4 +49,4 @@ var="$(printf '%s' "$triple" | tr '[:lower:]-' '[:upper:]_')"
 export PATH="$ljos_root/scripts:$PATH"
 export "CARGO_TARGET_${var}_RUNNER=adb-run.sh"
 export ADB="$adb"
-cargo test --target "$triple" "$@"
+cargo test --target "$triple" "${tested[@]}"

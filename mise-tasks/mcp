@@ -24,7 +24,7 @@ set -euo pipefail
 
 say() { echo "mcp: $*" >&2; }
 
-project="${usage_project:-${1:-}}"
+project="${usage_project:-}"
 # Nothing given is this repository; anything given (`.` too) is from where
 # mise was started. .mcp.json's `.` is run in the root, so it is the root.
 case "$project" in

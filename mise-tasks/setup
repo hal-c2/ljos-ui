@@ -11,17 +11,6 @@ set -euo pipefail
 cd "$ljos_root"
 # Never installs system packages and never uses sudo: what is missing is
 # named, with what needs it and the one command that gets it.
-# mise hands the flags over as usage_*; run as a plain script, they are read
-# from the arguments, so `bash mise-tasks/setup --check` installs nothing too.
-for arg in "$@"; do
-  case "$arg" in
-    --check) usage_check=true ;;
-    --webengine) usage_webengine=true ;;
-    --no-corpus) usage_no_corpus=true ;;
-    --no-types) usage_no_types=true ;;
-    *) die "setup takes --check, --webengine, --no-corpus and --no-types, not $arg" ;;
-  esac
-done
 check="${usage_check:-false}"
 done_list=""
 skipped=""

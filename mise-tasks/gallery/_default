@@ -43,6 +43,8 @@ own_home "$report/xdg"
 extra=()
 top=10
 ids=()
+spell_out "$@"
+set -- ${words[@]+"${words[@]}"}
 while [ $# -gt 0 ]; do
   case "$1" in
     --raise) extra+=(--raise) ;;
