@@ -906,8 +906,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         self.keep_objects(owner, &binding.value);
                         continue;
                     }
-                    self.check_member(owner, &path, binding.name.span);
-                    if self.assigns_read_only(owner, &path, &binding.value, binding.name.span) {
+                    let at = binding.name.span;
+                    let is_refused = self.told_once(
+                        |this| this.check_member(owner, &path, at),
+                        |this| this.assigns_read_only(owner, &path, &binding.value, at),
+                    );
+                    if is_refused {
                         continue;
                     }
                     let (slot, name) = self.slot(&path, binding.name.span);
@@ -1221,11 +1225,40 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         if self.stand_in_lacks(owner, path, span) {
             return;
         }
-        match path {
-            [_] => self.check_member(owner, path, span),
-            _ => self.check_missing(owner, path, "", span),
+        self.told_once(
+            |this| match path {
+                [_] => this.check_member(owner, path, span),
+                _ => this.check_missing(owner, path, "", span),
+            },
+            |this| this.refuses_read_only(owner, path, span, true),
+        );
+    }
+
+    /// Runs the two checks of a path a file writes, and keeps what one of
+    /// them says: a member that is not there (`childrenRect.sparkle`), else
+    /// a step no file may write, which `refuses` tells it found. Qt looks
+    /// the whole path up before it gives it anything, so the member comes
+    /// first, but for one only Ljós's own table lacks: that is a warning,
+    /// and the path is refused whether it is there or not.
+    fn told_once(
+        &mut self,
+        lacks: impl FnOnce(&mut Self),
+        refuses: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let start = self.diagnostics.len();
+        lacks(self);
+        let lacking = start..self.diagnostics.len();
+        if self.diagnostics[lacking.clone()]
+            .iter()
+            .any(|said| said.severity == Severity::Error)
+        {
+            return false;
         }
-        self.refuses_read_only(owner, path, span, true);
+        let is_refused = refuses(self);
+        if is_refused {
+            self.diagnostics.drain(lacking);
+        }
+        is_refused
     }
 
     /// Whether `path`, given a value on the object at `owner`, writes what no
@@ -1334,7 +1367,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             names.join(".")
         };
         let written = under(path);
-        let of = under(&path[..missing.at]);
+        let of = match under(&path[..missing.at]) {
+            of if of.is_empty() => self.tree.objects[owner].name.clone(),
+            of => of,
+        };
         // What a property holds that only Ljós's own table describes is as
         // unsure in a check as a name that table lacks.
         let of_any = |of: Option<O::Type>| {

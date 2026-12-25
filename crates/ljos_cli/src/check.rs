@@ -883,25 +883,18 @@ impl Checked {
 }
 
 /// Whether the compiler's `line` and the finding `finding` are about one
-/// name: they are at one place, and the compiler's names what the finding
-/// names first.
+/// name that is not there: both say so of one place, where a file writes one
+/// path. Each has words of its own, so those are not compared.
 fn same_member(line: &str, finding: &str) -> bool {
     let place = |l: &str| {
         l.find(": warning: ")
             .or_else(|| l.find(": error: "))
             .map(|at| l[..at].to_owned())
     };
-    let named = finding.split('`').nth(1).filter(|name| !name.is_empty());
-    match (place(line), place(finding), named) {
-        // The compiler's has the name in quotes where the words are Qt's.
-        (Some(a), Some(b), Some(name)) => {
-            a == b
-                && ['`', '"']
-                    .iter()
-                    .any(|q| line.contains(&format!("{q}{name}{q}")))
-        }
-        _ => false,
-    }
+    let is_of_a_member = members::CODES
+        .iter()
+        .any(|code| line.ends_with(&format!(" [{code}]")));
+    is_of_a_member && place(line).is_some_and(|at| place(finding) == Some(at))
 }
 
 /// The modules among `imports` whose types stand in as empty Items, with

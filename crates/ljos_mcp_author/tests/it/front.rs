@@ -1478,3 +1478,27 @@ fn a_type_that_only_a_comment_or_a_string_spells_holds_nothing_back() {
     .map(|(file, said)| (file.to_owned(), said.to_owned()));
     assert_eq!(found, expected);
 }
+
+/// `qml_check` has what the front end and what the compiler say of a path:
+/// one of them tells of a wrong one, whichever step of it is wrong.
+#[test]
+fn a_path_that_is_wrong_is_told_once() {
+    for written in [
+        "label.sparkle: 1",
+        "label.pixelSize.sparkle: 1",
+        "data.sparkle: 1",
+        "Keys.onSparkle: {}",
+        "shut.sparkle: 1",
+        "shut.pixelSize: 1",
+        "childrenRect.sparkle: 1",
+    ] {
+        let main = format!(
+            "import QtQuick\nItem {{\nproperty font label\n\
+             readonly property font shut: label\n{written}\n}}\n"
+        );
+        let dir = project(&[("Main.qml", &main)]);
+        let front = LjosFrontEnd::new(dir.path());
+        let found = front.check(&[dir.path().join("Main.qml")]).unwrap();
+        assert_eq!(found.len(), 1, "{written}: {found:#?}");
+    }
+}

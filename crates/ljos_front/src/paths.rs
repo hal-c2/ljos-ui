@@ -150,7 +150,12 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
                     at: i + 1,
                     lack: Lack::Any {
                         of: end.of,
-                        type_name: last(&end.type_name).to_owned(),
+                        // What is in a list is not what the path is given to.
+                        type_name: if step.is_list {
+                            "list".to_owned()
+                        } else {
+                            last(&end.type_name).to_owned()
+                        },
                     },
                 });
             };
@@ -393,14 +398,14 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
         // is described as read-only, and one written there whole is refused
         // or taken by the type that has it, not here.
         let is_whole = property.value.is_some() && !is_value;
+        // Ljós's table describes a number as a value too, which is written
+        // whole or not at all: `implicitWidth.x` writes no `implicitWidth`.
+        let members = property.value.filter(|&value| {
+            !(property.is_list || is_value && is_plain(self.types.oracle.name(value)))
+        });
         Some(Step {
-            to: property
-                .value
-                .filter(|&value| {
-                    !(property.is_list || is_value && is_plain(self.types.oracle.name(value)))
-                })
-                .map(|value| At::Typed(Kind::Builtin(value))),
-            is_value,
+            to: members.map(|value| At::Typed(Kind::Builtin(value))),
+            is_value: is_value && members.is_some(),
             is_list: property.is_list,
             is_shut: property.is_readonly && !property.is_list && !is_whole,
             declarer: None,

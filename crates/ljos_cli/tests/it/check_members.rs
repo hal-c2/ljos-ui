@@ -292,3 +292,83 @@ fn a_member_a_value_does_not_have_is_said_once() {
         assert_eq!(found, [told], "{written}");
     }
 }
+
+/// Two walks know what a path comes to, the compiler's and the front end's,
+/// and what one says at the place, or in the words, of the other is told
+/// twice. Every way to write a path that is wrong is told once, whichever
+/// table describes the types.
+#[test]
+fn a_path_that_is_wrong_is_told_once() {
+    let main = |written: &str| {
+        format!(
+            "import QtQuick\nimport QtQuick.Layouts\nItem {{\nproperty rect area\n\
+             property font label\nproperty int count\nproperty var any\n\
+             property list<Item> several\nproperty Item held\n\
+             readonly property font shut: label\nreadonly property int three: 3\n\
+             Text {{ id: title }}\n{written}\n}}\n"
+        )
+    };
+    let (passed, lines, _) = check("Main.qml", &main(""), &["--no-lint"]);
+    assert!(passed && lines.is_empty(), "{lines:?}");
+
+    let mut wrong = Vec::new();
+    for written in [
+        // A name a value does not have.
+        "area.sparkle: 1",
+        "label.sparkle: 1",
+        "label.sparkle.deep: 1",
+        "label.onSparkle: {}",
+        "label { sparkle: 1 }",
+        "Text { font.sparkle: 1 }",
+        "Rectangle { color.sparkle: 1 }",
+        "Behavior on label.sparkle { NumberAnimation { } }",
+        "label { Behavior on sparkle { NumberAnimation { } } }",
+        "states: State { PropertyChanges { title.font.sparkle: 1 } }",
+        "states: State { PropertyChanges { target: title; font.sparkle: 1 } }",
+        // One an object does not have, or what a type attaches.
+        "sparkle: 1",
+        "sparkle.deep: 1",
+        "onSparkle: {}",
+        "anchors.sparkle: 1",
+        "held.sparkle: 1",
+        "Rectangle { border.sparkle: 1 }",
+        "Layout.sparkle: 1",
+        "Keys.onSparkle: {}",
+        "states: State { PropertyChanges { title.sparkle: 1 } }",
+        // One given to what has no members.
+        "label.pixelSize.sparkle: 1",
+        "label { pixelSize.sparkle: 1 }",
+        "label { pixelSize { sparkle: 1 } }",
+        "count.sparkle: 1",
+        "any.sparkle: 1",
+        "several.sparkle: 1",
+        "data.sparkle: 1",
+        "states.sparkle: 1",
+        "Text { text.sparkle: 1 }",
+        "Rectangle { border.width.sparkle: 1 }",
+        "Layout.fillWidth.sparkle: 1",
+        "Behavior on label.pixelSize.sparkle { NumberAnimation { } }",
+        "states: State { PropertyChanges { title.font.pixelSize.sparkle: 1 } }",
+        // One given through what no file may write.
+        "shut.sparkle: 1",
+        "shut.pixelSize: 1",
+        "shut.pixelSize.sparkle: 1",
+        "three.sparkle: 1",
+        "childrenRect.sparkle: 1",
+        "childrenRect { sparkle: 1 }",
+        "Rectangle { implicitWidth.sparkle: 1 }",
+        "Behavior on shut.sparkle { NumberAnimation { } }",
+        "Behavior on childrenRect.sparkle { NumberAnimation { } }",
+        "states: State { PropertyChanges { title.childrenRect.sparkle: 1 } }",
+    ] {
+        let (_, lines, _) = check("Main.qml", &main(written), &["--no-lint"]);
+        let told: Vec<&String> = lines
+            .iter()
+            .filter(|line| line.starts_with("Main.qml:"))
+            .collect();
+        if told.len() != 1 {
+            wrong.push(format!("{written}: {told:#?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
