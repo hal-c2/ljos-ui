@@ -265,6 +265,21 @@ pub trait ItemModel {
         let _ = (engine, view);
     }
 
+    /// The model whose delegates a view of this one shows, for a model that
+    /// hands on another's in rows of its own, as a `SortFilterProxyModel`
+    /// does: a view of this model is a view of that one too
+    /// ([`Engine::views_showing`]). Such a model passes on every call about
+    /// delegates and views above.
+    fn delegates_from(&self) -> Option<Rc<dyn ItemModel>> {
+        None
+    }
+
+    /// The row of that model that is row `row` of this one.
+    fn row_behind(&self, row: usize) -> Option<usize> {
+        let _ = row;
+        None
+    }
+
     /// Whether the view `holder` is where `object` is shown: false once
     /// another view shows an object the models shares, or took it. True
     /// for an object the model does not share.
@@ -1456,6 +1471,16 @@ impl ItemModel for DelegateRows {
             .is_some_and(|m| m.set_data(engine, row, role, value))
     }
 
+    fn can_fetch_more(&self) -> bool {
+        self.model().is_some_and(|m| m.can_fetch_more())
+    }
+
+    fn fetch_more(&self, engine: &Engine) {
+        if let Some(m) = self.model() {
+            m.fetch_more(engine);
+        }
+    }
+
     fn row_key(&self, row: usize) -> RowKey {
         self.model().map_or(row as RowKey, |m| m.row_key(row))
     }
@@ -2092,6 +2117,28 @@ impl Engine {
             .collect()
     }
 
+    /// The views that show the rows of `model`: those given it, and those
+    /// given a model that hands on its delegates
+    /// ([`ItemModel::delegates_from`]). In no set order.
+    pub fn views_showing(&self, model: &dyn ItemModel) -> Vec<ObjectId> {
+        let shows = |shown: Rc<dyn ItemModel>| {
+            core::iter::successors(Some(shown), |m| m.delegates_from()).any(|m| is_model(&m, model))
+        };
+        let shown = self.shown_models().into_iter();
+        shown.filter_map(|(v, m)| shows(m).then_some(v)).collect()
+    }
+
+    /// The row of `model` that `view` shows as its row `row`; none when it
+    /// is no view of those rows ([`Engine::views_showing`]).
+    pub fn row_shown(&self, view: ObjectId, model: &dyn ItemModel, row: usize) -> Option<usize> {
+        let (mut shown, mut row) = (self.shown_model(view)?, row);
+        while !is_model(&shown, model) {
+            row = shown.row_behind(row)?;
+            shown = shown.delegates_from()?;
+        }
+        Some(row)
+    }
+
     /// The model `view` was last given ([`Engine::shown_models`]).
     pub fn shown_model(&self, view: ObjectId) -> Option<Rc<dyn ItemModel>> {
         self.inner.shown.0.borrow().get(&view)?.model.upgrade()
@@ -2117,12 +2164,7 @@ impl Engine {
             }
         };
         let before = before.and_then(|b| b.model.upgrade());
-        let same = match (&before, model) {
-            (Some(a), Some(b)) => core::ptr::addr_eq(Rc::as_ptr(a), Rc::as_ptr(b)),
-            (None, None) => true,
-            _ => false,
-        };
-        if same {
+        if same_model(before.as_ref(), model) {
             return;
         }
         for m in before.iter().chain(model) {
@@ -2432,6 +2474,19 @@ impl ModelSeen {
         let now = e.model_snapshot(model);
         *self.0.borrow_mut() = Some((now, rest));
         true
+    }
+}
+
+/// Whether `a` is the model `b`, not one like it.
+fn is_model(a: &Rc<dyn ItemModel>, b: &dyn ItemModel) -> bool {
+    core::ptr::addr_eq(Rc::as_ptr(a), core::ptr::from_ref(b))
+}
+
+pub(crate) fn same_model(a: Option<&Rc<dyn ItemModel>>, b: Option<&Rc<dyn ItemModel>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => is_model(a, &**b),
+        (None, None) => true,
+        _ => false,
     }
 }
 
