@@ -3886,6 +3886,9 @@ cannot read says so in its name, and so does a component that Qt cannot.
   `ljos migrate` keeps such a `.qml` file as it is, neither lowered nor
   renamed, says which file is in the way, and exits with status 2: lowered
   in place it would be Ljós's API in a `.qml` file, which does not run.
+  DECISION: nothing else is written in it either. A component or a `.ts`
+  module it names, whose rename would rewrite it, keeps its name: stderr
+  says so, and the exit status is 2.
 - **Scripts that cannot be read.** A script, a shader and the declarations
   of a script are said the same way where they are there and cannot be
   read: `left-out`, a warning of a run and a build, and a finding that
@@ -5634,12 +5637,15 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   lowered again as beside any kept file. Where a write fails even so,
   as on a disk that fills, no file is lowered and all the run wrote is
   put back: the files and their names, and also the `.ts` modules it
-  renamed `.lts`, the imports that name them and `tsconfig.json`.
+  renamed `.lts`, the imports that name them and `tsconfig.json`. A
+  module that cannot be renamed, or a `tsconfig.json` that cannot be
+  read or written, undoes the run in the same way.
   A file that cannot be put back either is named on stderr (`could not be
   put back`), with where its old text is if it was kept; the exit status
-  is 2 both ways. DECISION: a file someone changed after migrate wrote it
-  is one of those: it is left with the change. The generated `.ljos/` is written last, once the rest
-  stands, and undoes nothing. DECISION: where it cannot be written, stderr
+  is 2 both ways. DECISION: a file someone changed after migrate wrote
+  it is one of those: it is left with the change. The generated `.ljos/`
+  is written last, once the rest stands, and undoes nothing.
+  DECISION: where it cannot be written, stderr
   says why and the exit status is 2, but the files stay lowered and
   renamed: nothing in it is the author's, and `ljos check` on the same
   directory writes it again once it can.

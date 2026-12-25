@@ -1269,3 +1269,101 @@ fn an_importer_it_cannot_write_leaves_every_file_as_it_was() {
     assert_eq!(read(dir.path(), "lib/Pad.ljos"), PAD);
     assert_eq!(read(dir.path(), "lib/line.ts"), line);
 }
+
+/// A module's rename that fails once another is made undoes that one too,
+/// and lowers no file: the modules and the files are one run.
+#[cfg(unix)]
+#[test]
+fn a_module_that_cannot_be_renamed_leaves_the_run_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Z.qml", USED);
+    write(dir.path(), "app/a.ts", SIZE);
+    write(dir.path(), "app/b.ts", SIZE);
+    // Each new name is a byte longer. The first fits in the 1024 bytes the
+    // limit below lets a file hold, the second does not.
+    let imports = "import { gap as a } from \"./a.ts\"\nimport { gap as b } from \"./b.ts\"\n";
+    let both = format!("{imports}{}\n", "/".repeat(1023 - imports.len() - 1));
+    assert_eq!(both.len(), 1023);
+    write(dir.path(), "app/both.ts", &both);
+    // As in `an_importer_it_cannot_write_leaves_every_file_as_it_was`.
+    let run = Command::new("bash")
+        .arg("-c")
+        .arg("trap '' XFSZ; ulimit -f 1; exec \"$0\" migrate --write app")
+        .arg(env!("CARGO_BIN_EXE_ljos"))
+        .current_dir(dir.path())
+        .output()
+        .expect("bash runs");
+    let (out, err) = (
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr),
+    );
+    assert_eq!(run.status.code(), Some(2), "{out}{err}");
+    assert!(err.contains("app/both.ts: "), "{err}");
+    assert!(
+        err.ends_with("no file is lowered: what was written is put back as it was\n"),
+        "{err}"
+    );
+    assert_eq!(out, "1 files, 0 lowered, 0 kept\n");
+    assert_eq!(names(dir.path()), ["Z.qml", "a.ts", "b.ts", "both.ts"]);
+    assert_eq!(read(dir.path(), "app/Z.qml"), USED);
+    assert_eq!(read(dir.path(), "app/both.ts"), both);
+}
+
+/// A `tsconfig.json` that cannot be written undoes the renames made for it
+/// and lowers no file, and a dry run says as much.
+#[test]
+fn a_tsconfig_that_cannot_be_written_leaves_the_run_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Z.qml", USED);
+    write(dir.path(), "app/size.ts", SIZE);
+    write(dir.path(), "app/tsconfig.json", "{}\n");
+    read_only(dir.path(), "app/tsconfig.json");
+    for (args, end) in [
+        (&["migrate", "app"][..], "no file would be lowered\n"),
+        (
+            &["migrate", "--write", "--json", "report.json", "app"][..],
+            "no file is lowered: what was written is put back as it was\n",
+        ),
+    ] {
+        let (status, out, err) = ljos(dir.path(), args);
+        assert_eq!(status, 2, "{out}{err}");
+        assert!(
+            err.ends_with(&format!("tsconfig.json: the file is read-only\n{end}")),
+            "{err}"
+        );
+        assert_eq!(out, "1 files, 0 lowered, 0 kept\n", "{err}");
+        assert_eq!(names(dir.path()), ["Z.qml", "size.ts", "tsconfig.json"]);
+        assert_eq!(read(dir.path(), "app/Z.qml"), USED);
+        assert_eq!(read(dir.path(), "app/size.ts"), SIZE);
+        assert_eq!(read(dir.path(), "app/tsconfig.json"), "{}\n");
+    }
+    let report: serde_json::Value = serde_json::from_str(&read(dir.path(), "report.json")).unwrap();
+    assert_eq!(report["report"][0]["status"], "failed", "{report}");
+}
+
+/// A file kept because another has its `.ljos` name is as it was, so a
+/// module it imports keeps its name, as `Swatch.qml` does in the scenario
+/// for a component; a module it does not name is renamed.
+#[test]
+fn a_module_named_in_a_file_whose_name_is_taken_keeps_its_name() {
+    const NAMES: &str =
+        "import QtQuick\nimport \"size.ts\" as Size\nItem { x: Size.gap(\"small\") }\n";
+    let dir = tempfile::tempdir().unwrap();
+    write(dir.path(), "app/Main.qml", NAMES);
+    write(dir.path(), "app/Main.ljos", "import Ljos.Ui\nItem { }\n");
+    write(dir.path(), "app/other.ts", SIZE);
+    write(dir.path(), "app/size.ts", SIZE);
+    for args in [&["migrate", "app"][..], &["migrate", "--write", "app"][..]] {
+        let (status, out, err) = ljos(dir.path(), args);
+        assert_eq!(status, 2, "{out}{err}");
+        assert!(
+            err.contains("app/Main.qml: it is not written, as Main.ljos is in the way; app/size.ts, which it names, is left as it is\n"),
+            "{err}"
+        );
+        assert!(!out.contains("app/size.ts"), "{out}");
+        assert!(out.contains("app/other.ts to other.lts"), "{out}");
+        assert_eq!(read(dir.path(), "app/Main.qml"), NAMES);
+        assert_eq!(read(dir.path(), "app/size.ts"), SIZE);
+    }
+    assert_eq!(read(dir.path(), "app/other.lts"), SIZE);
+}

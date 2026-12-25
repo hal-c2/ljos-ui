@@ -13,6 +13,9 @@
 //! it is undone, but for a file someone else changed in the meantime: that
 //! one is left as they have it, and named.
 //!
+//! A file the run says it leaves as another has its `.ljos` name is not
+//! written at all, so what it names is left with its name.
+//!
 //! What is not in the journal is `.ljos/`, which is generated and written
 //! only once everything is in its place, and the `--json` report.
 
@@ -164,6 +167,10 @@ pub(super) fn planned<'s: 'a, 'a>(
         .collect()
 }
 
+/// The files the run leaves exactly as they are, by where they are, each
+/// with the name of the file that has its `.ljos` name.
+pub(super) type Taken = HashMap<PathBuf, String>;
+
 /// Tries what each of `files` needs, writing only beside where it goes,
 /// and in a dry run (`write` false) nothing.
 ///
@@ -171,6 +178,7 @@ pub(super) fn planned<'s: 'a, 'a>(
 /// Each file that cannot be had, with why.
 pub(super) fn ready<'a>(
     files: &BTreeMap<&'a str, Planned<'_>>,
+    taken: &Taken,
     write: bool,
 ) -> Result<BTreeMap<&'a str, Ready>, Vec<(&'a str, String)>> {
     let texts: HashMap<PathBuf, String> = if write {
@@ -197,7 +205,7 @@ pub(super) fn ready<'a>(
                 writable(planned.file).map_err(|e| said(planned.file, &e))?;
             }
             Ok(Ready {
-                rename: renames(planned, &texts, &disk, write)?.map(Renamed::from),
+                rename: renames(planned, &texts, &disk, taken, write)?.map(Renamed::from),
                 modules: modules.into_iter().map(|(path, _)| path).collect(),
                 staged,
             })
@@ -230,6 +238,7 @@ fn renames(
     planned: &Planned<'_>,
     texts: &HashMap<PathBuf, String>,
     disk: &Disk,
+    taken: &Taken,
     write: bool,
 ) -> Result<Option<LtsRename>, String> {
     let read = |path: &Path| {
@@ -254,15 +263,55 @@ fn renames(
             ));
         }
     };
+    // One of the files written is tried as it is staged.
+    let staged = |at: &Path| texts.contains_key(&absolute(at));
+    rewrites(&plan, planned.file, staged, disk, taken, write)?;
+    Ok(Some(plan))
+}
+
+/// Looks at the files the rename `plan` of the `.ts` module `module`
+/// rewrites, before any is touched. A write is not tried: one that fails is
+/// a disk with no room, say, which is the whole run's to fail on.
+///
+/// # Errors
+/// Why one of them is not to be rewritten. The module then keeps its name.
+pub(super) fn module_rewrites(
+    plan: &LtsRename,
+    module: &Path,
+    taken: &Taken,
+) -> Result<(), String> {
+    rewrites(plan, module, |_| false, &Disk::default(), taken, false)
+}
+
+/// Whether each file the rename `plan` of `file` rewrites may be, and can
+/// be written, but for those `staged` says are tried otherwise.
+///
+/// DECISION: a file the run says it leaves as another has its `.ljos` name
+/// is not rewritten for a rename either: what it names keeps its name.
+fn rewrites(
+    plan: &LtsRename,
+    file: &Path,
+    staged: impl Fn(&Path) -> bool,
+    disk: &Disk,
+    taken: &Taken,
+    write: bool,
+) -> Result<(), String> {
+    let names = |why: &str| {
+        let file = file.display();
+        format!("{why}; {file}, which it names, is left as it is")
+    };
     for importer in &plan.importers {
         // A file that names itself has its old name still.
         let at = if importer.path == plan.target {
-            planned.file
+            file
         } else {
             importer.path.as_path()
         };
-        // One of the files written is tried as it is staged.
-        if texts.contains_key(&absolute(at)) {
+        if let Some(to) = taken.get(&absolute(at)) {
+            let why = format!("{}: it is not written, as {to} is in the way", at.display());
+            return Err(names(&why));
+        }
+        if staged(at) {
             continue;
         }
         let mut tried = disk.tried.borrow_mut();
@@ -275,10 +324,10 @@ fn renames(
             tried.err().map(|e| said(at, &e))
         });
         if let Some(why) = why {
-            return Err(format!("{why}; {file}, which it names, is left as it is"));
+            return Err(names(why));
         }
     }
-    Ok(Some(plan))
+    Ok(())
 }
 
 /// Why something could not be done, which itself left nothing behind but
@@ -289,9 +338,12 @@ pub(super) struct Failed {
 }
 
 impl Failed {
-    /// What stderr says of the run once the rest of it is undone.
-    pub fn told(&self) -> impl Iterator<Item = &str> {
-        let end = if self.stuck.is_empty() {
+    /// What stderr says of the run once the rest of it is undone, or of a
+    /// dry one (`write` false).
+    pub fn told(&self, write: bool) -> impl Iterator<Item = &str> {
+        let end = if !write {
+            "no file would be lowered"
+        } else if self.stuck.is_empty() {
             "no file is lowered: what was written is put back as it was"
         } else {
             "no file is lowered, but the files named above are not as they were"
@@ -490,7 +542,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "first");
         assert!(!new.exists());
 
-        let told: Vec<&str> = failure.told().collect();
+        let told: Vec<&str> = failure.told(true).collect();
         let [why, line, end] = told[..] else {
             panic!("{told:?}");
         };
