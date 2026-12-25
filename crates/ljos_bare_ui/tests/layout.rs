@@ -995,6 +995,14 @@ fn what_is_given_to_resources_is_in_data_too() {
     e.list_truncate(box_, Item::DATA.index, 0).unwrap();
     holds(&[], &[], &[], "data emptied");
     assert_eq!(e.visual_parent(first), None);
+    // Destroyed, it leaves the lists of whoever it was given to.
+    e.list_append(second, resources, first).unwrap();
+    assert_eq!(listed(&e, second, Item::DATA.index), [first]);
+    e.destroy(first);
+    e.process_deferred_deletes();
+    for list in [resources, Item::DATA.index] {
+        assert!(listed(&e, second, list).is_empty());
+    }
 }
 
 /// An item cannot go inside itself: whichever way it is asked, the tree

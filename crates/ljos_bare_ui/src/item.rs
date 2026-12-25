@@ -842,6 +842,7 @@ fn item_resources_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     if is_resource(e, cx.this, child) {
         return Ok(());
     }
+    e.note_listed(child, cx.this);
     e.list_push(cx.this, Item::RESOURCES.index, child)?;
     e.list_push(cx.this, Item::DATA.index, child)
 }
