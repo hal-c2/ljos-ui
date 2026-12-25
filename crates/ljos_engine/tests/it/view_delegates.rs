@@ -7,7 +7,7 @@
 use crate::support;
 
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use ljos_engine::{
     Atom, DelegateHost, DelegateRows, DelegateSource, Delegates, Engine, ItemModel, LjosListModel,
@@ -1364,6 +1364,62 @@ fn a_model_is_told_of_the_views_of_a_proxy_that_come_and_go() {
     assert_eq!(*told.borrow(), [first, second, first, second]);
     assert!(e.views_showing(&*rows).is_empty());
     assert_eq!(e.row_shown(first, &*rows, 0), None);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A model that hands on the delegates of `behind`, which may hand on its
+/// own: nothing refuses that in models written in Rust.
+struct HandsOn {
+    behind: RefCell<Weak<dyn ItemModel>>,
+}
+
+impl HandsOn {
+    fn of(behind: Weak<dyn ItemModel>) -> Rc<HandsOn> {
+        let behind = RefCell::new(behind);
+        Rc::new(HandsOn { behind })
+    }
+}
+
+impl ItemModel for HandsOn {
+    fn row_count(&self) -> usize {
+        3
+    }
+    fn role_names(&self) -> Vec<Atom> {
+        Vec::new()
+    }
+    fn data(&self, _: &Engine, _: usize, _: &str) -> Value {
+        Value::Undefined
+    }
+    fn delegates_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.behind.borrow().upgrade()
+    }
+    fn row_behind(&self, row: usize) -> Option<usize> {
+        Some(2 - row)
+    }
+}
+
+#[test]
+fn the_views_of_models_that_hand_on_each_other_are_found() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    let last = HandsOn::of(Weak::<HandsOn>::new());
+    let behind: Rc<dyn ItemModel> = last.clone();
+    let middle = HandsOn::of(Rc::downgrade(&behind));
+    let behind: Rc<dyn ItemModel> = middle.clone();
+    let first = HandsOn::of(Rc::downgrade(&behind));
+    *last.behind.borrow_mut() = Rc::downgrade(&behind);
+    let (view, _list, _) = view_over(&h, root, first.clone());
+
+    assert_eq!(e.views_showing(&*first), [view]);
+    assert_eq!(e.views_showing(&*last), [view]);
+    assert_eq!(e.row_shown(view, &*first, 0), Some(0));
+    assert_eq!(e.row_shown(view, &*middle, 0), Some(2));
+    assert_eq!(e.row_shown(view, &*last, 0), Some(0));
+    // It is in no chain that ends, nor in this one.
+    assert!(e.views_showing(&*rows).is_empty());
+    assert_eq!(e.row_shown(view, &*rows, 0), None);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

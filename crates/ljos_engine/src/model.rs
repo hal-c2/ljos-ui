@@ -269,7 +269,8 @@ pub trait ItemModel {
     /// hands on another's in rows of its own, as a `SortFilterProxyModel`
     /// does: a view of this model is a view of that one too
     /// ([`Engine::views_showing`]). Such a model passes on every call about
-    /// delegates and views above.
+    /// delegates and views above, so it must not be given a model that hands
+    /// on its own delegates.
     fn delegates_from(&self) -> Option<Rc<dyn ItemModel>> {
         None
     }
@@ -2111,9 +2112,7 @@ impl Engine {
     /// given a model that hands on its delegates
     /// ([`ItemModel::delegates_from`]). In no set order.
     pub fn views_showing(&self, model: &dyn ItemModel) -> Vec<ObjectId> {
-        let shows = |shown: Rc<dyn ItemModel>| {
-            core::iter::successors(Some(shown), |m| m.delegates_from()).any(|m| is_model(&m, model))
-        };
+        let shows = |shown| models_behind(shown).any(|m| is_model(&m, model));
         let shown = self.shown_models().into_iter();
         shown.filter_map(|(v, m)| shows(m).then_some(v)).collect()
     }
@@ -2121,12 +2120,18 @@ impl Engine {
     /// The row of `model` that `view` shows as its row `row`; none when it
     /// is no view of those rows ([`Engine::views_showing`]).
     pub fn row_shown(&self, view: ObjectId, model: &dyn ItemModel, row: usize) -> Option<usize> {
-        let (mut shown, mut row) = (self.shown_model(view)?, row);
-        while !is_model(&shown, model) {
-            row = shown.row_behind(row)?;
-            shown = shown.delegates_from()?;
+        let mut row = row;
+        let mut before: Option<Rc<dyn ItemModel>> = None;
+        for m in models_behind(self.shown_model(view)?) {
+            if let Some(b) = &before {
+                row = b.row_behind(row)?;
+            }
+            if is_model(&m, model) {
+                return Some(row);
+            }
+            before = Some(m);
         }
-        Some(row)
+        None
     }
 
     /// The model `view` was last given ([`Engine::shown_models`]).
@@ -2467,8 +2472,23 @@ impl ModelSeen {
     }
 }
 
+/// `model`, the one whose delegates it hands on
+/// ([`ItemModel::delegates_from`]), the one whose that one hands on, and so
+/// on. Each comes once, also where models hand on each other's.
+pub(crate) fn models_behind(model: Rc<dyn ItemModel>) -> impl Iterator<Item = Rc<dyn ItemModel>> {
+    let mut seen: smallvec::SmallVec<[Rc<dyn ItemModel>; 2]> = smallvec::smallvec![model.clone()];
+    core::iter::successors(Some(model), move |m| {
+        let next = m.delegates_from()?;
+        if seen.iter().any(|s| is_model(s, &*next)) {
+            return None;
+        }
+        seen.push(next.clone());
+        Some(next)
+    })
+}
+
 /// Whether `a` is the model `b`, not one like it.
-fn is_model(a: &Rc<dyn ItemModel>, b: &dyn ItemModel) -> bool {
+pub(crate) fn is_model(a: &Rc<dyn ItemModel>, b: &dyn ItemModel) -> bool {
     core::ptr::addr_eq(Rc::as_ptr(a), core::ptr::from_ref(b))
 }
 

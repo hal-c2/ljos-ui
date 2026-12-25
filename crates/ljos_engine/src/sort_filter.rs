@@ -24,6 +24,7 @@
 //! `features/models/sort-filter-proxy-model.feature`.
 
 use crate::collections::{HashMap, HashSet};
+use alloc::format;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -36,7 +37,10 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::list::LjosList;
-use crate::model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, same_model};
+use crate::model::{
+    ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, is_model, models_behind,
+    same_model,
+};
 use crate::value::Value;
 use crate::{LjosObject, ljos_impl};
 
@@ -581,9 +585,13 @@ impl ProxyState {
 
     /// The source the rows are read from. A model the engine knows
     /// (`ListModel`, another proxy, a model written in Rust); a plain
-    /// object is none, as Qt takes only an item model.
+    /// object is none, as Qt takes only an item model. So is this proxy
+    /// itself, and one that has its rows from it: what either is asked
+    /// or told goes on to its source, and would never end (Qt 6.12.1
+    /// crashes on it).
     fn set_source(self: &Rc<Self>, engine: &Engine, value: &Value) {
-        if self.source_value.borrow().change_equals(value) && self.source.borrow().is_some() {
+        let same = self.source_value.borrow().change_equals(value);
+        if same && self.source.borrow().is_some() {
             return;
         }
         *self.source_value.borrow_mut() = value.clone();
@@ -591,6 +599,15 @@ impl ProxyState {
             Value::Object(o) if engine.is_alive(*o) => engine.object_model(*o),
             Value::Undefined | Value::Null | Value::Object(_) => None,
             other => Some(engine.model_from_value(other, self.me.get())),
+        };
+        let own = |m: &Rc<dyn ItemModel>| models_behind(m.clone()).any(|m| is_model(&m, &**self));
+        let model = if model.as_ref().is_some_and(own) {
+            if !same {
+                self.warn_of_its_own_rows(engine);
+            }
+            None
+        } else {
+            model
         };
         let weak = Rc::downgrade(self);
         let subscribed = model.map(|m| {
@@ -623,6 +640,16 @@ impl ProxyState {
         self.set_order(order, at);
         self.listeners.emit(engine, &ModelChange::ModelReset);
         self.tell_sources(engine, before);
+    }
+
+    fn warn_of_its_own_rows(&self, engine: &Engine) {
+        let me = self.me.get();
+        let at = me.and_then(|o| engine.declared_at(o)).unwrap_or_default();
+        let ty = me.map(|o| engine.warning_type_name(o, "SortFilterProxyModel"));
+        engine.warn(format!(
+            "{at}QML {}: its model has its rows from this one, so it is not used",
+            ty.as_deref().unwrap_or("SortFilterProxyModel")
+        ));
     }
 
     /// Tells the source the proxy had `before` and the one it has now of
