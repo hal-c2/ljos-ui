@@ -14,7 +14,7 @@
 //!   told next.
 
 use std::cell::{Cell, RefCell};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// A setting that holds while something runs, and goes back however that
@@ -316,7 +316,8 @@ struct Known<Id, T> {
 /// Whoever is given a `T` back ends it: nothing here calls out.
 pub struct Effects<Id, T> {
     made: Cell<u32>,
-    known: RefCell<BTreeMap<u32, Known<Id, T>>>,
+    /// By number, which only grows.
+    known: RefCell<Vec<(u32, Known<Id, T>)>>,
 }
 
 impl<Id, T> std::fmt::Debug for Effects<Id, T> {
@@ -337,7 +338,7 @@ impl<Id: Copy + PartialEq, T> Effects<Id, T> {
     pub const fn new() -> Self {
         Self {
             made: Cell::new(0),
-            known: RefCell::new(BTreeMap::new()),
+            known: RefCell::new(Vec::new()),
         }
     }
 
@@ -355,7 +356,7 @@ impl<Id: Copy + PartialEq, T> Effects<Id, T> {
             life: Rc::clone(&life),
             held: None,
         };
-        self.known.borrow_mut().insert(node, known);
+        self.known.borrow_mut().push((node, known));
         (node, Run(life))
     }
 
@@ -363,13 +364,14 @@ impl<Id: Copy + PartialEq, T> Effects<Id, T> {
     /// run already ended it (it destroyed its owner).
     pub fn hold(&self, node: u32, held: T) -> Option<T> {
         let mut known = self.known.borrow_mut();
-        match known.get_mut(&node) {
-            Some(effect) if effect.life.alive.get() => {
+        let at = known.binary_search_by_key(&node, |(made, _)| *made);
+        match at.map(|at| &mut known[at].1) {
+            Ok(effect) if effect.life.alive.get() => {
                 effect.held = Some(held);
                 None
             }
             _ => {
-                known.remove(&node);
+                known.retain(|(made, _)| *made != node);
                 Some(held)
             }
         }
@@ -378,36 +380,40 @@ impl<Id: Copy + PartialEq, T> Effects<Id, T> {
     /// `node` runs no more. One that stops itself is ended by
     /// [`Effects::told`], so that what this run did is still told.
     pub fn stop(&self, node: u32) -> Option<T> {
-        let mut known = self.known.borrow_mut();
-        let effect = known.get(&node)?;
-        effect.life.alive.set(false);
-        if effect.life.running.get() {
-            return None;
-        }
-        known.remove(&node)?.held
+        self.end(node, |life| {
+            life.alive.set(false);
+            !life.running.get()
+        })
     }
 
     /// A run of `node` was told: it is over if it stopped itself.
     pub fn told(&self, node: u32) -> Option<T> {
+        self.end(node, |life| !(life.alive.get() || life.running.get()))
+    }
+
+    /// Forgets `node` if it `is_over`, and gives what it held.
+    fn end(&self, node: u32, is_over: impl FnOnce(&Life) -> bool) -> Option<T> {
         let mut known = self.known.borrow_mut();
-        let life = &known.get(&node)?.life;
-        if life.alive.get() || life.running.get() {
+        let at = known.binary_search_by_key(&node, |(made, _)| *made).ok()?;
+        if !is_over(&known[at].1.life) {
             return None;
         }
-        known.remove(&node)?.held
+        known.remove(at).1.held
     }
 
     /// `owner` is gone and its effects with it, one that is running too.
     pub fn free(&self, owner: Id) -> Vec<T> {
         let mut known = self.known.borrow_mut();
-        let theirs = known.iter().filter(|(_, e)| e.owner == owner);
-        let theirs: Vec<u32> = theirs.map(|(node, _)| *node).collect();
-        let ended = theirs.into_iter().filter_map(|node| {
-            let effect = known.remove(&node)?;
-            effect.life.alive.set(false);
-            effect.held
+        let mut ended = Vec::new();
+        known.retain_mut(|(_, effect)| {
+            let stays = effect.owner != owner;
+            if !stays {
+                effect.life.alive.set(false);
+                ended.extend(effect.held.take());
+            }
+            stays
         });
-        ended.collect()
+        ended
     }
 }
 

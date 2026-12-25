@@ -4,7 +4,6 @@
 
 use std::any::TypeId;
 use std::cell::RefCell;
-use std::collections::HashMap;
 
 use js_sys::Array;
 use wasm_bindgen::prelude::*;
@@ -37,17 +36,24 @@ impl AccessibleDefaults {
 }
 
 thread_local! {
-    static REGISTERED: RefCell<HashMap<TypeId, AccessibleDefaults>> = RefCell::default();
+    // A list, as a module registers few and every module's wasm has the
+    // lookup: a hash map would be most of it.
+    static REGISTERED: RefCell<Vec<(TypeId, AccessibleDefaults)>> =
+        const { RefCell::new(Vec::new()) };
 }
 
 /// Gives items of type `T` their `Accessible` defaults, as natively.
 pub fn register_accessible_defaults<T: LjosType>(_: &Engine, defaults: AccessibleDefaults) {
-    REGISTERED.with_borrow_mut(|r| r.insert(TypeId::of::<T>(), defaults));
+    let ty = TypeId::of::<T>();
+    REGISTERED.with_borrow_mut(|r| match r.iter_mut().find(|(of, _)| *of == ty) {
+        Some((_, known)) => *known = defaults,
+        None => r.push((ty, defaults)),
+    });
 }
 
 fn defaults_of(id: ObjectId) -> Option<AccessibleDefaults> {
     let ty = type_of(id)?;
-    REGISTERED.with_borrow(|r| r.get(&ty).copied())
+    REGISTERED.with_borrow(|r| Some(r.iter().find(|(of, _)| *of == ty)?.1))
 }
 
 pub(super) fn has_defaults(id: ObjectId) -> bool {
