@@ -52,14 +52,16 @@ use crate::loader::LoadedFile;
 use crate::meta::{
     Declared, MemberIndex, MetaBuilder, MetaRef, OBJECT_METHODS, PropertyFlags, Reset,
 };
-use crate::object::{BindingLoc, LjosType, Location};
+use crate::object::{AliasTo, BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
 use crate::qtqml::{Component, Connections};
 use crate::types::{TypeTag, Url};
 use crate::value::{Color, Value};
 use crate::{Provenance, WriteKind};
+use alias_ways::{DeclaredWay, Later, Pick};
 use request::{Allocated, By, Request, Source};
 
+pub(crate) mod alias_ways;
 pub(crate) mod aot;
 #[cfg(feature = "js")]
 pub(crate) mod direct_methods;
@@ -214,6 +216,10 @@ struct Creation {
     top: Option<Rc<Instance>>,
     /// Eager mode: the bindings installed so far, not yet run.
     held: Vec<Held>,
+    /// The aliases that go through an object a property holds.
+    ways: Vec<DeclaredWay>,
+    /// What those are given, which waits until everything else is.
+    later: Vec<Later>,
 }
 
 /// Puts the hold of an outer creation back when an inner one is through,
@@ -1356,26 +1362,36 @@ impl Engine {
 
     // --------------------------------------------------------------- apply
 
-    fn apply_aliases(&self, cr: &Creation) {
+    fn apply_aliases(&self, cr: &mut Creation) {
         for u in &cr.units {
             let od = &u.inst.file.ir.component(u.inst.comp).objects[u.obj];
             let id = u.inst.objects[u.obj];
             for p in &od.properties {
-                self.wire_alias(&u.inst, u.obj, id, p);
+                if let Some(prop) = self.wire_alias(&u.inst, u.obj, id, p) {
+                    cr.ways.push(DeclaredWay {
+                        inst: u.inst.clone(),
+                        obj: id,
+                        prop,
+                        at: p.span,
+                    });
+                }
             }
         }
     }
 
     /// Points the alias `p` of `id`, object `obj` of `inst`, at what it
-    /// stands for; nothing when `p` is no alias.
+    /// stands for; nothing when `p` is no alias. Gives the property where
+    /// that is found anew each time, through an object a property holds:
+    /// whether it leads anywhere is not known yet
+    /// ([`Engine::tell_lost_way`]).
     pub(super) fn wire_alias(
         &self,
         inst: &Rc<Instance>,
         obj: usize,
         id: ObjectId,
         p: &PropertyDecl,
-    ) {
-        let Some(alias) = &p.alias else { return };
+    ) -> Option<PropIndex> {
+        let alias = p.alias.as_ref()?;
         let Some(target) = alias.object.and_then(|r| inst.resolve(r)) else {
             self.warn(format!(
                 "{}:{}:{}: Invalid alias reference. Unable to find id \"{}\"",
@@ -1384,7 +1400,7 @@ impl Engine {
                 p.span.column,
                 alias.id
             ));
-            return;
+            return None;
         };
         // The alias this definition declares, not one of the same name a
         // type derived from it declares again: the index is the one seen
@@ -1393,22 +1409,17 @@ impl Engine {
             .object_meta(&inst.file, inst.comp, obj)
             .ok()
             .and_then(|m| m.property_index(&p.name))
-            .or_else(|| self.property_index(id, &p.name).ok());
-        let Some(me) = me else {
-            return;
-        };
+            .or_else(|| self.property_index(id, &p.name).ok())?;
+        let mut by_way = false;
         let r = match alias.path.split_last() {
             None => self.set_alias(id, me, target, None),
-            Some((name, through)) => match self.member_target(target, through, name) {
-                Ok(t) => self.set_alias(id, me, t.obj, Some(t.prop)),
-                // `label.font.family`: a member of a value.
-                Err(e) => match self.value_target(target, through) {
-                    Some((t, ty)) if Value::shows_member(&ty, name) => {
-                        self.set_member_alias(id, me, t.obj, t.prop, name)
-                    }
-                    _ => Err(e),
-                },
-            },
+            Some((name, through)) if self.finds_its_way(target, through) => {
+                by_way = true;
+                self.set_alias_way((id, me), target, through, name)
+            }
+            Some((name, through)) => self
+                .place_at(target, through, name)
+                .and_then(|to| self.set_alias_to(id, me, AliasTo::Place(to))),
         };
         if let Err(e) = r {
             self.warn(format!(
@@ -1417,14 +1428,16 @@ impl Engine {
                 p.span.line,
                 p.span.column
             ));
+            return None;
         }
+        by_way.then_some(me)
     }
 
-    fn apply_unit(&self, cr: &Creation, i: usize) {
-        let u = &cr.units[i];
-        let inst = &u.inst;
-        let od = &inst.file.ir.component(inst.comp).objects[u.obj];
-        let id = inst.objects[u.obj];
+    fn apply_unit(&self, cr: &mut Creation, i: usize) {
+        let inst = &cr.units[i].inst.clone();
+        let obj = cr.units[i].obj;
+        let od = &inst.file.ir.component(inst.comp).objects[obj];
+        let id = inst.objects[obj];
         // Data for its ListModel, read from the IR below: what it is given
         // are role values, not properties.
         if od.flags.contains(ObjectFlags::LIST_ELEMENT) {
@@ -1438,23 +1451,28 @@ impl Engine {
             crate::listmodel::declare_rows(self, id, rows);
         }
         let plans = inst.file.plans();
-        let plan = plans.object(&inst.file.ir, inst.comp.0, u.obj);
+        let plan = plans.object(&inst.file.ir, inst.comp.0, obj);
         if let Some(n) = plan.map(|p| p.nodes.get()).filter(|n| *n > 0)
             && let Ok(scope) = self.ensure_scope(id)
         {
             self.inner.graph.reserve_scope(scope, n as usize);
         }
         let plan_members = plan.map(|p| &p.members);
-        self.apply_members(inst, id, &od.members, &[], id, plan_members, None);
+        let waits = self.wait_for_ways(cr, i, id, &od.members, None);
+        if let Some(pick) = waits.now(cr) {
+            self.apply_members(inst, id, &od.members, &[], id, plan_members, pick);
+        }
         for (k, g) in od.grouped.iter().enumerate() {
             let gp = plan.and_then(|p| p.grouped.get(k));
             // A group of the object's own (`anchors`) is no value: what
             // finds out whether it is need not be asked each time.
             let own = gp.is_some_and(|gp| self.own_group(id, &g.path, &gp.head));
             let whole = whole_binding(&od.members, &g.path);
+            let waits = self.wait_for_ways(cr, i, id, &g.members, Some((k, &g.path[..])));
+            let Some(pick) = waits.now(cr) else { continue };
             if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole, None) {
                 let gp = gp.map(|g| &g.members);
-                self.apply_members(inst, id, &g.members, &g.path, id, gp, None);
+                self.apply_members(inst, id, &g.members, &g.path, id, gp, pick);
             }
         }
         // Children written here go to the default property of the type
@@ -1483,15 +1501,14 @@ impl Engine {
                     let child = inst.objects[j.index()];
                     let child_def = &inst.file.ir.component(inst.comp).objects[j.index()];
                     if let Some(on) = &child_def.on {
-                        self.apply_value_source(&inst.file, id, child, on);
+                        if !self.source_waits(cr, i, id, on, j.index()) {
+                            self.apply_value_source(&inst.file, id, child, on);
+                        }
                         continue;
                     }
-                    let r = children_default().and_then(|prop| self.list_append(id, prop, child));
-                    if let Err(e) = r {
-                        self.warn(format!(
-                            "{}Cannot assign to non-existent default property ({e})",
-                            self.declared_at(child).unwrap_or_default()
-                        ));
+                    let to = children_default();
+                    if !matches!(to, Ok(p) if self.child_waits(cr, i, (id, p), child)) {
+                        self.append_child(id, to, child);
                     }
                 }
                 ObjectValue::Component(c) => {
@@ -1508,6 +1525,7 @@ impl Engine {
                         self.set_template(id, t);
                     } else if let Ok(c) = self.make_component_object(Some(id), t)
                         && let Ok(prop) = children_default()
+                        && !self.child_waits(cr, i, (id, prop), c)
                     {
                         let _ = self.list_append(id, prop, c);
                     }
@@ -1519,6 +1537,16 @@ impl Engine {
         }
         for at in &od.attached {
             self.apply_attached(inst, id, at);
+        }
+    }
+
+    /// Puts `child` in `obj`'s default property.
+    fn append_child(&self, obj: ObjectId, to: Result<PropIndex, EngineError>, child: ObjectId) {
+        if let Err(e) = to.and_then(|prop| self.list_append(obj, prop, child)) {
+            self.warn(format!(
+                "{}Cannot assign to non-existent default property ({e})",
+                self.declared_at(child).unwrap_or_default()
+            ));
         }
     }
 
@@ -1735,7 +1763,15 @@ impl Engine {
         match att {
             Ok(att) => {
                 let fields = self.value_fields_of(att, &at.members);
-                self.apply_members(inst, att, &at.members, &[], id, None, Some(&fields));
+                self.apply_members(
+                    inst,
+                    att,
+                    &at.members,
+                    &[],
+                    id,
+                    None,
+                    Pick::NoFields(&fields),
+                );
                 for (path, m) in &fields.by_path {
                     self.apply_value_members(inst, att, m, path, None, None);
                 }
@@ -1750,7 +1786,7 @@ impl Engine {
 
     /// Applies `m` to `obj` (under the group `path`); handlers die with
     /// `scope`. `plan` links the names of `m` where it is given. What
-    /// `fields` took out of `m` is left to [`Self::apply_value_members`].
+    /// `pick` leaves out is applied elsewhere.
     #[allow(clippy::too_many_arguments)]
     fn apply_members(
         &self,
@@ -1760,7 +1796,7 @@ impl Engine {
         path: &[ljos_ir::Text],
         scope: ObjectId,
         plan: Option<&MembersPlan>,
-        fields: Option<&ValueFields>,
+        pick: Pick<'_>,
     ) {
         let slot =
             |slots: fn(&MembersPlan) -> &[Slot], k: usize| plan.and_then(|p| slots(p).get(k));
@@ -1770,7 +1806,7 @@ impl Engine {
         // string written there does not.
         let mut told: Vec<Target> = Vec::new();
         for (k, a) in m.assignments.iter().enumerate() {
-            if fields.is_some_and(|f| f.assignments.contains(&k)) {
+            if !pick.assignment(k) {
                 continue;
             }
             let at = slot(|p| &p.assignments, k);
@@ -1801,6 +1837,9 @@ impl Engine {
             }
         }
         for (k, oa) in m.objects.iter().enumerate() {
+            if !pick.object(k) {
+                continue;
+            }
             let at = slot(|p| &p.objects, k);
             let t = match self.planned_target(obj, path, &oa.name, at) {
                 Ok((t, _)) => t,
@@ -1854,7 +1893,10 @@ impl Engine {
                 }
             }
         }
-        for h in &m.handlers {
+        for (k, h) in m.handlers.iter().enumerate() {
+            if !pick.handler(k) {
+                continue;
+            }
             // `onClicked` of what a PropertyChanges aims at, or
             // `button.onClicked` of another object.
             let own = path.is_empty() && self.signal_index(obj, &h.signal).is_ok();
@@ -1884,7 +1926,7 @@ impl Engine {
             let _ = self.notify(t.obj, t.prop);
         }
         for (k, pb) in m.bindings.iter().enumerate() {
-            if fields.is_some_and(|f| f.bindings.contains(&k)) {
+            if !pick.binding(k) {
                 continue;
             }
             let at = slot(|p| &p.bindings, k);
@@ -2262,14 +2304,9 @@ impl Engine {
     /// The property a whole-property alias (`frame: box.border`) leads to;
     /// `t` itself for any other property.
     fn unalias(&self, t: Target) -> Target {
-        let whole = {
-            let store = self.inner.store.borrow();
-            store.objects.get(t.obj).is_some_and(|h| {
-                h.meta.property(t.prop).is_some_and(|p| p.is_alias())
-                    && h.alias(t.prop)
-                        .is_some_and(|a| a.prop.is_some() && a.member.is_none())
-            })
-        };
+        let whole = self
+            .alias_target(t.obj, t.prop)
+            .is_some_and(|a| a.prop.is_some() && a.member.is_none());
         if !whole {
             return t;
         }

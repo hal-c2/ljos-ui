@@ -1,0 +1,829 @@
+//! An alias through an object that a property holds:
+//! `property alias open: panel.sub.open`.
+//!
+//! `panel` is an id and its object is there from the start, but `sub` is a
+//! property: the file that declares it gives it an object, the file that
+//! uses the component may give it another, a binding or a script one more.
+//! Such an alias keeps the way it goes and walks it each time it is read or
+//! written, so it stands for a property of whatever object the way leads to
+//! then. An alias no such property is on the way of is joined to its target
+//! once, as its object is made.
+//!
+//! What a file gives such an alias (`Panel { open: 9 }`) waits until every
+//! object of the creation has what its file gives it
+//! ([`Engine::apply_by_way`]): only then is the way there to go.
+
+use alloc::boxed::Box;
+use alloc::format;
+use alloc::rc::Rc;
+use alloc::string::String;
+use alloc::string::ToString;
+use alloc::vec::Vec;
+use core::cell::{Cell, RefCell};
+
+use ljos_ir::{Members, SourceSpan, Text};
+use ljos_reactive::{NodeId, OverrideId};
+
+use super::{Creation, Instance, ValueFields, whole_binding};
+use crate::Provenance;
+use crate::atom::Atom;
+use crate::engine::{Engine, Tracking};
+use crate::error::EngineError;
+use crate::ids::{ObjectId, PropIndex, PropKey};
+use crate::meta::PropertyFlags;
+use crate::object::{AliasTarget, AliasTo};
+use crate::types::TypeTag;
+use crate::value::Value;
+
+/// The way an alias goes: from `object` through the properties `path`
+/// names to the member `name`. By name, as an edit of the file that
+/// declares one of them may move it.
+pub(crate) struct AliasWay {
+    object: ObjectId,
+    path: Box<[Text]>,
+    name: Text,
+    /// What a state or a `Binding` holds through the alias, and where: the
+    /// way may lead elsewhere by the time it lets go, and what it changed
+    /// is what it has to restore.
+    layers: RefCell<Vec<(OverrideId, ObjectId, PropIndex)>>,
+}
+
+impl AliasWay {
+    pub(crate) fn bytes(&self) -> usize {
+        size_of::<Self>()
+            + size_of_val(&*self.path)
+            + self.path.iter().map(|s| s.len()).sum::<usize>()
+            + self.name.len()
+            + self.layers.borrow().capacity() * size_of::<(OverrideId, ObjectId, PropIndex)>()
+    }
+}
+
+/// The ways of an engine's aliases.
+#[derive(Default)]
+pub(crate) struct Ways {
+    /// Whether an alias ever went by one: until then nobody asks.
+    any: Cell<bool>,
+    /// Those being walked, innermost last. One that comes back to itself
+    /// leads nowhere.
+    walked: RefCell<Vec<*const AliasWay>>,
+    /// How many are being read, one inside another.
+    reads: Cell<u32>,
+}
+
+/// How many aliases may lead to one another before a read gives up, as
+/// [`Engine::redirect`] does.
+const MOST: u32 = 32;
+
+/// Takes the way walked last off [`Ways::walked`], also on unwind.
+struct Walked<'a>(&'a Ways);
+
+impl Drop for Walked<'_> {
+    fn drop(&mut self) {
+        self.0.walked.borrow_mut().pop();
+    }
+}
+
+/// Counts a read in [`Ways::reads`] down when dropped, also on unwind.
+struct Reads<'a>(&'a Ways);
+
+impl Drop for Reads<'_> {
+    fn drop(&mut self) {
+        self.0.reads.set(self.0.reads.get() - 1);
+    }
+}
+
+/// An alias of the creation that goes by a way, and where it is written:
+/// told of once everything is given, if the way leads to nothing there is.
+pub(super) struct DeclaredWay {
+    pub(super) inst: Rc<Instance>,
+    pub(super) obj: ObjectId,
+    pub(super) prop: PropIndex,
+    pub(super) at: SourceSpan,
+}
+
+/// What of a declaration goes to an alias by a way: the places of each
+/// kind in [`Members`].
+#[derive(Default)]
+pub(super) struct ByWay {
+    assignments: Vec<usize>,
+    objects: Vec<usize>,
+    handlers: Vec<usize>,
+    bindings: Vec<usize>,
+}
+
+impl ByWay {
+    fn is_empty(&self) -> bool {
+        self.assignments.is_empty()
+            && self.objects.is_empty()
+            && self.handlers.is_empty()
+            && self.bindings.is_empty()
+    }
+
+    /// All of `m`.
+    fn all(m: &Members) -> Self {
+        ByWay {
+            assignments: (0..m.assignments.len()).collect(),
+            objects: (0..m.objects.len()).collect(),
+            handlers: (0..m.handlers.len()).collect(),
+            bindings: (0..m.bindings.len()).collect(),
+        }
+    }
+}
+
+/// Which of a declaration's members [`Engine::apply_members`] applies.
+#[derive(Clone, Copy)]
+pub(super) enum Pick<'a> {
+    All,
+    /// All but the fields of values
+    /// ([`Engine::apply_value_members`] gives those).
+    NoFields(&'a ValueFields),
+    /// All but what goes to an alias by a way.
+    NoWay(&'a ByWay),
+    /// Of what does, the handlers.
+    WayHandlers(&'a ByWay),
+    /// Of what does, the rest.
+    WayGiven(&'a ByWay),
+}
+
+impl Pick<'_> {
+    pub(super) fn assignment(self, k: usize) -> bool {
+        match self {
+            Pick::All => true,
+            Pick::NoFields(f) => !f.assignments.contains(&k),
+            Pick::NoWay(w) => !w.assignments.contains(&k),
+            Pick::WayHandlers(_) => false,
+            Pick::WayGiven(w) => w.assignments.contains(&k),
+        }
+    }
+
+    pub(super) fn object(self, k: usize) -> bool {
+        match self {
+            Pick::All | Pick::NoFields(_) => true,
+            Pick::NoWay(w) => !w.objects.contains(&k),
+            Pick::WayHandlers(_) => false,
+            Pick::WayGiven(w) => w.objects.contains(&k),
+        }
+    }
+
+    pub(super) fn handler(self, k: usize) -> bool {
+        match self {
+            Pick::All | Pick::NoFields(_) => true,
+            Pick::NoWay(w) => !w.handlers.contains(&k),
+            Pick::WayHandlers(w) => w.handlers.contains(&k),
+            Pick::WayGiven(_) => false,
+        }
+    }
+
+    pub(super) fn binding(self, k: usize) -> bool {
+        match self {
+            Pick::All => true,
+            Pick::NoFields(f) => !f.bindings.contains(&k),
+            Pick::NoWay(w) => !w.bindings.contains(&k),
+            Pick::WayHandlers(_) => false,
+            Pick::WayGiven(w) => w.bindings.contains(&k),
+        }
+    }
+}
+
+/// What a unit of the creation gives an alias by a way.
+pub(super) enum Later {
+    /// Members of the object's own, or of its `group`-th group: all of
+    /// them where the group itself is reached by the way.
+    Members {
+        unit: usize,
+        group: Option<usize>,
+        whole: bool,
+        by_way: ByWay,
+    },
+    /// The value source (`Type on alias {}`) that is this object.
+    Source { unit: usize, child: usize },
+    /// A child, where the default property is such an alias.
+    Child {
+        unit: usize,
+        prop: PropIndex,
+        child: ObjectId,
+    },
+}
+
+impl Engine {
+    /// Where the way leads now: `None` while a property on it holds no
+    /// object, an error where it leads to nothing there is. What it reads
+    /// is tracked if the caller is.
+    fn way_leads_to(&self, way: &Rc<AliasWay>) -> Result<Option<AliasTarget>, EngineError> {
+        let ways = &self.inner.ways;
+        if ways.walked.borrow().contains(&Rc::as_ptr(way)) {
+            return Ok(None);
+        }
+        ways.walked.borrow_mut().push(Rc::as_ptr(way));
+        let _walked = Walked(ways);
+        let mut cur = way.object;
+        // The segments read so far that name no object yet: a group of
+        // `cur`'s own.
+        let mut group = String::new();
+        // The first segment after `cur`.
+        let mut rest = 0;
+        for (i, seg) in way.path.iter().enumerate() {
+            push_segment(&mut group, seg);
+            let Some(p) = self.find_property(cur, &group) else {
+                break;
+            };
+            if self.is_own_group(cur, p) {
+                continue;
+            }
+            let mut held = self.held_object(cur, p)?;
+            if held == Held::Nothing {
+                self.untrack(|| self.make_when_reached(cur, &way.path[rest..=i]));
+                held = self.held_object(cur, p)?;
+            }
+            match held {
+                Held::Object(o) => cur = o,
+                Held::Nothing => return Ok(None),
+                // A value (`font`): its member is where the way ends.
+                Held::Other => break,
+            }
+            group.clear();
+            rest = i + 1;
+        }
+        self.place_at(cur, &way.path[rest..], &way.name).map(Some)
+    }
+
+    fn held_object(&self, obj: ObjectId, prop: PropIndex) -> Result<Held, EngineError> {
+        Ok(match self.try_read(obj, prop)? {
+            Value::Object(o) if self.is_alive(o) => Held::Object(o),
+            Value::Object(_) | Value::Null | Value::Undefined => Held::Nothing,
+            _ => Held::Other,
+        })
+    }
+
+    /// Whether `prop` is a group `obj` itself has (`anchors`), no alias of
+    /// one.
+    fn is_own_group(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let f = self.property_flags(obj, prop);
+        f.contains(PropertyFlags::GROUP) && !f.contains(PropertyFlags::ALIAS)
+    }
+
+    /// The property `name` of what `through` leads to from `target`, or
+    /// the member of a value (`label.font.family`).
+    pub(super) fn place_at(
+        &self,
+        target: ObjectId,
+        through: &[Text],
+        name: &str,
+    ) -> Result<AliasTarget, EngineError> {
+        let e = match self.member_target(target, through, name) {
+            Ok(t) => {
+                return Ok(AliasTarget {
+                    object: t.obj,
+                    prop: Some(t.prop),
+                    member: None,
+                });
+            }
+            Err(e) => e,
+        };
+        match self.value_target(target, through) {
+            Some((t, ty)) if Value::shows_member(&ty, name) => Ok(AliasTarget {
+                object: t.obj,
+                prop: Some(t.prop),
+                member: Some(Atom::new(name)),
+            }),
+            _ => Err(e),
+        }
+    }
+
+    /// Whether an alias through `through` from `target` has to find its
+    /// way each time: a property that may come to hold another object, or
+    /// that holds none yet, is on it.
+    pub(super) fn finds_its_way(&self, target: ObjectId, through: &[Text]) -> bool {
+        let mut cur = target;
+        let mut group = String::new();
+        for seg in through {
+            push_segment(&mut group, seg);
+            let Some(p) = self.find_property(cur, &group) else {
+                return false;
+            };
+            if self.is_own_group(cur, p) {
+                continue;
+            }
+            let mut at = (cur, p);
+            if self.property_flags(cur, p).contains(PropertyFlags::ALIAS) {
+                match self.alias_to(cur, p) {
+                    // Declared further on in the file.
+                    None => return true,
+                    Some(AliasTo::Place(AliasTarget {
+                        object, prop: None, ..
+                    })) => {
+                        cur = object;
+                        group.clear();
+                        continue;
+                    }
+                    _ if self.alias_way(cur, p).is_some() => return true,
+                    Some(_) => at = self.redirect(cur, p),
+                }
+                if self
+                    .property_flags(at.0, at.1)
+                    .contains(PropertyFlags::ALIAS)
+                {
+                    return true;
+                }
+            }
+            let Some(info) = self.meta_of(at.0).and_then(|m| {
+                m.property(at.1)
+                    .map(|p| (p.ty.clone(), p.flags, p.name.clone()))
+            }) else {
+                return false;
+            };
+            let (ty, flags, name) = info;
+            if flags.contains(PropertyFlags::GROUP) {
+                // An alias of a whole group: on from the group it names.
+                cur = at.0;
+                group.clear();
+                group.push_str(&name);
+                continue;
+            }
+            if !matches!(ty, TypeTag::Object(_)) {
+                return false;
+            }
+            if !flags.contains(PropertyFlags::CONSTANT) {
+                return true;
+            }
+            match self.untrack(|| self.read(at.0, at.1)).as_object() {
+                Some(o) => cur = o,
+                None => return true,
+            }
+            group.clear();
+        }
+        false
+    }
+
+    /// Lets the alias `prop` of `obj` find its way from `target` through
+    /// `through` to `name`.
+    pub(super) fn set_alias_way(
+        &self,
+        (obj, prop): (ObjectId, PropIndex),
+        target: ObjectId,
+        through: &[Text],
+        name: &Text,
+    ) -> Result<(), EngineError> {
+        // What is held through the alias stays held where it is, though a
+        // reload wires the alias again.
+        let layers = match self.alias_to(obj, prop) {
+            Some(AliasTo::Way(was)) => was.layers.take(),
+            _ => Vec::new(),
+        };
+        self.inner.ways.any.set(true);
+        let way = Rc::new(AliasWay {
+            object: target,
+            path: through.into(),
+            name: name.clone(),
+            layers: RefCell::new(layers),
+        });
+        self.set_alias_to(obj, prop, AliasTo::Way(way))
+    }
+
+    fn alias_to(&self, obj: ObjectId, prop: PropIndex) -> Option<AliasTo> {
+        self.inner.store.borrow().objects.get(obj)?.alias(prop)
+    }
+
+    /// Where the alias `prop` of `obj` leads, one step on. `None` for what
+    /// is no alias, and for one that leads nowhere now. Not tracked.
+    pub(crate) fn alias_target(&self, obj: ObjectId, prop: PropIndex) -> Option<AliasTarget> {
+        self.alias_leads_to(self.alias_to(obj, prop)?)
+    }
+
+    /// [`Engine::alias_target`] of what is known already.
+    pub(crate) fn alias_leads_to(&self, to: AliasTo) -> Option<AliasTarget> {
+        match to {
+            AliasTo::Place(t) => Some(t),
+            AliasTo::Way(way) => self.untrack(|| self.way_leads_to(&way)).ok()?,
+        }
+    }
+
+    /// The way `prop` of `obj` goes by: its own, or that of the alias it
+    /// is an alias of.
+    pub(crate) fn alias_way(&self, obj: ObjectId, prop: PropIndex) -> Option<Rc<AliasWay>> {
+        if !self.inner.ways.any.get() {
+            return None;
+        }
+        let mut cur = (obj, prop);
+        for _ in 0..MOST {
+            match self.alias_to(cur.0, cur.1)? {
+                AliasTo::Way(way) => return Some(way),
+                AliasTo::Place(AliasTarget {
+                    object,
+                    prop: Some(p),
+                    member: None,
+                }) => cur = (object, p),
+                AliasTo::Place(_) => return None,
+            }
+        }
+        None
+    }
+
+    /// What the property the way leads to reads: `undefined` while it
+    /// leads nowhere. Tracked if the caller is, the way as well as its end.
+    pub(crate) fn read_way(&self, way: Rc<AliasWay>) -> Result<Value, EngineError> {
+        let ways = &self.inner.ways;
+        if ways.reads.get() >= MOST {
+            return Ok(Value::Undefined);
+        }
+        ways.reads.set(ways.reads.get() + 1);
+        let _reads = Reads(ways);
+        let mut way = way;
+        for _ in 0..MOST {
+            let Ok(Some(t)) = self.way_leads_to(&way) else {
+                return Ok(Value::Undefined);
+            };
+            let Some(p) = t.prop else {
+                return Ok(Value::Object(t.object));
+            };
+            if let Some(m) = t.member {
+                let whole = self.try_read(t.object, p)?;
+                return Ok(whole.member(&m).unwrap_or_default());
+            }
+            match self.alias_way(t.object, p) {
+                Some(next) => way = next,
+                None => return self.try_read(t.object, p),
+            }
+        }
+        Ok(Value::Undefined)
+    }
+
+    /// An error where `prop` of `obj`, to which [`Engine::redirect`] led,
+    /// is an alias still: its way leads nowhere now, so there is nothing
+    /// to give a value.
+    pub(crate) fn check_way(&self, obj: ObjectId, prop: PropIndex) -> Result<(), EngineError> {
+        let Some(way) = self.alias_way(obj, prop) else {
+            return Ok(());
+        };
+        self.untrack(|| self.way_leads_to(&way))?;
+        Err(EngineError::NothingHeld {
+            name: self.describe(obj, prop).1.to_string(),
+            through: way.path.join("."),
+        })
+    }
+
+    /// The node to watch for a change of `prop`: that of the property that
+    /// holds the value or, for an alias by a way, one of the alias's own,
+    /// which hears of another object on the way too.
+    ///
+    /// Qt 6.12.1 tells nobody when the object on the way is replaced: a
+    /// binding on such an alias goes on showing what the old one had.
+    pub(crate) fn watched_node(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+    ) -> Result<NodeId, EngineError> {
+        if self.alias_way(obj, prop).is_none() {
+            return self.ensure_node(obj, prop);
+        }
+        let g = &self.inner.graph;
+        let there = {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(obj);
+            h.ok_or_else(|| EngineError::dead(obj))?.node(prop)
+        };
+        if let Some(n) = there.filter(|n| g.is_bound(*n)) {
+            return Ok(n);
+        }
+        let now = self.untrack(|| self.read(obj, prop));
+        let n = match there {
+            Some(n) => n,
+            None => {
+                let scope = self.ensure_scope(obj)?;
+                let n = g.property_with(scope, now.clone(), Provenance::Default)?;
+                let mut store = self.inner.store.borrow_mut();
+                store.node_keys.insert(n, PropKey { object: obj, prop });
+                store.objects[obj].set_node(prop, n);
+                n
+            }
+        };
+        let weak = Rc::downgrade(&self.inner);
+        let mut last = now;
+        g.bind(n, move |_| {
+            if let Some(inner) = weak.upgrade() {
+                let e = Engine::from_inner(inner);
+                if !e.destruction_told(obj) {
+                    let _t = Tracking::enter(&e.inner.tracking);
+                    last = e.read(obj, prop);
+                }
+            }
+            last.clone()
+        })?;
+        // A handler of the alias may write it again: that is no loop of
+        // this binding, which nobody wrote.
+        g.mark_following(n)?;
+        Ok(n)
+    }
+
+    /// Notes that the layer `id`, put on `prop` of `obj`, is on `on`.
+    pub(crate) fn note_layer(
+        &self,
+        (obj, prop): (ObjectId, PropIndex),
+        id: OverrideId,
+        on: (ObjectId, PropIndex),
+    ) {
+        if let Some(way) = self.alias_way(obj, prop) {
+            way.layers.borrow_mut().push((id, on.0, on.1));
+        }
+    }
+
+    /// The property the layer `id`, put on `prop` of `obj`, is on. It is
+    /// being taken off, and forgotten here.
+    pub(crate) fn layer_place(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        id: OverrideId,
+    ) -> (ObjectId, PropIndex) {
+        if let Some(way) = self.alias_way(obj, prop) {
+            let mut layers = way.layers.borrow_mut();
+            if let Some(at) = layers.iter().position(|l| l.0 == id) {
+                let (_, obj, prop) = layers.swap_remove(at);
+                return (obj, prop);
+            }
+        }
+        self.redirect(obj, prop)
+    }
+
+    // ------------------------------------------------------- the creation
+
+    /// Whether the member `name` of the group `path` of `obj` is an alias
+    /// by a way, or is reached through one.
+    fn goes_by_way(&self, obj: ObjectId, path: &[Text], name: &str) -> bool {
+        let mut cur = obj;
+        let mut group = String::new();
+        for (i, seg) in path.iter().map(|s| &**s).chain([name]).enumerate() {
+            push_segment(&mut group, seg);
+            let Some(p) = self.find_property(cur, &group) else {
+                return false;
+            };
+            if self.alias_way(cur, p).is_some() {
+                return true;
+            }
+            if i == path.len() {
+                return false;
+            }
+            if self.is_own_group(cur, p) {
+                continue;
+            }
+            // A binding is run for what may hold an object only.
+            let (o, op) = self.redirect(cur, p);
+            let holds = self.property_flags(cur, p).contains(PropertyFlags::ALIAS)
+                || self.meta_of(o).is_some_and(|m| {
+                    m.property(op)
+                        .is_some_and(|p| matches!(p.ty, TypeTag::Object(_) | TypeTag::Var))
+                });
+            let held = holds.then(|| self.untrack(|| self.read(cur, p)));
+            match held.and_then(|v| v.as_object()) {
+                Some(o) => cur = o,
+                None => return false,
+            }
+            group.clear();
+        }
+        false
+    }
+
+    /// What of `m`, the members of the group `path` of `obj`, goes to an
+    /// alias by a way.
+    fn members_by_way(&self, obj: ObjectId, m: &Members, path: &[Text]) -> ByWay {
+        fn of<'n>(names: impl Iterator<Item = &'n Text>, by: impl Fn(&str) -> bool) -> Vec<usize> {
+            names
+                .enumerate()
+                .filter(|(_, name)| by(name))
+                .map(|(k, _)| k)
+                .collect()
+        }
+        let given = |name: &str| self.goes_by_way(obj, path, name);
+        let heard = |signal: &str| {
+            if let Some((name, through)) = path.split_last()
+                && self.goes_by_way(obj, through, name)
+            {
+                return true;
+            }
+            let Some(at) = self.object_at_path(obj, path) else {
+                return false;
+            };
+            let changes = self.signal_index(at, signal).ok().and_then(|s| {
+                let meta = self.meta_of(at)?;
+                meta.signal(s)?.notify_of
+            });
+            changes.is_some_and(|p| self.alias_way(at, p).is_some())
+        };
+        ByWay {
+            assignments: of(m.assignments.iter().map(|a| &a.name), given),
+            objects: of(m.objects.iter().map(|o| &o.name), given),
+            handlers: of(m.handlers.iter().map(|h| &h.signal), heard),
+            bindings: of(m.bindings.iter().map(|b| &b.name), given),
+        }
+    }
+
+    /// Of the members `m` of object `unit`, `id`, or of its `group`, what
+    /// waits for the ways; `None` where nothing does. `path` is the
+    /// group's.
+    pub(super) fn wait_for_ways(
+        &self,
+        cr: &mut Creation,
+        unit: usize,
+        id: ObjectId,
+        m: &Members,
+        group: Option<(usize, &[Text])>,
+    ) -> Waits {
+        if cr.ways.is_empty() {
+            return Waits::None;
+        }
+        let path = group.map_or(&[][..], |g| g.1);
+        let whole = path
+            .split_last()
+            .is_some_and(|(name, through)| self.goes_by_way(id, through, name));
+        let by_way = match whole {
+            true => ByWay::all(m),
+            false => self.members_by_way(id, m, path),
+        };
+        if by_way.is_empty() {
+            return Waits::None;
+        }
+        cr.later.push(Later::Members {
+            unit,
+            group: group.map(|g| g.0),
+            whole,
+            by_way,
+        });
+        match whole {
+            true => Waits::All,
+            false => Waits::Some(cr.later.len() - 1),
+        }
+    }
+
+    /// Leaves the value source `child` of object `unit`, `id`, for later
+    /// if it is on an alias by a way.
+    pub(super) fn source_waits(
+        &self,
+        cr: &mut Creation,
+        unit: usize,
+        id: ObjectId,
+        on: &[Text],
+        child: usize,
+    ) -> bool {
+        let waits = !cr.ways.is_empty()
+            && on
+                .split_last()
+                .is_some_and(|(name, through)| self.goes_by_way(id, through, name));
+        if waits {
+            cr.later.push(Later::Source { unit, child });
+        }
+        waits
+    }
+
+    /// Leaves `child`, of object `unit`, `id`, for later if its default
+    /// property `prop` is an alias by a way.
+    pub(super) fn child_waits(
+        &self,
+        cr: &mut Creation,
+        unit: usize,
+        (id, prop): (ObjectId, PropIndex),
+        child: ObjectId,
+    ) -> bool {
+        let waits = !cr.ways.is_empty() && self.alias_way(id, prop).is_some();
+        if waits {
+            cr.later.push(Later::Child { unit, prop, child });
+        }
+        waits
+    }
+
+    /// Tells of the alias `prop` of `obj`, written at `at` in `inst`'s
+    /// file, if its way leads to nothing there is. One on whose way a
+    /// property holds no object yet is not told of: what it will hold is
+    /// not known.
+    pub(super) fn tell_lost_way(
+        &self,
+        inst: &Instance,
+        obj: ObjectId,
+        prop: PropIndex,
+        at: SourceSpan,
+    ) {
+        if let Some(way) = self.alias_way(obj, prop)
+            && let Err(e) = self.untrack(|| self.way_leads_to(&way))
+        {
+            self.warn(format!(
+                "{}:{}:{}: Invalid alias target location: {e}",
+                inst.url(),
+                at.line,
+                at.column
+            ));
+        }
+    }
+
+    /// Gives the aliases by a way what the creation's files give them, now
+    /// that every object on their ways is in its place. The handlers come
+    /// first: Qt 6.12.1 tells those written on such an alias of what it is
+    /// given as it is made, a literal too.
+    pub(super) fn apply_by_way(&self, cr: &mut Creation) {
+        for w in core::mem::take(&mut cr.ways) {
+            self.tell_lost_way(&w.inst, w.obj, w.prop, w.at);
+        }
+        let later = core::mem::take(&mut cr.later);
+        for l in &later {
+            self.apply_later(cr, l, true);
+        }
+        for l in &later {
+            self.apply_later(cr, l, false);
+        }
+    }
+
+    fn apply_later(&self, cr: &Creation, l: &Later, handlers: bool) {
+        let unit = match l {
+            Later::Members { unit, .. }
+            | Later::Source { unit, .. }
+            | Later::Child { unit, .. } => &cr.units[*unit],
+        };
+        let inst = &unit.inst;
+        let od = &inst.file.ir.component(inst.comp).objects[unit.obj];
+        let id = inst.objects[unit.obj];
+        match l {
+            Later::Members {
+                group,
+                whole,
+                by_way,
+                ..
+            } => {
+                let group = group.map(|k| (k, &od.grouped[k]));
+                let (m, path) = match group {
+                    Some((_, g)) => (&g.members, &g.path[..]),
+                    None => (&od.members, &[][..]),
+                };
+                if !handlers
+                    && *whole
+                    && self.apply_value_members(
+                        inst,
+                        id,
+                        m,
+                        path,
+                        whole_binding(&od.members, path),
+                        None,
+                    )
+                {
+                    return;
+                }
+                let pick = match handlers {
+                    true => Pick::WayHandlers(by_way),
+                    false => Pick::WayGiven(by_way),
+                };
+                let plans = inst.file.plans();
+                let plan = plans.object(&inst.file.ir, inst.comp.0, unit.obj);
+                let plan = match group {
+                    Some((k, _)) => plan.and_then(|p| p.grouped.get(k)).map(|g| &g.members),
+                    None => plan.map(|p| &p.members),
+                };
+                self.apply_members(inst, id, m, path, id, plan, pick);
+            }
+            _ if handlers => {}
+            Later::Source { child, .. } => {
+                let def = &inst.file.ir.component(inst.comp).objects[*child];
+                if let Some(on) = &def.on {
+                    self.apply_value_source(&inst.file, id, inst.objects[*child], on);
+                }
+            }
+            Later::Child { prop, child, .. } => {
+                self.append_child(id, Ok(*prop), *child);
+            }
+        }
+    }
+}
+
+/// What a property on a way holds.
+#[derive(PartialEq, Eq)]
+enum Held {
+    Object(ObjectId),
+    Nothing,
+    /// A value that is no object.
+    Other,
+}
+
+/// What of a set of members waits ([`Engine::wait_for_ways`]).
+pub(super) enum Waits {
+    None,
+    /// What [`Creation::later`] has at this place.
+    Some(usize),
+    All,
+}
+
+impl Waits {
+    /// Which are applied now; `None` where all of them wait.
+    pub(super) fn now<'a>(&self, cr: &'a Creation) -> Option<Pick<'a>> {
+        match self {
+            Waits::None => Some(Pick::All),
+            Waits::All => None,
+            Waits::Some(k) => match &cr.later[*k] {
+                Later::Members { by_way, .. } => Some(Pick::NoWay(by_way)),
+                Later::Source { .. } | Later::Child { .. } => Some(Pick::All),
+            },
+        }
+    }
+}
+
+fn push_segment(group: &mut String, seg: &str) {
+    if !group.is_empty() {
+        group.push('.');
+    }
+    group.push_str(seg);
+}

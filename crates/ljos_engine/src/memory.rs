@@ -24,7 +24,7 @@ use crate::engine::read_access;
 use crate::ids::ObjectId;
 #[cfg(feature = "js")]
 use crate::meta::{PropertyAccess, PropertyInfo};
-use crate::object::{ObjectExt, ObjectHeader};
+use crate::object::{AliasTo, ObjectExt, ObjectHeader};
 #[cfg(feature = "js")]
 use crate::types::TypeTag;
 use crate::value::Value;
@@ -225,6 +225,14 @@ impl ObjectExt {
     fn bytes(&self) -> usize {
         size_of::<ObjectExt>()
             + vec_bytes(&self.aliases)
+            + self
+                .aliases
+                .iter()
+                .map(|(_, to)| match to {
+                    AliasTo::Way(way) => way.bytes(),
+                    AliasTo::Place(_) => 0,
+                })
+                .sum::<usize>()
             + vec_bytes(&self.methods)
             + vec_bytes(&self.direct)
             + vec_bytes(&self.binding_locs)

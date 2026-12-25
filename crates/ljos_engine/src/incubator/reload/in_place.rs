@@ -727,7 +727,9 @@ impl Engine {
                     if let Some(p) = od.properties.iter().find(|p| p.name == *name)
                         && self.is_alive(id)
                     {
-                        self.wire_alias(&now, *j, id, p);
+                        if let Some(way) = self.wire_alias(&now, *j, id, p) {
+                            self.tell_lost_way(&now, id, way, p.span);
+                        }
                         any = true;
                         if *j == 0
                             && let Some((user, i)) = users.get(&Rc::as_ptr(inst))
@@ -1425,10 +1427,11 @@ impl Engine {
                     let before = anchor(comp, m, j).map(|k| new.objects[k]);
                     self.in_place_attach(&new, j, before);
                 }
-                self.apply_aliases(&cr);
+                self.apply_aliases(&mut cr);
                 for i in 0..cr.units.len() {
-                    self.apply_unit(&cr, i);
+                    self.apply_unit(&mut cr, i);
                 }
+                self.apply_by_way(&mut cr);
             });
             cr.held = held;
             self.run_held(&cr);

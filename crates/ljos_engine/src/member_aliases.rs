@@ -109,15 +109,7 @@ impl Engine {
         let mut cur = (obj, prop);
         // Bounded as `redirect` is.
         for _ in 0..32 {
-            let target = {
-                let store = self.inner.store.borrow();
-                let h = store.objects.get(cur.0)?;
-                if !h.meta.property(cur.1)?.is_alias() {
-                    return None;
-                }
-                h.alias(cur.1)?
-            };
-            match target {
+            match self.alias_target(cur.0, cur.1)? {
                 AliasTarget {
                     object,
                     prop: Some(tp),
