@@ -29,8 +29,7 @@ use ljos_syntax::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
-use super::expr::covering;
-use super::ty::{Field, Index, IndexKey, Indexed, Keys, Kind, Ty, number_key};
+use super::ty::{Field, Index, Indexed, Keys, Kind, Ty, number_key};
 use super::{Binding, Checker};
 use crate::{
     CONTEXT_DECLARATIONS, Code, Project,
@@ -1210,7 +1209,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             };
             let want = self.word(index.value);
             let (want, got) = self.told_apart(index.value, want, got);
-            let (key, base) = (keys.name(), self.word(base));
+            let (key, base) = (self.keys_text(&keys), self.word(base));
             return Some(format!(
                 "a {key} key of `{name}` is {got}, and every {key} key of {base}, which it extends, is {want}"
             ));
@@ -1236,8 +1235,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     ) {
         for field in &members.fields {
             let local = own.fields.iter().any(|f| f.same_key(field));
-            let owned = covering(own, field);
-            let found: Vec<(String, Index)> = covering(members, field)
+            let owned = self.covering(own, field);
+            let found: Vec<(String, Index)> = self
+                .covering(members, field)
                 .into_iter()
                 .filter(|(key, _)| !(local && owned.iter().any(|(own, _)| own == key)))
                 .collect();
@@ -1250,7 +1250,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             };
             let said = bases.iter().any(|base| {
                 base.fields.iter().any(|f| f.same_key(field))
-                    && covering(base, field).iter().any(|(at, _)| *at == key)
+                    && self.covering(base, field).iter().any(|(at, _)| *at == key)
             });
             let span = if local {
                 self.member_span(&interface.body.body, field)
@@ -1296,9 +1296,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     continue;
                 }
                 let span = if own_narrow {
-                    self.index_span(&interface.body.body, &narrow.name())
+                    self.index_span(&interface.body.body, &self.keys_text(narrow))
                 } else if own_wide {
-                    self.index_span(&interface.body.body, &wide.name())
+                    self.index_span(&interface.body.body, &self.keys_text(wide))
                 } else if bases.iter().any(|base| {
                     // tsc's rule, not a claim that the pair is that base's:
                     // tsc says no TS2413 here even where the two signatures
@@ -1357,16 +1357,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             self.quiet += 1;
             let typed = self.index_keys(written, &mut keys);
             self.quiet -= 1;
-            let named = keys.iter().any(|keys| {
-                let name = match keys {
-                    IndexKey::String => Keys::String.name(),
-                    IndexKey::Number => Keys::Number.name(),
-                    IndexKey::Symbol => Keys::Symbol.name(),
-                    IndexKey::Pattern(pattern) => Keys::Pattern(pattern).name(),
-                    IndexKey::Literal(_) | IndexKey::Numeral(_) => return false,
-                };
-                name == key
-            });
+            let named = keys
+                .iter()
+                .any(|keys| self.index_key_text(keys).is_some_and(|name| name == key));
             (named || (!typed && self.text(written.span()) == key)).then_some(index.span)
         })
     }

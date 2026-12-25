@@ -5,21 +5,17 @@
 
 use std::collections::HashMap;
 
-use ljos_syntax::Span;
-
 use super::ty::{FEW, Field};
 
 /// A member written so far, with what the literal's reader keeps of it.
+#[derive(Clone)]
 pub(super) struct Member<N> {
     pub(super) field: Field,
-    /// Where a spread that always writes it again says so, and where the
-    /// key written last starts: `None` of a member no such spread is said
-    /// to overwrite.
-    pub(super) written: Option<(Span, u32)>,
     pub(super) nested: Option<N>,
 }
 
 /// The members written so far, in the order TypeScript lists them.
+#[derive(Clone)]
 pub(super) struct Members<N> {
     /// `None` where a member was, written again further on.
     members: Vec<Option<Member<N>>>,
@@ -97,7 +93,6 @@ mod tests {
                 symbol,
                 numeric: false,
             },
-            written: None,
             nested: Some(nested),
         }
     }

@@ -4870,9 +4870,8 @@ DECISION: the handler is the function property `call`, not an `onCall`
 signal: a signal handler has no answer to give (as `Task.run`, §4.19).
 
 Not built yet: a `call` given to a component built on `McpTool`, rather
-than on the `McpTool` itself, gets no schemas and takes any object; the
-checker does not type `Record<K, V>` yet, so a field of one allows any
-value, as does a `Map`, which JSON writes as `{}`; a
+than on the `McpTool` itself, gets no schemas and takes any object; a
+field that is a `Map`, which JSON writes as `{}`, allows any value; a
 tool's `///` doc comment is not yet its description (§4.26).
 
 ## 5. The checker
