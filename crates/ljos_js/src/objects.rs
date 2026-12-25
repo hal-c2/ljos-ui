@@ -474,7 +474,11 @@ pub(crate) type AsThis = unsafe extern "C" fn(*mut qjs::JSContext, qjs::JSValue)
 
 // Ljós's patches to the vendored quickjs.c (vendor/QUICKJS.md).
 unsafe extern "C" {
-    fn JS_SetClassOwnFlags(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, own_flags: OwnFlags);
+    pub(crate) fn JS_SetClassOwnFlags(
+        rt: *mut qjs::JSRuntime,
+        class: qjs::JSClassID,
+        own_flags: OwnFlags,
+    );
     pub(crate) fn JS_GetAtomStart(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> std::ffi::c_int;
     fn JS_SetClassThis(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, as_this: AsThis);
 }

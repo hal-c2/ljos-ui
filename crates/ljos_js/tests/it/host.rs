@@ -2862,6 +2862,119 @@ fn listing_a_wrapper_gives_its_members_and_reads_none() {
     assert_eq!((store.gets.get(), JsHost::accessor_calls()), before);
 }
 
+/// A host with the namespace `N`, whose constants are `Two` and `Nine`, and
+/// the members `made` and `hidden`, the second in no listing either.
+fn with_namespace() -> JsHost {
+    let host = plain();
+    // Two tables may name one constant.
+    let constants = [("Two", 2), ("Nine", 9), ("Two", 2)];
+    host.set_namespace("N", constants, "unlist", "over")
+        .unwrap();
+    let members = "Object.assign(N, { made: 'global', hidden: 1 }); unlist('hidden', 'nope');";
+    host.eval_script("members", members).unwrap();
+    host
+}
+
+fn eval_text(host: &JsHost, src: &str) -> String {
+    host.enter("eval", host.config().slice, |s| s.eval::<String, _>(src))
+        .unwrap_or_else(|e| panic!("{src}: {e:?}"))
+}
+
+/// Every way a script lists `o`, one line where they agree.
+const LISTINGS: &str = "const listed = (o) => {
+    const n = []; for (const k in o) n.push(k);
+    const all = [n, Object.keys(o), Object.getOwnPropertyNames(o), Reflect.ownKeys(o),
+      Object.keys(Object.assign({}, o)), Object.keys(JSON.parse(JSON.stringify(o)))];
+    return [...new Set(all.map((l) => l.join()))].join('; '); };";
+
+/// A constant is an own, enumerable property that no listing has, and one
+/// asked of an object over the namespace is as much its own.
+#[test]
+fn a_namespaces_constants_are_its_own_and_in_no_listing() {
+    let host = with_namespace();
+    let asked = "const asked = (o) => ['Two', 'made', 'hidden', 'nope'].map((n) =>
+        [n in o, Object.hasOwn(o, n), Object.prototype.propertyIsEnumerable.call(o, n)]
+          .map(Number).join('') + o[n]).join();";
+    let own = "111".to_owned();
+    let expected = format!("{own}2,{own}global,{own}1,000undefined");
+    for o in ["N", "over()"] {
+        let src = |what: &str| format!("(() => {{ {LISTINGS} {asked} return {what}({o}); }})()");
+        assert_eq!(eval_text(&host, &src("listed")), "made", "{o}");
+        assert_eq!(eval_text(&host, &src("asked")), expected, "{o}");
+        // What it inherits is asked about it, not about the prototype.
+        let proto = format!("String(({o}).__proto__ === Object.prototype)");
+        assert_eq!(eval_text(&host, &proto), "true", "{o}");
+    }
+    // Read once, a constant is still in no listing of the object over it.
+    let read = format!("(() => {{ {LISTINGS} const o = over(); o.Two; return listed(o); }})()");
+    assert_eq!(eval_text(&host, &read), "made");
+}
+
+/// Nothing a script does to a constant has an effect or an error, on the
+/// namespace, on an object over it, and before and after a read keeps the
+/// constant there.
+#[test]
+fn a_namespaces_constant_stays_what_it_is() {
+    let host = with_namespace();
+    for (o, read) in [("N", ""), ("over()", ""), ("over()", "o.Two;")] {
+        let src = format!(
+            "(() => {{ 'use strict'; const o = {o}; {read}
+               o.Two = 5;
+               Object.defineProperty(o, 'Two', {{ value: 6, enumerable: false }});
+               const gone = delete o.Two && Reflect.deleteProperty(o, 'Two');
+               return [gone, o.Two, N.Two, Object.hasOwn(o, 'Two')].join(); }})()"
+        );
+        assert_eq!(eval_text(&host, &src), "true,2,2,true", "{o} {read}");
+    }
+}
+
+/// A member that is no constant is an ordinary one: written, defined and
+/// deleted on the namespace, and in its place on an object over it, which
+/// leaves the namespace's alone.
+#[test]
+fn a_member_over_a_namespaces_takes_its_place() {
+    let host = with_namespace();
+    let src = format!(
+        "(() => {{ {LISTINGS}
+           N.late = 'late';
+           Object.defineProperty(N, 'now', {{
+             get() {{ return this === N ? 'read' : 'elsewhere'; }}, enumerable: true, configurable: true }});
+           const o = over();
+           o.made = 'file';
+           o.more = 1;
+           const d = Object.getOwnPropertyDescriptor(o, 'made');
+           const at = [o.made, N.made, d.writable, d.enumerable, d.configurable, o.now, listed(o), listed(N)];
+           N.after = 1;
+           at.push(o.after, delete N.late, 'late' in o, listed(o));
+           return at.join('|'); }})()"
+    );
+    assert_eq!(
+        eval_text(&host, &src),
+        "file|global|true|true|true|read|made,late,now,more|made,late,now|1|true|false|made,now,after,more"
+    );
+}
+
+/// The signal of a member that is no property of the object's is read by
+/// its id: a function, of the object alone.
+#[test]
+fn a_signal_is_read_by_its_id() {
+    let (host, store) = host_with_store();
+    store.insert(1, 1.0, 2.0);
+    host.set_signal_reader("signalOf").unwrap();
+    let m = host
+        .load_module(
+            "signal.js",
+            "export function f(o) { return [typeof signalOf(o, 7), typeof signalOf(o, 7).connect,\n\
+               typeof signalOf({}, 7), typeof signalOf(null, 7)].join(); }",
+        )
+        .unwrap();
+    assert_eq!(
+        host.call(m.function("f").unwrap(), &[JsValue::Object(1)])
+            .unwrap(),
+        JsValue::String("function,function,undefined,undefined".into())
+    );
+}
+
 /// A whole number the host holds as a double stays one in a script, comes
 /// back as one, and is an index all the same.
 ///
