@@ -1897,11 +1897,12 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     // What the next pass starts from.
     // A row with no length yet (none of a view that has no length either
     // was made) ends where it starts: the first of those at the start of
-    // what is shown is the one, not the last, which the rows before it
-    // would then be laid out behind.
+    // what is shown is the one, not the last, nor one after them that has
+    // a length, which the rows before it would then be laid out behind.
+    let unmade = |s: &&Slot| !s.measured && s.size <= 0.0 && s.top() >= v_now;
     let anchor = slots
         .iter()
-        .find(|s| s.end() > v_now)
+        .find(|s| s.end() > v_now || unmade(s))
         .or_else(|| slots.iter().find(|s| s.top() >= v_now))
         .or(slots.back())
         .map_or((0, 0.0), |s| (s.line, s.top()));
