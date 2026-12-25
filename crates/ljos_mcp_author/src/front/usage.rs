@@ -149,7 +149,7 @@ pub(super) fn collect(front: &LjosFrontEnd) -> Usage {
         };
         let allocator = Allocator::default();
         let ljos = is_ljos(&path);
-        let parsed = ljos_syntax::parse(&allocator, &text);
+        let parsed = ljos_syntax::parse_as(&allocator, &text, ljos_syntax::Scripts::of(ljos));
         if parsed.is_ok() {
             loader.insert(&key, Some(summarize(&parsed.document, ljos)));
             parsed_ok.push((key, shown, text));
@@ -175,7 +175,7 @@ pub(super) fn collect(front: &LjosFrontEnd) -> Usage {
 fn file(loader: &Loader<'_>, key: &str, shown: &str, source: &str, out: &mut Vec<ApiUse>) {
     let allocator = Allocator::default();
     let ljos = is_ljos(Path::new(shown));
-    let mut parsed = ljos_syntax::parse(&allocator, source);
+    let mut parsed = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::of(ljos));
     if !parsed.is_ok() {
         return;
     }

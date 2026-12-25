@@ -155,6 +155,15 @@ pub enum Scripts {
     Typed,
 }
 
+impl Scripts {
+    /// How the scripts of a document are read, `ljos` where it is in Ljós's
+    /// API: a `.ljos` file, or a `.qml` one the compat pass lowered.
+    #[must_use]
+    pub fn of(ljos: bool) -> Self {
+        if ljos { Self::Typed } else { Self::Qml }
+    }
+}
+
 /// An expression written on its own, which [`parse_alone`] read.
 #[derive(Debug)]
 pub struct Alone<'a> {

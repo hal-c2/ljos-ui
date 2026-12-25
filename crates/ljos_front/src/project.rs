@@ -554,16 +554,16 @@ impl Project {
         self.read(name, source, false)
     }
 
-    /// Adds the `.ljos` file `name`, as [`add`](Self::add) does: it sees the
-    /// prelude, and what it imports by TC39's forms is resolved as
-    /// [`crate::imports`] says.
+    /// Adds the `.ljos` file `name`, as [`add`](Self::add) does: its scripts
+    /// are typed, it sees the prelude, and what it imports by TC39's forms is
+    /// resolved as [`crate::imports`] says.
     pub fn add_ljos(&mut self, name: &str, source: &str) -> Result<(), Vec<Error>> {
         self.read(name, source, true)
     }
 
     fn read(&mut self, name: &str, source: &str, ljos: bool) -> Result<(), Vec<Error>> {
         let allocator = Allocator::default();
-        let parsed = ljos_syntax::parse(&allocator, source);
+        let parsed = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::of(ljos));
         let is_ok = parsed.is_ok();
         let mut errors: Vec<Error> = parsed
             .diagnostics
