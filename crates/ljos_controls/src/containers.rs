@@ -12,13 +12,13 @@ use ljos_engine::{
     WriteKind, ljos_impl,
 };
 use ljos_quick::{
-    Item, defer_states, is_item, list_put_before, set_parent_item, set_parent_item_before,
-    start_states,
+    Item, Repeater, defer_states, is_item, list_put_before, set_parent_item,
+    set_parent_item_before, start_states,
 };
 
 use crate::control::Control;
 use crate::parts::{PartKind, manage_part};
-use crate::util::{bind_default, check, flag, num, object};
+use crate::util::{bind_default, check, flag, is_a, num, object};
 
 /// Where a type that holds content keeps it.
 #[derive(Clone, Copy, Debug)]
@@ -162,7 +162,7 @@ pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), En
 fn follows(engine: &Engine, obj: ObjectId, host: Host) -> bool {
     host.follows
         && !crate::scroll_view::is_scroll_view(engine, obj)
-        && !crate::util::is_a::<crate::menu::Menu>(engine, obj)
+        && !is_a::<crate::menu::Menu>(engine, obj)
 }
 
 /// Makes a following host's `contentData` its content item's `data` and
@@ -212,8 +212,7 @@ fn mirror_content(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), Engi
 /// content item, or in a `ScrollView` and in a menu what that content
 /// item scrolls.
 fn holder(engine: &Engine, host: ObjectId, content_item: ObjectId) -> ObjectId {
-    if !crate::scroll_view::is_scroll_view(engine, host)
-        && !crate::util::is_a::<crate::menu::Menu>(engine, host)
+    if !crate::scroll_view::is_scroll_view(engine, host) && !is_a::<crate::menu::Menu>(engine, host)
     {
         return content_item;
     }
@@ -305,9 +304,16 @@ pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Resul
         // moved one by one they are for a moment not the same.
         e.batch(|| {
             for child in e.untrack(|| content_children(e, obj, host)) {
-                if child != ci {
-                    e.warn_if_inside(child, set_parent_item(e, child, Some(into)))?;
+                if child == ci {
+                    continue;
                 }
+                let moved = if is_a::<Repeater>(e, child) {
+                    // With what it made, which is made once.
+                    Repeater::carry_to(e, child, into)
+                } else {
+                    set_parent_item(e, child, Some(into))
+                };
+                e.warn_if_inside(child, moved)?;
             }
             Ok::<(), EngineError>(())
         })?;

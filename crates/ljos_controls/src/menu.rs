@@ -721,7 +721,9 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
     let item_of = |args: &[Value]| args.get(1).and_then(Value::as_object);
     e.connect_by_name(repeater, "itemAdded", move |e, args| {
         if let Some(item) = item_of(args).filter(|_| e.is_alive(menu)) {
-            let r = join_repeated(e, menu, item).and_then(|()| changed(e, menu));
+            let index = args[0].to_number() as usize;
+            let joined = join_repeated(e, menu, repeater, index, item);
+            let r = joined.and_then(|()| changed(e, menu));
             check(e, "menu", r);
         }
     })?;
@@ -733,57 +735,91 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
     })?;
     // Among the rows, so that what it makes is made there.
     if let Some(home) = rows_home(e, menu) {
-        set_parent_item(e, repeater, Some(home))?;
+        Repeater::carry_to(e, repeater, home)?;
     }
     let made = e
         .with::<Repeater, _>(repeater, |r| r.delegates().map(|d| d.objects()))
         .ok()
         .flatten()
         .unwrap_or_default();
-    for item in made {
-        e.warn_if_inside(item, join_repeated(e, menu, item))?;
+    for (index, item) in made.into_iter().enumerate() {
+        let joined = join_repeated(e, menu, repeater, index, item);
+        e.warn_if_inside(item, joined)?;
     }
     Ok(())
 }
 
-/// Takes in an item a repeater made, where it is among the children of
-/// what holds the rows: a repeater puts its items in order before itself.
-fn join_repeated(e: &Engine, menu: ObjectId, item: ObjectId) -> Result<(), EngineError> {
+/// Takes in the `index`-th item a repeater made, where it goes.
+fn join_repeated(
+    e: &Engine,
+    menu: ObjectId,
+    repeater: ObjectId,
+    index: usize,
+    item: ObjectId,
+) -> Result<(), EngineError> {
     if !is_item(e, item) || each(e, menu).any(|i| i == item) {
         return Ok(());
     }
-    let at = repeated_place(e, menu, item);
+    let at = repeated_place(e, menu, repeater, index);
     join(e, menu, item, Some(at), None)
 }
 
-/// How many of the menu's items are before `item` among the children of
-/// what holds it.
-fn repeated_place(e: &Engine, menu: ObjectId, item: ObjectId) -> usize {
-    let siblings = e.untrack(|| {
-        e.visual_parent(item)
-            .map(|parent| e.read(parent, Item::CHILDREN.index))
-    });
-    let siblings = match &siblings {
-        Some(Value::List(l)) => l.as_slice(),
+/// Where the `index`-th item of `repeater` goes among the menu's items:
+/// beside the nearest of the same repeater, or where the repeater is
+/// declared when it has no other. Not read off the children of what holds
+/// the rows: they are in the order they came, and all come anew to another
+/// content item.
+fn repeated_place(e: &Engine, menu: ObjectId, repeater: ObjectId, index: usize) -> usize {
+    let Some(st) = state_of(e, menu) else {
+        return 0;
+    };
+    let entries = st.entries.borrow();
+    // From the end: an item that comes last finds the one before it at once.
+    let place = |o: ObjectId| {
+        let is = |en: &Entry| en.item == o || en.made_for == Some(o);
+        entries.iter().rposition(is)
+    };
+    // The nearest item of `of` before its row `at`, and the nearest after.
+    let nearest = |of: ObjectId, at: usize, before: bool| {
+        let found = e.with::<Repeater, _>(of, |r| {
+            let rows = r.delegates()?;
+            let row = |at| rows.object_at(at).and_then(place);
+            if before {
+                (0..at.min(rows.count())).rev().find_map(row)
+            } else {
+                (at..rows.count()).find_map(row)
+            }
+        });
+        found.ok().flatten()
+    };
+    if let Some(at) = nearest(repeater, index, true) {
+        return at + 1;
+    }
+    if let Some(at) = nearest(repeater, index + 1, false) {
+        return at;
+    }
+    let declared = e.untrack(|| e.read(menu, POPUP.content_data));
+    let declared = match &declared {
+        Value::List(l) => l.as_slice(),
         _ => &[],
     };
-    let is = |s: &Value, other: ObjectId| s.as_object() == Some(other);
-    let before = siblings
-        .iter()
-        .position(|s| is(s, item))
-        .map_or(siblings, |at| &siblings[..at]);
-    // The items that are among the children before it. The two are walked
-    // together, being in the same order unless one was put in elsewhere.
-    let mut walked = 0;
-    each(e, menu)
-        .filter(|i| match before[walked..].iter().position(|s| is(s, *i)) {
-            Some(ahead) => {
-                walked += ahead + 1;
-                true
-            }
-            None => before[..walked].iter().any(|s| is(s, *i)),
-        })
-        .count()
+    let is_it = |v: &Value| v.as_object() == Some(repeater);
+    let Some(own) = declared.iter().position(is_it) else {
+        return entries.len();
+    };
+    let repeaters = st.repeaters.borrow();
+    let beside = |v: &Value, before: bool| {
+        let o = v.as_object()?;
+        if repeaters.contains(&o) {
+            nearest(o, if before { usize::MAX } else { 0 }, before)
+        } else {
+            place(o)
+        }
+    };
+    let before = declared[..own].iter().rev().find_map(|v| beside(v, true));
+    let after = || declared[own + 1..].iter().find_map(|v| beside(v, false));
+    let at = before.map(|at| at + 1).or_else(after);
+    at.unwrap_or(entries.len())
 }
 
 /// What holds the menu's rows. None while its `contentItem` is still the
@@ -813,13 +849,16 @@ fn home_strays(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
     let Some(home) = rows_home(e, menu) else {
         return Ok(());
     };
-    let mut strays = items(e, menu);
-    if let Some(st) = state_of(e, menu) {
-        strays.extend(st.repeaters.borrow().iter().copied());
+    let nowhere = |obj| e.is_alive(obj) && e.untrack(|| e.visual_parent(obj)).is_none();
+    for item in items(e, menu) {
+        if nowhere(item) {
+            e.warn_if_inside(item, set_parent_item(e, item, Some(home)))?;
+        }
     }
-    for obj in strays {
-        if e.is_alive(obj) && e.untrack(|| e.visual_parent(obj)).is_none() {
-            e.warn_if_inside(obj, set_parent_item(e, obj, Some(home)))?;
+    let repeaters = state_of(e, menu).map(|st| st.repeaters.borrow().clone());
+    for repeater in repeaters.unwrap_or_default() {
+        if nowhere(repeater) {
+            e.warn_if_inside(repeater, Repeater::carry_to(e, repeater, home))?;
         }
     }
     Ok(())
