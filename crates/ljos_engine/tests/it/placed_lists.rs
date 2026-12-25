@@ -16,7 +16,7 @@ use ljos_engine::{
 struct Holder {
     #[ljos(base)]
     object: QtObject,
-    #[ljos(notify, list, placed, append = kid_append, remove = kid_remove)]
+    #[ljos(notify, list, placed, append = kid_append, remove = kid_remove, holds = "Holder")]
     kids: LjosList,
     #[ljos(notify, object = "Holder")]
     wanted: Option<ObjectId>,

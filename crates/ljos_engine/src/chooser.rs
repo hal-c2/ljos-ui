@@ -130,7 +130,7 @@ pub struct DelegateChooser {
     pub component: Component,
     #[ljos(notify)]
     pub role: Atom,
-    #[ljos(list, readonly)]
+    #[ljos(list, readonly, nulls, holds = "DelegateChoice")]
     pub choices: LjosList,
 }
 

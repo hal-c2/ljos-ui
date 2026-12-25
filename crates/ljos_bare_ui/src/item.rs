@@ -73,7 +73,7 @@ pub struct Item {
     /// Children and resources together, in the order they were added: an
     /// `Item` becomes a visual child, anything else a resource, as Qt
     /// documents for the default property.
-    #[ljos(notify, list, append = item_data_append, remove = item_data_remove)]
+    #[ljos(notify, list, append = item_data_append, remove = item_data_remove, holds = "QtObject")]
     pub data: LjosList,
     /// The items whose parent this is, in order.
     #[ljos(
@@ -81,11 +81,17 @@ pub struct Item {
         list,
         placed,
         append = item_children_append,
-        remove = item_children_remove
+        remove = item_children_remove,
+        holds = "Item"
     )]
     pub children: LjosList,
     /// Listed in `data` too, and an item given to it gets no parent.
-    #[ljos(list, append = item_resources_append, remove = item_resources_remove)]
+    #[ljos(
+        list,
+        append = item_resources_append,
+        remove = item_resources_remove,
+        holds = "QtObject"
+    )]
     pub resources: LjosList,
     #[ljos(notify)]
     pub baseline_offset: f64,

@@ -40,7 +40,7 @@ pub struct Controller {
     pub host: Option<ObjectId>,
     /// What is declared in it: other Controllers, gestures, objects of
     /// its own. Those that act on an item act on its host.
-    #[ljos(list)]
+    #[ljos(list, holds = "QtObject")]
     pub data: LjosList,
 }
 

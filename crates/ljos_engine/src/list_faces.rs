@@ -167,15 +167,27 @@ fn object_entry(e: &Engine, ty: &TypeTag, put: &str, v: &Value) -> Value {
     let TypeTag::Object(Some(name)) = ty else {
         return v.clone();
     };
+    of_class(e, name, put, *id, || e.class_named(name))
+}
+
+/// The object `id` in a list of `name`, or `null` with Qt's warning when
+/// it is of another type; `class` is what the warning calls the list's.
+fn of_class(
+    e: &Engine,
+    name: &Atom,
+    put: &str,
+    id: ObjectId,
+    class: impl FnOnce() -> String,
+) -> Value {
     let meta = {
         let store = e.inner.store.borrow();
-        match store.objects.get(*id) {
+        match store.objects.get(id) {
             Some(h) if !h.meta.inherits_name(name) => h.meta.clone(),
             // One of the type, or one that is gone.
-            _ => return v.clone(),
+            _ => return Value::Object(id),
         }
     };
-    let called = match e.untrack(|| e.read_by_name(*id, "objectName")) {
+    let called = match e.untrack(|| e.read_by_name(id, "objectName")) {
         Value::String(called) if !called.is_empty() => format!(", name = \"{called}\""),
         _ => String::new(),
     };
@@ -187,7 +199,7 @@ fn object_entry(e: &Engine, ty: &TypeTag, put: &str, v: &Value) -> Value {
             e.printed_class(&meta),
             id.data().as_ffi(),
             if put == "append" { "to" } else { "into" },
-            e.class_named(name),
+            class(),
         ),
     );
     Value::Null
@@ -366,7 +378,10 @@ impl Engine {
     /// time, as an array in a `var` is.
     pub(crate) fn for_list(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
         let Some(elem) = self.list_entries(obj, prop) else {
-            return v;
+            return match v {
+                Value::List(_) | Value::Object(_) => self.for_native_list(obj, prop, v),
+                v => v,
+            };
         };
         let (kind, ty) = self.list_kind(obj, &elem);
         // Not a read: this runs inside the property's own binding too.
@@ -405,6 +420,112 @@ impl Engine {
             return now.clone();
         }
         Value::list(made)
+    }
+
+    /// [`Engine::for_list`] for the list a native type keeps: only objects
+    /// of the type it says it holds
+    /// ([`PropertyInfo::holds`](crate::PropertyInfo::holds)) stay in it.
+    /// Another one is warned about, as Qt does, and it, a `null` and what is
+    /// no object are a `null` in a list that has them
+    /// ([`PropertyFlags::NULLS`]) and nowhere in any other.
+    fn for_native_list(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
+        let (class, nulls) = {
+            let store = self.inner.store.borrow();
+            let Some(p) = store.objects.get(obj).and_then(|h| h.meta.property(prop)) else {
+                return v;
+            };
+            if p.list_field.is_none() || p.is_fixed() {
+                return v;
+            }
+            let nulls = p.flags.contains(PropertyFlags::NULLS);
+            let any = p.flags.contains(PropertyFlags::TAKES_ANY);
+            let class = p.holds.as_ref().filter(|c| !any && **c != "QtObject");
+            let fits = |v: &Value| match v {
+                Value::Object(o) => class.is_none_or(|c| {
+                    let given = store.objects.get(*o);
+                    given.is_none_or(|h| h.meta.inherits_name(c))
+                }),
+                Value::Null => nulls,
+                _ => false,
+            };
+            // Nearly every list: it goes in as it is.
+            if match &v {
+                Value::List(items) => items.iter().all(fits),
+                one => fits(one),
+            } {
+                return v;
+            }
+            (class.cloned(), nulls)
+        };
+        let given = match &v {
+            Value::List(items) => items.as_slice(),
+            one => core::slice::from_ref(one),
+        };
+        Value::list(
+            given
+                .iter()
+                .map(|i| match (i, &class) {
+                    (Value::Object(o), Some(class)) => of_class(self, class, "append", *o, || {
+                        self.class_held(obj, prop, class)
+                    }),
+                    (Value::Object(o), None) => Value::Object(*o),
+                    _ => Value::Null,
+                })
+                .filter(|i| nulls || matches!(i, Value::Object(_)))
+                .collect(),
+        )
+    }
+
+    /// What the list property `prop` of `obj` (the property itself) has in
+    /// it once `item` is `put` there ("append", "insert"): the object, a
+    /// `null`, or `None` when it takes neither. An object of another type
+    /// than the list holds is warned about. A list declared in QML takes
+    /// what it is given here: [`Engine::for_list`] makes its entries.
+    pub(crate) fn list_entry_of(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        put: &str,
+        item: Option<ObjectId>,
+    ) -> Option<Value> {
+        let (class, nulls) = {
+            let store = self.inner.store.borrow();
+            let p = store.objects.get(obj)?.meta.property(prop)?;
+            let given = item.and_then(|o| store.objects.get(o));
+            let class = p.holds.as_ref().filter(|c| {
+                p.list_field.is_some()
+                    && **c != "QtObject"
+                    && given.is_some_and(|h| !h.meta.inherits_name(c))
+            });
+            match (item, class) {
+                (Some(o), None) => return Some(Value::Object(o)),
+                (_, class) => (
+                    class.cloned(),
+                    p.list_field.is_none() || p.flags.contains(PropertyFlags::NULLS),
+                ),
+            }
+        };
+        if let (Some(o), Some(class)) = (item, class) {
+            of_class(self, &class, put, o, || self.class_held(obj, prop, &class));
+        }
+        nulls.then_some(Value::Null)
+    }
+
+    /// The class a warning gives the type `name` that the native list
+    /// `prop` of `obj` holds. One no document can name (`PathElement`) is
+    /// not registered: it is in the module of the type that has the list.
+    fn class_held(&self, obj: ObjectId, prop: PropIndex, name: &Atom) -> String {
+        if self.lookup_type_any(name).is_some() {
+            return self.class_named(name);
+        }
+        let Some(mut meta) = self.meta_of(obj) else {
+            return name.to_string();
+        };
+        while let Some(base) = meta.base.clone().filter(|b| b.property(prop).is_some()) {
+            meta = base;
+        }
+        let module = meta.module.as_ref().map_or("", |m| m.as_str());
+        crate::js_common::qt_class_in(module, name)
     }
 
     #[cfg(feature = "js")]

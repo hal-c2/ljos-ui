@@ -221,7 +221,7 @@ pub struct ParticleSceneShape3D {
     pub scene_extents: Vector3d,
     #[ljos(notify)]
     pub shape_resolution: f64,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Node")]
     pub excluded_nodes: LjosList,
     #[ljos(notify, object = "Geometry")]
     pub geometry: Option<ObjectId>,

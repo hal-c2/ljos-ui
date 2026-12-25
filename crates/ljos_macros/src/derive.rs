@@ -47,8 +47,12 @@ pub(crate) struct FieldAttrs {
     pub(crate) sealed: bool,
     /// With `list`: only objects whose visual parent the owner is.
     pub(crate) placed: bool,
-    /// With `insert` and `remove`: a script may replace an entry.
+    /// With `append`: a script may replace an entry.
     pub(crate) replaces: bool,
+    /// With `list`: it holds a `null` it is given.
+    pub(crate) nulls: bool,
+    /// With `append`: the hook is given objects the list does not hold too.
+    pub(crate) takes_any: bool,
     pub(crate) group: bool,
     /// With `group`: an `Option<Box<T>>` made on the first write.
     pub(crate) lazy: bool,
@@ -188,6 +192,10 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 f.placed = true;
             } else if p.is_ident("replaces") {
                 f.replaces = true;
+            } else if p.is_ident("nulls") {
+                f.nulls = true;
+            } else if p.is_ident("takes_any") {
+                f.takes_any = true;
             } else if p.is_ident("group") {
                 f.group = true;
             } else if p.is_ident("lazy") {
@@ -237,7 +245,7 @@ pub(crate) fn field_attrs(attrs: &[Attribute]) -> Result<FieldAttrs> {
                 });
             } else {
                 return Err(m.error(
-                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, placed, append, insert, remove, replaces, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
+                    "expected one of: base, notify, readonly, required, constant, sealed, group, lazy, unset, list, fixed, placed, append, insert, remove, replaces, nulls, takes_any, skip, rename, enumeration, flags, reset, object, holds, write, not_nan, given, change",
                 ));
             }
             Ok(())
@@ -379,13 +387,37 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             flags.push(quote!(#e::PropertyFlags::PLACED));
         }
         if a.replaces {
-            if a.insert.is_none() || a.remove.is_none() {
+            if a.append.is_none() {
                 return Err(Error::new(
                     ident.span(),
-                    "`replaces` needs `insert` and `remove`: they put the new entry in and take the old one out",
+                    "`replaces` needs `append`: a list without an append hook has its entries replaced as it is",
                 ));
             }
             flags.push(quote!(#e::PropertyFlags::REPLACES));
+        }
+        if a.nulls {
+            if !a.list || a.append.is_some() {
+                return Err(Error::new(
+                    ident.span(),
+                    "`nulls` is for a `list` without an append hook, which would be given an object that is none",
+                ));
+            }
+            flags.push(quote!(#e::PropertyFlags::NULLS));
+        }
+        if a.takes_any {
+            if a.append.is_none() {
+                return Err(Error::new(
+                    ident.span(),
+                    "`takes_any` needs `append`: it puts what the list does not hold elsewhere",
+                ));
+            }
+            flags.push(quote!(#e::PropertyFlags::TAKES_ANY));
+        }
+        if a.list && a.holds.is_none() {
+            return Err(Error::new(
+                ident.span(),
+                "`list` needs `holds = \"Type\"`: the QML type of its entries, `QtObject` for any object",
+            ));
         }
         if a.append.is_some() && !a.list {
             return Err(Error::new(
@@ -884,4 +916,61 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             #(#consts)*
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn refused(input: &DeriveInput) -> String {
+        derive(input).expect_err("refused").to_string()
+    }
+
+    /// Every list of objects says what it holds, so none can be given an
+    /// object of another type.
+    #[test]
+    fn a_list_says_what_it_holds() {
+        let mut input: DeriveInput = syn::parse_quote! {
+            #[ljos(extends = QtObject)]
+            struct L {
+                #[ljos(base)] object: QtObject,
+                #[ljos(notify, list)] marks: LjosList,
+            }
+        };
+        let said = refused(&input);
+        assert!(said.contains("needs `holds = \"Type\"`"), "{said}");
+        let Data::Struct(data) = &mut input.data else {
+            unreachable!("a struct");
+        };
+        let marks = data.fields.iter_mut().next_back().expect("marks");
+        marks.attrs = vec![syn::parse_quote!(#[ljos(notify, list, holds = "Mark")])];
+        assert!(derive(&input).is_ok());
+    }
+
+    #[test]
+    fn a_hook_and_what_only_goes_with_one() {
+        let hooked: DeriveInput = syn::parse_quote! {
+            #[ljos(extends = QtObject)]
+            struct L {
+                #[ljos(base)] object: QtObject,
+                #[ljos(list, nulls, append = Self::added, holds = "Mark")] marks: LjosList,
+            }
+        };
+        let said = refused(&hooked);
+        assert!(said.contains("without an append hook"), "{said}");
+        for (attr, want) in [
+            (quote!(takes_any), "`takes_any` needs `append`"),
+            (quote!(replaces), "`replaces` needs `append`"),
+        ] {
+            let kept: DeriveInput = syn::parse_quote! {
+                #[ljos(extends = QtObject)]
+                struct L {
+                    #[ljos(base)] object: QtObject,
+                    #[ljos(list, #attr, holds = "Mark")] marks: LjosList,
+                }
+            };
+            let said = refused(&kept);
+            assert!(said.contains(want), "{said}");
+        }
+    }
 }

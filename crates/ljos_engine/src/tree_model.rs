@@ -102,7 +102,7 @@ pub struct TableModelColumn {
 pub struct TreeModel {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(list, readonly)]
+    #[ljos(list, readonly, holds = "TableModelColumn")]
     pub columns: LjosList,
     #[ljos(notify, readonly, rename = "columnCount")]
     pub column_count: i32,

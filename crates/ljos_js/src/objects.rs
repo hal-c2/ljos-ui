@@ -217,7 +217,8 @@ pub trait HostObjects {
         None
     }
 
-    /// A script put `item` at the end of that list (`push`).
+    /// A script put `item`, an object or `null`, at the end of that list
+    /// (`push`).
     fn list_append<'js>(
         &self,
         _scope: &Scope<'js>,
@@ -243,9 +244,27 @@ pub trait HostObjects {
         Ok(())
     }
 
-    /// A script put `item` in the place of entry `index` of that list.
-    /// `false`, and nothing done, when the list does not have its entries
-    /// replaced.
+    /// A script set that list's length to `len`, which is longer than it.
+    /// `false`, and nothing done, when the list holds no `null` to fill it
+    /// with.
+    fn list_grow<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        _obj: u64,
+        _prop: u32,
+        _len: u32,
+    ) -> Result<bool, HostError> {
+        Ok(false)
+    }
+
+    /// Whether that list has its entries replaced ([`Self::list_replace`]).
+    fn list_replaces(&self, _obj: u64, _prop: u32) -> bool {
+        false
+    }
+
+    /// A script put `item` in the place of entry `index` of that list;
+    /// anything but an object is a `null`. `false`, and nothing done, when
+    /// the list does not have its entries replaced.
     fn list_replace<'js>(
         &self,
         _scope: &Scope<'js>,

@@ -289,7 +289,7 @@ impl Default for InstanceListEntry {
 pub struct InstanceList {
     #[ljos(base)]
     pub instancing: Instancing,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "InstanceListEntry")]
     pub instances: LjosList,
     #[ljos(notify, readonly)]
     pub instance_count: i32,

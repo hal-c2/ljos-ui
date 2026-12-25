@@ -7,8 +7,10 @@
 //! class answers through QuickJS's exotic methods, so the array functions,
 //! `for … of` and spreading read it as they read any object with a length.
 //! It is not an array (`Array.isArray` is false): an entry is replaced only
-//! where the host has a way to, and its prototype stands between `Array.prototype` and it so
-//! that it tells itself apart as a `QML List`.
+//! where the host has a way to, nothing is put past the end but by the
+//! functions that make a list longer, and its prototype stands between
+//! `Array.prototype` and it for those functions, and so that it tells
+//! itself apart as a `QML List`.
 
 use std::ffi::c_int;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -59,41 +61,107 @@ static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
 /// object of it that is kept: QuickJS gives a new object the shape an
 /// object of its prototype has, and makes one only when none is alive,
 /// as none would be when every list is let go before the next is read.
-/// Sorting is refused before it starts, as on Qt: `Array.prototype.sort`
-/// would only fail if an entry had to move. `push` puts each item at the
-/// length there is by then: a list may refuse one, and
-/// `Array.prototype.push`, which counts from the length it began with,
-/// has to stop at that one. As on Qt it looks at all it is given first,
-/// and puts none when one is neither an object nor `null`; and it tells the
-/// host when the list did not grow by as many.
+///
+/// The functions of `Array.prototype` that put entries in work on it where
+/// an assignment does what they need: on a list whose entries are replaced
+/// `reverse`, `fill` and `copyWithin` do. The ones here differ from them:
+///
+/// - `push` looks at all it is given first, as on Qt, and puts none when one
+///   is neither an object nor `null`. A list may refuse an item, so each goes
+///   to where the list ends by then, and the host is told when the list did
+///   not grow by as many.
+/// - `splice`, `shift`, `unshift` and `sort` are refused before they start
+///   by a list whose entries are not replaced. The first makes the list
+///   longer with `null`s and moves the entries one by one, so what a list
+///   without `null`s has no room for is lost, as on Qt.
+/// - `sort` moves no entry past another in the list: one that holds an
+///   object once would lose those that are in it twice on the way.
+///
+/// Each is the one of `Array.prototype` for anything but a list.
 const PROTO: &str = r#"
-(function (takes, short) {
-  const p = Object.create(Array.prototype);
+(function (kind, put, grow, short) {
+  const base = Array.prototype, call = Reflect.apply;
+  const { push, splice, shift, unshift, sort } = base;
+  const p = Object.create(base);
   Object.defineProperty(p, Symbol.toStringTag, { value: "QML List" });
-  Object.defineProperty(p, "sort", {
-    value: function sort() { throw new TypeError(REPLACE); },
-    writable: true, configurable: true,
+  const own = (name, value) =>
+    Object.defineProperty(p, name, { value, writable: true, configurable: true });
+  const replaced = (list) => {
+    const k = kind(list);
+    if (k === false) throw new TypeError(REPLACE);
+    return k;
+  };
+  const items = (given, from) => {
+    for (let i = from; i < given.length; i++)
+      if (kind(given[i], true) !== true) throw new TypeError("Type error");
+  };
+  const whole = (n) => { n = +n; return n !== n ? 0 : Math.trunc(n); };
+
+  own("push", function push_(item) {
+    if (kind(this) === undefined) return call(push, this, arguments);
+    items(arguments, 0);
+    const was = this.length, n = arguments.length;
+    for (let i = 0; i < n; i++) put(this, arguments[i]);
+    const now = this.length;
+    if (now !== was + n) short(this);
+    return now;
   });
-  Object.defineProperty(p, "push", {
-    value: function push(item) {
-      const n = arguments.length;
-      for (let i = 0; i < n; i++)
-        if (!takes(arguments[i])) throw new TypeError("Type error");
-      const was = this.length;
-      for (let i = 0; i < n; i++) this[this.length] = arguments[i];
-      const now = this.length;
-      if (now !== was + n) short(this);
-      return now;
-    },
-    writable: true, configurable: true,
+  own("splice", function splice_(start, deleteCount) {
+    if (replaced(this) === undefined) return call(splice, this, arguments);
+    items(arguments, 2);
+    const was = this.length, n = Math.max(arguments.length - 2, 0);
+    let at = whole(start);
+    at = at < 0 ? Math.max(was + at, 0) : Math.min(at, was);
+    const gone = arguments.length === 0 ? 0
+      : arguments.length === 1 ? was - at
+      : Math.min(Math.max(whole(deleteCount), 0), was - at);
+    const taken = [];
+    for (let i = 0; i < gone; i++) taken[i] = this[at + i];
+    if (n > gone) {
+      grow(this, was + n - gone);
+      for (let k = was - gone - 1; k >= at; k--) this[k + n] = this[k + gone];
+    } else if (n < gone) {
+      for (let k = at; k < was - gone; k++) this[k + n] = this[k + gone];
+    }
+    for (let i = 0; i < n; i++) this[at + i] = arguments[i + 2];
+    if (n < gone) this.length = Math.max(this.length + n - gone, 0);
+    return taken;
   });
+  own("shift", function shift_() {
+    if (replaced(this) === undefined) return call(shift, this, arguments);
+    return this.splice(0, 1)[0];
+  });
+  own("unshift", function unshift_(item) {
+    // One that takes nothing at all says that first.
+    if (kind(this) === false) grow(this, this.length + 1);
+    if (replaced(this) === undefined) return call(unshift, this, arguments);
+    items(arguments, 0);
+    const was = this.length, n = arguments.length;
+    if (n > 0) {
+      this.length = was + n;
+      for (let k = was - 1; k >= 0; k--) this[k + n] = this[k];
+      for (let i = 0; i < n; i++) this[i] = arguments[i];
+    }
+    return this.length;
+  });
+  own("sort", function sort_(by) {
+    if (replaced(this) === undefined) return call(sort, this, arguments);
+    const was = Array.from(this), now = call(sort, was.slice(), arguments);
+    const from = now.findIndex((v, i) => v !== was[i]);
+    if (from >= 0) {
+      this.length = from;
+      for (let i = from; i < now.length; i++) put(this, now[i]);
+    }
+    return this;
+  });
+  for (const name of ["push", "splice", "shift", "unshift", "sort"])
+    Object.defineProperty(p[name], "name", { value: name, configurable: true });
   return [p, Object.create(p)];
 })
 "#;
 
-const REPLACE: &str = "an entry of a list of objects cannot be replaced";
-const REFUSED: &str = "the list of objects did not take the item";
-const PAST_END: &str = "an entry cannot be put past the end of a list of objects";
+const REPLACE: &str = "List doesn't define a Replace function";
+const NO_NULLS: &str = "List doesn't append null objects";
 
 impl<'js> Scope<'js> {
     /// A new list object reading the list `prop` of `obj`.
@@ -110,8 +178,12 @@ impl<'js> Scope<'js> {
                 let make: Function<'js> = self
                     .ctx
                     .eval(PROTO.replace("REPLACE", &format!("{REPLACE:?}")))?;
-                let made: rquickjs::Array<'js> =
-                    make.call((self.push_helper(TAKES)?, self.push_helper(SHORT)?))?;
+                let made: rquickjs::Array<'js> = make.call((
+                    self.list_helper(KIND)?,
+                    self.list_helper(PUT)?,
+                    self.list_helper(GROW)?,
+                    self.list_helper(SHORT)?,
+                ))?;
                 let (p, keeper): (Object<'js>, Object<'js>) = (made.get(0)?, made.get(1)?);
                 *self.state.list_proto.borrow_mut() = Some((
                     Persistent::save(&self.ctx, p.clone()),
@@ -133,13 +205,14 @@ impl<'js> Scope<'js> {
         }
     }
 
-    /// One of the two functions `push` asks: [`TAKES`] or [`SHORT`].
-    fn push_helper(&self, which: c_int) -> rquickjs::Result<Value<'js>> {
+    /// One of the functions the prototype's ask: [`KIND`], [`PUT`],
+    /// [`GROW`] or [`SHORT`].
+    fn list_helper(&self, which: c_int) -> rquickjs::Result<Value<'js>> {
         let raw = self.ctx.as_raw().as_ptr();
         // SAFETY: the context is entered, and the Value owns the function.
         unsafe {
             let f =
-                qjs::JS_NewCFunctionData(raw, Some(push_help), 1, which, 0, std::ptr::null_mut());
+                qjs::JS_NewCFunctionData(raw, Some(list_help), 2, which, 0, std::ptr::null_mut());
             if qjs::JS_IsException(f) {
                 return Err(rquickjs::Error::Exception);
             }
@@ -160,12 +233,18 @@ impl<'js> Scope<'js> {
     }
 }
 
-/// Whether a list of objects can be given the argument.
-const TAKES: c_int = 0;
+/// Whether the entries of the list given are replaced; `undefined` for
+/// anything but a list. With a second argument, whether a list of objects
+/// can be given the first.
+const KIND: c_int = 0;
+/// Puts the second argument at the end of the list.
+const PUT: c_int = 1;
+/// Makes the list as long as the second argument says, if it can.
+const GROW: c_int = 2;
 /// The list did not take everything it was given.
-const SHORT: c_int = 1;
+const SHORT: c_int = 3;
 
-unsafe extern "C" fn push_help(
+unsafe extern "C" fn list_help(
     ctx: *mut qjs::JSContext,
     _this: qjs::JSValue,
     argc: c_int,
@@ -173,24 +252,39 @@ unsafe extern "C" fn push_help(
     which: c_int,
     _data: *mut qjs::JSValue,
 ) -> qjs::JSValue {
-    // SAFETY: QuickJS calls with a live context and `argc` arguments, one at
-    // least as the function is made for one; they are borrowed.
+    // SAFETY: QuickJS calls with a live context and two arguments at least,
+    // as the function is made for two (those not given are `undefined`);
+    // they are borrowed.
     unsafe {
-        if argc < 1 {
-            return qjs::JS_UNDEFINED;
-        }
-        let given = *argv;
+        let (first, second) = (*argv, *argv.add(1));
         raw_entry(ctx, |scope| {
-            let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, given));
-            if which == SHORT {
-                // `push.call` runs it on anything.
-                if let Some(JsValue::LiveList { obj, prop }) = scope.live_list_of(&v) {
-                    scope.state.host()?.list_left_some_out(obj, prop);
-                }
-                return Ok(qjs::JS_UNDEFINED);
+            let own = |v| Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, v));
+            let bool = |b| qjs::JS_MKVAL(qjs::JS_TAG_BOOL, i32::from(b));
+            if which == KIND && argc > 1 {
+                let v = scope.script_value(&own(first))?;
+                return Ok(bool(matches!(v, JsValue::Object(_) | JsValue::Null)));
             }
-            let takes = matches!(scope.script_value(&v)?, JsValue::Object(_) | JsValue::Null);
-            Ok(qjs::JS_MKVAL(qjs::JS_TAG_BOOL, i32::from(takes)))
+            let Some(JsValue::LiveList { obj, prop }) = scope.live_list_of(&own(first)) else {
+                return Ok(qjs::JS_UNDEFINED);
+            };
+            let host = scope.state.host()?;
+            let out = match which {
+                KIND => return Ok(bool(host.list_replaces(obj, prop))),
+                PUT => {
+                    let item = scope.script_value(&own(second))?;
+                    host.list_append(scope, obj, prop, item)
+                }
+                GROW => {
+                    let len = own(second).as_number().unwrap_or(0.0);
+                    host.list_grow(scope, obj, prop, len as u32).map(|_| ())
+                }
+                _ => {
+                    host.list_left_some_out(obj, prop);
+                    Ok(())
+                }
+            };
+            scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?;
+            Ok(qjs::JS_UNDEFINED)
         })
     }
 }
@@ -385,45 +479,56 @@ unsafe extern "C" fn set(
                 if qjs::JS_ToFloat64(ctx, &raw mut n, value) < 0 {
                     return Err(rquickjs::Error::Exception);
                 }
-                // What `push` sets after the entry it put, and a longer
-                // length, which a list of objects has nothing to fill with.
-                if n >= 0.0 && n < f64::from(now) && n == n.trunc() {
+                if n != n.trunc() || n < 0.0 {
+                    return Ok(qjs::JS_UNDEFINED);
+                }
+                if n < f64::from(now) {
                     let out = host.list_truncate(scope, o, p, n as u32);
                     scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?;
-                }
-                return Ok(qjs::JS_UNDEFINED);
-            }
-            let i = index.unwrap_or(u32::MAX);
-            if i == now {
-                let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, value));
-                let item = scope.script_value(&v)?;
-                let given = must.then(|| item.clone());
-                let out = host.list_append(scope, o, p, item);
-                scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?;
-                // The host warns of an item the list refuses and goes on.
-                if given.is_some() && host.list_len(o, p) <= now {
-                    let mut held = 0..host.list_len(o, p);
-                    if !held.any(|at| host.list_entry(o, p, at) == given) {
-                        return Err(rquickjs::Exception::throw_type(&scope.ctx, REFUSED));
+                } else if n > f64::from(now) {
+                    if n > f64::from(u32::MAX) {
+                        return Err(rquickjs::Exception::throw_range(
+                            &scope.ctx,
+                            "Invalid array length",
+                        ));
+                    }
+                    let out = host.list_grow(scope, o, p, n as u32);
+                    if !scope.back(out.map_err(|e| e.into_js(&scope.ctx)))? {
+                        return Err(rquickjs::Exception::throw_type(&scope.ctx, NO_NULLS));
                     }
                 }
                 return Ok(qjs::JS_UNDEFINED);
             }
-            if i < now {
-                let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, value));
-                let item = scope.script_value(&v)?;
-                let out = host.list_replace(scope, o, p, i, item);
-                if scope.back(out.map_err(|e| e.into_js(&scope.ctx)))? {
-                    return Ok(qjs::JS_UNDEFINED);
-                }
+            let i = index.unwrap_or(u32::MAX);
+            // Qt 6.11: a write past the end of a native list adds nothing and
+            // says nothing, whoever makes it. 6.12 makes the list as long, and
+            // crashes where the list has no room for a `null`.
+            if i >= now {
+                done = 0;
+                return Ok(qjs::JS_UNDEFINED);
             }
-            // Most lists have no entry replaced, and none takes one past
-            // the end: `list[0] = x` leaves the list as it is, and what asks
-            // for the change to stick (`sort`) hears that it did not.
-            done = 0;
-            if must {
-                let why = if i < now { REPLACE } else { PAST_END };
-                return Err(rquickjs::Exception::throw_type(&scope.ctx, why));
+            let v = Value::from_raw(scope.ctx.clone(), qjs::JS_DupValue(ctx, value));
+            if v.is_undefined() && host.list_replaces(o, p) {
+                return Err(rquickjs::Exception::throw_type(
+                    &scope.ctx,
+                    "Value is undefined and could not be converted to an object",
+                ));
+            }
+            let item = scope.script_value(&v)?;
+            let fits = matches!(item, JsValue::Null) || scope.object_of(&item).is_some();
+            let put = fits && {
+                let out = host.list_replace(scope, o, p, i, item);
+                scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?
+            };
+            if !put {
+                // `list[0] = x` leaves such an entry as it is, and what asks
+                // for the change to stick hears that it did not.
+                done = 0;
+                if must {
+                    let only = format!("Cannot assign to read-only property \"{i}\"");
+                    let why = if fits { REPLACE } else { &only };
+                    return Err(rquickjs::Exception::throw_type(&scope.ctx, why));
+                }
             }
             Ok(qjs::JS_UNDEFINED)
         });

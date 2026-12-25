@@ -415,6 +415,11 @@ impl PropertyEntry {
     pub fn type_tag(&self) -> TypeTag {
         let name = || Atom::intern(&self.ty);
         match self.kind {
+            // A list a native type keeps says what it holds in `type`
+            // alone, where a declared one writes `list<T>`.
+            PropertyKind::List if self.ty != "list" && !self.ty.starts_with("list<") => {
+                TypeTag::List(Some(name()))
+            }
             PropertyKind::Value | PropertyKind::List => TypeTag::parse(&self.ty),
             PropertyKind::Object if self.ty == "QtObject" => TypeTag::Object(None),
             PropertyKind::Object => TypeTag::Object(Some(name())),

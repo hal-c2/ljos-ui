@@ -77,7 +77,8 @@ pub struct Item {
         append = crate::tree::item_data_append,
         insert = crate::tree::item_data_insert,
         remove = crate::tree::item_data_remove,
-        change = crate::tree::data_changed
+        change = crate::tree::data_changed,
+        holds = "QtObject"
     )]
     pub data: LjosList,
     /// Appending makes the item a child, as Qt's `children` does.
@@ -88,7 +89,8 @@ pub struct Item {
         append = crate::tree::item_children_append,
         insert = crate::tree::item_children_insert,
         remove = crate::tree::item_children_remove,
-        change = crate::scene::restructured
+        change = crate::scene::restructured,
+        holds = "Item"
     )]
     pub children: LjosList,
     /// Listed in `data` too, and an item given to it gets no parent.
@@ -96,7 +98,8 @@ pub struct Item {
         list,
         append = crate::tree::item_resources_append,
         insert = crate::tree::item_resources_insert,
-        remove = crate::tree::item_resources_remove
+        remove = crate::tree::item_resources_remove,
+        holds = "QtObject"
     )]
     pub resources: LjosList,
     #[ljos(notify, readonly, sealed)]
@@ -147,15 +150,15 @@ pub struct Item {
     pub active_focus_on_tab: bool,
     /// The item's states, the one it is in (`""` for none of them) and the
     /// transitions between them: see [`crate::states`].
-    #[ljos(notify, list)]
+    #[ljos(notify, list, nulls, holds = "State")]
     pub states: LjosList,
     #[ljos(notify)]
     pub state: Atom,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Transition")]
     pub transitions: LjosList,
     /// `Rotation`, `Scale`, `Translate`, `Matrix4x4` and `Shear`, applied
     /// after `rotation` and `scale` (see [`crate::transform`]).
-    #[ljos(notify, list, change = crate::scene::reshaped, sealed)]
+    #[ljos(notify, list, change = crate::scene::reshaped, sealed, holds = "Transform")]
     pub transform: LjosList,
     #[ljos(group, sealed)]
     pub layer: ItemLayer,

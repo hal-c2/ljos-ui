@@ -690,9 +690,21 @@ impl<'a, 'c> Module<'a, 'c> {
     fn object(&self, name: &str) -> String {
         match self.all.meant(self.uri, name) {
             Some(home) => format!("{} named", home.named()),
+            // What `transform` holds: a class types of this module derive
+            // from and no module exports, described beside them (`link`).
+            None if self.has_base(name) => self.class(name),
             // A name no module has: a value of no known type.
             None => name.to_owned(),
         }
+    }
+
+    /// Whether a type of this module derives from a class called `name`.
+    fn has_base(&self, name: &str) -> bool {
+        self.all.modules[self.uri].values().any(|registered| {
+            self.all.homes[&registered.id].module == self.uri
+                && std::iter::successors(registered.meta.base.as_ref(), |base| base.base.as_ref())
+                    .any(|base| &*base.name == name)
+        })
     }
 
     /// What a property holds, in the table's words: the type as a module

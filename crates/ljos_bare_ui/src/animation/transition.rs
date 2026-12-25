@@ -42,7 +42,7 @@ use crate::item::Item;
 pub struct Transition {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "Animation")]
     pub animations: LjosList,
     /// A transition that is not enabled places the child at once.
     #[ljos(notify)]

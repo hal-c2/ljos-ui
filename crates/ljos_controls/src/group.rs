@@ -22,7 +22,14 @@ use crate::util::{check, flag, is_a, object, set_computed};
 pub struct ButtonGroup {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, list, append = group_append)]
+    #[ljos(
+        notify,
+        list,
+        append = group_append,
+        remove = group_remove,
+        replaces,
+        holds = "AbstractButton"
+    )]
     pub buttons: LjosList,
     #[ljos(notify)]
     pub checked_button: Option<ObjectId>,
@@ -67,6 +74,10 @@ pub struct ButtonGroupAttached {
 
 fn group_append(cx: &Cx, button: ObjectId) -> Result<(), EngineError> {
     add(cx.engine, cx.this, button)
+}
+
+fn group_remove(cx: &Cx, button: ObjectId) -> Result<(), EngineError> {
+    remove(cx.engine, cx.this, button)
 }
 
 #[ljos_impl]

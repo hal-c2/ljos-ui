@@ -54,11 +54,11 @@ pub struct Item {
     pub object: QtObject,
     #[ljos(notify)]
     pub width: f64,
-    #[ljos(list, append = item_data_append)]
+    #[ljos(list, append = item_data_append, holds = "QtObject")]
     pub data: LjosList,
-    #[ljos(list)]
+    #[ljos(list, holds = "Item")]
     pub children: LjosList,
-    #[ljos(list)]
+    #[ljos(list, holds = "QtObject")]
     pub resources: LjosList,
 }
 

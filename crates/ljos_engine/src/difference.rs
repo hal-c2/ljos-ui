@@ -97,20 +97,21 @@ impl Engine {
     /// Makes a change [`Engine::list_difference`] found, without the
     /// property's hooks. The list is changed where it is, in one change. It
     /// takes the objects [`Engine::list_push`] takes, and none of them when
-    /// it refuses one.
+    /// it is refused one.
     pub fn list_splice(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         change: &Difference,
     ) -> Result<(), EngineError> {
+        let mut put = Vec::with_capacity(change.put.len());
         for item in &change.put {
-            self.check_placed(obj, prop, *item)?;
+            put.extend(self.list_entry_put(obj, prop, "insert", *item)?);
         }
         self.list_edit(obj, prop, &|items| {
             let from = change.at.min(items.len());
             let to = from.saturating_add(change.gone).min(items.len());
-            items.splice(from..to, change.put.iter().copied().map(Value::Object));
+            items.splice(from..to, put.iter().cloned());
         })
     }
 }

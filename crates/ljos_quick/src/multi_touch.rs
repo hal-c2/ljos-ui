@@ -206,13 +206,9 @@ impl MultiPointTouchArea {
     fn touch_updated(touch_points: Value);
 }
 
+/// Only appends: with a hook of its own the list lets no script put another
+/// point in the place of one, as Qt's does not.
 fn point_append(cx: &Cx, point: ObjectId) -> Result<(), EngineError> {
-    if !is_a::<TouchPoint>(cx.engine, point) {
-        return Err(EngineError::WrongType {
-            ty: "MultiPointTouchArea.touchPoints".into(),
-            expected: "a TouchPoint".into(),
-        });
-    }
     cx.engine
         .list_push(cx.this, MultiPointTouchArea::TOUCH_POINTS.index, point)
 }

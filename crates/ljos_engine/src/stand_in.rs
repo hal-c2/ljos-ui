@@ -77,15 +77,6 @@ fn flags_of(p: &PropertyEntry) -> PropertyFlags {
     flags
 }
 
-/// A property's type: a native list says what it holds in `type` alone,
-/// where a declared one writes `list<T>`.
-fn tag_of(p: &PropertyEntry) -> TypeTag {
-    if p.kind == PropertyKind::List && !p.ty.starts_with("list<") {
-        return TypeTag::List(Some(Atom::intern(&p.ty)));
-    }
-    p.type_tag()
-}
-
 fn params_of(params: &[ParamEntry]) -> Vec<(Atom, TypeTag)> {
     params
         .iter()
@@ -161,7 +152,7 @@ impl Builder<'_> {
         for p in &entry.properties {
             b = match p.kind {
                 PropertyKind::Group => self.group(b, p),
-                _ => b.property(&p.name, tag_of(p), flags_of(p), p.notify.is_some()),
+                _ => b.property(&p.name, p.type_tag(), flags_of(p), p.notify.is_some()),
             };
         }
         for s in &entry.signals {
@@ -206,7 +197,7 @@ impl Builder<'_> {
             &p.ty,
             leaves
                 .iter()
-                .map(|l| (l.name.clone(), tag_of(l), flags_of(l))),
+                .map(|l| (l.name.clone(), l.type_tag(), flags_of(l))),
         )
     }
 }

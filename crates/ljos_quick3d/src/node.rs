@@ -32,7 +32,9 @@ pub struct Object3D {
         notify,
         list,
         append = crate::items::data_append,
-        remove = crate::items::data_remove
+        remove = crate::items::data_remove,
+        replaces,
+        holds = "QtObject"
     )]
     pub data: LjosList,
     /// The object this one is in: the one it was declared in until it is
@@ -42,11 +44,11 @@ pub struct Object3D {
     pub parent: Option<ObjectId>,
     /// The object's states, as an item's: `State`s whose changes apply to it,
     /// the one it is in and the transitions between them.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, nulls, holds = "State")]
     pub states: LjosList,
     #[ljos(notify)]
     pub state: Atom,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Transition")]
     pub transitions: LjosList,
     /// Whose `data` holds it, once it completed or was put in one;
     /// `parent` before it completes is only what was declared.
@@ -343,7 +345,7 @@ pub struct Model {
     /// `#Rectangle`, `#Sphere`, `#Cylinder` or `#Cone`.
     #[ljos(notify)]
     pub source: Url,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Material")]
     pub materials: LjosList,
     /// An application's own geometry, drawn instead of `source`'s mesh.
     #[ljos(notify, object = "Geometry")]
@@ -374,7 +376,7 @@ pub struct Model {
     #[ljos(notify)]
     pub depth_bias: f64,
     /// What a file's mesh morphs by; each target's `weight` says how far.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "MorphTarget")]
     pub morph_targets: LjosList,
     #[ljos(notify)]
     pub casts_reflections: bool,
@@ -1942,7 +1944,7 @@ pub struct SceneEnvironment {
     #[ljos(notify, enumeration = "AntialiasingQuality")]
     pub antialiasing_quality: i32,
     /// `Effect`s run over the picture in the list's order.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Effect")]
     pub effects: LjosList,
     /// Turning it on gives a strength or distance that is 0 a value
     /// that shows; once given, it says whether ambient occlusion shows.

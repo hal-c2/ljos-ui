@@ -40,7 +40,7 @@ use super::timeline::{Defaults, NO_PROPERTY, Timed, passage_of};
 pub struct Transition {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(list)]
+    #[ljos(list, nulls, holds = "Animation")]
     pub animations: LjosList,
     /// A transition that is not enabled is over as soon as it is run.
     #[ljos(notify)]

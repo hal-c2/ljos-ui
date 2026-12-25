@@ -104,7 +104,7 @@ impl Default for PhysicsMaterial {
 pub struct PhysicsNode {
     #[ljos(base)]
     pub node: Node,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "CollisionShape")]
     pub collision_shapes: LjosList,
     #[ljos(notify)]
     pub send_contact_reports: bool,

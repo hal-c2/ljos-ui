@@ -156,7 +156,7 @@ impl Default for TextureInput {
 pub struct Effect {
     #[ljos(base)]
     pub object3d: Object3D,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Pass")]
     pub passes: LjosList,
 }
 
@@ -167,12 +167,12 @@ pub struct Pass {
     #[ljos(base)]
     pub object3d: Object3D,
     /// `BufferInput`s and `SetUniformValue`s.
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Command")]
     pub commands: LjosList,
     /// Where it writes; without one, the effect's output.
     #[ljos(notify, object = "Buffer")]
     pub output: Option<ObjectId>,
-    #[ljos(notify, list)]
+    #[ljos(notify, list, holds = "Shader")]
     pub shaders: LjosList,
     #[ljos(skip)]
     program: Cache,

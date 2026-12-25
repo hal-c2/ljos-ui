@@ -67,9 +67,14 @@
 //! `fn(&Cx, ObjectId, ObjectId) -> Result<(), EngineError>` that puts an
 //! item before another), `remove = path` (with `append`: a
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` that takes an item out
-//! when a script shortens the list), `replaces` (with `insert` and
-//! `remove`: a script may put an item in the place of another, which these
-//! two do, `PropertyFlags::REPLACES`), `placed` (with `list`: it lists the
+//! when a script shortens the list), `replaces` (with `append`: a script may
+//! put an item in the place of another, which `insert` and `remove` do, or,
+//! without an `insert`, taking out and appending again what is after it,
+//! `PropertyFlags::REPLACES`; a list with no `append` always lets it),
+//! `nulls` (with `list` and no `append`: it keeps a `null` it is given,
+//! where other lists leave it out, `PropertyFlags::NULLS`), `takes_any`
+//! (with `append`: the hook is given objects of any type and puts those the
+//! list does not hold elsewhere, `PropertyFlags::TAKES_ANY`), `placed` (with `list`: it lists the
 //! objects whose visual parent the owner is, and a raw write of it takes no
 //! other), `skip`, `rename = "name"`, `enumeration = "Name"` (on an `i32`
 //! field: the property holds a key of that enum of the type, one of those
@@ -88,7 +93,9 @@
 //! `object = "Component"` is a template made later) and `holds = "Name"` (on
 //! a field that takes any object: the QML type a description of the type
 //! says it holds, where the engine takes other objects too, as a control's
-//! part that a style gives as a `Component` and the control makes) and
+//! part that a style gives as a `Component` and the control makes; on a
+//! `list`, which every one says it on, the type of its entries: the engine
+//! lets no object of another type in, `holds = "QtObject"` being any) and
 //! `write = path` (the field's setter, as in Qt: every write goes through
 //! it before it is stored. It is a `fn(&self, T) -> Option<T>`, `T` the
 //! field's type, or `fn(cx: &Cx, T) -> Option<T>` when it has more to do

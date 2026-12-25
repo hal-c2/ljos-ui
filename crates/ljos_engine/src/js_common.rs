@@ -112,10 +112,15 @@ fn holds_js_deep(v: &Value) -> bool {
 /// classes follow, `QQuick` or `QQml` before the QML name, and the few
 /// that do not. A type of no Qt module is its own name.
 pub(crate) fn qt_class(meta: &crate::meta::MetaObject) -> String {
-    let name = meta.name.as_str();
     let module = meta.module.as_ref().map_or("", |m| m.as_str());
+    qt_class_in(module, meta.name.as_str())
+}
+
+/// [`qt_class`] of a type known by its name and the module it is in.
+pub(crate) fn qt_class_in(module: &str, name: &str) -> String {
     match name {
         "QtObject" => return "QObject".into(),
+        "Animation" if module == "QtQuick" => return "QQuickAbstractAnimation".into(),
         "Window" if module.starts_with("QtQuick") => return "QQuickWindowQmlImpl".into(),
         "Binding" if module == "QtQml" => return "QQmlBind".into(),
         "WorkerScript" => return "QQuickWorkerScript".into(),

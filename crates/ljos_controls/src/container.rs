@@ -61,14 +61,15 @@ pub(crate) struct ContainerState {
 pub struct Container {
     #[ljos(base)]
     pub control: Control,
-    #[ljos(notify, list, append = container_append, insert = container_insert)]
+    #[ljos(notify, list, append = container_append, insert = container_insert, holds = "QtObject")]
     pub content_data: LjosList,
     #[ljos(
         notify,
         list,
         append = container_append,
         insert = container_insert,
-        remove = container_child_remove
+        remove = container_child_remove,
+        holds = "Item"
     )]
     pub content_children: LjosList,
     /// The items as a model: an `ObjectModel`, for a view to show.

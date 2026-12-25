@@ -49,7 +49,7 @@ pub struct RestService {
     #[ljos(notify, readonly)]
     pub ssl_supported: bool,
     /// The resources and logins declared inside the service.
-    #[ljos(list)]
+    #[ljos(list, holds = "QtObject")]
     pub resources: LjosList,
 }
 

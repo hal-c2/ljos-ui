@@ -1032,13 +1032,12 @@ impl HostObjects for EngineHost {
         let engine = self.engine()?;
         let (id, p) = (u64_to_obj(obj), PropIndex(prop));
         engine.note_written(id);
-        // Only an object can be in a list of objects.
-        let Some(item) = scope.object_of(&item) else {
-            return Ok(());
-        };
-        engine
-            .list_give(id, p, u64_to_obj(item))
-            .map_err(host_err)?;
+        // Only an object can be in a list of objects, and `null` in some.
+        match scope.object_of(&item) {
+            Some(item) => engine.list_give(id, p, u64_to_obj(item)),
+            None => engine.list_append_null(id, p),
+        }
+        .map_err(host_err)?;
         if engine.inner.reload.tracking.get() {
             engine.reload_note_assigned(id, p);
         }
@@ -1051,9 +1050,12 @@ impl HostObjects for EngineHost {
         let Some(meta) = engine.meta_of(id) else {
             return;
         };
-        // Qt 6.11: only a list whose owner puts the items somewhere may
-        // leave some out; `states.push(null)` says nothing.
-        if meta.property(prop).is_some_and(|p| p.list_append.is_some()) {
+        // Qt 6.11: a list that holds a `null` for what it cannot hold has
+        // left nothing out.
+        if meta
+            .property(prop)
+            .is_some_and(|p| !p.flags.contains(PropertyFlags::NULLS))
+        {
             engine.warn(format!(
                 "{}QML {}: List didn't append all objects",
                 engine.declared_at(id).unwrap_or_default(),
@@ -1081,22 +1083,42 @@ impl HostObjects for EngineHost {
         Ok(())
     }
 
-    fn list_replace<'js>(
+    fn list_grow<'js>(
         &self,
         _scope: &Scope<'js>,
+        obj: u64,
+        prop: u32,
+        len: u32,
+    ) -> Result<bool, HostError> {
+        let engine = self.engine()?;
+        let (id, p) = (u64_to_obj(obj), PropIndex(prop));
+        engine.note_written(id);
+        let grown = engine.list_grow(id, p, len as usize).map_err(host_err)?;
+        if grown && engine.inner.reload.tracking.get() {
+            engine.reload_note_assigned(id, p);
+        }
+        Ok(grown)
+    }
+
+    fn list_replaces(&self, obj: u64, prop: u32) -> bool {
+        self.engine()
+            .is_ok_and(|e| e.list_replaces(u64_to_obj(obj), PropIndex(prop)))
+    }
+
+    fn list_replace<'js>(
+        &self,
+        scope: &Scope<'js>,
         obj: u64,
         prop: u32,
         index: u32,
         item: JsValue,
     ) -> Result<bool, HostError> {
-        let JsValue::Object(item) = item else {
-            return Ok(false);
-        };
+        let item = scope.object_of(&item).map(u64_to_obj);
         let engine = self.engine()?;
         let (id, p) = (u64_to_obj(obj), PropIndex(prop));
         engine.note_written(id);
         let replaced = engine
-            .list_replace(id, p, index as usize, u64_to_obj(item))
+            .list_replace(id, p, index as usize, item)
             .map_err(host_err)?;
         if replaced && engine.inner.reload.tracking.get() {
             engine.reload_note_assigned(id, p);
