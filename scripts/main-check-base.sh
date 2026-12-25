@@ -2,8 +2,8 @@
 # Says how much the scheduled main check tests (ci.yml), as `mode=` and, for `check`, `base=`,
 # for $GITHUB_OUTPUT: stdout is teed there, and the runner refuses a line that is not
 # key=value, so stdout holds those lines only and every diagnostic goes to stderr. `verified` is the last main commit a main check passed:
-#   skip    HEAD is `verified`, or a main check already reported it failing: the open
-#           `main-check` issue names it (the next commit to main gets the next look). A check
+#   skip    HEAD is `verified`, or a main check already reported it failing: an open
+#           `main-check` issue says so (the next commit to main gets the next look). A check
 #           that ran on HEAD but never reported (cancelled, or the report itself failed) left no
 #           such mention, so HEAD is checked again.
 #   check   what changed since `verified`: ci_changes.py --mode pr --base <base>
@@ -20,10 +20,11 @@ if ! base=$(gh api "repos/$repo/git/ref/heads/verified" --jq .object.sha 2>/dev/
   echo "mode=all"
   exit 0
 fi
-# The open issue's body and comments, each a report main-check.sh filed with its sha in it.
+# Every open issue's body and comments, for a report main-check.sh filed on HEAD. Its words, not
+# only the sha: a comment also names a commit to say it has the fix, or that jobs passed there.
 # A lookup that fails reads as not reported: checking HEAD twice beats never reporting it.
-if ! reported=$(gh issue list --repo "$repo" --label main-check --state open --limit 1 --json body,comments \
-  --jq "[.[] | .body, .comments[].body | select(contains(\"$head\"))] | length"); then
+if ! reported=$(gh issue list --repo "$repo" --label main-check --state open --limit 100 --json body,comments \
+  --jq "[.[] | .body, .comments[].body | select(contains(\"The main check fails at $head\"))] | length"); then
   echo "::warning::could not read the main-check issue; checking $head" >&2
   reported=0
 fi

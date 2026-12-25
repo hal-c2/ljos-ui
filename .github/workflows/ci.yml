@@ -12,8 +12,9 @@ name: ci
 # shards, and nightly on everything with the jobs that need Qt (qt-types, qt-types-features, gallery). A pass
 # moves `verified` to the commit it checked; a failure opens an issue labelled `main-check` (or
 # comments on the open one) naming the failed jobs and the commits since `verified`
-# (scripts/main-check.sh), which is how a break the quick tier let through gets fixed. A push to
-# main runs only `cache`. Main's ruleset requires `changes`, `docs`, `clippy`,
+# (scripts/main-check.sh), which is how a break the quick tier let through gets fixed. The issue
+# closes when those jobs have run again and passed, so one only the nightly run has waits for a
+# nightly run. A push to main runs only `cache`. Main's ruleset requires `changes`, `docs`, `clippy`,
 # `android-bindings`, `features-build`, `lint`, `acceptance` and `tasks-smoke` by name: a job
 # that skips reports as passed, so the heavy-tier ones keep their names and pass on a pull
 # request by skipping.
@@ -815,8 +816,9 @@ jobs:
           if-no-files-found: ignore
 
   # The main check's verdict (scripts/main-check.sh), read from the jobs it needs: a pass moves
-  # `verified` to the commit it checked and closes the open `main-check` issue, a failure opens
-  # it or comments on it. Not an aggregate a ruleset waits on: it runs only on main's schedules
+  # `verified` to the commit it checked and closes the open `main-check` issue if the jobs that
+  # failed there are among those that ran (a skipped job says nothing of its break), a failure
+  # opens it or comments on it. Not an aggregate a ruleset waits on: it runs only on main's schedules
   # and a dispatch that runs everything, and only when the main check looked at something.
   # The gallery stays out of the verdict: its fuzzing explores and its ratchet waits on qml6,
   # neither is a commit of main breaking, and a red nightly run still shows it.
