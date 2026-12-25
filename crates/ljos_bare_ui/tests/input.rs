@@ -618,6 +618,21 @@ fn a_containment_mask_reaches_no_further_than_a_clip() {
     assert_eq!(log(), "dot left ");
 }
 
+/// An item that clips is cut to its rectangle itself, too.
+#[test]
+fn a_containment_mask_reaches_no_further_than_the_items_own_clip() {
+    let app = load(MASKED);
+    let log = || app.read("root", "log").to_js_string().as_str().to_owned();
+    app.engine
+        .write_by_name(app.find("dot"), "clip", Value::Bool(true))
+        .expect("clip");
+    app.tap(85, 110);
+    app.tap(135, 135);
+    assert_eq!(log(), "");
+    app.tap(110, 110);
+    assert_eq!(log(), "dot ");
+}
+
 /// A `Tap` waiting for a mouse, for a pointer that is no finger, or for
 /// Control held takes no finger: the panel is a touch screen and no key is
 /// held on it.

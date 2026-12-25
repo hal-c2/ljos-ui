@@ -69,6 +69,28 @@ pub(crate) fn in_bounds(engine: &Engine, item: ObjectId, p: Point) -> bool {
     p.x >= 0.0 && p.y >= 0.0 && p.x < w && p.y < h
 }
 
+/// Whether the clips of the items `item` is in let the pointer through to
+/// it at `pos`, in the scene: for who finds an item by itself, not from the
+/// top down or in the frame, where the clips have been seen to. Untracked.
+pub(crate) fn clips_let_through(engine: &Engine, item: ObjectId, pos: Point) -> bool {
+    engine.untrack(|| {
+        let mut cur = engine.visual_parent(item);
+        // Bounded so a corrupt parent cycle cannot hang.
+        for _ in 0..4096 {
+            let Some(o) = cur.filter(|o| is_item(engine, *o)) else {
+                return true;
+            };
+            if engine.read(o, Item::CLIP.index).to_boolean()
+                && !in_bounds(engine, o, crate::scene::local_point(engine, o, pos))
+            {
+                return false;
+            }
+            cur = engine.visual_parent(o);
+        }
+        true
+    })
+}
+
 /// What decides for `item`, none for itself. A mask that was destroyed is
 /// none.
 fn mask_of(engine: &Engine, item: ObjectId) -> Option<ObjectId> {

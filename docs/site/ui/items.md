@@ -91,7 +91,7 @@ An item is pressed, hovered and dropped on inside its rectangle. Set `containmen
 - Another `Item`. Its `x`, `y`, `width` and `height` are read in the masked item's coordinates, and it need not be visible. A `Shape` with `containsMode: Shape.FillContains` masks by its paths.
 - Any object with a `contains(p: point): bool` function.
 
-A mask can reach outside the item, which gives a small item a target that is easier to hit. It never reaches past an ancestor's `clip`, and it does not change where the item's children are pressed.
+A mask can reach outside the item, which gives a small item a target that is easier to hit. It never reaches past the item's own `clip` or an ancestor's, and it does not change where the item's children are pressed.
 
 ```ljos
 import Ljos.Ui
