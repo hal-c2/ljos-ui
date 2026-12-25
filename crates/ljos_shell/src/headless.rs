@@ -17,6 +17,7 @@ use std::rc::Rc;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
+#[cfg(feature = "mcp")]
 use ljos_controls::WindowSystem;
 use ljos_egui::ResizeMode;
 use ljos_engine::{Engine, ObjectId};
@@ -27,7 +28,7 @@ use crate::desktop::{
     REST_BEFORE_COLLECTING, earlier, use_fonts,
 };
 use crate::platform::Display;
-use crate::{Hosting, Setup, SetupError, ShellApp, ShellConfig, ShellError};
+use crate::{Exit, Hosting, Setup, SetupError, ShellApp, ShellConfig, ShellError};
 
 thread_local! {
     /// Whether the loop's pass runs on this thread: egui asks for passes
@@ -136,7 +137,7 @@ impl Alarm {
 pub(crate) fn run<M: Send + 'static>(
     config: ShellConfig,
     setup: impl FnOnce(&mut Setup<'_, M>) -> Result<ObjectId, SetupError> + 'static,
-) -> Result<(), ShellError> {
+) -> Result<Exit, ShellError> {
     #[cfg(feature = "mcp")]
     let began = Instant::now();
     let desktop_font = config
@@ -198,8 +199,7 @@ pub(crate) fn run<M: Send + 'static>(
         #[cfg(feature = "mcp")]
         began,
     };
-    headless.run();
-    Ok(())
+    Ok(headless.run())
 }
 
 /// The context of the scene's passes. A repaint asked of it from another
@@ -253,9 +253,9 @@ struct Headless<M> {
 }
 
 impl<M: Send + 'static> Headless<M> {
-    /// Runs until the application quits (`Qt.quit()`). There is no last
-    /// window to close.
-    fn run(&mut self) {
+    /// Runs until the application quits (`Qt.quit()`, `Qt.exit()`), and
+    /// says with which code. There is no last window to close.
+    fn run(&mut self) -> Exit {
         let engine = Rc::clone(self.app.engine());
         self.alarm.set(Instant::now(), Why::Start);
         loop {
@@ -281,8 +281,7 @@ impl<M: Send + 'static> Headless<M> {
                 });
             }
             if engine.quit_requested() {
-                WindowSystem::of(&engine).ending(&engine);
-                return;
+                return self.app.end();
             }
             self.settle(&engine);
         }

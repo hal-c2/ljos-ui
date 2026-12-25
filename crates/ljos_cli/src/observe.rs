@@ -131,7 +131,9 @@ impl Observe {
                     vec![("tokenFile".to_owned(), Value::from(file.as_str()))],
                 )
                 .map_err(|e| e.to_string())?)
-        })?;
+        })
+        // The observer's own window asks for no code.
+        .map(drop)?;
         Ok(())
     }
 }

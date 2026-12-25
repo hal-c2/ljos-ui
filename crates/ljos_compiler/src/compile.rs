@@ -3529,7 +3529,7 @@ pub(crate) const CHAIN_THIS: &str = "__ljos_t";
 pub(crate) const SINGLETON: &str = "__ljos_single";
 
 /// The members of `Qt` that read an address from the file that asks.
-const MAKERS: [&str; 3] = ["createComponent", "createQmlObject", "resolvedUrl"];
+pub(crate) const MAKERS: [&str; 3] = ["createComponent", "createQmlObject", "resolvedUrl"];
 
 /// The export the runtime calls with the address of the module's file.
 const AT: &str = "__ljos_at";

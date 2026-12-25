@@ -36,7 +36,7 @@
 //! long a trial runs before it is promoted.
 
 use std::cell::RefCell;
-use std::process::ExitCode;
+use std::process::{ExitCode, Termination as _};
 use std::rc::Rc;
 
 use ljos::prelude::*;
@@ -138,14 +138,17 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    if let Err(e) = ran {
-        eprintln!("packed_log: {e}");
-        return ExitCode::FAILURE;
-    }
+    let exit = match ran {
+        Ok(exit) => exit,
+        Err(e) => {
+            eprintln!("packed_log: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
     if let Some(engine) = kept.borrow_mut().take() {
         println!("kept {} entries", engine.take_log().len());
     }
-    ExitCode::SUCCESS
+    exit.report()
 }
 
 fn make(setup: &mut ljos::Setup<'_, ()>, root: &str) -> Result<ObjectId, ljos::SetupError> {

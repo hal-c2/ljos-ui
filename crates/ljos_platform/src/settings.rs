@@ -548,9 +548,12 @@ pub fn keep(engine: &Engine, section: &str, key: &str, value: Value) {
     *file.pending_text.borrow_mut() = Some(file.render(engine));
 }
 
-/// Writes what [`keep`] kept, if anything changed.
+/// Writes what [`keep`] kept, and what a `Settings` would otherwise write
+/// once nothing had changed for a while.
 pub fn write_kept(engine: &Engine) {
-    if let Some(file) = application_file(engine) {
+    let files = engine.extension::<SettingsFiles>();
+    let files: Vec<_> = files.files.borrow().values().cloned().collect();
+    for file in files {
         write_now(engine, &file);
     }
 }

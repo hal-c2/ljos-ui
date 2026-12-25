@@ -510,7 +510,7 @@ Feature: No Qt global in a file of Ljós's API
 
     @api-QtQml.Qt.exit
     @ljos-only @headless
-    Scenario: A file that exits with a code other than 0 stays Qt's
+    Scenario: A file that exits with a code does so through App
       Given the file "Failing.qml":
         """qml
         import QtQuick
@@ -520,23 +520,10 @@ Feature: No Qt global in a file of Ljós's API
         }
         """
       When the author runs "ljos migrate --write ."
-      Then the command prints:
-        """
-        kept ./Failing.qml:4:25: `Qt.exit` with a code other than 0 has no home in Ljós's API yet: `App.exit` does not carry the code to the process
-        1 files, 0 lowered, 1 kept
-        """
-
-    @ljos-only
-    Scenario: App.exit with a code other than 0 says the code does not reach the process
-      Given the QML:
-        """ljos
-        import Ljos.Ui
-        import Ljos.Core
-        Item {
-          Component.onCompleted: App.exit(3)
-        }
-        """
-      Then the log has a warning matching "App\.exit\(3\): the code does not reach the process yet"
+      Then the command's output mentions "lowered ./Failing.qml"
+      And the command's output mentions "1 files, 1 lowered, 0 kept"
+      And the file "Failing.ljos" mentions "App.exit(0)"
+      And the file "Failing.ljos" mentions "App.exit(code)"
 
   Rule: A word of a string or a comment names nothing
 

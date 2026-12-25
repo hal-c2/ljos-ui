@@ -13,7 +13,7 @@ use oxc_parser::{Parser, ParserReturn};
 use oxc_span::{SourceType, Span};
 
 use crate::attached::{Attached, attached_edits};
-use crate::compile::{HELD, PLACE, VALUE_AT, VALUE_HELD, VALUE_IN};
+use crate::compile::{HELD, MAKERS, PLACE, VALUE_AT, VALUE_HELD, VALUE_IN};
 use crate::js::{Edit, ValueSource};
 
 pub(crate) mod directives;
@@ -113,14 +113,7 @@ pub(crate) fn lower_for(
     // this function with that file's address, and the script's `Qt` is
     // the one that knows it (`__ljos_qt`, incubator/dynamic.rs). Written on
     // the first line, so the text's own lines do not move.
-    let qt = if ["createComponent", "createQmlObject", "resolvedUrl"]
-        .iter()
-        .any(|maker| text.contains(maker))
-    {
-        "const Qt = globalThis.__ljos_qt(__ljos_url);"
-    } else {
-        ""
-    };
+    let qt = own_qt(&text);
     let source = format!(
         "(function (__ljos_url, __ljos_imports, {SCOPE}) {{{qt}{text}\n;return {{ {} }};\n}})",
         members.join(", ")
@@ -381,19 +374,24 @@ fn attached_reads<'m>(
         .collect()
 }
 
+/// The `Qt` of a script that asks it something its answer to which depends
+/// on the file that asks; nothing for any other. The whole name is looked
+/// for where a common word is part of it (`list.includes(…)`).
+fn own_qt(text: &str) -> &'static str {
+    let asks = MAKERS.iter().any(|maker| text.contains(maker)) || text.contains("Qt.include");
+    if asks {
+        "const Qt = globalThis.__ljos_qt(__ljos_url);"
+    } else {
+        ""
+    }
+}
+
 /// A TypeScript module, its types erased. It is made once, whoever
 /// imports it, as an ECMAScript module is, and its importers read what it
 /// exports and write none of it.
 fn lower_module(path: &str, key: &str, source: &str) -> Script {
     let erased = module::erase(key, source);
-    let qt = if ["createComponent", "createQmlObject", "resolvedUrl"]
-        .iter()
-        .any(|maker| erased.text.contains(maker))
-    {
-        "const Qt = globalThis.__ljos_qt(__ljos_url);"
-    } else {
-        ""
-    };
+    let qt = own_qt(&erased.text);
     // Every module has `controller` (docs/DIALECT.md §4.20): its spec is
     // the Controller's, which the file made of it reads.
     let maker = if crate::controller::uses_maker(key, source) {

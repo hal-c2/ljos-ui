@@ -157,11 +157,13 @@ module Ljos
 		signal fileChanged
 		signal lineChanged
 	type Ljos.SystemMenuAttached SystemMenuAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Role TextHeuristicRole=0 NoRole=1 WindowRole=2 CutRole=3 CopyRole=4 PasteRole=5 SelectAllRole=6 UndoRole=7 RedoRole=8 FullScreenRole=9 MinimizeRole=10 ZoomRole=11 BringAllToFrontRole=12
 		prop role Role
 		signal roleChanged
 	type Ljos.SystemToolBarAttached SystemToolBarAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Style Automatic=0 Unified=1 Preference=2
 		enum Space NoSpace=0 FlexibleSpace=1 FixedSpace=2
@@ -1244,6 +1246,7 @@ module Ljos.Controls.Fluent.impl
 		prop modal QtQml.bool named
 		signal modalChanged
 	type Ljos.Controls.Fluent.impl.FluentLookScope FluentLookScope
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop scheme Ljos.Controls.Fluent.FluentScheme named pointer readonly
 		signal schemeChanged
@@ -2096,6 +2099,7 @@ module Ljos.Controls.Material
 	type Ljos/Controls/Material/WeekNumberColumn.qml WeekNumberColumn
 		prototype QtQuick.Templates.AbstractWeekNumberColumn named
 	type Ljos.Controls.Material.MaterialScope MaterialScope
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop dark QtQml.bool named
 		prop seed QtQuick.color named
@@ -3041,6 +3045,7 @@ module Ljos.Controls.Windows.impl
 		attached Ljos.Controls.Windows.impl.WindowsLookScope
 		is uncreatable
 	type Ljos.Controls.Windows.impl.WindowsLookScope WindowsLookScope
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop scheme Ljos.Controls.Windows.WindowsScheme named pointer readonly
 		signal schemeChanged
@@ -3553,6 +3558,7 @@ module Ljos.Controls.iOS.impl
 		prop modal QtQml.bool named
 		signal modalChanged
 	type Ljos.Controls.iOS.impl.IOSLookScope IOSLookScope
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop scheme Ljos.Controls.iOS.IOSScheme named pointer readonly
 		signal schemeChanged
@@ -4073,6 +4079,7 @@ module Ljos.Controls.macOS.impl
 	type Ljos/Controls/macOS/impl/PopupExit.qml PopupExit
 		prototype QtQuick.Transition named
 	type Ljos.Controls.macOS.impl.MacOSLookScope MacOSLookScope
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop scheme Ljos.Controls.macOS.MacOSScheme named pointer readonly
 		signal schemeChanged
@@ -4556,6 +4563,7 @@ module Ljos.Design
 		signal displayLineHeightChanged
 		signal displayWeightChanged
 	type Ljos.Design.AppearanceScope AppearanceScope
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop dark QtQml.bool named
 		prop accent QtQuick.color named
@@ -6008,6 +6016,7 @@ module Ljos.Ui
 		signal enabledChanged
 		signal activeValueChanged
 	type Ljos.Ui.DragAttached DragAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum DragType None=0 Automatic=1 Internal=2
 		enum Axis XAxis=1 YAxis=2 XAndYAxis=3 XandYAxis=3
@@ -6122,6 +6131,7 @@ module Ljos.Ui
 		method itemAtIndex
 		method forceLayout
 	type Ljos.Ui.ItemViewAttached ItemViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop view QtQuick.Flickable named pointer readonly
 		prop isCurrentItem QtQml.bool named readonly
@@ -7193,12 +7203,15 @@ module QtQml
 		method formatTime
 		method hsla
 		method hsva
+		method include
 		prop inputMethod QtQml.QtObject named readonly
 		method isQtObject
 		method lighter
 		method locale
 		method matrix4x4
 		method md5
+		prop objectName QtQml.string named
+		signal objectNameChanged
 		method openUrlExternally
 		prop platform QtQml.QtObject named readonly
 		method point
@@ -7212,6 +7225,7 @@ module QtQml
 		prop styleHints QtQml.QtObject named readonly
 		method tint
 		prop uiLanguage QtQml.string named
+		signal uiLanguageChanged
 		method url
 		method vector2d
 		method vector3d
@@ -7309,6 +7323,7 @@ module QtQml
 		signal message messageObject:var
 		method sendMessage
 	type QtQml.ComponentAttached ComponentAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		signal completed
 		signal destruction
@@ -7543,6 +7558,7 @@ module QtQml.Models
 		prop value QtQml.var named reset
 		signal valueChanged
 	type QtQml.Models.DelegateModelAttached DelegateModelAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop model QtQml.QtObject named pointer readonly
 		prop groups QtQml.var named
@@ -7559,6 +7575,7 @@ module QtQml.Models
 		signal itemsIndexChanged
 		signal persistedItemsIndexChanged
 	type QtQml.Models.ObjectModelAttached ObjectModelAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop index QtQml.int named readonly
 		signal indexChanged
@@ -10060,6 +10077,7 @@ module QtQuick
 	type QtQuick.YAnimator YAnimator
 		prototype QtQuick.Animator named
 	type QtQuick.AccessibleAttached AccessibleAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 Banner=61441 Main=61442 Navigation=61443 ContentInfo=61444 Search=61445 UserRole=65535 PushButton=43
 		enum AnnouncementPoliteness Polite=0 Assertive=1
@@ -10199,6 +10217,7 @@ module QtQuick
 		signal rightChanged
 		signal bottomChanged
 	type QtQuick.DragAttached DragAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum DragType None=0 Automatic=1 Internal=2
 		enum Axis XAxis=1 YAxis=2 XAndYAxis=3 XandYAxis=3
@@ -10361,6 +10380,7 @@ module QtQuick
 		method itemAtIndex
 		method forceLayout
 	type QtQuick.ItemViewAttached ItemViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop view QtQuick.Flickable named pointer readonly
 		prop isCurrentItem QtQml.bool named readonly
@@ -10443,6 +10463,7 @@ module QtQuick
 		signal textureSizeChanged
 		signal sourceRectChanged
 	type QtQuick.KeyNavigationAttached KeyNavigationAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Priority BeforeItem=0 AfterItem=1
 		prop left QtQml.QtObject named pointer
@@ -10460,6 +10481,7 @@ module QtQuick
 		signal backtabChanged
 		signal priorityChanged
 	type QtQuick.KeysAttached KeysAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Priority BeforeItem=0 AfterItem=1
 		prop enabled QtQml.bool named
@@ -10511,6 +10533,7 @@ module QtQuick
 		signal volumeUpPressed event:KeyEvent
 		signal yesPressed event:KeyEvent
 	type QtQuick.LayoutMirroringAttached LayoutMirroringAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop enabled QtQml.bool named reset
 		prop childrenInherit QtQml.bool named
@@ -10579,6 +10602,7 @@ module QtQuick
 		prototype QtQml.QtObject named
 		is uncreatable
 	type QtQuick.PathViewAttached PathViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop view QtQml.QtObject named pointer readonly
 		prop isCurrentItem QtQml.bool named readonly
@@ -10589,6 +10613,7 @@ module QtQuick
 		signal currentItemChanged
 		signal pathChanged
 	type QtQuick.PositionerAttached PositionerAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop index QtQml.int named readonly
 		prop isFirstItem QtQml.bool named readonly
@@ -10607,10 +10632,12 @@ module QtQuick
 		signal dashChanged
 		signal dashOffsetChanged
 	type QtQuick.SafeAreaAttached SafeAreaAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop margins QtQuick.SafeMargins pointer readonly
 		prop additionalMargins QtQuick.SafeAdditionalMargins pointer readonly
 	type QtQuick.ScreenAttached ScreenAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop name QtQml.string named readonly
 		prop manufacturer QtQml.string named readonly
@@ -10647,6 +10674,7 @@ module QtQuick
 		method angleBetween returns:int
 		method points returns:real
 	type QtQuick.TableViewAttached TableViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop view QtQml.QtObject named pointer readonly
 		prop editDelegate QtQml.Component named pointer
@@ -10758,6 +10786,7 @@ module QtQuick
 		method positionToRectangle
 		method isRightToLeft returns:bool
 	type QtQuick.ViewTransitionAttached ViewTransitionAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop item QtQml.QtObject named pointer readonly
 		prop index QtQml.int named readonly
@@ -10770,6 +10799,7 @@ module QtQuick
 		signal targetItemsChanged
 		signal targetIndexesChanged
 	type QtQuick.WindowAttached WindowAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Visibility Hidden=0 AutomaticVisibility=1 Windowed=2 Minimized=3 Maximized=4 FullScreen=5
 		prop activeFocusItem QtQml.QtObject named pointer readonly
@@ -10898,6 +10928,7 @@ module QtQuick.Controls
 		attached QtQuick.Controls.ContextMenuAttached
 		is uncreatable
 	type QtQuick.Controls.ContextMenuAttached ContextMenuAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop menu QtQuick.Controls.Basic.Menu named pointer
 		signal menuChanged
@@ -12052,6 +12083,7 @@ module QtQuick.Controls.Material
 	type QtQuick/Controls/Material/VerticalHeaderViewDelegate.qml VerticalHeaderViewDelegate
 		prototype QtQuick.Templates.HeaderViewDelegate named
 	type QtQuick.Controls.Material.MaterialAttached MaterialAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Theme Light=0 Dark=1 System=2
 		enum Variant Normal=0 Dense=1
@@ -12329,6 +12361,7 @@ module QtQuick.Controls.Universal
 		enum Theme Light=0 Dark=1 System=2
 		enum Color Lime=0 Green=1 Emerald=2 Teal=3 Cyan=4 Cobalt=5 Indigo=6 Violet=7 Pink=8 Magenta=9 Crimson=10 Red=11 Orange=12 Amber=13 Yellow=14 Brown=15 Olive=16 Steel=17 Mauve=18 Taupe=19
 	type QtQuick.Controls.Universal.UniversalAttached UniversalAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Theme Light=0 Dark=1 System=2
 		enum Color Lime=0 Green=1 Emerald=2 Teal=3 Cyan=4 Cobalt=5 Indigo=6 Violet=7 Pink=8 Magenta=9 Crimson=10 Red=11 Orange=12 Amber=13 Yellow=14 Brown=15 Olive=16 Steel=17 Mauve=18 Taupe=19
@@ -14716,6 +14749,7 @@ module QtQuick.Layouts
 		signal currentIndexChanged
 		signal countChanged
 	type QtQuick.Layouts.LayoutAttached LayoutAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop fillWidth QtQml.bool named
 		prop fillHeight QtQml.bool named
@@ -15543,6 +15577,7 @@ module QtQuick.Templates
 		method removeAction
 	type QtQuick.Templates.ApplicationWindow ApplicationWindow
 		prototype QtQuick.Window named
+		attached QtQuick.Templates.ApplicationWindowAttached
 		default contentData
 		prop font QtQuick.font named reset
 		prop locale QtQml.var named reset
@@ -16734,14 +16769,20 @@ module QtQuick.Templates
 		signal colorChanged
 		signal cacheChanged
 	type QtQuick.Templates.ActionGroupAttached ActionGroupAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop group QtQml.QtObject named pointer
 		signal groupChanged
+	type QtQuick.Templates.ApplicationWindowAttached ApplicationWindowAttached
+		prototype QtQuick.Templates.WindowAttached
+		is uncreatable
 	type QtQuick.Templates.ButtonGroupAttached ButtonGroupAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop group QtQml.QtObject named pointer
 		signal groupChanged
 	type QtQuick.Templates.DialogButtonBoxAttached DialogButtonBoxAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Position Header=0 Footer=1
 		enum ButtonLayout WinLayout=0 MacLayout=1 KdeLayout=2 GnomeLayout=3 AndroidLayout=4
@@ -16769,6 +16810,7 @@ module QtQuick.Templates
 		prop textRole QtQml.string named
 		signal textRoleChanged
 	type QtQuick.Templates.OverlayAttached OverlayAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop overlay QtQuick.Item named pointer readonly
 		prop modal QtQml.Component named pointer
@@ -16799,24 +16841,28 @@ module QtQuick.Templates
 		signal implicitHandleWidthChanged
 		signal implicitHandleHeightChanged
 	type QtQuick.Templates.ScrollBarAttached ScrollBarAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop horizontal QtQuick.Templates.ScrollBar named pointer
 		prop vertical QtQuick.Templates.ScrollBar named pointer
 		signal horizontalChanged
 		signal verticalChanged
 	type QtQuick.Templates.ScrollIndicatorAttached ScrollIndicatorAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop horizontal QtQuick.Templates.ScrollIndicator named pointer
 		prop vertical QtQuick.Templates.ScrollIndicator named pointer
 		signal horizontalChanged
 		signal verticalChanged
 	type QtQuick.Templates.SelectionRectangleAttached SelectionRectangleAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop control QtQuick.Templates.SelectionRectangle named pointer readonly
 		prop dragging QtQml.bool named readonly
 		signal controlChanged
 		signal draggingChanged
 	type QtQuick.Templates.SplitHandleAttached SplitHandleAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop hovered QtQml.bool named readonly
 		prop pressed QtQml.bool named readonly
@@ -16833,6 +16879,7 @@ module QtQuick.Templates
 		signal stepSizeChanged
 		signal collapsedChanged
 	type QtQuick.Templates.SplitViewAttached SplitViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop view QtQml.QtObject named pointer readonly
 		prop minimumWidth QtQml.real named reset
@@ -16853,6 +16900,7 @@ module QtQuick.Templates
 		signal fillWidthChanged
 		signal fillHeightChanged
 	type QtQuick.Templates.StackViewAttached StackViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Status Inactive=0 Deactivating=1 Activating=2 Active=3
 		enum LoadBehavior DontLoad=0 ForceLoad=1
@@ -16871,11 +16919,13 @@ module QtQuick.Templates
 		signal deactivating
 		signal removed
 	type QtQuick.Templates.SwipeDelegateAttached SwipeDelegateAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop pressed QtQml.bool named readonly
 		signal pressedChanged
 		signal clicked
 	type QtQuick.Templates.SwipeViewAttached SwipeViewAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop index QtQml.int named readonly
 		prop isCurrentItem QtQml.bool named readonly
@@ -16888,6 +16938,7 @@ module QtQuick.Templates
 		signal isPreviousItemChanged
 		signal viewChanged
 	type QtQuick.Templates.TabBarAttached TabBarAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Position Header=0 Footer=1
 		prop index QtQml.int named readonly
@@ -16897,10 +16948,12 @@ module QtQuick.Templates
 		signal tabBarChanged
 		signal positionChanged
 	type QtQuick.Templates.TextAreaAttached TextAreaAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop flickable QtQuick.Templates.TextArea named pointer
 		signal flickableChanged
 	type QtQuick.Templates.ToolTipAttached ToolTipAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop text QtQml.string named
 		prop delay QtQml.int named
@@ -16915,11 +16968,30 @@ module QtQuick.Templates
 		method show
 		method hide
 	type QtQuick.Templates.TumblerAttached TumblerAttached
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop tumbler QtQml.QtObject named pointer readonly
 		prop displacement QtQml.real named readonly
 		signal tumblerChanged
 		signal displacementChanged
+	type QtQuick.Templates.WindowAttached WindowAttached
+		prototype QtQml.QtObject named
+		is uncreatable
+		enum Visibility Hidden=0 AutomaticVisibility=1 Windowed=2 Minimized=3 Maximized=4 FullScreen=5
+		prop activeFocusItem QtQml.QtObject named pointer readonly
+		prop active QtQml.bool named readonly
+		prop window QtQml.QtObject named pointer readonly
+		prop contentItem QtQml.QtObject named pointer readonly
+		prop width QtQml.int named readonly
+		prop height QtQml.int named readonly
+		prop visibility Visibility readonly
+		signal activeFocusItemChanged
+		signal activeChanged
+		signal windowChanged
+		signal contentItemChanged
+		signal widthChanged
+		signal heightChanged
+		signal visibilityChanged
 
 module QtQuick.Timeline
 	Keyframe QtQuick.Timeline.Keyframe

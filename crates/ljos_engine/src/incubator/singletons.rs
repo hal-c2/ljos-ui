@@ -500,6 +500,19 @@ impl Engine {
             .collect()
     }
 
+    /// The singletons the engine made, for a window or for itself, in the
+    /// order their types were first read.
+    pub(crate) fn singletons_made(&self) -> Vec<ObjectId> {
+        let all = self.extension::<Singletons>();
+        let entries = all.entries.borrow();
+        let made = entries.iter().filter(|e| !e.given);
+        made.filter_map(|e| match e.state {
+            State::Made { obj, .. } => Some(obj),
+            _ => None,
+        })
+        .collect()
+    }
+
     fn singleton_type<T: LjosSingleton>(&self) -> Result<TypeRef, EngineError> {
         let meta = T::static_meta();
         let all = self.extension::<Singletons>();

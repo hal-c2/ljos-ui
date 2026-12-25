@@ -49,7 +49,7 @@ fn an_app_runs_headless_until_it_quits() {
         // the run has returned, after the timer fired on the real clock.
         let kept = Rc::new(RefCell::new(None));
         let out = Rc::clone(&kept);
-        ljos::App::new("Headless")
+        let exit = ljos::App::new("Headless")
             .size(64.0, 48.0)
             .source(compile(MAIN))
             .run_headless_with(move |setup| {
@@ -61,6 +61,7 @@ fn an_app_runs_headless_until_it_quits() {
                 Ok(root)
             })
             .expect("the headless run");
+        assert_eq!(exit.code(), 0);
         let (engine, root) = kept.borrow_mut().take().expect("the setup ran");
         let platform = engine
             .read_by_name(root, "platform")
@@ -75,10 +76,26 @@ fn an_app_runs_headless_until_it_quits() {
 #[test]
 fn an_app_with_a_root_runs_headless() {
     within_limit(|| {
-        ljos::App::new("Headless")
+        let exit = ljos::App::new("Headless")
             .source(compile(MAIN))
             .root("Main")
             .run_headless()
             .expect("the headless run");
+        assert_eq!(exit, ljos::Exit::default());
     });
+}
+
+#[test]
+fn a_run_returns_the_code_the_application_ends_with() {
+    let code = within_limit(|| {
+        ljos::App::new("Headless")
+            .source(compile(
+                "import QtQuick\nItem { Component.onCompleted: Qt.exit(3) }\n",
+            ))
+            .root("Main")
+            .run_headless()
+            .expect("the headless run")
+            .code()
+    });
+    assert_eq!(code, 3);
 }

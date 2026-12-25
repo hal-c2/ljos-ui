@@ -322,9 +322,6 @@ pub enum Cause {
     /// `Qt.application` handed on whole, as a target or a value: `App` is
     /// the application read member by member, not the object.
     QtApplicationWhole,
-    /// `Qt.exit` given a code not written as 0, which `App.exit` does not
-    /// carry to the process yet.
-    QtExitCode,
     /// `Qt.createComponent` or `Qt.createQmlObject` given other than the
     /// arguments `Component.load` and `Component.createFromText` take.
     QtMakerArguments {
@@ -979,9 +976,6 @@ impl fmt::Display for Cause {
                     "createComponent" => "one address (a mode, a parent, a module)",
                     _ => "a text, a parent and a place",
                 }
-            ),
-            Cause::QtExitCode => f.write_str(
-                "`Qt.exit` with a code other than 0 has no home in Ljós's API yet: `App.exit` does not carry the code to the process",
             ),
             Cause::RenamedToGlobal { name, new } => write!(
                 f,

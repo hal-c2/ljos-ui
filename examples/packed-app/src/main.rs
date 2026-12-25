@@ -29,7 +29,7 @@ mod modules {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-use std::process::ExitCode;
+use std::process::{ExitCode, Termination as _};
 
 // Naming the crate is what links it: rustc then finds `ljos` inside the
 // shared runtime and takes it from there instead of linking its own copy.
@@ -75,7 +75,7 @@ fn main() -> ExitCode {
         app.run()
     };
     match ran {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(exit) => exit.report(),
         Err(e) => {
             eprintln!("packed-app: {e}");
             ExitCode::FAILURE

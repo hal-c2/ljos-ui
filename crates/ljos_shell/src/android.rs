@@ -802,6 +802,18 @@ where
         }
     }
 
+    /// The application asked to quit.
+    fn end(&self, host: &mut RelayControl<'_, NativeWindow>) {
+        if let Stage::Running(app) = &self.stage {
+            // Nothing on Android reads the code of a process.
+            let _ = app.end();
+        }
+        // Before the activity is asked to finish, so that it is known once
+        // it has.
+        QUITTING.store(true, Ordering::Release);
+        host.exit();
+    }
+
     /// When the loop wakes by itself next: the scene's next frame, or
     /// what another thread asked for. Without a surface, what is due now
     /// runs here as a pass that is not drawn; the relay draws only into a
@@ -831,10 +843,7 @@ where
         );
         self.last_undrawn = last;
         match turned {
-            Turned::Quit => {
-                QUITTING.store(true, Ordering::Release);
-                host.exit();
-            }
+            Turned::Quit => self.end(host),
             // With nothing to draw into, no frame is owed.
             Turned::Sleep(at) => {
                 host.wake_at(at);
@@ -989,10 +998,7 @@ where
             Event::Wake | Event::User(Message::Wake) => self.want_pass(host),
             Event::AboutToWait => {
                 if self.quit_requested() {
-                    // Before the activity is asked to finish, so that it
-                    // is known once it has.
-                    QUITTING.store(true, Ordering::Release);
-                    host.exit();
+                    self.end(host);
                 } else {
                     self.tell_back_taken(host);
                     self.tell_keyboard(host);

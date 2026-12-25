@@ -158,9 +158,7 @@ The rest is in `git log`.
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.
 - `Qt` has `url`, `md5`, `escapeHtml`, `exit`, `enumStringToValue`,
-  `enumValueToString` and `enumValueToStrings`. `Qt.exit(code)` ends the
-  program as `Qt.quit()` does; the code does not reach the process yet, and
-  a warning says so.
+  `enumValueToString` and `enumValueToStrings`.
 - A repeating `Timer` whose `interval` is 0 no longer triggers every
   millisecond: as in Qt, there is no time between its runs, so there are
   none but the one `triggeredOnStart` asks for. A program that counted on
@@ -174,6 +172,37 @@ The rest is in `git log`.
   `children.push()` does. A type of its own with such a list marks it
   `#[ljos(placed)]`. An override layer (`push_override`) on a list with an
   append hook is refused with `EngineError::HeldList`: use `cover_list`.
+- `Qt` is an object, as in Qt: it has `objectName`, `objectNameChanged` and
+  `uiLanguageChanged`, `String(Qt)` names it and `Qt.isQtObject(Qt)` is
+  true. `Qt.include()` throws and says to import the file.
+- An object lists its members: `Object.keys(item)`, `Object.entries`,
+  `Object.hasOwn`, `for…in`, `in` and a spread give the properties, signals
+  and methods its types declare, as `hasOwnProperty` already told, and a
+  group (`anchors`, `border`) and an attached object give theirs. Before,
+  they gave nothing, so code that copied `{ ...item }` got an empty object
+  and now gets the members. Listing them reads none of them.
+- `Qt.isQtObject` is true for QML's own objects only, not for a script's
+  object with a `destroy` of its own, and `anchors.toString()` names the
+  group's type.
+- A `real` that goes to a string property is written as Qt writes it, the
+  shorter of `1e+06` and `1000000`, however it gets there: a binding, a
+  script, an alias, a model's role, code compiled ahead of time. A number a
+  script holds as a whole number keeps its digits, and a `string` parameter
+  of a function, method or signal takes JavaScript's text, as in Qt.
+- A ComboBox whose `valueRole` is `modelData` gives the one field of a row
+  that has one, as its `textRole` does.
+- `Text.fontInfo` tells the font a text is shown in, and `ljos check` types
+  a bare `toString()` in a Ljós file.
+- `Qt.exit(code)` and `App.exit(code)` end the application with a code.
+  `run`, `run_headless` and `App`'s `run` methods return it as an `Exit`
+  where they returned `()`: a `main` that ends with one of them returns
+  `Result<ljos::Exit, ljos::ShellError>`, and the process ends with the
+  code. `ljos run` ends with it too. A shell of your own reads
+  `Engine::exit_code` where it reads `quit_requested`.
+- `Component.onDestruction` runs when the application ends, for the root and
+  what it owns and then for the singletons, as in Qt. What it changes in a
+  `Settings` is written. `WindowSystem::ending` takes the roots a shell
+  shows.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them

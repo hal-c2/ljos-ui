@@ -22,7 +22,7 @@ use ljos_compiler::{Alias, Aliases};
 use ljos_design::theme::Theme;
 use ljos_engine::{Engine, TypeDump};
 use ljos_mcp_core::{Cap, CapSet};
-use ljos_shell::{InspectorAccess, InspectorOptions, Report, Setup, SetupError, ShellConfig};
+use ljos_shell::{Exit, InspectorAccess, InspectorOptions, Report, Setup, SetupError, ShellConfig};
 
 use crate::demand::{OnDemand, Say};
 use crate::render::Compat;
@@ -630,7 +630,7 @@ fn launch(
     headless: bool,
     config: ShellConfig,
     setup: impl FnOnce(&mut Setup<'_, ()>) -> Result<ljos_engine::ObjectId, SetupError> + 'static,
-) -> Result<(), ljos_shell::ShellError> {
+) -> Result<Exit, ljos_shell::ShellError> {
     if headless {
         ljos_shell::run_headless(config, setup)
     } else {
@@ -729,7 +729,7 @@ impl Run {
         read.chain(write).collect()
     }
 
-    pub fn run(self) -> anyhow::Result<()> {
+    pub fn run(self) -> anyhow::Result<Exit> {
         let (dir, key) = match &self.project {
             Some(project) => entry_in(&self.file, project)?,
             None => entry(&self.file)?,
@@ -824,7 +824,7 @@ impl Run {
             let main = dir.join(&entry_file);
             let project = self.project.is_some().then(|| dir.clone());
             let resources = dir.clone();
-            launch(headless, config, move |setup| {
+            Ok(launch(headless, config, move |setup| {
                 starter.follow(setup)?;
                 // Every module qml6 would have; databases where Qt keeps them.
                 crate::render::register_modules(setup.engine());
@@ -868,7 +868,7 @@ impl Run {
                 }
                 crate::stderr::line(&format!("ljos: watching {}", dir.display()));
                 Ok(root)
-            })?;
+            })?)
         } else {
             // The project compiles while the window system and the drivers
             // start. It still stops the run before a window opens: windows
@@ -961,9 +961,8 @@ impl Run {
             if let Some(Err(error)) = compiling.borrow_mut().take().map(compiled) {
                 return Err(error);
             }
-            ran?;
+            Ok(ran?)
         }
-        Ok(())
     }
 }
 

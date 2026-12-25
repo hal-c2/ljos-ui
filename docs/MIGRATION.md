@@ -455,8 +455,18 @@ ljos::App::new("Hello")
     .source(ljos::include_qml!("qml.pack"))
     .root("Main")
     .run()
-    .unwrap();
 ```
+
+`run` returns what the application ended with (`ljos::Exit`): a `main`
+that returns it, as `Result<ljos::Exit, ljos::ShellError>`, ends the
+process with the code given to `Qt.exit(code)`, as `return app.exec()`
+does.
+
+`Qt.include(file)` is the one member of `Qt` that Ljós refuses: it throws,
+and says to import the file. Qt deprecated it, and the names of a script
+are settled before it runs, by a compiler a shipped application need not
+carry. Write `.import "file.js" as File` in a `.js` file, or
+`import { name } from "./file.mjs"` in a module.
 
 A shipped application's components are compiled ahead of time, so it
 links no QML parser. Its build script compiles the QML — imports of

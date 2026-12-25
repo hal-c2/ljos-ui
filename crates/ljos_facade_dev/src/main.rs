@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-fn main() {
+fn main() -> ljos::Exit {
     // Every directory `qml_dirs` compiled is watched, without naming them
     // again.
     ljos::App::new("watched")
@@ -21,5 +21,5 @@ fn main() {
             }
             setup.watch_qml_dirs(&["override", "Main"])
         })
-        .unwrap();
+        .unwrap()
 }

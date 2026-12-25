@@ -11,7 +11,7 @@ use ljos::prelude::*;
 use ljos::window::NativeWindow;
 use ljos::window::raw_window_handle::RawWindowHandle;
 
-fn main() {
+fn main() -> Result<ljos::Exit, ljos::ShellError> {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/examples/native_window");
     let app = ljos::App::new("Native windows")
         .on_window(|engine, window, native| {
@@ -23,7 +23,7 @@ fn main() {
         })
         .qml_dir(dir, "Main")
         .expect("the example's QML compiles");
-    app.run().expect("the example runs");
+    app.run()
 }
 
 fn describe(native: &dyn NativeWindow) -> String {

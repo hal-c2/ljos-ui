@@ -136,6 +136,7 @@ Feature: A value cast to a QML type with as
       | rect.anchors |
       | rect.layer   |
       | rect.palette |
+      | Qt           |
 
     Examples: what a type attaches
       | value       |

@@ -332,25 +332,20 @@ fn qt_application_is_lowered_only_where_a_member_is_read_off_it() {
 }
 
 #[test]
-fn qt_exit_is_lowered_only_with_a_code_of_0() {
-    // `App.exit` quits as `quit()` does; the code does not reach the process.
-    assert_eq!(
-        lowered("import QtQuick\nItem { function done() { Qt.exit(0) } }\n"),
-        "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core\n\
-         Item { function done() { App.exit(0) } }\n"
-    );
-    for written in [
-        "Qt.exit(1)",
-        "Qt.exit(code)",
-        "Qt.exit()",
-        "Qt.exit(...codes)",
+fn qt_exit_is_lowered_with_whatever_code_it_is_given() {
+    for (written, lower) in [
+        ("Qt.exit(0)", "App.exit(0)"),
+        ("Qt.exit(code)", "App.exit(code)"),
+        ("Qt.exit(...codes)", "App.exit(...codes)"),
     ] {
         assert_eq!(
-            kept_for(&format!(
-                "import QtQuick\nItem {{ function fail(code, codes) {{ {written} }} }}\n"
+            lowered(&format!(
+                "import QtQuick\nItem {{ function done(code, codes) {{ {written} }} }}\n"
             )),
-            "`Qt.exit` with a code other than 0 has no home in Ljós's API yet: `App.exit` does not carry the code to the process",
-            "{written}"
+            format!(
+                "pragma Scripts: JavaScript; import Ljos.Ui; import Ljos.Core\n\
+                 Item {{ function done(code, codes) {{ {lower} }} }}\n"
+            ),
         );
     }
 }

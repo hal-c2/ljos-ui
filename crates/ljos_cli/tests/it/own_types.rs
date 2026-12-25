@@ -442,14 +442,15 @@ impl<'a, 'c> Module<'a, 'c> {
     /// The functions and properties of `Qt`. Nothing declares them: the
     /// engine and the modules put them on the object as they start, so the
     /// object is what is asked. Numbers are enum keys and capitals enums,
-    /// both written above; a leading `_` is the engine's own.
+    /// both written above; a leading `_` is the engine's own, and `destroy`
+    /// and `toString` are every object's, which no type is said to have.
     fn describe_namespace_members(&mut self) {
         const MEMBERS: &str = r#"
             Object.getOwnPropertyNames(Qt)
-                .filter(name => !/^[A-Z_]/.test(name) && typeof Qt[name] !== "number")
+                .filter(name => !/^([A-Z_].*|destroy|toString)$/.test(name) && typeof Qt[name] !== "number")
                 .sort()
                 .map(name => {
-                    const kind = typeof Qt[name];
+                    const kind = /Changed$/.test(name) ? "signal" : typeof Qt[name];
                     const { writable, set } = Object.getOwnPropertyDescriptor(Qt, name);
                     return [name, kind, writable || set ? "" : " readonly"].join(",");
                 })
@@ -472,6 +473,10 @@ impl<'a, 'c> Module<'a, 'c> {
                     let _ = writeln!(self.types, "\t\tmethod {name}");
                     continue;
                 }
+                "signal" => {
+                    let _ = writeln!(self.types, "\t\tsignal {name}");
+                    continue;
+                }
                 "string" => "QtQml.string",
                 "object" => OBJECT,
                 other => panic!("Qt.{name} is a {other}: say what a description calls that"),
@@ -490,6 +495,12 @@ impl<'a, 'c> Module<'a, 'c> {
             let _ = writeln!(out, "\t\tprototype {link}");
         }
         if let Some(attached) = meta.attached {
+            assert!(
+                attached()
+                    .inherits(<ljos_engine::QtObject as ljos_engine::LjosType>::static_meta()),
+                "what {} attaches is an object, so its type builds on QtObject",
+                meta.name
+            );
             let link = self.link(&attached());
             let _ = writeln!(out, "\t\tattached {link}");
         }

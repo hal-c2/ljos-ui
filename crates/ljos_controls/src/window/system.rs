@@ -404,12 +404,16 @@ impl WindowSystem {
 
     /// The application ends (`Qt.quit()`, or its last window closed): each
     /// window still shown that has a `restorationId` keeps what the
-    /// application says of it, as it would on closing, and all that is
-    /// kept is written. A host calls this once, before it ends.
-    pub fn ending(&self, engine: &Engine) {
+    /// application says of it, as it would on closing. Then the
+    /// application, `roots` and what they own, is told that it goes
+    /// ([`Engine::announce_end`]), and all that is kept is written, what
+    /// it kept as it was told included. A host calls this once, before it
+    /// ends.
+    pub fn ending(&self, engine: &Engine, roots: &[ObjectId]) {
         for win in self.windows(engine) {
             super::restore::ending(engine, win);
         }
+        engine.announce_end(roots);
         ljos_platform::write_kept(engine);
         // The writer is a thread of its own, and the host exits next.
         ljos_platform::flush_writes();

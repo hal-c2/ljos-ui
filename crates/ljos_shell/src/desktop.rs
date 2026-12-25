@@ -47,7 +47,8 @@ use crate::present::{self, Frame};
 use crate::repaint::RepaintSchedule;
 use crate::surface::{self, Gpu, Painter, Starting, Surface};
 use crate::{
-    Hosting, Setup, SetupError, ShellApp, ShellConfig, ShellError, drags, wayland_drag, window_spec,
+    Exit, Hosting, Setup, SetupError, ShellApp, ShellConfig, ShellError, drags, wayland_drag,
+    window_spec,
 };
 
 /// The log category of what the shell has to say.
@@ -437,6 +438,8 @@ struct Desktop<M> {
     refused: Vec<ObjectId>,
     warned_hidden_root: bool,
     exiting: bool,
+    /// What [`run`] returns, which outlives the application.
+    exit: Rc<Cell<Exit>>,
     /// A window was drawn.
     drawn_once: bool,
     /// When the shell started: the inspector times the start-up from here.
@@ -591,6 +594,7 @@ impl<M: Send + 'static> Desktop<M> {
             refused: Vec::new(),
             warned_hidden_root: false,
             exiting: false,
+            exit: Rc::default(),
             drawn_once: false,
             // `run` says when the shell started.
             #[cfg(feature = "mcp")]
@@ -2024,6 +2028,12 @@ impl<M: Send + 'static> Desktop<M> {
         }
     }
 
+    fn end(&mut self, host: &mut Control<'_>) {
+        self.exiting = true;
+        self.exit.set(self.app.end());
+        host.exit();
+    }
+
     /// The application ends when it says so (`Qt.quit()`), and when its
     /// last window was closed unless it keeps running without one
     /// (`Qt.application.quitOnLastWindowClosed`). A window that is only
@@ -2247,9 +2257,7 @@ impl<M: Send + 'static> Desktop<M> {
             }
             sys.set_application_state(&engine, self.application_state());
             if self.should_exit(&engine, &sys) {
-                self.exiting = true;
-                sys.ending(&engine);
-                host.exit();
+                self.end(host);
                 return;
             }
             self.schedule(host, now, false);
@@ -2257,9 +2265,7 @@ impl<M: Send + 'static> Desktop<M> {
             // asked for the end (a timer's `Qt.quit()`, a message). Nothing
             // else wakes a window at rest to look.
             if self.should_exit(&engine, &sys) {
-                self.exiting = true;
-                sys.ending(&engine);
-                host.exit();
+                self.end(host);
                 return;
             }
             if !self.unsettled() {
@@ -2491,7 +2497,7 @@ impl<M: Send + 'static> HostApp<WinitHost<ShellEvent>> for Launch<M> {
 pub(crate) fn run<M: Send + 'static>(
     mut config: ShellConfig,
     setup: impl FnOnce(&mut Setup<'_, M>) -> Result<ObjectId, SetupError> + 'static,
-) -> Result<(), ShellError> {
+) -> Result<Exit, ShellError> {
     #[cfg(feature = "mcp")]
     let began = Instant::now();
     // Only with the system's fonts: the bundled ones have none of the
@@ -2522,7 +2528,7 @@ pub(crate) fn run<M: Send + 'static>(
             match crate::instance::claim(id, &config.open_urls, deliver)
                 .map_err(|e| ShellError::Instance(e.to_string()))?
             {
-                crate::instance::Claimed::HandedOver => return Ok(()),
+                crate::instance::Claimed::HandedOver => return Ok(Exit::default()),
                 crate::instance::Claimed::First(served) => served,
             }
         }
@@ -2547,8 +2553,10 @@ pub(crate) fn run<M: Send + 'static>(
     };
     let handle = host.display_handle();
     let failure = Rc::new(RefCell::new(None));
+    let exit = Rc::new(Cell::new(Exit::default()));
     let build = {
         let failure = Rc::clone(&failure);
+        let exit = Rc::clone(&exit);
         move |host: &Control<'_>| -> Result<Desktop<M>, ShellError> {
             // True from the start: the first turn of the loop opens the windows.
             let needs_sync = Rc::new(Cell::new(true));
@@ -2592,6 +2600,7 @@ pub(crate) fn run<M: Send + 'static>(
             // The engine has these already; the first settle reads them again
             // only for which display each window lands on.
             desktop.screens = screens;
+            desktop.exit = exit;
             #[cfg(feature = "mcp")]
             {
                 desktop.began = began;
@@ -2627,7 +2636,7 @@ pub(crate) fn run<M: Send + 'static>(
     })?;
     match failure.borrow_mut().take() {
         Some(error) => Err(error),
-        None => Ok(()),
+        None => Ok(exit.get()),
     }
 }
 

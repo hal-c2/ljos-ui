@@ -728,7 +728,7 @@ pub(crate) const PRELUDE: &str = r##"
 (function () {
   "use strict";
   const g = globalThis;
-  const Qt = g.Qt;
+  const Qt = g.Qt, objects = g.__ljos_objects;
   const component = g.__ljos_createComponent, resolved = g.__ljos_resolvedUrl;
   const fromText = g.__ljos_createQmlObject;
   const ofModule = g.__ljos_createModuleComponent;
@@ -768,6 +768,14 @@ pub(crate) const PRELUDE: &str = r##"
       return made("Qt.createQmlObject", base, text, parent, place);
     },
     resolvedUrl(url) { return resolved(base, url); },
+    // Qt runs the named file in the scope of the script that calls it. Here
+    // a script's names are settled before it runs, by a compiler an
+    // application need not carry, so what it would add is imported instead.
+    include() {
+      throw new Error("Qt.include(): " + (/\.js$/.test(base)
+        ? "not supported: import the file instead (`.import \"file.js\" as Name`)"
+        : "Can only be called from JavaScript files"));
+    },
   });
   // The component type's makers in a file of Ljós's API, made with the
   // file's address (incubator/types.rs): `Qt.createComponent(address)` and
@@ -798,7 +806,11 @@ pub(crate) const PRELUDE: &str = r##"
   // The `Qt` of one module: everything the global one has, and makers
   // that know where the module's file is.
   Object.defineProperty(g, "__ljos_qt", {
-    value: (url) => define(Object.create(Qt), makers(String(url))),
+    value: (url) => {
+      const qt = define(Object.create(Qt), makers(String(url)));
+      objects.add(qt);
+      return qt;
+    },
   });
 })();
 "##;

@@ -74,6 +74,7 @@ mod desktop_font;
 mod drags;
 #[cfg(target_os = "linux")]
 mod drivers;
+mod exit;
 #[cfg(gl_painter)]
 mod gl;
 #[cfg(gl_painter)]
@@ -130,6 +131,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use color_space::ColorSpace;
+pub use exit::Exit;
 use ljos_egui::{LjosView, ViewError};
 use ljos_engine::{Color, Engine, ObjectId, TurnCause};
 use ljos_quick::TimerHook;
@@ -747,6 +749,18 @@ impl<M: Send + 'static> ShellApp<M> {
         self.view.engine()
     }
 
+    /// The application ends, as it asked to or with its last window: it is
+    /// told ([`WindowSystem::ending`](ljos_controls::WindowSystem::ending)).
+    /// The code it ends with is read before, for what it asks as it is told
+    /// comes too late, as in Qt.
+    pub(crate) fn end(&self) -> Exit {
+        let engine = self.engine();
+        let exit = Exit::new(engine.exit_code());
+        let root = self.view.scene().root();
+        ljos_controls::WindowSystem::of(engine).ending(engine, root.as_slice());
+        exit
+    }
+
     /// Runs the platform's answers that arrived since the last pass (a
     /// file read, a download), and the promise jobs they let go on,
     /// between passes. A pass would run them too, but a window's pass
@@ -930,8 +944,9 @@ impl<M: Send + 'static> eframe::App for ShellApp<M> {
 }
 
 /// Opens the application's windows and runs until the last of them is
-/// closed or the application quits (`Qt.quit()`). `setup` builds the root
-/// item in the given Engine.
+/// closed or the application quits (`Qt.quit()`, `Qt.exit(code)`), and
+/// says with which code it asked to end. `setup` builds the root item in
+/// the given Engine.
 ///
 /// A root that is a plain item is shown in a window made from `config`.
 /// A root `Window` is that window, and like every other `Window` it is
@@ -941,7 +956,7 @@ impl<M: Send + 'static> eframe::App for ShellApp<M> {
 pub fn run<M: Send + 'static>(
     config: ShellConfig,
     setup: impl FnOnce(&mut Setup<'_, M>) -> Result<ObjectId, SetupError> + 'static,
-) -> Result<(), ShellError> {
+) -> Result<Exit, ShellError> {
     large_buffers_from_the_system();
     // Before anything starts a thread; done already when the fonts were
     // read early.
@@ -966,7 +981,7 @@ fn shut_down_web_pages() {
 /// [`ShellConfig::root_sized`]; every QML `Window` is an item of the
 /// scene. Timers and animations run on the system's clock, and the thread
 /// sleeps while none is due. Returns when the application quits
-/// (`Qt.quit()`).
+/// (`Qt.quit()`, `Qt.exit(code)`), with the code it asked to end with.
 ///
 /// `Qt.platform.pluginName` is `offscreen`, as in Qt run with no display;
 /// the clipboard and dialogs are the application's own, and
@@ -974,7 +989,7 @@ fn shut_down_web_pages() {
 pub fn run_headless<M: Send + 'static>(
     config: ShellConfig,
     setup: impl FnOnce(&mut Setup<'_, M>) -> Result<ObjectId, SetupError> + 'static,
-) -> Result<(), ShellError> {
+) -> Result<Exit, ShellError> {
     large_buffers_from_the_system();
     let ran = headless::run(config, setup);
     shut_down_web_pages();
