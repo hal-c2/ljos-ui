@@ -19,6 +19,7 @@
 //! something (a literal of the wrong type for its property, say) is not
 //! said again.
 
+mod breaks;
 mod builtins;
 mod constants;
 mod controller;
@@ -40,8 +41,8 @@ mod web;
 mod worker;
 
 pub(super) use javascript::javascript;
-pub(super) use module::{Module, modules};
 pub(crate) use javascript::{JavaScript, read as read_javascript};
+pub(super) use module::{Module, modules};
 pub(super) use worker::{writes_worker, written_modules};
 
 use std::cell::RefCell;
