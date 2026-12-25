@@ -1,6 +1,116 @@
 //! What has no browser in it: colours, font strings, line breaking, and
 //! the arithmetic of where an item is drawn.
 
+macro_rules! roles {
+    ($($name:ident = $value:literal,)*) => {
+        /// The value of `Accessible.role`, as natively. The names and
+        /// numbers are `ljos_a11y`'s, which a page does without for the
+        /// AccessKit it brings.
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+        pub enum Role {
+            #[default]
+            $($name = $value,)*
+        }
+
+        #[cfg(test)]
+        const ROLES: &[(&str, Role)] = &[$((stringify!($name), Role::$name),)*];
+    };
+}
+
+roles! {
+    NoRole = 0x00,
+    TitleBar = 0x01,
+    MenuBar = 0x02,
+    ScrollBar = 0x03,
+    Grip = 0x04,
+    Sound = 0x05,
+    Cursor = 0x06,
+    Caret = 0x07,
+    AlertMessage = 0x08,
+    Window = 0x09,
+    Client = 0x0A,
+    PopupMenu = 0x0B,
+    MenuItem = 0x0C,
+    ToolTip = 0x0D,
+    Application = 0x0E,
+    Document = 0x0F,
+    Pane = 0x10,
+    Chart = 0x11,
+    Dialog = 0x12,
+    Border = 0x13,
+    Grouping = 0x14,
+    Separator = 0x15,
+    ToolBar = 0x16,
+    StatusBar = 0x17,
+    Table = 0x18,
+    ColumnHeader = 0x19,
+    RowHeader = 0x1A,
+    Column = 0x1B,
+    Row = 0x1C,
+    Cell = 0x1D,
+    Link = 0x1E,
+    HelpBalloon = 0x1F,
+    Assistant = 0x20,
+    List = 0x21,
+    ListItem = 0x22,
+    Tree = 0x23,
+    TreeItem = 0x24,
+    PageTab = 0x25,
+    PropertyPage = 0x26,
+    Indicator = 0x27,
+    Graphic = 0x28,
+    StaticText = 0x29,
+    EditableText = 0x2A,
+    Button = 0x2B,
+    CheckBox = 0x2C,
+    RadioButton = 0x2D,
+    ComboBox = 0x2E,
+    ProgressBar = 0x30,
+    Dial = 0x31,
+    HotkeyField = 0x32,
+    Slider = 0x33,
+    SpinBox = 0x34,
+    Canvas = 0x35,
+    Animation = 0x36,
+    Equation = 0x37,
+    ButtonDropDown = 0x38,
+    ButtonMenu = 0x39,
+    ButtonDropGrid = 0x3A,
+    Whitespace = 0x3B,
+    PageTabList = 0x3C,
+    Clock = 0x3D,
+    Splitter = 0x3E,
+    LayeredPane = 0x80,
+    Terminal = 0x81,
+    Desktop = 0x82,
+    Paragraph = 0x83,
+    WebDocument = 0x84,
+    Section = 0x85,
+    Notification = 0x86,
+    Switch = 0x87,
+    ColorChooser = 0x404,
+    Footer = 0x40E,
+    Form = 0x410,
+    Heading = 0x414,
+    Note = 0x41B,
+    ComplementaryContent = 0x42C,
+    BlockQuote = 0x431,
+    AlertDialog = 0xF000,
+    Banner = 0xF001,
+    Main = 0xF002,
+    Navigation = 0xF003,
+    ContentInfo = 0xF004,
+    Search = 0xF005,
+    UserRole = 0xFFFF,
+}
+
+impl Role {
+    /// Qt's number for the role.
+    pub fn qt_value(self) -> i32 {
+        self as i32
+    }
+}
+
 /// A CSS colour of a premultiplied one, which is what the display list holds
 /// and a canvas does not take.
 pub fn css_color(r: f32, g: f32, b: f32, a: f32) -> String {
@@ -253,6 +363,13 @@ mod tests {
         assert!(!seen.changed(Some([1.0, 2.0, 3.0, 4.0])));
         assert!(seen.changed(Some([1.0, 2.0, 3.0, 5.0])));
         assert!(seen.changed(None));
+    }
+
+    #[test]
+    fn the_roles_are_the_desktops() {
+        let desktop: Vec<_> = ljos_a11y::ROLES.iter().map(|r| (r.key, r.qt)).collect();
+        let ours: Vec<_> = ROLES.iter().map(|(key, r)| (*key, r.qt_value())).collect();
+        assert_eq!(ours, desktop);
     }
 
     #[test]

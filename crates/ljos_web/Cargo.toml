@@ -18,5 +18,9 @@ wasm-bindgen.workspace = true
 js-sys.workspace = true
 serde_json = { workspace = true, features = ["std"] }
 
+# The roles are written out for the page; a test keeps them the desktop's.
+[dev-dependencies]
+ljos_a11y = { path = "../ljos_a11y" }
+
 [lints]
 workspace = true

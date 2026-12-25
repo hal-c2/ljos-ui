@@ -300,11 +300,19 @@ thread_local! {
     static TRACKING: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(super) fn tracking<R>(work: impl FnOnce() -> R) -> R {
-    TRACKING.with(|t| t.set(true));
+fn with_tracking<R>(on: bool, work: impl FnOnce() -> R) -> R {
+    let before = TRACKING.replace(on);
     let r = work();
-    TRACKING.with(|t| t.set(false));
+    TRACKING.set(before);
     r
+}
+
+pub(super) fn tracking<R>(work: impl FnOnce() -> R) -> R {
+    with_tracking(true, work)
+}
+
+pub(super) fn untracked<R>(work: impl FnOnce() -> R) -> R {
+    with_tracking(false, work)
 }
 
 fn insert(slot: Slot) -> ObjectId {
@@ -486,6 +494,7 @@ fn insert_data<T: LjosType>(data: Rc<dyn Any>) -> ObjectId {
 
 /// A wrapper was dropped: the object went with its face.
 pub fn free(id: ObjectId) {
+    super::effect::free(id);
     STORE.with_borrow_mut(|store| {
         if let Some(slot) = store.slots.get_mut(id.0 as usize) {
             *slot = None;
@@ -505,8 +514,11 @@ pub fn by_id(id: u32) -> ObjectId {
 
 const ID_KEY: &str = "$ljosId";
 
-/// Who the struct's face is: what an `ObjectId` property reads as.
-pub fn bind(id: ObjectId, face: JsValue) {
+/// Who the struct's face is: what an `ObjectId` property reads as. `tools`
+/// is what the runtime's kernel does for Rust (`effect.rs`), `undefined`
+/// from an older one.
+pub fn bind(id: ObjectId, face: JsValue, tools: &JsValue) {
+    super::effect::install(tools);
     let _ = Reflect::set(&face, &JsValue::from_str(ID_KEY), &JsValue::from(id.0));
     at(id, |slot| slot.face = Some(face));
 }
@@ -595,6 +607,28 @@ struct Told {
 struct Tells {
     depth: u32,
     pending: Vec<(ObjectId, Told)>,
+    /// An effect runs, which may only read: what it writes waits.
+    reading: bool,
+    writes: Vec<(ObjectId, &'static str, JsValue)>,
+}
+
+/// Runs an effect's `f`. What it tells and what it writes to a face stays
+/// until [`tell_all`], as no signal is written while a kernel computes.
+pub(super) fn while_reading(f: impl FnOnce()) {
+    let before = TELLS.with_borrow_mut(|t| {
+        t.depth += 1;
+        std::mem::replace(&mut t.reading, true)
+    });
+    f();
+    TELLS.with_borrow_mut(|t| {
+        t.depth -= 1;
+        t.reading = before;
+    });
+}
+
+/// Tells what effects left, once the kernel is done computing.
+pub(super) fn tell_all() {
+    drop(Call::enter());
 }
 
 fn told<R>(id: ObjectId, f: impl FnOnce(&mut Told) -> R) -> R {
@@ -639,6 +673,14 @@ pub fn emit(cx: &Cx<'_>, name: &'static str, args: &[JsValue]) -> Result<(), Eng
 }
 
 fn flush() {
+    let writes = TELLS.with_borrow_mut(|t| std::mem::take(&mut t.writes));
+    for (id, name, value) in writes {
+        if let Some(face) = face_of(id)
+            && let Err(error) = Reflect::set(&face, &JsValue::from_str(name), &value)
+        {
+            console_error(&error);
+        }
+    }
     // A handler may call back in: the queue is out of the way by then, and
     // that call is an outermost one that tells of itself before it returns.
     while let Some(work) =
@@ -753,7 +795,12 @@ impl Engine {
             return set(&Cx::new(self, obj), v);
         }
         let face = face_of(obj).ok_or(EngineError::DeadObject(obj))?;
-        Reflect::set(&face, &JsValue::from_str(p.name), &v.to_js())
+        let value = v.to_js();
+        if TELLS.with_borrow(|t| t.reading) {
+            TELLS.with_borrow_mut(|t| t.writes.push((obj, p.name, value)));
+            return Ok(());
+        }
+        Reflect::set(&face, &JsValue::from_str(p.name), &value)
             .map_err(|_| EngineError::DeadObject(obj))?;
         Ok(())
     }

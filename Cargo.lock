@@ -5895,6 +5895,7 @@ name = "ljos_web"
 version = "0.0.0"
 dependencies = [
  "js-sys",
+ "ljos_a11y",
  "ljos_macros",
  "ljos_render",
  "serde_json",
