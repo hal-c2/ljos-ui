@@ -88,6 +88,108 @@ Feature: Checking QML with the authoring tools
       And the answer's "/diagnostics/0/severity" is "warning"
       And the answer's "/diagnostics/0/message" matches "did you mean `when`"
 
+    # Qt refuses each of these names too, and names the last one:
+    # `Cannot assign to non-existent property "polcy"`. A name is of what the
+    # names before it lead to, however many there are.
+    @qt-table
+    Scenario Outline: A name what a type attaches lacks is found however deep it is
+      Given the file "Attached.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Controls as C
+        import QtQuick.Layouts
+        ScrollView {
+            ScrollBar.vertical.polcy: ScrollBar.AlwaysOn
+            C.ScrollBar.horizontal.polcy: ScrollBar.AlwaysOn
+            ScrollBar.vertical { polcy: ScrollBar.AlwaysOn }
+            Layout.filWidth: true
+            Keys.onPresed: console.log("never")
+            Drag.hotSpot.z: 1
+        }
+        """
+      When the agent calls the tool "qml_check" with:
+        """json
+        {"paths": ["Attached.qml"]}
+        """
+      Then the answer's "/diagnostics" has 6 entries
+      And the answer's "/diagnostics/<nth>/line" is <line>
+      And the answer's "/diagnostics/<nth>/column" is <column>
+      And the answer's "/diagnostics/<nth>/severity" is "error"
+      And the answer's "/diagnostics/<nth>/code" is "<code>"
+      And the answer's "/diagnostics/<nth>/message" matches "<message>"
+
+      Examples:
+        | nth | line | column | code             | message                                                                       |
+        | 0   | 6    | 5      | unknown-property | `polcy` is not a property of `ScrollBar.vertical`; did you mean `policy`      |
+        | 1   | 7    | 5      | unknown-property | `polcy` is not a property of `C.ScrollBar.horizontal`; did you mean `policy`  |
+        | 2   | 8    | 26     | unknown-property | `polcy` is not a property of `ScrollBar.vertical`; did you mean `policy`      |
+        | 3   | 9    | 5      | unknown-property | `filWidth` is not a member of what `Layout` attaches; did you mean `fillWidth` |
+        | 4   | 10   | 5      | unknown-signal   | `presed`, which `Keys` does not have; did you mean `onPressed`                |
+        | 5   | 11   | 5      | unknown-property | `z` is not a property of `Drag.hotSpot`                                       |
+
+    @no-qt-table
+    Scenario Outline: Read against Ljós's own table, a name what a type attaches lacks is a warning
+      Given the file "Attached.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Controls as C
+        import QtQuick.Layouts
+        ScrollView {
+            ScrollBar.vertical.polcy: ScrollBar.AlwaysOn
+            C.ScrollBar.horizontal.polcy: ScrollBar.AlwaysOn
+            ScrollBar.vertical { polcy: ScrollBar.AlwaysOn }
+            Layout.filWidth: true
+            Keys.onPresed: console.log("never")
+            Drag.hotSpot.z: 1
+        }
+        """
+      When the agent calls the tool "qml_check" with:
+        """json
+        {"paths": ["Attached.qml"]}
+        """
+      Then the answer's "/diagnostics" has 6 entries
+      And the answer's "/diagnostics/<nth>/line" is <line>
+      And the answer's "/diagnostics/<nth>/column" is <column>
+      And the answer's "/diagnostics/<nth>/severity" is "warning"
+      And the answer's "/diagnostics/<nth>/code" is "<code>"
+
+      Examples:
+        | nth | line | column | code             |
+        | 0   | 6    | 5      | unknown-property |
+        | 1   | 7    | 5      | unknown-property |
+        | 2   | 8    | 26     | unknown-property |
+        | 3   | 9    | 5      | unknown-property |
+        | 4   | 10   | 5      | unknown-signal   |
+        | 5   | 11   | 5      | unknown-property |
+
+    Scenario: What a type attaches is no finding, whatever its module is imported as
+      Given the file "Right.qml":
+        """qml
+        import QtQuick
+        import QtQuick as Q
+        import QtQuick.Controls
+        import QtQuick.Controls as C
+        import QtQuick.Layouts
+        ScrollView {
+            ScrollBar.vertical.policy: ScrollBar.AlwaysOn
+            C.ScrollBar.horizontal.policy: C.ScrollBar.AlwaysOff
+            ScrollBar.vertical { size: 0.5; onPositionChanged: console.log("moved") }
+            Layout.fillWidth: true
+            Layout.onFillWidthChanged: console.log("wide")
+            Keys.onPressed: event => console.log(event.key)
+            Q.Keys.onReleased: event => console.log(event.key)
+            Drag.hotSpot.x: 1
+            Q.Drag.hotSpot { y: 1 }
+        }
+        """
+      When the agent calls the tool "qml_check" with:
+        """json
+        {"paths": ["Right.qml"]}
+        """
+      Then the answer's "/diagnostics" has 0 entries
+
     Scenario: What Ljós adds to Qt's types is no finding
       Given the file "Added.qml":
         """qml

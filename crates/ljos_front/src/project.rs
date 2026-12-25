@@ -16,7 +16,7 @@ use ljos_syntax::{
 };
 use oxc_ast_visit::Visit;
 
-use crate::{Code, Error, oracle::TypeOracle};
+use crate::{Code, Error, oracle::TypeOracle, scope::unqualified};
 
 /// The files of a project, by the key each is added under: its path from the
 /// project's root without `.qml` (`content/Clock`).
@@ -1062,18 +1062,20 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
 }
 
 /// The properties `object` binds, a group's (`anchors { left: ... }`)
-/// under its name, with what each is bound to.
+/// under its name, with what each is bound to. What a type attaches is under
+/// the type's own name, whatever its module is imported `as`: a file that
+/// looks for `Accessible.name` cannot know that name.
 fn bound_names(object: &LjosObject<'_>, group: &str, out: &mut HashMap<String, BoundValue>) {
     for member in &object.members {
         match member {
             LjosMember::Binding(binding) => {
                 out.insert(
-                    format!("{group}{}", binding.name.parts.join(".")),
+                    format!("{group}{}", unqualified(&binding.name.parts).join(".")),
                     BoundValue::of(&binding.value),
                 );
             }
             LjosMember::Object(child) if crate::scope::is_group(child) => {
-                let group = format!("{group}{}.", child.type_name.parts.join("."));
+                let group = format!("{group}{}.", unqualified(&child.type_name.parts).join("."));
                 bound_names(child, &group, out);
             }
             _ => {}

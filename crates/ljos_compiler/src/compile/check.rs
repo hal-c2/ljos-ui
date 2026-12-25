@@ -2289,24 +2289,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let tree = self.c.tree;
         let changes =
             self.special(owner) == Some(Special::PropertyChanges) && !CHANGES.contains(&path[0]);
-        let object = if changes { tree.target(owner)? } else { owner };
-        if path[0].starts_with(|c: char| c.is_ascii_uppercase()) {
-            let types = self.c.types;
-            let qualified = path.len() >= 3
-                && path[1].starts_with(|c: char| c.is_ascii_uppercase())
-                && types.namespace(path[0]).is_some();
-            let n = if qualified { 2 } else { 1 };
-            let found = types.find(&path[..n])?;
+        let types = self.c.types;
+        let (mut own, rest) = if let Some((of, member)) = types.attached_path(path) {
             let attached = types
-                .base(&found.kind)
+                .base(&types.find(of)?.kind)
                 .and_then(|base| types.oracle.attached(base))?;
-            let [name] = &path[n..] else {
-                return None;
-            };
-            return self.native_member(attached, name);
-        }
-        let mut own = self.instance_member(object, path[0])?;
-        for name in &path[1..] {
+            let (first, rest) = member.split_first()?;
+            (self.native_member(attached, first)?, rest)
+        } else {
+            let object = if changes { tree.target(owner)? } else { owner };
+            (self.instance_member(object, path[0])?, &path[1..])
+        };
+        // What each holds has the next: `border.width`,
+        // `ScrollBar.vertical.size`.
+        for name in rest {
             let mut next = None;
             for part in self.arena.members(own.ty) {
                 if let Kind::Object(o) = *self.arena.kind(part) {
@@ -2335,7 +2331,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// The type of the signal a handler written at `group` of `owner`
     /// handles.
     fn handler_signal(&mut self, owner: usize, group: &[&str], signal: &str) -> Option<Ty> {
-        let types = self.c.types;
         let own = match group {
             [] => {
                 let object = if self.special(owner) == Some(Special::Connections) {
@@ -2347,13 +2342,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
             ["Component"] if matches!(signal, "completed" | "destruction" | "reloaded") => {
                 return Some(self.signal_ty(Vec::new()));
-            }
-            [first, ..] if first.starts_with(|c: char| c.is_ascii_uppercase()) => {
-                let found = types.find(group)?;
-                let attached = types
-                    .base(&found.kind)
-                    .and_then(|base| types.oracle.attached(base))?;
-                self.native_member(attached, signal)?
             }
             _ => {
                 let mut path = group.to_vec();

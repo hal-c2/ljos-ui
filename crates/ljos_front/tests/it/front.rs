@@ -6,6 +6,7 @@ use crate::oracle;
 use ljos_front::{
     Code, Error, Span, TypeOracle,
     names::{Global, Names, Target},
+    paths::{Lack, Missing},
     project::{BoundValue, Key, Project, Source, join, relative},
     scope::{Declared, Member, Own, Tree, classify, handled},
     types::{Kind, Lookup, Member as TypeMember, Origin, Types},
@@ -1389,6 +1390,102 @@ fn what_a_component_writes_on_its_root_is_read_where_it_is_used() {
     assert_eq!(written("alwaysRunToEnd"), Some(&BoundValue::Boolean(true)));
     assert_eq!(written("running"), Some(&BoundValue::Other));
     assert_eq!(written("from"), None);
+}
+
+/// What reads the names knows the type that attaches one, not what the file
+/// that wrote it imports its module `as`.
+#[test]
+fn what_a_type_attaches_is_read_by_the_type_s_own_name() {
+    let project = project(&[
+        (
+            "Base",
+            "import QtQuick as Q\nQ.Item {\n    Q.Accessible.name: \"Close\"\n    Q.Drag.hotSpot { x: 4 }\n}",
+        ),
+        ("Close", "import QtQuick\nBase { Keys.enabled: false }"),
+    ]);
+    let runtime = Runtime::new();
+    let types = Types::new(&project, &runtime, "Close");
+    let close = types.find(&["Close"]).unwrap().kind;
+    let written = |name: &str| types.written_by_components(&close, name);
+    assert_eq!(
+        written("Accessible.name"),
+        Some(&BoundValue::String("Close".into()))
+    );
+    assert_eq!(written("Drag.hotSpot.x"), Some(&BoundValue::Number(4.0)));
+    assert_eq!(written("Keys.enabled"), Some(&BoundValue::Boolean(false)));
+}
+
+/// A path is walked name by name, from what a type attaches or from a
+/// property of the object's, and the first name that is not there is told.
+#[test]
+fn a_path_is_followed_to_the_name_that_is_not_there() {
+    let source = "import QtQuick as Q\nQ.ListView {\n    Q.Rectangle { }\n}";
+    analyzed(&[("Sample", source)], "Sample", |tree, types, _| {
+        let missing = |object: usize, path: &str| {
+            let path: Vec<&str> = path.split('.').collect();
+            let Missing { at, lack } = tree.missing(types, object, &path)?;
+            Some(match lack {
+                Lack::Member { of, signal: None } => {
+                    format!("{} has no {}", types.oracle.name(of), path[at])
+                }
+                Lack::Member {
+                    of,
+                    signal: Some(signal),
+                } => format!("{} has no signal {signal}", types.oracle.name(of)),
+                Lack::Any { type_name, .. } => format!("{type_name} has no members"),
+            })
+        };
+        for (object, path, said) in [
+            (0, "Q.ListView.isCurrentItem", None),
+            (0, "Q.ListView.onViewChanged", None),
+            (
+                0,
+                "Q.ListView.nowhere",
+                Some("ListViewAttached has no nowhere"),
+            ),
+            (
+                0,
+                "Q.ListView.onNowhere",
+                Some("ListViewAttached has no signal nowhere"),
+            ),
+            (
+                0,
+                "Q.ListView.nowhere.x",
+                Some("ListViewAttached has no nowhere"),
+            ),
+            (1, "border.width", None),
+            (1, "border.wdth", Some("Border has no wdth")),
+            (1, "anchors.fill.x", None),
+            (1, "anchors.fill.nowhere", Some("Item has no nowhere")),
+            // It attaches nothing.
+            (0, "Q.Rectangle.nowhere", None),
+        ] {
+            assert_eq!(missing(object, path).as_deref(), said, "{path}");
+        }
+    });
+}
+
+/// A handler's arguments are those of the signal of what is before its last
+/// name, whether that is a type that attaches, a group or nothing.
+#[test]
+fn a_handler_is_given_what_the_signal_at_the_end_of_its_path_has() {
+    let source = "import QtQuick as Q\nQ.ListView {\n    Q.MouseArea { }\n}";
+    analyzed(&[("Sample", source)], "Sample", |tree, types, _| {
+        let arguments = |object: usize, path: &[&str], signal: &str| {
+            tree.signal_along(types, object, path, signal)
+        };
+        let mouse = Some(vec!["mouse".to_string()]);
+        assert_eq!(arguments(1, &["onClicked"], "clicked"), mouse);
+        assert_eq!(
+            arguments(0, &["anchors", "fill", "onWidthChanged"], "widthChanged"),
+            Some(Vec::new())
+        );
+        assert_eq!(
+            arguments(0, &["Q", "ListView", "onClicked"], "clicked"),
+            None
+        );
+        assert_eq!(arguments(0, &["nowhere", "onClicked"], "clicked"), None);
+    });
 }
 
 #[test]

@@ -170,18 +170,26 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
         self.along(at, &path[first..], 0)?.end
     }
 
+    /// The names a handler written as `path` on the object at `index` may
+    /// call the arguments of `signal`, which it handles; None if what is
+    /// before its last name has no such signal, or is not known.
+    pub(crate) fn signal(&self, index: usize, path: &[&str], signal: &str) -> Option<Vec<String>> {
+        let (at, first) = self.start(index, path)?;
+        let group = path.get(first..path.len() - 1)?;
+        let of = self.along(at, group, 0)?.to?;
+        self.lookup_signal(&of, signal).found()
+    }
+
     /// Where `path`, written on the object at `index`, starts, and how much
     /// of it names that: what a type attaches does (`Positioner.index`,
     /// `Q.Positioner.index`).
     fn start(&self, index: usize, path: &[&str]) -> Option<(At<'p, O::Type>, usize)> {
-        if !path.first()?.starts_with(char::is_uppercase) {
-            return Some((At::Object(index), 0));
-        }
-        (1..path.len().min(3)).find_map(|length| {
-            let found = self.types.find(&path[..length])?;
-            let attached = self.types.oracle.attached(self.types.base(&found.kind)?)?;
-            Some((At::Typed(Kind::Builtin(attached)), length))
-        })
+        let Some((of, _)) = self.types.attached_path(path) else {
+            return (!path.is_empty()).then_some((At::Object(index), 0));
+        };
+        let found = self.types.find(of)?;
+        let attached = self.types.oracle.attached(self.types.base(&found.kind)?)?;
+        Some((At::Typed(Kind::Builtin(attached)), of.len()))
     }
 
     fn lookup(&self, at: &At<'p, O::Type>, name: &str) -> Lookup<Member<O::Type>> {
