@@ -411,6 +411,35 @@ Feature: Where an object made under a control goes
         | MenuBar         | MenuBarItem | made.createObject(host)              |
         | Menu            | MenuItem    | host.addItem(made.createObject(null)) |
 
+    Scenario Outline: An item of a <container> that moves into another is an item of both
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property string got: names(from) + "/" + names(to)
+          <container> { id: from; <child> { objectName: "a" } <child> { objectName: "b" } <child> { objectName: "c" } }
+          <container> { id: to; <child> { objectName: "d" } }
+          function names(host) { return Array.from({ length: host.count }, (_, i) => host.itemAt(i).objectName).join(" ") }
+          function move() { from.itemAt(1).parent = to }
+          function drop() { to.itemAt(1).destroy() }
+        }
+        """
+      When the method "move" of "root" is called
+      Then the property "got" of "root" is "a b c/d b"
+      When the method "drop" of "root" is called
+      And 50 milliseconds pass
+      Then the property "got" of "root" is "a c/d"
+
+      Examples:
+        | container       | child       |
+        | SwipeView       | Item        |
+        | SplitView       | Item        |
+        | TabBar          | TabButton   |
+        | DialogButtonBox | Button      |
+        | MenuBar         | MenuBarItem |
+
     Scenario: The current tab stays current when one before it is destroyed
       Given the QML:
         """qml
