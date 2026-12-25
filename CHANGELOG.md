@@ -5,12 +5,6 @@ The rest is in `git log`.
 
 ## Unreleased
 
-- A `list<Item>` declared in QML holds Items and `null`, as on Qt. A script
-  that puts an object of another type into it gets `null` there and a warning
-  (`Cannot append QQmlTimer(…) to a QML list of QQuickItem*`), `push`,
-  `unshift`, `splice` and `fill` throw when they are given what is no object,
-  and an entry of an assigned array that is no object is `null`. In a `.qml`
-  file `l = null` is a list of one `null`, not an empty one: write `l = []`.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does
@@ -73,6 +67,12 @@ The rest is in `git log`.
   `2020-01-02T03:04:05.000`, a `real` takes the shorter of `1e+06` and
   `1000000`, and what is not a number is `nan`. A ComboBox with no
   `textRole` shows the one field of an object that has one.
+- A `list<Item>` declared in QML holds Items and `null`, as on Qt. A script
+  that puts an object of another type into it gets `null` there and a warning
+  (`Cannot append QQmlTimer(…) to a QML list of QQuickItem*`), `push`,
+  `unshift`, `splice` and `fill` throw when they are given what is no object,
+  and an entry of an assigned array that is no object is `null`. In a `.qml`
+  file `l = null` is a list of one `null`, not an empty one: write `l = []`.
 - A property, function or signal a file declares hides a base type's member
   of its name whatever kind that is, so `property string clear` on a
   TextField reads as the property. A tool that looks a name up as a script
