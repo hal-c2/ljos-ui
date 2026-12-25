@@ -292,6 +292,21 @@ fn entries_of_one(e: &Engine, kind: Entry, ty: &TypeTag, v: &Value) -> Option<Ve
     }
 }
 
+/// The object and the property whose list `v` is, held as a `var` holds
+/// one ([`Engine::held_list_value`]).
+#[cfg(feature = "js")]
+pub(crate) fn held_list(v: &Value) -> Option<(ObjectId, PropIndex)> {
+    let Value::Js(h) = v else { return None };
+    let (obj, prop) = h.0.as_list()?;
+    Some((u64_to_obj(obj), PropIndex(prop)))
+}
+
+/// Without the JS engine no value holds a property's list.
+#[cfg(not(feature = "js"))]
+pub(crate) fn held_list(_v: &Value) -> Option<(ObjectId, PropIndex)> {
+    None
+}
+
 impl Engine {
     /// The property a `list<T>` declared in QML is, behind any alias of
     /// it; `None` for anything else.

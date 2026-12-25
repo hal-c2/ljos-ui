@@ -589,13 +589,21 @@ impl Walk {
 
 /// `v` for the new tree: an object of the old tree is the object that
 /// goes on for it, or, in a list or record, `null` when nothing does. An
-/// object the reload does not make again is itself. `None` when `v` is
-/// an object of the old tree that nothing goes on for.
+/// object the reload does not make again is itself, and so it is with a
+/// property's list that is held (`list_on` gives the new object's). `None`
+/// when `v` is an object of the old tree that nothing goes on for.
 fn translate(
     v: Value,
     alive: &dyn Fn(ObjectId) -> bool,
     new_for: &dyn Fn(ObjectId) -> Option<Option<ObjectId>>,
+    list_on: &dyn Fn(ObjectId, PropIndex, ObjectId) -> Option<Value>,
 ) -> Option<Value> {
+    if let Some((o, prop)) = crate::list_faces::held_list(&v) {
+        return match new_for(o) {
+            Some(new) => list_on(o, prop, new?),
+            None => alive(o).then_some(v),
+        };
+    }
     match v {
         Value::Object(o) => match new_for(o) {
             Some(new) => new.map(Value::Object),
@@ -604,7 +612,7 @@ fn translate(
         Value::List(items) if items.iter().any(holds_object) => Some(Value::List(Arc::new(
             items
                 .iter()
-                .map(|i| translate(i.clone(), alive, new_for).unwrap_or(Value::Null))
+                .map(|i| translate(i.clone(), alive, new_for, list_on).unwrap_or(Value::Null))
                 .collect(),
         ))),
         Value::Map(fields) if fields.iter().any(|(_, v)| holds_object(v)) => {
@@ -614,7 +622,7 @@ fn translate(
                     .map(|(k, v)| {
                         (
                             k.clone(),
-                            translate(v.clone(), alive, new_for).unwrap_or(Value::Null),
+                            translate(v.clone(), alive, new_for, list_on).unwrap_or(Value::Null),
                         )
                     })
                     .collect(),
@@ -626,6 +634,9 @@ fn translate(
 
 /// Whether an object `v` holds is one `which` picks.
 fn names_any(v: &Value, which: &dyn Fn(ObjectId) -> bool) -> bool {
+    if let Some((o, _)) = crate::list_faces::held_list(v) {
+        return which(o);
+    }
     match v {
         Value::Object(o) => which(*o),
         Value::List(items) => items.iter().any(|i| names_any(i, which)),
@@ -649,7 +660,7 @@ fn holds_object(v: &Value) -> bool {
         Value::Object(_) => true,
         Value::List(items) => items.iter().any(holds_object),
         Value::Map(fields) => fields.iter().any(|(_, v)| holds_object(v)),
-        _ => false,
+        v => crate::list_faces::held_list(v).is_some(),
     }
 }
 
@@ -2208,7 +2219,13 @@ impl Engine {
                 .filter(|i| i.tree != tree && goes(o))
                 .map(|_| None)
         };
-        translate(v, &|o| self.is_alive(o), &new_for)
+        // The list of the same name: the file may have moved it.
+        let list_on = |old: ObjectId, prop: PropIndex, new: ObjectId| {
+            let name = self.meta_of(old)?.property(prop)?.name.clone();
+            let prop = self.meta_of(new)?.property_index(&name)?;
+            self.held_list_value(new, prop)
+        };
+        translate(v, &|o| self.is_alive(o), &new_for, &list_on)
     }
 
     /// Gives the kept objects of a creation what their old objects held,
