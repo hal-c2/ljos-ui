@@ -611,10 +611,10 @@ impl DelegateModel {
         let _ = e.set_internal(me, DelegateModel::ITEMS, builtins[0]);
         let _ = e.set_internal(me, DelegateModel::PERSISTED_ITEMS, builtins[1]);
         // Delegates are told their entry, so that `DelegateModel.` of a
-        // delegate can be answered whenever it is asked for. A native
-        // control driving these rows puts its own word in place of this
-        // one (ComboBox does), and its delegates are then not told.
-        {
+        // delegate can be answered whenever it is asked for. The rows a
+        // native control drives (ComboBox does) are not read through the
+        // groups, so its delegates have no entry.
+        if !cx.with(|m: &DelegateModel| m.driven)? {
             let watched = state.clone();
             rows.on_allocated(Some(Rc::new(move |e: &Engine, row, object| {
                 if let Some(key) = watched.entry_key_at_filtered(row) {
