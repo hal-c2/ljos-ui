@@ -50,12 +50,12 @@ read_waits() {
 # passes a job when every shard of it does. A lookup that fails knows of none.
 unproven() {
   local run runs jobs passed=""
-  runs=$(gh api "repos/$repo/actions/runs?head_sha=$verified&branch=main&per_page=100" --jq '.workflow_runs[].id') || runs=""
+  runs=$(gh api --paginate "repos/$repo/actions/runs?head_sha=$verified&branch=main&per_page=100" --jq '.workflow_runs[].id') || runs=""
   for run in $runs; do
-    if jobs=$(gh api "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '
-      [.jobs | group_by(.name | split(" ")[0])[] | select(all(.[]; .conclusion == "success"))
-       | .[0].name | split(" ")[0]] | join(" ")'); then
-      passed+=" $jobs"
+    # Grouped once all are read: --jq sees a page at a time, and a job's shards may be on two.
+    if jobs=$(gh api --paginate "repos/$repo/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | {name, conclusion}'); then
+      passed+=" $(jq -rs '[group_by(.name | split(" ")[0])[] | select(all(.[]; .conclusion == "success"))
+        | .[0].name | split(" ")[0]] | join(" ")' <<<"$jobs")"
     fi
   done
   jq -rn --argjson needs "$NEEDS" --arg passed "$passed" '
