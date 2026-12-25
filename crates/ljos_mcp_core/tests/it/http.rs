@@ -126,6 +126,8 @@ fn exchange(
 
 const CALL: &str = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"echo","arguments":{"say":"hello"}}}"#;
 
+const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+
 /// What a well-behaved client sends, but for the token and the host.
 fn mcp_headers<'a>(host: &'a str, auth: &'a str) -> Vec<(&'a str, &'a str)> {
     let mut h = vec![
@@ -291,13 +293,20 @@ impl Kept {
         }
     }
 
-    fn ask(&mut self, body: &str) {
-        let request = format!(
+    fn request(&self, body: &str) -> String {
+        format!(
             "POST /mcp HTTP/1.1\r\n{}Content-Length: {}\r\n\r\n{body}",
             self.headers,
             body.len()
-        );
-        self.stream.get_mut().write_all(request.as_bytes()).unwrap();
+        )
+    }
+
+    fn write(&mut self, text: &str) {
+        self.stream.get_mut().write_all(text.as_bytes()).unwrap();
+    }
+
+    fn ask(&mut self, body: &str) {
+        self.write(&self.request(body));
     }
 
     /// The answer to what was asked, or `None` when the server closed the
@@ -325,12 +334,23 @@ impl Kept {
         Some(serde_json::from_slice(&body).unwrap())
     }
 
-    /// What tool `name`, which takes nothing, answers.
-    fn call(&mut self, name: &str) -> Option<Value> {
+    /// Calls tool `name`, which takes nothing.
+    fn ask_tool(&mut self, name: &str) {
         let call = json!({ "jsonrpc": "2.0", "id": 9, "method": "tools/call",
             "params": { "name": name, "arguments": {} } });
         self.ask(&call.to_string());
+    }
+
+    /// What tool `name`, which takes nothing, answers.
+    fn call(&mut self, name: &str) -> Option<Value> {
+        self.ask_tool(name);
         Some(self.answer()?["result"]["structuredContent"].take())
+    }
+
+    /// Whether the server answers.
+    fn ping(&mut self) -> bool {
+        self.ask(PING);
+        self.answer().is_some()
     }
 }
 
@@ -377,8 +397,7 @@ fn a_connection_whose_call_is_not_answered_yet_keeps_its_place() {
     let (rig, [came, dropped]) = Waits::serve(cfg);
     let mut client = Kept::connect(&rig);
     // It was at rest once, and is no longer.
-    client.ask(r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#);
-    assert!(client.answer().is_some());
+    assert!(client.ping());
     client.ask(CALL);
     came.recv_timeout(std::time::Duration::from_secs(5))
         .expect("the call came");
@@ -388,6 +407,99 @@ fn a_connection_whose_call_is_not_answered_yet_keeps_its_place() {
     stream.set_nonblocking(true).unwrap();
     let open = stream.peek(&mut [0]).unwrap_err();
     assert_eq!(open.kind(), std::io::ErrorKind::WouldBlock);
+}
+
+/// The newcomer and the request of the connection longest at rest come while
+/// the server is held, so it finds both at once: that connection is told to
+/// go and does not take its request, or it takes it and another goes.
+#[test]
+fn a_client_that_comes_as_the_one_at_rest_asks_again_gets_a_place() {
+    let mut cfg = config();
+    cfg.max_connections = 3;
+    let held = Arc::new(std::sync::Barrier::new(2));
+    let hold = held.clone();
+    let tools = ToolRegistry::new().with(
+        ToolDef::new::<NoArgs>("hold", "Holds the server's thread until it is let go."),
+        typed(move |_, _: NoArgs| {
+            hold.wait();
+            hold.wait();
+            Ok(json!({}))
+        }),
+    );
+    let (rig, _heard) = Waits::serve_with(tools, cfg);
+    let mut longest = Kept::connect(&rig);
+    assert!(longest.ping());
+    let mut next = Kept::connect(&rig);
+    assert!(next.ping());
+    let mut holds = Kept::connect(&rig);
+    holds.ask_tool("hold");
+    held.wait();
+    let mut comes = Kept::connect(&rig);
+    comes.ask(PING);
+    // Not answered, for as long as its client waits.
+    longest.ask(CALL);
+    held.wait();
+    assert!(comes.answer().is_some(), "the client that came is let in");
+}
+
+/// A client that does not read its answer keeps its connection for as long
+/// as it likes, so its place is not one to give away.
+#[test]
+fn a_connection_whose_answer_is_not_read_yet_is_not_at_rest() {
+    let mut cfg = config();
+    cfg.max_connections = 2;
+    let tools = ToolRegistry::new().with(
+        ToolDef::new::<NoArgs>("picture", "Answers with a large picture."),
+        typed(|_, _: NoArgs| Ok(json!({}))),
+    );
+    let (rig, _heard) = Waits::serve_with(tools, cfg);
+    let mut reads_late = Kept::connect(&rig);
+    reads_late.ask_tool("picture");
+    // The answer has begun.
+    let begun = reads_late.stream.get_ref().peek(&mut [0]).unwrap();
+    assert_eq!(begun, 1);
+    let mut rests = Kept::connect(&rig);
+    assert!(rests.ping());
+    assert!(Kept::connect(&rig).ping(), "the client that came is let in");
+    assert_eq!(rests.answer(), None, "the one at rest was closed for it");
+    assert!(reads_late.answer().is_some(), "the answer was cut");
+}
+
+#[test]
+fn a_later_request_has_no_longer_to_come_in_than_the_first() {
+    let half = "POST /mcp HTTP/1.1\r\nHost:";
+    let rig = Rig::start(config());
+    let (mut after, mut along) = (Kept::connect(&rig), Kept::connect(&rig));
+    assert!(after.ping());
+    let begun = std::time::Instant::now();
+    after.write(half);
+    // Together with the whole of the request before it.
+    along.write(&(along.request(PING) + half));
+    assert!(along.answer().is_some());
+    // More of the head does not restart its deadline.
+    std::thread::sleep(std::time::Duration::from_secs(4));
+    after.write(" 127");
+    along.write(" 127");
+    assert_eq!(after.answer(), None);
+    assert_eq!(along.answer(), None);
+    let took = begun.elapsed();
+    assert!(took < std::time::Duration::from_secs(8), "{took:?}");
+}
+
+/// Where such a body ends is not known beside hyper, nor then whether a
+/// later request has begun.
+#[test]
+fn a_client_that_does_not_state_its_body_s_length_is_answered_and_closed() {
+    let rig = Rig::start(config());
+    let mut client = Kept::connect(&rig);
+    let request = format!(
+        "POST /mcp HTTP/1.1\r\n{}Transfer-Encoding: chunked\r\n\r\n{:x}\r\n{PING}\r\n0\r\n\r\n",
+        client.headers,
+        PING.len()
+    );
+    client.write(&request);
+    assert!(client.answer().is_some());
+    assert_eq!(client.answer(), None);
 }
 
 #[test]
@@ -751,8 +863,8 @@ fn sigint_removes_the_token_file_and_the_socket() {
     assert!(!socket, "the socket was left");
 }
 
-/// Answers nothing until its call is dropped, and says when it came and
-/// when it was dropped.
+/// Does not answer a call of `echo` until it is dropped, and says when it
+/// came and when it was dropped.
 struct Waits {
     tools: ToolRegistry,
     came: std::sync::mpsc::SyncSender<()>,
@@ -763,10 +875,18 @@ impl Waits {
     /// A server of one, what hears that a call came, and what hears that it
     /// was dropped.
     fn serve(config: HttpConfig) -> (Rig, [std::sync::mpsc::Receiver<()>; 2]) {
+        Waits::serve_with(ToolRegistry::new(), config)
+    }
+
+    /// [`Waits::serve`], with `tools` that do answer.
+    fn serve_with(
+        tools: ToolRegistry,
+        config: HttpConfig,
+    ) -> (Rig, [std::sync::mpsc::Receiver<()>; 2]) {
         let (came, hears_it_came) = std::sync::mpsc::sync_channel(1);
         let (dropped, hears_it_dropped) = std::sync::mpsc::sync_channel(1);
         let surface = Arc::new(Waits {
-            tools: ToolRegistry::new().with(
+            tools: tools.with(
                 ToolDef::new::<Say>("echo", "Waits for ever."),
                 typed(|_, a: Say| Ok(json!({ "said": a.say }))),
             ),
@@ -799,10 +919,21 @@ impl McpSurface for Waits {
     }
     fn call_tool<'a>(
         &'a self,
-        _name: &'a str,
-        _ctx: &'a ljos_mcp_core::CallCtx,
-        _args: Value,
+        name: &'a str,
+        ctx: &'a ljos_mcp_core::CallCtx,
+        args: Value,
     ) -> ljos_mcp_core::ToolFuture<'a> {
+        if name != "echo" {
+            return Box::pin(async move {
+                let (v, _) = self.tools.call(name, ctx, args);
+                let reply = ToolReply::from(v?).with_text("answered");
+                Ok(match name {
+                    // More than the system holds for a client.
+                    "picture" => reply.with_image("image/png", vec![0; 24 << 20]),
+                    _ => reply,
+                })
+            });
+        }
         let _ = self.came.try_send(());
         let tell = Tell(self.dropped.clone());
         Box::pin(async move {

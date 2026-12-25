@@ -11,7 +11,8 @@
 //! to repeat.
 //!
 //! A client that was answered may keep its connection for as long as it
-//! likes. When every connection the server may have is taken, the one that
+//! likes. The first byte of its next request is what starts that request's
+//! time. When every connection the server may have is taken, the one that
 //! has been at rest the longest is closed for the client that comes.
 //!
 //! The server listens on this machine: the loopback address or a Unix
@@ -21,21 +22,26 @@
 
 use std::collections::VecDeque;
 use std::convert::Infallible;
+use std::future::poll_fn;
+use std::io::IoSlice;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
+use std::pin::{Pin, pin};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use http::{Request, Response, StatusCode, header};
 use http_body_util::{BodyExt as _, Full, Limited, combinators::BoxBody};
-use hyper::body::Incoming;
+use hyper::body::{Body as _, Incoming};
 use hyper_util::rt::TokioIo;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
+use tokio::io::{AsyncBufRead as _, AsyncRead, AsyncWrite, BufReader, ReadBuf};
+use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore, oneshot};
+use tokio::time::{Sleep, sleep_until, timeout_at};
 
 use super::RmcpServer;
 use crate::ConnectionId;
@@ -46,10 +52,7 @@ pub const MCP_PATH: &str = "/mcp";
 
 // Absolute read deadlines stop trickling clients from retaining connection permits.
 // Only request input is timed: app_watch may legitimately wait for an hour,
-// and a client that was answered may stay connected and ask nothing. The
-// head is timed for a connection's first request, before which nobody has
-// shown the token; every refusal closes, so a later request is from a client
-// that did.
+// and a client that was answered may stay connected and ask nothing.
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(5);
 const BODY_READ_TIMEOUT: Duration = Duration::from_secs(5);
 // Inspector requests carry commands, not assets. Bound allocation even for chunked input.
@@ -481,51 +484,214 @@ impl Drop for HttpServer {
     }
 }
 
-/// The connections whose clients were answered and have asked nothing
-/// since, the one longest at rest first, each with what tells it to go.
+/// Who gets the place of a connection that is told to go.
+type Heir = oneshot::Sender<OwnedSemaphorePermit>;
+
+/// The connections whose clients have their answers and have asked nothing
+/// since, the one longest at rest first, each with what tells it to go. A
+/// connection can be told only while it is listed, and one that is told is
+/// off the list with that.
 #[derive(Default)]
-struct AtRest(Mutex<VecDeque<(ConnectionId, Arc<Notify>)>>);
+struct AtRest(Mutex<VecDeque<(ConnectionId, oneshot::Sender<Heir>)>>);
 
 impl AtRest {
-    fn list(&self) -> MutexGuard<'_, VecDeque<(ConnectionId, Arc<Notify>)>> {
+    fn list(&self) -> MutexGuard<'_, VecDeque<(ConnectionId, oneshot::Sender<Heir>)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Tells the connection longest at rest to go; `false` when none is.
-    fn dismiss_one(&self) -> bool {
-        let Some((_, leave)) = self.list().pop_front() else {
-            return false;
-        };
-        leave.notify_one();
-        true
+    /// Tells the connection longest at rest to go. What comes back gives its
+    /// place once it is closed; `None` when no connection is at rest.
+    fn dismiss_one(&self) -> Option<oneshot::Receiver<OwnedSemaphorePermit>> {
+        loop {
+            let (_, leave) = self.list().pop_front()?;
+            let (heir, place) = oneshot::channel();
+            if leave.send(heir).is_ok() {
+                return Some(place);
+            }
+        }
+    }
+
+    /// `None` when the connection is not listed: it was told to go.
+    fn take(&self, connection: ConnectionId) -> Option<oneshot::Sender<Heir>> {
+        let mut list = self.list();
+        let at = list.iter().position(|(c, _)| *c == connection)?;
+        list.remove(at).map(|(_, leave)| leave)
     }
 }
 
-/// One of the connections the server may have at a time, held by it until
-/// it ends.
-struct Place {
-    connection: ConnectionId,
-    at_rest: Arc<AtRest>,
-    /// Another client needs the place.
-    leave: Arc<Notify>,
-    _permit: OwnedSemaphorePermit,
+/// What a connection is doing. Only one that is receiving is timed, and only
+/// one at rest may be told to go.
+enum Doing {
+    /// The head of a request has to be here by then.
+    Receiving(tokio::time::Instant),
+    /// The head is here. The body has its own deadline, and the answer none.
+    Answering,
+    /// The answer is on its way to the client.
+    Answered,
+    AtRest,
 }
 
-impl Place {
-    fn asked(&self) {
-        self.at_rest.list().retain(|(c, _)| *c != self.connection);
+struct Turn {
+    doing: Doing,
+    /// How much of the body of the request that is being answered has not
+    /// been read.
+    body: u64,
+    /// Something of the next request came before the answer was written.
+    ahead: bool,
+    /// What tells this connection to go, kept here while it is not at rest.
+    leave: Option<oneshot::Sender<Heir>>,
+}
+
+/// One client's connection, from request to answer to request.
+struct Conversation {
+    id: ConnectionId,
+    at_rest: Arc<AtRest>,
+    turn: Mutex<Turn>,
+}
+
+impl Conversation {
+    fn turn(&self) -> MutexGuard<'_, Turn> {
+        self.turn.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `bytes` came. How many of them may be read at once: none of a later
+    /// request together with the end of the one before it, so that it is
+    /// known here when one begins. A head ends with a line, and what follows
+    /// it is a body of the length it stated (`converse` does not go on with a
+    /// client that states none).
+    fn came(&self, bytes: &[u8]) -> usize {
+        let mut turn = self.turn();
+        if turn.body > 0 {
+            let of_body = bytes
+                .len()
+                .min(usize::try_from(turn.body).unwrap_or(usize::MAX));
+            turn.body -= of_body as u64;
+            return of_body;
+        }
+        match turn.doing {
+            Doing::Receiving(_) => {}
+            Doing::Answering | Doing::Answered => turn.ahead = true,
+            Doing::AtRest => {
+                turn.leave = self.at_rest.take(self.id);
+                turn.doing = Doing::receiving();
+            }
+        }
+        let line = bytes.iter().position(|b| *b == b'\n');
+        line.map_or(bytes.len(), |end| end + 1)
+    }
+
+    /// The head of a request is here, and states a body of this length.
+    fn asked(&self, body: u64) {
+        let mut turn = self.turn();
+        turn.doing = Doing::Answering;
+        turn.body = body;
+        turn.ahead = false;
     }
 
     fn answered(&self) {
-        self.at_rest
-            .list()
-            .push_back((self.connection, self.leave.clone()));
+        self.turn().doing = Doing::Answered;
+    }
+
+    /// Everything there was to write is written.
+    fn written(&self) {
+        let mut turn = self.turn();
+        if !matches!(turn.doing, Doing::Answered) {
+            return;
+        }
+        if turn.ahead {
+            turn.doing = Doing::receiving();
+            return;
+        }
+        turn.doing = Doing::AtRest;
+        if let Some(leave) = turn.leave.take() {
+            self.at_rest.list().push_back((self.id, leave));
+        }
+    }
+
+    /// When the connection is closed if nothing changes until then.
+    fn due(&self) -> Option<tokio::time::Instant> {
+        match self.turn().doing {
+            Doing::Receiving(by) => Some(by),
+            Doing::Answering | Doing::Answered | Doing::AtRest => None,
+        }
     }
 }
 
-impl Drop for Place {
+impl Doing {
+    fn receiving() -> Doing {
+        Doing::Receiving(tokio::time::Instant::now() + HEADER_READ_TIMEOUT)
+    }
+}
+
+impl Drop for Conversation {
     fn drop(&mut self) {
-        self.asked();
+        self.at_rest.take(self.id);
+    }
+}
+
+/// A client's stream as hyper reads and writes it, which tells the
+/// conversation what comes and when everything is written.
+struct Told<'c, S> {
+    stream: BufReader<S>,
+    conversation: &'c Conversation,
+}
+
+impl<S: Unpin> Told<'_, S> {
+    fn stream(self: Pin<&mut Self>) -> Pin<&mut BufReader<S>> {
+        Pin::new(&mut self.get_mut().stream)
+    }
+}
+
+impl<S: AsyncRead + Unpin> AsyncRead for Told<'_, S> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        into: &mut ReadBuf<'_>,
+    ) -> Poll<std::io::Result<()>> {
+        let told = self.get_mut();
+        let mut stream = Pin::new(&mut told.stream);
+        let bytes = ready!(stream.as_mut().poll_fill_buf(cx))?;
+        let bytes = &bytes[..bytes.len().min(into.remaining())];
+        // None is the end of the stream.
+        if !bytes.is_empty() {
+            let n = told.conversation.came(bytes);
+            into.put_slice(&bytes[..n]);
+            stream.consume(n);
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Told<'_, S> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        self.stream().poll_write(cx, bytes)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bytes: &[IoSlice<'_>],
+    ) -> Poll<std::io::Result<usize>> {
+        self.stream().poll_write_vectored(cx, bytes)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.stream.is_write_vectored()
+    }
+
+    /// hyper flushes when it has nothing left to write.
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        ready!(self.as_mut().stream().poll_flush(cx))?;
+        self.conversation.written();
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        self.stream().poll_shutdown(cx)
     }
 }
 
@@ -555,35 +721,30 @@ async fn accept<S: McpSurface>(
                         }
                     },
                 };
-                let permit = permits.clone().try_acquire_owned().ok();
-                // Over the cap the connection is dropped, which closes it,
-                // unless one at rest makes room.
-                if permit.is_none() && !at_rest.dismiss_one() {
-                    continue;
-                }
-                let (state, permits, at_rest) = (state.clone(), permits.clone(), at_rest.clone());
+                // Counted from here, whatever the client then waits for.
+                let by = tokio::time::Instant::now() + HEADER_READ_TIMEOUT;
+                let (ours, place) = oneshot::channel();
+                let place = match permits.clone().try_acquire_owned() {
+                    Ok(permit) => {
+                        let _ = ours.send(permit);
+                        place
+                    }
+                    // Over the cap the connection is dropped, which closes
+                    // it, unless one at rest makes room.
+                    Err(_) => match at_rest.dismiss_one() {
+                        Some(place) => place,
+                        None => continue,
+                    },
+                };
+                let (state, at_rest) = (state.clone(), at_rest.clone());
                 tokio::spawn(async move {
-                    let permit = match permit {
-                        Some(permit) => permit,
-                        // The connection dismissed ends at once, or, when its
-                        // client asked again in that moment, with the answer,
-                        // which may take an hour.
-                        None => {
-                            match tokio::time::timeout(HEADER_READ_TIMEOUT, permits.acquire_owned())
-                                .await
-                            {
-                                Ok(Ok(permit)) => permit,
-                                _ => return,
-                            }
-                        }
+                    let Ok(Ok(permit)) = timeout_at(by, place).await else {
+                        return;
                     };
-                    let place = Place {
-                        connection: ConnectionId::next(),
-                        at_rest,
-                        leave: Arc::new(Notify::new()),
-                        _permit: permit,
-                    };
-                    converse(stream, &state, &place).await;
+                    if let Some(heir) = converse(stream, &state, at_rest, by).await {
+                        // One that waits no more leaves the place free.
+                        let _ = heir.send(permit);
+                    }
                 });
             }
         }};
@@ -595,43 +756,90 @@ async fn accept<S: McpSurface>(
     }
 }
 
-/// Answers one connection's requests until its client leaves, its first
-/// request does not come, or its place is needed while it is at rest.
+/// Answers one connection's requests until its client leaves, a request does
+/// not come in in time (the first has to by `by`), or its place is needed
+/// while it is at rest: then it says who gets the place.
 async fn converse<S: McpSurface>(
     stream: impl AsyncRead + AsyncWrite + Unpin,
     state: &State<S>,
-    place: &Place,
-) {
-    let heard = Notify::new();
-    let service = hyper::service::service_fn(|req| {
-        heard.notify_one();
-        place.asked();
-        CONNECTION.scope(place.connection, async move {
-            let response = answer(state, req).await;
-            place.answered();
+    at_rest: Arc<AtRest>,
+    by: tokio::time::Instant,
+) -> Option<Heir> {
+    let (leave, mut told_to_go) = oneshot::channel();
+    let conversation = Conversation {
+        id: ConnectionId::next(),
+        at_rest,
+        turn: Mutex::new(Turn {
+            doing: Doing::Receiving(by),
+            body: 0,
+            ahead: false,
+            leave: Some(leave),
+        }),
+    };
+    let conversation = &conversation;
+    let service = hyper::service::service_fn(|req: Request<Incoming>| {
+        let length = req.body().size_hint().exact();
+        conversation.asked(length.unwrap_or(0));
+        CONNECTION.scope(conversation.id, async move {
+            let mut response = answer(state, req).await;
+            if length.is_none() {
+                // Where such a body ends only hyper sees, so whether the next
+                // request has begun would not be known.
+                close_after(&mut response);
+            }
+            conversation.answered();
             Ok::<_, Infallible>(response)
         })
     });
-    let mut connection = std::pin::pin!(
+    let stream = Told {
+        stream: BufReader::new(stream),
+        conversation,
+    };
+    let mut connection = pin!(
         hyper::server::conn::http1::Builder::new()
             // hyper starts this anew after each answer, and would wake the
             // thread to close a connection that is only at rest.
             .header_read_timeout(None)
             .serve_connection(TokioIo::new(stream), service)
     );
-    tokio::select! {
-        biased;
-        _ = connection.as_mut() => return,
-        () = heard.notified() => {}
-        () = tokio::time::sleep(HEADER_READ_TIMEOUT) => return,
-    }
-    tokio::select! {
-        biased;
-        _ = connection.as_mut() => return,
-        // A request that came in the same moment is still answered.
-        () = place.leave.notified() => connection.as_mut().graceful_shutdown(),
-    }
-    let _ = connection.await;
+    let mut heir = None;
+    // There only while a request is coming in: a timer that is not needed
+    // would still wake the thread.
+    let mut deadline = pin!(None::<Sleep>);
+    poll_fn(|cx| {
+        // Before anything is read: one that is told to go takes no more
+        // requests.
+        if heir.is_none()
+            && let Poll::Ready(Ok(who)) = Pin::new(&mut told_to_go).poll(cx)
+        {
+            heir = Some(who);
+            connection.as_mut().graceful_shutdown();
+        }
+        if connection.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(());
+        }
+        let Some(by) = conversation.due() else {
+            deadline.set(None);
+            return Poll::Pending;
+        };
+        if deadline.as_ref().as_pin_ref().map(|d| d.deadline()) != Some(by) {
+            deadline.set(Some(sleep_until(by)));
+        }
+        match deadline.as_mut().as_pin_mut() {
+            Some(deadline) => deadline.poll(cx),
+            None => Poll::Pending,
+        }
+    })
+    .await;
+    heir
+}
+
+/// Closes the connection once `response` is written.
+fn close_after(response: &mut Response<Body>) {
+    response.headers_mut().insert(
+        header::CONNECTION,
+        header::HeaderValue::from_static("close"),
+    );
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response<Body> {
@@ -644,10 +852,7 @@ fn refuse(status: StatusCode, code: &str, message: &str) -> Response<Body> {
     );
     // Refusals can leave unread input, including an unauthenticated body.
     // Close rather than let draining that input retain a connection permit.
-    response.headers_mut().insert(
-        header::CONNECTION,
-        header::HeaderValue::from_static("close"),
-    );
+    close_after(&mut response);
     response
 }
 
