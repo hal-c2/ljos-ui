@@ -351,6 +351,14 @@ const HOSTS: &[(&str, &str)] = &[
   Container { id: h; contentItem: Item { } Repeater { model: root.rows; Item { height: 1 } } }",
     ),
     (
+        "items a script takes out of a Container's contentChildren",
+        "function grow(n) { for (var i = 0; i < n; i++) h.addItem(c.createObject()) }
+  function shrink() { h.contentChildren.length = 0 }
+  function placed() { return h.count }
+  Component { id: c; Item { height: 1 } }
+  Container { id: h; contentItem: Item { } }",
+    ),
+    (
         "Repeater in a TabBar",
         "property int rows: 0
   function grow(n) { rows = n }
@@ -409,9 +417,16 @@ fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
     files.insert("Main", c.file);
     e.set_component_source(files);
     let (root, mut s) = make(&e, "Main");
+    // What is counted is bytes, so a script may take the time it takes: on a
+    // busy machine a debug build's limit would stop it halfway, and the
+    // counts would be those of a part.
+    let long = std::time::Duration::from_secs(600);
+    e.set_js_dispatch_budget(long, long).unwrap();
     let mut asked = |name: &str, args: &[Value]| {
         let a = ASKED.with(Cell::get);
-        e.invoke_by_name(root, name, args).unwrap();
+        let (done, faults) = e.noting_faults(|| e.invoke_by_name(root, name, args));
+        done.unwrap();
+        assert!(faults.is_empty(), "{name} of {body}: {faults:?}");
         settle(&mut s, &e);
         (ASKED.with(Cell::get) - a) / i64::from(n)
     };
@@ -434,7 +449,9 @@ fn asked_per_child(body: &str, n: i32) -> (i64, i64) {
 
 /// A child inside a control costs what it costs however many there are: the
 /// lists of the item it goes into are not copied to add one or to take one
-/// out. The threshold is that of `ljos_quick`'s test of the same name.
+/// out. The threshold is that of `ljos_quick`'s test of the same name. The
+/// larger count is half of its, for a control's children take longer to
+/// make: a list copied for each of them is 6,400 bytes a child more.
 #[test]
 fn a_child_costs_the_same_however_many_its_parent_has() {
     let _alone = alone();
@@ -443,7 +460,7 @@ fn a_child_costs_the_same_however_many_its_parent_has() {
     let measured: Vec<_> = std::thread::scope(|threads| {
         let run = |body: &'static str| {
             let count = move |n| threads.spawn(move || asked_per_child(body, n));
-            (count(200), count(2000))
+            (count(200), count(1000))
         };
         let running: Vec<_> = HOSTS.iter().map(|(name, body)| (name, run(body))).collect();
         let done = |r: std::thread::ScopedJoinHandle<'_, _>| r.join().unwrap();
@@ -455,7 +472,7 @@ fn a_child_costs_the_same_however_many_its_parent_has() {
     let mut wrong = Vec::new();
     for (name, few, many) in measured {
         for (what, few, many) in [("added", few.0, many.0), ("taken out", few.1, many.1)] {
-            let said = format!("{name}, {what}: {few} bytes a child of 200, {many} of 2000");
+            let said = format!("{name}, {what}: {few} bytes a child of 200, {many} of 1000");
             eprintln!("{said}");
             if many - few > 2_000 {
                 wrong.push(said);
