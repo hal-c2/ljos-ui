@@ -471,11 +471,6 @@ fn an_attached_type_has_its_own_members() {
     let attached = layout.attached().unwrap();
     assert_eq!(attached.class, "QQuickLayoutAttached");
     assert_eq!(attached.property("fillWidth").unwrap().type_name, "bool");
-    // `RowLayout` is a `Layout`, so it attaches the same; `Item` does not.
-    assert_eq!(
-        ty("QtQuick.Layouts", "RowLayout").attached().unwrap().class,
-        attached.class
-    );
     assert!(ty("QtQuick", "Item").attached().is_none());
 
     let keys = ty("QtQuick", "Keys").attached().unwrap();
@@ -494,6 +489,56 @@ fn an_attached_type_has_its_own_members() {
             .property("isCurrentItem")
             .is_some()
     );
+}
+
+/// `RowLayout` is a `Layout`, and `RowLayout.fillWidth` is undefined in Qt.
+/// A style's `ScrollBar` is a QML file written on the type that attaches,
+/// and attaches what that does.
+#[test]
+#[cfg_attr(
+    not(qt_types_table),
+    ignore = "about Qt's own description of its types, and this build has no table of them"
+)]
+fn what_a_type_attaches_is_not_inherited_but_by_a_file() {
+    for (uri, name) in [
+        ("QtQuick.Layouts", "RowLayout"),
+        ("QtQuick.Layouts", "GridLayout"),
+        ("QtQuick", "Row"),
+        ("QtQuick", "TreeView"),
+        ("QtQml.Models", "DelegateChooser"),
+        ("QtQuick.Templates", "HorizontalHeaderView"),
+        ("QtQuick.Controls.Basic", "HorizontalHeaderView"),
+    ] {
+        let named = ty(uri, name);
+        let mut bases = std::iter::successors(named.prototype(), |ty| ty.prototype());
+        assert!(bases.any(|ty| ty.attached().is_some()), "{name}");
+        assert!(named.attached().is_none(), "{name}");
+        assert!(named.built_attached().is_none(), "{name}");
+    }
+    // One that declares its own beside its base's has its own.
+    let stack = ty("QtQuick.Layouts", "StackLayout").attached().unwrap();
+    assert!(stack.property("isCurrentItem").is_some());
+    assert!(stack.property("fillWidth").is_none());
+    for name in ["ScrollBar", "ToolTip"] {
+        let file = ty("QtQuick.Controls.Basic", name);
+        assert!(file.qml_file.is_some(), "{name}");
+        let attached = file.attached().unwrap().class;
+        let template = ty("QtQuick.Templates", name).attached().unwrap().class;
+        assert_eq!(attached, template);
+    }
+}
+
+/// The same of Ljós's own table, which every build has.
+#[test]
+fn an_own_type_attaches_what_it_declares_itself() {
+    let attached = |uri, name| own_type(uri, name).attached_in(own()).map(|ty| ty.class);
+    let layout = attached("QtQuick.Layouts", "Layout");
+    assert!(layout.is_some());
+    assert_eq!(attached("QtQuick.Layouts", "RowLayout"), None);
+    assert_eq!(attached("QtQuick", "TreeView"), None);
+    let bar = attached("QtQuick.Templates", "ScrollBar");
+    assert!(bar.is_some());
+    assert_eq!(attached("QtQuick.Controls", "ScrollBar"), bar);
 }
 
 /// `font.bold`, `anchors.fill`, `border.color`.
@@ -1262,8 +1307,10 @@ fn a_key_has_ljos_s_number_beside_qt_s_table() {
 
 /// Four ways Qt's table says otherwise than Ljós's what is behind an
 /// import: a type brought by another import (`Easing`, of the builtins), an
-/// object for the keys of an enum (`Easing` again), what a type's C++ base
-/// attaches (`Row`), and a style's own file where Ljós's style has Basic's.
+/// object for the keys of an enum (`Easing` again), a type that attaches
+/// what Ljós does not build (`StackLayout`), and a style's own file where
+/// Ljós's style has Basic's. `Row` is told alike: neither attaches what the
+/// type it is built on does.
 const QT_BEHIND: &str = "\
 module QML
 \tEasing QQmlEasing
@@ -1283,6 +1330,11 @@ module QtQuick
 \ttype QQuickPositionerAttached
 \ttype QQuickRow Row
 \t\tprototype QQuickBasePositioner
+module QtQuick.Layouts
+\tStackLayout QQuickStackLayout
+\ttype QQuickStackLayout StackLayout
+\t\tattached QQuickStackLayoutAttached
+\ttype QQuickStackLayoutAttached
 module QtQuick.Controls.Basic
 \tBusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
 \ttype QtQuick/Controls/Basic/BusyIndicator.qml BusyIndicator
@@ -1320,7 +1372,10 @@ fn what_is_behind_an_import_is_ljos_s_to_say_beside_qt_s_table() {
         &beside.types[index.unwrap_or_else(|| panic!("no {name} in {uri}"))]
     };
     assert!(named("QtQml", "Easing").is_singleton);
-    assert!(named("QtQuick", "Row").attached_in(beside).is_some());
+    assert!(named("QtQuick", "Row").attached_in(beside).is_none());
+    let stack = named("QtQuick.Layouts", "StackLayout");
+    assert!(stack.attached_in(beside).is_some());
+    assert!(stack.built_attached_in(beside).is_none());
     let busy = named("QtQuick.Controls.Universal", "BusyIndicator");
     assert_eq!(busy.class, "QtQuick/Controls/Universal/BusyIndicator.qml");
     assert!(busy.is_built && !busy.is_unlisted);

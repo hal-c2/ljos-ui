@@ -168,3 +168,62 @@ Feature: Attached properties in expressions
       Then the property "distinct" of "root" is true
       And the property "row" of "root" is 3
       And the property "seen" of "root" is true
+
+  Rule: A type attaches only what it declares itself
+
+    # What `Layout` attaches is no part of the types built on it, though they have its members.
+    Scenario Outline: <type> does not attach what <attaching> does
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+        import Qt.labs.qmlmodels
+        Item {
+          objectName: "root"
+          property string its: typeof <type>.<member>
+          property string there: typeof <attaching>.<member>
+        }
+        """
+      Then the property "its" of "root" is "undefined"
+      And the property "there" of "root" is "<is>"
+
+      Examples:
+        | type                 | attaching  | member      | is       |
+        | RowLayout            | Layout     | fillWidth   | boolean  |
+        | ColumnLayout         | Layout     | fillWidth   | boolean  |
+        | GridLayout           | Layout     | fillWidth   | boolean  |
+        | StackLayout          | Layout     | fillWidth   | boolean  |
+        | Row                  | Positioner | isFirstItem | boolean  |
+        | TreeView             | TableView  | view        | object   |
+        | HorizontalHeaderView | TableView  | view        | object   |
+        | DelegateChooser      | Component  | completed   | function |
+
+    Scenario: A file attaches what the built type it is made from declares
+      Given the file "Rows.qml":
+        """qml
+        import QtQuick
+        ListView { }
+        """
+      And the file "MoreRows.qml":
+        """qml
+        Rows { }
+        """
+      And the file "Line.qml":
+        """qml
+        import QtQuick.Layouts
+        RowLayout { }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string rows: typeof Rows.isCurrentItem
+          property string more: typeof MoreRows.isCurrentItem
+          property string line: typeof Line.fillWidth
+        }
+        """
+      Then the property "rows" of "root" is "boolean"
+      And the property "more" of "root" is "boolean"
+      And the property "line" of "root" is "undefined"
