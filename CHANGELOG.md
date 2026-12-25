@@ -5,12 +5,6 @@ The rest is in `git log`.
 
 ## Unreleased
 
-- `children.push(item)` with an item that is a child already moves it to the
-  end, as on Qt, and `flickableChildren.push` does the same; `data.push`
-  leaves it where it is. A `push` onto a list of objects (`children`, `data`,
-  `states` …) throws `TypeError: Type error` and pushes nothing when an
-  argument is no object, and warns `List didn't append all objects` when an
-  item was there already or could not go in.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does
@@ -34,6 +28,15 @@ The rest is in `git log`.
   inner one is not shown yet. `show()` still shows it at once, and
   `transientParent: null` makes it wait for none. A window in a
   `WindowContainer` is shown and hidden with the container.
+- `children.push(item)` with an item that is a child already moves it to the
+  end, as on Qt, and `flickableChildren.push` does the same; `data.push`
+  leaves it where it is. A `push` onto a list of objects (`children`, `data`,
+  `states` …) throws `TypeError: Type error` and pushes nothing when an
+  argument is no object, and warns `List didn't append all objects` when an
+  item was there already or could not go in.
+- What a script gives an item's `resources` is in its `data` too, once, and
+  what it takes out leaves `data`, as on Qt. An item given to `resources`
+  keeps the parent it has.
 - `visibility: Window.AutomaticVisibility` no longer shows a hidden
   `Window`: it leaves that to `visible`, as on Qt. A hidden window told
   `Window.Hidden` stays hidden when its `visible` is set to true; give it

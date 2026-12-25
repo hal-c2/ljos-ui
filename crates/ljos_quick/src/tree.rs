@@ -40,28 +40,25 @@ pub(crate) fn item_data_insert(
         crate::loader::note_child::<crate::loader::Loader>(e, cx.this, child);
         set_parent_item_before(e, child, cx.this, anchor).map(drop)
     } else {
-        e.batch(|| {
-            for p in [Item::RESOURCES.index, Item::DATA.index] {
-                if !e.list_insert_before(cx.this, p, child, anchor)? {
-                    push_unique(e, cx.this, p, child)?;
-                }
-            }
-            Ok(())
-        })
+        item_resources_insert(cx, child, anchor)
     }
 }
 
-/// The `Item.data` remove hook: an item a script takes out has no parent,
+/// The `Item.data` remove hook: a child a script takes out has no parent,
 /// anything else is no longer a resource.
 pub(crate) fn item_data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     take_from_data(cx.engine, cx.this, child)
 }
 
 /// Takes `child` out of `item`'s `data` as a script that removes it
-/// does: an item no longer has a parent, anything else is no longer a
-/// resource. For a host whose own list is its content item's.
+/// does: a child no longer has a parent, anything else (an item that is
+/// only among the resources too) is no longer a resource. One that is both
+/// is in `data` twice, and is no child first, as children are the last of
+/// Qt's `data`. For a host whose own list is its content item's.
 pub fn take_from_data(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
-    if is_item(engine, child) {
+    if is_child_of(engine, child, item)
+        || (is_item(engine, child) && !is_resource(engine, item, child))
+    {
         set_parent_item(engine, child, None)
     } else {
         forget_resource(engine, item, child)
@@ -139,7 +136,7 @@ pub(crate) fn append_child(
     child: ObjectId,
     parent: ObjectId,
 ) -> Result<(), EngineError> {
-    if engine.with(child, |i: &Item| i.synced_parent)? == Some(parent) {
+    if is_child_of(engine, child, parent) {
         set_parent_item(engine, child, None)?;
         if !engine.is_alive(child) || !engine.is_alive(parent) {
             return Ok(());
@@ -165,6 +162,35 @@ pub(crate) fn item_children_insert(
 /// The `Item.children` remove hook: the item has no parent.
 pub(crate) fn item_children_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     set_parent_item(cx.engine, child, None)
+}
+
+/// The `Item.resources` append hook: `data` has the resources too. An item
+/// stays with the parent it has.
+pub(crate) fn item_resources_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    keep_resource(cx.engine, cx.this, child)
+}
+
+/// The `Item.resources` insert hook: [`item_resources_append`], right
+/// before `anchor`.
+pub(crate) fn item_resources_insert(
+    cx: &Cx,
+    child: ObjectId,
+    anchor: ObjectId,
+) -> Result<(), EngineError> {
+    let e = cx.engine;
+    if is_resource(e, cx.this, child) {
+        return Ok(());
+    }
+    e.batch(|| {
+        list_put_before(e, cx.this, Item::RESOURCES.index, child, anchor)?;
+        list_put_before(e, cx.this, Item::DATA.index, child, anchor)
+    })
+}
+
+/// The `Item.resources` remove hook: out of `data` too, and an item keeps
+/// its parent.
+pub(crate) fn item_resources_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    forget_resource(cx.engine, cx.this, child)
 }
 
 /// Puts `item` right before `anchor` in the list `prop` of `obj` as it
@@ -226,8 +252,8 @@ pub fn set_parent_item_before(
         set_parent_item(engine, child, Some(parent))?;
         return Ok(true);
     }
-    // `children` has items only: before one that is not, an item goes
-    // before the first item after it in `data`. Looked for from the end and
+    // `children` has the children only: before a resource, an item goes
+    // before the first child after it in `data`. Looked for from the end and
     // where the list is: this runs for each delegate a Repeater makes, and
     // a copy would make each cost more the more there are.
     let item_anchor = match engine.untrack(|| engine.read(parent, Item::DATA.index)) {
@@ -238,7 +264,7 @@ pub fn set_parent_item_before(
                 l[at..]
                     .iter()
                     .filter_map(Value::as_object)
-                    .find(|o| engine.is_alive(*o) && is_item(engine, *o))
+                    .find(|o| is_child_of(engine, *o, parent))
             }),
         _ => None,
     };
@@ -341,29 +367,45 @@ pub fn sync_parent(
     })
 }
 
-/// Puts a non-visual `child` in `parent`'s `resources` and `data`, once:
-/// `data` is the resources and the children together, so whatever reads
-/// either list finds it.
+/// Whether `obj` is an item listed in the `children` of `parent`. Read from
+/// the item, so it costs the same however many children there are, and
+/// nothing is tracked.
+fn is_child_of(engine: &Engine, obj: ObjectId, parent: ObjectId) -> bool {
+    engine.is_alive(obj)
+        && is_item(engine, obj)
+        && engine
+            .with(obj, |i: &Item| i.synced_parent)
+            .is_ok_and(|p| p == Some(parent))
+}
+
+/// Puts `child` in `parent`'s `resources` and `data`, once: `data` is the
+/// resources and the children together, so whatever reads either list
+/// finds it. An item that is a child as well is in `data` as both.
 pub(crate) fn keep_resource(
     engine: &Engine,
     parent: ObjectId,
     child: ObjectId,
 ) -> Result<(), EngineError> {
+    if is_resource(engine, parent, child) {
+        return Ok(());
+    }
     engine.batch(|| {
-        push_unique(engine, parent, Item::RESOURCES.index, child)?;
-        push_unique(engine, parent, Item::DATA.index, child)
+        engine.list_push(parent, Item::RESOURCES.index, child)?;
+        engine.list_push(parent, Item::DATA.index, child)
     })
 }
 
-/// Takes a non-visual `child` out of `parent`'s `resources` and `data`.
+/// Takes `child` out of `parent`'s `resources`, and as one of those out of
+/// its `data`.
 pub(crate) fn forget_resource(
     engine: &Engine,
     parent: ObjectId,
     child: ObjectId,
 ) -> Result<(), EngineError> {
     engine.batch(|| {
-        engine.list_remove(parent, Item::RESOURCES.index, child)?;
-        engine.list_remove(parent, Item::DATA.index, child)?;
+        if engine.list_remove(parent, Item::RESOURCES.index, child)? {
+            engine.list_remove(parent, Item::DATA.index, child)?;
+        }
         Ok(())
     })
 }
@@ -414,21 +456,12 @@ pub(crate) fn list(engine: &Engine, obj: ObjectId, p: PropIndex) -> Vec<ObjectId
     }
 }
 
-/// Appends a resource unless it is there. A resource has nothing like an
-/// item's `synced_parent` to say so, so the list is looked through (it is
-/// not copied): an item's resources are few next to its children.
-fn push_unique(
-    engine: &Engine,
-    obj: ObjectId,
-    p: PropIndex,
-    item: ObjectId,
-) -> Result<(), EngineError> {
-    let there = match engine.untrack(|| engine.read(obj, p)) {
-        Value::List(l) => l.iter().any(|v| v.as_object() == Some(item)),
+/// Whether `obj` is in the `resources` of `parent`. A resource has nothing
+/// like an item's `synced_parent` to say so, so the list is looked through
+/// (it is not copied): an item's resources are few next to its children.
+fn is_resource(engine: &Engine, parent: ObjectId, obj: ObjectId) -> bool {
+    match engine.untrack(|| engine.read(parent, Item::RESOURCES.index)) {
+        Value::List(l) => l.iter().any(|v| v.as_object() == Some(obj)),
         _ => false,
-    };
-    if there {
-        return Ok(());
     }
-    engine.list_push(obj, p, item)
 }

@@ -8,7 +8,9 @@ use std::sync::Arc;
 
 use ljos_bare_ui::layout::layout_runs;
 use ljos_compiler::{Project, compile_file};
-use ljos_engine::{Engine, EngineError, LjosType, MapSource, ObjectId, Value, WriteKind};
+use ljos_engine::{
+    Engine, EngineError, LjosType, MapSource, ObjectId, PropIndex, Value, WriteKind,
+};
 use ljos_front::QtTypeOracle;
 use ljos_runtime::VirtualClock;
 
@@ -924,6 +926,15 @@ Item {{
     }
 }
 
+/// The objects in the list `prop` of `obj`.
+#[track_caller]
+fn listed(e: &Engine, obj: ObjectId, prop: PropIndex) -> Vec<ObjectId> {
+    let Value::List(l) = e.read(obj, prop) else {
+        panic!("no list");
+    };
+    l.iter().filter_map(Value::as_object).collect()
+}
+
 /// Given to the `children` it is in, an item goes to their end; given to
 /// `data` it stays where it is.
 #[test]
@@ -935,9 +946,8 @@ fn a_child_given_to_the_children_it_is_in_goes_last() {
         ljos_bare_ui::Item::DATA.index,
     ];
     let holds = |order: [ObjectId; 2], what: &str| {
-        let want = Value::list(order.map(Value::Object).to_vec());
         for list in lists {
-            assert_eq!(e.read(box_, list), want, "{what}");
+            assert_eq!(listed(&e, box_, list), order, "{what}");
         }
         assert_eq!(e.visual_parent(first), Some(box_), "{what}");
     };
@@ -948,6 +958,43 @@ fn a_child_given_to_the_children_it_is_in_goes_last() {
     holds([second, first], "given to children");
     e.list_append(box_, lists[0], first).unwrap();
     holds([second, first], "the last given to children");
+}
+
+/// `data` is the resources and the children together, so what is given to
+/// `resources` or taken out of it is so in `data` too; an item there keeps
+/// its parent (`features/items/resources-in-data.feature`).
+#[test]
+fn what_is_given_to_resources_is_in_data_too() {
+    use ljos_bare_ui::Item;
+    let (e, root) = load(&forced_source("Row", r#"Item { objectName: "first" }"#));
+    let [box_, first, second] = ["box", "first", "second"].map(|n| find(&e, root, n));
+    let holds = |resources: &[ObjectId], children: &[ObjectId], data: &[ObjectId], what: &str| {
+        for (list, want) in [
+            (Item::RESOURCES.index, resources),
+            (Item::CHILDREN.index, children),
+            (Item::DATA.index, data),
+        ] {
+            assert_eq!(listed(&e, box_, list), want, "{what}");
+        }
+    };
+    let both = [first, second];
+    holds(&[], &both, &both, "declared");
+    let resources = Item::RESOURCES.index;
+    e.list_append(box_, resources, root).unwrap();
+    holds(&[root], &both, &[first, second, root], "given one");
+    assert_eq!(e.visual_parent(root), None);
+    e.list_append(box_, resources, root).unwrap();
+    holds(&[root], &both, &[first, second, root], "given it again");
+    e.list_append(box_, resources, first).unwrap();
+    let twice = [first, second, root, first];
+    holds(&[root, first], &both, &twice, "given a child");
+    e.list_truncate(box_, resources, 1).unwrap();
+    holds(&[root], &both, &[first, second, root], "shortened");
+    assert_eq!(e.visual_parent(first), Some(box_));
+    e.list_append(box_, resources, first).unwrap();
+    e.list_truncate(box_, Item::DATA.index, 0).unwrap();
+    holds(&[], &[], &[], "data emptied");
+    assert_eq!(e.visual_parent(first), None);
 }
 
 /// An item cannot go inside itself: whichever way it is asked, the tree
