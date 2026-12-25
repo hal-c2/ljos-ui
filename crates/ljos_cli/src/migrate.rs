@@ -49,14 +49,13 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
-    rc::Rc,
 };
 
 use clap::Args;
 use ljos::dev::EngineOracle;
 use ljos_compiler::{
     Project, Roots,
-    rename::{LtsRename, QtImports},
+    rename::QtImports,
     roots::{absolute, file_key},
     staged::Staged,
 };
@@ -1049,7 +1048,7 @@ fn rename_lts(
     };
     let base = &base_of(root, here);
     let plan = match plan_lts(base, module, &text) {
-        Ok(LtsPlan::Rename(plan)) => Rc::new(plan),
+        Ok(LtsPlan::Rename(plan)) => plan,
         Ok(LtsPlan::NoSyntax | LtsPlan::Outside) => return Some(false),
         Ok(LtsPlan::InTheWay { to }) => {
             said.push(Said::Kept(format!(
@@ -1068,7 +1067,7 @@ fn rename_lts(
     };
     let write = journal.is_some();
     if let Some(journal) = journal
-        && let Err(failed) = journal.rename(plan.clone())
+        && let Err(failed) = journal.rename(&plan)
     {
         for line in std::iter::once(&failed.why).chain(&failed.stuck) {
             eprintln!("{line}");
@@ -1076,7 +1075,7 @@ fn rename_lts(
         return None;
     }
     said.push(Said::Did(rename_line(
-        &plan,
+        &plan.into(),
         module,
         base,
         write,
@@ -1104,9 +1103,15 @@ fn ljos_in_the_way(file: &Path) -> Option<String> {
 
 /// Says `plan`, `file`'s rename to `.ljos`, and which files name it that
 /// the rename does not rewrite.
-fn say_renamed_ljos(plan: &LtsRename, base: &Path, file: &Path, write: bool, mentions: &Mentions) {
+fn say_renamed_ljos(
+    plan: &plan::Renamed,
+    base: &Path,
+    file: &Path,
+    write: bool,
+    mentions: &Mentions,
+) {
     outln!("{}", rename_line(plan, file, base, write, "what names it"));
-    said_mentions(base, file, plan.to_name(), mentions);
+    said_mentions(base, file, &plan.to, mentions);
 }
 
 /// The files below a base that the rename does not rewrite, read once
@@ -1202,7 +1207,13 @@ fn not_rewritten(path: &Path) -> bool {
 /// What is said of `plan`, the rename of `module` with what names it below
 /// `base`, made when `write`: `renamed <file> to <name>, and <what> in
 /// <files>; files outside <base> were not looked in`.
-fn rename_line(plan: &LtsRename, module: &Path, base: &Path, write: bool, what: &str) -> String {
+fn rename_line(
+    plan: &plan::Renamed,
+    module: &Path,
+    base: &Path,
+    write: bool,
+    what: &str,
+) -> String {
     let verb = if write { "renamed" } else { "would rename" };
     // Each importer, and where they were looked for, is shown as the
     // module is, from the directory the command was given, whatever
@@ -1212,9 +1223,9 @@ fn rename_line(plan: &LtsRename, module: &Path, base: &Path, write: bool, what: 
     let shown: Vec<String> = plan
         .importers
         .iter()
-        .map(|importer| match given {
-            Some(given) => format!("{given}{}", importer.key),
-            None => importer.path.display().to_string(),
+        .map(|(key, path)| match given {
+            Some(given) => format!("{given}{key}"),
+            None => path.display().to_string(),
         })
         .collect();
     let looked = match given.map(|given| given.trim_end_matches('/')) {
@@ -1230,7 +1241,7 @@ fn rename_line(plan: &LtsRename, module: &Path, base: &Path, write: bool, what: 
     format!(
         "{verb} {} to {}{importers}; files outside {looked} were not looked in",
         module.display(),
-        plan.to_name()
+        plan.to
     )
 }
 
