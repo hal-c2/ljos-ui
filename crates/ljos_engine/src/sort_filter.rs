@@ -742,14 +742,8 @@ impl ItemModel for ProxyState {
         }
     }
 
-    fn can_fetch_more(&self) -> bool {
-        self.model().is_some_and(|m| m.can_fetch_more())
-    }
-
-    fn fetch_more(&self, engine: &Engine) {
-        if let Some(m) = self.model() {
-            m.fetch_more(engine);
-        }
+    fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.model()
     }
 
     fn row_key(&self, row: usize) -> RowKey {

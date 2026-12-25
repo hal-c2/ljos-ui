@@ -26,11 +26,30 @@ use ljos_engine::{
 use super::{TableState, TableView, state_of};
 use crate::flickable::Flickable;
 use crate::item::{Item, write_computed, write_placed};
-use crate::views::{put, warn};
+use crate::views::{fetch, put, warn};
 
 /// Rows that get delegates in one pass at most: rows that are 0 tall
 /// would never fill the view.
 const MAX_LOADED_ROWS: usize = 1024;
+
+impl fetch::Reads for TableState {
+    fn of(e: &Engine, view: ObjectId) -> Option<Rc<Self>> {
+        state_of(e, view)
+    }
+
+    fn read_on(&self) -> &fetch::End {
+        &self.read_on
+    }
+
+    fn reads(&self) -> Option<Rc<dyn ItemModel>> {
+        let list = self.cells.tree().and_then(|t| t.list());
+        Some(list.unwrap_or_else(|| self.cells.clone()))
+    }
+
+    fn look_again(&self, e: &Engine, _: ObjectId) {
+        bump(e, self);
+    }
+}
 
 /// Makes the layout effect run again.
 pub(crate) fn bump(e: &Engine, st: &TableState) {
@@ -491,13 +510,8 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     } else {
         (first(loaded_rows.first()), first(loaded_rows.last()))
     };
-    if rows == 0 || loaded_rows.last() == Some(&(rows - 1)) {
-        let cells: Rc<dyn ItemModel> = st.cells.clone();
-        let current = |e: &Engine, view| -> Option<Rc<dyn ItemModel>> {
-            Some(state_of(e, view)?.cells.clone())
-        };
-        crate::views::fetch::soon(e, view, cells, current);
-    }
+    let at_end = rows == 0 || loaded_rows.last() == Some(&(rows - 1));
+    fetch::laid_out(e, view, st, at_end);
     put(e, view, TableView::TOP_ROW.index, Value::Int(top));
     put(e, view, TableView::BOTTOM_ROW.index, Value::Int(bottom));
     put(

@@ -103,6 +103,7 @@ fn table_view_enums() -> EnumTable {
 #[derive(Default)]
 pub(crate) struct TableState {
     pub cells: Rc<Cells>,
+    pub read_on: super::fetch::End,
     pub delegates: RefCell<Option<ViewDelegates>>,
     /// Bumped to make the layout effect run again.
     pub trigger: Cell<Option<NodeId>>,

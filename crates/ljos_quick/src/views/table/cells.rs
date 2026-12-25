@@ -110,6 +110,10 @@ impl ItemTree for ListTree {
         }
     }
 
+    fn list(&self) -> Option<Rc<dyn ItemModel>> {
+        Some(self.0.clone())
+    }
+
     fn can_fetch_more(&self, parent: &[usize]) -> bool {
         parent.is_empty() && self.0.can_fetch_more()
     }

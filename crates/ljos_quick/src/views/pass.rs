@@ -17,10 +17,14 @@
 //! something (a model change, a delegate that is ready, a method).
 
 use std::collections::VecDeque;
+use std::rc::Rc;
 
-use ljos_engine::{Atom, Engine, Made, ObjectId, PropIndex, RowKey, Urgency, Value, ViewDelegates};
+use ljos_engine::{
+    Atom, Engine, ItemModel, Made, ObjectId, PropIndex, RowKey, Urgency, Value, ViewDelegates,
+};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use super::fetch::{self, Reads as _};
 use super::state::{Extra, Geo, Sent, Slot, Steady, ViewState, average, position_target};
 use super::{
     GridView, ItemView, ListView, Part, ViewAttached, attached_of, changes, current, enrol,
@@ -948,14 +952,29 @@ fn tell_count(e: &Engine, view: ObjectId, st: &ViewState, rows: usize) {
 /// When the last row has a delegate (or there are none), the model may
 /// have more to read.
 fn fetch_at_end(e: &Engine, view: ObjectId, st: &ViewState) {
-    let Some(model) = st.delegates().and_then(|d| d.model()) else {
+    let Some(model) = st.reads() else {
         return;
     };
     let rows = model.row_count();
     let at_end = rows == 0 || st.placed.borrow().iter().any(|p| p.0 + 1 == rows);
-    if at_end {
-        let current = |e: &Engine, view| state_of(e, view)?.delegates()?.model();
-        super::fetch::soon(e, view, model, current);
+    fetch::laid_out(e, view, st, at_end);
+}
+
+impl fetch::Reads for ViewState {
+    fn of(e: &Engine, view: ObjectId) -> Option<Rc<Self>> {
+        state_of(e, view)
+    }
+
+    fn read_on(&self) -> &fetch::End {
+        &self.read_on
+    }
+
+    fn reads(&self) -> Option<Rc<dyn ItemModel>> {
+        self.delegates()?.model()
+    }
+
+    fn look_again(&self, e: &Engine, view: ObjectId) {
+        super::changes::lay_out_later(e, view, self);
     }
 }
 
