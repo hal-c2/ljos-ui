@@ -138,6 +138,12 @@ The rest is in `git log`.
   member it does not know, as Qt may have it. A value type a program
   registers is checked by what its `CustomType` says: `members`, and `with`
   for which of them are written.
+- A type attaches only what it declares itself, as in Qt: `RowLayout` is a
+  `Layout`, and `RowLayout.fillWidth` is undefined where it had `Layout`'s
+  value. So is `TreeView.view`. A file that gives one a value is refused
+  in a build with Qt's type table and warned of in one without, naming the
+  type that attaches it (`Layout.fillWidth`). A type written in QML still
+  attaches what the type it is made from does.
 - A file, a state or an animation that gives a colour its `hsvHue`,
   `hsvSaturation`, `hsvValue`, `hslHue`, `hslSaturation` or `hslLightness`
   keeps the other two, as a script does and as on Qt. One out of range

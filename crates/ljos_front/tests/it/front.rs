@@ -1433,6 +1433,11 @@ fn a_path_is_followed_to_the_name_that_is_not_there() {
                     signal: Some(signal),
                 } => format!("{} has no signal {signal}", types.oracle.name(of)),
                 Lack::Any { type_name, .. } => format!("{type_name} has no members"),
+                Lack::Attached { of, instead, .. } => {
+                    let of = types.oracle.name(of);
+                    let of = format!("{of} attaches nothing, so no {}", path[at]);
+                    instead.map_or(of.clone(), |instead| format!("{of}, but {instead}"))
+                }
             })
         };
         for (object, path, said) in [
@@ -1457,8 +1462,33 @@ fn a_path_is_followed_to_the_name_that_is_not_there() {
             (1, "border.wdth", Some("Border has no wdth")),
             (1, "anchors.fill.x", None),
             (1, "anchors.fill.nowhere", Some("Item has no nowhere")),
-            // It attaches nothing.
-            (0, "Q.Rectangle.nowhere", None),
+            (
+                0,
+                "Q.Rectangle.nowhere",
+                Some("Rectangle attaches nothing, so no nowhere"),
+            ),
+            // What a type attaches, one built on it does not.
+            (
+                0,
+                "Q.TreeView.isCurrentItem",
+                Some(
+                    "TreeView attaches nothing, so no isCurrentItem, but Q.ListView.isCurrentItem",
+                ),
+            ),
+            (
+                0,
+                "Q.TreeView.onViewChanged",
+                Some(
+                    "TreeView attaches nothing, so no onViewChanged, but Q.ListView.onViewChanged",
+                ),
+            ),
+            (
+                0,
+                "Q.TreeView.nowhere",
+                Some("TreeView attaches nothing, so no nowhere"),
+            ),
+            // Not all of what it has is described.
+            (0, "Q.Loose.nowhere", None),
         ] {
             assert_eq!(missing(object, path).as_deref(), said, "{path}");
         }

@@ -1404,6 +1404,24 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 };
                 (severity, code, message)
             }
+            Lack::Attached {
+                of: ty,
+                signal,
+                instead,
+            } => {
+                let Some(severity) = self.missing_member(ty) else {
+                    return;
+                };
+                let (code, is) = match signal {
+                    Some(_) => (Code::UnknownSignal, "handles no signal"),
+                    None => (Code::UnknownProperty, "is not a property"),
+                };
+                let instead = instead.map_or(":".to_owned(), |instead| {
+                    format!("; did you mean `{instead}`?")
+                });
+                let message = format!("`{written}` {is}{instead} `{of}` attaches nothing");
+                (severity, code, message)
+            }
         };
         self.report_missing(severity, (code, message), span);
     }
