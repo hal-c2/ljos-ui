@@ -737,12 +737,7 @@ fn take_in_repeater(e: &Engine, menu: ObjectId, repeater: ObjectId) -> Result<()
     if let Some(home) = rows_home(e, menu) {
         Repeater::carry_to(e, repeater, home)?;
     }
-    let made = e
-        .with::<Repeater, _>(repeater, |r| r.delegates().map(|d| d.objects()))
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    for (index, item) in made.into_iter().enumerate() {
+    for (index, item) in rows::made_by(e, repeater) {
         let joined = join_repeated(e, menu, repeater, index, item);
         e.warn_if_inside(item, joined)?;
     }
