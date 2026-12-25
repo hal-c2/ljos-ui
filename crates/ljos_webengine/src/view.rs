@@ -725,6 +725,16 @@ fn navigate_as(e: &Engine, me: ObjectId, url: &str, kind: i32) {
     if !e.is_alive(me) {
         return;
     }
+    // Qt 6.11: nobody is asked about a script, and it is no load; a view
+    // with no page yet runs it in an empty one, which has no address.
+    if is_script(url) {
+        if let Some(b) = browser(e, me) {
+            b.navigate(url);
+        } else if begin(e, me, url, url) {
+            arrived_at(e, me, "");
+        }
+        return;
+    }
     let target = to_browser_url(e, url);
     // Qt 6.11: nobody is asked about an address within the page shown.
     if let Some(b) = browser(e, me).filter(|b| b.within(&target)) {
@@ -748,14 +758,24 @@ fn navigate_as(e: &Engine, me: ObjectId, url: &str, kind: i32) {
         b.navigate(&target);
         return;
     }
-    let start = start_of(e, me, &target);
+    begin(e, me, url, &target);
+}
+
+/// Makes the view's browser, which begins with `target`: `url` as the
+/// browser names it. Whether it was made; if not, the load of `url` failed.
+fn begin(e: &Engine, me: ObjectId, url: &str, target: &str) -> bool {
+    let start = start_of(e, me, target);
     match backend::start(e, me, start) {
         Ok(b) => {
             let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.browser = Some(b));
             // A view given its DevTools view before it had a page.
             retool(e, me);
+            true
         }
-        Err(why) => refuse(e, me, url, &why),
+        Err(why) => {
+            refuse(e, me, url, &why);
+            false
+        }
     }
 }
 
@@ -935,7 +955,7 @@ fn asked_to_go(e: &Engine, me: ObjectId, nav: Navigation) -> bool {
 }
 
 /// Whether `url` is a script for the page shown, not a page to load.
-fn is_script(url: &str) -> bool {
+pub(crate) fn is_script(url: &str) -> bool {
     url.trim_start()
         .get(.."javascript:".len())
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
@@ -2142,6 +2162,31 @@ mod tests {
         assert_eq!(went(&e, &told), Vec::<String>::new());
         assert!(!is_script("https://a.is/?javascript:"));
         assert!(!is_script("þjóð"));
+    }
+
+    #[test]
+    fn a_script_written_as_the_url_is_no_load_and_nobody_is_asked() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let asked = Rc::new(Cell::new(0));
+        let count = Rc::clone(&asked);
+        e.connect_by_name(view, "navigationRequested", move |_, _| {
+            count.set(count.get() + 1);
+        })
+        .unwrap();
+        let loads = loads_of(&e, view);
+        // As within a page: `#` in a script does not make it an address.
+        for script in ["javascript:void 0", "javascript:void '#'"] {
+            go(&e, view, script);
+            assert_eq!(went(&e, &told), [script]);
+        }
+        assert_eq!(asked.get(), 0);
+        assert_eq!(*loads.borrow(), Vec::<String>::new());
+        assert!(!e.get(view, WebEngineView::LOADING).unwrap());
+        // A page is asked about as before.
+        go(&e, view, B);
+        assert_eq!(went(&e, &told), [B]);
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]
