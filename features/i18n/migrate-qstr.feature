@@ -296,6 +296,46 @@ Feature: ljos migrate writes qsTr as a tagged template
       msgstr "Loka {0}"
       """
 
+  Scenario: A value named as a word only some functions reserve keeps its translation
+    Given the file "Door.qml":
+      """qml
+      import QtQuick
+      Item {
+        property string shown: close("Ada")
+        function close(await: string): string { return qsTr("Close %1").arg(await) }
+      }
+      """
+    And the file "app_is.ts":
+      """xml
+      <TS version="2.1" language="is">
+      <context><name>Door</name>
+        <message><source>Close %1</source><translation>Loka %1</translation></message></context>
+      </TS>
+      """
+    When the author runs "ljos migrate --write --catalogue app_is.ts ."
+    Then the file "Door.ljos" is:
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item {
+        property string shown: close("Ada")
+        function close(await: string): string { return t`Close ${await}` }
+      }
+      """
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      msgid "Close {await}"
+      msgstr "Loka {await}"
+      """
+
   Scenario: A file migrated in a later run finds the text still in its own context
     A project migrated a file at a time asks the whole catalogue, not only the
     files of one run, whether a text is translated two ways.

@@ -992,7 +992,7 @@ mod tests {
             "t`Close ${n\n  as int}`"
         );
         // And a value may be what only a function around the call has.
-        for value in ["new.target", "await size()", "yield size"] {
+        for value in ["new.target", "await size()", "yield size", "await"] {
             assert_eq!(
                 rewrite_message(&format!("qsTr(\"%1\").arg({value})"), &[], None).unwrap(),
                 format!("t`${{{value}}}`")
