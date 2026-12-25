@@ -61,6 +61,28 @@ fn a_scoped_key_is_the_key_of_that_enum() {
     assert!(!qt.has_enum_key(network, Some("Reachability"), "WiFi"));
 }
 
+/// Qt's table has no numbers, and the number is in a file's IR: it is
+/// Ljós's with either table, also where Ljós has the key on a base with no
+/// name of its own or in an enum it calls otherwise.
+#[test]
+fn a_key_has_its_number_with_either_table() {
+    let qt = QtTypeOracle;
+    let number = |uri: &str, name: &str, key: &str| {
+        let ty = qt.module_type(uri, name).expect(name);
+        qt.enum_value(ty, None, key)
+    };
+    assert_eq!(number("QtQuick", "ListView", "Contain"), Some(4));
+    assert_eq!(number("QtQuick", "Image", "Ready"), Some(1));
+    assert_eq!(number("QtQuick", "TextInput", "AlignRight"), Some(2));
+    assert_eq!(
+        number("QtQuick.Controls", "TextField", "AlignRight"),
+        Some(2)
+    );
+    assert_eq!(number("QtQuick", "Text", "AlignRight"), Some(2));
+    assert_eq!(number("QtQml", "Binding", "RestoreNone"), Some(0));
+    assert_eq!(number("QtQml", "Qt", "Key_Escape"), Some(16_777_216));
+}
+
 /// Qt's `TextEdit` declares an `HAlignment` that justifies and Qt's
 /// `TextInput` one that does not. Ljós's editors share a base whose
 /// `HAlignment` does not, which `TextEdit` declares again: the enum is
