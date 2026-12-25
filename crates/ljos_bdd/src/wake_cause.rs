@@ -558,8 +558,7 @@ pub fn thread_wakes(pid: u32) -> std::io::Result<BTreeMap<u32, (String, u64)>> {
 }
 
 /// How often a thread is read again when it went to sleep during the
-/// reading: a thread that goes on doing so is a busy one, of which one
-/// wake more or less says nothing.
+/// reading.
 const READINGS: usize = 100;
 
 /// The name of the thread `task` of `/proc`, and how many times it was
@@ -569,34 +568,49 @@ const READINGS: usize = 100;
 /// and one woken just before the count ends has not gone to sleep again.
 /// `None` when the thread has ended.
 fn woken(task: &Path) -> std::io::Result<Option<(String, u64)>> {
-    let Some((mut name, mut sleeps)) = slept(task) else {
-        return Ok(None);
-    };
-    let mut awake = false;
-    for _ in 0..READINGS {
+    woken_by(
+        || slept(task),
         // `running` is what it says of a thread that does not sleep. Of one
         // that does it answers once the thread is off its processor and
         // its sleep is counted. `wchan` does not wait for that: under load
         // it says nothing of a thread whose sleep is counted already.
-        let syscall = std::fs::read_to_string(task.join("syscall"));
-        let Some(again) = slept(task) else {
+        || std::fs::read_to_string(task.join("syscall")),
+    )
+    .map_err(|(name, e)| {
+        let task = task.display();
+        let why = format!("whether thread {name} sleeps is not in {task}/syscall: {e}");
+        std::io::Error::new(e.kind(), why)
+    })
+}
+
+/// [`woken`], from what `slept` and `syscall` read of the thread. An error
+/// names the thread.
+fn woken_by(
+    slept: impl Fn() -> Option<(String, u64)>,
+    syscall: impl Fn() -> std::io::Result<String>,
+) -> Result<Option<(String, u64)>, (String, std::io::Error)> {
+    let Some((mut name, mut sleeps)) = slept() else {
+        return Ok(None);
+    };
+    for _ in 0..READINGS {
+        let syscall = syscall();
+        let Some(again) = slept() else {
             return Ok(None);
         };
-        awake = syscall
-            .map_err(|e| {
-                let (name, task) = (&again.0, task.display());
-                let why = format!("whether thread {name} sleeps is not in {task}/syscall: {e}");
-                std::io::Error::new(e.kind(), why)
-            })?
-            .trim_end()
-            == "running";
+        let awake = match syscall {
+            Ok(syscall) => syscall.trim_end() == "running",
+            Err(e) => return Err((again.0, e)),
+        };
         let settled = again.1 == sleeps;
         (name, sleeps) = again;
         if settled {
-            break;
+            return Ok(Some((name, sleeps + u64::from(awake))));
         }
     }
-    Ok(Some((name, sleeps + u64::from(awake))))
+    // It went to sleep during each reading, so whether it is awake now is
+    // not known. Said to be awake while it sleeps, it would have been woken
+    // once already, and its next wake would count as none.
+    Ok(Some((name, sleeps)))
 }
 
 /// The name of the thread `task` of `/proc`, and how many times it went to
@@ -715,6 +729,23 @@ mod tests {
 
         thread.thread().unpark();
         thread.join().unwrap();
+    }
+
+    /// It says it runs and is asleep before the reading is over, each time.
+    #[test]
+    fn a_thread_that_never_rests_is_not_counted_a_wake_ahead() {
+        let sleeps = std::cell::Cell::new(0);
+        let count = || {
+            let slept = || {
+                sleeps.set(sleeps.get() + 1);
+                Some(("busy".to_owned(), sleeps.get()))
+            };
+            let woken = woken_by(slept, || Ok("running\n".to_owned()));
+            woken.unwrap().unwrap().1
+        };
+        let before = count();
+        assert_eq!(before, sleeps.get(), "a wake it has not had is counted");
+        assert!(count() > before);
     }
 
     #[test]
