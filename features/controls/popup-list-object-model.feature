@@ -241,11 +241,11 @@ Feature: A popup list of a model that brings what shows its rows
     Scenario: An assistive technology is told the place of an item
       When the method "open" of "root" is called
       And 500 milliseconds pass
-      Then the "ListItem" named "two" is item 2 of 3
-      And the "ListItem" named "one" is selected
+      Then the "listitem" named "two" is item 2 of 3
+      And the "listitem" named "one" is selected
       When the method "append" of "root" is called with "four"
       And 100 milliseconds pass
-      Then the "ListItem" named "two" is item 2 of 4
+      Then the "listitem" named "two" is item 2 of 4
 
   Rule: The model is shown in more than one place
 

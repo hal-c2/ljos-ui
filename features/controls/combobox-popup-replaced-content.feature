@@ -117,6 +117,7 @@ Feature: The rows of a popup list whose content item was replaced
         | list     |
         | nested   |
         | repeated |
+        | column   |
 
     @qt-diverges
     Scenario Outline: A column that replaces a column has every row after <first> and <then>
@@ -127,6 +128,7 @@ Feature: The rows of a popup list whose content item was replaced
       And the method "look" of "root" is called
       Then the property "seen" of "root" is "0,1,2"
       And the property "kept" of "root" is ""
+      And the property "made" of "root" is 3
 
       Examples:
         | first       | then         |
