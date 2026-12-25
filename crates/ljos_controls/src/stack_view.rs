@@ -270,7 +270,10 @@ fn is_number(v: &Value) -> bool {
 /// Reads pages and an operation from arguments as `push` takes them: an
 /// item, a component or a URL, each followed by its properties, or an
 /// array of those, then the operation. `op` is what asks, for the warning
-/// about an object that is no page.
+/// about an object that is no page: with one among them there is no request
+/// at all, so that none of the pages comes (qml6).
+// Qt 6.11: `pushItems` and an array given to `replaceCurrentItem` put in the
+// page before such an object once more, or crash. Here they are as `push`.
 fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
     let mut out = Request::default();
     let mut flat: Vec<Value> = Vec::new();
@@ -313,7 +316,7 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
                     op,
                     &format!("{ty} is not supported. Must be Item or Component."),
                 );
-                left_out = true;
+                return Request::default();
             }
             Value::String(s) | Value::Url(s) => {
                 let url = e.resolve_url(me, s);
