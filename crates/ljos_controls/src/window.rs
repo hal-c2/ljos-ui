@@ -51,7 +51,9 @@ pub use system::{
     WindowBackdrop, WindowRequest, WindowShow, WindowSpec, WindowSystem,
 };
 
-use crate::containers::{Host, bar_height, host_append, host_complete, host_insert, host_remove};
+use crate::containers::{
+    Host, bar_height, host_append, host_children_append, host_complete, host_insert, host_remove,
+};
 use crate::inherit::{self, InheritState, Kind};
 use crate::parts::{PartKind, manage_part, settle_parts};
 use crate::util::{DEPTH, check, flag, is_a, is_unset, num, object, set_computed};
@@ -1532,7 +1534,7 @@ pub struct ApplicationWindow {
     pub menu_bar: Option<ObjectId>,
     #[ljos(notify, list, append = window_append, insert = window_insert, remove = window_remove, replaces)]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = window_append, insert = window_insert, remove = window_remove, replaces)]
+    #[ljos(notify, list, append = window_children_append, insert = window_insert, remove = window_remove, replaces)]
     pub content_children: LjosList,
 }
 
@@ -1545,6 +1547,10 @@ const HOST: Host = Host {
 
 fn window_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     host_append(cx, child, HOST)
+}
+
+fn window_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    host_children_append(cx, child, HOST)
 }
 
 fn window_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {

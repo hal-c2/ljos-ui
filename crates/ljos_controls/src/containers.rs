@@ -40,6 +40,47 @@ pub(crate) fn host_append(cx: &Cx, child: ObjectId, host: Host) -> Result<(), En
     host_put(cx, child, None, host)
 }
 
+/// The append hook of a host's `contentChildren`: [`host_append`], but an
+/// item that is in the content already goes to its end, as one given to
+/// `children` does.
+// Qt 6.11: one given to `contentData` again stays where it is.
+pub(crate) fn host_children_append(
+    cx: &Cx,
+    child: ObjectId,
+    host: Host,
+) -> Result<(), EngineError> {
+    let (e, obj) = (cx.engine, cx.this);
+    let Some(into) = placed_in(e, obj, child, host) else {
+        return host_append(cx, child, host);
+    };
+    e.list_append(into, Item::CHILDREN.index, child)?;
+    if follows(e, obj, host) {
+        return mirror_content(e, obj, host);
+    }
+    // What heard of it on the way may have given it another parent.
+    if placed_in(e, obj, child, host).is_some() {
+        e.list_remove(obj, host.content_children, child)?;
+        e.list_push(obj, host.content_children, child)?;
+    }
+    Ok(())
+}
+
+/// The item the content of a complete host is on, when `child` is one of
+/// the items there.
+fn placed_in(engine: &Engine, obj: ObjectId, child: ObjectId, host: Host) -> Option<ObjectId> {
+    let complete = engine
+        .flags(obj)
+        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
+    if !complete || !is_item(engine, child) {
+        return None;
+    }
+    engine.untrack(|| {
+        let content = object(engine, obj, host.content_item).filter(|c| is_item(engine, *c))?;
+        let into = holder(engine, obj, content);
+        (object(engine, child, Item::PARENT.index) == Some(into)).then_some(into)
+    })
+}
+
 /// The insert hook of the same lists: [`host_append`], with `child` right
 /// before `anchor`.
 pub(crate) fn host_insert(
@@ -82,6 +123,14 @@ fn host_put(
         }
         // Now, for a script that reads the lists right after it pushed.
         return mirror_content(e, cx.this, host);
+    }
+    // One that is there already is not listed again.
+    if anchor.is_none()
+        && placed_in(e, cx.this, child, host).is_some()
+        && e.untrack(|| content_list(e, cx.this, host.content_data))
+            .contains(&child)
+    {
+        return Ok(());
     }
     let put = |prop| match anchor {
         Some(a) => list_put_before(e, cx.this, prop, child, a),
@@ -267,7 +316,12 @@ fn declared_others(engine: &Engine, obj: ObjectId, host: Host) -> Vec<ObjectId> 
 }
 
 fn content_children(engine: &Engine, obj: ObjectId, host: Host) -> Vec<ObjectId> {
-    match engine.read(obj, host.content_children) {
+    content_list(engine, obj, host.content_children)
+}
+
+/// What is alive of one of the two lists.
+fn content_list(engine: &Engine, obj: ObjectId, list: PropIndex) -> Vec<ObjectId> {
+    match engine.read(obj, list) {
         Value::List(l) => l
             .iter()
             .filter_map(Value::as_object)
@@ -420,7 +474,7 @@ pub struct Pane {
     pub control: Control,
     #[ljos(notify, list, append = pane_append, insert = pane_insert, remove = pane_remove, replaces)]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = pane_append, insert = pane_insert, remove = pane_remove, replaces)]
+    #[ljos(notify, list, append = pane_children_append, insert = pane_insert, remove = pane_remove, replaces)]
     pub content_children: LjosList,
     #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,
@@ -451,6 +505,10 @@ fn content_asked(engine: &Engine, obj: ObjectId, size: PropIndex) -> Value {
 
 fn pane_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     host_append(cx, child, PANE)
+}
+
+fn pane_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    host_children_append(cx, child, PANE)
 }
 
 fn pane_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
