@@ -6,6 +6,7 @@
 
 use std::{
     fs::{File, Metadata, OpenOptions},
+    hash::{DefaultHasher, Hasher as _},
     io::{Error, ErrorKind, Result},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
@@ -22,6 +23,7 @@ pub struct Staged {
     beside: Option<PathBuf>,
     /// Whether the file was there: a new one is never put over another.
     there: bool,
+    wrote: Wrote,
 }
 
 impl Staged {
@@ -64,6 +66,7 @@ impl Staged {
             path,
             beside: Some(staged),
             there: there.is_some(),
+            wrote: Wrote::of(text.as_bytes()),
         };
         write(&staged.named, &mut file, text)?;
         if let Some(there) = there {
@@ -94,6 +97,7 @@ impl Staged {
             named: self.named.clone(),
             path: self.path.clone(),
             was,
+            wrote: self.wrote,
         };
         // Dropped on a failure, `placed` takes the old file's copy away.
         if let Some(beside) = &self.beside {
@@ -120,6 +124,7 @@ pub struct Placed {
     named: PathBuf,
     path: PathBuf,
     was: Option<PathBuf>,
+    wrote: Wrote,
 }
 
 impl Placed {
@@ -128,19 +133,47 @@ impl Placed {
         &self.named
     }
 
-    /// Puts back what was there: the file as it was, or none.
+    /// Takes `later`, a text put in the same file's place after this one,
+    /// into this one, which then puts back what was there before both.
     ///
     /// # Errors
-    /// It cannot be; the old text is then kept where the error says.
+    /// `later`, to be undone on its own and before this, where the file did
+    /// not hold this one's text in between: someone else wrote it then, and
+    /// what they wrote is what `later` puts back.
+    pub fn then(&mut self, later: Self) -> std::result::Result<(), Self> {
+        let between = later.was.as_ref().map(|was| self.wrote.is_in(was));
+        if !matches!(between, Some(Ok(true))) {
+            return Err(later);
+        }
+        self.wrote = later.wrote;
+        Ok(())
+    }
+
+    /// Puts back what was there: the file as it was, or none.
+    ///
+    /// DECISION: a file that holds anything but the text put there was
+    /// changed since, and is left as it is. One that is gone is put back,
+    /// as nothing is lost by it. A change made while this runs, after the
+    /// file is looked at, is not seen.
+    ///
+    /// # Errors
+    /// It cannot be, or the file was changed since; the old text is then
+    /// kept where the error says.
     pub fn undo(mut self) -> Result<()> {
-        let Some(was) = self.was.take() else {
-            return std::fs::remove_file(&self.path);
+        let was = self.was.take();
+        let undone = match (self.wrote.is_in(&self.path), &was) {
+            (Ok(false), _) => Err(Error::other("it was changed since it was written")),
+            (Err(e), None) if e.kind() == ErrorKind::NotFound => Ok(()),
+            (Err(e), _) if e.kind() != ErrorKind::NotFound => Err(e),
+            (_, Some(was)) => std::fs::rename(was, &self.path),
+            (_, None) => std::fs::remove_file(&self.path),
         };
-        std::fs::rename(&was, &self.path).map_err(|e| {
-            Error::new(
+        undone.map_err(|e| match &was {
+            Some(was) => Error::new(
                 e.kind(),
                 format!("{e}; what it held is in {}", was.display()),
-            )
+            ),
+            None => e,
         })
     }
 }
@@ -151,6 +184,44 @@ impl Drop for Placed {
             let _ = std::fs::remove_file(was);
         }
     }
+}
+
+/// What a text put in a file's place is known by later, without keeping it:
+/// a run may put thousands there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Wrote {
+    bytes: usize,
+    hash: u64,
+}
+
+impl Wrote {
+    fn of(text: &[u8]) -> Self {
+        let mut hasher = DefaultHasher::new();
+        hasher.write(text);
+        Self {
+            bytes: text.len(),
+            hash: hasher.finish(),
+        }
+    }
+
+    /// Whether the file at `path` holds the text this is of.
+    fn is_in(self, path: &Path) -> Result<bool> {
+        Ok(Self::of(&std::fs::read(path)?) == self)
+    }
+}
+
+/// Gives the file at `is` back the name `was`, which it had.
+///
+/// # Errors
+/// It cannot be, or another file has that name by now.
+pub fn name_back(is: &Path, was: &Path) -> Result<()> {
+    if was.symlink_metadata().is_ok() {
+        return Err(Error::new(
+            ErrorKind::AlreadyExists,
+            format!("another file is at {} now", was.display()),
+        ));
+    }
+    std::fs::rename(is, was)
 }
 
 /// What the disk says of the file at `path`, or none where there is no
@@ -311,6 +382,86 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
         assert_eq!(names(dir.path()), ["Old.qml"]);
+    }
+
+    /// What someone wrote in a file since is theirs: it is left, and what
+    /// was there before is kept where the error says.
+    #[test]
+    fn a_file_changed_since_is_not_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("Old.qml"), dir.path().join("New.ts"));
+        std::fs::write(&old, "old").unwrap();
+        let placed = [&old, &new].map(|p| Staged::new(p, "ours").unwrap().place().unwrap());
+        for file in [&old, &new] {
+            // As long as what was written, so only its bytes differ.
+            std::fs::write(file, "edit").unwrap();
+        }
+        let [of_old, of_new] = placed.map(|placed| placed.undo().unwrap_err().to_string());
+        for file in [&old, &new] {
+            assert_eq!(std::fs::read_to_string(file).unwrap(), "edit");
+        }
+        let changed = "it was changed since it was written";
+        let (why, kept) = of_old.split_once("; what it held is in ").unwrap();
+        assert_eq!(why, changed);
+        assert_eq!(std::fs::read_to_string(kept).unwrap(), "old");
+        assert_eq!(of_new, changed);
+    }
+
+    /// Nothing is lost by putting back a file that is gone, and one that
+    /// was new and is gone is as it was.
+    #[test]
+    fn a_file_gone_since_is_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (old, new) = (dir.path().join("Old.qml"), dir.path().join("New.ts"));
+        std::fs::write(&old, "old").unwrap();
+        for file in [&old, &new] {
+            let placed = Staged::new(file, "ours").unwrap().place().unwrap();
+            std::fs::remove_file(file).unwrap();
+            placed.undo().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "old");
+        assert_eq!(names(dir.path()), ["Old.qml"]);
+    }
+
+    /// Texts put in one file's place one after another are undone as one,
+    /// unless someone else wrote the file between them: what they wrote is
+    /// then what is put back.
+    #[test]
+    fn a_file_written_twice_is_put_back_to_what_only_this_run_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("qmldir");
+        let place = |text: &str| Staged::new(&file, text).unwrap().place().unwrap();
+        std::fs::write(&file, "old").unwrap();
+        let mut first = place("one");
+        assert!(first.then(place("two")).is_ok());
+        // What it held first is all that is kept.
+        assert_eq!(names(dir.path()).len(), 2);
+        first.undo().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+
+        let mut first = place("one");
+        std::fs::write(&file, "edit").unwrap();
+        let later = first.then(place("two")).unwrap_err();
+        later.undo().unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "edit");
+        assert!(first.undo().is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "edit");
+    }
+
+    /// A file is not named back over one that took its name since.
+    #[test]
+    fn a_name_taken_since_is_not_taken_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (was, is) = (dir.path().join("size.ts"), dir.path().join("size.lts"));
+        std::fs::write(&is, "ours").unwrap();
+        std::fs::write(&was, "theirs").unwrap();
+        let failed = name_back(&is, &was).unwrap_err();
+        assert_eq!(failed.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&was).unwrap(), "theirs");
+        std::fs::remove_file(&was).unwrap();
+        name_back(&is, &was).unwrap();
+        assert_eq!(names(dir.path()), ["size.ts"]);
+        assert_eq!(std::fs::read_to_string(&was).unwrap(), "ours");
     }
 
     /// Whatever becomes of a text, nothing is left beside the file.

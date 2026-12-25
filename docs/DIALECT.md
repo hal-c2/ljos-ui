@@ -5637,7 +5637,8 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   renamed `.lts`, the imports that name them and `tsconfig.json`.
   A file that cannot be put back either is named on stderr (`could not be
   put back`), with where its old text is if it was kept; the exit status
-  is 2 both ways. The generated `.ljos/` is written last, once the rest
+  is 2 both ways. DECISION: a file someone changed after migrate wrote it
+  is one of those: it is left with the change. The generated `.ljos/` is written last, once the rest
   stands, and undoes nothing. DECISION: where it cannot be written, stderr
   says why and the exit status is 2, but the files stay lowered and
   renamed: nothing in it is the author's, and `ljos check` on the same
