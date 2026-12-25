@@ -3892,8 +3892,10 @@ cannot read says so in its name, and so does a component that Qt cannot.
   `ljos check` fails for, and `ljos check` writes no declaration of such a
   module. What imports such a script or shader does not compile
   (`script-unavailable`), and says which and why. `ljos test` reads by the
-  same rule, also the files outside its directory that a test imports: a
-  link is not followed there either, and the test that imports one fails.
+  same rule, also the files outside its directory that a test imports, those
+  that such a file imports (for their types alone too), the declarations
+  beside a JavaScript one and the modules their Workers run: a link is not
+  followed there either, and the test that imports one fails.
 - **One name in two places.** Files laid over others are another matter:
   a user's file over the application's (`App::user_qml`), and a file of an
   earlier directory over a later one's (`-I`, `App::qml_dirs`). The

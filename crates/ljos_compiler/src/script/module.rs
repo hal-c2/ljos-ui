@@ -132,6 +132,42 @@ fn source_type_of(key: &str) -> SourceType {
     }
 }
 
+/// The keys of the scripts that the module or the declarations at `key`,
+/// whose text is `source`, imports or exports from. Those it takes types
+/// alone from are among them: they are gone from what it runs
+/// ([`Erased::imports`]), and what it says is held to them all the same.
+pub(crate) fn written_imports(key: &str, source: &str) -> Vec<String> {
+    let allocator = Allocator::default();
+    let source_type = if is_declarations(key) {
+        SourceType::d_ts()
+    } else {
+        source_type_of(key)
+    };
+    let mut parsed = Parser::new(&allocator, source, source_type).parse();
+    // A `.ts` module with Ljós's syntax in it is refused for that alone,
+    // and read on as the `.lts` module it is meant to be.
+    if is_lts(key) || (is_module(key) && !parsed.diagnostics.is_empty()) {
+        let text = allocator.alloc_str(&ljos_syntax::desugar(source).text);
+        parsed = Parser::new(&allocator, text, source_type).parse();
+    }
+    let directory = ljos_front::project::directory(key);
+    parsed
+        .program
+        .body
+        .iter()
+        .filter_map(|statement| match statement {
+            Statement::ImportDeclaration(import) => Some(import.source.value.as_str()),
+            Statement::ExportFromDeclaration(export) => Some(export.source.value.as_str()),
+            // `export type * from`: the plain one is refused.
+            Statement::ExportAllDeclaration(export) => Some(export.source.value.as_str()),
+            _ => None,
+        })
+        .filter(|path| path.starts_with("./") || path.starts_with("../"))
+        .filter(|path| is_module(path) || is_javascript(path))
+        .map(|path| ljos_front::project::join(directory, path))
+        .collect()
+}
+
 /// `source`, the text of the module at `key`, erased: an `.lts` module's
 /// desugared first. What is found in it is at `source`'s offsets.
 pub(crate) fn erase(key: &str, source: &str) -> Erased {

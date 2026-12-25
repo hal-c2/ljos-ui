@@ -578,24 +578,28 @@ fn add_components(
     }
 }
 
-/// Reads the scripts the files import that the walk over the root did not
-/// come to: beside a file of a directory above the root or of an import
-/// directory, or by a path that leads out of the root. A relative import
-/// is the importing file's own (Qt's "Importing a JavaScript Resource from
-/// a QML Document"), wherever that file is.
+/// Reads the scripts the files import, for their types alone too, and the
+/// declarations beside the JavaScript ones, that the walk over the root did
+/// not come to: beside a file of a directory above the root or of an import
+/// directory, or by a path that leads out of the root. A relative import is
+/// the importing file's own (Qt's "Importing a JavaScript Resource from a
+/// QML Document"), wherever that file is.
 fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
     let mut read = std::collections::HashSet::new();
     loop {
-        let unread: Vec<String> = project
-            .unread_scripts()
-            .into_iter()
-            .filter(|key| !read.contains(key))
+        let scripts = project.unread_scripts().into_iter().map(|key| (key, false));
+        let declarations = project.unread_declarations();
+        let declarations = declarations.into_iter().map(|key| (key, true));
+        let unread: Vec<(String, bool)> = scripts
+            .chain(declarations)
+            .filter(|(key, _)| !read.contains(key))
             .collect();
         if unread.is_empty() {
             return;
         }
-        for key in unread {
+        for (key, declares) in unread {
             match ljos_compiler::read_source(&dir_of(root, &key)) {
+                Ok(text) if declares => project.add_declarations(&key, text),
                 Ok(text) => project.add_script(&key, text),
                 // One that is not there is the compiler's to report.
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
