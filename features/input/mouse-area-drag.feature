@@ -7,8 +7,6 @@
 # The drag starts from Qt.styleHints.startDragDistance, 10 pixels
 # (drag-threshold.feature): the first move further than that from the
 # press marks where the drag starts, and the move after it starts it.
-# `drag.active` is heard through a property bound to it: the handler of a
-# grouped property's signal (`drag.onActiveChanged`) is not wired yet.
 
 @qt-parity
 Feature: Dragging an item with a MouseArea
@@ -91,6 +89,35 @@ Feature: Dragging an item with a MouseArea
       And the user moves the pointer to 300, 311
       And the user moves the pointer to 300, 320
       Then the property "y" of "raw" is 270
+
+  Rule: The drag tells when it starts and ends
+
+    @api-QtQuick.MouseArea.drag.active
+    Scenario: The handler of drag.active hears both
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          width: 400; height: 400
+          property string log
+          Rectangle {
+            id: card
+            x: 50; y: 50; width: 100; height: 100
+            MouseArea {
+              anchors.fill: parent
+              drag.target: card
+              drag.onActiveChanged: root.log += drag.active + " "
+            }
+          }
+        }
+        """
+      When the user presses the pointer at 100, 100
+      And the user moves the pointer to 100, 111
+      And the user moves the pointer to 100, 122
+      And the user releases the pointer at 100, 122
+      Then the property "log" of "root" is "true false "
 
   Rule: The drag keeps to its axes and limits
 

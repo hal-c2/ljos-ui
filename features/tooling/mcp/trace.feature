@@ -142,8 +142,8 @@ Feature: Tracing what happens to an object over time
       And the answer's text contains "size = 12"
       And the answer's text contains "caption = \"n 2\""
 
-    # A group's member has no change signal of its own; it changes all
-    # the same, and its group is a part of the object already.
+    # A group's member is no property of the object, and its group is a
+    # part of the object already.
     Scenario: A member of a group is written down by its full name
       When the agent calls the tool "app_trace" with:
         """json

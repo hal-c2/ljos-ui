@@ -4,6 +4,7 @@
 #   https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Enumerability_and_ownership_of_properties
 # Verified on Qt 6.12.1 (qml6, offscreen).
 # https://github.com/hal-c2/ljos-ui/issues/1702
+# https://github.com/hal-c2/ljos-ui/issues/1923
 
 @qt-parity
 Feature: An object's members are its own
@@ -125,8 +126,6 @@ Feature: An object's members are its own
       And the property "dotted" of "root" is false
       And the property "listed" of "root" is true
 
-    # A group in Ljós has its properties and no change signals.
-    @backlog
     Scenario: A group lists its change signals
       Given the QML:
         """qml
@@ -134,10 +133,30 @@ Feature: An object's members are its own
         Rectangle {
           id: root
           objectName: "root"
-          property bool has: Object.keys(root.border).includes("widthChanged")
+          property bool border_: ["objectNameChanged", "widthChanged", "colorChanged", "pixelAlignedChanged"]
+            .every(n => Object.keys(root.border).includes(n))
+          property string anchors_: Object.keys(root.anchors).filter(n => n.endsWith("Changed")).sort()
+            .map(n => n.slice(0, -7)).join()
+          property bool after: Object.keys(root.anchors).slice(0, 19).every(n => !n.endsWith("Changed"))
         }
         """
-      Then the property "has" of "root" is true
+      Then the property "border_" of "root" is true
+      And the property "anchors_" of "root" is "baseline,baselineOffset,bottom,bottomMargin,centerAligned,centerIn,fill,horizontalCenter,horizontalCenterOffset,left,leftMargin,margins,objectName,right,rightMargin,top,topMargin,verticalCenter,verticalCenterOffset"
+      And the property "after" of "root" is true
+
+    Scenario: A value type has fields and no change signals
+      Given the QML:
+        """qml
+        import QtQuick
+        Text {
+          id: root
+          objectName: "root"
+          property bool listed: Object.keys(root.font).some(n => n.endsWith("Changed"))
+          property string kind: typeof root.font.pixelSizeChanged
+        }
+        """
+      Then the property "listed" of "root" is false
+      And the property "kind" of "root" is "undefined"
 
     # Qt's JavaScript has no spread in an object.
     @ljos-only
@@ -311,9 +330,6 @@ Feature: An object's members are its own
         | root        | onNowhere   | false false false false false false |
         | Application | Nowhere     | false false false false false false |
 
-    # Ljós's `Qt` is a plain object, so that reading a constant off it costs
-    # what reading any object does, and a plain object lists what it has.
-    @backlog
     Scenario: The constants of Qt are its own and in no listing
       Given the QML:
         """qml
@@ -326,6 +342,66 @@ Feature: An object's members are its own
         """
       Then the property "own" of "root" is true
       And the property "listed" of "root" is false
+
+    # The second file calls what finds a file beside it, which makes it a
+    # `Qt` of its own.
+    Scenario Outline: Every way to list Qt gives its functions and properties, <where>
+      Given the file "Beside.qml":
+        """qml
+        import QtQuick
+        Item {
+          function lists() {
+            const each = []
+            for (const n in Qt) each.push(n)
+            return [Object.keys(Qt), Object.getOwnPropertyNames(Qt), Reflect.ownKeys(Qt), each,
+              Object.keys(Object.assign({}, Qt))].map(l => l.sort().join())
+          }
+          function beside() { return Qt.resolvedUrl("Beside.qml") }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          Beside { id: beside }
+          function lists() {
+            const each = []
+            for (const n in Qt) each.push(n)
+            return [Object.keys(Qt), Object.getOwnPropertyNames(Qt), Reflect.ownKeys(Qt), each,
+              Object.keys(Object.assign({}, Qt))].map(l => l.sort().join())
+          }
+          property var got: <who>.lists()
+          property string names: got[0]
+          property bool same: got.every(l => l === got[0])
+        }
+        """
+      Then the property "same" of "root" is true
+      And the property "names" of "root" is "alpha,application,atob,binding,btoa,callLater,color,colorEqual,createComponent,createQmlObject,darker,enumStringToValue,enumValueToString,enumValueToStrings,escapeHtml,exit,font,fontFamilies,formatDate,formatDateTime,formatTime,hsla,hsva,include,inputMethod,isQtObject,lighter,locale,matrix4x4,md5,objectName,objectNameChanged,openUrlExternally,platform,point,quaternion,quit,rect,resolvedUrl,rgba,size,styleHints,tint,uiLanguage,uiLanguageChanged,url,vector2d,vector3d,vector4d"
+
+      Examples:
+        | where                          | who    |
+        | in a file that only reads it   | root   |
+        | in a file that finds one by it | beside |
+
+    Scenario: A constant of Qt is there for every way to ask
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          function asked(n) {
+            return [n in Qt, Reflect.has(Qt, n), Qt.hasOwnProperty(n), Qt.propertyIsEnumerable(n), Qt[n]].join(" ")
+          }
+          property string there: asked("AlignRight")
+          property string not: asked("AlignNowhere")
+          property string kinds: ["ColorScheme", "PermissionStatus"].map(n => typeof Qt[n]).join(" ")
+        }
+        """
+      Then the property "there" of "root" is "true true true true 2"
+      And the property "not" of "root" is "false false false false "
+      And the property "kinds" of "root" is "object object"
 
   Rule: A member's place is not taken by an assignment
 
@@ -352,6 +428,7 @@ Feature: An object's members are its own
         | a signal                  | rang           | TypeError: Cannot assign to read-only property 'rang'         |
         | the handler of a signal   | onRang         | TypeError: Cannot assign to read-only property 'rang'         |
         | a change signal's handler | onWidthChanged | TypeError: Cannot assign to read-only property 'widthChanged' |
+        | a group's change signal   | anchors.topChanged | TypeError: Cannot assign to read-only property 'topChanged' |
         | a key of the type         | TopLeft        | Error: Cannot assign to non-existent property 'TopLeft'       |
         | toString                  | toString       | Error: Cannot assign to non-existent property 'toString'      |
         | destroy                   | destroy        | Error: Cannot assign to non-existent property 'destroy'       |
@@ -392,3 +469,85 @@ Feature: An object's members are its own
       When the method "put" of "root" is called
       Then the property "a" of "root" is 2
       And the property "follows" of "root" is 4
+
+    Scenario: A constant of Qt keeps its value, whatever is done to it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got: "nothing"
+          function put() {
+            Qt.AlignRight = 5
+            Object.defineProperty(Qt, "AlignLeft", { value: 9 })
+            const gone = delete Qt.AlignTop
+            got = [Qt.AlignRight, Qt.AlignLeft, gone, Qt.AlignTop, Object.keys(Qt).includes("AlignRight")].join(" ")
+          }
+        }
+        """
+      When the method "put" of "root" is called
+      Then the property "got" of "root" is "2 1 true 32 false"
+
+  Rule: A group's change signals are heard as an object's are
+
+    Scenario: A script connects to a group's change signal
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          id: root
+          objectName: "root"
+          property int heard: 0
+          function hear() { heard += 1 }
+          function listen() { border.widthChanged.connect(hear) }
+          function leave() { border.widthChanged.disconnect(hear) }
+          property string kinds: typeof border.widthChanged + " " + typeof anchors.topMarginChanged + " " + typeof border.nopeChanged
+        }
+        """
+      Then the property "kinds" of "root" is "function function undefined"
+      When the method "listen" of "root" is called
+      And the property "border.width" of "root" is set to 3
+      And the property "border.width" of "root" is set to 3
+      And the property "border.width" of "root" is set to 4
+      Then the property "heard" of "root" is 2
+      When the method "leave" of "root" is called
+      And the property "border.width" of "root" is set to 5
+      Then the property "heard" of "root" is 2
+
+    Scenario: A handler in the group hears it
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          id: root
+          objectName: "root"
+          property string log
+          property real wide: 1
+          border.width: wide
+          border.onWidthChanged: log += "width " + root.border.width + ";"
+          border { onColorChanged: root.log += "color " + root.border.color + ";" }
+          anchors.onTopMarginChanged: log += "top " + anchors.topMargin + ";"
+          layer.onEnabledChanged: log += "layer;"
+          function change() { log = ""; wide = 2; wide = 2; border.color = "#ff0000"; anchors.topMargin = 7; layer.enabled = true }
+        }
+        """
+      When the method "change" of "root" is called
+      Then the property "log" of "root" is "width 2;color #ff0000;top 7;layer;"
+
+    Scenario: A Connections with a group for its target hears it
+      Given the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          id: root
+          objectName: "root"
+          property string log
+          Connections {
+            target: root.border
+            function onWidthChanged() { root.log += "width " + root.border.width + ";" }
+          }
+          function change() { border.width = 2; border.color = "#ff0000"; border.width = 3 }
+        }
+        """
+      When the method "change" of "root" is called
+      Then the property "log" of "root" is "width 2;width 3;"
