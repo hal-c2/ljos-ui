@@ -1107,6 +1107,143 @@ fn a_type_built_for_another_module_is_that_one_s_beside_qt_s_table() {
     );
 }
 
+/// What a file has behind the name of an import of `uri`, as its IR says it:
+/// each name, the module and name of its type, and what the name is (`S` an
+/// object there is one of, `A` a type that attaches, `T` a type).
+fn behind(table: &'static Table, uri: &str) -> Vec<String> {
+    let names = table.built_names(uri).into_iter();
+    // A value type (`color`) is no name a script can ask for.
+    let names = names.filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
+    names
+        .map(|name| {
+            let found = |uri: &str| table.type_named(uri, name, &mut Vec::new());
+            let home = || {
+                BUILT_ELSEWHERE
+                    .iter()
+                    .find(|of| (of.0, of.1) == (uri, name))
+            };
+            let Some(index) = found(uri).or_else(|| found(home()?.2)) else {
+                return format!("{name}: no type");
+            };
+            let ty = &table.types[index];
+            let kind = if ty.is_built_singleton() {
+                'S'
+            } else if ty.built_attached_in(table).is_some() {
+                'A'
+            } else {
+                'T'
+            };
+            let module = match ty.own().map_or(ty.module, |own| own.module) {
+                "QML" => "QtQml",
+                module => module,
+            };
+            format!("{name}: {module}.{} {kind} built {}", ty.name, ty.is_built)
+        })
+        .collect()
+}
+
+/// The types behind an import's name are in the IR of a file that asks for
+/// one with a key it works out (`Q[name]`), and the IR is what code compiled
+/// ahead of time is found by: a build with Qt's table has to list what one
+/// without it lists, of every module (#1898).
+#[test]
+#[cfg_attr(
+    not(qt_types_table),
+    ignore = "about Qt's own description of its types, and this build has no table of them"
+)]
+fn both_tables_have_the_same_types_behind_an_import() {
+    let own = own();
+    let mut uris: Vec<_> = own.modules.keys().copied().collect();
+    uris.sort_unstable();
+    let mut differ = Vec::new();
+    for uri in uris {
+        let (here, beside) = (behind(own, uri), behind(table(), uri));
+        let only = |these: &[String], those: &[String], whose: &str| -> Vec<String> {
+            let these = these.iter().filter(|line| !those.contains(line));
+            these
+                .map(|line| format!("{uri}, {whose}: {line}"))
+                .collect()
+        };
+        differ.extend(only(&here, &beside, "Ljós's table"));
+        differ.extend(only(&beside, &here, "beside Qt's"));
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
+/// Four ways Qt's table says otherwise than Ljós's what is behind an
+/// import: a type brought by another import (`Easing`, of the builtins), an
+/// object for the keys of an enum (`Easing` again), what a type's C++ base
+/// attaches (`Row`), and a style's own file where Ljós's style has Basic's.
+const QT_BEHIND: &str = "\
+module QML
+\tEasing QQmlEasing
+\ttype QQmlEasing Easing
+\t\tis singleton uncreatable
+module QtQml
+\timport QML
+\timport QtQml.Models
+module QtQml.Models
+module QtQuick
+\timport QtQml
+\tPositioner QQuickBasePositioner
+\tRow QQuickRow
+\ttype QQuickBasePositioner Positioner
+\t\tattached QQuickPositionerAttached
+\t\tis uncreatable
+\ttype QQuickPositionerAttached
+\ttype QQuickRow Row
+\t\tprototype QQuickBasePositioner
+module QtQuick.Controls.Basic
+\tBusyIndicator QtQuick/Controls/Basic/BusyIndicator.qml
+\ttype QtQuick/Controls/Basic/BusyIndicator.qml BusyIndicator
+module QtQuick.Controls.Universal
+\timport QtQuick.Controls.Basic
+\tBusyIndicator QtQuick/Controls/Universal/BusyIndicator.qml
+\ttype QtQuick/Controls/Universal/BusyIndicator.qml BusyIndicator
+";
+
+/// The same in a build that has no table of Qt's, on the lines above.
+#[test]
+fn what_is_behind_an_import_is_ljos_s_to_say_beside_qt_s_table() {
+    let beside: &'static Table = Box::leak(Box::new(read(QT_BEHIND, OWN)));
+    let line = |uri: &str, name: &str| {
+        let start = format!("{name}: ");
+        let mut lines = behind(beside, uri).into_iter();
+        lines.find(|line| line.starts_with(&start))
+    };
+    let is = |uri: &str, name: &str, what: &str| {
+        assert_eq!(line(uri, name).as_deref(), Some(what), "{uri}");
+    };
+    is("QtQuick", "Row", "Row: QtQuick.Row T built true");
+    let positioner = "Positioner: QtQuick.Positioner A built true";
+    is("QtQuick", "Positioner", positioner);
+    is("QtQuick", "Easing", "Easing: QtQuick.Easing T built true");
+    assert_eq!(line("QtQml", "Easing"), None);
+    for uri in ["QtQml", "QtQuick", "QtQuick.Controls.Universal"] {
+        assert_eq!(beside.built_names(uri), own().built_names(uri), "{uri}");
+    }
+    // What Qt says of its own types is still there to be asked.
+    let named = |uri: &str, name: &str| {
+        let index = beside.type_named(uri, name, &mut Vec::new());
+        &beside.types[index.unwrap_or_else(|| panic!("no {name} in {uri}"))]
+    };
+    assert!(named("QtQml", "Easing").is_singleton);
+    assert!(named("QtQuick", "Row").attached_in(beside).is_some());
+    let busy = named("QtQuick.Controls.Universal", "BusyIndicator");
+    assert_eq!(busy.class, "QtQuick/Controls/Universal/BusyIndicator.qml");
+    assert!(busy.is_built && !busy.is_unlisted);
+
+    // Ljós builds `RuntimeLoader` in another module than Qt has it in; it is
+    // behind the import Qt has it behind.
+    let scene: &'static Table = Box::leak(Box::new(read(QT_3D, OWN)));
+    for table in [own(), scene] {
+        assert!(!table.built_names("QtQuick3D").contains("RuntimeLoader"));
+        let assets = table.built_names("QtQuick3D.AssetUtils");
+        assert!(assets.contains("RuntimeLoader"));
+        assert!(table.built_names("Ljos.Scene3D").contains("RuntimeLoader"));
+    }
+}
+
 #[test]
 fn the_own_table_alone_has_the_values_and_the_namespace() {
     let font = own_type("QtQuick", "font");

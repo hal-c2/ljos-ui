@@ -117,6 +117,31 @@ fn the_table_names_the_type_of_a_property_and_the_module_of_a_type() {
     assert_eq!(qt.module(easing).as_deref(), Some("QtQuick"));
 }
 
+/// What a type is behind an import's name is in a file's IR, so Ljós's own
+/// description says it in both builds. Qt's table has `Row` attach what
+/// `Positioner` does (in Qt `Row.isFirstItem` is undefined all the same),
+/// has an object for `Easing`'s keys, brings `Easing` with `QtQml`, and has
+/// a `BusyIndicator` of Universal's own.
+#[test]
+fn what_is_behind_an_import_is_the_same_with_either_table() {
+    let qt = QtTypeOracle;
+    let kind = |name: &str| {
+        let ty = qt.module_type("QtQuick", name).unwrap();
+        (qt.is_singleton(ty), qt.attached(ty).is_some())
+    };
+    for name in ["Row", "Column", "Grid", "Flow", "Easing"] {
+        assert_eq!(kind(name), (false, false), "{name}");
+    }
+    for name in ["Positioner", "ListView", "Keys", "Component"] {
+        assert_eq!(kind(name), (false, true), "{name}");
+    }
+    assert_eq!(kind("Qt"), (true, false));
+    let has = |uri: &str, name: &str| qt.type_names(uri).iter().any(|listed| listed == name);
+    assert!(has("QtQuick", "Easing") && !has("QtQml", "Easing"));
+    assert!(has("QtQuick.Controls.Universal", "BusyIndicator"));
+    assert!(has("QtQuick.Controls.Universal", "Tumbler"));
+}
+
 #[test]
 fn the_table_says_when_it_does_not_list_all_the_members_of_a_type() {
     let qt = QtTypeOracle;

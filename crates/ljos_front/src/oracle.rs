@@ -434,11 +434,8 @@ impl TypeOracle for QtTypeOracle {
     }
 
     fn type_names(&self, uri: &str) -> Vec<String> {
-        qt_types::module(uri).map_or_else(Vec::new, |module| {
-            let names = module.type_names().into_iter();
-            let built = |name: &&str| module.type_named(name).is_some_and(|ty| ty.is_built);
-            names.filter(built).map(str::to_string).collect()
-        })
+        let names = qt_types::built_names(uri).into_iter();
+        names.map(str::to_string).collect()
     }
 
     fn only_brings(&self, uri: &str, name: &str) -> bool {
@@ -476,7 +473,7 @@ impl TypeOracle for QtTypeOracle {
     }
 
     fn is_singleton(&self, ty: QtType) -> bool {
-        ty.0.is_singleton
+        ty.0.is_built_singleton()
     }
 
     fn is_creatable(&self, ty: QtType) -> bool {
@@ -517,7 +514,7 @@ impl TypeOracle for QtTypeOracle {
     }
 
     fn attached(&self, ty: QtType) -> Option<QtType> {
-        ty.0.attached().map(QtType)
+        ty.0.built_attached().map(QtType)
     }
 
     fn has_enum_key(&self, ty: QtType, scope: Option<&str>, key: &str) -> bool {
