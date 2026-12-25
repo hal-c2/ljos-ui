@@ -23,6 +23,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex};
 use crate::incubator::Instance;
+use crate::incubator::lists_read::ListsRead;
 use crate::meta::{MemberIndex, MetaObject, PropertyFlags};
 use crate::value::{Color, Value};
 
@@ -47,6 +48,11 @@ pub(super) struct Run<'a> {
     /// Whether a number read was a double, by this run or by one it is part
     /// of: a function it calls works with its numbers and gives it more.
     pub(super) doubles: &'a Doubles,
+    /// The lists of properties read, by the programs this one calls and
+    /// by those that call it as well.
+    pub(super) lists: &'a ListsRead,
+    /// What it returns goes to a `var`, or on through a script.
+    pub(super) keeps: bool,
 }
 
 /// What a member of an object is, found while the store is borrowed and
@@ -128,7 +134,9 @@ impl Run<'_> {
                     let (of, at) = (&r[usize::from(obj)], &r[usize::from(index)]);
                     let v = match of {
                         #[cfg(feature = "js")]
-                        Value::Js(h) if h.0.is_array() => self.entry(&h.0, at)?,
+                        Value::Js(h) if h.0.is_array() || h.0.as_list().is_some() => {
+                            self.entry(&h.0, at)?
+                        }
                         // `row["name"]`: the field, as `row.name` reads it.
                         Value::Map(fields) => match at {
                             Value::String(name) => normal(self.e, record_field(fields, name)?),
@@ -248,7 +256,7 @@ impl Run<'_> {
                     if has_js(&v) {
                         return None;
                     }
-                    write = Some((o, p, v));
+                    write = Some((o, p, self.e.held_for(self.lists, o, p, v)));
                 }
                 Op::Invoke {
                     dst,
@@ -271,6 +279,11 @@ impl Run<'_> {
                     if has_js(&value) {
                         return None;
                     }
+                    let value = if self.keeps {
+                        self.lists.held(self.e, value)
+                    } else {
+                        value
+                    };
                     return Some(Done { value, write });
                 }
             }
@@ -293,6 +306,9 @@ impl Run<'_> {
         }
         // What the script reads is the entry as it is, a `-0` too: it did
         // not go through a property on its way.
+        if array.as_list().is_some() {
+            return (self.e.held_entry(array, *n as usize)).map(|v| normal(self.e, v));
+        }
         match self.e.array_entry(array, *n as usize)? {
             // What a script is given for an object that is gone is not
             // decided here.
@@ -306,7 +322,13 @@ impl Run<'_> {
     /// The parameter `n`, as the JS function would be passed it.
     fn param(&self, n: u16) -> Option<Value> {
         let (inst, arg) = self.param_arg(n)?;
-        self.arg(inst, arg)
+        let v = self.arg(inst, arg)?;
+        if matches!(v, Value::List(_))
+            && let Some((o, p)) = self.e.arg_property(inst, arg)
+        {
+            self.lists.note(&v, o, p);
+        }
+        Some(v)
     }
 
     /// The parameter `n` and the instance it is resolved from: the
@@ -387,19 +409,26 @@ impl Run<'_> {
     fn get(&self, base: &Value, path: usize, len: usize) -> Option<Value> {
         let names = self.t.names.get(path..path + len)?;
         let mut cur = base.clone();
+        // The property `cur` was read from.
+        let mut from = None;
         let mut i = 0;
         while i < names.len() {
             let name = names[i].as_str();
+            from = None;
             cur = match &cur {
                 Value::Object(o) => {
                     let pair = (i + 1 < names.len())
                         .then(|| self.p.pairs.get(path + i).map(|s| &**s))
                         .flatten();
                     match self.member(*o, (path + i) as u16, pair)? {
-                        Member::Read(p) => self.read(*o, p)?,
+                        Member::Read(p) => {
+                            from = Some((*o, p));
+                            self.read(*o, p)?
+                        }
                         Member::Leaf(p) => {
                             // Two names of the path.
                             i += 1;
+                            from = Some((*o, p));
                             self.read(*o, p)?
                         }
                         Member::Parent => {
@@ -415,6 +444,8 @@ impl Run<'_> {
                 Value::Js(h) if h.0.is_array() && name == "length" => {
                     Value::Real(self.e.array_len(&h.0)? as f64)
                 }
+                #[cfg(feature = "js")]
+                Value::Js(h) if name == "length" => Value::Real(self.e.held_len(&h.0)? as f64),
                 // The numbers of a record in a register have lost their kind.
                 Value::Map(fields) => record_field(fields, name)?,
                 other => {
@@ -425,7 +456,11 @@ impl Run<'_> {
             };
             i += 1;
         }
-        Some(normal(self.e, cur))
+        let v = normal(self.e, cur);
+        if let Some((o, p)) = from {
+            self.lists.note(&v, o, p);
+        }
+        Some(v)
     }
 
     /// The object a write to `o.name.member` goes to, and whether `name`
@@ -518,6 +553,8 @@ impl Run<'_> {
             args,
             called: true,
             doubles: self.doubles,
+            lists: self.lists,
+            keeps: false,
         }
         .run();
         depth.set(depth.get() - 1);

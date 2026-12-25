@@ -9,6 +9,7 @@
 //! the two runs make the same effects. A native method's call is an
 //! effect of its own there.
 
+use alloc::borrow::Cow;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -20,7 +21,8 @@ use super::{Effect, Frame, Look, Obj, Prop, Sig};
 use crate::aot::Stop;
 use crate::atom::Atom;
 use crate::error::EngineError;
-use crate::ids::{MethodIndex, ObjectId};
+use crate::ids::{MethodIndex, ObjectId, PropIndex};
+use crate::incubator::lists_read::ListsRead;
 use crate::incubator::tier1::{
     Member, binary, builtin, builtin_takes, element, equals, field, member_named, record_field,
     resolve_arg, signed_zero, unary, writable_of,
@@ -52,7 +54,62 @@ impl Frame<'_> {
         {
             return Ok(v);
         }
-        resolve_arg(self.e, self.inst, &p.arg, function, &self.doubles).ok_or_else(|| self.stop())
+        let v = resolve_arg(self.e, self.inst, &p.arg, function, &self.doubles)
+            .ok_or_else(|| self.stop())?;
+        if matches!(v, Value::List(_))
+            && let Some((o, p)) = self.e.arg_property(self.inst, &p.arg)
+        {
+            self.lists.note(&v, o, p);
+        }
+        Ok(v)
+    }
+
+    /// What a script function or a signal of a script's is given for
+    /// `args`: a list of objects read from a property is that property's.
+    pub(super) fn held_args<'v>(&self, args: &'v [Value]) -> Cow<'v, [Value]> {
+        if self.lists.is_empty()
+            || !args
+                .iter()
+                .any(|a| matches!(a, Value::List(_) | Value::Map(_)))
+        {
+            return Cow::Borrowed(args);
+        }
+        Cow::Owned(
+            args.iter()
+                .map(|a| self.lists.held(self.e, a.clone()))
+                .collect(),
+        )
+    }
+
+    /// The entries the property's list `v`, held in a `var`, has now.
+    /// `None` for anything else.
+    #[cfg(feature = "js")]
+    fn entries_held(&self, v: &Value) -> Result<Option<Value>, Stop> {
+        let Value::Js(h) = v else {
+            return Ok(None);
+        };
+        let Some((o, p)) = h.0.as_list() else {
+            return Ok(None);
+        };
+        self.may_look()?;
+        let items = self.e.live_list(o, p).unwrap_or_default();
+        Ok(Some(self.taken_in(Value::List(items))))
+    }
+
+    #[cfg(not(feature = "js"))]
+    #[allow(clippy::unused_self)]
+    fn entries_held(&self, _v: &Value) -> Result<Option<Value>, Stop> {
+        Ok(None)
+    }
+
+    /// Whether a list held in a `var` can be read now: one of the writes
+    /// held back may be to it.
+    #[cfg(feature = "js")]
+    fn may_look(&self) -> Result<(), Stop> {
+        if self.held.is_some() && self.effects.get() {
+            return Err(Stop::Inconclusive);
+        }
+        Ok(())
     }
 
     /// A parameter read in a run whose writes are held: a property's is
@@ -151,14 +208,16 @@ impl Frame<'_> {
     }
 
     fn declared_list(&self, o: ObjectId, name: &str) -> bool {
-        let member = {
-            let store = self.e.inner.store.borrow();
-            store
-                .objects
-                .get(o)
-                .and_then(|h| member_named(&h.meta, name, None))
-        };
-        matches!(member, Some(Member::Read(p) | Member::Leaf(p)) if self.e.script_list(o, p).is_some())
+        (self.member_property(o, name)).is_some_and(|p| self.e.script_list(o, p).is_some())
+    }
+
+    /// The property `o.name` reads.
+    fn member_property(&self, o: ObjectId, name: &str) -> Option<PropIndex> {
+        let store = self.e.inner.store.borrow();
+        match member_named(&store.objects.get(o)?.meta, name, None)? {
+            Member::Read(p) | Member::Leaf(p) => Some(p),
+            Member::Parent | Member::Group => None,
+        }
     }
 
     /// Where a call that may hand declared lists on starts: what has been
@@ -185,10 +244,25 @@ impl Frame<'_> {
 
     fn get_as(&self, v: &Value, name: &str, peek: bool) -> Result<Value, Stop> {
         match v {
-            Value::Object(o) => Ok(self.taken_in(self.member(*o, name, peek)?)),
+            Value::Object(o) => {
+                let got = self.taken_in(self.member(*o, name, peek)?);
+                if !peek
+                    && matches!(got, Value::List(_))
+                    && let Some(p) = self.member_property(*o, name)
+                {
+                    self.lists.note(&got, *o, p);
+                }
+                Ok(got)
+            }
             // A field of a record is what the code put there, or what was
             // made normal as the record was read from a property.
             Value::Map(fields) => record_field(fields, name).ok_or_else(|| self.stop()),
+            #[cfg(feature = "js")]
+            Value::Js(h) if name == "length" && h.0.as_list().is_some() => {
+                self.may_look()?;
+                let len = self.e.held_len(&h.0).ok_or_else(|| self.stop())?;
+                Ok(Value::Real(len as f64))
+            }
             other => field(other, name)
                 .map(|v| self.taken_in(v))
                 .ok_or_else(|| self.stop()),
@@ -220,12 +294,7 @@ impl Frame<'_> {
         }
     }
 
-    fn read_member(
-        &self,
-        o: ObjectId,
-        p: crate::ids::PropIndex,
-        peek: bool,
-    ) -> Result<Value, Stop> {
+    fn read_member(&self, o: ObjectId, p: PropIndex, peek: bool) -> Result<Value, Stop> {
         match self.e.try_read(o, p) {
             // A `list<T>` declared in QML is the property's own list to a
             // function that hands it on, not a copy.
@@ -266,6 +335,17 @@ impl Frame<'_> {
             && !matches!(v, Value::List(_) | Value::String(_))
         {
             return self.get(v, name);
+        }
+        #[cfg(feature = "js")]
+        if let (Value::Js(h), Value::Real(n)) = (v, i)
+            && h.0.as_list().is_some()
+            && n.fract() == 0.0
+            && (0.0..=f64::from(u32::MAX)).contains(n)
+        {
+            self.may_look()?;
+            return (self.e.held_entry(&h.0, *n as usize))
+                .map(|v| self.taken_in(v))
+                .ok_or_else(|| self.stop());
         }
         // An element is what the code put there, -0 with its sign: a list
         // read from a property was made normal as it was read.
@@ -391,7 +471,10 @@ impl Frame<'_> {
         match v {
             // As an element is read: what the code put there.
             Value::List(items) => Ok(items.as_ref().clone()),
-            _ => Err(self.stop()),
+            _ => match self.entries_held(v)? {
+                Some(Value::List(items)) => Ok(items.as_ref().clone()),
+                _ => Err(self.stop()),
+            },
         }
     }
 
@@ -410,6 +493,9 @@ impl Frame<'_> {
                 text_method(s.as_str(), name, args).ok_or_else(|| self.stop())
             }
             other => {
+                if let Some(entries) = self.entries_held(other)? {
+                    return self.call(&entries, name, args, used);
+                }
                 let f = method_builtin(name)
                     .filter(|f| builtin_takes(*f, other))
                     .ok_or_else(|| self.stop())?;
@@ -467,7 +553,7 @@ impl Frame<'_> {
                 Ok(Value::Undefined)
             }
             Callee::Script(_) if args.iter().any(holds_signed_zero) => Err(self.stop()),
-            Callee::Script(m) if self.held.is_some() => self.dry_call(o, m, args),
+            Callee::Script(m) if self.held.is_some() => self.dry_call(o, m, &self.held_args(args)),
             Callee::Native(m) => {
                 self.e.aot_spy_call(o, m, args);
                 let nested = self.e.aot_nested();
@@ -475,7 +561,7 @@ impl Frame<'_> {
                 drop(nested);
                 done
             }
-            Callee::Script(m) => self.invoke(o, m, args),
+            Callee::Script(m) => self.invoke(o, m, &self.held_args(args)),
         }
     }
 
@@ -543,6 +629,7 @@ impl Frame<'_> {
             effects: Cell::new(self.effects.get()),
             writes: Cell::new(self.writes.get()),
             handed: RefCell::default(),
+            lists: ListsRead::default(),
             held: held.map(RefCell::new),
             checking: self.checking,
             // What it is given and gives back is this run's numbers.
@@ -561,7 +648,7 @@ impl Frame<'_> {
         self.effects.set(inner.effects.get());
         self.writes.set(inner.writes.get());
         match done {
-            Ok(v) => Ok(v),
+            Ok(v) => Ok(inner.lists.held(self.e, v)),
             // It did nothing more than this run had.
             Err(Stop::Fallback) => Err(self.stop()),
             Err(stop) => Err(stop),

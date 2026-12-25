@@ -62,6 +62,7 @@ use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex};
 use crate::incubator::Instance;
 use crate::incubator::aot::Reads;
+use crate::incubator::lists_read::ListsRead;
 use crate::loader::LoadedFile;
 use crate::meta::MetaRef;
 use crate::types::TypeTag;
@@ -1060,6 +1061,7 @@ impl Engine {
         let b = file.ir.expr(expr);
         let t = b.tier1.as_ref()?;
         let doubles = Doubles::default();
+        let lists = ListsRead::default();
         let run = vm::Run {
             e: self,
             inst,
@@ -1069,6 +1071,8 @@ impl Engine {
             args,
             called: false,
             doubles: &doubles,
+            lists: &lists,
+            keeps: kept && matches!(hint, TypeTag::Var),
         };
         // What a binding reads is what it depends on: the check compares
         // what the two tiers read too, and tier 2's reads are the ones kept.

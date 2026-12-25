@@ -199,6 +199,12 @@ pub trait HostObjects {
         None
     }
 
+    /// What a script gets for the list a [`JsRef::list`] holds: the value
+    /// a read of the property gives it, with nothing of the list read.
+    fn held_list<'js>(&self, _scope: &Scope<'js>, obj: u64, prop: u32) -> JsValue {
+        JsValue::LiveList { obj, prop }
+    }
+
     /// How many entries the list the property `prop` of `obj` holds has
     /// now, for a script's [`JsValue::LiveList`] of it; 0 once the object
     /// is gone. A read, which a binding follows.

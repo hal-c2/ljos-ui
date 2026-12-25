@@ -997,6 +997,20 @@ impl HostObjects for EngineHost {
         Ok(())
     }
 
+    fn held_list<'js>(&self, scope: &Scope<'js>, obj: u64, prop: u32) -> JsValue {
+        // One of an object that is gone reads empty.
+        let gone = JsValue::LiveList { obj, prop };
+        let (id, p) = (u64_to_obj(obj), PropIndex(prop));
+        let Ok(engine) = self.engine() else {
+            return gone;
+        };
+        let js = engine.inner.js.borrow().clone();
+        match (js, engine.script_list(id, p)) {
+            (Some(js), Some((id, p))) => engine.list_face(scope, &js, id, p).unwrap_or(gone),
+            _ => gone,
+        }
+    }
+
     fn list_len(&self, obj: u64, prop: u32) -> u32 {
         self.engine()
             .ok()
@@ -1206,11 +1220,11 @@ impl HostObjects for EngineHost {
                 {
                     v
                 } else if script {
-                    // A list property sent with a signal is the entries
-                    // it had (list_faces.rs).
+                    // A list property of values sent with a signal is the
+                    // entries it had (list_faces.rs).
                     match a {
                         JsValue::Handle(r) if engine.is_face(r) => {
-                            engine.js_to_value(scope, a.clone(), &TypeTag::Var)
+                            engine.js_to_value_held(scope, a.clone(), &TypeTag::Var)
                         }
                         _ => engine.js_to_value_kept(scope, a.clone(), &TypeTag::Var),
                     }
@@ -1907,9 +1921,8 @@ impl Engine {
             // Whatever it is going to: a `var` keeps the value, and a
             // property of another type refuses it by its name.
             JsValue::Typed(kind, fields) => self.typed_from_js(kind, fields),
-            // Made only into JS; read back, it is what it copies.
-            // What the property holds now: a list kept elsewhere is the
-            // entries it had then, as on Qt.
+            // What the property holds now: a list given to another list is
+            // the entries it had then, as on Qt.
             JsValue::LiveList { obj, prop } => self
                 .live_list(obj, prop)
                 .map_or_else(|| Value::list(Vec::new()), Value::List),
@@ -2201,8 +2214,22 @@ impl Engine {
             {
                 Value::Js(JsHandle(r))
             }
-            v => self.js_to_value(scope, v, ty),
+            v => self.js_to_value_held(scope, v, ty),
         }
+    }
+
+    /// [`Engine::js_to_value`] for a value going to a `var`, where a list
+    /// of objects a property holds stays that list (list_faces.rs).
+    pub(crate) fn js_to_value_held(&self, scope: &Scope<'_>, v: JsValue, ty: &TypeTag) -> Value {
+        let held = match &v {
+            _ if !matches!(ty, TypeTag::Var) => None,
+            JsValue::LiveList { obj, prop } => {
+                self.held_list_value(u64_to_obj(*obj), PropIndex(*prop))
+            }
+            JsValue::Handle(r) => self.held_face(r),
+            _ => None,
+        };
+        held.unwrap_or_else(|| self.js_to_value(scope, v, ty))
     }
 
     /// How many writes scripts made went straight to the property's node,

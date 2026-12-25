@@ -200,7 +200,7 @@ impl Component {
                 .warn("QQmlComponent: Component is not ready".to_owned());
             return Value::Null;
         };
-        let props = cx.engine.js_object_entries(&props);
+        let props = cx.engine.js_initial_values(&props);
         // Asked once the properties are read, as in Qt: a getter among them
         // may let the component's tree go.
         if cx.engine.past_making(cx.this) {
@@ -1785,19 +1785,30 @@ impl Engine {
 /// feature `js.rs`'s stand-in answers these as for any other value.
 #[cfg(feature = "js")]
 impl Engine {
-    /// The entries of a JS object (`createObject`'s properties); none for
-    /// any other value.
+    /// The entries of a JS object; none for any other value.
     pub fn js_object_entries(&self, v: &Value) -> Vec<(String, Value)> {
+        self.entries_as(v, |s, v| self.js_to_value(s, v, &crate::TypeTag::Var))
+    }
+
+    /// [`Engine::js_object_entries`] of the values an object to be made is
+    /// given (`createObject`'s properties), each on its way to a property:
+    /// a list of objects is still the property's it was read from.
+    pub fn js_initial_values(&self, v: &Value) -> Vec<(String, Value)> {
+        self.entries_as(v, |s, v| self.js_to_value_held(s, v, &crate::TypeTag::Var))
+    }
+
+    fn entries_as(
+        &self,
+        v: &Value,
+        read: impl Fn(&Scope<'_>, JsValue) -> Value,
+    ) -> Vec<(String, Value)> {
         let Value::Js(h) = v else {
             return Vec::new();
         };
         let r = h.0.clone();
         self.run_js("properties", |s| {
             let entries = s.entries(&r)?;
-            Ok(entries
-                .into_iter()
-                .map(|(k, v)| (k, self.js_to_value(s, v, &crate::TypeTag::Var)))
-                .collect())
+            Ok(entries.into_iter().map(|(k, v)| (k, read(s, v))).collect())
         })
         .unwrap_or_default()
     }

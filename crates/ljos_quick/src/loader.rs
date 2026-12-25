@@ -353,7 +353,7 @@ pub fn start<K: Loads>(cx: &Cx) {
 /// `setSource(source, properties)` of `K`.
 pub fn set_source<K: Loads>(cx: &Cx, source: Url, properties: Value) {
     let (e, me) = (cx.engine, cx.this);
-    let props = e.js_object_entries(&properties);
+    let props = e.js_initial_values(&properties);
     // What the item cannot take is the caller's error and the item is
     // made all the same (qml6), where a native caller's stops it.
     let how = Initial::incubated_here(e, &props);

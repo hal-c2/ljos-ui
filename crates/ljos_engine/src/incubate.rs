@@ -299,7 +299,7 @@ pub(crate) fn incubate_object(cx: &Cx, parent: Value, props: Value, mode: Value)
         e.warn("QQmlComponent: Component is not ready".to_owned());
         return Value::Null;
     }
-    let props = e.js_object_entries(&props);
+    let props = e.js_initial_values(&props);
     // As `createObject` asks it.
     if e.past_making(cx.this) {
         e.warn(EngineError::InvalidContext.to_string());

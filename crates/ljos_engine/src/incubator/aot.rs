@@ -51,6 +51,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::incubator::Instance;
+use crate::incubator::lists_read::ListsRead;
 use crate::incubator::tier1::{
     Doubles, Noted, Sink, Whole, checked_same, holds_whole, js_text, normal,
 };
@@ -284,6 +285,8 @@ pub struct Frame<'a> {
     /// The copies of declared lists handed to the script function running
     /// now ([`Frame::hand`]).
     handed: RefCell<Vec<Value>>,
+    /// The lists of properties read to be handed on.
+    lists: ListsRead,
     /// A run with its effects held: the cross-check's dry run, or the run
     /// ahead of a real one ([`Engine::aot_eval`]).
     held: Option<RefCell<Vec<Effect>>>,
@@ -532,6 +535,7 @@ impl Frame<'_> {
             v if !holds_whole(&v) => v,
             v => self.leaving(self.e.sink_of(o.0, p.0), v)?,
         };
+        let v = self.e.held_for(&self.lists, o.0, p.0, v);
         if let Some(held) = &self.held {
             held.borrow_mut().push(Effect::Write(o.0, p.0, v));
             self.made();
@@ -556,6 +560,12 @@ impl Frame<'_> {
     /// `o.s(args)`: its handlers run now.
     pub fn emit(&self, o: Obj, s: Sig, args: &[Value]) -> Result<(), Stop> {
         let args = &self.handed_on(args)?[..];
+        let script = {
+            let store = self.e.inner.store.borrow();
+            (store.objects.get(o.0)).is_some_and(|h| h.meta.signal_is_script(s.0))
+        };
+        let held_args = script.then(|| self.held_args(args));
+        let args = held_args.as_deref().unwrap_or(args);
         if let Some(held) = &self.held {
             held.borrow_mut()
                 .push(Effect::Emit(o.0, s.0, args.to_vec()));
@@ -1127,11 +1137,17 @@ impl Engine {
             effects: Cell::new(false),
             writes: Cell::new(0),
             handed: RefCell::default(),
+            lists: ListsRead::default(),
             held: held.then(RefCell::default),
             checking: check,
             doubles: Doubles::default(),
             turns: Cell::new(0),
             since: Cell::new(None),
+        };
+        let keeps = kept && matches!(hint, TypeTag::Var);
+        let code = |frame: &Frame<'_>| {
+            let v = code(frame)?;
+            Ok(if keeps { frame.lists.held(self, v) } else { v })
         };
         // What a script would hand on of the number compiled code has
         // (tier1.rs, `Sink`); a handler gives nothing.

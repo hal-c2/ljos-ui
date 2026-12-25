@@ -29,7 +29,6 @@ use crate::ids::{ObjectId, PropIndex};
 #[cfg(feature = "js")]
 use crate::js::u64_to_obj;
 use crate::meta::PropertyAccess;
-#[cfg(feature = "js")]
 use crate::types::TypeTag;
 #[cfg(feature = "js")]
 use crate::value::JsHandle;
@@ -49,15 +48,24 @@ impl Engine {
     #[cfg(feature = "js")]
     /// `obj` and `prop` are the property itself, not an alias of it.
     pub(crate) fn slot_of(&self, obj: ObjectId, prop: PropIndex) -> Slot {
+        if self.is_var(obj, prop) {
+            Slot::Var
+        } else {
+            Slot::Other
+        }
+    }
+
+    /// Whether the property (itself, not an alias of it) is a `var`
+    /// declared in QML.
+    pub(crate) fn is_var(&self, obj: ObjectId, prop: PropIndex) -> bool {
         let store = self.inner.store.borrow();
-        let var = store
+        store
             .objects
             .get(obj)
             .and_then(|h| h.meta.property(prop))
             .is_some_and(|p| {
                 matches!(p.ty, TypeTag::Var) && matches!(p.access, PropertyAccess::Dynamic { .. })
-            });
-        if var { Slot::Var } else { Slot::Other }
+            })
     }
 
     /// Whether the property (itself, not an alias of it) was declared in
@@ -255,16 +263,20 @@ impl Engine {
                 },
                 Slot::Other => self.copied(self.plain(&v)),
             },
-            // A list property a script handed on: a copy of the entries it
-            // has now, and no longer that property's list.
-            Value::Js(h) => match self.face_list(&h.0) {
-                Some(list) => match (self.slot_of(obj, prop), self.copied(list)) {
-                    (Slot::Var, Value::List(items)) => self
+            // A list property a script handed on: a `var` holds a list of
+            // objects itself, and anything else is a copy of the entries it
+            // has now, no longer that property's list.
+            Value::Js(h) => match (self.face_list(&h.0), self.slot_of(obj, prop)) {
+                (None, _) => v,
+                (_, Slot::Var) if h.0.as_list().is_some() => v,
+                (Some(list), Slot::Var) => match (self.held_face(&h.0), self.copied(list)) {
+                    (Some(held), _) => held,
+                    (None, Value::List(items)) => self
                         .face_copy(&h.0, &items)
                         .unwrap_or_else(|| self.script_array(&items)),
-                    (_, list) => list,
+                    (None, list) => list,
                 },
-                _ => v,
+                (Some(list), Slot::Other) => self.copied(list),
             },
             Value::Object(o) => {
                 // One that belongs to scripts is the property's too now.

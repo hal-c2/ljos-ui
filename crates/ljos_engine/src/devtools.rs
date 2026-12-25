@@ -358,7 +358,7 @@ impl Engine {
         Ok(move |e: &Engine| {
             e.run_js("devtools binding", |s| {
                 let out = s.call_ref(&f, &this, &[])?;
-                Ok(e.js_to_value(s, out, &hint))
+                Ok(e.js_to_value_held(s, out, &hint))
             })
         })
     }
