@@ -10848,8 +10848,15 @@ static int set_array_length(JSContext *ctx, JSObject *p, JSValue val,
                     }
                 }
 
-                for(i = 0, pr = get_shape_prop(sh); i < sh->prop_count;
-                    i++, pr++) {
+                /* Ljós: from the last to the first. delete_property may
+                   compact the properties, which moves those after a deleted
+                   one down: walking up, the ones moved below 'i' would be
+                   passed by and stay in the array. Walking down, what moves
+                   is what was looked at already. */
+                for(i = sh->prop_count; i-- > 0;) {
+                    if (i >= sh->prop_count)
+                        continue;
+                    pr = &get_shape_prop(sh)[i];
                     if (pr->atom != JS_ATOM_NULL &&
                         JS_AtomIsArrayIndex(ctx, &idx, pr->atom)) {
                         if (idx >= cur_len) {
@@ -10857,7 +10864,6 @@ static int set_array_length(JSContext *ctx, JSObject *p, JSValue val,
                             delete_property(ctx, p, pr->atom);
                             /* WARNING: the shape may have been modified */
                             sh = p->shape;
-                            pr = &get_shape_prop(sh)[i];
                         }
                     }
                 }
