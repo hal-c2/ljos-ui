@@ -495,21 +495,13 @@ impl Migrate {
                         failed = true;
                     }
                 }
-                Err(plan::Failed { why, mut stuck }) => {
-                    stuck.extend(journal.undo());
-                    eprintln!("{why}");
-                    for line in &stuck {
+                Err(mut failure) => {
+                    failure.stuck.extend(journal.undo());
+                    for line in failure.told() {
                         eprintln!("{line}");
                     }
-                    if stuck.is_empty() {
-                        eprintln!("no file is lowered: what was written is put back as it was");
-                    } else {
-                        eprintln!(
-                            "no file is lowered, but the files named above are not as they were"
-                        );
-                    }
                     failed = true;
-                    undone = Some(why);
+                    undone = Some(failure.why);
                 }
             }
         }
