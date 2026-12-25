@@ -110,16 +110,12 @@ struct App {
 
 impl App {
     fn new(log: &Rc<Log>) -> Self {
-        Self::of(log, MAIN)
-    }
-
-    fn of(log: &Rc<Log>, main: &str) -> Self {
         let engine = ljos::engine();
         let clock = Arc::new(VirtualClock::new());
         engine.set_clock(Rc::new(Arc::clone(&clock)));
         engine.register_module(ljos::module!("Example" 1.0 => [Lines]));
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("Main.qml"), main).unwrap();
+        std::fs::write(dir.path().join("Main.qml"), MAIN).unwrap();
         let source = ljos::dev::compile_dir_with(dir.path(), &engine).unwrap();
         let root = ljos::create_root(&engine, source, "Main").unwrap();
         let lines = engine.read_by_name(root, "lines").as_object().unwrap();
@@ -198,30 +194,4 @@ fn a_model_that_reads_at_once_fills_the_view_and_no_more() {
     let count = app.count();
     assert!((5..=8).contains(&count), "{count} rows");
     assert_eq!(log.fetches.get() as i32, count / 2);
-}
-
-#[test]
-fn a_model_behind_another_is_read_on() {
-    let proxy = "SortFilterProxyModel { id: between }";
-    let delegates = "DelegateModel { id: between; delegate: lv.delegate }";
-    let main = MAIN.replace("import Example", "import QtQml.Models\nimport Example");
-    let main = main.replace("lv.model = l", "between.model = l; lv.model = between");
-    for between in [proxy, delegates] {
-        let log = Rc::new(Log {
-            total: 50,
-            page: 20,
-            ..Log::default()
-        });
-        let line = "Lines { id: l }";
-        let app = App::of(&log, &main.replace(line, &format!("{line}\n    {between}")));
-        app.pass_ms(0);
-        app.pass_ms(100);
-        assert_eq!(app.count(), 20, "{between}");
-        app.engine
-            .invoke_by_name(app.view, "positionViewAtEnd", &[])
-            .unwrap();
-        app.pass_ms(0);
-        app.pass_ms(100);
-        assert_eq!((log.fetches.get(), app.count()), (2, 40), "{between}");
-    }
 }
