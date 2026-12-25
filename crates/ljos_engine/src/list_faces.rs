@@ -50,9 +50,7 @@ use crate::ids::{ObjectId, PropIndex};
 #[cfg(feature = "js")]
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
 use crate::log::LogLevel;
-use crate::meta::PropertyAccess;
-#[cfg(feature = "js")]
-use crate::meta::PropertyFlags;
+use crate::meta::{PropertyAccess, PropertyFlags};
 use crate::types::TypeTag;
 use crate::value::Value;
 
@@ -304,15 +302,16 @@ impl Engine {
         self.list_entries(obj, prop).map(|_| (obj, prop))
     }
 
-    /// Whether `obj` is written in a `.ljos` file.
-    fn declared_in_ljos(&self, obj: ObjectId) -> bool {
+    /// Whether a `.ljos` file declares the list property `prop` (the
+    /// property itself) of `obj`.
+    fn declared_in_ljos(&self, obj: ObjectId, prop: PropIndex) -> bool {
         self.inner
             .store
             .borrow()
             .objects
             .get(obj)
-            .and_then(|h| h.made.as_ref())
-            .is_some_and(|made| made.file.ir.dialect == ljos_ir::Dialect::Ljos)
+            .and_then(|h| h.meta.property(prop))
+            .is_some_and(|p| p.flags.contains(PropertyFlags::LJOS_LIST))
     }
 
     /// What the entries of such a list are made into. The type itself
@@ -366,15 +365,16 @@ impl Engine {
                 .map(|i| entry(self, kind, &ty, Origin::Array, i))
                 .collect(),
             // Qt 6.11: a value that is no object, given as the whole list,
-            // is a list of `null`. A `.ljos` file refuses it, but for `null`
-            // from outside the file, which empties the list.
+            // is a list of `null`. A list a `.ljos` file declares refuses it,
+            // but for `null`, which a `.qml` file may give it and which
+            // empties it.
             Value::Undefined | Value::Object(_) | Value::Js(_) if kind == Entry::Object => {
                 match entries_of_one(self, kind, &ty, &v) {
                     Some(made) => made,
                     None => return v,
                 }
             }
-            _ if kind == Entry::Object && !self.declared_in_ljos(obj) => vec![Value::Null],
+            _ if kind == Entry::Object && !self.declared_in_ljos(obj, prop) => vec![Value::Null],
             one => match entries_of_one(self, kind, &ty, one) {
                 Some(made) => made,
                 None => return v,
