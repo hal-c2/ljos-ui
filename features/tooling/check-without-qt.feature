@@ -9,8 +9,10 @@
 # not tagged here holds of both builds. `@no-qt-table` is what only the second says, and a build
 # with Qt's table does not run it; `@qt-table` is what only the first says. A member Qt's table does
 # not list is an error, as Qt fails to load the file; one Ljós's own table does not list is a
-# warning, as that table may lack what Qt has. A run has only what Ljós has, so it refuses such a
-# file in either build (features/language/value-members-in-files.feature).
+# warning, as that table may lack what Qt has. A run has only what Ljós has, so in either build it
+# refuses a file that gives a value a member it does not have
+# (features/language/value-members-in-files.feature). A name an object's type does not have stops
+# the run only with Qt's table (features/language/unknown-members.feature).
 # A reported column counts the characters of the line as it is in the file, and a file given here is
 # written with the eight spaces it is indented by: the first visible column is 9.
 
