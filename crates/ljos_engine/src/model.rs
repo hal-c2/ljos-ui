@@ -1471,16 +1471,6 @@ impl ItemModel for DelegateRows {
             .is_some_and(|m| m.set_data(engine, row, role, value))
     }
 
-    fn can_fetch_more(&self) -> bool {
-        self.model().is_some_and(|m| m.can_fetch_more())
-    }
-
-    fn fetch_more(&self, engine: &Engine) {
-        if let Some(m) = self.model() {
-            m.fetch_more(engine);
-        }
-    }
-
     fn row_key(&self, row: usize) -> RowKey {
         self.model().map_or(row as RowKey, |m| m.row_key(row))
     }

@@ -1380,18 +1380,6 @@ impl ItemModel for GroupState {
         }
     }
 
-    fn can_fetch_more(&self) -> bool {
-        let model = self.inner.borrow().underlying.clone();
-        model.is_some_and(|m| m.can_fetch_more())
-    }
-
-    fn fetch_more(&self, engine: &Engine) {
-        let model = self.inner.borrow().underlying.clone();
-        if let Some(m) = model {
-            m.fetch_more(engine);
-        }
-    }
-
     fn row_key(&self, row: usize) -> RowKey {
         self.inner
             .borrow()
