@@ -62,7 +62,7 @@ use super::{
 };
 use crate::{
     MemberKind,
-    api::{qt_kind, value_path_known},
+    api::{is_not_built, qt_kind, undescribed_kind, value_path_known},
 };
 
 /// Whether the front end could place a use in a table of types.
@@ -499,11 +499,11 @@ impl<'a> Walk<'_, 'a> {
         });
     }
 
-    /// What a name no table has is, by what the build can tell: with Qt's
-    /// table it is nothing either has, without it a name Qt might have and
-    /// Ljós has not.
-    fn absent() -> Resolution {
-        if qt_types::has_qt_table() {
+    /// What a name of `module` no table has is, by what the build can tell:
+    /// where Qt's table speaks for the module it is nothing either has,
+    /// elsewhere a name Qt might have and Ljós has not.
+    fn absent(module: &str) -> Resolution {
+        if qt_types::has_qt_table() && !is_not_built(module) {
             Resolution::Unresolved("not a member of the type in any table of types".to_owned())
         } else {
             Resolution::Resolved
@@ -762,7 +762,7 @@ impl<'a> Walk<'_, 'a> {
             Some(kind) => {
                 // `font.pixelSize`: the rest are members of the value.
                 let resolution = if path.len() > 1 && !value_path_known(ty, path) {
-                    Self::absent()
+                    Self::absent(&module)
                 } else {
                     Resolution::Resolved
                 };
@@ -776,12 +776,14 @@ impl<'a> Walk<'_, 'a> {
                         self.tree.lookup_signal(self.types, owner, &s) == Lookup::Missing
                     });
                 if missing {
-                    let kind = if handled(first).is_some() {
-                        MemberKind::Signal
-                    } else {
-                        MemberKind::Property
-                    };
-                    self.push(&module, &type_name, Some(member), kind, Self::absent());
+                    let kind = undescribed_kind(first);
+                    self.push(
+                        &module,
+                        &type_name,
+                        Some(member),
+                        kind,
+                        Self::absent(&module),
+                    );
                 }
             }
         }
@@ -818,15 +820,8 @@ impl<'a> Walk<'_, 'a> {
         }
         let (kind, resolution) = match qt_kind(ty.0, first) {
             Some(kind) if value_path_known(ty.0, rest) => (kind, Resolution::Resolved),
-            Some(kind) => (kind, Self::absent()),
-            None => (
-                if handled(first).is_some() {
-                    MemberKind::Signal
-                } else {
-                    MemberKind::Property
-                },
-                Self::absent(),
-            ),
+            Some(kind) => (kind, Self::absent(&module)),
+            None => (undescribed_kind(first), Self::absent(&module)),
         };
         self.push(&module, &type_name, Some(rest.join(".")), kind, resolution);
     }

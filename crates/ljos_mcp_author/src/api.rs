@@ -9,7 +9,9 @@
 //!
 //! - **supported** when Ljós's own table (`ljos.txt`) has it;
 //! - **unsupported** when it has not and Qt's table does. That needs Qt's
-//!   table, which only some machines have;
+//!   table, which only some machines have. It is also what a name is that
+//!   no table has, of a module of Qt's that Ljós does not build and no table
+//!   describes ([`is_not_built`]);
 //! - **supported** too when it is a method every object has (`destroy`,
 //!   `toString`): neither table lists one, so the reason says where it is
 //!   from;
@@ -49,7 +51,9 @@ pub fn status(
     derive(module, type_name, member)
 }
 
-/// The status of a type or member from the tables alone.
+/// The status of a type or member without a ledger: what the tables say, and
+/// of a module Ljós does not build that no table describes, that Ljós lacks
+/// whatever is named.
 pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<LedgerRow> {
     let row = |kind, status, reason: &str| LedgerRow {
         module: module.to_owned(),
@@ -64,13 +68,17 @@ pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<Led
     // Of a module Ljós builds part of, the type may be in another of its own.
     let home = qt_types::built_in(module, type_name).unwrap_or(module);
     let ours = own.type_named(home, type_name);
+    let not_built = |kind| {
+        let why = is_not_built(module).then(|| not_built_reason(module))?;
+        Some(row(kind, ApiStatus::Unsupported, &why))
+    };
     let Some(member) = member else {
         return if ours.is_some() {
             Some(row(MemberKind::Type, ApiStatus::Supported, IN_TABLE))
         } else if qt_has_type(module, type_name) {
             Some(row(MemberKind::Type, ApiStatus::Unsupported, NOT_IN_TABLE))
         } else {
-            None
+            not_built(MemberKind::Type)
         };
     };
     let qt = qt_type(module, type_name);
@@ -84,7 +92,9 @@ pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<Led
         };
         return Some(row(kind, ApiStatus::Supported, reason));
     }
-    let kind = qt_member(module, type_name, member)?;
+    let Some(kind) = qt_member(module, type_name, member) else {
+        return not_built(undescribed_kind(member));
+    };
     let reason = if ours.is_some() {
         NOT_IN_TABLE.to_owned()
     } else {
@@ -94,12 +104,20 @@ pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<Led
 }
 
 /// Splits `Module.Type[.member]`. Modules contain dots (`QtQuick.Controls`),
-/// so the longest prefix that is a module of either table is the module.
+/// so the longest prefix that is a module of either table is the module, or
+/// one of Qt's Ljós does not build, which neither has to have.
 pub fn split_query(query: &str) -> Option<(String, String, Option<String>)> {
     let parts: Vec<&str> = query.split('.').collect();
+    if parts.contains(&"") {
+        return None;
+    }
+    let not_built = qt_types::standing_in_module(query);
     for k in (1..parts.len()).rev() {
         let module = parts[..k].join(".");
-        if !(own().modules.contains_key(module.as_str()) || qt_types::module(&module).is_some()) {
+        if !(own().modules.contains_key(module.as_str())
+            || qt_types::module(&module).is_some()
+            || not_built == Some(module.as_str()))
+        {
             continue;
         }
         let member = (k + 1 < parts.len()).then(|| parts[k + 1..].join("."));
@@ -131,19 +149,35 @@ pub fn has_module(module: &str) -> bool {
 }
 
 /// Whether the module is one of Qt's that Ljós does not build, or builds
-/// only part of ([`is_built_in_part`]), and no table describes the rest of:
-/// all that can be said of a type of it that Ljós has not is that Ljós lacks
-/// it. Ljós's own table describes the part it builds and nothing else, so
-/// only Qt's can speak for a module built in part. A Qt installed without
-/// the module has a table without it.
+/// only part of, and no table describes the rest of: all that can be said of
+/// a type of it that Ljós has not is that Ljós lacks it. Ljós's own table
+/// describes the part it builds and nothing else, so only Qt's can speak for
+/// a module built in part. A Qt installed without the module has a table
+/// without it.
 pub fn is_not_built(module: &str) -> bool {
     qt_types::stands_in(module)
-        && qt_types::module(module).is_none_or(|m| m.is_own && is_built_in_part(module))
+        && qt_types::module(module).is_none_or(|m| m.is_own && qt_types::builds_part_of(module))
 }
 
-/// Whether Ljós builds some types of a module that otherwise stands in.
-pub fn is_built_in_part(module: &str) -> bool {
-    qt_types::builds_part_of(module)
+/// Why a name of a module that [`is_not_built`] is missing.
+fn not_built_reason(module: &str) -> String {
+    if qt_types::builds_part_of(module) {
+        format!("Ljós builds only part of `{module}`, and not this")
+    } else {
+        format!("Ljós does not build `{module}`")
+    }
+}
+
+/// What a member no table describes is taken to be, by its name.
+pub(crate) fn undescribed_kind(member: &str) -> MemberKind {
+    let first = member.split('.').next().unwrap_or(member);
+    if ljos_front::scope::handled(first).is_some() {
+        MemberKind::Signal
+    } else if qt_types::on_every_object(first) {
+        MemberKind::Method
+    } else {
+        MemberKind::Property
+    }
 }
 
 fn qt_type(module: &str, name: &str) -> Option<&'static qt_types::Type> {
@@ -663,6 +697,71 @@ mod tests {
         );
         assert!(split_query("Nowhere.Item").is_none());
         assert!(split_query("QtQuick").is_none());
+        assert!(split_query("QtQuick.").is_none());
+        assert!(split_query("QtQuick.Item.").is_none());
+    }
+
+    /// No table has to have such a module for its name to be known.
+    #[test]
+    fn splits_the_name_of_a_module_ljos_does_not_build() {
+        for (query, module, ty, member) in [
+            (
+                "QtWebEngine.WebEngineView",
+                "QtWebEngine",
+                "WebEngineView",
+                None,
+            ),
+            (
+                "QtWebEngine.WebEngineView.settings.javascriptEnabled",
+                "QtWebEngine",
+                "WebEngineView",
+                Some("settings.javascriptEnabled"),
+            ),
+            // The start of it is a module Ljós has.
+            (
+                "QtQuick3D.Helpers.SceneGizmo",
+                "QtQuick3D.Helpers",
+                "SceneGizmo",
+                None,
+            ),
+            ("Qt3D.Core.Entity", "Qt3D.Core", "Entity", None),
+        ] {
+            assert_eq!(
+                split_query(query),
+                Some((module.to_owned(), ty.to_owned(), member.map(str::to_owned))),
+                "{query}"
+            );
+        }
+        assert!(split_query("QtWebEngine").is_none());
+        assert!(split_query("Qt3D.Core").is_none());
+        assert!(split_query("QtWebEngine..url").is_none());
+    }
+
+    /// A Qt whose table describes the module may say that Qt has the name.
+    #[test]
+    fn what_ljos_does_not_build_is_unsupported_whatever_it_is_called() {
+        for (member, kind) in [
+            (None, MemberKind::Type),
+            (Some("components"), MemberKind::Property),
+            (Some("onComponentsChanged"), MemberKind::Signal),
+            (Some("destroy"), MemberKind::Method),
+        ] {
+            let row = derive("Qt3D.Core", "Entity", member).unwrap();
+            assert_eq!(
+                (row.status, row.kind),
+                (ApiStatus::Unsupported, kind),
+                "{member:?}"
+            );
+        }
+        for module in qt_types::PARTLY_BUILT {
+            let row = derive(module, "ZzNoSuchType", None);
+            if is_not_built(module) {
+                let why = format!("Ljós builds only part of `{module}`, and not this");
+                assert_eq!(row.unwrap().reason, Some(why));
+            } else {
+                assert!(row.is_none(), "{row:?}");
+            }
+        }
     }
 
     #[test]

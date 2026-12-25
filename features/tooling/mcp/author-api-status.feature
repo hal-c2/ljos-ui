@@ -13,6 +13,8 @@ Feature: What the authoring tools say Ljós has
   told as supported; what the engine does not put there is not. A method
   every object has, such as `destroy()`, is listed by no type: it is told as
   supported with that for its reason, so it does not read as a misspelt name.
+  What Ljós does not build at all is unsupported, and the answer says so
+  with the words of `ljos check --port`, which asks the same function.
 
   Background:
     Given the authoring tools are connected
@@ -148,3 +150,46 @@ Feature: What the authoring tools say Ljós has
         | type | methods                                                                                                         |
         | Item | ["destroy", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf"] |
         | font | ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf"]            |
+
+  # https://github.com/hal-c2/ljos-ui/issues/1875
+  Rule: A name of a module Ljós does not build is unsupported, not unknown
+
+    # Qt's table lists these modules only where that Qt has them installed. The answer is the
+    # same with such a table, with another and with none.
+    Scenario Outline: <query> is unsupported
+      When the agent calls the tool "api_status" with:
+        """json
+        {"query": "<query>"}
+        """
+      Then the answer's "/rows/0/status" is "unsupported"
+      And the answer's "/rows/0/module" is "<module>"
+      And the answer's "/rows/0/kind" is "<kind>"
+
+      Examples:
+        | query                                | module                 | kind     |
+        | Qt3D.Core.Entity                     | Qt3D.Core              | type     |
+        | Qt3D.Core.Entity.components          | Qt3D.Core              | property |
+        | Qt3D.Core.Entity.onComponentsChanged | Qt3D.Core              | signal   |
+        | Qt3D.Core.Entity.destroy             | Qt3D.Core              | method   |
+        | QtGraphs.GraphsView                  | QtGraphs               | type     |
+        | QtQuick3D.SpatialAudio.SpatialSound  | QtQuick3D.SpatialAudio | type     |
+
+    Scenario Outline: <query> names no type
+      When the agent calls the tool "api_status" with:
+        """json
+        {"query": "<query>"}
+        """
+      Then the agent is refused with "not_found"
+
+      Examples:
+        | query     |
+        | Qt3D.Core |
+        | QtGraphs  |
+        | QtGraphs. |
+
+    Scenario: A slip in a module Ljós builds is still not found
+      When the agent calls the tool "api_status" with:
+        """json
+        {"query": "QtQuick.Rectangel"}
+        """
+      Then the agent is refused with "not_found"

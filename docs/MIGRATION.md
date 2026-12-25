@@ -61,13 +61,13 @@ How to read it:
   the ledger (section 3) has a row that says otherwise.
 
 What decides "has" is the same function that answers the authoring MCP
-server's `api_status` tool (`ljos mcp`), so the two agree on every name
-the ledger or a table has. Of a name none of them has, `api_status`,
-which is given no file, says only that it is not found: a slip looks the
-same. The report reads the file that uses it, and counts it missing where
-the file's imports leave one module it can be of and Ljós does not build
-all of that one (`Ljós does not build ...`). So `--deny-missing` can fail
-on a name `api_status` has no row for; the report says why.
+server's `api_status` tool (`ljos mcp`): what the report counts missing
+is `unsupported` there, with the same reason. That holds for a module
+Ljós does not build, or builds only part of, too (`Ljós does not build
+...`), whether or not a table lists its types. The report places a type
+by the imports of the file that uses it; `api_status` is given the module
+in its query (`QtWebEngine.WebEngineView`). Asked with the same ledger,
+the two can differ only on a build without Qt's table (below).
 
 Ljós's own table of the types it implements answers first; where a
 table of Qt's types was compiled in, it says what Qt has that Ljós has
@@ -78,6 +78,9 @@ confirm it)` instead of unknown. That holds for a type when the file
 imports one module it can be of: with `import QtQuick` alone, a name no
 table has is missing from `QtQuick`. When it can be of several (`QtQuick`
 and `QtWebEngine`), the build cannot tell which, and it is unknown.
+`api_status` on such a build answers `not_found` for a name of a module
+Ljós builds that no table has, and says that Qt's table is absent: it
+cannot tell a slip from what Ljós lacks.
 
 The command exits 0 after printing the report, missing items or not,
 unless reading a directory or the ledger fails, or `--deny-missing`

@@ -1807,6 +1807,20 @@ fn a_module_ljos_builds_part_of_still_stands_in_for_the_rest() {
     assert!(stands_in("QtGraphs"));
     assert!(!stands_in("QtQuick3D"));
     assert!(!stands_in("QtQuick3D.Effects"));
+    for (name, module) in [
+        ("QtWebEngine.WebEngineView.url", Some("QtWebEngine")),
+        ("QtQuick3D.Helpers.SceneGizmo", Some("QtQuick3D.Helpers")),
+        (
+            "QtQuick.Studio.Components.Zz",
+            Some("QtQuick.Studio.Components"),
+        ),
+        ("Qt3D.Core.Entity", Some("Qt3D.Core")),
+        ("QtWebEngine", None),
+        ("QtWebEngineQuick.Zz", None),
+        ("QtQuick3D.Model", None),
+    ] {
+        assert_eq!(standing_in_module(name), module, "{name}");
+    }
 }
 
 /// A table whose types say what some of their methods give.

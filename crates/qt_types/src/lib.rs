@@ -210,6 +210,22 @@ pub fn stands_in(uri: &str) -> bool {
     })
 }
 
+/// The module of those ([`stands_in`]) the dotted `name` begins with, whether
+/// or not a table has it: `QtWebEngine` of `QtWebEngine.WebEngineView.url`.
+/// `Qt3D` is a family and no module itself: the name after it is the
+/// module's too (`Qt3D.Core`).
+pub fn standing_in_module(name: &str) -> Option<&str> {
+    let of = |module: &str| {
+        let rest = name.strip_prefix(module)?.strip_prefix('.')?;
+        let more = match module {
+            "Qt3D" => 1 + rest.split('.').next()?.len(),
+            _ => 0,
+        };
+        Some(&name[..module.len() + more])
+    };
+    STANDING_IN.iter().find_map(|module| of(module))
+}
+
 /// Of those modules, the ones Ljós builds part of: what a file uses of one
 /// may be all built (`RuntimeLoader` of `QtQuick3D.AssetUtils` is built in
 /// `QtQuick3D`), so the import says nothing of it, and only a type of it
