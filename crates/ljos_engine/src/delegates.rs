@@ -1901,6 +1901,8 @@ struct ViewShared {
     /// A delegate is being finished because the view asked for it now:
     /// the view has it from the call and needs no [`ViewHost::ready`].
     forcing: Cell<bool>,
+    /// [`ViewDelegates::set_yields_shown_rows`].
+    yields: Cell<bool>,
 }
 
 impl Drop for ViewShared {
@@ -1951,8 +1953,31 @@ impl ViewDelegates {
                 state: RefCell::new(ViewState::default()),
                 plans: RowPlans::default(),
                 forcing: Cell::new(false),
+                yields: Cell::new(false),
             }),
         }
+    }
+
+    /// Leaves a row's object that another view shows where it is, rather
+    /// than take it as a list does: [`ViewDelegates::request`] gives
+    /// nothing for such a row, and [`ViewDelegates::shared_at`] its
+    /// object. A table in Qt 6.12 does this.
+    pub fn set_yields_shown_rows(&self, yields: bool) {
+        self.shared.yields.set(yields);
+    }
+
+    /// The object row `index` of a model whose rows are one object each
+    /// has, whichever view shows it.
+    pub fn shared_at(&self, engine: &Engine, index: usize) -> Option<ObjectId> {
+        let model = self.model()?;
+        model.shared_delegate(engine, index).map(|(o, _)| o)
+    }
+
+    /// Whether `object` is shown by this view, and not by another that
+    /// has the same model and took it.
+    pub fn shows(&self, engine: &Engine, object: ObjectId) -> bool {
+        self.model()
+            .is_none_or(|m| m.shows_delegate(engine, object, self.shared.owner))
     }
 
     /// A new model or delegate component: every delegate there is goes.
@@ -2054,6 +2079,14 @@ impl ViewDelegates {
             .and_then(|h| h.index)
     }
 
+    /// Whether the view still holds `object`, whose row left the model.
+    pub fn is_left(&self, object: ObjectId) -> bool {
+        let st = self.shared.state.borrow();
+        st.live
+            .iter()
+            .any(|h| h.object == Some(object) && h.index.is_none())
+    }
+
     /// Whether the delegate of row `index` is being made.
     pub fn is_pending(&self, index: usize) -> bool {
         let st = self.shared.state.borrow();
@@ -2143,7 +2176,11 @@ impl ViewDelegates {
             }
             Have::Object(o) => return Some((o, Made::Existing)),
             Have::Failed => return None,
-            Have::Again(_) | Have::Nothing if s.refused(engine, &model) => return None,
+            Have::Again(_) | Have::Nothing
+                if s.refused(engine, &model) || s.yielded(engine, &model, index) =>
+            {
+                return None;
+            }
             Have::Again(id) => {
                 let mut st = s.state.borrow_mut();
                 if let Some(i) = st.live.iter().position(|h| h.id == id) {
@@ -2482,6 +2519,16 @@ impl ViewShared {
     /// one object each, for the views in use ([`Engine::put_out_of_use`]).
     fn refused(&self, engine: &Engine, model: &Rc<dyn ItemModel>) -> bool {
         model.delegate_source() != DelegateSource::View && !engine.in_use(self.owner)
+    }
+
+    /// Whether another view shows row `index` and this one leaves it there
+    /// ([`ViewDelegates::set_yields_shown_rows`]).
+    fn yielded(&self, engine: &Engine, model: &Rc<dyn ItemModel>, index: usize) -> bool {
+        self.yields.get()
+            && model
+                .shared_delegate(engine, index)
+                .and_then(|(o, _)| model.delegate_shower(engine, o))
+                .is_some_and(|shower| shower != self.owner)
     }
 
     /// Shows `object` of row `index` again, which this view held while

@@ -11,6 +11,7 @@
 //! in the tree (`depth`, `expanded`, `hasChildren`, `isTreeNode`).
 
 mod cells;
+mod delegates;
 mod edit;
 mod layout;
 mod nav;
@@ -18,13 +19,13 @@ mod resize;
 mod select;
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, ItemSelectionModel, LjosObject, LjosType, LogLevel, MetaRef,
-    ModelChange, NodeId, ObjectId, QtObject, Value, Version, ViewDelegates, ViewHost, WriteKind,
-    ljos_impl,
+    Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, ItemModel, ItemSelectionModel,
+    LjosObject, LjosType, LogLevel, MetaRef, ModelChange, NodeId, ObjectId, QtObject,
+    SortFilterProxyModel, Value, Version, ViewDelegates, ViewHost, WriteKind, ljos_impl,
 };
 
 use ljos_reactive::NodeKind;
@@ -36,6 +37,7 @@ use crate::item::{Item, is_a, is_item, write_computed};
 use crate::tree;
 
 pub(crate) use cells::Cells;
+use delegates::CellDelegates;
 pub(crate) use resize::{catch as catch_resize, cursor as resize_cursor};
 pub use select::{CellBlock, CellSelector, cell_block_rect, select_by, set_cell_selector};
 
@@ -105,6 +107,23 @@ pub(crate) struct TableState {
     pub cells: Rc<Cells>,
     pub read_on: super::fetch::End,
     pub delegates: RefCell<Option<ViewDelegates>>,
+    /// The model brings what shows its rows ([`delegates`]), and its
+    /// roles.
+    pub brought: Cell<bool>,
+    pub brought_roles: RefCell<Vec<Atom>>,
+    /// The model those two were read of: one that stands for another,
+    /// as a `SortFilterProxyModel` does, may be given one that brings
+    /// what shows its rows, or one that does not.
+    pub read_of: RefCell<Option<Rc<dyn ItemModel>>>,
+    /// The delegates whose row left the model, which the next pass gives
+    /// back.
+    pub leaving: RefCell<Vec<ObjectId>>,
+    /// What other views show rows of this one with, as the last pass
+    /// measured them.
+    pub elsewhere: RefCell<HashSet<ObjectId>>,
+    /// The delegates whose taps are heard. An object a model brings may
+    /// come to the view more than once.
+    pub heard: RefCell<HashMap<ObjectId, Vec<ConnectionId>>>,
     /// Bumped to make the layout effect run again.
     pub trigger: Cell<Option<NodeId>>,
     /// The effect that takes a new model's rows: a layout asked for now
@@ -158,8 +177,28 @@ impl std::fmt::Debug for TableState {
 }
 
 impl TableState {
-    pub(crate) fn delegates(&self) -> Option<ViewDelegates> {
-        self.delegates.borrow().clone()
+    /// The model starts over: whether it brings what shows its rows now and
+    /// did not before, or the other way round. Its roles are read again.
+    fn read_again(&self) -> bool {
+        let Some(model) = self.read_of.borrow().clone() else {
+            return false;
+        };
+        let brings = model.delegate_source() != DelegateSource::View;
+        if brings && self.brought.get() {
+            let roles = model.role_names();
+            if !roles.is_empty() {
+                *self.brought_roles.borrow_mut() = roles;
+            }
+        }
+        brings != self.brought.get()
+    }
+
+    pub(crate) fn delegates(&self) -> Option<CellDelegates> {
+        Some(CellDelegates {
+            all: self.delegates.borrow().clone()?,
+            cells: self.cells.clone(),
+            brought: self.brought.get(),
+        })
     }
 }
 
@@ -367,6 +406,20 @@ pub(crate) fn state_of(e: &Engine, view: ObjectId) -> Option<Rc<TableState>> {
     e.with(view, |v: &TableView| v.state.clone()).ok()
 }
 
+/// Warns as the view `view`, by the name its type has in the document.
+fn warn_of(e: &Engine, view: ObjectId, what: &str) {
+    let name = if is_a::<TreeView>(e, view) {
+        "TreeView"
+    } else {
+        "TableView"
+    };
+    e.log(
+        LogLevel::Warning,
+        "qml",
+        format!("QML {}: {what}", e.warning_type_name(view, name)),
+    );
+}
+
 /// What the engine's delegates call on a table view.
 struct Host(ObjectId);
 
@@ -374,32 +427,22 @@ impl ViewHost for Host {
     fn allocated(&self, e: &Engine, index: usize, object: ObjectId) {
         let view = self.0;
         if !is_item(e, object) {
-            let name = if is_a::<TreeView>(e, view) {
-                "TreeView"
-            } else {
-                "TableView"
-            };
-            e.log(
-                LogLevel::Warning,
-                "qml",
-                format!(
-                    "QML {}: Delegate must be of Item type",
-                    e.warning_type_name(view, name)
-                ),
-            );
+            warn_of(e, view, "Delegate must be of Item type");
             return;
         }
         let Some(content) = flickable::content_item(e, view) else {
             return;
         };
+        let st = state_of(e, view);
         // Before the delegate's bindings run, so `parent` and what the
         // tree says of the row read right in them, and a required
         // property the view gives counts as given.
         e.batch(|| {
             warn(e, "parent", tree::set_parent_item(e, object, Some(content)));
             stack(e, object, 1.0);
-            if let Some(st) = state_of(e, view) {
-                layout::decorate(e, view, &st, index, object, true);
+            if let Some(st) = &st {
+                let cell = st.delegates().map_or(index, |d| d.cell_at(index));
+                layout::decorate(e, view, st, cell, object, true);
             }
             // One its handlers asked for while it was made.
             if let Some(att) = attached_of(e, object) {
@@ -408,13 +451,20 @@ impl ViewHost for Host {
         });
         // A delegate that takes the press (a TreeViewDelegate) is tapped
         // through its own signals.
+        let Some(st) = st.filter(|st| !st.heard.borrow().contains_key(&object)) else {
+            return;
+        };
+        let mut heard = Vec::new();
         for signal in ["clicked", "doubleClicked"] {
             if e.signal_index(object, signal).is_ok() {
                 let r = e.connect_by_name(object, signal, move |e, _| {
                     layout::tapped(e, view, object, signal == "doubleClicked");
                 });
-                warn(e, signal, r.map(drop));
+                warn(e, signal, r.map(|id| heard.push(id)));
             }
+        }
+        if !heard.is_empty() {
+            st.heard.borrow_mut().insert(object, heard);
         }
     }
 
@@ -447,6 +497,8 @@ impl ViewHost for Host {
                 crate::views::cull::pool(e, *obj, false);
             }
         }
+        st.leaving.borrow_mut().extend(gone.iter().map(|(_, o)| *o));
+        edit::follow(e, &st);
         layout::bump(e, &st);
     }
 
@@ -457,6 +509,11 @@ impl ViewHost for Host {
         if let Some(st) = state_of(e, self.0) {
             if st.hidden.borrow_mut().remove(&object) {
                 crate::views::cull::pool(e, object, false);
+            }
+            // One a model brings lives on, for another view.
+            let heard = st.heard.borrow_mut().remove(&object);
+            for id in heard.into_iter().flatten() {
+                e.disconnect(id);
             }
             edit::forget(e, &st, object);
         }
@@ -505,6 +562,15 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
     // equal to the one shown is not new (qml6).
     let source = st.clone();
     let seen = ljos_engine::ModelSeen::default();
+    let others = e.graph().property(scope, Value::Int(0))?;
+    let told = Rc::downgrade(&st);
+    st.cells.subscribe(Rc::new(move |e: &Engine, change| {
+        let reset = matches!(change, ModelChange::ModelReset);
+        let st = told.upgrade().filter(|_| reset);
+        if st.is_some_and(|st| st.read_again()) {
+            crate::item::bump_node(e, others);
+        }
+    }));
     let taking = e.effect_in(me, move |e| {
         let model = e.get(me, TableView::MODEL).unwrap_or_default();
         let delegate = e.get(me, TableView::DELEGATE).ok().flatten();
@@ -515,8 +581,9 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
         };
         // A model made in completion, after the view, is read when made.
         let generation = e.track_model(&model);
+        let other = e.graph().get(others);
         e.untrack(|| {
-            let rest = models::rest(delegate, generation, [root.clone()]);
+            let rest = models::rest(delegate, generation, [root.clone(), other]);
             if !seen.fresh(e, &model, rest) {
                 return;
             }
@@ -525,10 +592,29 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
                 models::model_of(e, &model).unwrap_or_else(|| e.model_from_value(&model, Some(me)));
             // An editor does not outlive its model, nor commit to the new.
             edit::close(e, me, &source, false);
+            source.read_of.take();
             source.model.set(object);
+            // The rows of a model that brings what shows them are a list
+            // to a table, and nothing to a tree (observed on qml6). What a
+            // proxy has is data to a tree, whatever is behind it.
+            let proxy = object.is_some_and(|o| is_a::<SortFilterProxyModel>(e, o));
+            let brings = list.delegate_source() != DelegateSource::View && !(is_tree && proxy);
+            if brings && is_tree {
+                warn_of(
+                    e,
+                    me,
+                    "TreeView only accepts a model of type QAbstractItemModel",
+                );
+            }
+            let brought = (brings && !is_tree).then(|| list.clone());
+            let read_of = (!is_tree).then(|| list.clone());
             // No model: no rows, and no columns in a tree; a table has
             // one column still (observed on qml6).
-            let tree = (!model.is_nullish() || !is_tree).then(|| cells::tree_of(list));
+            let tree = if brings {
+                brought.clone().map(cells::list_of)
+            } else {
+                (!model.is_nullish() || !is_tree).then(|| cells::tree_of(list))
+            };
             let root = e
                 .model_index_place(&root, object)
                 .map(|p| p.iter().map(|(r, _)| *r as usize).collect())
@@ -540,8 +626,25 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
             for obj in source.hidden.take() {
                 crate::views::cull::pool(e, obj, false);
             }
-            let as_model: Rc<dyn ljos_engine::ItemModel> = source.cells.clone();
-            delegates.set_source(e, Some(as_model), delegate);
+            for id in source.heard.take().into_values().flatten() {
+                e.disconnect(id);
+            }
+            source.leaving.borrow_mut().clear();
+            source.brought.set(brought.is_some());
+            delegates.set_yields_shown_rows(brought.is_some());
+            *source.brought_roles.borrow_mut() =
+                brought.as_ref().map(|m| m.role_names()).unwrap_or_default();
+            match brought {
+                // Its delegate is the model's own, whatever the table's.
+                // The cells heard of the model first, and are in step
+                // when the delegates are told.
+                Some(rows) => delegates.set_source(e, Some(rows), None),
+                None => {
+                    let cells: Rc<dyn ItemModel> = source.cells.clone();
+                    delegates.set_source(e, Some(cells), delegate);
+                }
+            }
+            *source.read_of.borrow_mut() = read_of;
             layout::bump(e, &source);
         });
     })?;
@@ -601,6 +704,17 @@ fn in_range(st: &TableState, row: i64, column: i64) -> Option<(usize, usize)> {
     (row < st.cells.line_count() && column < st.cells.columns()).then_some((row, column))
 }
 
+/// The cells are in another order: the delegates of a model that brings
+/// them are not told, as their rows are where they were in it.
+fn relay(e: &Engine, st: &TableState) {
+    if st.brought.get() {
+        st.heights.borrow_mut().clear();
+        st.widths.borrow_mut().clear();
+        edit::follow(e, st);
+        layout::bump(e, st);
+    }
+}
+
 /// Moves the view's row or column `source` to `destination`; a move out
 /// of range is ignored, as on qml6.
 fn reorder(cx: &Cx, columns: bool, source: i32, destination: i32) {
@@ -613,6 +727,7 @@ fn reorder(cx: &Cx, columns: bool, source: i32, destination: i32) {
         return;
     };
     let moved = st.cells.move_line(e, columns, from, to);
+    relay(e, &st);
     let signal = if columns { "columnMoved" } else { "rowMoved" };
     for (logical, old, new) in moved {
         let args = [logical, old, new].map(|i| Value::Int(i as i32));
@@ -645,7 +760,7 @@ fn delegate_at(e: &Engine, me: ObjectId, row: i64, column: i64) -> Value {
         return Value::Null;
     };
     in_range(&st, row, column)
-        .and_then(|(r, c)| st.delegates()?.object_at(r * st.cells.columns() + c))
+        .and_then(|(r, c)| st.delegates()?.object_at(e, r * st.cells.columns() + c))
         .filter(|o| !edit::is_away(&st, *o))
         .map_or(Value::Null, Value::Object)
 }
@@ -794,7 +909,7 @@ impl TableView {
             return false;
         };
         let cols = st.cells.columns();
-        column < cols && d.live().iter().any(|(i, _)| i % cols == column)
+        column < cols && d.live(e).iter().any(|(i, _)| i % cols == column)
     }
 
     /// `columnWidth(column)`: as laid out; -1 for a column that is not
@@ -944,6 +1059,7 @@ impl TableView {
     fn clear_column_reordering(cx: &Cx) {
         if let Some(st) = state_of(cx.engine, cx.this) {
             st.cells.clear_order(cx.engine, true);
+            relay(cx.engine, &st);
         }
     }
 
@@ -951,6 +1067,7 @@ impl TableView {
     fn clear_row_reordering(cx: &Cx) {
         if let Some(st) = state_of(cx.engine, cx.this) {
             st.cells.clear_order(cx.engine, false);
+            relay(cx.engine, &st);
         }
     }
 

@@ -10,15 +10,15 @@
 //! sight it stays, out of the way, editor and all, and takes the cell
 //! again when it is back; closed out of sight, it is destroyed.
 
-use ljos_engine::{Engine, LogLevel, ObjectId, Value};
+use ljos_engine::{Engine, ObjectId, Value};
 
 use super::{
-    TableState, TableView, TableViewAttached, TreeView, attached_of, cell_of_index, layout, nav,
-    state_of, tell_attached,
+    TableState, TableView, TableViewAttached, attached_of, cell_of_index, layout, nav, state_of,
+    tell_attached, warn_of,
 };
 use crate::focus::{FocusReason, tree as focus};
 use crate::input::{KeyEvent, KeyKind};
-use crate::item::{Item, is_a, write_computed};
+use crate::item::{Item, write_computed};
 use crate::keys::{self, KeyFilterId, key};
 use crate::tree;
 
@@ -48,19 +48,7 @@ pub(crate) fn set_away(st: &TableState, away: bool) {
 }
 
 fn refuse(e: &Engine, view: ObjectId, why: &str) {
-    let name = if is_a::<TreeView>(e, view) {
-        "TreeView"
-    } else {
-        "TableView"
-    };
-    e.log(
-        LogLevel::Warning,
-        "qml",
-        format!(
-            "QML {}: cannot edit: {why}",
-            e.warning_type_name(view, name)
-        ),
-    );
+    warn_of(e, view, &format!("cannot edit: {why}"));
 }
 
 /// `edit(index)`: opens an editor on the cell of a model index.
@@ -81,7 +69,7 @@ pub(crate) fn edit_index(e: &Engine, view: ObjectId, index: &Value) {
 pub(crate) fn open(e: &Engine, view: ObjectId, st: &TableState, cell: (usize, usize)) -> bool {
     let cols = st.cells.columns().max(1);
     let delegate = || {
-        let d = st.delegates()?.object_at(cell.0 * cols + cell.1)?;
+        let d = st.delegates()?.object_at(e, cell.0 * cols + cell.1)?;
         (!is_away(st, d)).then_some(d)
     };
     if delegate().is_none() {
@@ -158,15 +146,11 @@ pub(crate) fn close(e: &Engine, view: ObjectId, st: &TableState, commit: bool) {
     }
     if e.is_alive(ed.delegate) {
         raise(e, ed.delegate, 1.0);
-        let cols = st.cells.columns().max(1);
-        layout::decorate(
-            e,
-            view,
-            st,
-            ed.cell.0 * cols + ed.cell.1,
-            ed.delegate,
-            false,
-        );
+        match st.delegates().and_then(|d| d.index_of(e, ed.delegate)) {
+            Some(i) => layout::decorate(e, view, st, i, ed.delegate, false),
+            // Its row is gone: it is told no more of another one.
+            None => layout::not_editing(e, st, ed.delegate),
+        }
         // Kept only for the editor: it goes, not to the pool (qml6).
         if ed.away {
             layout::let_go(e, st, ed.delegate);
@@ -174,6 +158,17 @@ pub(crate) fn close(e: &Engine, view: ObjectId, st: &TableState, commit: bool) {
     }
     if had_focus {
         focus::force_active_focus(e, view, FocusReason::Other);
+    }
+}
+
+/// Rows came, went or moved: the editor is on its delegate's cell still.
+pub(crate) fn follow(e: &Engine, st: &TableState) {
+    let cols = st.cells.columns().max(1);
+    if let Some(ed) = st.editing.get()
+        && let Some(i) = st.delegates().and_then(|d| d.index_of(e, ed.delegate))
+    {
+        let cell = (i / cols, i % cols);
+        st.editing.set(Some(Editing { cell, ..ed }));
     }
 }
 

@@ -273,7 +273,7 @@ pub(crate) fn implicit(e: &Engine, view: ObjectId, axis: usize, i: usize) -> f64
     } else {
         Item::IMPLICIT_HEIGHT.index
     };
-    d.live()
+    d.live(e)
         .into_iter()
         .filter(|(cell, o)| {
             let line = if axis == COLUMNS {
