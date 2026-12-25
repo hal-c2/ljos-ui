@@ -130,6 +130,13 @@ Feature: What the authoring tools say Ljós has
         | QtQuick.Item.destory |
         | QtQuick.font.destroy |
 
+      Examples: A name after a method, which holds nothing to have it
+        | query                                 |
+        | QtQuick.Item.destroy.nowhere          |
+        | QtQuick.Item.toString.nowhere         |
+        | QtQuick.Item.forceActiveFocus.nowhere |
+        | QtQuick.Text.font.toString.nowhere    |
+
     Scenario Outline: Looking up <type> lists them apart from its own methods
       When the agent calls the tool "type_lookup" with:
         """json

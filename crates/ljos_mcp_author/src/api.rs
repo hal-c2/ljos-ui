@@ -188,27 +188,32 @@ fn held(
 }
 
 /// Whether each name of `rest` is a member of the value before it, the first
-/// of `value`. None where the table does not describe a value on the way.
+/// of `value`, and none follows a method, which holds no value. None where the
+/// table does not describe a value on the way.
 fn leads(mut value: Option<&'static qt_types::Type>, rest: &[&str]) -> Option<bool> {
-    for name in rest {
+    for (at, name) in rest.iter().enumerate() {
         let next = value?;
-        if qt_kind(next, name).is_none() {
-            return Some(false);
+        match qt_kind(next, name) {
+            None => return Some(false),
+            Some(MemberKind::Method) => return Some(at + 1 == rest.len()),
+            Some(_) => value = next.property(name).and_then(qt_types::Property::value_type),
         }
-        value = next.property(name).and_then(qt_types::Property::value_type);
     }
     Some(true)
 }
 
 /// Whether the names after the first of `path` are members of the value the
 /// first holds, as far as the table can say. A value it does not describe may
-/// have any.
+/// have any; a method holds none.
 pub(crate) fn value_path_known(ty: &'static qt_types::Type, path: &[&str]) -> bool {
     let [first, rest @ ..] = path else {
         return true;
     };
     let mut values = held(ty, first).peekable();
-    values.peek().is_none() || values.any(|value| leads(value, rest) != Some(false))
+    if values.peek().is_none() {
+        return rest.is_empty() || qt_kind(ty, first) != Some(MemberKind::Method);
+    }
+    values.any(|value| leads(value, rest) != Some(false))
 }
 
 pub(crate) fn qt_kind(ty: &'static qt_types::Type, name: &str) -> Option<MemberKind> {
@@ -571,9 +576,13 @@ impl Own {
         if rest.is_empty() {
             return Some(kind);
         }
-        // What the path goes on from, as `held` says.
+        // What the path goes on from, as `held` says. Nothing follows a
+        // method, whether the type lists it or every object has it.
         let of = |ty: Option<&Ty>, qt: Option<&'static qt_types::Type>| {
-            let ty = ty.filter(|ty| self.member(ty, first).is_some())?;
+            let ty = ty.filter(|ty| {
+                self.member(ty, first)
+                    .is_some_and(|kind| kind != MemberKind::Method)
+            })?;
             let qt = qt.and_then(|qt| qt.property(first)?.value_type());
             Some((self.value_type(ty, first), qt))
         };
@@ -588,15 +597,16 @@ impl Own {
     }
 
     /// Whether each name of `rest` is a member of the value before it, the
-    /// first of `value`, which Qt's table says is a `qt`. A value whose type
-    /// this table does not describe cannot be told to lack a name.
+    /// first of `value`, which Qt's table says is a `qt`, and none follows a
+    /// method. A value whose type this table does not describe cannot be told
+    /// to lack a name.
     fn leads<'a>(
         &'a self,
         mut value: Option<&'a Ty>,
         mut qt: Option<&'static qt_types::Type>,
         rest: &[&str],
     ) -> bool {
-        for name in rest {
+        for (at, name) in rest.iter().enumerate() {
             let Some(next) = value else {
                 return true;
             };
@@ -612,6 +622,9 @@ impl Own {
                     None => return false,
                 }
             };
+            if self.member(next, name) == Some(MemberKind::Method) {
+                return at + 1 == rest.len();
+            }
             value = self.value_type(next, name);
             qt = qt.and_then(|qt| qt.property(name)?.value_type());
         }
@@ -765,6 +778,33 @@ mod tests {
         }
         let kind = derive("QtQuick", "Item", Some("destroy")).unwrap().kind;
         assert_eq!(kind, MemberKind::Method);
+    }
+
+    /// A method holds no value to go on from, whether the type lists it or
+    /// every object has it. A signal is an object with members of its own.
+    #[test]
+    fn nothing_follows_a_method() {
+        for (ty, member) in [
+            ("Item", "destroy.nowhere"),
+            ("Item", "toString.nowhere"),
+            ("Item", "destroy.toString"),
+            ("Item", "forceActiveFocus.nowhere"),
+            ("Text", "font.toString.nowhere"),
+        ] {
+            let row = derive("QtQuick", ty, Some(member));
+            assert!(row.is_none(), "{ty}.{member}: {row:?}");
+        }
+        for (ty, member) in [
+            ("Item", "forceActiveFocus"),
+            ("Text", "font.toString"),
+            ("MouseArea", "clicked.connect"),
+        ] {
+            let row = derive("QtQuick", ty, Some(member));
+            assert!(
+                row.is_some_and(|row| row.status == ApiStatus::Supported),
+                "{ty}.{member}"
+            );
+        }
     }
 
     /// Measured on Ljós: `typeof Qt.font({}).destroy` is `undefined`, and so

@@ -1088,6 +1088,24 @@ fn a_member_of_an_attached_value_is_a_use_of_the_type_that_attaches() {
     );
 }
 
+/// A method holds no value whose member could be set, so such a binding is
+/// not one of a member the type has. Without Qt's table no name is told to be
+/// absent here: `api_status` answers for it.
+#[test]
+fn a_member_of_a_method_is_no_member_of_the_type() {
+    let main = "import QtQuick\nItem {\n    destroy.nowhere: 0\n    \
+                forceActiveFocus.nowhere: 0\n}\n";
+    let unsure = if qt_types::has_qt_table() { "?" } else { "" };
+    assert_eq!(
+        uses(&[("Main.qml", main)], &[], &[]),
+        [
+            "QtQuick:Item".to_owned(),
+            format!("{unsure}QtQuick:Item.destroy.nowhere"),
+            format!("{unsure}QtQuick:Item.forceActiveFocus.nowhere"),
+        ]
+    );
+}
+
 /// No table lists `destroy`, and its call is a use of the type's all the
 /// same: a ledger may have a row for it. The `toString` a component declares
 /// is the project's own.
