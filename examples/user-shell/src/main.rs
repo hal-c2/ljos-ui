@@ -12,7 +12,7 @@
 
 use std::path::PathBuf;
 
-fn main() -> Result<(), ljos::ShellError> {
+fn main() -> Result<ljos::Exit, ljos::ShellError> {
     let (flags, dirs): (Vec<_>, Vec<_>) = std::env::args_os()
         .skip(1)
         .partition(|a| a == "--second" || a == "--when-asked");

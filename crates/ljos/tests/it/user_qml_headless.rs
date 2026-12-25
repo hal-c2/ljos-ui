@@ -79,7 +79,7 @@ fn a_pack_laid_under_a_users_files_still_loads_its_pictures() {
         let url = pack.resource_url("img/dot.png");
         let found = std::rc::Rc::new(std::cell::Cell::new(false));
         let seen = std::rc::Rc::clone(&found);
-        ljos::App::new("Pictures")
+        let exit = ljos::App::new("Pictures")
             .source(pack)
             .user_qml(ljos::UserQml::dir(dir.path()).watch(false))
             .log_to_stderr(false)
@@ -92,6 +92,7 @@ fn a_pack_laid_under_a_users_files_still_loads_its_pictures() {
                     .map_err(|e| -> ljos::SetupError { e.to_string().into() })
             })
             .expect("the headless run");
+        assert_eq!(exit.code(), 0);
         found.get()
     });
     assert!(found, "the pack's picture is what its URL loads");

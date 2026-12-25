@@ -68,14 +68,13 @@ pub mod natives {
     }
 }
 
-fn main() {
+fn main() -> Result<ljos::Exit, ljos::ShellError> {
     ljos::App::new("Hello")
         .size(640.0, 420.0)
         .register(natives::register)
         .source(ljos::include_qml!("ui.pack"))
         .root("Main")
         .run()
-        .unwrap();
 }
 ```
 
@@ -100,8 +99,13 @@ ljos::App::new("Hello")
     .root("Main")
     .on_log(|entry| my_logger::info(&entry.line()))
     .run()
-    .unwrap();
 ```
+
+### The code the application ends with
+
+`App::run` returns an `Exit` once the application has ended: the code it gave `App.exit()` (`Qt.exit()` in a QML file), or 0 when it quit or its last window was closed. A `main` that returns it ends the process with that code, as the ones above do. A program with something left to do first reads it with `Exit::code`. From Rust, `Engine::request_exit(code)` asks for the same as `App.exit(code)`.
+
+Of a code other than one from 0 to 255, most systems show the calling program the low 8 bits: `App.exit(-1)` is 255 in a Linux or macOS shell. An application on a phone has no code to end with.
 
 `App::log_to_stderr(false)` writes the log nowhere and keeps it in the Engine instead, where `Engine::take_log` reads the latest 1024 entries. Whichever of `on_log` and `log_to_stderr` you call last applies. A handler set with `Engine::set_log_handler` while the application starts, from a module's `register` or from the setup closure of `run_with`, replaces either one. `App::build` and `App::build_engine` keep the log in the Engine unless you call one of these methods, since you run that Engine yourself.
 

@@ -12,14 +12,18 @@
 //! inspector, a timer hook — development hosts keep those).
 //!
 //! ```ignore
-//! ljos::App::new("Hello")
-//!     .size(640.0, 420.0)
-//!     .register(my_module::register)
-//!     .source(ljos::include_qml!("qml.pack"))
-//!     .root("Main")
-//!     .run()
-//!     .unwrap();
+//! fn main() -> Result<ljos::Exit, ljos::ShellError> {
+//!     ljos::App::new("Hello")
+//!         .size(640.0, 420.0)
+//!         .register(my_module::register)
+//!         .source(ljos::include_qml!("qml.pack"))
+//!         .root("Main")
+//!         .run()
+//! }
 //! ```
+//!
+//! A `main` that returns what [`App::run`] does ends the process with
+//! the code the application gave `App.exit()`.
 //!
 //! The same builder builds headlessly ([`App::build`]), which is how
 //! an application tests its own start: the test crosses the same
@@ -597,7 +601,7 @@ impl<M> App<M> {
     /// directory, the network) is refused and told.
     ///
     /// ```no_run
-    /// # fn run(pack: ljos::MapSource) -> Result<(), ljos::ShellError> {
+    /// # fn run(pack: ljos::MapSource) -> Result<ljos::Exit, ljos::ShellError> {
     /// // pack: ljos::include_qml!("qml.pack"), built with its sources
     /// ljos::App::new("Shell")
     ///     .source(pack)
@@ -1000,10 +1004,14 @@ impl<M> App<M> {
     /// those directories, and a save to any of them is applied while it
     /// runs, its state kept (`Setup::watch_qml_dirs`).
     ///
+    /// Returned from `main`, the [`Exit`](crate::Exit) ends the process
+    /// with the code the application gave `App.exit()`, 0 when it gave
+    /// none.
+    ///
     /// Call it on the main thread: some platforms allow a loop
     /// nowhere else.
     #[cfg(feature = "shell")]
-    pub fn run(self) -> Result<(), crate::ShellError>
+    pub fn run(self) -> Result<crate::Exit, crate::ShellError>
     where
         M: Send + 'static,
     {
@@ -1014,12 +1022,13 @@ impl<M> App<M> {
     /// ([`run_headless`](crate::run_headless)): the root is laid out at
     /// the builder's size, or its [`ShellConfig`](crate::ShellConfig)'s
     /// when it has one ([`shell_config`](App::shell_config)), every `Window` is an item of one scene, and
-    /// the run ends when the application quits (`Qt.quit()`). For an
+    /// the run ends when the application quits (`Qt.quit()`,
+    /// `Qt.exit(code)`). For an
     /// application started where there is no display, driven by an agent
     /// through its inspector, or one that does its work and quits.
     /// `Qt.platform.pluginName` is `offscreen`.
     #[cfg(feature = "shell")]
-    pub fn run_headless(self) -> Result<(), crate::ShellError>
+    pub fn run_headless(self) -> Result<crate::Exit, crate::ShellError>
     where
         M: Send + 'static,
     {
@@ -1029,7 +1038,7 @@ impl<M> App<M> {
     /// [`run`](App::run) and [`run_headless`](App::run_headless): the
     /// root the builder names, made in the shell `launch` picks.
     #[cfg(feature = "shell")]
-    fn run_root(self, launch: Launch) -> Result<(), crate::ShellError>
+    fn run_root(self, launch: Launch) -> Result<crate::Exit, crate::ShellError>
     where
         M: Send + 'static,
     {
@@ -1068,7 +1077,7 @@ impl<M> App<M> {
     pub fn run_with(
         self,
         setup: impl FnOnce(&mut crate::Setup<'_, M>) -> Result<ObjectId, crate::SetupError> + 'static,
-    ) -> Result<(), crate::ShellError>
+    ) -> Result<crate::Exit, crate::ShellError>
     where
         M: Send + 'static,
     {
@@ -1081,7 +1090,7 @@ impl<M> App<M> {
     pub fn run_headless_with(
         self,
         setup: impl FnOnce(&mut crate::Setup<'_, M>) -> Result<ObjectId, crate::SetupError> + 'static,
-    ) -> Result<(), crate::ShellError>
+    ) -> Result<crate::Exit, crate::ShellError>
     where
         M: Send + 'static,
     {
@@ -1096,7 +1105,7 @@ impl<M> App<M> {
         self,
         launch: Launch,
         setup: impl FnOnce(&mut crate::Setup<'_, M>) -> Result<ObjectId, crate::SetupError> + 'static,
-    ) -> Result<(), crate::ShellError>
+    ) -> Result<crate::Exit, crate::ShellError>
     where
         M: Send + 'static,
     {

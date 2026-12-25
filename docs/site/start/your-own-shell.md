@@ -232,7 +232,7 @@ Ljós does not fix where a user's shell lives; the app chooses. The usual place 
 ```rust
 use ljos::prelude::{Location, PathEnv, Value, file_url};
 
-fn main() {
+fn main() -> Result<ljos::Exit, ljos::ShellError> {
     let config = Location::AppConfig.writable(&PathEnv::for_process(), "Example", "Notes");
     let shell = file_url(&config.join("shell.ljos"));
     ljos::App::new("Notes")
@@ -243,7 +243,6 @@ fn main() {
                 .create_from_url("Main", None, vec![("userShell".into(), Value::from(shell.as_str()))])
                 .map_err(|e| -> ljos::SetupError { e.to_string().into() })
         })
-        .unwrap();
 }
 ```
 
@@ -284,14 +283,13 @@ The app names one directory:
 ```rust
 use ljos::prelude::{Location, PathEnv};
 
-fn main() {
+fn main() -> Result<ljos::Exit, ljos::ShellError> {
     let config = Location::AppConfig.writable(&PathEnv::for_process(), "Example", "Notes");
     ljos::App::new("Notes")
         .source(ljos::include_qml!("ui.pack"))
         .user_qml(ljos::UserQml::dir(config).on_fault(|fault| eprintln!("{fault}")))
         .root("Main")
         .run()
-        .unwrap();
 }
 ```
 

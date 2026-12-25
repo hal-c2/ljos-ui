@@ -2434,7 +2434,7 @@ impl Application for LjosBackend {
     fn end(&mut self) -> Result<()> {
         let live = self.live()?;
         let engine = &live.engine;
-        ljos_controls::WindowSystem::of(engine).ending(engine);
+        ljos_controls::WindowSystem::of(engine).ending(engine, &live.roots);
         live.settle()
     }
 

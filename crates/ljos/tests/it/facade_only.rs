@@ -82,7 +82,7 @@ fn a_side_stream_is_made_and_handled_through_the_facade() {
             drain_budget: DrainBudget::UNLIMITED,
             ..ShellConfig::default()
         };
-        ljos::run_headless::<()>(config, move |s| {
+        let exit = ljos::run_headless::<()>(config, move |s| {
             let deltas: BatchSender<u32> = s.batch("facade.deltas", 64, BatchPolicy::DropOldest);
             s.on_batch(&deltas, move |engine: &Engine, run: Drain<'_, u32>| {
                 for item in run {
@@ -107,6 +107,7 @@ fn a_side_stream_is_made_and_handled_through_the_facade() {
             Ok(root)
         })
         .expect("the headless run");
+        assert_eq!(exit.code(), 0);
         *total.borrow()
     });
     assert!((1..=ITEMS).contains(&total), "{total}");

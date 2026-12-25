@@ -254,6 +254,8 @@ impl Engine {
             self.i18n_bump(&state.language);
             self.retranslate();
             self.warn_left_out_catalogs();
+            #[cfg(feature = "js")]
+            self.tell_ui_language_changed();
         }
     }
 

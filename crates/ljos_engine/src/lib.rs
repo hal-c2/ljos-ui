@@ -153,6 +153,8 @@ mod profile;
 mod property_map;
 mod qml_types;
 mod qt_enums;
+#[cfg(feature = "js")]
+mod qt_global;
 mod qt_keys;
 mod qtqml;
 #[cfg(feature = "js")]

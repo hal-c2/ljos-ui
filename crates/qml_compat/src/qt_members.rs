@@ -53,7 +53,13 @@ const SAME: &[&str] = &[
 ];
 
 /// The members `App` has under Qt's name.
-const ON_APP: &[&str] = &["platform", "openUrlExternally", "quit", "inputMethod"];
+const ON_APP: &[&str] = &[
+    "platform",
+    "openUrlExternally",
+    "quit",
+    "exit",
+    "inputMethod",
+];
 
 /// A colour's own methods `Qt` takes the colour of first:
 /// `Qt.darker(c, 2)` is `Color.of(c).darker(2)`.
@@ -176,8 +182,6 @@ pub(crate) struct Call {
     pub(crate) arguments: Vec<Option<Range<usize>>>,
     /// Whether each argument is written as a string.
     pub(crate) texts: Vec<bool>,
-    /// Whether each argument is written as the number 0.
-    pub(crate) zeros: Vec<bool>,
     /// Which of `Locale.LongFormat`, `ShortFormat` and `NarrowFormat` each
     /// argument is written as, if one.
     pub(crate) locale_formats: Vec<Option<LocaleFormat>>,
@@ -338,17 +342,6 @@ impl Members {
         }
         if let Some(name) = SAME.iter().find(|name| **name == member) {
             return Ok(named((*name).to_owned(), name));
-        }
-        if member == "exit" {
-            // The host quits as for `quit()` and does not take the code:
-            // only an exit that says all went well keeps its meaning.
-            return match call {
-                Some(call) if call.zeros.as_slice() == [true] => Ok(Lowered {
-                    changes: vec![(qt.clone(), APP.to_owned())],
-                    name: Some(APP),
-                }),
-                _ => Err(Cause::QtExitCode),
-            };
         }
         if ON_APP.contains(&member) {
             return Ok(Lowered {

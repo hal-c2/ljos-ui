@@ -23,3 +23,16 @@ fn qt_quit_and_request_quit_are_the_same_request() {
     engine.eval_js("Qt.quit()").unwrap();
     assert!(engine.quit_requested());
 }
+
+#[test]
+fn the_host_reads_the_code_of_the_last_request() {
+    let engine = ljos::engine();
+    assert_eq!(engine.exit_code(), 0);
+    engine.request_exit(4);
+    assert!(engine.quit_requested());
+    assert_eq!(engine.exit_code(), 4);
+    engine.eval_js("Qt.exit(-2)").unwrap();
+    assert_eq!(engine.exit_code(), -2);
+    engine.request_quit();
+    assert_eq!(engine.exit_code(), 0);
+}

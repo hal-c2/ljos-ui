@@ -615,10 +615,11 @@ pub fn application_font(engine: &Engine) -> std::sync::Arc<item::Font> {
 }
 
 /// Opens the application's windows and runs until the last of them is
-/// closed, on the desktop shell. `setup` receives the shell's setup
-/// (the Engine — already holding the standard modules — and the
-/// thread-safe handle worker threads post messages through) and builds
-/// the root item.
+/// closed, on the desktop shell. What it returns is the code the
+/// application asked to end with, for `main` to return. `setup` receives
+/// the shell's setup (the Engine — already holding the standard modules —
+/// and the thread-safe handle worker threads post messages through) and
+/// builds the root item.
 ///
 /// Call it on the main thread: some platforms allow a loop nowhere else.
 #[cfg(feature = "shell")]
@@ -627,7 +628,7 @@ pub fn run<M: Send + 'static>(
     config: ljos_shell::ShellConfig,
     setup: impl FnOnce(&mut ljos_shell::Setup<'_, M>) -> Result<ObjectId, ljos_shell::SetupError>
     + 'static,
-) -> Result<(), ljos_shell::ShellError> {
+) -> Result<Exit, ljos_shell::ShellError> {
     ljos_shell::run(config, setup)
 }
 
@@ -635,14 +636,15 @@ pub fn run<M: Send + 'static>(
 /// (`Qt.platform.pluginName` is `offscreen`): the root is laid out at
 /// [`ShellConfig::size`] and every `Window` is an item of one scene.
 /// Timers and animations run on the system's clock and nothing polls
-/// between them. Returns when the application quits (`Qt.quit()`).
+/// between them. Returns when the application quits (`Qt.quit()`,
+/// `Qt.exit(code)`).
 #[cfg(feature = "shell")]
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_headless<M: Send + 'static>(
     config: ljos_shell::ShellConfig,
     setup: impl FnOnce(&mut ljos_shell::Setup<'_, M>) -> Result<ObjectId, ljos_shell::SetupError>
     + 'static,
-) -> Result<(), ljos_shell::ShellError> {
+) -> Result<Exit, ljos_shell::ShellError> {
     ljos_shell::run_headless(config, setup)
 }
 
@@ -673,7 +675,7 @@ pub use ljos_runtime::{BatchPolicy, BatchSender, Drain, UiBatch};
 pub use ljos_runtime::{CoalesceKey, DrainBudget, SendAsync, SendError, UiHandle};
 #[cfg(feature = "shell")]
 #[cfg(not(target_arch = "wasm32"))]
-pub use ljos_shell::{ColorSpace, PainterError, Setup, SetupError, ShellConfig, ShellError};
+pub use ljos_shell::{ColorSpace, Exit, PainterError, Setup, SetupError, ShellConfig, ShellError};
 /// The files a shipped application's users change it with
 /// ([`App::user_qml`]), and what a fault of theirs is.
 #[cfg(all(feature = "user-qml-module", feature = "shell"))]

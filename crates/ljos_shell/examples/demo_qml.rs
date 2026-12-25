@@ -12,7 +12,7 @@ use std::path::PathBuf;
 #[path = "shared/demo_qml.rs"]
 mod demo_qml;
 
-fn main() -> anyhow::Result<()> {
+fn main() -> anyhow::Result<ljos::Exit> {
     let mut args = std::env::args().skip(1);
     let dir = args
         .next()
@@ -20,10 +20,9 @@ fn main() -> anyhow::Result<()> {
     let key = args.next().unwrap_or_else(|| "Main".to_owned());
     let source = demo_qml::compile(&dir)?;
 
-    ljos::App::new(format!("Ljós — {key}.qml"))
+    Ok(ljos::App::new(format!("Ljós — {key}.qml"))
         .size(640.0, 420.0)
         .source(source)
         .root(key)
-        .run()?;
-    Ok(())
+        .run()?)
 }

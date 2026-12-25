@@ -515,7 +515,7 @@ a home in Ljós's API, and `ljos migrate` writes it:
 | `Qt.binding(f)` | `bind(f)` (§18) | `Ljos.Core` |
 | `Qt.callLater(f, …)` | `later(f, …)` (built) | `Ljos.Core` |
 | `Qt.resolvedUrl(u)` | `url(u)` (built; the two-argument form keeps its file) | `Ljos.Core` |
-| `Qt.quit()`, `Qt.exit(code)` | `App.quit()` (built), `App.exit(code)` | `Ljos.Core` |
+| `Qt.quit()`, `Qt.exit(code)` | `App.quit()`, `App.exit(code)` (built) | `Ljos.Core` |
 | `Qt.openUrlExternally(u)`, `Qt.platform` | `App.openUrlExternally(u)`, `App.platform` (built) | `Ljos.Core` |
 | `Qt.application.name`, `version`, `organization`, `domain`, `displayName`, `arguments`, `state`, `layoutDirection`, `screens`, `onAboutToQuit` | `App.name` and the others; `App.onQuitting` | `Ljos.Core` |
 | `Qt.uiLanguage` | `App.language`, reactive and writable | `Ljos.Core` |
@@ -527,7 +527,8 @@ a home in Ljós's API, and `ljos migrate` writes it:
 | `Qt.inputMethod.*` | `App.inputMethod.*` | `Ljos.Core` |
 | `Qt.createComponent(u)` | `Component.load(u)`, reading `u` from the file the script is written in (§4.11); with a mode, a parent or a module, the file is kept | `Ljos.Core` |
 | `Qt.createQmlObject(t, p, place?)` | `Component.createFromText(t, p, place)` (§4.11) | `Ljos.Core` |
-| `Qt.isQtObject`, `Qt.include` | compat only: the file is kept | — |
+| `Qt.isQtObject`, `Qt.objectName`, `Qt.objectNameChanged`, `Qt.uiLanguageChanged` | compat only: the file is kept | — |
+| `Qt.include` | none, in Qt's QML either: import the file instead. It runs a file in the scope of the script that calls it, whose names are settled before it runs, by a compiler an application need not carry | — |
 | `Qt.<Key>` of an enum of `Qt` | `<Enum>.<Key>` (below) | `Ljos.Ui` |
 
 **Enums.** Qt's `Qt` namespace holds 70 enums whose keys are reached as

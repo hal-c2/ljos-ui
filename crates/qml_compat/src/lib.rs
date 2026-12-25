@@ -4226,16 +4226,6 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                         )
                     })
                     .collect(),
-                zeros: it
-                    .arguments
-                    .iter()
-                    .map(|a| {
-                        matches!(
-                            a.as_expression(),
-                            Some(Expression::NumericLiteral(n)) if n.value == 0.0
-                        )
-                    })
-                    .collect(),
                 locale_formats: it
                     .arguments
                     .iter()

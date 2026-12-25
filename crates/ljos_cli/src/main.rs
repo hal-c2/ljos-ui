@@ -248,7 +248,11 @@ fn run() -> anyhow::Result<()> {
             0 => Ok(()),
             status => exit(status),
         },
-        Command::Run(run) => run.run(),
+        // An application ends the command with the code it asked for.
+        Command::Run(run) => match run.run()?.code() {
+            0 => Ok(()),
+            code => exit(code),
+        },
         Command::Observe(observe) => observe.run(),
         Command::Attach(attach) => attach.run(),
         // The status says whether a picture was written; why not is in the

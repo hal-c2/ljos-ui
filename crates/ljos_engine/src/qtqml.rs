@@ -317,6 +317,24 @@ impl Engine {
         self.tell_destruction(obj, true);
     }
 
+    /// Tells the application that it ends: `Component.onDestruction` runs
+    /// for each of `roots`, what a host shows, and what it owns, and then
+    /// for the singletons the engine made, as in Qt. For a host about to
+    /// end. All of it stays alive, as the process that ends takes it down,
+    /// but its bindings stop.
+    pub fn announce_end(&self, roots: &[ObjectId]) {
+        // Mostly there is nobody to tell.
+        if !self.inner.destruction_handlers.get() {
+            return;
+        }
+        for root in roots {
+            self.tell_destruction_going(*root);
+        }
+        for made in self.singletons_made() {
+            self.tell_destruction_going(made);
+        }
+    }
+
     /// [`Engine::announce_destruction`] for an object discarded to give
     /// its room back, whose unread bindings would need that room. Where
     /// neither it nor anything it owns has a `Component.onDestruction` or
@@ -815,7 +833,8 @@ pub(crate) struct TimerState {
     busy: Vec<(Time, Time)>,
     /// When the turn in progress began.
     turn_from: Option<Time>,
-    quit: bool,
+    /// The code the application asked to end with, once it asked.
+    quit: Option<i32>,
     wake: Option<Rc<dyn Fn()>>,
     /// The pinned wall clock: a UNIX epoch in milliseconds and the value
     /// of `clock` when it was pinned.
@@ -842,7 +861,7 @@ impl Default for TimerState {
             draining: None,
             busy: Vec::new(),
             turn_from: None,
-            quit: false,
+            quit: None,
             wake: None,
             wall: None,
         }
@@ -1125,9 +1144,18 @@ impl Engine {
             .set_frame_period(period);
     }
 
-    /// Whether `Qt.quit()` was called, or [`request_quit`](Self::request_quit).
+    /// Whether the application asked to end: `Qt.quit()`, `Qt.exit()`,
+    /// [`request_quit`](Self::request_quit) or
+    /// [`request_exit`](Self::request_exit).
     pub fn quit_requested(&self) -> bool {
-        self.inner.timers.borrow().quit
+        self.inner.timers.borrow().quit.is_some()
+    }
+
+    /// The code the application asked to end with: 0 when it only quit, or
+    /// did not ask. The host reads it before it tells the application that
+    /// it ends, since what is asked from then on comes too late, as on Qt.
+    pub fn exit_code(&self) -> i32 {
+        self.inner.timers.borrow().quit.unwrap_or_default()
     }
 
     /// Asks the host to quit, as `Qt.quit()` does: the request is noted
@@ -1135,7 +1163,16 @@ impl Engine {
     /// the host ends its loop when it next looks. What a Rust application
     /// calls where Qt's calls `QCoreApplication::quit()`.
     pub fn request_quit(&self) {
-        self.inner.timers.borrow_mut().quit = true;
+        self.request_exit(0);
+    }
+
+    /// Asks the host to end with `code`, as `Qt.exit(code)` does. A later
+    /// request replaces the code of one the host has not acted on.
+    ///
+    /// The engine only notes it: how a process ends is the host's to decide
+    /// ([`exit_code`](Self::exit_code)).
+    pub fn request_exit(&self, code: i32) {
+        self.inner.timers.borrow_mut().quit = Some(code);
         self.wake_host();
     }
 

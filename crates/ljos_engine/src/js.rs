@@ -1990,6 +1990,11 @@ impl Engine {
                         Some(t) => Value::String(t.into()),
                         None => Value::Js(JsHandle(r)),
                     },
+                    // `Connections { target: Qt }`: the object `Qt` is.
+                    TypeTag::Object(_) => match scope.get_field(&r, "__ljosSelf") {
+                        Ok(JsValue::Object(id)) => Value::Object(u64_to_obj(id)),
+                        _ => Value::Js(JsHandle(r)),
+                    },
                     // A script's `URL` object: the address it holds.
                     TypeTag::Url => match scope.get_field(&r, "href") {
                         Ok(JsValue::String(s)) => Value::Url(s.into()),
@@ -2274,9 +2279,10 @@ impl Engine {
             Ok(JsValue::Undefined)
         });
         let w = weak.clone();
-        let quit: HostFn = Rc::new(move |_scope, _args| {
+        let quit: HostFn = Rc::new(move |_scope, args| {
             if let Some(inner) = w.upgrade() {
-                Engine::from_inner(inner).request_quit();
+                let code = args.first().and_then(JsValue::as_number);
+                Engine::from_inner(inner).request_exit(code.unwrap_or(0.0) as i32);
             }
             Ok(JsValue::Undefined)
         });
@@ -2544,6 +2550,8 @@ impl Engine {
         // `qsTr` and its family, `String.prototype.arg`, `Qt.uiLanguage`,
         // `Qt.locale()`: see i18n.rs.
         self.install_i18n_globals(js)?;
+        // `Qt.objectName` and its signals: see qt_global.rs.
+        self.install_qt_object(&js.host)?;
         // `Clock.now` and `Instant`: see clock_global.rs.
         self.install_clock_globals(js)?;
         // `Qt.createComponent`, `Qt.createQmlObject`, `Qt.resolvedUrl`:
@@ -2604,6 +2612,7 @@ pub(crate) fn compile_globals_ahead() {
             ("prelude", PRELUDE),
             ("colors", value_faces::COLORS),
             ("i18n", crate::i18n::PRELUDE),
+            ("qt-object", crate::qt_global::PRELUDE),
             ("dynamic", crate::incubator::dynamic::PRELUDE),
             ("lists", crate::list_faces::LISTS),
             ("url", crate::url_global::PRELUDE),
@@ -3162,15 +3171,9 @@ const PRELUDE: &str = r##"
     takes(1, arguments.length);
     return String(text).replace(/[<>&"]/g, (c) => entities[c]);
   }
-  // The host ends its loop as for quit(); it does not take the code yet,
-  // so a failure is said rather than passed off as success.
-  const exitWith = (name, code) => {
-    if (Number(code)) g.console.warn(`${name}(${code}): the code does not reach the process yet`);
-    g.__ljos_quit();
-  };
   function exit(code) {
     takes(1, arguments.length);
-    exitWith("Qt.exit", code);
+    g.__ljos_quit(code | 0);
   }
   // An enum is an object of its keys to a script, `Text.HAlignment` and one
   // a file declares alike.
@@ -3315,7 +3318,7 @@ const PRELUDE: &str = r##"
     get quitting() { return g.Qt.application?.aboutToQuit; },
     openUrlExternally(url) { return g.Qt.openUrlExternally(url); },
     quit() { g.Qt.quit(); },
-    exit(code) { exitWith("App.exit", code); },
+    exit(code) { g.__ljos_quit(code | 0); },
   });
   const application = () => g.Qt.application;
   const App = new Proxy(appOwn, {

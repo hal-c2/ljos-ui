@@ -10,7 +10,7 @@
 use std::time::Duration;
 
 use ljos_engine::Value;
-use ljos_shell::{ShellConfig, run};
+use ljos_shell::{Exit, ShellConfig, ShellError, run};
 
 #[path = "shared/demo_scene.rs"]
 mod demo_scene;
@@ -19,7 +19,7 @@ enum Msg {
     Status(String),
 }
 
-fn main() -> anyhow::Result<()> {
+fn main() -> Result<Exit, ShellError> {
     let config = ShellConfig::new("Ljós demo").with_size(640.0, 420.0);
     run::<Msg>(config, |setup| {
         let built = demo_scene::build(setup.engine()).map_err(|e| e.to_string())?;
@@ -35,6 +35,5 @@ fn main() -> anyhow::Result<()> {
             let _ = handle.send(Msg::Status("Hello from a worker thread".to_owned()));
         });
         Ok(built.root)
-    })?;
-    Ok(())
+    })
 }
