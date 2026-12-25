@@ -77,6 +77,15 @@ The rest is in `git log`.
 - `contentChildren[0] = item` and `splice(0, 1, item)` on the content lists of
   a `Pane`, a `Popup` and an `ApplicationWindow` put the item in the place of
   the old one, as on Qt. The assignment did nothing and `splice` threw.
+- A native list (`states`, `transitions`, `data`, `Pane.contentChildren` …)
+  takes objects of the type it holds, as on Qt. An object of another type is
+  not added and is warned about; `null` is an entry of the lists that have
+  room for one and an error in the others. A script may make a list longer
+  (`length = n`) and use `push`, `splice`, `shift`, `unshift` and `sort` where
+  Qt lets it, and a write past the end of a native list does nothing.
+  A `list` property of a Rust type must say what it `holds`
+  (`#[ljos(list, holds = "Item")]`), and says `nulls`, `takes_any` or
+  `replaces` where that is so.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.
