@@ -17,8 +17,11 @@ use ljos_quick::{
 };
 
 use crate::control::Control;
+use crate::dialog::{BOX, DialogButtonBox};
 use crate::parts::{PartKind, manage_part};
+use crate::popup::{POPUP, Popup};
 use crate::util::{bind_default, check, flag, is_a, num, object};
+use crate::window::{ApplicationWindow, HOST, Window};
 
 /// Where a type that holds content keeps it.
 #[derive(Clone, Copy, Debug)]
@@ -345,24 +348,64 @@ fn content_list(engine: &Engine, obj: ObjectId, list: PropIndex) -> Vec<ObjectId
     }
 }
 
+/// Gives the host a content item if it has none.
+fn make_content_item(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
+    if engine
+        .untrack(|| object(engine, obj, host.content_item))
+        .is_some()
+    {
+        return Ok(());
+    }
+    let ci = engine.create_native_incomplete(Item::default(), Some(obj))?;
+    engine.complete(ci)?;
+    engine.write_internal(
+        obj,
+        host.content_item,
+        Value::Object(ci),
+        WriteKind::Initial,
+    )
+}
+
+/// The content item a control has when nobody gave it one, made when
+/// something is given through it (`contentItem.z: 1`, or children through
+/// an alias of `contentItem.data`) rather than when the control completes:
+/// on Qt these have theirs from when it is first asked for. The rest of
+/// the controls have none, on Qt too.
+pub(crate) fn content_item_reached(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    // One that was taken away later (`contentItem = null`) stays away.
+    if engine
+        .flags(obj)
+        .is_none_or(|f| f.contains(ObjectFlags::COMPLETED))
+    {
+        return Ok(());
+    }
+    if is_a::<Pane>(engine, obj) {
+        crate::scroll_view::prepare(engine, obj)?;
+        make_content_item(engine, obj, PANE)
+    } else if is_a::<Popup>(engine, obj) {
+        make_content_item(engine, obj, POPUP)
+    } else if is_a::<DialogButtonBox>(engine, obj) {
+        make_content_item(engine, obj, BOX)
+    } else if is_a::<ApplicationWindow>(engine, obj) {
+        make_content_item(engine, obj, HOST)
+    } else if is_a::<Window>(engine, obj) {
+        engine.write_internal(
+            obj,
+            Window::CONTENT_ITEM.index,
+            Value::Object(obj),
+            WriteKind::Initial,
+        )
+    } else {
+        Ok(())
+    }
+}
+
 /// Gives the host a content item if it has none and moves the declared
 /// children into it. A following host's lists then follow its content
 /// item ([`mirror_content`]); another's children move again when the
 /// content item is replaced.
 pub(crate) fn host_complete(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
-    if engine
-        .untrack(|| object(engine, obj, host.content_item))
-        .is_none()
-    {
-        let ci = engine.create_native_incomplete(Item::default(), Some(obj))?;
-        engine.complete(ci)?;
-        engine.write_internal(
-            obj,
-            host.content_item,
-            Value::Object(ci),
-            WriteKind::Initial,
-        )?;
-    }
+    make_content_item(engine, obj, host)?;
     let adopt = move |e: &Engine, ci: Option<ObjectId>| -> Result<(), EngineError> {
         let Some(ci) = ci.filter(|c| is_item(e, *c)) else {
             return Ok(());

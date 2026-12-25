@@ -22,6 +22,7 @@ use ljos_engine::{
 };
 use ljos_quick::{Item, follows_implicit_size, give_size, is_item, set_parent_item};
 
+use crate::containers::content_item_reached;
 use crate::style::is_style_url;
 use crate::util::{check, is_a, is_unset, num, object, warn};
 
@@ -344,12 +345,18 @@ fn make_part(engine: &Engine, control: ObjectId, name: &str) {
 
 /// A member written through a part (`popup.width: 77`,
 /// `background.opacity: 0.5`) is the part's, so the part the style gave
-/// is made then rather than when the control completes.
+/// is made then rather than when the control completes, and so is the
+/// content item of a control that makes its own.
 pub(crate) fn register(engine: &Engine, metas: &[&'static ljos_engine::MetaObject]) {
     for meta in metas {
         engine.register_made_when_reached(meta, |e, control, name| {
             if PART_PROPERTIES.contains(&name) {
-                e.untrack(|| make_part(e, control, name));
+                e.untrack(|| {
+                    make_part(e, control, name);
+                    if name == "contentItem" {
+                        check(e, name, content_item_reached(e, control));
+                    }
+                });
             } else if name == "swipe" {
                 e.untrack(|| crate::swipe_delegate::make_swipe(e, control));
             }

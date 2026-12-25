@@ -1554,7 +1554,7 @@ pub struct ApplicationWindow {
     pub content_children: LjosList,
 }
 
-const HOST: Host = Host {
+pub(crate) const HOST: Host = Host {
     content_item: Window::CONTENT_ITEM.index,
     content_data: ApplicationWindow::CONTENT_DATA.index,
     content_children: ApplicationWindow::CONTENT_CHILDREN.index,

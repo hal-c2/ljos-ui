@@ -87,6 +87,26 @@ Feature: Checking files on a machine that has no Qt
         1 files, 0 errors, 0 warnings
         """
 
+    Scenario: What is given through the content item of a view or a window is looked up on an item
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Window {
+          contentItem.z: 2
+          ListView {
+            anchors.fill: parent
+            contentItem.z: 1
+            contentItem.opacity: 0.5
+            contentItem.onZChanged: console.log(contentItem.z)
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     Scenario: A model with its rows and a handler of another object's signal have nothing to report
       Given the file "Main.qml":
         """qml

@@ -110,6 +110,10 @@ The rest is in `git log`.
   module), and says `nulls`, `takes_any` or `replaces` where that is so.
 - Changing the `sprites` of a `SpriteSequence` starts it over with the first
   one, as on Qt.
+- A file may give members to the `contentItem` that a type makes for itself:
+  `contentItem.z: 1` in a `Flickable`, `ListView`, `GridView`, `ScrollView`,
+  `Window`, `Pane` or `Popup` and the types made from them. They were refused
+  with a warning.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.

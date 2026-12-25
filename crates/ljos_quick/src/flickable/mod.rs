@@ -124,8 +124,9 @@ pub struct Flickable {
     pub content_width: f64,
     #[ljos(notify)]
     pub content_height: f64,
-    /// The item the children are on. Made when the first child arrives or
-    /// at completion, whichever is first.
+    /// The item the children are on. Made when the first child arrives, when
+    /// the creator gives something through it, or at completion, whichever is
+    /// first.
     #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     /// What was declared inside the Flickable. An `Item` goes onto the
@@ -1013,6 +1014,16 @@ pub(crate) fn wheel_enabled(e: &Engine, f: ObjectId) -> bool {
 pub(crate) fn register(engine: &Engine) {
     let meta = MetaRef::Static(Flickable::static_meta());
     engine.register_type("QtQuick", Version::new(2, 15), meta.clone());
+    // On Qt a Flickable has its content item from the start, so a file may
+    // give it members before the Flickable has a child or is complete:
+    // `contentItem.z: 4`, or children through an alias of `contentItem.data`.
+    engine.register_made_when_reached(Flickable::static_meta(), |e, f, name| {
+        if name == "contentItem"
+            && let Err(err) = e.untrack(|| ensure_content_item(e, f))
+        {
+            e.warn(format!("contentItem: {err}"));
+        }
+    });
     crate::pointer_item::register_pointer_item(engine, meta.clone(), drag::hooks());
     wheel::register_wheel_item(engine, meta.clone(), wheel::hooks());
     crate::accessible::register_accessible_item(engine, meta, a11y::hooks());
