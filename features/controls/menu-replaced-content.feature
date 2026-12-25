@@ -31,6 +31,7 @@ Feature: The items of a menu whose content item was replaced
         function giveAndOpen(kind) { give(kind); open() }
         function openAndGive(kind) { open(); give(kind) }
         function openAndClose() { open(); m.close() }
+        function closeAndGive(kind) { m.close(); give(kind) }
         function add() { m.addItem(extra.createObject(root)) }
         function rowsIn(item) { return Array.from((item.contentItem || item).children).filter(k => k.text !== undefined).sort((a, b) => a.y - b.y).map(k => k.text).join(",") }
         function look() { seen = rowsIn(m.contentItem) }
@@ -96,6 +97,27 @@ Feature: The items of a menu whose content item was replaced
         | openAndGive  | look        |
         | open         | give        |
         | openAndClose | giveAndOpen |
+
+    @qt-diverges
+    Scenario Outline: A column that replaces a column has every item after <first> and <then>
+      When the method "<first>" of "root" is called with "column"
+      And 500 milliseconds pass
+      And the method "<then>" of "root" is called with "column"
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "a,b"
+      When the method "add" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "a,b,new"
+
+      Examples:
+        | first       | then         |
+        | giveAndOpen | give         |
+        | openAndGive | give         |
+        | giveAndOpen | closeAndGive |
+        | give        | give         |
+        | give        | giveAndOpen  |
 
     @qt-diverges
     Scenario: A column given when the application starts has every item
