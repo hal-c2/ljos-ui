@@ -6153,10 +6153,12 @@ module Ljos.Ui
 		is uncreatable
 		prop width QtQml.real named
 		prop color QtQuick.color named
+		prop pixelAligned QtQml.bool named
 		prop dash QtQml.var named list
 		prop dashOffset QtQml.real named
 		signal widthChanged
 		signal colorChanged
+		signal pixelAlignedChanged
 		signal dashChanged
 		signal dashOffsetChanged
 
@@ -10174,13 +10176,6 @@ module QtQuick
 		prop horizontalCenter QtQml.var named reset
 		prop verticalCenter QtQml.var named reset
 		prop baseline QtQml.var named reset
-		signal leftChanged
-		signal rightChanged
-		signal topChanged
-		signal bottomChanged
-		signal horizontalCenterChanged
-		signal verticalCenterChanged
-		signal baselineChanged
 	type QtQuick.BehaviorTarget BehaviorTarget
 		is uncreatable
 		prop name QtQml.string named readonly
@@ -10215,10 +10210,10 @@ module QtQuick
 		prop top QtQml.int named
 		prop right QtQml.int named
 		prop bottom QtQml.int named
-		signal leftChanged
-		signal topChanged
-		signal rightChanged
-		signal bottomChanged
+		signal leftBorderChanged
+		signal topBorderChanged
+		signal rightBorderChanged
+		signal bottomBorderChanged
 	type QtQuick.DragAttached DragAttached
 		prototype QtQml.QtObject named
 		is uncreatable
@@ -10438,7 +10433,7 @@ module QtQuick
 		signal horizontalCenterOffsetChanged
 		signal verticalCenterOffsetChanged
 		signal baselineOffsetChanged
-		signal alignWhenCenteredChanged
+		signal centerAlignedChanged
 	type QtQuick.ItemLayer ItemLayer
 		is uncreatable
 		prop enabled QtQml.bool named
@@ -10458,12 +10453,12 @@ module QtQuick
 		signal mipmapChanged
 		signal wrapModeChanged
 		signal textureMirroringChanged
-		signal samplerNameChanged
+		signal nameChanged
 		signal formatChanged
 		signal samplesChanged
 		signal liveChanged
 		signal effectChanged
-		signal textureSizeChanged
+		signal sizeChanged
 		signal sourceRectChanged
 	type QtQuick.KeyNavigationAttached KeyNavigationAttached
 		prototype QtQml.QtObject named
@@ -10628,10 +10623,12 @@ module QtQuick
 		is uncreatable
 		prop width QtQml.real named
 		prop color QtQuick.color named
+		prop pixelAligned QtQml.bool named
 		prop dash QtQml.var named list
 		prop dashOffset QtQml.real named
 		signal widthChanged
 		signal colorChanged
+		signal pixelAlignedChanged
 		signal dashChanged
 		signal dashOffsetChanged
 	type QtQuick.SafeAreaAttached SafeAreaAttached

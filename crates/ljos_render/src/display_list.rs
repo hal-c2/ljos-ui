@@ -154,6 +154,25 @@ pub struct Border {
     pub paint: Paint,
 }
 
+impl Border {
+    /// The logical width a border given `width` is drawn with when it is
+    /// aligned to the pixels of a display `scale` device pixels to the
+    /// logical one, as a `Rectangle`'s is unless `border.pixelAligned` is
+    /// off: a whole number of device pixels. Zero is no border.
+    ///
+    /// Qt 6.12: under half a logical pixel there is none, whatever the
+    /// scale (0.3 draws nothing at 2 device pixels either), and half a
+    /// device pixel rounds up. A scale under one draws one device pixel at
+    /// least, where the rounding would lose the border.
+    pub fn aligned_width(width: f64, scale: f64) -> f64 {
+        if width >= 0.5 && scale > 0.0 {
+            (width * scale).round().max(1.0) / scale
+        } else {
+            0.0
+        }
+    }
+}
+
 /// Per-side insets of a nine-patch.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {

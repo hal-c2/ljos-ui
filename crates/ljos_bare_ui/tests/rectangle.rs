@@ -223,3 +223,36 @@ fn a_gradient_turned_the_other_way_says_it_was_updated() {
         .expect("orientation");
     assert_eq!(told.get(), 1, "a new orientation paints something else");
 }
+
+/// A device's pixels are the logical ones, so a border is a whole number of
+/// them wide unless `pixelAligned` is off, and turning that off draws the
+/// default border on a rectangle that was given none.
+#[test]
+fn a_border_is_a_whole_number_of_pixels_wide_unless_told_otherwise() {
+    let border = |lines: &str| {
+        let main = format!(
+            "import Ljos.Ui\nRectangle {{ width: 16; height: 16; fill: \"white\"; {lines} }}"
+        );
+        let (engine, root) = load("Main.ljos", &main);
+        let at = drawn(&engine, root, 16, 16);
+        // How much of each of the first three pixels the border covers.
+        [0, 1, 2].map(|x| match at(x, 8)[1] {
+            255 => "none",
+            0 => "all",
+            _ => "some",
+        })
+    };
+    assert_eq!(border(""), ["none"; 3]);
+    assert_eq!(border("border.width: 0.4"), ["none"; 3]);
+    assert_eq!(border("border.width: 1.4"), ["all", "none", "none"]);
+    assert_eq!(border("border.width: 1.5"), ["all", "all", "none"]);
+    assert_eq!(
+        border("border.width: 1.4; border.pixelAligned: false; antialiasing: true"),
+        ["all", "some", "none"]
+    );
+    assert_eq!(border("border.pixelAligned: true"), ["none"; 3]);
+    assert_eq!(
+        border("border.pixelAligned: false"),
+        ["all", "none", "none"]
+    );
+}

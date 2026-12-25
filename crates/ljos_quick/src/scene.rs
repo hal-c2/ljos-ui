@@ -916,6 +916,18 @@ pub(crate) fn cursor_shape_changed(cx: &ljos_engine::Cx<'_>, _: PropIndex) {
     }
 }
 
+/// The hook of a Rectangle's border, whose width and alignment its paint
+/// does not follow by a graph value each: it is read again in each scene
+/// that shows the rectangle.
+pub(crate) fn border_changed(cx: &ljos_engine::Cx<'_>, _: PropIndex) {
+    let (e, obj) = (cx.engine, cx.this);
+    for s in e.extension::<Scenes>().live() {
+        if s.borrow().marks.contains(obj) {
+            e.untrack(|| content_effect(e, obj, Kind::Rectangle, &s));
+        }
+    }
+}
+
 /// The change hook of what an item's [`Geom`] reads: it is read again at
 /// the frame.
 pub(crate) fn reshaped(cx: &ljos_engine::Cx<'_>, p: PropIndex) {
@@ -3347,7 +3359,7 @@ impl QuickScene {
                 return;
             };
             match p {
-                Paint::Rect(r) => r.paint(cx.size, b),
+                Paint::Rect(r) => r.paint(cx.size, f64::from(cx.scale_factor), b),
                 Paint::Text(t) => text::paint(&mut te, t, cx.size, b),
                 Paint::Image(i) => i.paint(cx.size, b),
                 Paint::Editor(p) => p.paint(cx.size, b),
@@ -5280,7 +5292,7 @@ fn content_effect(e: &Engine, obj: ObjectId, kind: Kind, shared: &SharedRc) {
         return;
     }
     let p = match kind {
-        Kind::Rectangle => Paint::Rect(RectanglePaint::read(e, obj)),
+        Kind::Rectangle => Paint::Rect(RectanglePaint::read_in_scene(e, obj)),
         Kind::Text => {
             // Painted from what the follow effect read, which tells it of
             // every change from now on; called untracked, not as an effect.
