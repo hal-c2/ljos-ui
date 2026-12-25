@@ -161,6 +161,73 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 5 errors
       """
 
+  # TypeScript 7.0.2: TS7015 at 1:60, 2:60, 4:68, 5:60, 10:63; TS2538 at 3:61, 7:68, 8:69, 9:76;
+  # TS2322 at 6:63. The other lines are accepted.
+  Scenario: A key that is no key of what it reads is said at the key
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export const text = (l: number[], k: string): unknown => l[k]
+      export const mark = (l: number[], k: symbol): unknown => l[k]
+      export const flag = (l: number[], k: boolean): unknown => l[k]
+      export const pair = (l: [number, string], k: string): unknown => l[k]
+      export const letter = (s: string, k: string): unknown => s[k]
+      export const digit = (l: number[], k: `${number}`): string => l[k]
+      export const record = (r: { a: number }, k: boolean): unknown => r[k]
+      export const object = (r: { a: number }, k: { b: 1 }): unknown => r[k]
+      export const either = (r: { a: number }, k: "a" | undefined): unknown => r[k]
+      export const bytes = (b: Uint8Array, k: string): unknown => b[k]
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:1:60: error: `l[k]` has no type: `number[]` has no index signature of string keys; index it by a number [ts-no-any]
+      keys.ts:2:60: error: `l[k]` has no type: `number[]` has no index signature of symbol keys; index it by a number [ts-no-any]
+      keys.ts:3:61: error: `l[k]` has no type: a key is a string or a number, and this is a boolean [ts-no-any]
+      keys.ts:4:68: error: `l[k]` has no type: `[number, string]` has no index signature of string keys; index it by a number [ts-no-any]
+      keys.ts:5:60: error: `s[k]` has no type: `string` has no index signature of string keys; index it by a number [ts-no-any]
+      keys.ts:6:63: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+      keys.ts:7:68: error: `r[k]` has no type: a key is a string or a number, and this is a boolean [ts-no-any]
+      keys.ts:8:69: error: `r[k]` has no type: a key is a string or a number, and this is `{ b: 1 }` [ts-no-any]
+      keys.ts:9:76: error: `r[k]` has no type: a key is a string or a number, and this is undefined [ts-no-any]
+      keys.ts:10:63: error: `b[k]` has no type: `Uint8Array` has no index signature of string keys; index it by a number [ts-no-any]
+      2 files, 10 errors, 0 warnings
+      ljos: 10 errors
+      """
+
+  # TypeScript 7.0.2: TS2322 at 2:43, 4:46, 6:71, 7:54, 8:58, 12:42, 12:69. The other lines are
+  # accepted.
+  Scenario: A member of JavaScript's Object is read before an index signature, but in brackets on a type of string keys alone
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Totals = { [k: string]: number }
+      export const dot = (t: Totals): number => t.toString
+      export const key = (t: Totals): number | undefined => t["toString"]
+      export const called = (t: Totals): string => t["toString"]
+      export const places = (t: { [k: number]: number }): string => t["toString"]()
+      export const pattern = (t: { [k: `to${string}`]: number }): number => t.toString
+      export const met = (t: Totals & { a: 1 }): number => t["toString"]
+      export const own = (t: { toString: 1 } & Row): string => t.toString
+      type Row = { a: number }
+      export const other = (t: Totals): number | undefined => t.toText
+      export function put(t: Totals): void { t["toString"] = 1; t.toString = () => "a" }
+      export function wrong(t: Totals): void { t["toString"] = () => "a"; t.toString = 1 }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:2:43: error: this function returns a number; this gives it a function [ts-assign-type]
+      keys.ts:4:46: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+      keys.ts:6:71: error: this function returns a number; this gives it a function [ts-assign-type]
+      keys.ts:7:54: error: this function returns a number; this gives it a function [ts-assign-type]
+      keys.ts:8:58: error: this function returns a string; this gives it a number [ts-assign-type]
+      keys.ts:12:42: error: `t["toString"]` is a number; this gives it a function [ts-assign-type]
+      keys.ts:12:69: error: `toString` is a function; this gives it a number [ts-assign-type]
+      2 files, 7 errors, 0 warnings
+      ljos: 7 errors
+      """
+
   # TypeScript: TS2322 at 6, 9, 10, 11, 12 and 13, TS2532 at 7. Without
   # `--noUncheckedIndexedAccess` only 11 and 13 are accepted: an optional member is undefined
   # where it is missing whatever the flag says.

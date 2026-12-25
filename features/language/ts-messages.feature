@@ -257,6 +257,37 @@ Feature: A checker message names the types as TypeScript writes them, where Type
       ljos: 3 errors
       """
 
+  # TypeScript 7.0.2: TS2339 at 2:47, 3:50, 5:50, 7:51; TS2322 at 6:44; TS2551 at 8:49; TS7053 at
+  # 9:45, 10:46. The other lines are accepted.
+  Scenario: The last member of an optional chain is held to what is read like any other
+    Given the file "messages.ts" without its indentation:
+      """ts
+      interface Part { a: number; q: { b: number }; o?: { d: number } }
+      export const none = (p?: Part): unknown => p?.c
+      export const after = (p?: Part): unknown => p?.q.c
+      export const has = (p?: Part): number | undefined => p?.q.b
+      export const needless = (p: Part): unknown => p?.c
+      export const typed = (p?: Part): number => p?.a
+      export const twice = (p?: Part): unknown => p?.o?.e
+      export const text = (s?: string): unknown => s?.lenght
+      export const keyed = (p?: Part): unknown => p?.["c"]
+      export const within = (p?: Part): unknown => p?.q["c"]
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      messages.ts:2:47: error: `c` has no type: `Part` has no member of that name [ts-no-any]
+      messages.ts:3:50: error: `c` has no type: `{ b: number }` has no member of that name [ts-no-any]
+      messages.ts:5:50: error: `c` has no type: `Part` has no member of that name [ts-no-any]
+      messages.ts:6:44: error: this function returns a number; this gives it a number or undefined [ts-assign-type]
+      messages.ts:7:51: error: `e` has no type: `{ d: number }` has no member of that name [ts-no-any]
+      messages.ts:8:49: error: `lenght` has no type: a string has no member of that name [ts-no-any]
+      messages.ts:9:45: error: `p?.["c"]` has no type: `Part` has no member `c`, nor an index signature of its keys [ts-no-any]
+      messages.ts:10:46: error: `p?.q["c"]` has no type: `{ b: number }` has no member `c`, nor an index signature of its keys [ts-no-any]
+      2 files, 8 errors, 0 warnings
+      ljos: 8 errors
+      """
+
   # TypeScript: TS2375 at 4:9, 7:36 and 10:3; TS2412 at 5:3; TS2379 at 6:8.
   Scenario: An optional member set to undefined is said where the object goes
     Given the file "messages.ts" without its indentation:

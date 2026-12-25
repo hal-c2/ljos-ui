@@ -256,6 +256,10 @@ pub(crate) enum Piece {
     /// `${Uppercase<string>}`: text of the hole inside that the case
     /// leaves as it is, tsc's string mapping type.
     Cased(Case, Box<Piece>),
+    /// `${T}`: what a type parameter (or its `NoInfer`) stands for, or a
+    /// string that is of another type too (`string & { unit: "px" }`). No
+    /// text is surely of it.
+    Hole(Ty),
 }
 
 /// What `Uppercase`, `Lowercase`, `Capitalize` and `Uncapitalize` do to a
@@ -317,6 +321,23 @@ impl Case {
             hole => Piece::Cased(self, Box::new(hole)),
         }
     }
+
+    /// The template of `pieces` in this case, as tsc's
+    /// `applyTemplateStringMapping`: `Uppercase` and `Lowercase` change each
+    /// text and hold each hole to the case; `Capitalize` and `Uncapitalize`
+    /// only the first text, or the first hole where the template starts
+    /// with one. A string is a template of one hole.
+    pub(crate) fn pieces(self, pieces: &[Piece]) -> Vec<Piece> {
+        pieces
+            .iter()
+            .enumerate()
+            .map(|(at, piece)| match piece {
+                _ if at > 0 && !self.whole() => piece.clone(),
+                Piece::Text(text) => Piece::Text(self.apply(text).into()),
+                hole => self.hole(hole.clone()),
+            })
+            .collect()
+    }
 }
 
 impl Pattern {
@@ -328,21 +349,58 @@ impl Pattern {
     /// `"a-b-1"` is not of `` `${string}-${number}` `` (its holes read `a`
     /// and `b-1`), and a key costs one pass, however the pattern is made.
     pub(crate) fn matches(&self, name: &str) -> bool {
-        self.reads(&[name], &[])
+        self.spans(&[name]).is_some_and(|read| {
+            let holes = self
+                .0
+                .iter()
+                .filter(|piece| !matches!(piece, Piece::Text(_)));
+            holes
+                .zip(read)
+                .all(|(hole, ((_, from), (_, to)))| takes_text(hole, &name[from..to]))
+        })
+    }
+
+    /// Whether an index signature of this pattern covers the member
+    /// `field`. As tsc has it, one written as a number (`{ 1: string }`) is
+    /// no template's, though the string `"1"` reads it by one.
+    pub(crate) fn holds(&self, field: &Field) -> bool {
+        !field.symbol && !field.numeric && self.matches(&field.name)
     }
 
     /// Whether every key of `narrow` is a key of this pattern, as tsc
     /// relates two templates: it reads `narrow` as it reads a key, a hole
     /// of `narrow` standing for one character no text is, so a hole of
     /// this pattern takes what of `narrow` it reads: `${string}` anything,
-    /// `${number}` number text or one `${number}` hole alone.
+    /// `${number}` number text or one `${number}` hole alone, and a cased
+    /// hole what is in its case.
     /// `` `data-${string}` `` covers `` `data-${number}` `` and
     /// `` `data-${number}-x` ``, and `` `${number}` `` covers no
     /// `` `${string}` ``.
     pub(crate) fn covers(&self, narrow: &Pattern) -> bool {
-        let (texts, holes) = narrow.split();
-        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
-        self.reads(&texts, &holes)
+        self.covers_with(narrow, &mut |hole, given| hole == given)
+    }
+
+    /// `covers`, where `alone` says whether one hole of `narrow` goes into
+    /// one of this pattern that reads it and nothing else.
+    pub(crate) fn covers_with(
+        &self,
+        narrow: &Pattern,
+        alone: &mut dyn FnMut(&Piece, &Piece) -> bool,
+    ) -> bool {
+        self.given(narrow).is_some_and(|given| {
+            given
+                .iter()
+                .all(|(hole, read)| takes_pieces(hole, read, alone))
+        })
+    }
+
+    /// The type of each hole that is a type parameter's or an
+    /// intersection's, in a case or not.
+    pub(crate) fn open_holes(&self) -> impl Iterator<Item = Ty> {
+        self.0.iter().filter_map(|piece| match cases_of(piece).1 {
+            Piece::Hole(ty) => Some(*ty),
+            _ => None,
+        })
     }
 
     /// Whether this is `` `${number}` ``, the keys a number index
@@ -401,6 +459,7 @@ impl Pattern {
 
     fn expression(&self, sure: bool) -> String {
         let (texts, holes) = self.split();
+        let any = Piece::String;
         let mut regex = String::from("^");
         push_escaped(&mut regex, &texts[0], false);
         for (at, hole) in holes.iter().enumerate() {
@@ -420,7 +479,11 @@ impl Pattern {
             while let (false, Piece::Cased(_, inner)) = (sure, hole) {
                 hole = inner;
             }
+            if let (false, Piece::Hole(_)) = (sure, hole) {
+                hole = &any;
+            }
             let hole = match hole {
+                Piece::Hole(_) => NOTHING.to_string(),
                 Piece::Cased(..) => cased_regex(hole, avoid, !last && after.is_empty()),
                 // The rest, which a pattern that ends there need not say.
                 Piece::String if last && after.is_empty() => return regex,
@@ -476,31 +539,28 @@ impl Pattern {
         (texts, holes)
     }
 
-    /// tsc's `inferFromLiteralPartsToTemplateLiteral` and the check of
-    /// what each hole read: whether what `source_texts` and `source_holes`
-    /// (a key, or a template) write is of this pattern. A text of this
-    /// pattern is found within one text of the source, never across a
-    /// hole of it.
-    fn reads(&self, source_texts: &[&str], source_holes: &[&Piece]) -> bool {
+    /// tsc's `inferFromLiteralPartsToTemplateLiteral`: what each hole of
+    /// this pattern reads of the texts of a key or a template,
+    /// `source_texts`, from (text, offset) to (text, offset), or None where
+    /// they are not of its texts. A text of this pattern is found within
+    /// one text of the source, never across a hole of it.
+    fn spans(&self, source_texts: &[&str]) -> Option<Vec<Span>> {
         let (texts, holes) = self.split();
         let (Some(start), Some(end)) = (texts.first(), texts.last()) else {
-            return false;
+            return None;
         };
         let last = source_texts.len() - 1;
         if holes.is_empty() {
-            return last == 0 && source_texts[0] == start;
+            return (last == 0 && source_texts[0] == start).then(Vec::new);
         }
         if (last == 0 && source_texts[0].len() < start.len() + end.len())
             || !source_texts[0].starts_with(&**start)
         {
-            return false;
+            return None;
         }
-        let Some(rest) = source_texts[last].strip_suffix(&**end) else {
-            return false;
-        };
+        let rest = source_texts[last].strip_suffix(&**end)?;
         let text = |at: usize| if at < last { source_texts[at] } else { rest };
-        // Each read runs from (text, offset) to (text, offset).
-        let mut read: Vec<((usize, usize), (usize, usize))> = Vec::with_capacity(holes.len());
+        let mut read: Vec<Span> = Vec::with_capacity(holes.len());
         let (mut seg, mut at) = (0, start.len());
         for delimiter in &texts[1..texts.len() - 1] {
             if !delimiter.is_empty() {
@@ -511,7 +571,7 @@ impl Pattern {
                     }
                     s += 1;
                     if s > last {
-                        return false;
+                        return None;
                     }
                     from = 0;
                 };
@@ -524,32 +584,85 @@ impl Pattern {
                 read.push(((seg, at), (seg + 1, 0)));
                 (seg, at) = (seg + 1, 0);
             } else {
-                return false;
+                return None;
             }
         }
         read.push(((seg, at), (last, text(last).len())));
-        holes
-            .iter()
-            .zip(read)
-            .all(|(hole, ((s0, a0), (s1, a1)))| match hole {
-                Piece::String | Piece::Text(_) => true,
-                _ if s0 == s1 => takes_text(hole, &text(s0)[a0..a1]),
-                // A template's hole reads as a number only where it is one
-                // `${number}` hole and no text, and so for a bigint and a
-                // cased one.
-                _ => {
-                    s1 == s0 + 1
-                        && a0 == text(s0).len()
-                        && a1 == 0
-                        && source_holes.get(s0).is_some_and(|source| *source == *hole)
+        Some(read)
+    }
+
+    /// What each hole of this pattern reads of `source`, a key or a
+    /// template: the texts and the whole holes of it that are where the
+    /// hole is, no empty text among them.
+    pub(crate) fn given<'p>(&'p self, source: &Pattern) -> Option<Vec<(&'p Piece, Vec<Piece>)>> {
+        let (texts, source_holes) = source.split();
+        let texts: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let read = self.spans(&texts)?;
+        let pieces = |((s0, a0), (s1, a1)): Span| -> Vec<Piece> {
+            let mut pieces: Vec<Piece> = Vec::new();
+            for seg in s0..=s1 {
+                let from = if seg == s0 { a0 } else { 0 };
+                let to = if seg == s1 { a1 } else { texts[seg].len() };
+                if from < to {
+                    pieces.push(Piece::Text(texts[seg][from..to].into()));
                 }
-            })
+                if seg < s1 {
+                    pieces.push(source_holes[seg].clone());
+                }
+            }
+            pieces
+        };
+        let (_, holes) = self.split();
+        Some(
+            holes
+                .into_iter()
+                .zip(read.into_iter().map(pieces))
+                .collect(),
+        )
     }
 }
 
+/// What a hole reads, from (text, offset) to (text, offset).
+type Span = ((usize, usize), (usize, usize));
+
+/// How a hole's type is written: the type, and whether a case is around it.
+type Names<'n> = &'n dyn Fn(Ty, bool) -> String;
+
+/// Whether what a hole reads of a template, `read`, is of it: any for
+/// `${string}`, a text the hole takes, one hole that `alone` says goes into
+/// it, and for a cased one what its cases leave as it is and its inside
+/// takes (tsc's `isMemberOfStringMapping`): `` `A${Uppercase<string>}` ``
+/// is of `Uppercase<string>`, and `` `A${string}` `` of
+/// `Capitalize<string>`.
+fn takes_pieces(
+    hole: &Piece,
+    read: &[Piece],
+    alone: &mut dyn FnMut(&Piece, &Piece) -> bool,
+) -> bool {
+    match (hole, read) {
+        (Piece::String, _) => true,
+        (_, []) => takes_text(hole, ""),
+        (_, [Piece::Text(text)]) => takes_text(hole, text),
+        (_, [one]) if alone(hole, one) => true,
+        (Piece::Cased(..), _) => {
+            let (cases, inner) = cases_of(hole);
+            let mapped = cases
+                .iter()
+                .rev()
+                .fold(read.to_vec(), |read, case| case.pieces(&read));
+            mapped == read && takes_pieces(inner, read, alone)
+        }
+        _ => false,
+    }
+}
+
+/// A regular expression no text is of.
+const NOTHING: &str = "[^\\s\\S]";
+
 /// Whether the text a hole reads is of it.
-fn takes_text(hole: &Piece, text: &str) -> bool {
+pub(crate) fn takes_text(hole: &Piece, text: &str) -> bool {
     match hole {
+        Piece::Hole(_) => false,
         Piece::String | Piece::Text(_) => true,
         Piece::Number => is_number_text(text),
         Piece::BigInt => is_bigint_text(text),
@@ -561,7 +674,7 @@ fn takes_text(hole: &Piece, text: &str) -> bool {
 }
 
 /// The cases of a cased `hole`, outermost first, and the hole inside them.
-fn cases_of(hole: &Piece) -> (Vec<Case>, &Piece) {
+pub(crate) fn cases_of(hole: &Piece) -> (Vec<Case>, &Piece) {
     let mut cases: Vec<Case> = Vec::new();
     let mut inner = hole;
     while let Piece::Cased(case, of) = inner {
@@ -908,6 +1021,7 @@ fn cased_regex(hole: &Piece, avoid: Option<char>, one: bool) -> String {
     let (cases, inner) = cases_of(hole);
     let digit = class(&[('0', '9')], avoid).expect("more than one digit");
     match inner {
+        Piece::Hole(_) => NOTHING.to_string(),
         Piece::Number | Piece::BigInt if one => digit,
         Piece::Number => number_regex(avoid, true, &cases),
         Piece::BigInt => bigint_regex(avoid, &cases),
@@ -1060,23 +1174,46 @@ impl Pattern {
     /// The pattern as a type is written: a cased hole alone is tsc's
     /// string mapping type, written without the quotes a template's
     /// syntax has (`Uppercase<string> | undefined`).
-    fn written(&self) -> String {
+    fn written(&self, names: Names) -> String {
         match &*self.0 {
-            [hole @ Piece::Cased(..)] => hole_name(hole),
-            _ => self.to_string(),
+            [hole @ Piece::Cased(..)] => hole_name(hole, names),
+            _ => self.text(names),
         }
+    }
+
+    /// The pattern between backticks, each open hole as `names` says it. A
+    /// cased hole alone is written as tsc writes it: `Uppercase<string>`.
+    fn text(&self, names: Names) -> String {
+        let mut text = String::from("`");
+        match &*self.0 {
+            [hole @ Piece::Cased(..)] => text.push_str(&hole_name(hole, names)),
+            pieces => {
+                for piece in pieces {
+                    match piece {
+                        Piece::Text(of) => text.push_str(of),
+                        hole => {
+                            text.push_str("${");
+                            text.push_str(&hole_name(hole, names));
+                            text.push('}');
+                        }
+                    }
+                }
+            }
+        }
+        text.push('`');
+        text
     }
 
     /// Whether it is a cased hole alone, which tsc writes and orders as a
     /// string mapping type (`Uppercase<string>`), not as a template.
-    fn is_cased(&self) -> bool {
+    pub(crate) fn is_cased(&self) -> bool {
         matches!(&*self.0, [Piece::Cased(..)])
     }
 
     /// The order tsc writes two templates in a union: by their texts, the
     /// one before each hole and the one after the last, then by their
     /// holes (`string`, `number`, `bigint`, then cased ones by the case's
-    /// name).
+    /// name, then type parameters as they are declared).
     fn written_cmp(&self, other: &Pattern) -> std::cmp::Ordering {
         fn split(pattern: &Pattern) -> (Vec<Vec<u16>>, Vec<&Piece>) {
             let mut texts = vec![Vec::new()];
@@ -1101,8 +1238,10 @@ impl Pattern {
                 Piece::Number => 1,
                 Piece::BigInt => 2,
                 Piece::Cased(..) => 3,
+                Piece::Hole(_) => 4,
             };
             match (a, b) {
+                (Piece::Hole(x), Piece::Hole(y)) => x.0.cmp(&y.0),
                 (Piece::Cased(x, of_x), Piece::Cased(y, of_y)) => {
                     x.name().cmp(y.name()).then_with(|| hole_cmp(of_x, of_y))
                 }
@@ -1123,35 +1262,28 @@ impl Pattern {
     }
 }
 
+/// The pattern as `Arena::pattern_text` writes it, but for the names of its
+/// open holes, which only the arena has.
 impl std::fmt::Display for Pattern {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // A cased hole alone is written as tsc writes it: `Uppercase<string>`.
-        if let [hole @ Piece::Cased(..)] = &*self.0 {
-            return write!(f, "`{}`", hole_name(hole));
-        }
-        f.write_str("`")?;
-        for piece in &self.0 {
-            match piece {
-                Piece::Text(text) => f.write_str(text)?,
-                hole => write!(f, "${{{}}}", hole_name(hole))?,
-            }
-        }
-        f.write_str("`")
+        f.write_str(&self.text(&|_, _| "…".to_string()))
     }
 }
 
 /// A hole's type as tsc writes it in a template: `string`,
-/// `` Uppercase<`${number}`> ``.
-fn hole_name(hole: &Piece) -> String {
+/// `` Uppercase<`${number}`> ``, an open one as `names` says.
+fn hole_name(hole: &Piece, names: Names) -> String {
     match hole {
         Piece::Text(text) => text.to_string(),
         Piece::String => "string".to_string(),
         Piece::Number => "number".to_string(),
         Piece::BigInt => "bigint".to_string(),
+        Piece::Hole(ty) => names(*ty, false),
         Piece::Cased(case, inner) => {
             let inner = match &**inner {
-                Piece::Number | Piece::BigInt => format!("`${{{}}}`", hole_name(inner)),
-                inner => hole_name(inner),
+                Piece::Number | Piece::BigInt => format!("`${{{}}}`", hole_name(inner, names)),
+                Piece::Hole(ty) => names(*ty, true),
+                inner => hole_name(inner, names),
             };
             format!("{}<{inner}>", case.name())
         }
@@ -1362,16 +1494,6 @@ pub(crate) enum Keys<'a> {
 }
 
 impl Keys<'_> {
-    /// The key as an index signature is written with it.
-    pub(crate) fn name(&self) -> String {
-        match self {
-            Keys::String => "string".into(),
-            Keys::Number => "number".into(),
-            Keys::Symbol => "symbol".into(),
-            Keys::Pattern(pattern) => pattern.to_string(),
-        }
-    }
-
     /// Whether the index signature of `narrow`'s keys is held to this one
     /// (tsc's TS2413), as `isApplicableIndexType` tells: a string one
     /// holds a number one and every pattern, a number one
@@ -1752,9 +1874,12 @@ pub(crate) struct Arena {
     /// `() => string`: any object's `toString`, made with the arena for
     /// `Checker::takes`, which makes no type.
     to_string: Ty,
-    /// `() => symbol`: a symbol's `valueOf`, made with the arena for the
-    /// same reason.
-    symbol_value_of: Ty,
+    /// What each member of TypeScript's `Object` is on any object that has
+    /// no other, made with the arena for the same reason.
+    object_given: Vec<(&'static str, Ty)>,
+    /// The `valueOf` of a string, a number, a boolean and a symbol, by the
+    /// type each is of, made with the arena for the same reason.
+    values_of: Vec<(Ty, Ty)>,
     /// The name of each interface's type: a type of its own, apart from
     /// the type `{ … }` of the same members (see `interface`).
     interfaces: HashMap<Ty, Box<str>>,
@@ -1784,7 +1909,28 @@ pub(crate) struct Arena {
     /// Each `Kind::Meet` that no value is of, as `Met::never` says it of an
     /// intersection of object types.
     valueless: HashSet<Ty>,
+    /// The `keyof` of each array and tuple type asked for, and the other
+    /// way round (see `keyof`).
+    keyof: HashMap<Ty, Ty>,
+    keyof_of: HashMap<Ty, Ty>,
+    /// What each template with a type parameter in it extends, made with it
+    /// for `Checker::takes`, which makes no type (see `template_base`).
+    bases: HashMap<Ty, Ty>,
 }
+
+/// Why a type is no hole of a template.
+pub(crate) enum Unfit {
+    /// It is an error, or holds one: let by.
+    Open,
+    /// No template takes it.
+    Misfit,
+}
+
+/// The most types a template may be a union of: tsc's own limit.
+pub(crate) const MOST_PATTERNS: usize = 100_000;
+
+/// How far a chain of type parameters that extend each other is followed.
+const MOST_BOUNDS: u32 = 16;
 
 /// An interface by the object type of its members, its name and the
 /// type arguments it was given.
@@ -1829,7 +1975,8 @@ impl Arena {
             primitive_members: HashMap::new(),
             primitive_wanted: Vec::new(),
             to_string: Ty::ERROR,
-            symbol_value_of: Ty::ERROR,
+            object_given: Vec::new(),
+            values_of: Vec::new(),
             interfaces: HashMap::new(),
             declared: HashMap::new(),
             generic_declared: HashMap::new(),
@@ -1840,6 +1987,9 @@ impl Arena {
             met: HashMap::new(),
             joint: HashMap::new(),
             valueless: HashSet::new(),
+            keyof: HashMap::new(),
+            keyof_of: HashMap::new(),
+            bases: HashMap::new(),
         };
         for kind in [
             Kind::Error,
@@ -1861,7 +2011,12 @@ impl Arena {
             arena.intern(kind);
         }
         arena.to_string = super::builtins::to_string(&mut arena);
-        arena.symbol_value_of = super::builtins::symbol_value_of(&mut arena);
+        for name in super::builtins::OBJECT_MEMBERS {
+            if let Some(member) = super::builtins::object_member(&mut arena, name) {
+                arena.object_given.push((*name, member));
+            }
+        }
+        arena.values_of = super::builtins::values_of(&mut arena);
         arena
     }
 
@@ -1870,9 +2025,27 @@ impl Arena {
         self.to_string
     }
 
-    /// `() => symbol`, what `valueOf` is on a symbol.
-    pub(crate) fn symbol_value_of(&self) -> Ty {
-        self.symbol_value_of
+    /// What `name` is on any object that has no other: a member of
+    /// TypeScript's `Object`, which every value but `null` and `undefined`
+    /// has.
+    pub(crate) fn object_given(&self, name: &str) -> Option<Ty> {
+        let mut given = self.object_given.iter();
+        given.find(|(member, _)| *member == name).map(|(_, ty)| *ty)
+    }
+
+    /// What `valueOf` is on a string, a number, a boolean or a symbol, a
+    /// literal one too: it gives the type the value is of. None for any
+    /// other, whose `valueOf` is [`Arena::object_given`]'s.
+    pub(crate) fn value_of(&self, ty: Ty) -> Option<Ty> {
+        let of = match self.kind(ty) {
+            Kind::String | Kind::Str(_) | Kind::Template(_) | Kind::Color => Ty::STRING,
+            Kind::Number | Kind::Num(_) => Ty::NUMBER,
+            Kind::Boolean | Kind::Bool(_) => Ty::BOOLEAN,
+            Kind::Symbol => Ty::SYMBOL,
+            _ => return None,
+        };
+        let mut values = self.values_of.iter();
+        values.find(|(value, _)| *value == of).map(|(_, ty)| *ty)
     }
 
     pub(crate) fn kind(&self, ty: Ty) -> &Kind {
@@ -1891,7 +2064,17 @@ impl Arena {
         self.order_fields(ty, &kind);
         self.index.insert(kind, ty);
         self.make_array_members(ty, generic);
+        if generic && let Kind::Template(pattern) = self.kind(ty) {
+            let pattern = pattern.clone();
+            let base = self.make_template_base(&pattern);
+            self.bases.insert(ty, base);
+        }
         ty
+    }
+
+    /// The type of `kind`, where one was made.
+    pub(crate) fn known(&self, kind: &Kind) -> Option<Ty> {
+        self.index.get(kind).copied()
     }
 
     /// Keeps the fields of `ty`, which is `kind`, in order by key, if it is
@@ -2034,6 +2217,7 @@ impl Arena {
         match kind {
             Kind::Param { .. } | Kind::NoInfer(_) => true,
             Kind::Union(parts) | Kind::Meet(parts) => parts.iter().any(of),
+            Kind::Template(pattern) => pattern.open_holes().any(|ty| of(&ty)),
             Kind::Record(fields) => fields.iter().any(|f| of(&f.ty)),
             Kind::Indexed(indexed) => {
                 indexed.fields.iter().any(|f| of(&f.ty))
@@ -2090,6 +2274,31 @@ impl Arena {
         self.interfaces.insert(interface, key.1.clone());
         self.declared.insert(key, interface);
         interface
+    }
+
+    /// The union `keys` as the `keyof` of the array or tuple type `of`: a
+    /// type of its own with `keys`' parts, which a message writes
+    /// `keyof string[]`, as TypeScript does, where forty names would say
+    /// less. A union made with it is of its parts and has no such name.
+    // DECISION: a `keyof` of an object type is still written as its names,
+    // where TypeScript writes `keyof O`: they are the program's own, and
+    // say what may stand there.
+    pub(crate) fn keyof(&mut self, keys: Ty, of: Ty) -> Ty {
+        if let Some(found) = self.keyof.get(&of) {
+            return *found;
+        }
+        // What takes a type parameter's place is not put into the name.
+        if self.is_generic(of) || !matches!(self.kind(keys), Kind::Union(_)) {
+            return keys;
+        }
+        let named = Ty(self.kinds.len() as u32);
+        let kind = self.kind(keys).clone();
+        self.kinds.push(kind);
+        self.alone.push(named);
+        self.generic.push(self.generic[keys.0 as usize]);
+        self.keyof.insert(of, named);
+        self.keyof_of.insert(named, of);
+        named
     }
 
     /// The interface `name` whose members are `ty`, generic in `params`
@@ -2343,13 +2552,24 @@ impl Arena {
             });
             if let Some(text) = text {
                 let of_each = known.iter().all(|ty| match self.kind(*ty) {
-                    Kind::Template(pattern) => pattern.matches(text),
+                    // What a type parameter stands for may make it the
+                    // text, where what it extends can: both stay.
+                    Kind::Template(pattern) => match self.template_base(*ty) {
+                        Some(base) => self.parts(base).iter().any(|base| match self.kind(*base) {
+                            Kind::Str(of) => of == text,
+                            Kind::Template(pattern) => pattern.matches(text),
+                            _ => true,
+                        }),
+                        None => pattern.matches(text),
+                    },
                     _ => true,
                 });
                 if !of_each {
                     return None;
                 }
-                parts.retain(|ty| !matches!(self.kind(*ty), Kind::Template(_)));
+                parts.retain(|ty| {
+                    !matches!(self.kind(*ty), Kind::Template(_)) || self.is_generic(*ty)
+                });
             }
             // `string`, and then a `color`, beside a narrower one.
             for wide in [first, Ty::COLOR] {
@@ -2502,7 +2722,6 @@ impl Arena {
                     }
                     None => fields.push(Member {
                         field,
-                        written: None,
                         nested: None,
                     }),
                 }
@@ -2571,7 +2790,10 @@ impl Arena {
         a == b
             || match (self.met_parts(a), self.met_parts(b)) {
                 (Some(a), Some(b)) => a.len() == b.len() && a.iter().all(|part| b.contains(part)),
-                _ => false,
+                _ => {
+                    let named = |ty| self.keyof_of.contains_key(&ty);
+                    (named(a) || named(b)) && self.kind(a) == self.kind(b)
+                }
             }
     }
 
@@ -2734,13 +2956,8 @@ impl Arena {
         if !self.is_generic(ty) {
             return ty;
         }
-        let params = std::cell::RefCell::new(Vec::new());
-        self.substitute(ty, &|param| {
-            params.borrow_mut().push(param);
-            None
-        });
         let mut blocked: Vec<(Ty, Ty)> = Vec::new();
-        for param in params.into_inner() {
+        for param in self.params_in(ty) {
             if matches!(self.kind(param), Kind::Param { .. }) {
                 let wrapped = self.intern(Kind::NoInfer(param));
                 blocked.push((param, wrapped));
@@ -2752,6 +2969,16 @@ impl Arena {
                 .find(|(open, _)| *open == param)
                 .map(|(_, blocked)| *blocked)
         })
+    }
+
+    /// The type parameters in `ty`, but a signature's own.
+    pub(crate) fn params_in(&mut self, ty: Ty) -> Vec<Ty> {
+        let params = std::cell::RefCell::new(Vec::new());
+        self.substitute(ty, &|param| {
+            params.borrow_mut().push(param);
+            None
+        });
+        params.into_inner()
     }
 
     /// `ty` with each `NoInfer<T>` in it `T` again: what a function's
@@ -2803,6 +3030,12 @@ impl Arena {
                     .collect();
                 self.union(parts)
             }
+            // What is no hole's was said where it was given.
+            Kind::Template(pattern) => self
+                .put_holes(&pattern, &mut |arena, hole| {
+                    arena.substitute_under(hole, with, bound)
+                })
+                .unwrap_or(Ty::ERROR),
             Kind::Record(fields) => {
                 let fields: Vec<Field> = fields
                     .into_vec()
@@ -3022,6 +3255,312 @@ impl Arena {
             Err(Normal::Text(text)) => self.str(&text),
             Err(Normal::String) => Ty::STRING,
         }
+    }
+
+    /// The templates of `parts`, one after the other, each one of a few:
+    /// the union of what each choice of them makes, `never` where a part
+    /// has none, however many the rest make. More than `MOST_PATTERNS` are
+    /// the error, how many.
+    pub(crate) fn templates(&mut self, parts: Vec<Vec<Vec<Piece>>>) -> Result<Ty, usize> {
+        if parts.iter().any(Vec::is_empty) {
+            return Ok(Ty::NEVER);
+        }
+        let made = parts
+            .iter()
+            .fold(1usize, |made, options| made.saturating_mul(options.len()));
+        if made > MOST_PATTERNS {
+            return Err(made);
+        }
+        let mut patterns: Vec<Vec<Piece>> = vec![Vec::new()];
+        for options in &parts {
+            patterns = patterns
+                .iter()
+                .flat_map(|pattern| {
+                    options.iter().map(move |option| {
+                        let mut pieces = pattern.clone();
+                        pieces.extend(option.iter().cloned());
+                        pieces
+                    })
+                })
+                .collect();
+        }
+        let types: Vec<Ty> = patterns
+            .into_iter()
+            .map(|pieces| self.template(pieces))
+            .collect();
+        Ok(self.union(types))
+    }
+
+    /// The strings a template's hole of the type `ty` makes, one for each
+    /// member of a union and none for `never`: a type parameter that holds
+    /// only what a hole takes is a hole of its own, as `string & { … }` is.
+    /// A `value` of a type no template takes is any string.
+    pub(crate) fn hole_options(&self, ty: Ty, value: bool) -> Result<Vec<Vec<Piece>>, Unfit> {
+        let mut options: Vec<Vec<Piece>> = Vec::new();
+        let mut open = false;
+        let written = |text: &str| vec![Piece::Text(text.into())];
+        for part in self.members(ty) {
+            match self.kind(part) {
+                Kind::Error => open = true,
+                Kind::String | Kind::Color => options.push(vec![Piece::String]),
+                Kind::Number | Kind::Enum { .. } | Kind::Key { .. } => {
+                    options.push(vec![Piece::Number]);
+                }
+                Kind::Boolean => {
+                    options.push(written("true"));
+                    options.push(written("false"));
+                }
+                Kind::Bool(b) => options.push(written(if *b { "true" } else { "false" })),
+                Kind::Num(bits) => options.push(written(&number_key(f64::from_bits(*bits)))),
+                Kind::Str(text) => options.push(written(text)),
+                Kind::Template(pattern) => options.push(pattern.0.to_vec()),
+                Kind::Undefined | Kind::Void => options.push(written("undefined")),
+                Kind::Null => options.push(written("null")),
+                Kind::Param { .. } | Kind::NoInfer(_) if self.hole_param(part, 0) => {
+                    options.push(vec![Piece::Hole(part)]);
+                }
+                Kind::Meet(parts) if self.hole_meet(parts, 0) => {
+                    options.push(vec![Piece::Hole(part)]);
+                }
+                Kind::Never if !value => {}
+                _ if value => options.push(vec![Piece::String]),
+                _ => return Err(Unfit::Misfit),
+            }
+        }
+        if open { Err(Unfit::Open) } else { Ok(options) }
+    }
+
+    /// Whether the type parameter `param` holds only what a template's
+    /// hole takes, by its constraint: `T extends string` and
+    /// `T extends number | boolean` do, an unconstrained one (`unknown`)
+    /// and `T extends object` do not.
+    fn hole_param(&self, param: Ty, depth: u32) -> bool {
+        let constraint = match *self.kind(param) {
+            Kind::Param { constraint, .. } => constraint,
+            Kind::NoInfer(param) => return self.hole_param(param, depth),
+            _ => return false,
+        };
+        depth < MOST_BOUNDS
+            && self
+                .members(constraint)
+                .iter()
+                .all(|&part| match self.kind(part) {
+                    Kind::String
+                    | Kind::Color
+                    | Kind::Number
+                    | Kind::Enum { .. }
+                    | Kind::Key { .. }
+                    | Kind::Boolean
+                    | Kind::Bool(_)
+                    | Kind::Num(_)
+                    | Kind::Str(_)
+                    | Kind::Template(_)
+                    | Kind::Undefined
+                    | Kind::Void
+                    | Kind::Null
+                    | Kind::Never => true,
+                    Kind::Param { .. } => self.hole_param(part, depth + 1),
+                    Kind::Meet(parts) => self.hole_meet(parts, depth + 1),
+                    _ => false,
+                })
+    }
+
+    /// Whether the intersection of `parts` holds only what a template's
+    /// hole takes, as one with `string` in it does: every value of it is of
+    /// each of them.
+    fn hole_meet(&self, parts: &[Ty], depth: u32) -> bool {
+        parts
+            .iter()
+            .any(|&part| self.is_primitive(part) || self.hole_param(part, depth))
+    }
+
+    /// The template `pattern` with what `put` makes of each type parameter
+    /// or intersection in its place, or None where that is no hole's. More
+    /// types than a template may make are `string`.
+    fn put_holes(
+        &mut self,
+        pattern: &Pattern,
+        put: &mut dyn FnMut(&mut Arena, Ty) -> Ty,
+    ) -> Option<Ty> {
+        let mut parts: Vec<Vec<Vec<Piece>>> = Vec::with_capacity(pattern.0.len());
+        for piece in &pattern.0 {
+            let (cases, inner) = cases_of(piece);
+            let Piece::Hole(ty) = inner else {
+                parts.push(vec![vec![piece.clone()]]);
+                continue;
+            };
+            let ty = put(self, *ty);
+            let mut options = self.hole_options(ty, false).ok()?;
+            for case in cases.iter().rev() {
+                for option in &mut options {
+                    *option = case.pieces(option);
+                }
+            }
+            parts.push(options);
+        }
+        Some(self.templates(parts).unwrap_or(Ty::STRING))
+    }
+
+    /// What the template `pattern` extends: the template of what each type
+    /// parameter in it does, those each of these is of in turn.
+    fn make_template_base(&mut self, pattern: &Pattern) -> Ty {
+        let base = self.put_holes(pattern, &mut |arena, hole| {
+            let bounds: Vec<(Ty, Ty)> = arena
+                .params_in(hole)
+                .into_iter()
+                .filter_map(|param| match *arena.kind(param) {
+                    Kind::Param { constraint, .. } => Some((param, constraint)),
+                    _ => None,
+                })
+                .collect();
+            arena.substitute(hole, &|param| {
+                let bound = bounds.iter().find(|(of, _)| *of == param);
+                bound.map(|(_, constraint)| *constraint)
+            })
+        });
+        let base = base.unwrap_or(Ty::STRING);
+        if !self.is_generic(base) {
+            return base;
+        }
+        let parts: Vec<Ty> = self
+            .members(base)
+            .into_iter()
+            .map(|part| self.template_base(part).unwrap_or(part))
+            .collect();
+        self.union(parts)
+    }
+
+    /// What a template with a type parameter in it extends, which has none:
+    /// `"ka" | "kb"` for `` `k${T}` `` where `T extends "a" | "b"`. None for
+    /// any other type.
+    pub(crate) fn template_base(&self, ty: Ty) -> Option<Ty> {
+        self.bases.get(&ty).copied()
+    }
+
+    /// `ty` with what each template with a type parameter in it extends in
+    /// its place, at any depth of its objects, arrays, unions and what its
+    /// functions return, and `other` in that of anything else a type
+    /// parameter is in. A union keeps `other` only where it has nothing
+    /// else. None where `ty` holds no such template.
+    pub(crate) fn with_templates(&mut self, ty: Ty, other: Ty) -> Option<Ty> {
+        let mut found = false;
+        let ty = self.put_templates(ty, other, &mut found);
+        found.then_some(ty)
+    }
+
+    fn put_templates(&mut self, ty: Ty, other: Ty, found: &mut bool) -> Ty {
+        if !self.is_generic(ty) {
+            return ty;
+        }
+        if let Some(base) = self.template_base(ty) {
+            *found = true;
+            return base;
+        }
+        match self.kind(ty).clone() {
+            Kind::Union(parts) => {
+                let mut put = Vec::new();
+                for part in parts {
+                    let part = self.put_templates(part, other, found);
+                    if part != other {
+                        put.push(part);
+                    }
+                }
+                if put.is_empty() {
+                    return other;
+                }
+                self.union(put)
+            }
+            Kind::Record(mut fields) => {
+                for field in &mut fields {
+                    field.ty = self.put_templates(field.ty, other, found);
+                }
+                self.intern(Kind::Record(fields))
+            }
+            Kind::Indexed(indexed) => self.map_indexed(&indexed, &mut |arena, ty| {
+                arena.put_templates(ty, other, found)
+            }),
+            Kind::Array { elem, readonly } => {
+                let elem = self.put_templates(elem, other, found);
+                self.array(elem, readonly)
+            }
+            Kind::Tuple(tuple) => {
+                let mut elems = tuple.elems.into_vec();
+                for elem in &mut elems {
+                    elem.ty = self.put_templates(elem.ty, other, found);
+                }
+                self.tuple(elems, tuple.readonly)
+            }
+            Kind::Promise(inner) => {
+                let mut held = false;
+                let inner = self.put_templates(inner, other, &mut held);
+                *found |= held;
+                if held {
+                    self.intern(Kind::Promise(inner))
+                } else {
+                    other
+                }
+            }
+            // Its parameters say nothing of what the templates are: one a
+            // type parameter is in is let by.
+            Kind::Function(mut sig) if sig.generics.is_empty() => {
+                let Some(ret) = self.with_templates(sig.ret, Ty::ERROR) else {
+                    return other;
+                };
+                *found = true;
+                sig.ret = ret;
+                for param in &mut sig.params {
+                    if self.is_generic(param.ty) {
+                        param.ty = Ty::ERROR;
+                    }
+                }
+                if let Some(rest) = &mut sig.rest
+                    && self.is_generic(*rest)
+                {
+                    *rest = Ty::ERROR;
+                }
+                self.function(*sig)
+            }
+            _ => other,
+        }
+    }
+
+    /// The function `ty`, or the functions of the union `ty`, with what
+    /// each returns read by `with_templates`; anything else is itself. One
+    /// with type parameters of its own is left as it is.
+    pub(crate) fn returning_templates(&mut self, ty: Ty) -> Ty {
+        match self.kind(ty).clone() {
+            Kind::Function(mut sig) if sig.generics.is_empty() => {
+                match self.with_templates(sig.ret, Ty::ERROR) {
+                    Some(ret) => {
+                        sig.ret = ret;
+                        self.function(*sig)
+                    }
+                    None => ty,
+                }
+            }
+            Kind::Union(parts) => {
+                let parts: Vec<Ty> = parts
+                    .iter()
+                    .map(|part| self.returning_templates(*part))
+                    .collect();
+                self.union(parts)
+            }
+            _ => ty,
+        }
+    }
+
+    /// What the type parameter `ty` extends, or the one it extends does;
+    /// any other type is itself.
+    pub(crate) fn bound(&self, ty: Ty) -> Ty {
+        let mut ty = ty;
+        for _ in 0..MOST_BOUNDS {
+            ty = match *self.kind(ty) {
+                Kind::Param { constraint, .. } => constraint,
+                Kind::NoInfer(param) => param,
+                _ => break,
+            };
+        }
+        ty
     }
 
     pub(crate) fn boolean(&mut self, value: bool) -> Ty {
@@ -3473,6 +4012,26 @@ impl Arena {
         }
     }
 
+    /// Whether `ty` is or holds, where `widen` widens, a template's
+    /// strings: a literal goes there, and the string it widens to doesn't.
+    pub(crate) fn has_template(&self, ty: Ty) -> bool {
+        if self.interface_name(ty).is_some() || self.met_parts(ty).is_some() {
+            return false;
+        }
+        match self.kind(ty) {
+            Kind::Template(_) => true,
+            Kind::Union(parts) => parts.iter().any(|part| self.has_template(*part)),
+            Kind::Record(fields) => fields.iter().any(|field| self.has_template(field.ty)),
+            Kind::Indexed(indexed) => {
+                let fields = indexed.fields.iter().map(|field| field.ty);
+                let mut held = fields.chain(indexed.indexes().map(|index| index.value));
+                held.any(|ty| self.has_template(ty))
+            }
+            Kind::Array { elem, .. } => self.has_template(*elem),
+            _ => false,
+        }
+    }
+
     /// `ty` with only its parts in `written` widened: the literals written
     /// where it was made, and not those of a type it was given.
     pub(crate) fn widen_parts(&mut self, ty: Ty, written: &[Ty]) -> Ty {
@@ -3602,6 +4161,9 @@ impl Arena {
         if let Some(parts) = self.met_parts(ty) {
             return parts.iter().all(|&part| self.written_within(part, budget));
         }
+        if let Some(of) = self.keyof_of.get(&ty) {
+            return self.written_within(*of, budget);
+        }
         match self.kind(ty) {
             Kind::Union(parts) => parts.iter().all(|&part| self.written_within(part, budget)),
             Kind::Record(fields) => fields
@@ -3643,6 +4205,22 @@ impl Arena {
         }
     }
 
+    /// `pattern` as tsc writes it, between backticks.
+    pub(crate) fn pattern_text(&self, pattern: &Pattern, object: &dyn Fn(u32) -> String) -> String {
+        pattern.text(&|ty, cased| self.hole_text(ty, cased, object))
+    }
+
+    /// The type of a template's hole as tsc writes it: an intersection a
+    /// case is of is written as the template of it.
+    fn hole_text(&self, ty: Ty, cased: bool, object: &dyn Fn(u32) -> String) -> String {
+        let text = self.display(ty, object);
+        if cased && matches!(self.kind(ty), Kind::Meet(_)) {
+            format!("`${{{text}}}`")
+        } else {
+            text
+        }
+    }
+
     /// The type as TypeScript writes it.
     pub(crate) fn display(&self, ty: Ty, object: &dyn Fn(u32) -> String) -> String {
         // TypeScript names an interface, where its members would say
@@ -3669,6 +4247,9 @@ impl Arena {
                 .collect::<Vec<_>>()
                 .join(" & ");
         }
+        if let Some(of) = self.keyof_of.get(&ty) {
+            return format!("keyof {}", self.display(*of, object));
+        }
         match self.kind(ty) {
             Kind::Error => "error".into(),
             Kind::Unknown => "unknown".into(),
@@ -3686,22 +4267,26 @@ impl Arena {
             Kind::Symbol => "symbol".into(),
             Kind::Num(bits) => number_to_string(f64::from_bits(*bits)),
             Kind::Str(s) => format!("\"{s}\""),
-            Kind::Template(pattern) => pattern.written(),
+            Kind::Template(pattern) => {
+                pattern.written(&|ty, cased| self.hole_text(ty, cased, object))
+            }
             Kind::Meet(_) => unreachable!("written by its parts"),
             // `string | (() => number)`: unwrapped, the union would be the
             // function's result. tsc wraps an intersection too.
-            Kind::Union(parts) => self
-                .written_order(parts, object)
-                .iter()
-                .map(|p| match self.kind(*p) {
-                    Kind::Function(_) => format!("({})", self.display(*p, object)),
-                    _ if self.met_parts(*p).is_some() => {
-                        format!("({})", self.display(*p, object))
-                    }
-                    _ => self.display(*p, object),
-                })
-                .collect::<Vec<_>>()
-                .join(" | "),
+            Kind::Union(parts) => {
+                let parts = self
+                    .written_order(parts, object)
+                    .iter()
+                    .map(|p| match self.kind(*p) {
+                        Kind::Function(_) => format!("({})", self.display(*p, object)),
+                        _ if self.met_parts(*p).is_some() => {
+                            format!("({})", self.display(*p, object))
+                        }
+                        _ => self.display(*p, object),
+                    })
+                    .collect();
+                union_text(parts)
+            }
             Kind::Object(o) | Kind::Type(o) => object(*o),
             Kind::Namespace(name) => name.to_string(),
             Kind::Module(key) | Kind::Script(key) => format!("typeof import(\"./{key}\")"),
@@ -3746,7 +4331,7 @@ impl Arena {
                     indexed
                         .patterns
                         .iter()
-                        .map(|(pattern, i)| index(&pattern.to_string(), *i)),
+                        .map(|(pattern, i)| index(&self.pattern_text(pattern, object), *i)),
                 );
                 members.extend(indexed.fields.iter().map(field));
                 members_text(&members)
@@ -4022,7 +4607,9 @@ impl Arena {
                 Kind::Boolean | Kind::Bool(_) => "a boolean".into(),
                 Kind::Number | Kind::Num(_) => "a number".into(),
                 Kind::String | Kind::Str(_) => "a string".into(),
-                Kind::Template(pattern) => format!("a string of {pattern}"),
+                Kind::Template(pattern) => {
+                    format!("a string of {}", self.pattern_text(pattern, object))
+                }
                 Kind::Symbol => "a symbol".into(),
                 Kind::Color => "a color".into(),
                 Kind::NonPrimitive => "an object".into(),
@@ -4075,6 +4662,27 @@ impl Arena {
         }
         words.join(" or ")
     }
+}
+
+/// A union's `parts` as TypeScript writes them, cut where it cuts them in
+/// a message: past 160 characters, counting two between parts, the last
+/// one alone follows how many are left out, where those are more than
+/// three (`"a" | "b" | ... 23 more ... | "z"`).
+fn union_text(mut parts: Vec<String>) -> String {
+    let mut length = 0;
+    let shown = parts.iter().position(|part| {
+        let past = length > 160;
+        length += part.chars().count() + 2;
+        past
+    });
+    if let Some(shown) = shown {
+        let last = parts.len() - 1;
+        let more = last.saturating_sub(shown);
+        if more > 3 {
+            parts.splice(shown..last, [format!("... {more} more ...")]);
+        }
+    }
+    parts.join(" | ")
 }
 
 /// An object type's members as TypeScript writes them: `{}` for none.
@@ -4234,6 +4842,178 @@ mod tests {
         assert!(number.covers(&number));
         assert!(!number.covers(&pattern(&[Piece::String])));
         assert!(!numbered.is_number());
+    }
+
+    /// A hole reads whole holes of the template it is held to, and the texts
+    /// around them that are no text of its own.
+    #[test]
+    fn a_pattern_gives_each_hole_what_it_reads_of_a_template() {
+        let pair = pattern(&[Piece::String, text("-"), Piece::String]);
+        let source = pattern(&[text("a"), Piece::Number, text("-b-"), Piece::String]);
+        let given = pair.given(&source).expect("of the pattern");
+        let read: Vec<Vec<Piece>> = given.into_iter().map(|(_, read)| read).collect();
+        assert_eq!(
+            read,
+            [
+                vec![text("a"), Piece::Number],
+                vec![text("b-"), Piece::String],
+            ]
+        );
+        // The `-` is looked for in the texts: a hole may hold none.
+        assert!(pair.given(&pattern(&[text("a"), Piece::String])).is_none());
+        let key = pattern(&[text("k"), Piece::String]);
+        let empty = key.given(&pattern(&[text("k")])).expect("of the pattern");
+        assert!(empty[0].1.is_empty());
+    }
+
+    /// What a case leaves as it was is of the cased hole (checked against
+    /// tsc 7.0.2).
+    #[test]
+    fn a_cased_hole_takes_a_template_its_case_leaves_as_it_was() {
+        let upper = pattern(&[Case::Upper.hole(Piece::String)]);
+        let capital = pattern(&[Case::Capital.hole(Piece::String)]);
+        let loud = pattern(&[text("A"), Case::Upper.hole(Piece::String)]);
+        let any = pattern(&[text("A"), Piece::String]);
+        assert!(upper.covers(&loud));
+        assert!(!upper.covers(&any));
+        assert!(!upper.covers(&pattern(&[text("a"), Case::Upper.hole(Piece::String)])));
+        assert!(capital.covers(&any));
+        assert!(!capital.covers(&pattern(&[Piece::String, text("A")])));
+        assert!(
+            pattern(&[text("k"), Case::Upper.hole(Piece::String)])
+                .covers(&pattern(&[text("kA"), Case::Upper.hole(Piece::String),]))
+        );
+    }
+
+    /// A type parameter stays in the template it is a hole of, which then
+    /// extends what the parameter does and is made anew for what a call
+    /// puts in its place.
+    #[test]
+    fn a_template_of_a_type_parameter_is_made_for_what_takes_its_place() {
+        let mut arena = Arena::new();
+        let a = arena.str("a");
+        let b = arena.str("b");
+        let either = arena.union(vec![a, b]);
+        let wide = arena.param("T", 0, Ty::STRING);
+        let few = arena.param("V", 1, either);
+        let key = arena.template(vec![text("k"), Piece::Hole(wide)]);
+        let short = arena.template(vec![text("k"), Piece::Hole(few)]);
+        assert!(arena.is_generic(key));
+
+        let keys = arena.template(vec![text("k"), Piece::String]);
+        assert_eq!(arena.template_base(key), Some(keys));
+        assert_eq!(arena.template_base(keys), None);
+        let ka = arena.str("ka");
+        let kb = arena.str("kb");
+        let both = arena.union(vec![ka, kb]);
+        assert_eq!(arena.template_base(short), Some(both));
+
+        assert_eq!(arena.substitute(key, &|_| Some(a)), ka);
+        assert_eq!(arena.substitute(key, &|_| Some(either)), both);
+        assert_eq!(arena.substitute(key, &|_| Some(Ty::STRING)), keys);
+        assert_eq!(arena.substitute(key, &|_| Some(Ty::NEVER)), Ty::NEVER);
+        assert_eq!(arena.substitute(key, &|_| Some(few)), short);
+
+        let cased = arena.template(vec![Case::Upper.hole(Piece::Hole(wide))]);
+        let loud = arena.str("A");
+        assert_eq!(arena.substitute(cased, &|_| Some(a)), loud);
+    }
+
+    #[test]
+    fn a_type_is_read_as_what_the_templates_in_it_extend() {
+        let mut arena = Arena::new();
+        let wide = arena.param("T", 0, Ty::STRING);
+        let key = arena.template(vec![text("k"), Piece::Hole(wide)]);
+        let keys = arena.template(vec![text("k"), Piece::String]);
+        let auto = arena.str("auto");
+
+        let either = arena.union(vec![key, auto]);
+        let wanted = arena.array(either, true);
+        let either = arena.union(vec![keys, auto]);
+        let read = arena.array(either, true);
+        assert_eq!(arena.with_templates(wanted, Ty::UNKNOWN), Some(read));
+        let names = arena.array(auto, true);
+        assert!(arena.has_template(read) && !arena.has_template(names));
+
+        // What only names the type parameter stands for anything, but in a
+        // union with something else.
+        let both = arena.union(vec![key, wide]);
+        assert_eq!(arena.with_templates(both, Ty::UNKNOWN), Some(keys));
+        let mut pair = |first, second| {
+            let elems = [first, second].map(|ty| Elem {
+                ty,
+                place: Place::Required,
+            });
+            arena.tuple(elems.to_vec(), false)
+        };
+        let (pair, read) = (pair(key, wide), pair(keys, Ty::UNKNOWN));
+        assert_eq!(arena.with_templates(pair, Ty::UNKNOWN), Some(read));
+
+        let list = arena.array(wide, false);
+        assert_eq!(arena.with_templates(list, Ty::UNKNOWN), None);
+        assert_eq!(arena.with_templates(keys, Ty::UNKNOWN), None);
+
+        let mut gives = |ret| {
+            arena.function(Sig {
+                generics: Box::default(),
+                params: Box::default(),
+                rest: None,
+                ret,
+                guard: None,
+            })
+        };
+        let (given, read, plain) = (gives(key), gives(keys), gives(wide));
+        assert_eq!(arena.returning_templates(given), read);
+        assert_eq!(arena.returning_templates(plain), plain);
+
+        // At any depth, what a function returns is read so too, one that
+        // returns a promise of it as well.
+        let held = arena.array(given, true);
+        let inside = arena.array(read, true);
+        assert_eq!(arena.with_templates(held, Ty::UNKNOWN), Some(inside));
+        assert_eq!(arena.with_templates(plain, Ty::UNKNOWN), None);
+        let later = arena.intern(Kind::Promise(key));
+        let read = arena.intern(Kind::Promise(keys));
+        assert_eq!(arena.with_templates(later, Ty::ERROR), Some(read));
+    }
+
+    /// A type parameter is a hole where all that it extends is.
+    #[test]
+    fn a_type_parameter_is_a_hole_by_what_it_extends() {
+        let mut arena = Arena::new();
+        let text_or_number = arena.union(vec![Ty::STRING, Ty::NUMBER]);
+        let held = arena.param("T", 0, text_or_number);
+        let of_held = arena.param("V", 1, held);
+        let open = arena.param("U", 2, Ty::UNKNOWN);
+        for param in [held, of_held] {
+            let options = arena.hole_options(param, false);
+            assert!(matches!(options, Ok(options) if options == [vec![Piece::Hole(param)]]));
+        }
+        assert!(matches!(
+            arena.hole_options(open, false),
+            Err(Unfit::Misfit)
+        ));
+        // A value of it is written into the string whatever it is.
+        let value = arena.hole_options(open, true);
+        assert!(matches!(value, Ok(options) if options == [vec![Piece::String]]));
+        assert!(matches!(
+            arena.hole_options(Ty::ERROR, false),
+            Err(Unfit::Open)
+        ));
+    }
+
+    /// No key is of a hole whose type parameter has no type yet, and the
+    /// full expression says so only of the sure one.
+    #[test]
+    fn the_hole_of_a_type_parameter_reads_no_key() {
+        let mut arena = Arena::new();
+        let param = arena.param("T", 0, Ty::STRING);
+        let open = pattern(&[text("k"), Piece::Hole(param)]);
+        assert!(!open.matches("ka"));
+        let full = regex::Regex::new(&open.regex()).expect("a regular expression");
+        let sure = regex::Regex::new(&open.sure_regex()).expect("a regular expression");
+        assert!(full.is_match("ka"));
+        assert!(!sure.is_match("ka"));
     }
 
     /// Backtracking over every split of the key took time exponential in

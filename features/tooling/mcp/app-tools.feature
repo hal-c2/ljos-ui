@@ -220,6 +220,38 @@ Feature: An application offers its own tools and resources to agents
         """
       Then the answer's "/value" is null
 
+    Scenario: An argument written `Record<string, number>` takes a number at any key
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "count"
+            description: "Takes the counts."
+            call: (args: { counts: Record<string, number> }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "count" takes:
+        """json
+        {
+          "type": "object",
+          "properties": {
+            "counts": {"type": "object", "properties": {}, "additionalProperties": {"type": "number"}}
+          },
+          "required": ["counts"],
+          "additionalProperties": false
+        }
+        """
+      When the agent calls the tool "count" with:
+        """json
+        {"counts": {"red": "two"}}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/counts/red"
+
     Scenario Outline: A key a number index or a template index reads is refused a value that index does not take
       Given the QML:
         """ljos
@@ -413,6 +445,59 @@ Feature: An application offers its own tools and resources to agents
         | {"id": "a"}            | at       |
         | {"at": 1}              | id       |
         | {"id": "a", "at": "b"} | /row/at  |
+
+    # An intersection that is no object type is written as `allOf`, each of its types a schema of
+    # its own. TypeScript 7.0.2 takes "a-b" and "ab" here, and refuses "a-c" and "c-b".
+    Scenario Outline: An argument of an intersection of template types is taken where both take it
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the row."
+            call: (args: { id: `a${string}` & `${string}b` }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"id": "<id>"}
+        """
+      Then the answer's "/value" is null
+
+      Examples:
+        | id  |
+        | a-b |
+        | ab  |
+
+    Scenario Outline: An argument that only one of an intersection's template types takes is refused
+      Given the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        Item {
+          McpTool {
+            name: "pick"
+            description: "Picks the row."
+            call: (args: { id: `a${string}` & `${string}b` }): void => {}
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "pick" with:
+        """json
+        {"id": "<id>"}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/id"
+
+      Examples:
+        | id  |
+        | a-c |
+        | c-b |
 
     # A pattern is a regular expression, and some keys of a template are past what one says
     # exactly: "1e400" is no number, and ".1.2" is no `${number}.${number}`, as its first hole reads
