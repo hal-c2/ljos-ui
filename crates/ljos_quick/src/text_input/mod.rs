@@ -61,6 +61,7 @@ pub use highlight::{
 };
 pub use ime::{ImeGeometry, ImeState, ImeText, PlatformTextInput};
 pub use input::TextInput;
+pub use layout::widest_line;
 pub use ops::accept_text;
 pub use ops::last_edit_typed;
 pub use paint::EditorPaint;

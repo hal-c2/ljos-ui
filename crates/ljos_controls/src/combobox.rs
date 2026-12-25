@@ -18,25 +18,31 @@
 //! model) makes the delegates of the rows it shows; under any other
 //! content item the combo box makes one for every row itself, as children
 //! of that item in the order of the rows.
+//!
+//! `implicitContentWidth` is the content item's implicit width, or the
+//! width its field needs for the widest row (`implicitContentWidthPolicy`).
+//! When that is measured was read off a running Qt 6.12.1;
+//! `features/controls/combobox-widest-text.feature` pins it.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ljos_a11y::NodeData;
 use ljos_engine::{
-    Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, LjosObject, LjosType, MetaRef,
-    ObjectId, PropIndex, Value, WriteKind, ljos_impl,
+    Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, Font, LjosObject, LjosType,
+    MetaRef, ModelChange, ObjectId, PropIndex, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{
     FocusReason, focus_reason, force_active_focus, register_focus_scope, scope_focus_item,
 };
 use ljos_quick::keys::{KeyItem, key, register_key_item};
-use ljos_quick::text_input::{input_method_hint, last_edit_typed};
+use ljos_quick::text_input::{input_method_hint, last_edit_typed, widest_line};
 use ljos_quick::{
     AccessibleAction, AccessibleItem, Item, KeyEvent, PointerEvent, PointerItem, TextEditor,
-    TextInput, WheelEvent, contains_point, is_item, register_accessible_item,
-    register_pointer_item,
+    TextInput, TextStyle, WheelEvent, contains_point, is_item, register_accessible_item,
+    register_pointer_item, shown_text_style,
 };
 use ljos_render::kurbo;
 
@@ -46,7 +52,8 @@ use crate::parts::{PartKind, manage_part};
 use crate::popup::Popup;
 use crate::popup_list::{self as list, ListKind, ListState, int};
 use crate::util::{
-    bind_default, check, flag, is_a, is_unset, num, object, on_model_made, set_computed, warn,
+    bind_default, check, flag, is_a, is_unset, num, object, on_model_made, set_computed,
+    set_derived, warn,
 };
 
 /// `Qt.MatchFlag`, as `find` reads it.
@@ -59,6 +66,14 @@ mod match_flag {
     /// The bits that say how to compare.
     pub const HOW: i32 = 0x0f;
     pub const CASE_SENSITIVE: i32 = 16;
+}
+
+/// `ComboBox.implicitContentWidthPolicy`.
+mod width_policy {
+    /// The width of the widest row, measured again with the rows.
+    pub const WIDEST_TEXT: i32 = 1;
+    /// The same, measured once: when the combo box first has rows.
+    pub const WIDEST_TEXT_WHEN_COMPLETED: i32 = 2;
 }
 
 // --------------------------------------------------------- ItemDelegate
@@ -101,6 +116,24 @@ pub(crate) struct ComboState {
     key_held: Cell<bool>,
     /// The field the combo box listens to, and what it hears with.
     listening: RefCell<Option<(ObjectId, Vec<ConnectionId>)>>,
+    /// The rows are taken: what `implicitContentWidthPolicy` asks for can
+    /// be measured.
+    made: Cell<bool>,
+    /// `implicitContentWidth` is bound to what [`follow_widest`] says.
+    sized: Cell<bool>,
+    /// `WidestTextWhenCompleted` measured rows, which it does once.
+    measured_once: Cell<bool>,
+    /// The width of the widest row, and what it was measured with. None
+    /// once a row changed.
+    widest: RefCell<Option<Widest>>,
+}
+
+#[derive(Debug)]
+struct Widest {
+    role: Atom,
+    font: Arc<Font>,
+    style: TextStyle,
+    width: f64,
 }
 
 fn combo_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -183,8 +216,12 @@ pub struct ComboBox {
     pub implicit_indicator_width: f64,
     #[ljos(notify, readonly)]
     pub implicit_indicator_height: f64,
-    /// Stored: the content item's own implicit width is what counts.
-    #[ljos(notify, enumeration = "ImplicitContentWidthPolicy")]
+    /// What `implicitContentWidth` is ([`width_policy`]).
+    #[ljos(
+        notify,
+        change = width_policy_changed,
+        enumeration = "ImplicitContentWidthPolicy"
+    )]
     pub implicit_content_width_policy: i32,
     #[ljos(skip)]
     pub(crate) state: Rc<ComboState>,
@@ -529,16 +566,138 @@ fn adopt_model(engine: &Engine, combo: ObjectId, restart: bool) {
         );
     }
     refresh(engine, combo);
+    if let Some(st) = state_of(engine, combo) {
+        st.widest.take();
+        st.made.set(true);
+        measure_rows(engine, combo, &st);
+    }
     list::model_adopted(&LIST, engine, combo);
 }
 
 /// The model's rows changed. The index stays where it is, whatever row
 /// it then names, except that an emptied model has no current row.
-fn model_changed(engine: &Engine, combo: ObjectId) {
+fn model_changed(engine: &Engine, combo: ObjectId, change: &ModelChange) {
     if rows(engine, combo) == 0 {
         put(engine, combo, ComboBox::CURRENT_INDEX.index, Value::Int(-1));
     }
     refresh(engine, combo);
+    let Some(st) = state_of(engine, combo) else {
+        return;
+    };
+    st.widest.take();
+    // Qt 6.12: rows that come, go or move are measured. A row whose text
+    // changed is not, until something else has the rows measured.
+    if matches!(
+        change,
+        ModelChange::RowsInserted { .. }
+            | ModelChange::RowsRemoved { .. }
+            | ModelChange::RowsMoved { .. }
+            | ModelChange::ModelReset
+    ) {
+        measure_rows(engine, combo, &st);
+    }
+}
+
+// ------------------------------------------------------ the widest row
+
+/// Qt 6.12: a combo box that goes back to its content item's implicit
+/// width keeps the width it has until that item's next changes.
+fn width_policy_changed(cx: &Cx<'_>, _: PropIndex) {
+    if let Some(st) = state_of(cx.engine, cx.this)
+        && st.made.get()
+    {
+        measure_rows(cx.engine, cx.this, &st);
+    }
+}
+
+fn policy_of(engine: &Engine, combo: ObjectId) -> i32 {
+    int(engine, combo, ComboBox::IMPLICIT_CONTENT_WIDTH_POLICY.index)
+}
+
+/// Makes `implicitContentWidth` the width of the widest row, where the
+/// policy wants that now.
+fn measure_rows(engine: &Engine, combo: ObjectId, st: &Rc<ComboState>) {
+    match policy_of(engine, combo) {
+        width_policy::WIDEST_TEXT => {}
+        width_policy::WIDEST_TEXT_WHEN_COMPLETED if !st.measured_once.get() => {
+            st.measured_once.set(rows(engine, combo) > 0);
+        }
+        _ => return,
+    }
+    let width = engine.untrack(|| widest_content(engine, combo, st));
+    let r = if st.sized.replace(true) {
+        set_derived(
+            engine,
+            combo,
+            Control::IMPLICIT_CONTENT_WIDTH.index,
+            Value::Real(width),
+        )
+    } else {
+        follow_widest(engine, combo, st, width)
+    };
+    check(engine, "implicitContentWidth", r);
+}
+
+/// Has `implicitContentWidth` start at `width` and follow the content item
+/// from there: the widest row in a new one, or in one whose implicit width
+/// changed, for `WidestText`, and else its implicit width. Bound with the
+/// first measurement, so a combo box without a policy has nothing for it.
+fn follow_widest(
+    engine: &Engine,
+    combo: ObjectId,
+    st: &Rc<ComboState>,
+    width: f64,
+) -> Result<(), EngineError> {
+    let st = Rc::downgrade(st);
+    let mut start = Some(width);
+    engine.bind_initial(combo, Control::IMPLICIT_CONTENT_WIDTH.index, move |e| {
+        let own = object(e, combo, Control::CONTENT_ITEM.index)
+            .filter(|c| is_item(e, *c))
+            .map_or(0.0, |c| num(e, c, Item::IMPLICIT_WIDTH.index));
+        Value::Real(match (start.take(), st.upgrade()) {
+            (Some(width), _) => width,
+            (None, Some(st)) if policy_of(e, combo) == width_policy::WIDEST_TEXT => {
+                e.untrack(|| widest_content(e, combo, &st))
+            }
+            _ => own,
+        })
+    })
+}
+
+/// The implicit width the content item would have with the widest row in
+/// it. That is a field's to have: under any other content item it is 0,
+/// and so it is without rows.
+fn widest_content(engine: &Engine, combo: ObjectId, st: &ComboState) -> f64 {
+    let rows = rows(engine, combo);
+    let Some(field) = editor(engine, combo).filter(|_| rows > 0) else {
+        return 0.0;
+    };
+    let font = match engine.read(field, TextEditor::FONT.index) {
+        Value::Font(f) => f,
+        _ => Arc::default(),
+    };
+    let style = shown_text_style(engine, &font);
+    let role = engine.get(combo, ComboBox::TEXT_ROLE).unwrap_or_default();
+    let known = st
+        .widest
+        .borrow()
+        .as_ref()
+        .filter(|w| w.role == role && w.font == font && w.style == style)
+        .map(|w| w.width);
+    let width = known.unwrap_or_else(|| {
+        let texts = (0..rows).map(|row| text_of(engine, combo, row));
+        let width = widest_line(&font, &style, texts);
+        *st.widest.borrow_mut() = Some(Widest {
+            role,
+            font,
+            style,
+            width,
+        });
+        width
+    });
+    width
+        + num(engine, field, TextEditor::LEFT_PADDING.index)
+        + num(engine, field, TextEditor::RIGHT_PADDING.index)
 }
 
 /// The user chose a row of the open popup.

@@ -63,7 +63,7 @@ pub(crate) struct ListKind {
     /// The user clicked row `index` of the popup.
     pub pick: fn(&Engine, ObjectId, i32),
     /// The rows of the model changed.
-    pub rows_changed: fn(&Engine, ObjectId),
+    pub rows_changed: fn(&Engine, ObjectId, &ModelChange),
     /// The popup opened (true) or closed.
     pub switched: fn(&Engine, ObjectId, bool),
     /// The row a view in the popup starts at when it is shown.
@@ -351,7 +351,7 @@ pub(crate) fn adopt_model(k: &'static ListKind, engine: &Engine, owner: ObjectId
                 take_rows(k, e, owner, st);
             }
         }
-        (k.rows_changed)(e, owner);
+        (k.rows_changed)(e, owner, change);
         notify_rows(k, e, owner);
         if let Some(st) = state.filter(|_| other) {
             resource(k, e, owner, &st);
