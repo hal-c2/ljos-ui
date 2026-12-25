@@ -12,7 +12,7 @@ use std::rc::Rc;
 use ljos_engine::{Engine, LogLevel, ModelChange, ObjectId, Value, ViewHost};
 use rustc_hash::FxHashMap;
 
-use super::state::{OpKind, PendingOp, SharedTargets, Targets, ViewState};
+use super::state::{FirstLine, OpKind, PendingOp, SharedTargets, Targets, ViewState};
 use super::{
     ItemView, Part, ViewAttached, attached_of, enrol, pass, put, stack, state_of, strike,
     type_name, warn,
@@ -261,7 +261,9 @@ impl ViewHost for Host {
                 // A row that arrives exactly where the view starts is the
                 // first one shown; rows before that push the view's rows
                 // on without moving them (both observed on qml6).
-                if !st.grid.get() && first < line {
+                if st.grid.get() {
+                    follow_first_line(&st, |l| l.insert(first, count));
+                } else if first < line {
                     st.anchor.set((line + count, top));
                 }
                 // Rows that arrive in a model with none move no current
@@ -325,14 +327,14 @@ impl ViewHost for Host {
             }
             ModelChange::RowsRemoved { first, count } => {
                 let end = first.saturating_add(count);
-                if !st.grid.get() {
-                    if line >= end {
-                        st.anchor.set((line - count, top));
-                    } else if line >= first {
-                        // The row the view started with is gone: the one
-                        // that follows is there instead.
-                        st.anchor.set((first, top));
-                    }
+                if st.grid.get() {
+                    follow_first_line(&st, |l| l.remove(first, count));
+                } else if line >= end {
+                    st.anchor.set((line - count, top));
+                } else if line >= first {
+                    // The row the view started with is gone: the one
+                    // that follows is there instead.
+                    st.anchor.set((first, top));
                 }
                 if laid_out && current >= end as i64 {
                     move_current_later(&st, current - count as i64);
@@ -360,6 +362,12 @@ impl ViewHost for Host {
                 untold_count(e, view, &st, rows);
             }
             ModelChange::RowsMoved { from, to, count } => {
+                if st.grid.get() {
+                    follow_first_line(&st, |l| {
+                        l.remove(from, count);
+                        l.insert(to, count);
+                    });
+                }
                 let (from, to, count) = (from as i64, to as i64, count as i64);
                 if laid_out && current >= 0 {
                     let now = if current >= from && current < from + count {
@@ -539,6 +547,20 @@ fn lay_out_other_change(e: &Engine, view: ObjectId, st: &ViewState, coming: OpKi
 fn stale_from(st: &ViewState, first: usize) {
     if st.slots.borrow().last().is_some_and(|s| s.line >= first) {
         st.slots_stale.set(true);
+    }
+}
+
+/// Tells the first line a grid laid out of a change of the rows.
+fn follow_first_line(st: &ViewState, change: impl FnOnce(&mut FirstLine)) {
+    let now = st.first_line.get().or_else(|| {
+        let slots = st.slots.borrow();
+        let laid_by = st.laid_by.get()?;
+        let (first, last) = (slots.first()?, slots.last()?);
+        Some(FirstLine::new(laid_by.per_line, first.line, last.line))
+    });
+    if let Some(mut line) = now {
+        change(&mut line);
+        st.first_line.set(Some(line));
     }
 }
 

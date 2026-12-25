@@ -755,6 +755,69 @@ Feature: What survives a reload
       Then the property "contentX" of "view" is 640
       And the property "currentIndex" of "view" is 1
 
+  # https://github.com/hal-c2/ljos-ui/issues/1936
+  Rule: A grid keeps the line the user was at, wherever its lines start
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          GridView {
+            id: view
+            objectName: "view"
+            anchors.fill: parent; cellWidth: 30; cellHeight: 20; cacheBuffer: 0; model: 60
+            delegate: Item { width: 30; height: 20 }
+          }
+        }
+        """
+      When the property "contentY" of "view" is set to 59
+
+    Scenario: A grid whose lines moved on is still there
+      When the property "cellHeight" of "view" is set to 26
+      Then the property "originY" of "view" is -12
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          GridView {
+            id: view
+            objectName: "view"
+            anchors.fill: parent; cellWidth: 30; cellHeight: 20; cacheBuffer: 0; model: 60
+            delegate: Rectangle { width: 30; height: 20; color: "red" }
+          }
+        }
+        """
+      And a reload happens
+      Then the property "cellHeight" of "view" is 26
+      And the property "contentY" of "view" is 59
+      And the property "originY" of "view" is -12
+
+    Scenario Outline: The file gives the grid <what>
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          GridView {
+            id: view
+            objectName: "view"
+            anchors.fill: parent; cellWidth: <wide>; cellHeight: <high>; cacheBuffer: 0; model: 60
+            delegate: Item { width: 30; height: 20 }
+          }
+        }
+        """
+      And a reload happens
+      Then the property "contentY" of "view" is 59
+      And the property "originY" of "view" is <origin>
+
+      Examples:
+        | what         | wide | high | origin |
+        | higher cells | 30   | 26   | -12    |
+        | wider cells  | 45   | 20   | -20    |
+
   Rule: A view whose rows are as long as the view makes them stays where it was
 
     Background:
