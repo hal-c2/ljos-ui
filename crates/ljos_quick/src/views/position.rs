@@ -220,56 +220,38 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
     }
 }
 
-/// The row at a point of the content, if one is shown there.
+/// The row at a point of the content, if one is shown there: the first whose
+/// delegate is there now, as large as itself in a list and as a cell in a
+/// grid. A heading is no row, nor is the space between two (Qt 6.12).
 pub(crate) fn index_at(e: &Engine, view: ObjectId, x: f64, y: f64) -> Option<usize> {
     let st = state_of(e, view)?;
-    let rows = st.delegates()?.count();
     e.untrack(|| {
         let g = pass::read_geo(e, view, &st);
-        if !g.grid {
-            // By what the delegates cover: not a heading, not the space
-            // between two rows (observed on qml6).
-            let placed = st.placed.borrow().clone();
-            return placed.into_iter().find_map(|(row, o, ..)| {
-                if !e.is_alive(o) {
-                    return None;
+        let placed = st.placed.borrow().clone();
+        placed.iter().find_map(|p| {
+            let (row, o, ..) = *p;
+            if !e.is_alive(o) {
+                return None;
+            }
+            let n = |p| pass::rd(e, o, p);
+            let mut at = [n(Item::X.index), n(Item::Y.index)];
+            if pass::settling(&st, o) {
+                // One that a transition moves is where it goes to.
+                at[g.main] = g.in_content(p.2, p.3);
+                if g.grid {
+                    at[1 - g.main] = g.cross_of(row % g.per_line.max(1));
                 }
-                let n = |p| pass::rd(e, o, p);
-                let (ix, iy) = (n(Item::X.index), n(Item::Y.index));
-                let inside = x >= ix
-                    && x < ix + n(Item::WIDTH.index)
-                    && y >= iy
-                    && y < iy + n(Item::HEIGHT.index);
-                inside.then_some(row)
-            });
-        }
-        // A grid by its cells, whatever the delegates cover.
-        let start = st.start.get();
-        if g.cell_main <= 0.0 || g.cell_cross <= 0.0 {
-            return None;
-        }
-        let (along, across) = if g.main == Y { (y, x) } else { (x, y) };
-        let along = if g.reversed { -along } else { along } - start;
-        let line = if g.reversed {
-            // The first line ends at 0, which is not in it.
-            (along / g.cell_main).ceil() - 1.0
-        } else {
-            (along / g.cell_main).floor()
-        };
-        let cell = (across / g.cell_cross).floor();
-        if line < 0.0 || cell < 0.0 || cell >= g.per_line as f64 {
-            return None;
-        }
-        let cell = cell as usize;
-        let column = if g.cross_reversed {
-            g.per_line - 1 - cell
-        } else {
-            cell
-        };
-        let row = (line as usize)
-            .checked_mul(g.per_line)?
-            .checked_add(column)?;
-        (row < rows).then_some(row)
+            }
+            let size = if !g.grid {
+                [n(Item::WIDTH.index), n(Item::HEIGHT.index)]
+            } else if g.main == Y {
+                [g.cell_cross, g.cell_main]
+            } else {
+                [g.cell_main, g.cell_cross]
+            };
+            let inside = x >= at[0] && x < at[0] + size[0] && y >= at[1] && y < at[1] + size[1];
+            inside.then_some(row)
+        })
     })
 }
 
