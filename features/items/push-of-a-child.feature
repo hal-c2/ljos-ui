@@ -43,13 +43,13 @@ Feature: Pushing an item that is a child already
     And the log has <warnings> warnings matching "QML Item: List didn't append all objects"
 
     Examples: A child of the item's own
-      | push                       | got | children | data | warnings |
-      | box.children.push(a)       | 3   | bca      | bca  | 1        |
-      | box.children.push(c)       | 3   | abc      | abc  | 1        |
-      | box.children.push(a, b)    | 3   | cab      | cab  | 1        |
-      | box.children.push(b, x)    | 4   | acbx     | acbx | 1        |
-      | box.data.push(a)           | 3   | abc      | abc  | 1        |
-      | box.data.push(a, x)        | 4   | abcx     | abcx | 1        |
+      | push                    | got | children | data | warnings |
+      | box.children.push(a)    | 3   | bca      | bca  | 1        |
+      | box.children.push(c)    | 3   | abc      | abc  | 1        |
+      | box.children.push(a, b) | 3   | cab      | cab  | 1        |
+      | box.children.push(b, x) | 4   | acbx     | acbx | 1        |
+      | box.data.push(a)        | 3   | abc      | abc  | 1        |
+      | box.data.push(a, x)     | 4   | abcx     | abcx | 1        |
 
     Examples: Another object, or none
       | push                       | got | children | data | warnings |
@@ -63,15 +63,15 @@ Feature: Pushing an item that is a child already
       | box.data.push(null)        | 3   | abc      | abc  | 1        |
 
     Examples: What is no object
-      | push                            | got                   | children | data | warnings |
-      | box.children.push(1)            | TypeError: Type error | abc      | abc  | 0        |
-      | box.children.push("s")          | TypeError: Type error | abc      | abc  | 0        |
-      | box.children.push(undefined)    | TypeError: Type error | abc      | abc  | 0        |
-      | box.children.push({})           | TypeError: Type error | abc      | abc  | 0        |
-      | box.children.push([x])          | TypeError: Type error | abc      | abc  | 0        |
-      | box.children.push(x, 1)         | TypeError: Type error | abc      | abc  | 0        |
-      | box.children.push(1, a)         | TypeError: Type error | abc      | abc  | 0        |
-      | box.data.push(1)                | TypeError: Type error | abc      | abc  | 0        |
+      | push                         | got                   | children | data | warnings |
+      | box.children.push(1)         | TypeError: Type error | abc      | abc  | 0        |
+      | box.children.push("s")       | TypeError: Type error | abc      | abc  | 0        |
+      | box.children.push(undefined) | TypeError: Type error | abc      | abc  | 0        |
+      | box.children.push({})        | TypeError: Type error | abc      | abc  | 0        |
+      | box.children.push([x])       | TypeError: Type error | abc      | abc  | 0        |
+      | box.children.push(x, 1)      | TypeError: Type error | abc      | abc  | 0        |
+      | box.children.push(1, a)      | TypeError: Type error | abc      | abc  | 0        |
+      | box.data.push(1)             | TypeError: Type error | abc      | abc  | 0        |
 
   Scenario: A list whose entries go nowhere takes one twice and says nothing
     Given the QML:
@@ -121,10 +121,10 @@ Feature: Pushing an item that is a child already
     And the property "parent.objectName" of "a" is "box"
 
     Examples:
-      | how                       | own         |
-      | declared in it            |             |
-      | its parent bound to it    | parent: box |
-      | with the focus            | focus: true |
+      | how                    | own         |
+      | declared in it         |             |
+      | its parent bound to it | parent: box |
+      | with the focus         | focus: true |
 
   Scenario: A row lays out a child pushed to it again at its end
     Given the QML:
@@ -147,7 +147,7 @@ Feature: Pushing an item that is a child already
     And the property "x" of "c" is 20
     And the log has 1 warning matching "QML Row: List didn't append all objects"
 
-  Scenario: An item pushed to a Flickable's children again goes to their end
+  Scenario Outline: <push> on a Flickable
     Given the QML:
       """qml
       import QtQuick
@@ -158,15 +158,23 @@ Feature: Pushing an item that is a child already
         property string seen: ""
         function names(l) { return Array.from(l, i => i.objectName).join("") }
         function act() {
-          seen = flickableChildren.push(a) + " " + names(flickableChildren) + " "
-            + names(contentItem.children)
+          <push>
+          seen = names(flickableChildren) + " " + names(contentItem.children)
         }
         Item { id: a; objectName: "a" }
-        Item { objectName: "b" }
+        Item { id: b; objectName: "b" }
       }
       """
     When the method "act" of "flick" is called
-    Then the property "seen" of "flick" is "2 ba ba"
+    Then the property "seen" of "flick" is "<seen>"
+    And the log has 1 warning matching "List didn't append all objects"
+
+    Examples:
+      | push                         | seen  |
+      | flickableChildren.push(a)    | ba ba |
+      | flickableChildren.push(a, b) | ab ab |
+      | flickableData.push(a)        | ab ab |
+      | flickableData.push(b, a)     | ab ab |
 
   Scenario: The warning names the file's type and where the list's owner is
     Given the file "Shelf.qml":
