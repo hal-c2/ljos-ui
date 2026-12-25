@@ -9,9 +9,13 @@
 //! The engine keeps a list as it keeps any value, so the script is given a
 //! face: one JS object per property, made the first time a script reads
 //! it, that asks the engine for the list before every read and gives it
-//! the whole list back after every change. The face means the property
-//! only while a script passes it around: stored in a `var`, sent with a
-//! signal or assigned to another list, it is the entries it had.
+//! the whole list back after every change.
+//!
+//! Stored in a `var` or sent with a signal, a list of objects stays the
+//! property's list, own or native, as it does on Qt: what is held is the
+//! property ([`JsRef::list`]), and a binding that reads the entries through
+//! it does not follow them. A list of values is the entries it had. Given
+//! to another list, either is.
 //!
 //! A list of a native type (`children`, `data`) is not given a face but a
 //! [`JsValue::LiveList`]: a new list object on every read that asks the
@@ -389,26 +393,78 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// Whether `r` is the face of a list property.
+    /// The property whose list `r` is: held itself, or by its face.
+    fn face_of(&self, r: &JsRef) -> Option<(ObjectId, PropIndex)> {
+        if let Some((obj, prop)) = r.as_list() {
+            return Some((u64_to_obj(obj), PropIndex(prop)));
+        }
+        if r.is_array() {
+            return None;
+        }
+        self.inner.js.borrow().as_ref()?.lists.of(r)
+    }
+
+    #[cfg(feature = "js")]
+    /// Whether `r` is the list of a property.
     pub(crate) fn is_face(&self, r: &JsRef) -> bool {
-        !r.is_array()
-            && self
-                .inner
-                .js
-                .borrow()
-                .as_ref()
-                .is_some_and(|js| js.lists.of(r).is_some())
+        self.face_of(r).is_some()
+    }
+
+    #[cfg(feature = "js")]
+    /// The face `r` as a `var` holds it when its list is one of objects:
+    /// the property's list, a new value each time, so that being given it
+    /// again is a change. `None` for a list of values, and for no face.
+    pub(crate) fn held_face(&self, r: &JsRef) -> Option<Value> {
+        let (obj, prop) = self.face_of(r)?;
+        self.held_list_value(obj, prop)
+    }
+
+    #[cfg(feature = "js")]
+    /// The list the property `prop` of `obj` holds as a `var` holds it,
+    /// when it is a list of objects, own or native.
+    pub(crate) fn held_list_value(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let of_objects = match self.list_entries(obj, prop) {
+            Some(elem) => self.list_kind(obj, &elem).0 == Entry::Object,
+            None => self.is_native_list(obj, prop),
+        };
+        of_objects.then(|| Value::Js(crate::value::JsHandle(JsRef::list(obj_to_u64(obj), prop.0))))
+    }
+
+    #[cfg(feature = "js")]
+    /// How many entries the property's list a `var` holds has now. `None`
+    /// when `r` is no such list.
+    pub(crate) fn held_len(&self, r: &JsRef) -> Option<usize> {
+        let (obj, prop) = r.as_list()?;
+        Some(self.live_list_with(obj, prop, <[Value]>::len).unwrap_or(0))
+    }
+
+    #[cfg(feature = "js")]
+    /// The entry at `index` of the property's list a `var` holds,
+    /// `undefined` past its end. `None` when `r` is no such list, and for
+    /// an object that is gone, which a script decides on.
+    pub(crate) fn held_entry(&self, r: &JsRef, index: usize) -> Option<Value> {
+        let (obj, prop) = r.as_list()?;
+        let entry = self.live_list_with(obj, prop, |items| items.get(index).cloned());
+        match entry.flatten() {
+            Some(Value::Object(o)) if !self.is_alive(o) => None,
+            Some(v) => Some(v),
+            None => Some(Value::Undefined),
+        }
+    }
+
+    #[cfg(not(feature = "js"))]
+    /// A value holds no property's list without the JS engine: a `var` has
+    /// the entries.
+    pub(crate) fn held_list_value(&self, _obj: ObjectId, _prop: PropIndex) -> Option<Value> {
+        None
     }
 
     #[cfg(feature = "js")]
     /// The list a face stands for, as it is now; `None` when `r` is not a
     /// face.
     pub(crate) fn face_list(&self, r: &JsRef) -> Option<Value> {
-        if r.is_array() {
-            return None;
-        }
-        let js = self.inner.js.borrow().clone()?;
-        let (obj, prop) = js.lists.of(r)?;
+        let (obj, prop) = self.face_of(r)?;
         Some(match self.untrack(|| self.try_read(obj, prop)) {
             Ok(v @ Value::List(_)) => v,
             _ => Value::List(Arc::default()),
@@ -416,19 +472,17 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// What a `var` is given of the list a face stands for: a copy, an
-    /// array of the script's own, that makes what is put into it with
-    /// `push`, `unshift`, `splice` or `fill` an entry of the list's type,
-    /// as qml6's copy of a typed list does. `None` when `r` is no face.
+    /// What a `var` is given of the list of values a face stands for: a
+    /// copy, an array of the script's own, that makes what is put into it
+    /// with `push`, `unshift`, `splice` or `fill` an entry of the list's
+    /// type, as qml6's copy of a typed list does. `None` when `r` is no
+    /// face.
     pub(crate) fn face_copy(&self, r: &JsRef, items: &[Value]) -> Option<Value> {
-        let js = self.inner.js.borrow().clone()?;
-        let (obj, prop) = js.lists.of(r)?;
+        let (obj, prop) = self.face_of(r)?;
         let elem = self.list_entries(obj, prop)?;
         let items = items.iter().map(|i| self.to_js(i)).collect();
         Some(Value::Js(crate::value::JsHandle(
             match entry_kind(&elem).0 {
-                // On Qt a `var` given a list of objects is that list. Here
-                // it is a copy, an array like any other.
                 Entry::Any | Entry::Object => JsRef::array(items),
                 _ => JsRef::array_of_kind(items, &elem),
             },
@@ -472,25 +526,29 @@ impl Engine {
     /// at, past any alias. `None` for any other property.
     pub(crate) fn native_list(&self, obj: ObjectId, prop: PropIndex) -> Option<JsValue> {
         let (obj, prop) = self.redirect(obj, prop);
-        let native = {
-            let store = self.inner.store.borrow();
-            store
-                .objects
-                .get(obj)
-                .and_then(|h| h.meta.property(prop))
-                .is_some_and(|p| p.list_field.is_some())
-        };
-        native.then(|| JsValue::LiveList {
+        self.is_native_list(obj, prop).then(|| JsValue::LiveList {
             obj: obj_to_u64(obj),
             prop: prop.0,
         })
     }
 
     #[cfg(feature = "js")]
-    /// What the list a [`JsValue::LiveList`] reads holds now. A read, which
-    /// a binding follows.
+    /// Whether `prop` (the property itself) is a list of a native type.
+    fn is_native_list(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let store = self.inner.store.borrow();
+        store
+            .objects
+            .get(obj)
+            .and_then(|h| h.meta.property(prop))
+            .is_some_and(|p| p.list_field.is_some())
+    }
+
+    #[cfg(feature = "js")]
+    /// What the list a [`JsValue::LiveList`] reads holds now. A binding
+    /// follows the property it was read from, not this: a list held in a
+    /// `var` is not followed.
     pub(crate) fn live_list(&self, obj: u64, prop: u32) -> Option<Arc<Vec<Value>>> {
-        match self.try_read(u64_to_obj(obj), PropIndex(prop)) {
+        match self.untrack(|| self.try_read(u64_to_obj(obj), PropIndex(prop))) {
             Ok(Value::List(items)) => Some(items),
             _ => None,
         }
@@ -507,36 +565,27 @@ impl Engine {
         f: impl FnOnce(&[Value]) -> R,
     ) -> Option<R> {
         let (id, p) = (u64_to_obj(obj), PropIndex(prop));
-        let tracked = self.inner.tracking.get() > 0;
         let node = {
             let mut store = self.inner.store.borrow_mut();
             let h = store.objects.get_mut(id)?;
             let meta = h.meta.property(p)?;
-            let constant = meta.flags.contains(PropertyFlags::CONSTANT);
             if meta.is_alias() || h.makes_on_read(p) {
                 None
             } else if let Some(n) = h.node(p) {
                 Some(n)
             } else if let Some(items) = crate::list::held_entries(h, p) {
-                // As try_read reads a field: kept on the object when a
-                // binding follows it.
-                let r = f(items);
-                drop(store);
-                if tracked && !constant {
-                    self.keep_field_read(id, p);
-                }
-                return Some(r);
+                return Some(f(items));
             } else {
                 None
             }
         };
         match node {
             Some(n) => self
-                .inner
-                .graph
-                .try_get_with(n, |v| match v {
-                    Value::List(items) => Some(f(items)),
-                    _ => None,
+                .untrack(|| {
+                    self.inner.graph.try_get_with(n, |v| match v {
+                        Value::List(items) => Some(f(items)),
+                        _ => None,
+                    })
                 })
                 .flatten(),
             None => self.live_list(obj, prop).map(|items| f(&items)),
@@ -605,11 +654,15 @@ impl Engine {
                 return Ok(JsValue::Undefined);
             };
             let engine = Engine::from_inner(inner);
-            // Tracked: a binding that reads the list through a face it was
-            // handed follows the property all the same.
-            let Ok(now @ Value::List(_)) = engine.try_read(obj, prop) else {
-                // The object is gone: the face keeps what it had.
-                return Ok(JsValue::Undefined);
+            // The read of the property is what a binding follows, not this
+            // one: a list held in a `var` is not followed.
+            let Ok(now @ Value::List(_)) = engine.untrack(|| engine.try_read(obj, prop)) else {
+                // The object is gone, and a list of objects with it. A face
+                // of a list of values keeps what it had.
+                return Ok(match args.get(2) {
+                    Some(JsValue::Bool(true)) => JsValue::Array(Vec::new()),
+                    _ => JsValue::Undefined,
+                });
             };
             let Some(js) = engine.inner.js.borrow().clone() else {
                 return Ok(JsValue::Undefined);
@@ -843,7 +896,7 @@ pub(crate) const LISTS: &str = r##"
       t.length = 0;
       for (let i = 0; i < now.length; i++) t[i] = now[i];
     };
-    const read = () => fill(sync(object, prop));
+    const read = () => fill(sync(object, prop, objects));
     // An entry never written is told apart from an `undefined` put there:
     // a list of reals makes the one 0 and the other NaN.
     const holes = () => {
@@ -883,6 +936,7 @@ pub(crate) const LISTS: &str = r##"
     };
     return new Proxy(t, {
       get(_, key) {
+        if (objects && key === Symbol.toStringTag) return "QML List";
         read();
         const v = t[key];
         return typeof v === "function" && typeof key === "string" && key !== "constructor"

@@ -34,7 +34,8 @@ pub enum JsValue {
     /// The list the property `prop` of the Engine object `obj` holds, as
     /// a script reads it: a list object whose length and entries are the
     /// property's whenever they are read ([`crate::HostObjects::list_len`]).
-    /// A new object each time it crosses into JS; what comes back of one.
+    /// A new object each time it crosses into JS; what comes back of one,
+    /// unless Rust holds that object ([`JsRef::list`]).
     LiveList {
         obj: u64,
         prop: u32,
@@ -128,12 +129,16 @@ pub(crate) struct RefSlot {
     array: bool,
     /// What [`JsRef::array_of_kind`] was given.
     kind: Option<Arc<str>>,
+    /// What [`JsRef::list`] was given.
+    list: Option<(u64, u32)>,
 }
 
 /// What a [`JsRef`] made on the Rust side becomes in JS.
 pub(crate) enum Pending {
     Array(Vec<JsValue>),
     Object(Vec<(String, JsValue)>),
+    /// The list object of [`JsRef::list`], which says itself what it names.
+    List,
 }
 
 struct Live {
@@ -173,6 +178,7 @@ impl JsRef {
             pending: Mutex::new(None),
             array,
             kind: None,
+            list: None,
         }))
     }
 
@@ -184,6 +190,7 @@ impl JsRef {
             pending: Mutex::new(Some(Pending::Array(items))),
             array: true,
             kind: None,
+            list: None,
         }))
     }
 
@@ -197,6 +204,7 @@ impl JsRef {
             pending: Mutex::new(Some(Pending::Array(items))),
             array: true,
             kind: Some(kind.into()),
+            list: None,
         }))
     }
 
@@ -208,7 +216,27 @@ impl JsRef {
             pending: Mutex::new(Some(Pending::Object(fields))),
             array: false,
             kind: None,
+            list: None,
         }))
+    }
+
+    /// The list the property `prop` of the Engine object `obj` holds, held
+    /// itself and not as the entries it has now: in JS it is the list
+    /// object the host answers for it ([`crate::HostObjects::held_list`]),
+    /// made when a script first gets it. It does not keep `obj` alive.
+    pub fn list(obj: u64, prop: u32) -> Self {
+        Self(Arc::new(RefSlot {
+            live: OnceLock::new(),
+            pending: Mutex::new(Some(Pending::List)),
+            array: false,
+            kind: None,
+            list: Some((obj, prop)),
+        }))
+    }
+
+    /// The object and the property of a [`JsRef::list`], in JS or not yet.
+    pub fn as_list(&self) -> Option<(u64, u32)> {
+        self.0.list
     }
 
     /// Whether this is a JS array (and not a proxy of one): what a script
@@ -230,7 +258,7 @@ impl JsRef {
         }
         match self.0.pending.lock().ok()?.as_ref()? {
             Pending::Array(items) => Some(items.clone()),
-            Pending::Object(_) => None,
+            Pending::Object(_) | Pending::List => None,
         }
     }
 
@@ -242,7 +270,7 @@ impl JsRef {
         }
         match self.0.pending.lock().ok()?.as_ref()? {
             Pending::Array(items) => Some(f(items)),
-            Pending::Object(_) => None,
+            Pending::Object(_) | Pending::List => None,
         }
     }
 
@@ -261,7 +289,7 @@ impl JsRef {
         let first: Box<dyn Iterator<Item = &JsValue> + '_> = match pending.as_ref() {
             Some(Pending::Array(items)) => Box::new(items.iter()),
             Some(Pending::Object(fields)) => Box::new(fields.iter().map(|(_, v)| v)),
-            None => return true,
+            Some(Pending::List) | None => return true,
         };
         let mut open = vec![first];
         while let Some(rest) = open.last_mut() {

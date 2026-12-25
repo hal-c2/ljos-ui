@@ -683,7 +683,7 @@ impl Engine {
         self.bind_fallible_checked(on, at, move |e| {
             e.run_js("Qt.binding", |s| {
                 let out = s.call_ref(&f, &this, &[])?;
-                Ok(e.js_to_value(s, out, &hint))
+                Ok(e.js_to_value_held(s, out, &hint))
             })
         })
     }
@@ -694,6 +694,9 @@ impl Engine {
         let Value::Js(h) = v else {
             return None;
         };
+        if h.0.as_list().is_some() {
+            return None;
+        }
         let r = h.0.clone();
         self.run_js("Qt.binding", |s| {
             Ok(match s.get_field(&r, "__ljosBinding")? {
@@ -716,7 +719,7 @@ impl Engine {
         Some(move |e: &Engine| {
             e.run_js("Qt.binding", |s| {
                 let out = s.call_ref(&f, &this, &[])?;
-                Ok(e.js_to_value(s, out, &TypeTag::Var))
+                Ok(e.js_to_value_held(s, out, &TypeTag::Var))
             })
         })
     }

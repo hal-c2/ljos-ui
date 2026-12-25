@@ -65,6 +65,7 @@ pub(crate) mod aot;
 pub(crate) mod direct_methods;
 pub(crate) mod dynamic;
 pub(crate) mod initial;
+pub(crate) mod lists_read;
 #[cfg(feature = "js")]
 pub(crate) mod named;
 pub(crate) mod outcome;
@@ -2803,7 +2804,8 @@ impl Engine {
         let planned = plans.args(&file.ir, expr.index());
         if args.is_empty()
             && let Some(t0) = file.tier0.get(b.js_fn)
-            && let Some(v) = self.tier0_eval(inst, b, t0, planned)
+            && let Some(v) =
+                self.tier0_eval(inst, b, t0, planned, kept && matches!(hint, TypeTag::Var))
         {
             return v;
         }
@@ -2942,13 +2944,15 @@ impl Engine {
     }
 
     /// A property path read in Rust. `None`: not expressible here, use JS.
-    /// `Some(None)`: it failed as JS would (logged).
+    /// `Some(None)`: it failed as JS would (logged). `keeps`: it is a `var`
+    /// that is given the value (lists_read.rs).
     fn tier0_eval(
         &self,
         inst: &Instance,
         b: &Binding,
         t0: &crate::loader::Tier0,
         planned: &[ArgPlan],
+        keeps: bool,
     ) -> Option<Option<Value>> {
         let param = &b.params.get(t0.param)?.arg;
         let plan = planned.get(t0.param);
@@ -2964,6 +2968,8 @@ impl Engine {
             return None;
         }
         let mut cur = self.arg_value_at(inst, param, plan)?;
+        // The property `cur` was read from.
+        let mut from = None;
         let mut i = 0;
         let path = &t0.path;
         while i < path.len() {
@@ -2999,6 +3005,7 @@ impl Engine {
                 // field, and on down the path from there.
                 Value::Map(fields) => {
                     cur = tier1::record_field(fields, name)?;
+                    from = None;
                     i += 1;
                     continue;
                 }
@@ -3012,10 +3019,12 @@ impl Engine {
                             m.property_index(&format!("{name}.{leaf}"))
                         })?;
                         cur = self.read(o, p);
+                        from = Some((o, p));
                         i += 2;
                         continue;
                     }
                     cur = self.read(o, p);
+                    from = Some((o, p));
                 }
                 None if name.as_str() == "parent" && self.find_member(o, name).is_none() => {
                     cur = self.visual_parent(o).map_or(Value::Null, Value::Object);
@@ -3023,6 +3032,14 @@ impl Engine {
                 None => return None,
             }
             i += 1;
+        }
+        if keeps && matches!(cur, Value::List(_)) {
+            if path.is_empty() {
+                from = self.arg_property(inst, param);
+            }
+            if let Some(held) = from.and_then(|(o, p)| self.held_list_value(o, p)) {
+                cur = held;
+            }
         }
         Some(Some(cur))
     }

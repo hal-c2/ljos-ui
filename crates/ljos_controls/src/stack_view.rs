@@ -393,7 +393,7 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
             Value::Js(_) if after_left_out => {}
             Value::Js(_) => {
                 if let Some(last) = out.pages.last_mut().filter(|p| p.props.is_empty()) {
-                    last.props = e.js_object_entries(&v);
+                    last.props = e.js_initial_values(&v);
                     // Taken now: the page may be made later, when no
                     // script runs.
                     last.how = Initial::incubated_here(e, &last.props);

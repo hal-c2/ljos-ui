@@ -163,6 +163,11 @@ impl Engine {
         Vec::new()
     }
 
+    /// None: only a JS object has entries.
+    pub fn js_initial_values(&self, _v: &Value) -> Vec<(String, Value)> {
+        Vec::new()
+    }
+
     /// `None`: only a JS object has members.
     pub fn js_member(&self, _v: &Value, _key: &str) -> Option<Value> {
         None

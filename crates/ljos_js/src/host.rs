@@ -808,6 +808,11 @@ impl<'js> Scope<'js> {
                 }
                 Ok(o.into_value())
             }
+            Pending::List => {
+                let (obj, prop) = r.as_list().ok_or_else(|| self.stale())?;
+                let list = self.state.host()?.held_list(self, obj, prop);
+                self.to_value(&list)
+            }
         })();
         let v = match made {
             Ok(v) => v,
@@ -826,10 +831,12 @@ impl<'js> Scope<'js> {
             },
         );
         if let Some(at) = at {
-            self.state
-                .by_object
-                .borrow_mut()
-                .insert(at, (key, r.downgrade()));
+            let mut known = self.state.by_object.borrow_mut();
+            // The object of a held list may have a reference already, which
+            // stays the one it is known by.
+            if known.get(&at).is_none_or(|(_, w)| w.upgrade().is_none()) {
+                known.insert(at, (key, r.downgrade()));
+            }
         }
         r.set_live(key, self.state.handle_release.clone());
         Ok(v)
@@ -841,21 +848,20 @@ impl<'js> Scope<'js> {
         key
     }
 
+    /// The reference Rust holds of the object `v` is, if it holds one.
+    fn known(&self, v: &Value<'js>) -> Option<JsRef> {
+        let at = object_address(v)?;
+        let known = self.state.by_object.borrow();
+        known.get(&at).and_then(|(_, weak)| weak.upgrade())
+    }
+
     /// Keeps a JS value alive for Rust. An object that is held already
     /// gives the reference it has.
     pub fn keep(&self, v: Value<'js>) -> JsRef {
-        let at = object_address(&v);
-        if let Some(at) = at {
-            let known = self
-                .state
-                .by_object
-                .borrow()
-                .get(&at)
-                .and_then(|(_, weak)| weak.upgrade());
-            if let Some(r) = known {
-                return r;
-            }
+        if let Some(r) = self.known(&v) {
+            return r;
         }
+        let at = object_address(&v);
         let key = self.next_key();
         // A proxy answers as what it stands for; it is not that array.
         let array = !v.is_proxy() && v.is_array();
@@ -1718,7 +1724,9 @@ impl<'js> Scope<'js> {
                     }
                     Some(id) => JsValue::Object(id),
                     None => match self.live_list_of(v) {
-                        Some(list) => list,
+                        // One that Rust holds is that one, not another list
+                        // object of the same property.
+                        Some(list) => self.known(v).map_or(list, JsValue::Handle),
                         None => match self.read_by_prototype(o, depth)? {
                             Some(read) => read,
                             None => JsValue::Handle(self.keep(v.clone())),
