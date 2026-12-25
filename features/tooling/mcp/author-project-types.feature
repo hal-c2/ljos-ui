@@ -31,6 +31,9 @@ Feature: Looking up a type's signals
            "returnType": "bool"}]},
         {"name": "Codec", "since": "1.0", "base": null, "creatable": false,
          "defaultProperty": null, "attached": null, "properties": [], "signals": [],
+         "methods": [], "enums": [{"name": "Kind", "keys": [["Audio", 0], ["Video", 1]]}]},
+        {"name": "Codecs", "since": "1.0", "base": null, "creatable": false, "singleton": true,
+         "defaultProperty": null, "attached": null, "properties": [], "signals": [],
          "methods": [], "enums": [{"name": "Kind", "keys": [["Audio", 0], ["Video", 1]]}]}]}]}
       """
     And the authoring tools are connected
@@ -71,7 +74,8 @@ Feature: Looking up a type's signals
     Then the agent is refused with "not_found"
     And the refusal mentions "Nothing"
 
-  # Nothing is ever of a type that only names enums, so there is nothing to destroy.
+  # Nothing is ever of a type that only names enums, so there is nothing to
+  # destroy. A singleton's name stands for its one object, which has the method.
   Scenario Outline: What every object has is listed for <type> of the file
     When the agent calls the tool "type_lookup" with:
       """json
@@ -83,3 +87,4 @@ Feature: Looking up a type's signals
       | type   | first          |
       | Player | destroy        |
       | Codec  | hasOwnProperty |
+      | Codecs | destroy        |

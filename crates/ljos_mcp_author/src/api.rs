@@ -306,6 +306,7 @@ struct Ty {
     /// A value, which is copied, not an object: `font`, `point`.
     is_value: bool,
     is_uncreatable: bool,
+    is_singleton: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -425,6 +426,7 @@ impl Own {
                             for flag in words {
                                 ty.is_value |= flag == "value";
                                 ty.is_uncreatable |= flag == "uncreatable";
+                                ty.is_singleton |= flag == "singleton";
                             }
                         }
                         _ => {}
@@ -567,6 +569,7 @@ impl Own {
             return qt_types::OBJECT_METHODS.contains(&name);
         }
         let enums_alone = ty.is_uncreatable
+            && !ty.is_singleton
             && ty.prototype.is_none()
             && ty.attached.is_none()
             && ty.props.is_empty()
@@ -925,6 +928,29 @@ mod tests {
         }
         assert!(derive("QtQuick", "Item", Some("destory")).is_none());
         assert!(derive("QtQuick", "Nope", Some("destroy")).is_none());
+    }
+
+    /// Measured on Ljós, as on Qt: a singleton's name stands for its one
+    /// object, which has `destroy` though the type declares enums alone.
+    #[test]
+    fn a_singleton_of_enums_alone_has_destroy() {
+        let own = Own::read(
+            "\
+module Shared
+\tKinds Kinds
+\tCodec Codec
+\ttype Kinds Kinds
+\t\tis singleton uncreatable
+\t\tenum Kind Audio Video
+\ttype Codec Codec
+\t\tis uncreatable
+\t\tenum Kind Audio Video
+",
+        );
+        for (name, destroy) in [("Kinds", true), ("Codec", false)] {
+            let has = own.has_unlisted_method(&own.types[name], "destroy");
+            assert_eq!(has, destroy, "{name}");
+        }
     }
 
     /// `Qt` is one object every script has and no module registers: its own
