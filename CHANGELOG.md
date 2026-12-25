@@ -71,7 +71,9 @@ The rest is in `git log`.
 - A `Window` that no host shows (off-screen, in a test) takes the keyboard
   however it is shown, as on Qt, and gives it back however it is hidden.
   Written to `visible`, it did neither: only `visibility`, `show()` and the
-  like, and `hide()` and `close()` moved the keyboard. A window in a
+  like, and `hide()` and `close()` moved the keyboard. Of several windows
+  hidden in any order, none that is hidden gets the keyboard back, and one
+  that does not have it takes it from no other as it is hidden. A window in a
   `WindowContainer` takes it too, also when the container shows it, and
   keeps it as it is hidden; its `close()` does nothing and returns false.
 - `ljos` has a tracked getter for each of the system's settings beside

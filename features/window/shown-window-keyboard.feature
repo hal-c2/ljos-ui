@@ -20,7 +20,7 @@ Feature: The keyboard of a window that is shown and hidden
         function makeHidden() { made = later.createObject(holder) }
         function showMade() { made.visible = true }
         function hideMade() { made.visible = false }
-        Item { id: field; objectName: "field"; focus: true }
+        Item { id: field; objectName: "field"; focus: true; function take() { root.requestActivate(); forceActiveFocus() } }
         Component {
           id: later
           Window { width: 100; height: 100; Item { property bool mine: true; focus: true } }
@@ -30,6 +30,7 @@ Feature: The keyboard of a window that is shown and hidden
           Window {
             objectName: "other"; width: 200; height: 160
             Item { objectName: "own"; focus: true }
+            Item { Window { objectName: "inner"; Item { objectName: "within"; focus: true } } }
           }
           Window { visible: root.wanted; width: 200; height: 160; Item { objectName: "bound"; focus: true } }
         }
@@ -133,3 +134,105 @@ Feature: The keyboard of a window that is shown and hidden
       And the method "hideMade" of "root" is called
       And 100 milliseconds pass
       Then the property "activeFocus" of "field" is true
+
+    @ljos-only @api-QtQuick.Window.visible
+    Scenario Outline: The one it was shown over is hidden first, by its <property>
+      When the property "<property>" of "other" is set to <shown>
+      And 100 milliseconds pass
+      And the property "wanted" of "root" is set to true
+      And 100 milliseconds pass
+      And the property "<property>" of "other" is set to <hidden>
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "bound" is true
+      When the property "wanted" of "root" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "own" is false
+      And the property "activeFocus" of "field" is true
+
+      Examples:
+        | property   | shown | hidden |
+        | visible    | true  | false  |
+        | visibility | 2     | 0      |
+
+    @ljos-only @api-QtQuick.Window.hide
+    Scenario Outline: The one it was shown over is hidden first, with <method>()
+      When the method "show" of "other" is called
+      And 100 milliseconds pass
+      And the property "wanted" of "root" is set to true
+      And 100 milliseconds pass
+      And the method "<method>" of "other" is called
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "bound" is true
+      When the property "wanted" of "root" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "own" is false
+      And the property "activeFocus" of "field" is true
+
+      Examples:
+        | method |
+        | hide   |
+        | close  |
+
+    @ljos-only @api-QtQuick.Window.visible
+    Scenario: The one it was shown over is hidden and shown again
+      When the property "visible" of "other" is set to true
+      And 100 milliseconds pass
+      And the property "wanted" of "root" is set to true
+      And 100 milliseconds pass
+      And the property "visible" of "other" is set to false
+      And 100 milliseconds pass
+      And the property "visible" of "other" is set to true
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "own" is true
+      When the property "wanted" of "root" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "own" is true
+      When the property "visible" of "other" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "bound" is false
+      And the property "activeFocus" of "field" is true
+
+    @ljos-only @api-QtQuick.Window.visible
+    Scenario: A window inside the one it was shown over is hidden first
+      When the property "visible" of "other" is set to true
+      And 100 milliseconds pass
+      And the property "visible" of "inner" is set to true
+      And 100 milliseconds pass
+      And the property "wanted" of "root" is set to true
+      And 100 milliseconds pass
+      And the property "visible" of "inner" is set to false
+      And 100 milliseconds pass
+      And the property "wanted" of "root" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "within" is false
+      And the property "activeFocus" of "own" is true
+
+  Rule: A window that does not have the keyboard is hidden and leaves it where it is
+
+    @qt-parity @api-QtQuick.Window.visible
+    Scenario: Another window has it
+      When the property "visible" of "other" is set to true
+      And 100 milliseconds pass
+      And the property "visible" of "inner" is set to true
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "within" is true
+      When the property "wanted" of "root" is set to true
+      And 100 milliseconds pass
+      And the property "visible" of "inner" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "bound" is true
+      And the property "activeFocus" of "own" is false
+
+    @qt-parity @api-QtQuick.Window.visible
+    Scenario: The window all of them are declared in has it
+      When the property "visible" of "other" is set to true
+      And 100 milliseconds pass
+      And the property "visible" of "inner" is set to true
+      And 100 milliseconds pass
+      And the method "take" of "field" is called
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "field" is true
+      When the property "visible" of "inner" is set to false
+      And 100 milliseconds pass
+      Then the property "activeFocus" of "field" is true
+      And the property "activeFocus" of "own" is false

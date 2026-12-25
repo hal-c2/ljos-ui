@@ -32,7 +32,8 @@ use ljos_engine::{
     ObjectId, QtObject, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::focus::{
-    FocusReason, WindowAttached, active_focus_item, force_active_focus, window_roots,
+    FocusReason, WindowAttached, active_focus_item, focus_within, force_active_focus,
+    is_focus_scope, tree_focus_item, window_roots,
 };
 use ljos_quick::{Item, Rectangle, is_item, set_parent_item, window_of};
 
@@ -808,16 +809,63 @@ fn hidden_focus(engine: &Engine, win: ObjectId, st: &WinState) {
         .prev_focus
         .take()
         .filter(|p| engine.is_alive(*p) && !is_under(engine, *p, win));
+    // The root of what was loaded keeps its place: what is in it is where
+    // the keys of an unshown tree go, as before it was shown.
+    let root = st.root.get();
+    if !root {
+        pass_on(engine, win, before);
+    }
     if !engine.untrack(|| flag(engine, win, Item::FOCUS.index)) {
         return;
     }
-    match before {
-        Some(p) => force_active_focus(engine, p, FocusReason::ActiveWindow),
-        // The root of what was loaded keeps its place: what is in it is
-        // where the keys of an unshown tree go, as before it was shown.
-        None if st.root.get() => {}
-        None => put(engine, win, Item::FOCUS.index, Value::Bool(false)),
+    if !has_lost_keyboard(engine, win) {
+        match before {
+            Some(p) => force_active_focus(engine, p, FocusReason::ActiveWindow),
+            None if root => {}
+            None => put(engine, win, Item::FOCUS.index, Value::Bool(false)),
+        }
+        return;
     }
+    // It has only the focus of the scope it is in, and that is all it
+    // gives back.
+    let scope = engine.untrack(|| {
+        let around = std::iter::successors(engine.visual_parent(win), |o| engine.visual_parent(*o));
+        around.take(DEPTH).find(|o| is_focus_scope(engine, *o))
+    });
+    match before.zip(scope) {
+        Some((p, scope)) if p != scope && is_under(engine, p, scope) => {
+            focus_within(engine, p, scope, FocusReason::ActiveWindow);
+        }
+        _ => put(engine, win, Item::FOCUS.index, Value::Bool(false)),
+    }
+}
+
+/// `win` hides: a window that took the keyboard from it gives it to
+/// `before` in its place, which `win` itself would have given it to.
+fn pass_on(engine: &Engine, win: ObjectId, before: Option<ObjectId>) {
+    for other in WindowSystem::of(engine).windows(engine) {
+        if let Some(st) = state_of(engine, other)
+            && let Some(p) = st.prev_focus.get()
+            && engine.untrack(|| ljos_quick::layer_top(engine, p)) == win
+        {
+            st.prev_focus.set(before);
+        }
+    }
+}
+
+/// Whether `win`, which has the focus of its scope, does not have the
+/// keyboard because an item outside of that scope has it. A popup of the
+/// window all of them are drawn in is not such an item.
+fn has_lost_keyboard(engine: &Engine, win: ObjectId) -> bool {
+    engine.untrack(|| {
+        let top = ljos_quick::window_item(engine, win);
+        let Some(has) = tree_focus_item(engine, top) else {
+            return false;
+        };
+        let in_popup = ljos_quick::layer_top(engine, has) == top
+            && ljos_quick::layer_of(engine, top).is_some_and(|l| is_under(engine, has, l));
+        !in_popup && !is_under(engine, has, win) && !is_under(engine, win, has)
+    })
 }
 
 /// A minimum above the size makes the window larger, a maximum below it
