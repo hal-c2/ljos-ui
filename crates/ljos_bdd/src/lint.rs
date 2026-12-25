@@ -4,7 +4,7 @@
 //! phrasings, the one the macros register.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeSet, HashMap},
     fs,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -17,6 +17,11 @@ use regex::Regex;
 const FORBIDDEN: &[&str] = &["egui", "kittest", "widget", "draw call", "crate"];
 static QT_VERSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Qt 6\.\d+").expect("static regex"));
+/// What two uses of one phrasing differ in: a quoted value and a number.
+/// Compiled once: every one of the ledger's steps, over 100,000, is asked.
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*""#).expect("static regex"));
+static NUMBER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"-?\d+(\.\d+)?").expect("static regex"));
 const MAX_QML_LINES: usize = 25;
 /// The file a doc string is given as: `Given the file "bin/cargo":`.
 static FILE_STEP: LazyLock<Regex> =
@@ -85,9 +90,8 @@ fn feature_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn shape(step: &str) -> String {
-    let q = Regex::new(r#""[^"]*""#).expect("static regex");
-    let n = Regex::new(r"-?\d+(\.\d+)?").expect("static regex");
-    n.replace_all(&q.replace_all(step, "\"…\""), "N")
+    NUMBER
+        .replace_all(&QUOTED.replace_all(step, "\"…\""), "N")
         .into_owned()
 }
 
@@ -141,7 +145,11 @@ pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
     let mut report = Report::default();
     let mut files = Vec::new();
     feature_files(features_dir, &mut files);
-    let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+    let mut shapes = BTreeSet::new();
+    // How many definitions a step's text matches. Asking every pattern is
+    // slow, and most steps are written many times over, a background's once
+    // for each scenario.
+    let mut definitions: HashMap<String, usize> = HashMap::new();
 
     for path in files {
         let rel = path
@@ -258,11 +266,15 @@ pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
                 report.verified += 1;
             }
             for step in background.iter().copied().chain(&s.steps) {
-                *shapes.entry(shape(&step.value)).or_default() += 1;
-                let hits = patterns
-                    .iter()
-                    .filter(|re| re.is_match(&step.value))
-                    .count();
+                let hits = definitions.get(&step.value).copied().unwrap_or_else(|| {
+                    shapes.insert(shape(&step.value));
+                    let hits = patterns
+                        .iter()
+                        .filter(|re| re.is_match(&step.value))
+                        .count();
+                    definitions.insert(step.value.clone(), hits);
+                    hits
+                });
                 let backlog = tags
                     .iter()
                     .any(|t| *t == "backlog" || t.starts_with("backlog-"));
@@ -343,6 +355,26 @@ mod tests {
         for needle in ["`# Sources:`", "Qt version", "no step definition", "egui"] {
             assert!(r.contains(needle), "missing {needle:?} in:\n{r}");
         }
+    }
+
+    #[test]
+    fn a_step_written_again_is_reported_again() {
+        let d = tmp("again");
+        write(
+            d.path(),
+            "a.feature",
+            "# Sources:\n#   x\n@ljos-only\nFeature: F\n  Background:\n    Given nothing defines this\n\n  Scenario: s\n    When \"A.qml\" is loaded\n    When \"B.qml\" is loaded\n\n  Scenario: t\n    When \"A.qml\" is loaded\n\n  @backlog\n  Scenario: u\n    When \"A.qml\" is loaded\n",
+        );
+        let twice = r##"
+            #[when(regex = r#"^"([^"]+)" is loaded$"#)]
+            #[when(regex = r#"^"A.qml" is loaded$"#)]
+        "##;
+        let r = lint(d.path(), twice);
+        let count = |what: &str| r.errors.iter().filter(|e| e.contains(what)).count();
+        assert_eq!(count("no step definition"), 2, "{:?}", r.errors);
+        assert_eq!(count("2 step definitions match"), 3, "{:?}", r.errors);
+        // The backlog scenario's background step is only planned.
+        assert_eq!((r.planned_steps, r.distinct_steps), (1, 2));
     }
 
     #[test]
