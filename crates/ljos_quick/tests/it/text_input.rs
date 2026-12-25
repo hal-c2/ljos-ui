@@ -182,7 +182,7 @@ fn a_held_cursor_stays_shown_until_it_is_let_go() {
     focus(&e, &mut s, input);
     assert_eq!(wait(&mut s), 0, "the hidden half");
 
-    ljos_quick::hold_cursor_blink(&e, true);
+    assert!(!ljos_quick::hold_cursor_blink(&e, true), "none held them");
     assert_eq!(e.next_timer_deadline(), None);
     assert_eq!(wait(&mut s), 1, "held shown");
     focus(&e, &mut s, root);
@@ -191,7 +191,7 @@ fn a_held_cursor_stays_shown_until_it_is_let_go() {
     assert_eq!(e.next_timer_deadline(), None);
     assert_eq!(wait(&mut s), 1, "one that appears is held too");
 
-    ljos_quick::hold_cursor_blink(&e, false);
+    assert!(ljos_quick::hold_cursor_blink(&e, false), "they were held");
     assert!(e.next_timer_deadline().is_some());
     s.frame(&e, clock.now());
     assert_eq!(rects(&s, input).len(), 1);

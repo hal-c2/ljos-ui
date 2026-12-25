@@ -2234,6 +2234,21 @@ fn a_blinking_cursor_shows_focus_however_slow_the_machine() {
     assert_eq!(report.codes(), ["focus-indicator-missing"], "\n{report}");
 }
 
+/// A host that holds the cursors itself, to take pictures around the
+/// audit, still has them held after it.
+#[test]
+fn cursors_are_held_after_an_audit_only_if_they_were_before() {
+    let options = Options::desktop();
+    assert!(options.act);
+    for held in [false, true] {
+        let e = engine();
+        let mut s = mount(&e, &page(""));
+        ljos_quick::hold_cursor_blink(&e, held);
+        audit(&e, &mut s, Time::ZERO, &options);
+        assert_eq!(ljos_quick::hold_cursor_blink(&e, false), held);
+    }
+}
+
 const TICKER: &str = "import QtQuick
 Item {
     width: 200; height: 100
