@@ -279,10 +279,16 @@ impl WebEngineView {
         Some(resolved)
     }
 
-    /// A URL was written, and whoever listens has heard of it. One that a
-    /// binding gives is not told here: [`go_next`] waits for its listeners.
+    /// A URL was written, and whoever listens has heard of it, or hears of
+    /// it when the batch it was written in ends. One that a binding gives
+    /// is not told here: [`go_next`] waits for its listeners.
     fn url_given(cx: &Cx<'_>, _url: PropIndex) {
-        url_heard(cx.engine, cx.this);
+        let (e, me) = (cx.engine, cx.this);
+        if e.graph().batching() {
+            e.after_heard(move |e| url_heard(e, me));
+        } else {
+            url_heard(e, me);
+        }
     }
 
     fn take_dev_tools_view(cx: &Cx, tools: Option<ObjectId>) -> Option<Option<ObjectId>> {
@@ -2200,6 +2206,50 @@ mod tests {
         .unwrap();
         e.graph().set(from, Value::from(B));
         assert_eq!(went(&e, &told), ["stop", B]);
+    }
+
+    /// The binding runs as it is read, by a script or by another binding,
+    /// and its listeners wait for the end of the batch, as those of a URL
+    /// written do.
+    #[test]
+    fn a_url_stopped_as_its_change_in_a_batch_is_heard_is_gone_to() {
+        let ways = ["written", "read", "read by a binding"];
+        let all = ways.map(|how| {
+            let e = Engine::new();
+            let (view, told) = view_at_a(&e);
+            let from = bound_url(&e, view, &told);
+            let (other, _) = view_at_a(&e);
+            e.bind(other, WebEngineView::URL.index, move |e| {
+                Value::from(url_of(e, view).as_str())
+            })
+            .unwrap();
+            let stops = Rc::new(Cell::new(true));
+            let on = Rc::clone(&stops);
+            e.connect_by_name(view, "urlChanged", move |e, _| {
+                if on.get() {
+                    e.invoke_by_name(view, "stop", &[]).unwrap();
+                }
+            })
+            .unwrap();
+            e.batch(|| match how {
+                "written" => go(&e, view, B),
+                "read" => {
+                    e.graph().set(from, Value::from(B));
+                    assert_eq!(url_of(&e, view), B);
+                }
+                _ => {
+                    e.graph().set(from, Value::from(B));
+                    assert_eq!(url_of(&e, other), B);
+                }
+            });
+            let heard = went(&e, &told).join(" ");
+            // The batch is over: a stop drops what it gave.
+            stops.set(false);
+            e.batch(|| go(&e, view, C));
+            e.invoke_by_name(view, "stop", &[]).unwrap();
+            format!("{how}: {heard}, {}", went(&e, &told).join(" "))
+        });
+        assert_eq!(all, ways.map(|how| format!("{how}: stop {B}, stop")));
     }
 
     #[test]

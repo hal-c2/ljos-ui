@@ -1,7 +1,7 @@
 //! The graph itself. See the crate docs for the algorithm.
 
 use alloc::boxed::Box;
-use alloc::collections::{BinaryHeap, VecDeque};
+use alloc::collections::{BTreeSet, BinaryHeap, VecDeque};
 use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::{format, vec, vec::Vec};
@@ -620,9 +620,8 @@ struct Inner<V> {
     /// Work put off until a node that was computing has its value, with
     /// the node it waits for.
     after: Vec<(NodeId, Box<dyn FnOnce()>)>,
-    /// Work put off until a flush is done, with the depth of the flush
-    /// ([`Graph::after_flush`]).
-    after_flush: Vec<(u32, Box<dyn FnOnce()>)>,
+    /// Work put off until a flush is done ([`Graph::after_flush`]).
+    after_flush: Vec<PutOff>,
     /// The node whose freshly computed value is being announced. A mark
     /// that travels back to it closes a dependency cycle.
     wave_origin: Option<NodeId>,
@@ -814,6 +813,8 @@ impl<V: Clone + 'static> Graph<V> {
         };
         if outermost && !crate::panicking() {
             self.flush();
+            // Where nothing was queued, no flush ran what waited for it.
+            self.run_after_flush(1);
             if !lifted {
                 self.freeze_waiting();
             }
@@ -951,6 +952,14 @@ impl<V: Clone + 'static> Drop for BatchLift<'_, V> {
         i.batch_depth += self.1;
         i.lifted -= self.1;
     }
+}
+
+/// Work put off until a flush is done ([`Graph::after_flush`]): one no
+/// deeper than `depth`, that runs the queue `level` or one below it.
+struct PutOff {
+    depth: u32,
+    level: usize,
+    f: Box<dyn FnOnce()>,
 }
 
 struct FlushGuard<'g, V: Clone + 'static>(&'g Graph<V>);
@@ -3980,7 +3989,7 @@ impl<V: Clone + 'static> Graph<V> {
             self.update(n);
         }
         drop(walk);
-        self.run_after_flush();
+        self.run_after_flush(0);
         self.dispatch_diagnostics();
     }
 
@@ -3990,28 +3999,46 @@ impl<V: Clone + 'static> Graph<V> {
     /// that is over once whoever listens to the property has heard of its
     /// value. In a handler that makes a change of its own, that change's
     /// effects are the ones waited for, not the handler's.
+    ///
+    /// A binding also runs because it is read, before the effects of the
+    /// change that reached it: inside a [`Graph::batch`], which holds them
+    /// back, or in an effect of a change made since. `f` waits for those
+    /// effects then: for the batch to end, or for the flush that has them.
     pub fn after_flush(&self, f: impl FnOnce() + 'static) {
-        let depth = self.inner.borrow().flush_depth;
-        if depth == 0 {
+        let mut i = self.inner.borrow_mut();
+        let top = i.queues.len() - 1;
+        let level = i.listeners_level(top);
+        let batching = i.batch_depth > 0;
+        if i.flush_depth == 0 && !batching && level == top {
+            drop(i);
             f();
-        } else {
-            let mut i = self.inner.borrow_mut();
-            i.after_flush.push((depth, Box::new(f)));
+            return;
         }
+        // No flush is under way, or a batch holds back the next one: the
+        // one waited for is still to come, a level further in.
+        let to_come = batching || i.flush_depth == 0;
+        let depth = i.flush_depth + u32::from(to_come);
+        i.after_flush.push(PutOff {
+            depth,
+            level,
+            f: Box::new(f),
+        });
     }
 
     /// What waited for the flush that is ending, in the order it was put
-    /// off, and what a flush within it left as it unwound.
-    fn run_after_flush(&self) {
+    /// off, and what a flush within it left as it unwound. `further` is 1
+    /// for the flush a batch ends with, once it is over.
+    fn run_after_flush(&self, further: u32) {
         loop {
             let f = {
-                let mut g = self.inner.borrow_mut();
-                let i = &mut *g;
-                let depth = i.flush_depth;
-                let Some(at) = i.after_flush.iter().position(|(d, _)| *d >= depth) else {
+                let mut i = self.inner.borrow_mut();
+                let depth = i.flush_depth + further;
+                let top = i.queues.len() - 1;
+                let over = |p: &PutOff| p.depth >= depth && p.level >= top;
+                let Some(at) = i.after_flush.iter().position(over) else {
                     return;
                 };
-                i.after_flush.remove(at).1
+                i.after_flush.remove(at).f
             };
             f();
         }
@@ -5137,6 +5164,36 @@ impl<V: Clone + 'static> Inner<V> {
         });
         room::push(&mut self.scopes[scope].nodes, n);
         Ok(n)
+    }
+
+    /// The lowest queue that has an effect still to hear of the binding
+    /// that is computing, through other bindings too: `top`, the one that
+    /// is filled now, when no lower one has any.
+    fn listeners_level(&self, top: usize) -> usize {
+        let mut level = top;
+        // All there is to find is on the one level.
+        if top == 0 {
+            return level;
+        }
+        let mut next: Vec<NodeId> = self.eval_stack.last().copied().into_iter().collect();
+        let mut seen = BTreeSet::new();
+        while let Some(n) = next.pop() {
+            for edge in self.nodes.get(n).into_iter().flat_map(|n| &n.observers) {
+                // What the change did not reach, or has heard, passes
+                // nothing on.
+                let Some(node) = self.nodes.get(edge.node) else {
+                    continue;
+                };
+                if node.state == NodeState::Clean || !seen.insert(edge.node) {
+                    continue;
+                }
+                if node.flags.has(Flags::QUEUED) {
+                    level = level.min(node.queued_level as usize);
+                }
+                next.push(edge.node);
+            }
+        }
+        level
     }
 
     /// Pops the next runnable root, parking frozen ones and enforcing the
