@@ -21,7 +21,7 @@
 //! two must give the same.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::format;
 use alloc::string::ToString;
 use alloc::vec;

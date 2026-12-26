@@ -12,7 +12,7 @@
 //! reads as `undefined`.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::rc::Rc;

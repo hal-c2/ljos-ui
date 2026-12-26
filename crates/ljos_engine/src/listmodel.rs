@@ -20,7 +20,7 @@
 //! the reset, layout, column and header signals are there but never sent.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;

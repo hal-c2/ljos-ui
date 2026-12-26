@@ -1,12 +1,28 @@
 //! The `f64` and `f32` functions std has and core does not, from `libm`,
 //! for a build without the standard library. A module that calls them
-//! imports [`FloatExt`] only then (`#[cfg(not(feature = "std"))]`): with std
-//! the inherent methods are the ones called.
+//! imports [`FloatExt`] with [`float_methods!`], and only then
+//! (`#[cfg(not(feature = "std"))]`): with std the inherent methods are the
+//! ones called.
 //!
 //! Each is the function std documents for the method, so script and binding
 //! arithmetic means the same on a device. Where std gives no exact answer
 //! (the transcendental functions, `powi`), a device may differ from a
 //! desktop in the last bit, as two desktops' C libraries may.
+
+/// Imports [`FloatExt`] into the module it is called in.
+///
+/// A build without `std` for a system that has one (the memory gate's) finds
+/// std's own methods all the same, which leaves the import unused there. This
+/// is the one place that allows it, and only there: on a target with no
+/// system (`check:nostd`'s) a module that imports the trait and calls none of
+/// its methods is still told so.
+macro_rules! float_methods {
+    () => {
+        #[cfg_attr(not(target_os = "none"), allow(unused_imports))]
+        use $crate::float::FloatExt as _;
+    };
+}
+pub(crate) use float_methods;
 
 pub(crate) trait FloatExt: Sized {
     fn floor(self) -> Self;

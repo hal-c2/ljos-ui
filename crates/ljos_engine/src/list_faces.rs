@@ -23,7 +23,7 @@
 //! over `children[i]` costs one entry per step, not a copy of the list.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::format;
 #[cfg(feature = "js")]
 use alloc::rc::Rc;

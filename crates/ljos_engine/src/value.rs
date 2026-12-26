@@ -25,7 +25,7 @@
 //!   comparison has them.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;

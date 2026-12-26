@@ -15,7 +15,7 @@
 
 use crate::collections::{HashMap, HashSet};
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::{Rc, Weak};
