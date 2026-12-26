@@ -620,6 +620,9 @@ struct Inner<V> {
     /// Work put off until a node that was computing has its value, with
     /// the node it waits for.
     after: Vec<(NodeId, Box<dyn FnOnce()>)>,
+    /// Work put off until a flush is done, with the depth of the flush
+    /// ([`Graph::after_flush`]).
+    after_flush: Vec<(u32, Box<dyn FnOnce()>)>,
     /// The node whose freshly computed value is being announced. A mark
     /// that travels back to it closes a dependency cycle.
     wave_origin: Option<NodeId>,
@@ -1117,6 +1120,7 @@ impl<V: Clone + 'static> Graph<V> {
                 mark_stack: Vec::new(),
                 eval_stack: Vec::new(),
                 after: Vec::new(),
+                after_flush: Vec::new(),
                 wave_origin: None,
                 walks: 0,
                 settling: Vec::new(),
@@ -3976,7 +3980,41 @@ impl<V: Clone + 'static> Graph<V> {
             self.update(n);
         }
         drop(walk);
+        self.run_after_flush();
         self.dispatch_diagnostics();
+    }
+
+    /// Runs `f` when the effects of the change that is spreading have run,
+    /// those that change something else in their turn included: at once
+    /// when none is spreading. For what a binding's evaluation sets off
+    /// that is over once whoever listens to the property has heard of its
+    /// value. In a handler that makes a change of its own, that change's
+    /// effects are the ones waited for, not the handler's.
+    pub fn after_flush(&self, f: impl FnOnce() + 'static) {
+        let depth = self.inner.borrow().flush_depth;
+        if depth == 0 {
+            f();
+        } else {
+            let mut i = self.inner.borrow_mut();
+            i.after_flush.push((depth, Box::new(f)));
+        }
+    }
+
+    /// What waited for the flush that is ending, in the order it was put
+    /// off, and what a flush within it left as it unwound.
+    fn run_after_flush(&self) {
+        loop {
+            let f = {
+                let mut g = self.inner.borrow_mut();
+                let i = &mut *g;
+                let depth = i.flush_depth;
+                let Some(at) = i.after_flush.iter().position(|(d, _)| *d >= depth) else {
+                    return;
+                };
+                i.after_flush.remove(at).1
+            };
+            f();
+        }
     }
 
     /// Tells the [`Kind::Told`] nodes a change reached, before the

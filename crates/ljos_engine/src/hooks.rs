@@ -270,6 +270,20 @@ impl Engine {
         });
     }
 
+    /// Does `f` once whoever listens has heard of the change that is
+    /// spreading: at once when none is. A property's setter that a binding
+    /// runs learns this way when its handlers are done, as the property's
+    /// [`GivenHook`](crate::meta::GivenHook) tells for a value written.
+    pub fn after_heard(&self, f: impl FnOnce(&Engine) + 'static) {
+        let weak = Rc::downgrade(&self.inner);
+        self.inner.graph.after_flush(move || {
+            if let Some(inner) = weak.upgrade() {
+                let e = Engine::from_inner(inner);
+                e.untrack(|| f(&e));
+            }
+        });
+    }
+
     /// Runs `f` as part of the change the binding of `prop` is making
     /// ([`ljos_reactive::Graph::as_change_of`]). For what an interceptor
     /// does with a binding's value once it is given

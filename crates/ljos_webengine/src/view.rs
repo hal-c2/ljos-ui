@@ -279,9 +279,10 @@ impl WebEngineView {
         Some(resolved)
     }
 
-    /// Whoever listens has heard of the URL written.
+    /// A URL was written, and whoever listens has heard of it. One that a
+    /// binding gives is not told here: [`go_next`] waits for its listeners.
     fn url_given(cx: &Cx<'_>, _url: PropIndex) {
-        let _ = cx.with_mut(|v: &mut Self| v.run.writing = false);
+        url_heard(cx.engine, cx.this);
     }
 
     fn take_dev_tools_view(cx: &Cx, tools: Option<ObjectId>) -> Option<Option<ObjectId>> {
@@ -575,9 +576,12 @@ fn go_next(e: &Engine, me: ObjectId, url: String) {
         v.run.asks
     });
     let Ok(ask) = ask else { return };
+    if e.graph().binding_evaluating() {
+        e.after_heard(move |e| url_heard(e, me));
+    }
     e.call_at(e.now(), move |e| {
+        url_heard(e, me);
         let goes = e.with_mut::<WebEngineView, _>(me, |v| {
-            v.run.writing = false;
             let goes = ask > v.run.ran;
             v.run.ran = v.run.ran.max(ask);
             goes
@@ -586,6 +590,12 @@ fn go_next(e: &Engine, me: ObjectId, url: String) {
             navigate(e, me, &url);
         }
     });
+}
+
+/// Whoever listens has heard of the URL written: a `stop()` from here on
+/// is meant for it.
+fn url_heard(e: &Engine, me: ObjectId) {
+    let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.writing = false);
 }
 
 /// A URL written and not gone to yet is dropped: the view is where it was.
@@ -2032,6 +2042,53 @@ mod tests {
         })
         .unwrap();
         go(&e, view, B);
+        assert_eq!(went(&e, &told), ["stop", B]);
+    }
+
+    /// Binds the view's `url` to what is written to the node it gives. The
+    /// view went to [`A`], which it was given first.
+    fn bound_url(e: &Engine, view: ObjectId, told: &Told) -> ljos_engine::NodeId {
+        let from = e.graph().root();
+        let from = e.graph().property(from, Value::from(A)).unwrap();
+        e.bind(view, WebEngineView::URL.index, move |e| e.graph().get(from))
+            .unwrap();
+        assert_eq!(went(e, told), [A]);
+        from
+    }
+
+    /// A URL a binding gives is dropped as one written is.
+    #[test]
+    fn a_bound_url_that_changed_is_dropped_by_what_drops_a_written_one() {
+        for (method, heard) in [("stop", "stop"), ("reload", "reload"), ("goBack", "back")] {
+            let e = Engine::new();
+            let (view, told) = view_at_a(&e);
+            let from = bound_url(&e, view, &told);
+            let back = Event::Navigation {
+                back: true,
+                forward: false,
+            };
+            apply(&e, view, back);
+            e.graph().set(from, Value::from(B));
+            assert_eq!(url_of(&e, view), B);
+            e.invoke_by_name(view, method, &[]).unwrap();
+            assert_eq!(url_of(&e, view), A, "{method}");
+            assert_eq!(went(&e, &told), [heard]);
+            // What the binding gives after that is gone to.
+            e.graph().set(from, Value::from(C));
+            assert_eq!(went(&e, &told), [C], "{method}");
+        }
+    }
+
+    #[test]
+    fn a_bound_url_stopped_as_its_own_change_is_heard_is_gone_to() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let from = bound_url(&e, view, &told);
+        e.connect_by_name(view, "urlChanged", move |e, _| {
+            e.invoke_by_name(view, "stop", &[]).unwrap();
+        })
+        .unwrap();
+        e.graph().set(from, Value::from(B));
         assert_eq!(went(&e, &told), ["stop", B]);
     }
 

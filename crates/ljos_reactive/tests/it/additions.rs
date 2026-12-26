@@ -599,6 +599,65 @@ fn work_put_off_runs_when_the_computing_node_has_its_value() {
 }
 
 #[test]
+fn work_put_off_until_a_change_is_heard_runs_after_its_effects() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let r = g.root();
+    let input = g.property(r, 1).unwrap();
+    let log = Rc::new(RefCell::new(Vec::new()));
+
+    // No change is spreading: it runs where it is asked for.
+    let l = log.clone();
+    g.after_flush(move || l.borrow_mut().push("now".to_string()));
+    assert_eq!(*log.borrow(), ["now"]);
+
+    // Put off by the binding, for whoever listens to it.
+    let (l, weak) = (log.clone(), Rc::downgrade(&g));
+    let bound = g
+        .binding(r, 0, move |g| {
+            let v = g.get(input);
+            let l = l.clone();
+            let put_off = move || l.borrow_mut().push(format!("{v} is heard"));
+            weak.upgrade().unwrap().after_flush(put_off);
+            v
+        })
+        .unwrap();
+    let l = log.clone();
+    g.effect(r, move |g| {
+        l.borrow_mut().push(format!("first hears {}", g.get(bound)));
+    })
+    .unwrap();
+    // The last listener changes the input itself, once: that change is
+    // heard before the one it was made in is over.
+    let (l, weak) = (log.clone(), Rc::downgrade(&g));
+    g.effect(r, move |g| {
+        let v = g.get(bound);
+        l.borrow_mut().push(format!("last hears {v}"));
+        if v == 2 {
+            weak.upgrade().unwrap().set(input, 3);
+            l.borrow_mut().push("last is done".to_string());
+        }
+    })
+    .unwrap();
+    log.borrow_mut().clear();
+
+    g.set(input, 2);
+    let log = log.borrow();
+    let at = |what: &str| {
+        let mut all = log.iter().enumerate().filter(|(_, l)| *l == what);
+        let (i, _) = all.next().unwrap_or_else(|| panic!("no {what}: {log:?}"));
+        assert!(all.next().is_none(), "{what} twice: {log:?}");
+        i
+    };
+    assert!(at("first hears 3") < at("3 is heard"), "{log:?}");
+    // The one that made it hears once its own run is over.
+    assert!(at("last hears 3") < at("2 is heard"), "{log:?}");
+    assert!(at("first hears 2") < at("2 is heard"), "{log:?}");
+    assert!(at("last is done") < at("2 is heard"), "{log:?}");
+    assert_eq!(log.last().map(String::as_str), Some("2 is heard"));
+    g.check_invariants().unwrap();
+}
+
+#[test]
 fn asking_whether_a_property_is_set_is_a_tracked_read() {
     let g: Graph<i64> = Graph::new();
     let r = g.root();
