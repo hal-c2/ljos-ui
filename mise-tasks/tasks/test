@@ -2,8 +2,8 @@
 #MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, a task run by its path answers --help before it builds anything and takes its flags as mise reads them or refuses, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
 set -euo pipefail
 # What the caller's shell says is not what is tested: a workflow to read the
-# pin from, a git repository to work in.
-unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD LJOS_FEATURES_KEEP \
+# pin from, a git repository to work in, how long a shared target keeps builds.
+unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD LJOS_FEATURES_KEEP LJOS_SETS_KEPT_DAYS \
   GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
   GIT_COMMON_DIR GIT_NAMESPACE GIT_PREFIX GIT_CEILING_DIRECTORIES GIT_DISCOVERY_ACROSS_FILESYSTEM \
   GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
@@ -22,6 +22,15 @@ trap 'rm -rf "$real"' EXIT
 mkdir "$real/tmp"
 ln -s "$real/tmp" "$real/link"
 export TMPDIR="$real/link/"
+# Nor is anything built into, or read from, the target the caller builds into.
+# A target several checkouts share is cleaned once a day by the first cargo a
+# task runs, which asks cargo where it builds first (remove_old_builds): a
+# stand-in noted that question as a run of its own, so a check that nothing was
+# built failed on the days the caller's target was due. This one was cleaned
+# just now, and a task that asks for no other finds it.
+export CARGO_TARGET_DIR="$real/target"
+mkdir -p "$CARGO_TARGET_DIR/ljos-checkouts"
+: >"$CARGO_TARGET_DIR/ljos-checkouts/.swept"
 
 failed=0
 ok() { printf 'ok    %s\n' "$1"; }
@@ -282,24 +291,42 @@ fixture="$root/crates/ljos_web/fixtures/returns"
 mkdir -p "$fixture"
 printf '# the root lock (stand-in)\nversion = 4\n' >"$root/Cargo.lock"
 # Run as another project's task hands it down (an agent started by its `mise
-# run`): the task is named by its own path, not by that one.
+# run`): the task is named by its own path, not by that one. It builds into
+# the target given, else into this test's own.
 with_check_wasm() {
   : >"$rust/cargo.log"
-  PATH="$rust:$PATH" MISE_TASK_NAME=agents MISE_TASK_FILE="$real/other/mise-tasks/agents" \
+  CARGO_TARGET_DIR="${1:-$CARGO_TARGET_DIR}" PATH="$rust:$PATH" MISE_TASK_NAME=agents MISE_TASK_FILE="$real/other/mise-tasks/agents" \
     bash "$root/mise-tasks/check/wasm" 2>&1
 }
 grep -v '^wasm32-unknown-unknown$' "$rust/targets" >"$rust/targets.kept" || true
 cp "$rust/targets" "$rust/targets.all"
 cp "$rust/targets.kept" "$rust/targets"
-if out="$(with_check_wasm)"; then
-  bad "check:wasm passed on a Rust without the wasm32-unknown-unknown target" "$out"
+# In a target due for its daily cleanup as well: what the cleanup asks cargo
+# (metadata) is no build.
+mkdir -p "$real/due/ljos-checkouts"
+for target in "$CARGO_TARGET_DIR" "$real/due"; do
+  what="check:wasm without the wasm target"
+  [ "$target" != "$real/due" ] || what="$what, in a target due for its cleanup,"
+  if out="$(with_check_wasm "$target")"; then
+    bad "$what passed" "$out"
+    continue
+  fi
+  builds="$(grep -v -e '^--version$' -e '^metadata ' "$rust/cargo.log" || true)"
+  want="check:wasm: Rust $(rust_pin version) has no wasm32-unknown-unknown target: run mise run setup, or rustup target add wasm32-unknown-unknown --toolchain $(rust_pin version)"
+  if [ -n "$builds" ]; then
+    bad "$what ran cargo for more than its version and its metadata:" "$builds" "and said:" "$out"
+  elif [ "$(printf '%s\n' "$out" | tail -1)" != "$want" ]; then
+    bad "$what did not end with the one line that says how to get it" "gave: $out" "not:  $want"
+  else
+    ok "$what says in one line how to get it, and builds nothing"
+  fi
+done
+if grep -q '^metadata ' "$rust/cargo.log"; then
+  ok "a target due for its cleanup has cargo asked where it builds"
+elif ! command -v python3 >/dev/null 2>&1; then
+  ok "no python3 here, so no target is cleaned"
 else
-  case "$(printf '%s\n' "$out" | tail -1):$(grep -vc '^--version$' "$rust/cargo.log" || true)" in
-    "check:wasm: Rust $(rust_pin version) has no wasm32-unknown-unknown target: run mise run setup, or rustup target add wasm32-unknown-unknown --toolchain $(rust_pin version)":0)
-      ok "check:wasm without the wasm target says in one line how to get it, and builds nothing" ;;
-    *) bad "check:wasm without the wasm target did not stop with the one line before building" "$out
-cargo: $(cat "$rust/cargo.log")" ;;
-  esac
+  bad "the target made due for its cleanup was not: cargo was not asked where it builds" "cargo: $(cat "$rust/cargo.log")"
 fi
 cp "$rust/targets.all" "$rust/targets"
 if out="$(with_check_wasm)" && grep -q 'check -p ljos_syntax --target wasm32-unknown-unknown' "$rust/cargo.log"; then
@@ -2797,6 +2824,15 @@ else
 fi
 
 # --- The checkout is as it was ---------------------------------------------------
+
+# The caller's target too: a task of this checkout that asks for no target
+# still finds this test's own.
+out="$(bash -c '. mise-tasks/_lib/env.sh && printf %s "$CARGO_TARGET_DIR"' 2>&1)" || true
+if [ "$out" = "$real/target" ]; then
+  ok "the tasks tasks:test runs build into a target of its own"
+else
+  bad "a task tasks:test runs builds into another target than the test's own" "gave: $out" "not:  $real/target"
+fi
 
 if [ -s "$guard/refused" ]; then
   bad "tasks:test asked git to fetch or to change submodules (refused)" "$(cat "$guard/refused")"
