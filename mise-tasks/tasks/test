@@ -2272,6 +2272,37 @@ else
   echo "note  no cargo runs here: two checkouts in one target are left out"
 fi
 
+# Where sccache runs the rustc of a checkout's own crates, sccache is asked
+# again with rustc alone, which it can cache; any other wrapper is not run
+# twice. A wrapper is known by the name of its program, so these are copies of
+# the shell, which run what they are given as their child, as sccache runs what
+# it cannot cache. This rustc says whether it is sccache that reads it.
+mkdir "$real/wrapped"
+cat >"$real/wrapped/rustc" <<'EOF_RUSTC'
+#!/bin/sh
+by="$(ps -o comm= -p $$)"
+case "${by##*/}" in sccache) by=sccache ;; *) by=itself ;; esac
+printf '%s:' "$by" "$@"
+exit 3
+EOF_RUSTC
+chmod +x "$real/wrapped/rustc"
+for wrapper in sccache other; do cp "$(command -v bash)" "$real/wrapped/$wrapper"; done
+if [ "$("$real/wrapped/sccache" -c 'echo runs' 2>/dev/null)" = runs ]; then
+  # wrapped <program>: what rustc says, and how it ends, when <program> wraps it
+  wrapped() {
+    env -u BASH_ENV "$real/wrapped/$1" -c '"$0" "$@"; exit $?' \
+      "$ljos_root/scripts/workspace-rustc" "$real/wrapped/rustc" --crate-name "a b"
+    echo "$?"
+  }
+  out="$(wrapped sccache)"
+  if [ "$out" = "sccache:--crate-name:a b:3" ]; then ok "sccache is asked again for a checkout's own crates, with rustc alone"; else bad "sccache around a checkout's own rustc gave: $out"; fi
+  out="$(wrapped other)"
+  if [ "$out" = "itself:--crate-name:a b:3" ]; then ok "a wrapper that is not sccache runs once around a checkout's own rustc"; else bad "a wrapper around a checkout's own rustc gave: $out"; fi
+else
+  echo "note  a copy of the shell does not run here: what wraps a checkout's own rustc is left out"
+fi
+rm -r "$real/wrapped"
+
 # The MCP server runs cargo test itself in the project it authors: it gets
 # the settings of the project's main checkout, [env] too, whether it was
 # built or named (LJOS_BIN). This stand-in says what it got.
