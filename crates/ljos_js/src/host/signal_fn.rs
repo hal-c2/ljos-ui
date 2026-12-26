@@ -11,6 +11,7 @@
 use rquickjs::{Exception, Function, Object, Value, qjs};
 
 use super::{HostState, JsHost, Scope, SignalDef, raw_accessor, raw_entry, raw_in, raw_out};
+use crate::objects::wrapper_id;
 use crate::{JsFault, JsRef, JsValue};
 
 /// The signal an object of the class emits: its opaque.
@@ -299,8 +300,11 @@ impl<'js> Scope<'js> {
                     return Err(Exception::throw_message(&ctx, "JS host was dropped"));
                 };
                 let scope = Scope { ctx, state };
-                let of = scope.from_value(&of)?;
-                let Some(obj) = scope.object_of(&of) else {
+                // Asked of its class: turned into a value of the host's, an
+                // array is read whole, and one in itself is refused.
+                // SAFETY: the class is this runtime's, and `of` is live.
+                let obj = unsafe { wrapper_id(scope.state.wrapper_class, of.as_raw()) };
+                let Some(obj) = obj else {
                     return Ok(Value::new_undefined(scope.ctx.clone()));
                 };
                 let read = read(&scope, obj, signal as u32)?;
