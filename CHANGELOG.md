@@ -140,7 +140,8 @@ The rest is in `git log`.
   for which of them are written.
 - A type attaches only what it declares itself, as in Qt: `RowLayout` is a
   `Layout`, and `RowLayout.fillWidth` is undefined where it had `Layout`'s
-  value. So is `TreeView.view`. A file that gives one a value is refused
+  value. So is `TreeView.view`, and `item["RowLayout"]` by a name worked
+  out as the program runs. A file that gives one a value is refused
   in a build with Qt's type table and warned of in one without, naming the
   type that attaches it (`Layout.fillWidth`). A type written in QML still
   attaches what the type it is made from does.

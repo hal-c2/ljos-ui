@@ -5130,20 +5130,11 @@ pub(crate) fn store_in(
     write_access(&mut *h.native, &mut h.dynamic, &access, v)
 }
 
-/// The type among `attacher` and its bases that says what is attached, as
-/// the key of what it attaches. A type declared in QML attaches what the
-/// type it is made from does, and the same object: `ScrollBar.vertical`
-/// names one object whether `ScrollBar` is the template or a style's
-/// `ScrollBar.qml`. A face attaches what the type it faces does, and the
-/// same object, so the key is never the face's own.
+/// What `attacher` attaches, and the key an object keeps it by: that of the
+/// type that says so ([`MetaObject::attacher`](crate::MetaObject)).
 fn attaching(attacher: &MetaRef) -> Option<(crate::meta::AttachedTypeId, fn() -> MetaRef)> {
-    attacher.chain().find_map(|m| {
-        if m.face_of().is_some() {
-            return None;
-        }
-        let key = crate::meta::AttachedTypeId(core::ptr::from_ref(m) as usize);
-        m.attached.map(|make| (key, make))
-    })
+    let by = attacher.attacher()?;
+    Some((by.attached_id(), by.attached?))
 }
 
 /// What a watch does when its property changes, for every handler: the

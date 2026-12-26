@@ -227,3 +227,23 @@ Feature: Attached properties in expressions
       Then the property "rows" of "root" is "boolean"
       And the property "more" of "root" is "boolean"
       And the property "line" of "root" is "undefined"
+
+    Scenario: Nor does an object have it by the type's name, written or worked out as it runs
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+        Item {
+          objectName: "root"
+          property string key: "ScrollBar"
+          property var worked: ["Layout", "RowLayout", "ColumnLayout", "GridLayout", "StackLayout"].map(name => typeof first[name]?.fillWidth)
+          property var written: [typeof first.Layout?.fillWidth, typeof first.RowLayout?.fillWidth]
+          property bool styled: typeof flick[key].vertical === "object" && flick[key] === flick.ScrollBar
+          Item { id: first }
+          Flickable { id: flick }
+        }
+        """
+      Then the property "worked" of "root" is ["boolean", "undefined", "undefined", "undefined", "undefined"]
+      And the property "written" of "root" is ["boolean", "undefined"]
+      And the property "styled" of "root" is true

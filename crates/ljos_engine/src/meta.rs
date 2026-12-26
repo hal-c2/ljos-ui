@@ -802,6 +802,19 @@ impl MetaObject {
         core::iter::successors(Some(self), |m| m.base.as_deref())
     }
 
+    /// The type that says what `Name.` of this one attaches, if anything
+    /// does. A type declared in QML attaches what the first type under it
+    /// that is not does, and the same object: `ScrollBar.vertical` names one
+    /// object whether `ScrollBar` is the template or a style's
+    /// `ScrollBar.qml`. A face attaches what the type it faces does, so it
+    /// is never the face itself. A built type has only what it says itself:
+    /// `RowLayout` is a `Layout` and attaches nothing, as in Qt.
+    pub(crate) fn attacher(&self) -> Option<&MetaObject> {
+        self.chain()
+            .find(|m| m.declared.is_none() && m.face_of().is_none())
+            .filter(|m| m.attached.is_some())
+    }
+
     /// [`MetaRef::type_id`], of a description at hand.
     pub(crate) fn attached_id(&self) -> AttachedTypeId {
         AttachedTypeId(core::ptr::from_ref(self) as usize)

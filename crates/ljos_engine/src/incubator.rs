@@ -1355,8 +1355,7 @@ impl Engine {
     }
 
     fn attached_by_type(&self, obj: ObjectId, meta: &MetaRef) -> Option<ObjectId> {
-        // A type written in QML attaches what the type it is made from does.
-        meta.chain().find_map(|m| m.attached)?;
+        meta.attacher()?;
         self.attached_object(obj, meta).ok()
     }
 
@@ -1774,7 +1773,7 @@ impl Engine {
         // `Layout.fillWidth: true` in a PropertyChanges is its target's.
         if self.foreign_keeper(id).is_some()
             && let Ok(meta) = self.type_meta(&inst.file, &at.ty)
-            && meta.chain().any(|m| m.attached.is_some())
+            && meta.attacher().is_some()
         {
             for a in &at.members.assignments {
                 self.keep_foreign_literal_of(inst, id, &[], a, Some(meta.clone()));
