@@ -3,15 +3,24 @@
 #MISE dir="{{config_root}}"
 #USAGE arg "[project]" help="Project directory the server authors, from where mise was started (default: this repository)"
 # .mcp.json runs this too, so an editor or agent gets the same server as
-# `mise run mcp`. It builds `ljos`, then becomes it. The server speaks
-# JSON-RPC on stdout, so everything else (this script's word on which way it
-# built, the build's own output) goes to stderr.
+# `mise run mcp`. The server speaks JSON-RPC on stdout, so everything else
+# (this script's word on which way it built, the build's own output) goes to
+# stderr.
+#
+# A client waits some 30 s for a server to answer, and a build takes longer.
+# So scripts/mcp_front.py answers first, and starts this script again
+# (LJOS_MCP_BEHIND=1) at the first call that needs the server: that one builds
+# `ljos`, then becomes it. How the build goes, and the compiler's error where
+# it fails, is what the tool `ljos_build` says. A session that uses no tool
+# builds nothing.
 #
 # Where the build goes is target_dir's (mise-tasks/_lib/env.sh), as for every
 # task, in cargo's own order: CARGO_TARGET_DIR, else CARGO_BUILD_TARGET_DIR,
 # else the build.target-dir cargo's settings name, else the main checkout's
 # target/ (a linked worktree shares it rather than growing a build of its
-# own); target_dir is where that order is kept. LJOS_BIN names a server
+# own); target_dir is where that order is kept. The checkout's own crates are
+# kept apart there from another checkout's (own_crates, env.sh), so the server
+# is made of this one's sources. LJOS_BIN names a server
 # built already and skips the build. LJOS_BUILD_WRAPPER names a program the
 # build runs through (one that queues builds machine-wide, say); it wraps the
 # build only, never the server, which runs for the whole session.
@@ -60,12 +69,29 @@ else
   noted_export CARGO_TARGET_DIR "$target"
 fi
 
+# become <server>: the server, in place of this script. Its own cargo runs
+# build the project, so a checkout of Ljós there has its own crates' name and
+# not this one's (own_crates).
+become() {
+  case "${RUSTC_WORKSPACE_WRAPPER-}" in */scripts/workspace-rustc) unset RUSTC_WORKSPACE_WRAPPER ;; esac
+  export_settings "$served" env
+  own_crates "$project" "$target"
+  exec "$1" mcp --project "$project"
+}
+
 if [ -n "${LJOS_BIN:-}" ]; then
   [ -x "$LJOS_BIN" ] || die "mcp: LJOS_BIN is $LJOS_BIN, which is not a program"
   say "starting $LJOS_BIN, built already (LJOS_BIN)"
-  export_settings "$served" env
-  exec "$LJOS_BIN" mcp --project "$project"
+  become "$LJOS_BIN"
 fi
+
+if [ -z "${LJOS_MCP_BEHIND:-}" ] && command -v python3 >/dev/null 2>&1; then
+  # What the last server built for this checkout listed, one file for each.
+  kept="$target/ljos-mcp/$(printf '%s' "$checkout" | cksum | tr ' ' '-').json"
+  export LJOS_MCP_BEHIND=1
+  exec python3 "$ljos_root/scripts/mcp_front.py" --kept "$kept" -- bash "$ljos_root/mise-tasks/mcp" "$project"
+fi
+unset LJOS_MCP_BEHIND
 
 # The settings file config_args writes lives until the build is over, or
 # until this stops before it (exec runs no trap).
@@ -89,6 +115,12 @@ unset -f cargo
 build=(cargo build --quiet -p ljos_cli --bin ljos
   --message-format=json-render-diagnostics --target-dir "$target"
   ${config_args[@]+"${config_args[@]}"})
+# The checkout's own crates, not another's that builds into the same target:
+# among the arguments, for the same build wrapper.
+own_crates "$checkout" "$target"
+case "${RUSTC_WORKSPACE_WRAPPER-}" in
+  "$checkout"/*) build+=(--config "build.rustc-workspace-wrapper=\"$RUSTC_WORKSPACE_WRAPPER\"") ;;
+esac
 # The toolchain is the one the checkout pins, not whichever cargo is first
 # on PATH.
 if [ -f "$checkout/mise.toml" ] && command -v mise >/dev/null 2>&1; then
@@ -111,10 +143,10 @@ cd "$checkout"
 # come, not once the build is over (grep flushes each line, as the reader of
 # stderr is a pipe more often than a terminal).
 status=0
-messages="$("${build[@]}" | tee >({ grep --line-buffered -v -e '^{"reason":' -e '^$' || true; } >&2))" || status=$?
+# Its stdin is not the client's: what comes there is for the server.
+messages="$("${build[@]}" </dev/null | tee >({ grep --line-buffered -v -e '^{"reason":' -e '^$' || true; } >&2))" || status=$?
 settings_gone
 [ "$status" -eq 0 ] || die "mcp: the build of ljos failed"
 server="$(printf '%s\n' "$messages" | cargo_executable)"
 [ -n "$server" ] && [ -x "$server" ] || die "mcp: the build named no ljos program it made"
-export_settings "$served" env
-exec "$server" mcp --project "$project"
+become "$server"
