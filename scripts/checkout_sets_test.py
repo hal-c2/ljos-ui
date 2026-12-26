@@ -68,8 +68,8 @@ class Sweep(unittest.TestCase):
             if unit in path.name
         }
 
-    def sweep(self, days: float = 14):
-        removed, freed, all_free = cs.sweep(self.target, days, NOW)
+    def sweep(self, days: float = 14, build: Path | None = None):
+        removed, freed, all_free = cs.sweep(self.target, build or self.target, days, NOW)
         return {Path(c).name for c in removed}, freed, all_free
 
     def test_a_checkout_that_is_gone_loses_its_builds_and_no_other_does(self):
@@ -112,6 +112,41 @@ class Sweep(unittest.TestCase):
         self.assertEqual(self.sweep(), (set(), 0, True))
         self.assertEqual(self.left(), {THEIRS})
 
+    def test_a_build_directory_apart_from_the_target_is_looked_through(self):
+        self.target = self.root / "inner"
+        self.build("debug", "part", OURS, "ours", days=40)
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        self.target = self.root / "target"
+        self.mark("ours", 0)
+        self.mark("theirs", 40)
+        self.assertEqual(self.sweep(build=self.root / "inner"), ({"theirs"}, mock.ANY, True))
+        self.target = self.root / "inner"
+        self.assertEqual(self.left(), {OURS})
+
+    def test_a_checkout_whose_marks_are_in_another_target_is_not_idle(self):
+        inner, target = self.root / "inner", self.target
+        self.target = inner
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        self.target = target
+        self.mark("ours", 0)
+        self.assertEqual(self.sweep(build=inner)[0], set())
+        (self.root / "theirs/scripts/workspace-rustc").unlink()
+        self.assertEqual(self.sweep(build=inner)[0], {"theirs"})
+
+    def test_a_checkout_used_again_before_the_lock_was_had_keeps_its_builds(self):
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        self.mark("theirs", 40)
+        locked = cs.locked
+
+        def used_meanwhile(profile):
+            self.mark("theirs", 0)
+            return locked(profile)
+
+        with mock.patch.object(cs, "locked", used_meanwhile):
+            self.assertEqual(self.sweep(), (set(), 0, True))
+        self.assertEqual(self.left(), {THEIRS})
+        self.assertTrue((self.target / cs.CHECKOUTS / "theirs").exists())
+
     def test_a_directory_a_cargo_builds_in_is_left_alone(self):
         self.build("debug", "part", THEIRS, "theirs", days=40)
         self.build("release", "part", SCRIPT, "theirs", days=40)
@@ -147,10 +182,12 @@ class Sweep(unittest.TestCase):
 
     def test_what_cannot_be_removed_is_still_written_down(self):
         self.build("debug", "part", THEIRS, "theirs", days=40)
+        self.mark("theirs", 40)
         with mock.patch.object(cs, "remove", side_effect=PermissionError("not yours")):
             with redirect_stderr(io.StringIO()) as said:
                 self.assertEqual(self.sweep(), (set(), 0, True))
         self.assertIn("not yours", said.getvalue())
+        self.assertTrue((self.target / cs.CHECKOUTS / "theirs").exists())
         self.assertEqual(self.sweep()[0], {"theirs"})
         self.assertEqual(self.left(), set())
 
@@ -163,6 +200,15 @@ class Sweep(unittest.TestCase):
         self.sweep()
         self.assertEqual(self.left(), set())
         self.assertTrue((elsewhere / "kept").exists())
+
+    def test_a_place_that_is_a_link_is_not_followed(self):
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        elsewhere = self.root / "elsewhere"
+        (self.target / "debug/deps").rename(elsewhere)
+        (self.target / "debug/deps").symlink_to(elsewhere)
+        kept = sorted(elsewhere.iterdir())
+        self.assertEqual(self.sweep()[0], {"theirs"})
+        self.assertEqual(sorted(elsewhere.iterdir()), kept)
 
     def test_a_record_that_is_no_hash_removes_nothing(self):
         self.build("debug", "part", OURS, None)
@@ -192,6 +238,11 @@ class Sweep(unittest.TestCase):
         self.assertEqual(self.run_main("3"), "")
         with self.assertRaisesRegex(SystemExit, "not a number of days"):
             self.run_main("soon")
+
+    def test_off_removes_nothing(self):
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        self.assertEqual(self.run_main("off"), "")
+        self.assertEqual(self.left(), {THEIRS})
 
 
 if __name__ == "__main__":

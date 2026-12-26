@@ -8,7 +8,8 @@
 # crate's build script has a hash of its own, which OUT_DIR names. rustc names
 # the crate's directory below `incremental` by neither, so that is put in one
 # that is.
-checkout="${0%/scripts/workspace-rustc}"
+# Its path as env.sh marks it, however this file was named to cargo.
+checkout="$(CDPATH='' cd -- "${0%/*}/.." 2>/dev/null && pwd -P)"
 name='' hash='' out='' before=''
 for arg; do
   case "$before" in
@@ -20,7 +21,7 @@ for arg; do
 done
 # written <profile's directory> <hash>
 written() {
-  mkdir -p "$1/ljos-units" && printf '%s\n' "$checkout" >"$1/ljos-units/$2"
+  [ -n "$checkout" ] && mkdir -p "$1/ljos-units" && printf '%s\n' "$checkout" >"$1/ljos-units/$2"
 }
 if [ -n "$hash" ]; then
   case "$out" in
