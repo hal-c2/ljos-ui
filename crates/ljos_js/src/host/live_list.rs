@@ -479,19 +479,17 @@ unsafe extern "C" fn set(
                 if qjs::JS_ToFloat64(ctx, &raw mut n, value) < 0 {
                     return Err(rquickjs::Error::Exception);
                 }
-                if n != n.trunc() || n < 0.0 {
-                    return Ok(qjs::JS_UNDEFINED);
+                // Qt 6.11: its own words, for what is no whole number as well.
+                if n != n.trunc() || !(0.0..=f64::from(u32::MAX)).contains(&n) {
+                    return Err(rquickjs::Exception::throw_range(
+                        &scope.ctx,
+                        "Invalid list length.",
+                    ));
                 }
                 if n < f64::from(now) {
                     let out = host.list_truncate(scope, o, p, n as u32);
                     scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?;
                 } else if n > f64::from(now) {
-                    if n > f64::from(u32::MAX) {
-                        return Err(rquickjs::Exception::throw_range(
-                            &scope.ctx,
-                            "Invalid array length",
-                        ));
-                    }
                     let out = host.list_grow(scope, o, p, n as u32);
                     if !scope.back(out.map_err(|e| e.into_js(&scope.ctx)))? {
                         return Err(rquickjs::Exception::throw_type(&scope.ctx, NO_NULLS));

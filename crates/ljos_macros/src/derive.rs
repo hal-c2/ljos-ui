@@ -948,6 +948,19 @@ mod tests {
     }
 
     #[test]
+    fn nulls_is_for_a_list() {
+        let single: DeriveInput = syn::parse_quote! {
+            #[ljos(extends = QtObject)]
+            struct L {
+                #[ljos(base)] object: QtObject,
+                #[ljos(notify, nulls)] mark: i32,
+            }
+        };
+        let said = refused(&single);
+        assert!(said.contains("`nulls` is for a `list`"), "{said}");
+    }
+
+    #[test]
     fn a_hook_and_what_only_goes_with_one() {
         let hooked: DeriveInput = syn::parse_quote! {
             #[ljos(extends = QtObject)]

@@ -80,6 +80,24 @@ Feature: The list of a native type made longer, and put in another order
         | ButtonGroup | buttons         | Button | l.pop()      | ok: a    |
         | Pane        | contentChildren | Item   | l.length = 0 | ok: none |
 
+      Examples: A length no list can have
+        | type        | list        | entry      | act                   | seen                                 |
+        | Item        | states      | State      | l.length = 1e30       | RangeError: Invalid list length.: ab |
+        | Item        | states      | State      | l.length = 4294967296 | RangeError: Invalid list length.: ab |
+        | Item        | states      | State      | l.length = -1         | RangeError: Invalid list length.: ab |
+        | Item        | states      | State      | l.length = 1.5        | RangeError: Invalid list length.: ab |
+        | Item        | states      | State      | l.length = 2.5        | RangeError: Invalid list length.: ab |
+        | Item        | states      | State      | l.length = NaN        | RangeError: Invalid list length.: ab |
+        | Item        | children    | Item       | l.length = 1e30       | RangeError: Invalid list length.: ab |
+        | Item        | children    | Item       | l.length = -1         | RangeError: Invalid list length.: ab |
+        | Item        | children    | Item       | l.length = 1.5        | RangeError: Invalid list length.: ab |
+        | Item        | transitions | Transition | l.length = 1e30       | RangeError: Invalid list length.: ab |
+        | Item        | transitions | Transition | l.length = -1         | RangeError: Invalid list length.: ab |
+        | Item        | transitions | Transition | l.length = 1.5        | RangeError: Invalid list length.: ab |
+        | ButtonGroup | buttons     | Button     | l.length = 1e30       | RangeError: Invalid list length.: ab |
+        | ButtonGroup | buttons     | Button     | l.length = -1         | RangeError: Invalid list length.: ab |
+        | ButtonGroup | buttons     | Button     | l.length = 1.5        | RangeError: Invalid list length.: ab |
+
     # Qt 6.11.2 lets a write past the end of `states` go without a word, as it does for every
     # native list. 6.12.1 crashes there. Ljós does what 6.11.2 does.
     @qt-diverges
