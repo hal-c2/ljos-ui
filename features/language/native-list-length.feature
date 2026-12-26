@@ -188,6 +188,20 @@ Feature: The list of a native type made longer, and put in another order
         | Item | transitions | Transition | l.splice(0, 1, i) | a ibc    |
         | Item | transitions | Transition | l.splice(0, 1)    | a bc     |
 
+      Examples: An unshift, which only a list with room for a null takes
+        | type              | list            | entry           | act               | seen                                            |
+        | Item              | transitions     | Transition      | l.unshift(i)      | TypeError: List doesn't append null objects abc |
+        | Item              | transitions     | Transition      | l.unshift(i, i)   | TypeError: List doesn't append null objects abc |
+        | Item              | transitions     | Transition      | l.unshift()       | 3 abc                                           |
+        | ParallelAnimation | animations      | NumberAnimation | l.unshift(i)      | TypeError: List doesn't append null objects abc |
+        | ParallelAnimation | animations      | NumberAnimation | l.unshift(i, i)   | TypeError: List doesn't append null objects abc |
+        | Item              | transform       | Rotation        | l.unshift(i)      | TypeError: List doesn't append null objects abc |
+        | ButtonGroup       | buttons         | Button          | l.unshift(i)      | TypeError: List doesn't append null objects abc |
+        | Pane              | contentChildren | Item            | l.unshift(i)      | TypeError: List doesn't append null objects abc |
+        | Transition        | animations      | NumberAnimation | l.unshift(i)      | 4 iabc                                          |
+        | Transition        | animations      | NumberAnimation | l.unshift(i, i)   | 5 iiabc                                         |
+        | Transition        | animations      | NumberAnimation | l.splice(0, 0, i) | none iabc                                       |
+
     # Qt sorts `buttons` and `contentChildren` by replacing one entry after the other. An entry
     # that is in the list already is not put in again, so sorting three leaves two, or one. Ljós
     # keeps all of them.
