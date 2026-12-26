@@ -81,7 +81,7 @@ pub use budget::{FrameBudget, SliceBudget};
 #[cfg(target_has_atomic = "ptr")]
 pub use counting_alloc::{
     AllocStats, AllocTag, AllocUse, CountingAlloc, RuntimeWork, RuntimeWorkCounter, TagGuard,
-    runtime_thread, runtime_work, set_alloc_counter,
+    runtime_work, set_alloc_counter,
 };
 pub use fault::{Fault, JsErrorInfo};
 pub use frame_scheduler::{

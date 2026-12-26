@@ -247,6 +247,8 @@ loader's cache, compiled code's tables and site caches, timers, the painter and 
 watch, the host and its band buffer. The program's start, input and clock run in App scopes, and the
 runtime's work inside them marks itself as the runtime's (`RuntimeWork`), so none of it escapes the
 budget. An object an effect makes (a repeater's delegate) counts as the runtime's, which errs high.
+On a host with threads a scope is that of the thread that opened it: any other thread is the
+runtime's unless it opens an App scope of its own. The gate has one thread.
 
 One run on 2026-12-22 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 
