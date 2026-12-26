@@ -87,7 +87,14 @@
 //! before whoever read the property goes on. Bindings that replace each
 //! other without end are stopped at the cap effects have, and reported as a
 //! loop. Effects that keep re-dirtying each other are capped per flush
-//! ([`Diagnostic::RerunLimit`]).
+//! ([`Diagnostic::RerunLimit`]), unless the round they go goes through a
+//! binding: what they write is what the binding reads, and what they read
+//! follows from it. No mark can follow such a loop, since a write in an
+//! effect is no edge, so who writes what is kept for the last rounds before
+//! the cap, and the binding found there is held for the rest of the flush
+//! and reported as a loop. Who writes from an effect of its own what a
+//! binding may read, and wants the loop ended at the first round as Qt ends
+//! it, does so in [`Graph::as_change_of`].
 //!
 //! **Frozen scopes.** An effect owned by a frozen scope is parked when its
 //! turn comes. It stays dirty, so further changes coalesce; on thaw it runs
@@ -132,6 +139,7 @@ extern crate std;
 
 mod graph;
 mod sparse;
+mod trace;
 mod types;
 
 /// Whether this thread is unwinding from a panic, when the graph must not
