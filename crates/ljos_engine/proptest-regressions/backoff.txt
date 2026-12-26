@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc d2c40e00e8430c611ffb1f8a433188faeb7d3193951d38d54e4663606ee84b7b # shrinks to ops = [Fill, Read]
+cc 4080c989f4b64f05ef1c8cc4003dbc526634fc738c9e3d706664b321941e74cc # shrinks to ops = [Fill, Read, Wait(0), Read, Wait(1000), Fill, Fill, Fill, Fill, Fill, Fill, Fill, Fill, Wait(0), Wait(26799), Wait(25416), Read]
