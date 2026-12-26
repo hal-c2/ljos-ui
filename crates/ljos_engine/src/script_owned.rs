@@ -73,13 +73,15 @@ impl Engine {
     /// `obj`, given to the scripts by [`Engine::give_to_script`], was
     /// handed to them (a signal's argument): it lives on while a script
     /// keeps it, as a value a handler is given does, and goes at the end
-    /// of the turn when none took it up, since then none ever will.
+    /// of the turn when none took it up, since then none ever will. One
+    /// put in the `data` of an object meanwhile is that object's own
+    /// ([`Engine::adopt`]), and goes with it.
     pub fn leave_to_scripts(&self, obj: ObjectId) {
         let held = self.is_script_owned(obj)
             && self
                 .js()
                 .is_ok_and(|js| js.host.script_holds(obj_to_u64(obj)));
-        if !held {
+        if !held && self.owner(obj).is_none() {
             self.destroy_at_turn_end(obj);
         }
     }
@@ -417,9 +419,11 @@ impl Engine {
     }
 
     /// No script holds `obj`, so it goes at the end of the turn, as one
-    /// none took up does.
+    /// none took up does, unless an object has adopted it.
     pub fn leave_to_scripts(&self, obj: ObjectId) {
-        self.destroy_at_turn_end(obj);
+        if self.owner(obj).is_none() {
+            self.destroy_at_turn_end(obj);
+        }
     }
 
     /// No object belongs to a script, so a property holds it as any other.

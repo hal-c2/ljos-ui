@@ -1360,7 +1360,18 @@ impl Engine {
     /// Moves `obj` to a new owner. Fails on a dead object or if `owner` is
     /// owned by `obj` (a cycle).
     pub fn set_owner(&self, obj: ObjectId, owner: Option<ObjectId>) -> Result<(), EngineError> {
-        let mut store = self.inner.store.borrow_mut();
+        if self.move_owner(obj, owner)? {
+            self.notify(obj, crate::qtqml::Timer::PARENT.index)?;
+        }
+        Ok(())
+    }
+
+    /// The whole of [`Engine::set_owner`] but for telling who follows the
+    /// `parent` of a `Timer`, which is the caller's to do last when this is
+    /// true: they may move `obj` on, or destroy the owner it had, and must
+    /// find it wholly its new owner's. A failure leaves all as it was.
+    fn move_owner(&self, obj: ObjectId, owner: Option<ObjectId>) -> Result<bool, EngineError> {
+        let store = self.inner.store.borrow();
         if !store.objects.contains_key(obj) {
             return Err(EngineError::DeadObject(obj));
         }
@@ -1377,24 +1388,8 @@ impl Engine {
                 cur = h.owner;
             }
         }
-        let old = core::mem::replace(&mut store.objects[obj].owner, owner);
-        if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
-            h.children.retain(|c| *c != obj);
-        }
-        if let Some(o) = owner {
-            room::push(&mut store.objects[o].children, obj);
-        }
-        self.inner
-            .owners_changed
-            .set(self.inner.owners_changed.get() + 1);
         let scope = store.objects[obj].scope;
-        let timer = downcast_chain_mut::<crate::qtqml::Timer>(&mut *store.objects[obj].native)
-            .map(|t| t.parent = owner)
-            .is_some();
         drop(store);
-        if timer {
-            self.notify(obj, crate::qtqml::Timer::PARENT.index)?;
-        }
         // The object's nodes and effects die with its new owner from now
         // on, as its native part does.
         if let Some(s) = scope {
@@ -1405,33 +1400,81 @@ impl Engine {
             };
             g.reparent_scope(s, parent)?;
         }
-        Ok(())
+        let mut store = self.inner.store.borrow_mut();
+        let old = core::mem::replace(&mut store.objects[obj].owner, owner);
+        if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
+            h.children.retain(|c| *c != obj);
+        }
+        if let Some(o) = owner {
+            room::push(&mut store.objects[o].children, obj);
+        }
+        self.inner
+            .owners_changed
+            .set(self.inner.owners_changed.get() + 1);
+        let timer = downcast_chain_mut::<crate::qtqml::Timer>(&mut *store.objects[obj].native)
+            .map(|t| t.parent = owner)
+            .is_some();
+        Ok(timer)
     }
 
     /// Makes `obj`, just put in a list of `holder`, `holder`'s own: it goes
     /// when `holder` does, and no longer with the owner it had or with the
     /// scripts that held it. One that `holder` is itself inside is left
-    /// with its owner, since a ring of owners has no first to go.
+    /// with its owner, since a ring of owners has no first to go. What a
+    /// maker still shows goes with that too ([`Engine::goes_with_maker`]).
     pub fn adopt(&self, obj: ObjectId, holder: ObjectId) -> Result<(), EngineError> {
         let had = self.owner(obj);
         if had == Some(holder) {
             return Ok(());
         }
-        match self.set_owner(obj, Some(holder)) {
+        let timer = match self.move_owner(obj, Some(holder)) {
             Err(EngineError::WrongType { .. }) => return Ok(()),
-            done => done?,
+            moved => moved?,
+        };
+        let mut shown = false;
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
+            if h.flags.contains(ObjectFlags::JS_OWNED) {
+                h.flags.remove(ObjectFlags::JS_OWNED);
+                h.flags.insert(ObjectFlags::SCRIPT_MAY_DESTROY);
+            }
+            shown = h.flags.contains(ObjectFlags::GOES_WITH_MAKER);
+            h.flags.remove(ObjectFlags::GOES_WITH_MAKER);
         }
-        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj)
-            && h.flags.contains(ObjectFlags::JS_OWNED)
-        {
-            h.flags.remove(ObjectFlags::JS_OWNED);
-            h.flags.insert(ObjectFlags::SCRIPT_MAY_DESTROY);
-        }
-        // The lists of the owner it had may still have it.
         if let Some(had) = had {
+            // The lists of the owner it had may still have it.
             self.note_listed(obj, had);
+            if shown {
+                self.destroy_with(obj, had);
+            }
+        }
+        if timer {
+            self.notify(obj, crate::qtqml::Timer::PARENT.index)?;
         }
         Ok(())
+    }
+
+    /// Has `obj`, which `maker` made and shows as its own (what a `Loader`
+    /// loaded, an object of an `Instantiator`), go when `maker` does even
+    /// once another object has [adopted](Engine::adopt) it. Until one does,
+    /// that takes no more than a flag.
+    // Qt 6.11: these two destroy what they made themselves, whoever has it.
+    pub fn goes_with_maker(&self, obj: ObjectId, maker: ObjectId) {
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj)
+            && h.owner == Some(maker)
+        {
+            h.flags.insert(ObjectFlags::GOES_WITH_MAKER);
+            return;
+        }
+        // Put in the `data` of another as it was being made.
+        self.destroy_with(obj, maker);
+    }
+
+    /// Destroys `obj` when `maker`, which no longer owns it, is destroyed.
+    fn destroy_with(&self, obj: ObjectId, maker: ObjectId) {
+        // Refused only when one of the two is gone.
+        let _ = self.connect_to(maker, crate::SignalIndex::DESTROYED, obj, move |e, _| {
+            e.destroy(obj);
+        });
     }
 
     /// The Item parent. Inside a binding or effect the read is tracked:

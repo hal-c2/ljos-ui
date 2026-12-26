@@ -795,6 +795,95 @@ fn an_adopted_object_goes_with_its_new_holder_and_a_ring_is_left_alone() {
     assert!(!e.is_alive(made));
 }
 
+/// A `Timer` of `owner`'s, and how often an effect of its that reads the
+/// width of `other` ran.
+fn timer_with_effect(
+    e: &ljos_engine::Engine,
+    owner: ljos_engine::ObjectId,
+    other: ljos_engine::ObjectId,
+) -> (ljos_engine::ObjectId, Rc<Cell<i32>>) {
+    let timer = e
+        .create_native(ljos_engine::Timer::default(), Some(owner))
+        .unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let r = runs.clone();
+    e.effect_in(timer, move |e| {
+        e.read(other, Item::WIDTH.index);
+        r.set(r.get() + 1);
+    })
+    .unwrap();
+    (timer, runs)
+}
+
+#[test]
+fn who_hears_of_a_timers_new_parent_may_move_it_on() {
+    let e = engine();
+    let (first, second, third) = (rect(&e), rect(&e), rect(&e));
+    let other = rect(&e);
+    let (timer, runs) = timer_with_effect(&e, first, other);
+    e.watch(timer, ljos_engine::Timer::PARENT.index, move |e, v| {
+        if v.as_object() == Some(second) {
+            e.adopt(timer, third).unwrap();
+        }
+    })
+    .unwrap();
+    e.adopt(timer, second).unwrap();
+    assert_eq!(e.owner(timer), Some(third));
+    assert_eq!(e.children(third), [timer]);
+    assert_eq!(
+        e.graph().scope_parent(e.object_scope(timer).unwrap()),
+        e.object_scope(third),
+        "what runs for it goes with the same object as it does"
+    );
+
+    e.destroy_now(second);
+    e.set(other, Item::WIDTH, 5.0).unwrap();
+    assert_eq!(runs.get(), 2, "its effect is still there");
+    e.destroy_now(third);
+    assert!(!e.is_alive(timer));
+    e.graph().check_invariants().unwrap();
+}
+
+#[test]
+fn who_hears_of_a_timers_new_parent_may_destroy_the_old_one() {
+    let e = engine();
+    let (first, second) = (rect(&e), rect(&e));
+    let other = rect(&e);
+    let (timer, runs) = timer_with_effect(&e, first, other);
+    e.watch(timer, ljos_engine::Timer::PARENT.index, move |e, _| {
+        e.destroy_now(first);
+    })
+    .unwrap();
+    e.adopt(timer, second).unwrap();
+    assert!(!e.is_alive(first));
+    assert_eq!(e.owner(timer), Some(second));
+    e.set(other, Item::WIDTH, 5.0).unwrap();
+    assert_eq!(runs.get(), 2, "its effect did not go with the old one");
+    e.destroy_now(second);
+    assert!(!e.is_alive(timer));
+    e.graph().check_invariants().unwrap();
+}
+
+#[test]
+fn an_object_its_maker_shows_goes_with_its_maker_too() {
+    for adopted_first in [false, true] {
+        for gone in [0, 1] {
+            let e = engine();
+            let (maker, holder) = (rect(&e), rect(&e));
+            let made = e.create_by_name("Test", "Item", Some(maker)).unwrap();
+            if adopted_first {
+                e.adopt(made, holder).unwrap();
+            }
+            e.goes_with_maker(made, maker);
+            e.adopt(made, holder).unwrap();
+            assert_eq!(e.owner(made), Some(holder));
+            e.destroy([maker, holder][gone]);
+            e.process_deferred_deletes();
+            assert!(!e.is_alive(made), "{adopted_first} {gone}");
+        }
+    }
+}
+
 /// Finds the change signal of a property (test helper).
 trait IntoSignal {
     fn into_signal(

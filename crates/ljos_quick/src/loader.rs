@@ -982,6 +982,7 @@ fn finish<K: Loads>(
     };
     match made {
         Ok(obj) => {
+            e.goes_with_maker(obj, me);
             K::adopt(e, me, obj);
             set::<K>(e, me, K::ITEM, Value::Object(obj));
             if current() {

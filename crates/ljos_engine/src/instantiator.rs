@@ -68,6 +68,7 @@ impl Host {
 
 impl DelegateHost for Host {
     fn added(&self, engine: &Engine, index: usize, object: ObjectId) {
+        engine.goes_with_maker(object, self.0);
         self.first(engine);
         let _ = engine.emit_by_name(
             self.0,
