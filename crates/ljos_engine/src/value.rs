@@ -1169,6 +1169,16 @@ impl Value {
         }
     }
 
+    /// The one name of the member `name` of the type `ty`, which whatever
+    /// tells members apart goes by: `font.size` is Ljós's name for
+    /// `font.pixelSize`.
+    pub fn member_key<'n>(ty: &TypeTag, name: &'n str) -> &'n str {
+        match name {
+            "size" if *ty == TypeTag::Font => "pixelSize",
+            name => name,
+        }
+    }
+
     /// Whether a value of the type `ty` has a member `name`, one that can
     /// only be read (`isValid` of a coordinate) too.
     pub(crate) fn shows_member(ty: &TypeTag, name: &str) -> bool {

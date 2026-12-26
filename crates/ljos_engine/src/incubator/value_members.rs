@@ -172,21 +172,13 @@ pub(super) struct Given {
 impl Given {
     /// The member `name` of a `ty` starts again, as a new object's does.
     pub(super) fn forget(&mut self, ty: &TypeTag, name: &str) {
-        let name = own_name(ty, name);
+        let name = Value::member_key(ty, name);
         self.members.retain(|(n, _)| *n != name);
     }
 
     /// The whole value is given no more; its members may be.
     pub(super) fn forget_whole(&mut self) {
         self.whole = None;
-    }
-}
-
-/// `font.size` is Ljós's name for `font.pixelSize`.
-fn own_name<'n>(ty: &TypeTag, name: &'n str) -> &'n str {
-    match name {
-        "size" if *ty == TypeTag::Font => "pixelSize",
-        name => name,
     }
 }
 
@@ -234,7 +226,7 @@ impl ValueMembers {
     /// The member `name` is `v` from now on, whatever it was bound to.
     pub(crate) fn fix(&mut self, name: &str, v: Value) {
         self.going.edited = true;
-        let name = own_name(&self.ty, name);
+        let name = Value::member_key(&self.ty, name);
         self.bound.retain(|b| b.name != name);
         match &mut self.start {
             Start::Value(on) => {
@@ -251,7 +243,7 @@ impl ValueMembers {
     /// value the member takes, it stays what it is.
     pub(crate) fn follow(&mut self, name: &str, give: Give) {
         self.going.edited = true;
-        let name = own_name(&self.ty, name);
+        let name = Value::member_key(&self.ty, name);
         // On a value, a member given as it is is part of the value.
         let fixed = self.fixed.iter().position(|(n, _)| *n == name);
         let mut last = fixed.map(|at| self.fixed.remove(at).1);
@@ -294,7 +286,7 @@ impl ValueMembers {
         self.next_id = id.wrapping_add(1);
         Bound {
             id,
-            name: Atom::new(own_name(&self.ty, name)),
+            name: Atom::new(Value::member_key(&self.ty, name)),
             give,
             last: None,
             refused: None,
@@ -318,13 +310,13 @@ impl ValueMembers {
     /// Whether the member `name` is lent to `by`, and nothing has taken it
     /// from that since.
     pub(crate) fn is_lent_to(&self, name: &str, by: &Rc<RefCell<BindingFn>>) -> bool {
-        let name = own_name(&self.ty, name);
+        let name = Value::member_key(&self.ty, name);
         self.bound.iter().any(|b| b.name == name && b.is_by(by))
     }
 
     /// Whether the member `name` follows anything of its own.
     pub(crate) fn binds(&self, name: &str) -> bool {
-        let name = own_name(&self.ty, name);
+        let name = Value::member_key(&self.ty, name);
         self.bound.iter().any(|b| b.name == name)
     }
 
@@ -332,7 +324,7 @@ impl ValueMembers {
     /// own.
     fn take(&mut self, name: &str, shown: &Value) -> Own {
         self.going.edited = true;
-        let name = own_name(&self.ty, name);
+        let name = Value::member_key(&self.ty, name);
         if let Some(at) = self.bound.iter().position(|b| b.name == name) {
             return Own::Bound(self.bound.remove(at));
         }
@@ -385,7 +377,7 @@ impl ValueMembers {
 
     fn clear(&mut self, name: &str) {
         self.going.edited = true;
-        let name = own_name(&self.ty, name);
+        let name = Value::member_key(&self.ty, name);
         self.fixed.retain(|(n, _)| *n != name);
         self.bound.retain(|b| b.name != name);
     }
@@ -968,7 +960,7 @@ impl Engine {
                     continue;
                 }
                 gave = true;
-                if let Some(own) = self.give_lent(obj, prop, &a.name, Own::Given(v)) {
+                if let Some(own) = self.give_lent(obj, prop, ty, &a.name, Own::Given(v)) {
                     members.borrow_mut().put_back(&a.name, own);
                 }
             } else {
@@ -979,9 +971,9 @@ impl Engine {
         for pb in &m.bindings {
             if Value::has_member(ty, &pb.name) {
                 let code = self.reload_code(inst, pb.expr);
-                if self.is_lent(obj, prop, &pb.name) {
+                if self.is_lent(obj, prop, ty, &pb.name) {
                     let own = members.borrow_mut().binding(&pb.name, Give::Code(code));
-                    self.give_lent(obj, prop, &pb.name, Own::Bound(own));
+                    self.give_lent(obj, prop, ty, &pb.name, Own::Bound(own));
                 } else {
                     members.borrow_mut().follow(&pb.name, Give::Code(code));
                 }
