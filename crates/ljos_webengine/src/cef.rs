@@ -2169,8 +2169,12 @@ impl Shared {
     }
 
     /// One more of what the blank page waits for came; once all have,
-    /// the view's first page loads.
+    /// the view's first page loads, unless the view has let this browser go
+    /// meanwhile: it closes, but may have its blank page still.
     fn boot_step(&self, step: impl FnOnce(&mut Boot)) {
+        if self.closing.load(Ordering::Relaxed) {
+            return;
+        }
         let next = {
             let mut boot = Self::lock(&self.boot);
             if boot.done() {
@@ -6042,6 +6046,27 @@ mod tests {
         shared.begins_with("https://a.example/");
         let boot = Shared::lock(&shared.boot);
         assert_eq!(boot.scripts.len(), 1);
+        assert_eq!(boot.url.as_deref(), Some("https://a.example/"));
+    }
+
+    /// The last answer is counted in a task, and the view may close or show
+    /// another browser before that runs.
+    #[test]
+    fn a_first_page_held_as_its_browser_closes_never_goes() {
+        let engine = Engine::new();
+        let shared = Arc::new(shared_of(&engine));
+        shared.begins_with("javascript:void 0");
+        shared.begins_with("https://a.example/");
+        Shared::lock(&shared.boot).untold = 1;
+        shared.boot_step(|b| b.loaded = true);
+        assert!(shared.booting());
+        let page = CefPage {
+            shared: Arc::clone(&shared),
+        };
+        page.close();
+        shared.boot_step(|b| b.untold -= 1);
+        let boot = Shared::lock(&shared.boot);
+        assert_eq!(boot.scripts, ["javascript:void 0"]);
         assert_eq!(boot.url.as_deref(), Some("https://a.example/"));
     }
 
