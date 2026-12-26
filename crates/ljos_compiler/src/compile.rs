@@ -3543,34 +3543,6 @@ pub(crate) const VALUE_TYPES: &str = "__ljos_valueTypes";
 /// cast to one of these gives a value of the type or nothing.
 pub(crate) const VALUE_TYPES_ASSERTED: &str = "__ljos_valueTypesAsserted";
 
-/// The value types a script of Qt's QML can name, those of `QtQml`.
-const QML_VALUE_TYPES: &[&str] = &[
-    "bool", "date", "double", "int", "point", "real", "rect", "regexp", "size", "string", "url",
-    "var", "variant",
-];
-
-/// What `QtQuick` has beside [`QML_VALUE_TYPES`].
-const QUICK_VALUE_TYPES: &[&str] = &[
-    "color",
-    "font",
-    "matrix4x4",
-    "quaternion",
-    "vector2d",
-    "vector3d",
-    "vector4d",
-];
-
-/// Whether `module`, one of Qt's, gives a script the value type `name`.
-fn has_value_type(module: &str, name: &str) -> bool {
-    match module {
-        "QtQml" => QML_VALUE_TYPES.contains(&name),
-        "QtQuick" | "QtQuick.Window" => {
-            QML_VALUE_TYPES.contains(&name) || QUICK_VALUE_TYPES.contains(&name)
-        }
-        _ => false,
-    }
-}
-
 /// The global that gives what a type attached to an object. The engine
 /// defines it.
 pub(crate) const ATTACHED: &str = "__ljos_att";

@@ -14,8 +14,8 @@ use ljos_syntax::Span;
 
 use super::{
     Compiler, HELD, PLACE, PLACE_OF, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
-    VALUE_TYPES_ASSERTED, block, has_value_type, held, import_source, is_key_name,
-    is_script_source, or_throw, read_or_throw, the_type, type_name, value_in,
+    VALUE_TYPES_ASSERTED, block, held, import_source, is_key_name, is_script_source, or_throw,
+    read_or_throw, the_type, type_name, value_in,
 };
 use crate::{
     Code, Diagnostic,
@@ -139,7 +139,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // Several imports may share the one name.
         let through = free.chain.first().filter(|name| {
             self.types.namespaces(&free.name).any(
-                |source| matches!(source, Source::Module(module) if has_value_type(module, name)),
+                |source| matches!(source, Source::Module(module) if qt_types::has_value_type(module, name)),
             )
         });
         let (name, members) = match through {
@@ -165,7 +165,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             && self.casts != js::As::Assertion
             && ["QtQml", "QtQuick", "QtQuick.Window"]
                 .iter()
-                .any(|module| has_value_type(module, name) && self.types.imports(module))
+                .any(|module| qt_types::has_value_type(module, name) && self.types.imports(module))
     }
 
     /// What has the value types for a script of the file.

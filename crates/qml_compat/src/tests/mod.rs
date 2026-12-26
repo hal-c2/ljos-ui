@@ -242,17 +242,94 @@ fn a_member_of_qt_does_not_hide_another() {
 }
 
 /// `rect` is a type to the scripts of such a file, and a function of
-/// Ljós's API in any other.
+/// Ljós's API in any other: what keeps the file is the name, where a script
+/// reads it.
 #[test]
 fn a_file_whose_scripts_name_the_value_types_is_kept() {
-    let source = "pragma ValueTypeBehavior: Addressable\nimport QtQuick\nItem { property var a: 1 as rect }\n";
-    let reasons = reasons(source, None, &no_locals);
-    assert!(
-        reasons
+    for (member, name) in [
+        ("property var a: 1 as rect", "rect"),
+        ("property var a: 1 as (string)", "string"),
+        ("property var a: parent instanceof point", "point"),
+        ("property var a: typeof color", "color"),
+        ("property var a: ({ size })", "size"),
+        ("property int size; function f() { size += 1 }", "size += 1"),
+        ("property int size; function f() { size++ }", "size++"),
+        ("function f(v) { [v = date] = []; return v }", "date"),
+        (
+            "Component.onCompleted: { const v = 1 as int; use(v) }",
+            "int;",
+        ),
+        ("Item { property Item b: Item { x: 1 as int } }", "int }"),
+        ("component Big: Item { x: 1 as real }", "real"),
+        (
+            "signal picked(string color); onPicked: () => { use(color) }",
+            "color) }",
+        ),
+        ("signal picked(string color); x: color ? 1 : 2", "color ?"),
+    ] {
+        let source =
+            format!("pragma ValueTypeBehavior: Addressable\nimport QtQuick\nItem {{ {member} }}\n");
+        let reasons = reasons(&source, None, &no_locals);
+        let named = reasons
             .iter()
-            .any(|reason| matches!(reason.cause, Cause::ValueTypesNamed)),
-        "{reasons:?}"
-    );
+            .find(|reason| matches!(reason.cause, Cause::ValueTypeNamed { .. }));
+        assert_eq!(
+            named.map(|reason| reason.at),
+            source.find(name),
+            "{member}: {reasons:?}"
+        );
+    }
+}
+
+/// The pragma alone keeps no file, nor does a name of a value type's that is
+/// not read as the type.
+#[test]
+fn a_file_that_names_no_value_type_is_lowered_under_any_pragma() {
+    for (pragma, import, root) in [
+        ("Addressable", "QtQuick", "Item {}"),
+        ("Addressable, Assertable", "QtQuick", "Item { width: 3 }"),
+        (
+            "Addressable, Inaddressable",
+            "QtQuick",
+            "Item { property var a: typeof size }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item { function f(a: rect): size { return null } }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item { property int size; function f() { size = 3 } }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item { property int size; function f(v) { [size] = v; ({ size } = v) } }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item { function f(size) { const date = size; return date } }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item { property string shown; signal picked(string color); onPicked: shown = color }",
+        ),
+        ("Addressable", "QtQuick", "Item { id: point }"),
+        // `color` is QtQuick's.
+        (
+            "Addressable",
+            "QtQml",
+            "QtObject { property int color; property int a: color }",
+        ),
+    ] {
+        let source = format!("pragma ValueTypeBehavior: {pragma}\nimport {import}\n{root}\n");
+        let reasons = reasons(&source, None, &no_locals);
+        assert!(reasons.is_empty(), "{pragma}, {root}: {reasons:?}");
+    }
 }
 
 /// An inline component, an object a property holds and the objects of a
