@@ -498,6 +498,29 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 6 errors
         """
 
+    # TypeScript 7.0.2: TS2783 at 3:69, 4:69, 5:81. Line 6 is accepted: a member is always there where any
+    # part of the intersection always has it.
+    Scenario: A spread of an intersection always overwrites the members any part of it always has
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Given = { a: number }
+        type May = { a?: number }
+        export function copy<T extends Given>(v: T & May): Given { return { a: 1, ...v } }
+        export function back<T extends May>(v: T & Given): Given { return { a: 1, ...v } }
+        export function two<T extends May, U extends Given>(v: T & U): Given { return { a: 1, ...v } }
+        export function both<T extends May>(v: T & May): Given { return { a: 1, ...v } }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:69: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:4:69: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:5:81: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript 7.0.2, as above: all accepted, as TypeScript lets a mutable array go where a wider
     # one is wanted. Ljós refuses that (ts-variance, docs/DIALECT.md) as it does beside no empty
     # array: the empty one takes its type from the object type the others fit, and they are held to
@@ -2856,6 +2879,32 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript 7.0.2: TS2590 at 3:21, 5:23, 7:43; TS2322 at 9:14. The other lines are accepted.
+    Scenario: A generic template given types that make too many strings of it is an error where they are given
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Six<T extends string> = `${T}${T}${T}${T}${T}${T}`
+        type Ten = "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
+        export const value: Six<Ten> = "wrong"
+        export function six<T extends string>(x: T): Six<T> { return `${x}${x}${x}${x}${x}${x}` }
+        export const called = six<Ten>("a")
+        export function more<T extends string>(x: T): Six<T> { return `${x}${x}${x}${x}${x}${x}` }
+        export const told = (ten: Ten): string => more(ten)
+        export const small: Six<"a" | "b"> = "aaaaab"
+        export const wrong: Six<"a"> = "wrong"
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:21: error: this template makes 1000000 types, more than the 100000 TypeScript makes a union of: write `string`, or a template of fewer holes [ts-forbidden]
+        objects.ts:5:23: error: this template makes 1000000 types, more than the 100000 TypeScript makes a union of: write `string`, or a template of fewer holes [ts-forbidden]
+        objects.ts:7:43: error: this template makes 1000000 types, more than the 100000 TypeScript makes a union of: write `string`, or a template of fewer holes [ts-forbidden]
+        objects.ts:9:14: error: `wrong` is `"aaaaaa"`; this gives it `"wrong"` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     # TypeScript: TS2322 at the `object` hole of 1, and at both holes of 2; 3 is accepted. A hole
     # of a type parameter does not keep the holes after it from being checked.
     Scenario: A template's holes after a type parameter's are checked too
@@ -3187,6 +3236,35 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:11:68: error: `zz` has no type: a string of `k${T}` has no member of that name [ts-no-any]
         2 files, 11 errors, 0 warnings
         ljos: 11 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 3:69, 5:71, 7:60, 10:73. The other lines are accepted: the text of a
+    # number, of `true` or of `false` is known, and is held to the case letter by letter (`1e+21`).
+    Scenario: A template of a type parameter goes where a case is wanted when the texts its constraint names are of the case
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function one<T extends 1>(x: `${T}`): Uppercase<string> { return x }
+        export function few<T extends 1 | -2>(x: `${T}`): Lowercase<string> { return x }
+        export function big<T extends 1e21>(x: `${T}`): Uppercase<string> { return x }
+        export function low<T extends 1e21>(x: `${T}`): Lowercase<string> { return x }
+        export function any<T extends number>(x: `${T}`): Uppercase<string> { return x }
+        export function num<T extends 1>(x: `${T}`): `${number}` { return x }
+        export function int<T extends 1>(x: `${T}`): `${bigint}` { return x }
+        export function yes<T extends true>(x: `${T}`): Lowercase<string> { return x }
+        export function bool<T extends boolean>(x: `${T}`): Lowercase<string> { return x }
+        export function loud<T extends boolean>(x: `${T}`): Uppercase<string> { return x }
+        export function within<T extends 1>(x: `a${T}`): `a${Uppercase<string>}` { return x }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:69: error: this function returns a string of `Uppercase<string>`; this gives it a string of `${T}` [ts-assign-type]
+        objects.ts:5:71: error: this function returns a string of `Uppercase<string>`; this gives it a string of `${T}` [ts-assign-type]
+        objects.ts:7:60: error: this function returns a string of `${bigint}`; this gives it a string of `${T}` [ts-assign-type]
+        objects.ts:10:73: error: this function returns a string of `Uppercase<string>`; this gives it a string of `${T}` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
         """
 
     # TypeScript 7.0.2: TS2322 at 9:14, 10:14, 11:35, 12:14, 13:14, 14:14, 15:14, 16:14, 17:14,
