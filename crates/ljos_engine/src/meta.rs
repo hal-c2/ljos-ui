@@ -34,7 +34,7 @@ use core::ops::Deref;
 
 use ljos_runtime::sync::{Lock, OnceLock};
 
-use crate::collections::FxHashMap;
+use crate::collections::{FxHashMap, FxHashSet};
 
 use crate::atom::Atom;
 use crate::cx::Cx;
@@ -437,10 +437,6 @@ struct Lookup {
     /// three, or that a script finds nothing the type declares by. Empty
     /// for nearly every type.
     mixed: FxHashMap<Atom, Option<MemberIndex>>,
-    /// The names that are a property to code of a file this type is made
-    /// from and another member to everyone else: a derived file declared
-    /// them again ([`MetaObject::shadowed`]). Empty for nearly every type.
-    shadowed: Vec<Atom>,
     /// The properties with a [`Reset::Absent`] or a
     /// [`Reset::FollowFromCreation`], and what gives each its first value.
     /// Empty for nearly every type.
@@ -488,6 +484,20 @@ pub(crate) struct Place {
     pub(crate) inline: Option<Atom>,
 }
 
+/// What code of the files a type is made from sees of it.
+#[derive(Default)]
+struct OwnNames {
+    /// The file or the inline component the type is, whose code sees its
+    /// properties whatever a type derived from it declares.
+    place: Option<Place>,
+    /// The names that are a property to code of a file this type is made
+    /// from and another member to everyone else: a derived file declared
+    /// them again. Empty for nearly every type, and worked out as the type
+    /// is built: every type described is asked for them, and one that is
+    /// only described must not keep a [`Lookup`] for the answer.
+    shadowed: Box<[Atom]>,
+}
+
 /// A property as it is found again on a type made anew by a reload: by its
 /// name, and by the file that sees it where that says which of two it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -533,10 +543,9 @@ pub struct MetaObject {
     pub native: Option<TypeId>,
     /// What declared the type, for a type declared in QML.
     pub declared: Option<Declared>,
-    /// The file or the inline component the type is, whose code sees its
-    /// properties whatever a type derived from it declares. Boxed: a type
-    /// not declared in QML has none.
-    place: Option<Box<Place>>,
+    /// What code of the type's files sees of it. Boxed: a type made from no
+    /// file has none.
+    own_names: Option<Box<OwnNames>>,
     /// All properties, inherited first. Each is shared with the types
     /// that inherit it, so a derived type copies a pointer per inherited
     /// member rather than the member: across every registered type the
@@ -653,7 +662,6 @@ impl MetaObject {
                     }
                 }
             }
-            l.shadowed = self.find_shadowed();
             l.default = self
                 .default_property()
                 .and_then(|name| l.props.get(name).copied());
@@ -661,25 +669,30 @@ impl MetaObject {
         })
     }
 
+    /// The file or the inline component this type itself is.
+    fn place(&self) -> Option<&Place> {
+        self.own_names.as_ref()?.place.as_ref()
+    }
+
     /// The properties of a type below this one that code of a file sees
     /// and this type, or one between, declares a member over.
     fn find_shadowed(&self) -> Vec<Atom> {
-        // Most types are made from no file, and need not have their bases'
-        // names looked up to say so.
-        let Some(base) = (self.base.as_ref()).filter(|b| b.chain().any(|m| m.place.is_some()))
+        let Some(base) = (self.base.as_ref()).filter(|b| b.chain().any(|m| m.place().is_some()))
         else {
             return Vec::new();
         };
-        let mut found = base.lookup().shadowed.clone();
-        let own = (self.own_properties().iter().map(|p| &p.name))
+        let mut found = base.shadowed().to_vec();
+        let own: FxHashSet<&Atom> = (self.own_properties().iter().map(|p| &p.name))
             .chain(self.own_signals().iter().map(|s| &s.name))
-            .chain(self.own_methods().iter().map(|m| &m.name));
-        for name in own {
-            if !OBJECT_OWN.contains(&name.as_str())
-                && base.lookup().props.contains_key(name)
-                && !found.contains(name)
-            {
-                found.push(name.clone());
+            .chain(self.own_methods().iter().map(|m| &m.name))
+            .filter(|name| !OBJECT_OWN.contains(&name.as_str()))
+            .collect();
+        if own.is_empty() {
+            return found;
+        }
+        for p in &base.properties {
+            if own.contains(&p.name) && !found.contains(&p.name) {
+                found.push(p.name.clone());
             }
         }
         found
@@ -688,15 +701,14 @@ impl MetaObject {
     /// The names code of a file this type is made from may see another
     /// property by than everyone else does ([`MetaObject::member_seen`]).
     pub(crate) fn shadowed(&self) -> &[Atom] {
-        &self.lookup().shadowed
+        self.own_names.as_ref().map_or(&[], |own| &own.shadowed)
     }
 
     /// The type a file or an inline component is, for its own code: this
     /// type or the base of it that is written there.
     pub(crate) fn level(&self, url: &str, inline: Option<&str>) -> Option<&MetaObject> {
         self.chain().find(|m| {
-            m.place
-                .as_ref()
+            m.place()
                 .is_some_and(|p| *p.url == *url && p.inline.as_deref() == inline)
         })
     }
@@ -707,7 +719,7 @@ impl MetaObject {
     pub(crate) fn only_level(&self, url: &str) -> Option<&MetaObject> {
         let mut there = self
             .chain()
-            .filter(|m| m.place.as_ref().is_some_and(|p| *p.url == *url));
+            .filter(|m| m.place().is_some_and(|p| *p.url == *url));
         let first = there.next()?;
         there.next().is_none().then_some(first)
     }
@@ -715,9 +727,7 @@ impl MetaObject {
     /// The files of the types this one is made from.
     #[cfg(feature = "js")]
     pub(crate) fn files(&self) -> impl Iterator<Item = &Atom> {
-        self.chain()
-            .filter_map(|m| m.place.as_ref())
-            .map(|p| &p.url)
+        self.chain().filter_map(MetaObject::place).map(|p| &p.url)
     }
 
     /// What code written in the type `level`, a base of this one, finds by
@@ -786,7 +796,7 @@ impl MetaObject {
     fn lowest_place(&self, prop: PropIndex, name: &str) -> Option<&Place> {
         self.chain()
             .filter(|m| m.property_index(name) == Some(prop))
-            .filter_map(|m| m.place.as_deref())
+            .filter_map(MetaObject::place)
             .last()
     }
 
@@ -1379,7 +1389,7 @@ impl MetaBuilder {
                 base: None,
                 native: None,
                 declared: None,
-                place: None,
+                own_names: None,
                 properties: Vec::new(),
                 signals: Vec::new(),
                 methods: Vec::new(),
@@ -1421,7 +1431,7 @@ impl MetaBuilder {
     /// The file or the inline component the type is.
     #[inline(never)]
     pub(crate) fn place(mut self, place: Place) -> Self {
-        self.meta.place = Some(Box::new(place));
+        self.meta.own_names.get_or_insert_default().place = Some(place);
         self
     }
 
@@ -2107,6 +2117,10 @@ impl MetaBuilder {
         m.methods.shrink_to_fit();
         m.enums.shrink_to_fit();
         m.required_at.shrink_to_fit();
+        let shadowed = m.find_shadowed();
+        if !shadowed.is_empty() {
+            m.own_names.get_or_insert_default().shadowed = shadowed.into();
+        }
         *self.meta
     }
 
@@ -2114,5 +2128,40 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn build_shared(self) -> MetaRef {
         MetaRef::Shared(Arc::new(self.build()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn file(name: &str, base: MetaRef, properties: &[&str]) -> MetaRef {
+        let b = MetaBuilder::new(name).base(base).place(Place {
+            url: Atom::intern(&format!("file:///{name}.qml")),
+            inline: None,
+        });
+        (properties.iter())
+            .fold(b, |b, p| {
+                b.property(p, TypeTag::Var, PropertyFlags::empty(), true)
+            })
+            .build_shared()
+    }
+
+    /// A type dump asks every type of every module for what it shadows; a
+    /// name table kept on each for that was most of what the dump held.
+    #[test]
+    fn what_a_type_shadows_is_known_with_no_name_table() {
+        let native = MetaBuilder::new("Native")
+            .property("n", TypeTag::Var, PropertyFlags::empty(), true)
+            .build_shared();
+        let base = file("Base", native, &["p", "q"]);
+        let derived = file("Derived", base.clone(), &["n", "p", "r"]);
+        let last = file("Last", derived.clone(), &["p", "q"]);
+
+        assert!(base.shadowed().is_empty());
+        assert_eq!(*derived.shadowed(), ["n", "p"]);
+        assert_eq!(*last.shadowed(), ["n", "p", "q"]);
+        let types = [&base, &derived, &last];
+        assert!(types.iter().all(|m| m.lookup.get().is_none()));
     }
 }
