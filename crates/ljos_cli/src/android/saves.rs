@@ -140,38 +140,14 @@ impl Drop for Saves<'_> {
     }
 }
 
-/// Takes the reverse away when this is stopped by SIGINT or SIGTERM,
-/// which run no destructor, and ends as the signal would have: a reverse
-/// left behind holds the phone's port until adb restarts.
-#[cfg(unix)]
+/// Takes the reverse away when this is stopped by a signal, which runs no
+/// destructor: one left behind holds the phone's port until adb restarts.
 fn remove_on_signals(adb: Adb, port: u16) {
-    std::thread::spawn(move || {
-        let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .build()
-        else {
-            return;
-        };
-        let code = runtime.block_on(async {
-            use tokio::signal::unix::{SignalKind, signal};
-            let mut interrupt = signal(SignalKind::interrupt()).ok()?;
-            let mut terminate = signal(SignalKind::terminate()).ok()?;
-            Some(tokio::select! {
-                _ = interrupt.recv() => 128 + 2,
-                _ = terminate.recv() => 128 + 15,
-            })
-        });
-        if let Some(code) = code {
-            let tcp = format!("tcp:{port}");
-            let _ = adb.run(&["reverse", "--remove", &tcp]);
-            std::process::exit(code);
-        }
+    crate::signals::before_end(move |_| {
+        let tcp = format!("tcp:{port}");
+        let _ = adb.run(&["reverse", "--remove", &tcp]);
     });
 }
-
-/// Where there are no such signals, Ctrl-C ends the process as it is.
-#[cfg(not(unix))]
-fn remove_on_signals(_adb: Adb, _port: u16) {}
 
 /// Hands each connection that shows `token` to `heard`, checking each on
 /// a thread of its own, at most [`SHOWING`] at once.
