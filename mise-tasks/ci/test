@@ -18,6 +18,7 @@ python3 scripts/rename_qml_test.py
 python3 scripts/size_report_test.py
 python3 scripts/ci_apt_install_test.py
 python3 scripts/ci_submodule_test.py
+python3 scripts/mcp_front_test.py
 python3 scripts/doc_links.py
 # A pull request runs this in `changes`, while tasks-smoke, the other place docs:dialect runs,
 # waits for the main check: an example out of the dialect would otherwise break main (#1349).

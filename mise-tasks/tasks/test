@@ -1812,7 +1812,7 @@ in_worktree() {
 }
 if [ -d "$real/wt" ]; then
   task="$(CARGO_BUILD_TARGET_DIR="$real/stray" in_worktree types)"
-  mcp="$(in_worktree mcp)"
+  mcp="$(LJOS_MCP_BEHIND=1 in_worktree mcp)"
   if [ "$task" = "$repo/target build.jobs = 2" ] && [ "$task" = "$mcp" ]; then
     ok "a cargo task and the MCP server agree in a worktree: $repo/target, with its main checkout's settings"
   else
@@ -1822,7 +1822,7 @@ if [ -d "$real/wt" ]; then
   mkdir "$real/wt/.cargo"
   printf '[build]\njobs = 3\n' >"$real/wt/.cargo/config"
   task="$(in_worktree types)"
-  mcp="$(in_worktree mcp)"
+  mcp="$(LJOS_MCP_BEHIND=1 in_worktree mcp)"
   if [ "$task" = "$repo/target none" ] && [ "$task" = "$mcp" ]; then
     ok "with settings of its own, a worktree's cargo task and MCP server both build with its own keys over its main checkout's"
   else
@@ -1830,6 +1830,69 @@ if [ -d "$real/wt" ]; then
   fi
   rm "$real/wt/.cargo/config"
   rmdir "$real/wt/.cargo"
+fi
+
+# --- The MCP server answers before it is built -------------------------------------
+
+# mcp_talk <what cargo build does>: what a client that asks for `initialize`,
+# then for the build, gets of mise-tasks/mcp in the worktree. The stand-in
+# cargo holds its build until the client has its first answer, so that answer
+# cannot have waited for it.
+if [ -d "$real/wt" ] && command -v python3 >/dev/null 2>&1; then
+  mkdir -p "$real/mcpbin" "$real/wt/scripts"
+  cp "$ljos_root/scripts/mcp_front.py" "$real/wt/scripts/"
+  cat >"$real/mcpbin/server" <<'SERVER'
+#!/usr/bin/env python3
+import json, sys
+for line in sys.stdin:
+    asked = json.loads(line)
+    if "id" in asked:
+        tools = {"tools": [{"name": "built", "inputSchema": {"type": "object"}}]}
+        print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": tools}), flush=True)
+SERVER
+  cat >"$real/mcpbin/cargo" <<'CARGO'
+#!/bin/sh
+case "$*" in *build*) ;; *) exit 0 ;; esac
+while [ ! -e "$HELD" ]; do sleep 0.05; done
+if [ -n "$BROKEN" ]; then echo "error[E0308]: mismatched types" >&2; exit 101; fi
+printf '{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"ljos"},"executable":"%s"}\n' "$SERVER"
+CARGO
+  cat >"$real/mcpbin/client.py" <<'CLIENT'
+import json, os, subprocess
+server = subprocess.Popen(["bash", "mise-tasks/mcp", "."], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def ask(number, method, **params):
+    server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params}) + "\n")
+    server.stdin.flush()
+    while True:
+        got = json.loads(server.stdout.readline())
+        if got.get("id") == number:
+            return got["result"]
+print(ask(1, "initialize", protocolVersion="2025-06-18", capabilities={}, clientInfo={"name": "t", "version": "0"})["serverInfo"]["name"])
+open(os.environ["HELD"], "w").close()
+built = ask(2, "tools/call", name="ljos_build", arguments={"wait_seconds": 20})
+print("error[E0308]" in built["content"][0]["text"], built["isError"])
+print(",".join(tool["name"] for tool in ask(3, "tools/list")["tools"]))
+server.stdin.close()
+server.wait(20)
+CLIENT
+  chmod +x "$real/mcpbin/server" "$real/mcpbin/cargo"
+  mcp_talk() {
+    rm -f "$real/mcpbin/held"
+    (
+      cd "$real/wt"
+      unset CARGO_TARGET_DIR CARGO_BUILD_TARGET_DIR LJOS_BIN LJOS_BUILD_WRAPPER LJOS_MCP_BEHIND
+      BROKEN="${1-}" HELD="$real/mcpbin/held" SERVER="$real/mcpbin/server" CARGO_HOME="$real/cargo-home" \
+        PATH="$real/mcpbin:$fakes:$PATH" python3 "$real/mcpbin/client.py" 2>/dev/null
+    ) | tr '\n' '|'
+  }
+  out="$(mcp_talk)"
+  if [ "$out" = "ljos|False False|built|" ]; then ok "the MCP task answers a client before its build is over, then serves the program it built"; else bad "the MCP task with a slow build gave: $out"; fi
+  out="$(mcp_talk broken)"
+  case "$out" in
+    "ljos|True True|ljos_build"*) ok "the MCP task whose build fails answers a client, and ljos_build gives the compiler's error" ;;
+    *) bad "the MCP task with a failing build gave: $out" ;;
+  esac
+  rm -r "$real/mcpbin" "$real/wt/scripts"
 fi
 
 # --- .mcp.json starts the server the way the tasks build ---------------------------
@@ -2167,6 +2230,46 @@ if cargo -V >/dev/null 2>&1 && [ -d "$real/wt" ]; then
   printf '[build]\njobs = 2\n' >"$repo/.cargo/config.toml"
 else
   echo "note  no cargo runs here: a cargo a program runs is left out"
+fi
+
+# Two checkouts that build into one target each get their own code, though
+# the second one's files are older than the first one's build, and clippy
+# reads the second one's too.
+if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
+  mkdir "$real/both"
+  for c in one two; do
+    mkdir -p "$real/both/$c/lib/src" "$real/both/$c/app/src"
+    mkdir "$real/both/$c/scripts"
+    cp -R "$ljos_root/mise-tasks" "$real/both/$c/"
+    cp "$ljos_root/scripts/workspace-rustc" "$real/both/$c/scripts/"
+    quiet_git -C "$real/both/$c" init
+    printf '[workspace]\nresolver = "2"\nmembers = ["lib", "app"]\n' >"$real/both/$c/Cargo.toml"
+    printf '[package]\nname = "said"\nversion = "0.1.0"\nedition = "2021"\n' >"$real/both/$c/lib/Cargo.toml"
+    printf '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nsaid = { path = "../lib" }\n' >"$real/both/$c/app/Cargo.toml"
+    printf 'fn main() { print!("{}", said::it()); }\n' >"$real/both/$c/app/src/main.rs"
+    printf 'pub fn it() -> &%sstatic str { "%s" }\n' "'" "$c" >"$real/both/$c/lib/src/lib.rs"
+  done
+  printf 'pub fn it() -> &%sstatic str { return "two"; }\n' "'" >"$real/both/two/lib/src/lib.rs"
+  find "$real/both/two" -exec touch -t 202001010000 {} +
+  # built_by <checkout> <cargo args…>
+  built_by() {
+    (
+      toolchain="${RUSTUP_TOOLCHAIN-}" rustup_home="${RUSTUP_HOME-}"
+      unexported
+      unset LJOS_UNEXPORTED_NOTED LJOS_SETTINGS_EXPORTED RUSTC_WORKSPACE_WRAPPER
+      [ -z "$toolchain" ] || export RUSTUP_TOOLCHAIN="$toolchain"
+      [ -z "$rustup_home" ] || export RUSTUP_HOME="$rustup_home"
+      export CARGO_HOME="$real/cargo-home" CARGO_TARGET_DIR="$real/both/target"
+      cd "$real/both/$1" && shift && bash -c '. mise-tasks/_lib/env.sh && cargo "$@"' task "$@" 2>&1
+    )
+  }
+  out="$(for c in one two one two; do built_by "$c" run --quiet --offline; printf '|'; done)"
+  if [ "$out" = "one|two|one|two|" ]; then ok "two checkouts that share a target each run their own code, the older files too"; else bad "two checkouts that share a target ran: $out"; fi
+  out="$(for c in one two; do built_by "$c" clippy --offline | grep -c "^warning: unneeded .return"; done | tr '\n' '|')"
+  if [ "$out" = "0|1|" ]; then ok "clippy in the second checkout reads that one's code"; else bad "clippy in two checkouts that share a target found: $out"; fi
+  rm -r "$real/both"
+else
+  echo "note  no cargo runs here: two checkouts in one target are left out"
 fi
 
 # The MCP server runs cargo test itself in the project it authors: it gets

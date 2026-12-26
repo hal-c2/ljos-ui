@@ -1183,12 +1183,46 @@ EOF_SETTINGS
 
 export_settings "$ljos_cargo_config"
 
+# own_crates <checkout> <target>: keeps the checkout's own crates apart in a
+# target other checkouts build into too. Cargo names a crate's build by its
+# place in the workspace, the same in two checkouts, and takes the build as
+# fresh while no source file is newer. So a checkout whose files are older
+# than another's build got that one's code, with nothing said. The path of
+# RUSTC_WORKSPACE_WRAPPER is part of the name of a workspace crate's build,
+# not of a dependency's, so the dependencies stay shared. A target inside the
+# checkout is its own. DECISION: a wrapper that is set already, by the
+# developer or in cargo's settings, is left as it is.
+own_crates() {
+  case "$2/" in "$1"/*) return 0 ;; esac
+  [ -z "${RUSTC_WORKSPACE_WRAPPER+set}" ] || return 0
+  [ -x "$1/scripts/workspace-rustc" ] || return 0
+  ! grep -qs rustc-workspace-wrapper "$1/.cargo/config" "$1/.cargo/config.toml" || return 0
+  noted_export RUSTC_WORKSPACE_WRAPPER "$1/scripts/workspace-rustc"
+}
+own_crates "$(physical "$ljos_root")" "$CARGO_TARGET_DIR"
+
+# lint_args <cargo args…>: them in lint_args, with the checkout's name among
+# clippy's where they run clippy. It sets RUSTC_WORKSPACE_WRAPPER itself, so
+# two checkouts' lints share a name, but it runs again when its arguments are
+# others.
+lint_args() {
+  local own
+  lint_args=("$@")
+  [ "${1-}" = clippy ] || return 0
+  case "${RUSTC_WORKSPACE_WRAPPER-}" in */scripts/workspace-rustc) ;; *) return 0 ;; esac
+  own="ljos_checkout=\"$(printf '%s' "$RUSTC_WORKSPACE_WRAPPER" | cksum | tr ' ' '-')\""
+  case " $* " in *" -- "*) ;; *) lint_args+=(--) ;; esac
+  lint_args+=(--cfg "$own")
+}
+
 # cargo, with the main checkout's settings in a worktree, from a settings
 # file of its own that is gone once cargo is. A task runs `cargo` (or
 # `exec_cargo`), never `exec cargo` or `command cargo`, which would go round
 # this (tasks:smoke holds every task to that).
 cargo() {
-  local config_args settings status=0
+  local config_args lint_args settings status=0
+  lint_args "$@"
+  set -- "${lint_args[@]}"
   if [ -z "$ljos_cargo_config" ]; then
     command cargo "$@"
     return
@@ -1210,7 +1244,9 @@ cargo() {
 # with whatever read it before), the file stays in its directory, which only
 # its user can read, under TMPDIR.
 exec_cargo() {
-  local config_args settings i
+  local config_args lint_args settings i
+  lint_args "$@"
+  set -- "${lint_args[@]}"
   if [ -z "$ljos_cargo_config" ]; then
     exec cargo "$@"
   fi

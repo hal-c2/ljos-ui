@@ -1,0 +1,4 @@
+#!/bin/sh
+# The rustc of this checkout's own crates (own_crates, env.sh): cargo names
+# their builds by this file's path too, which no other checkout has.
+exec "$@"

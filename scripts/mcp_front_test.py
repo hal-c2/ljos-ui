@@ -1,0 +1,221 @@
+"""Tests for mcp_front.py with stand-ins for the build and the server (mise run ci:test)."""
+
+import json
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+FRONT = Path(__file__).resolve().parent / "mcp_front.py"
+
+# Builds for as long as the file `slow` is there (`beats` grows), fails where `broken` is, and
+# then is a server that says which build it is of and echoes a call.
+BACKEND = r"""
+import json, os, subprocess, sys, time
+here = sys.argv[1]
+at = lambda name: os.path.join(here, name)
+with open(at("builds"), "a") as file: file.write("x")
+print("Compiling ljos", file=sys.stderr, flush=True)
+if os.path.exists(at("slow")):
+    # A program of its own, as cargo is.
+    subprocess.run([sys.executable, "-c", '''if True:
+        import os, sys, time
+        while os.path.exists(sys.argv[1]):
+            with open(sys.argv[2], "a") as file: file.write("x")
+            time.sleep(0.02)
+    ''', at("slow"), at("beats")])
+if os.path.exists(at("broken")):
+    print("\033[1m\033[91merror[E0433]\033[0m: cannot find `Scripts`", file=sys.stderr)
+    sys.exit(101)
+for line in sys.stdin:
+    asked = json.loads(line)
+    if "id" not in asked: continue
+    method, result = asked["method"], {}
+    if method == "initialize":
+        result = {"protocolVersion": asked["params"]["protocolVersion"], "capabilities": {"tools": {}},
+                  "serverInfo": {"name": "ljos", "version": "1"}, "instructions": "Real."}
+    elif method == "tools/list": result = {"tools": [{"name": "qml_check"}]}
+    elif method == "tools/call":
+        if asked["params"]["name"] == "die": sys.exit(3)
+        result = {"content": [{"type": "text", "text": "called " + asked["params"]["name"]}]}
+    print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}), flush=True)
+"""
+
+
+class Client:
+    def __init__(self, here, wait="20"):
+        self.process = subprocess.Popen(
+            [sys.executable, FRONT, "--kept", here / "kept" / "a.json", "--wait", wait, "--",
+             sys.executable, here / "backend.py", here],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+        )
+        self.last = 0
+        self.told = []
+
+    def ask(self, method, **params):
+        self.last += 1
+        self.say({"id": self.last, "method": method, "params": params})
+        return self.last
+
+    def say(self, message):
+        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.process.stdin.flush()
+
+    def answer(self, id):
+        while True:
+            line = self.process.stdout.readline()
+            if not line:
+                raise EOFError
+            message = json.loads(line)
+            if message.get("id") == id:
+                return message.get("result", message.get("error"))
+            self.told.append(message.get("method"))
+
+    def get(self, method, **params):
+        return self.answer(self.ask(method, **params))
+
+    def call(self, name, **arguments):
+        result = self.get("tools/call", name=name, arguments=arguments)
+        return result["content"][0]["text"], result.get("isError", False)
+
+    def tools(self):
+        return [tool["name"] for tool in self.get("tools/list")["tools"]]
+
+    def hello(self):
+        result = self.get("initialize", protocolVersion="2025-06-18", capabilities={})
+        self.say({"method": "notifications/initialized"})
+        return result
+
+    def end(self):
+        self.process.stdin.close()
+        code = self.process.wait(10)
+        self.process.stdout.close()
+        return code
+
+    def stop(self):
+        with self.process as process:
+            process.kill()
+
+
+class McpFront(unittest.TestCase):
+    def setUp(self):
+        place = tempfile.TemporaryDirectory()
+        self.addCleanup(place.cleanup)
+        self.here = Path(place.name)
+        (self.here / "backend.py").write_text(BACKEND)
+
+    def client(self, **settings):
+        client = Client(self.here, **settings)
+        self.addCleanup(client.stop)
+        return client
+
+    def builds(self):
+        file = self.here / "builds"
+        return len(file.read_text()) if file.exists() else 0
+
+    def test_a_session_that_uses_no_tool_builds_nothing(self):
+        client = self.client()
+        self.assertEqual(client.hello()["protocolVersion"], "2025-06-18")
+        self.assertEqual(client.tools(), ["ljos_build"])
+        self.assertEqual(client.get("prompts/list"), {"prompts": []})
+        self.assertEqual(client.get("ping"), {})
+        self.assertEqual(client.end(), 0)
+        self.assertEqual(self.builds(), 0)
+
+    def test_the_handshake_and_a_ping_are_answered_while_it_builds(self):
+        (self.here / "slow").touch()
+        client = self.client()
+        client.hello()
+        waiting = client.ask("tools/call", name="qml_check", arguments={})
+        self.assertEqual(client.get("ping"), {})
+        text, error = client.call("ljos_build", wait_seconds=0)
+        self.assertIn("still being built", text)
+        self.assertFalse(error)
+        (self.here / "slow").unlink()
+        # The call that started the build is the server's once it is there.
+        self.assertEqual(client.answer(waiting)["content"][0]["text"], "called qml_check")
+        self.assertIn("notifications/tools/list_changed", client.told)
+        self.assertEqual(client.tools(), ["qml_check"])
+        self.assertEqual(client.call("ljos_build"), ("ljos is built, and its tools are ready.", False))
+        self.assertEqual(client.end(), 0)
+        self.assertEqual(self.builds(), 1)
+
+    def test_a_call_that_outwaits_the_build_is_told_so(self):
+        (self.here / "slow").touch()
+        client = self.client(wait="0.1")
+        client.hello()
+        text, error = client.call("qml_check")
+        self.assertIn("still being built", text)
+        self.assertIn("Compiling ljos", text)
+        self.assertTrue(error)
+
+    def test_a_failed_build_is_read_through_the_server_and_built_again(self):
+        (self.here / "broken").touch()
+        client = self.client()
+        client.hello()
+        for _ in range(2):
+            text, error = client.call("qml_check")
+            self.assertIn("error[E0433]: cannot find `Scripts`", text)
+            self.assertTrue(error)
+        self.assertEqual(self.builds(), 1)
+        self.assertIn("did not build", client.get("resources/read", uri="ljos://lints")["message"])
+        (self.here / "broken").unlink()
+        self.assertFalse(client.call("ljos_build")[1])
+        self.assertEqual(client.call("qml_check")[0], "called qml_check")
+        self.assertEqual(self.builds(), 2)
+        self.assertEqual(client.end(), 0)
+
+    def test_the_next_session_lists_what_the_last_server_had(self):
+        client = self.client()
+        client.hello()
+        client.call("ljos_build")
+        client.tools()
+        client.end()
+        client = self.client()
+        self.assertIn("Real.", client.hello()["instructions"])
+        self.assertEqual(client.tools(), ["ljos_build", "qml_check"])
+        client.end()
+        self.assertEqual(self.builds(), 1)
+
+    def test_a_kept_file_that_is_no_json_is_as_none(self):
+        (self.here / "kept").mkdir()
+        (self.here / "kept" / "a.json").write_text("{")
+        client = self.client()
+        client.hello()
+        self.assertEqual(client.tools(), ["ljos_build"])
+
+    def test_a_server_that_ends_ends_this(self):
+        client = self.client()
+        client.hello()
+        client.call("ljos_build")
+        client.ask("tools/call", name="die", arguments={})
+        self.assertEqual(client.process.wait(10), 3)
+
+    def test_a_client_that_goes_stops_the_build(self):
+        beats = self.here / "beats"
+        goings = {
+            "closes its end": lambda client: client.end(),
+            "sends SIGTERM": lambda client: client.process.terminate(),
+            "sends SIGINT": lambda client: client.process.send_signal(signal.SIGINT),
+        }
+        for how, go in goings.items():
+            with self.subTest(how):
+                (self.here / "slow").touch()
+                client = self.client(wait="0.1")
+                client.hello()
+                while not beats.exists():
+                    client.call("qml_check")
+                go(client)
+                client.process.wait(5)
+                time.sleep(0.1)
+                built = beats.stat().st_size
+                time.sleep(0.3)
+                self.assertEqual(beats.stat().st_size, built, "it builds on")
+                beats.unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()
