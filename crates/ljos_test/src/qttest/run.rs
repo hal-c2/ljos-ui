@@ -20,14 +20,13 @@ use ljos_render::kurbo;
 use ljos_runtime::{Clock as _, VirtualClock};
 
 use super::case::TestCase;
-use super::host::{FAIL_MARKER, Host, SKIP_MARKER, path_of, split_place};
+use super::host::{FAIL_MARKER, Host, Next, SKIP_MARKER, path_of, split_place, still_at_work};
 use super::report::{LineSink, Message, MessageKind, Outcome, Report, Reporter};
 
 /// The window a test file is shown in when its root has no size.
 const DEFAULT_WINDOW: (f64, f64) = (800.0, 600.0);
 
-/// How much of the application's time may pass while a test case waits
-/// for `when` before the case is given up on. Qt's runner waits for ever.
+/// [`Options::when_timeout`] unless a run says otherwise.
 const WHEN_TIMEOUT: Duration = Duration::from_secs(300);
 
 /// The time one call into JS may take. A test function waits for timers
@@ -96,6 +95,10 @@ pub struct Options {
     pub save_dir: PathBuf,
     /// The name in the first and the last line of the report.
     pub program: String,
+    /// How much of the application's time may pass while a test case waits
+    /// for `when` before the case is given up on. Qt's runner waits for
+    /// ever.
+    pub when_timeout: Duration,
 }
 
 impl Default for Options {
@@ -104,6 +107,7 @@ impl Default for Options {
             filters: Vec::new(),
             save_dir: PathBuf::from("."),
             program: "ljos test".to_owned(),
+            when_timeout: WHEN_TIMEOUT,
         }
     }
 }
@@ -157,6 +161,7 @@ impl Session {
             stem,
             "compile",
             Message::new(MessageKind::Fail, message).at(place),
+            None,
         );
     }
 
@@ -219,6 +224,7 @@ impl Session {
                 stem,
                 "run",
                 Message::new(MessageKind::Fail, e.to_string()),
+                None,
             );
         }
     }
@@ -256,6 +262,8 @@ impl Session {
         let clock = host.clock()?;
         let mut shown = false;
         let mut waiting_since = clock.now();
+        let most = self.options.when_timeout;
+        let mut worker_at_work = false;
         loop {
             host.settle(engine)?;
             let ready: Vec<ObjectId> = pending
@@ -279,7 +287,7 @@ impl Session {
                     .iter()
                     .any(|c| !engine.get(*c, TestCase::OPTIONAL).unwrap_or(false));
                 let waited = clock.now() - waiting_since;
-                if !required || waited >= WHEN_TIMEOUT {
+                if !required || waited >= most {
                     break;
                 }
                 let mut one_is_ready = || {
@@ -287,8 +295,12 @@ impl Session {
                         .iter()
                         .any(|c| engine.get(*c, TestCase::WHEN).unwrap_or(false)))
                 };
-                if !host.advance_to_next(engine, WHEN_TIMEOUT - waited, &mut one_is_ready)? {
-                    break;
+                match host.advance_to_next(engine, most - waited, &mut one_is_ready)? {
+                    Next::Came { working } => worker_at_work = working,
+                    Next::Nothing { working } => {
+                        worker_at_work = working;
+                        break;
+                    }
                 }
                 continue;
             }
@@ -300,7 +312,9 @@ impl Session {
                 }
             }
             waiting_since = clock.now();
+            worker_at_work = false;
         }
+        let ms = u64::try_from(most.as_millis()).unwrap_or(u64::MAX);
         for case in pending {
             if !engine.is_alive(case) || engine.get(case, TestCase::OPTIONAL)? {
                 continue;
@@ -320,6 +334,7 @@ impl Session {
                 &name,
                 "initTestCase",
                 Message::new(MessageKind::Fail, "'when' never became true").at(place),
+                worker_at_work.then(|| still_at_work(ms)),
             );
         }
         Ok(())

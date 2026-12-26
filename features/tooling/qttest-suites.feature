@@ -1053,3 +1053,32 @@ Feature: Test files, test cases and what they import
            Loc: [tst_endless.qml(12)]
         INFO   : Endless::test_it() A Worker was still at work after the 50 ms waited
         """
+
+    @ljos-only
+    Scenario: What a wait checks as it goes on takes nothing from what it says at its end
+      Given the file "endless.js":
+        """js
+        WorkerScript.onMessage = function (n) { for (;;) { } }
+        """
+      And the file "tst_checks.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item {
+          WorkerScript { id: worker; source: "endless.js" }
+          TestCase {
+            name: "Checks"
+            function test_it() {
+              worker.sendMessage(4)
+              tryVerify(() => { compare(1, 1); return false }, 50, "it is never so")
+            }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        FAIL!  : Checks::test_it() 'it is never so' returned FALSE. ()
+           Loc: [tst_checks.qml(9)]
+        INFO   : Checks::test_it() A Worker was still at work after the 50 ms waited
+        """
