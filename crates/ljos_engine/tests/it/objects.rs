@@ -1114,6 +1114,41 @@ fn registry_versions_and_dump() {
     assert!(json.contains("\"defaultProperty\": \"data\""), "{json}");
 }
 
+/// A type that stands in has the change signals its dump names, a name of
+/// the property's own among them, and a write sends it.
+#[test]
+fn a_type_that_stands_in_keeps_the_names_of_its_change_signals() {
+    let dump = ljos_engine::TypeDump::from_json(
+        r#"{"format": 2, "modules": [{"uri": "M", "versions": ["1.0"], "types": [
+          {"name": "Level", "since": "1.0", "base": "QtObject", "baseModule": "QtQml",
+           "creatable": true, "defaultProperty": null, "attached": null,
+           "properties": [
+             {"name": "value", "type": "int", "readonly": false, "final": false,
+              "required": false, "constant": false, "group": false, "notify": "updated"},
+             {"name": "limit", "type": "int", "readonly": false, "final": false,
+              "required": false, "constant": false, "group": false, "notify": "limitChanged"}],
+           "signals": [{"name": "updated", "parameters": []}], "methods": []}]}]}"#,
+    )
+    .unwrap();
+    let e = engine();
+    e.register_stand_ins(&dump).unwrap();
+    let o = e.create_by_name("M", "Level", None).unwrap();
+    let m = e.lookup_type("M", "Level").unwrap();
+    assert_eq!(m.signal_index("valueChanged"), None);
+    let heard = Rc::new(Cell::new(0));
+    for name in ["updated", "limitChanged"] {
+        let h = heard.clone();
+        e.connect(o, m.signal_index(name).unwrap(), move |_, _| {
+            h.set(h.get() + 1);
+        })
+        .unwrap();
+    }
+    e.write_by_name(o, "value", Value::Int(3)).unwrap();
+    assert_eq!(heard.get(), 1);
+    e.write_by_name(o, "limit", Value::Int(3)).unwrap();
+    assert_eq!(heard.get(), 2);
+}
+
 #[test]
 fn a_read_of_properties_that_never_change_makes_no_nodes() {
     let e = engine();
