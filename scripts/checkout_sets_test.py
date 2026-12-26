@@ -219,6 +219,15 @@ class Sweep(unittest.TestCase):
                 self.sweep()
                 self.assertEqual(sorted(elsewhere.rglob("*")), kept)
 
+    def test_a_mark_another_clean_up_removed_first_is_no_error(self):
+        self.mark("theirs", days=40)
+        said = cs.marked(self.target)
+        self.assertEqual(len(said), 1)
+        for name in said:
+            (self.target / cs.CHECKOUTS / name).unlink()
+        with mock.patch.object(cs, "marked", return_value=said):
+            self.sweep()
+
     def test_a_target_that_is_a_link_itself_is_looked_through(self):
         self.build("debug", "part", THEIRS, "theirs", days=40)
         self.mark("theirs", days=40)
