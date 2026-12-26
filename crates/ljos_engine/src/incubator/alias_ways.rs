@@ -42,10 +42,6 @@ pub(crate) struct AliasWay {
     object: ObjectId,
     path: Box<[Text]>,
     name: Text,
-    /// What a state or a `Binding` holds through the alias, and where: the
-    /// way may lead elsewhere by the time it lets go, and what it changed
-    /// is what it has to restore.
-    layers: RefCell<Vec<(OverrideId, ObjectId, PropIndex)>>,
 }
 
 impl AliasWay {
@@ -54,7 +50,20 @@ impl AliasWay {
             + size_of_val(&*self.path)
             + self.path.iter().map(|s| s.len()).sum::<usize>()
             + self.name.len()
-            + self.layers.borrow().capacity() * size_of::<(OverrideId, ObjectId, PropIndex)>()
+    }
+}
+
+/// What a state, a `Binding` or an agent holds through the aliases of an
+/// object that go by a way, and where: the way may lead elsewhere by the
+/// time it lets go, and what it changed is what it has to restore. The
+/// object keeps it, not the alias, which a reload may wire to a fixed
+/// place or to another way meanwhile.
+#[derive(Default)]
+pub(crate) struct HeldLayers(Vec<(OverrideId, ObjectId, PropIndex)>);
+
+impl HeldLayers {
+    pub(crate) fn bytes(&self) -> usize {
+        size_of::<Self>() + self.0.capacity() * size_of::<(OverrideId, ObjectId, PropIndex)>()
     }
 }
 
@@ -376,18 +385,11 @@ impl Engine {
         through: &[Text],
         name: &Text,
     ) -> Result<(), EngineError> {
-        // What is held through the alias stays held where it is, though a
-        // reload wires the alias again.
-        let layers = match self.alias_to(obj, prop) {
-            Some(AliasTo::Way(was)) => was.layers.take(),
-            _ => Vec::new(),
-        };
         self.inner.ways.any.set(true);
         let way = Rc::new(AliasWay {
             object: target,
             path: through.into(),
             name: name.clone(),
-            layers: RefCell::new(layers),
         });
         self.set_alias_to(obj, prop, AliasTo::Way(way))
     }
@@ -534,8 +536,12 @@ impl Engine {
         id: OverrideId,
         on: (ObjectId, PropIndex),
     ) {
-        if let Some(way) = self.alias_way(obj, prop) {
-            way.layers.borrow_mut().push((id, on.0, on.1));
+        if self.alias_way(obj, prop).is_none() {
+            return;
+        }
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
+            let held = h.ext_mut().held.get_or_insert_with(Box::default);
+            held.0.push((id, on.0, on.1));
         }
     }
 
@@ -547,14 +553,21 @@ impl Engine {
         prop: PropIndex,
         id: OverrideId,
     ) -> (ObjectId, PropIndex) {
-        if let Some(way) = self.alias_way(obj, prop) {
-            let mut layers = way.layers.borrow_mut();
-            if let Some(at) = layers.iter().position(|l| l.0 == id) {
-                let (_, obj, prop) = layers.swap_remove(at);
-                return (obj, prop);
-            }
+        self.take_layer(obj, id)
+            .unwrap_or_else(|| self.redirect(obj, prop))
+    }
+
+    /// Where the layer `id` is, if it is held through an alias of `obj`
+    /// that went by a way then; it is held no more.
+    fn take_layer(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
+        if !self.inner.ways.any.get() {
+            return None;
         }
-        self.redirect(obj, prop)
+        let mut store = self.inner.store.borrow_mut();
+        let held = &mut store.objects.get_mut(obj)?.ext.as_mut()?.held.as_mut()?.0;
+        let at = held.iter().position(|l| l.0 == id)?;
+        let (_, on, prop) = held.swap_remove(at);
+        Some((on, prop))
     }
 
     // ------------------------------------------------------- the creation
