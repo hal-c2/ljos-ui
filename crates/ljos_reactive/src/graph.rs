@@ -4984,7 +4984,7 @@ fn entered<V>(
             .map_or(0, |node| node.turns.with(dirty(&at)))
     };
     let runs = cycle.iter().position(|m| *m == n).unwrap_or(0);
-    let now = after(runs).filter(dirty).last().unwrap_or(runs);
+    let now = after(runs).rfind(dirty).unwrap_or(runs);
     let mut first: Option<(usize, u8)> = None;
     for at in after(now).filter(|at| ends(cycle[*at])) {
         let turns = turns(at);
@@ -5507,6 +5507,10 @@ impl<V: Clone + 'static> Inner<V> {
         if runs <= most || (runs != u32::MAX && more < cap && self.end_loop(n)) {
             return true;
         }
+        if runs != u32::MAX && self.only_hears(n) {
+            self.nodes[n].runs = runs - Trace::rounds(cap);
+            return true;
+        }
         let node = &mut self.nodes[n];
         // Leave it clean so later changes can still wake it.
         node.state = NodeState::Clean;
@@ -5531,6 +5535,22 @@ impl<V: Clone + 'static> Inner<V> {
             changed,
         });
         false
+    }
+
+    /// Whether `n` is run again and again by a loop it is no part of, as a
+    /// handler of a value that goes round is. It is not cut off: it would
+    /// miss the value the loop ends at.
+    fn only_hears(&mut self, n: NodeId) -> bool {
+        let nodes = &self.nodes;
+        self.trace.as_mut().is_some_and(|trace| {
+            let sources = |m: NodeId| {
+                nodes.get(m).map_or_else(Vec::new, |node| {
+                    node.sources.iter().map(|e| e.node).collect()
+                })
+            };
+            trace.round(n, sources, |_| true).is_none()
+                && trace.hears_on(n, self.options.max_reruns_per_flush)
+        })
     }
 
     /// Ends the loop that keeps running `n`, when an author's binding is on

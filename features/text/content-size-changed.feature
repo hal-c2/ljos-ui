@@ -88,3 +88,61 @@ Feature: A text tells once that its content size changed
       | Text     |
       | TextEdit |
       | TextArea |
+
+  Scenario Outline: A change while the document is made is told once, shown <shown> then
+    A text not on screen is laid out when a size is read or a frame shows
+    it, which changes nothing any more.
+
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        property int heard: 0
+        property string log: ""
+        Text { objectName: "t"; id: subject; text: "a"; visible: <shown>; onContentWidthChanged: root.heard++ }
+        Component.onCompleted: {
+          root.heard = 0
+          subject.text = "abcdef"
+          root.log = "wider " + root.heard
+        }
+      }
+      """
+    Then the property "log" of "root" is "wider 1"
+    When 50 milliseconds pass
+    And the property "visible" of "t" is set to true
+    And 50 milliseconds pass
+    Then the property "heard" of "root" is 1
+
+    Examples:
+      | shown |
+      | true  |
+      | false |
+
+  Scenario Outline: The first frame tells of no implicit size again, shown <shown> before
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        property int since: 0
+        property bool wider: false
+        Text { objectName: "t"; id: subject; text: "a"; visible: <shown>; onImplicitWidthChanged: root.since++ }
+        Component.onCompleted: {
+          root.since = 0
+          subject.text = "abcdef"
+          root.wider = root.since > 0
+          root.since = 0
+        }
+      }
+      """
+    Then the property "wider" of "root" is true
+    When 50 milliseconds pass
+    And the property "visible" of "t" is set to true
+    And 50 milliseconds pass
+    Then the property "since" of "root" is 0
+
+    Examples:
+      | shown |
+      | true  |
+      | false |
