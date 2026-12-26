@@ -347,6 +347,241 @@ Feature: A member of a type is the same however it is named
       And the property "asked" of "root" is false
       And the log has no warnings
 
+  # A name an object has no member of is looked up among what the file of the
+  # script imports, as Qt's engine does it. No member starts with a capital, so
+  # none competes with a type's name.
+  Rule: A type in scope is read off an object by its name
+
+    Background:
+      Given the file "MyList.qml":
+        """qml
+        import QtQuick
+        ListView { enum Mode { Slow, Fast } }
+        """
+      And the file "Plain.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Calm, Loud = 5 } }
+        """
+
+    Scenario: A type of a module is the one its bare name is
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml
+        Item {
+          objectName: "root"
+          property string key: "Text"
+          property var same: [first["Text"] === Text, first.Text === Text, first[key] === Text, first?.[key] === Text, plain[key] === Text]
+          property var keys: [first["Text"].AlignRight, first.Easing.InQuad, first["Font"].Bold]
+          property bool made: first instanceof first["Item"]
+          property var qt: [first["Qt"] === Qt, first.Qt === Qt]
+          property string attached: typeof first["Component"].completed
+          property bool taken: { const { Text: it } = first; return it === Text }
+          Item { id: first }
+          QtObject { id: plain }
+        }
+        """
+      Then the property "same" of "root" is [true, true, true, true, true]
+      And the property "keys" of "root" is [2, 1, 700]
+      And the property "made" of "root" is true
+      And the property "qt" of "root" is [true, true]
+      And the property "attached" of "root" is "function"
+      And the property "taken" of "root" is true
+      And the log has no warnings
+
+    # A file of the project's comes before JavaScript's own name.
+    Scenario: A component of the project's that is named as JavaScript's Map is
+      Given the file "Map.qml":
+        """qml
+        import QtQuick
+        Item { enum Scale { Small, Large = 3 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string key: "Map"
+          property var same: [first.Map === Map, first["Map"] === Map, first[key] === Map]
+          property var keys: [Map.Large, first.Map.Large, first[key].Large]
+          Item { id: first }
+        }
+        """
+      Then the property "same" of "root" is [true, true, true]
+      And the property "keys" of "root" is [3, 3, 3]
+      And the log has no warnings
+
+    Scenario: A component of the project's is the one its bare name is
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          component Part: Item {}
+          property string key: "Plain"
+          property var same: [first.Plain === Plain, first["Plain"] === Plain, first[key] === Plain, first.Part === Part]
+          property var keys: [first["Plain"].Loud, first.Plain.Kind.Loud]
+          property var list: [first.MyList === first["MyList"], first["MyList"].view === null, first["MyList"].Fast]
+          Item { id: first }
+        }
+        """
+      Then the property "same" of "root" is [true, true, true, true]
+      And the property "keys" of "root" is [5, 5]
+      And the property "list" of "root" is [true, true, 1]
+      And the log has no warnings
+
+    Scenario: A singleton is its object
+      Given the file "Theme.qml":
+        """qml
+        pragma Singleton
+        import QtQuick
+        QtObject { property int base: 12 }
+        """
+      And the file "qmldir":
+        """
+        singleton Theme 1.0 Theme.qml
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "."
+        Item {
+          objectName: "root"
+          property string key: "Application"
+          property var same: [first["Theme"] === Theme, first[key] === Application]
+          property int base: first.Theme.base
+          Item { id: first }
+        }
+        """
+      Then the property "same" of "root" is [true, true]
+      And the property "base" of "root" is 12
+      And the log has no warnings
+
+    Scenario: A singleton gives them in its own file, and by its type's name it does not
+      Given the file "qmldir":
+        """
+        singleton Theme 1.0 Theme.qml
+        singleton Inner 1.0 Inner.qml
+        """
+      And the file "Inner.qml":
+        """qml
+        pragma Singleton
+        import QtQuick
+        QtObject { property string title: "inner" }
+        """
+      And the file "Theme.qml":
+        """qml
+        pragma Singleton
+        import QtQuick
+        QtObject {
+          id: theme
+          property string key: "Inner"
+          property string byId: theme[key].title
+          property string byThis: this[key].title
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "."
+        Item {
+          objectName: "root"
+          property string key: "Inner"
+          property var inside: [Theme.byId, Theme.byThis]
+          property var outside: [typeof Theme[key], typeof Theme["Text"]]
+        }
+        """
+      Then the property "inside" of "root" is ["inner", "inner"]
+      And the property "outside" of "root" is ["undefined", "undefined"]
+
+    Scenario: The name of an import has its types behind it, attached to the object read
+      Given the file "parts/Inner.qml":
+        """qml
+        import QtQuick
+        Item { enum Depth { Shallow, Deep = 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls as C
+        import "parts" as D
+        Item {
+          objectName: "root"
+          C.ToolTip.text: "of the root"
+          property string key: "C"
+          property var text: [first.C.ToolTip.text, first["C"]["ToolTip"].text, first[key].ToolTip.text]
+          property var keys: [first[key].AbstractButton.TextOnly, first["D"].Inner.Deep]
+          property var has: ["ToolTip" in first[key], "Nowhere" in first[key]]
+          property string bare: typeof first["ToolTip"]
+          Item { id: first; C.ToolTip.text: "of the first" }
+        }
+        """
+      Then the property "text" of "root" is ["of the first", "of the first", "of the first"]
+      And the property "keys" of "root" is [1, 5]
+      And the property "has" of "root" is [true, false]
+      And the property "bare" of "root" is "undefined"
+      And the log has no warnings
+
+    Scenario: The file the script is written in says what is in scope
+      Given the file "Bare.qml":
+        """qml
+        import QtQml
+        QtObject { function has(object, name) { return object[name] !== undefined } }
+        """
+      And the file "read.js":
+        """js
+        function same(object, name, type) { return object[name] === type; }
+        """
+      And the file "library.js":
+        """js
+        .pragma library
+        function read(object, name) { return typeof object[name]; }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "read.js" as Read
+        import "library.js" as Library
+        Item {
+          objectName: "root"
+          property var bare: ["Text", "QtObject"].map(name => reader.has(first, name))
+          property var script: [Read.same(first, "Text", Text), Read.same(first, "Plain", Plain)]
+          property string library: Library.read(first, "Text")
+          property Bare reader: Bare {}
+          Item { id: first }
+        }
+        """
+      Then the property "bare" of "root" is [false, true]
+      And the property "script" of "root" is [true, true]
+      And the property "library" of "root" is "undefined"
+      And the log has no warnings
+
+    Scenario: It is no member of the object, and only an object of the file's has it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string key: "Text"
+          property var none: ["Nowhere", "Math", "text"].map(name => typeof first[name])
+          property var listed: []
+          property var others: [first.Keys, Application, Qt, Text, first.childrenRect].map(other => typeof other[key])
+          property string written
+          function ask() {
+            listed = [key in first, Object.keys(first).includes(key)]
+            try { first[key] = 1 } catch (error) { written = error.message }
+          }
+          Item { id: first }
+        }
+        """
+      When the method "ask" of "root" is called
+      Then the property "none" of "root" is ["undefined", "undefined", "undefined"]
+      And the property "listed" of "root" is [false, false]
+      And the property "others" of "root" is ["undefined", "undefined", "undefined", "undefined", "undefined"]
+      And the property "written" of "root" is "Cannot assign to non-existent property \"Text\""
+      And the log has no warnings
+
   Rule: Qt is behind the name of an import of QtQuick and of QtQml
 
     Scenario: It is the one Qt the file has
