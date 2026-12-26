@@ -37,6 +37,12 @@
 //! change, so it has no operation left to meet that is the script's: it
 //! runs for real whatever it read.
 //!
+//! So is a binding that needs what a native method gives before it has made
+//! anything: it is run for real without having got to its end, since most
+//! such methods only look something up. Where that run meets what is the
+//! script's ([`Stop::Stuck`]), the script evaluates the binding whole and
+//! calls the method again.
+//!
 //! # The cross-check
 //!
 //! A binding is compared by its value. A handler has effects, which cannot
