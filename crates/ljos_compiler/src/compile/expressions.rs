@@ -13,7 +13,7 @@ use ljos_ir::*;
 use ljos_syntax::Span;
 
 use super::{
-    Compiler, HELD, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
+    Compiler, HELD, Plan, SINGLETON, Slot, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
     VALUE_TYPES_ASSERTED, block, held, import_source, is_key_name, is_script_source, or_throw,
     read_or_throw, scripts_given, the_type, type_name, value_in,
 };
@@ -21,7 +21,37 @@ use crate::{
     Code, Diagnostic,
     attached::{Attached, YIELDS_IN_CHAIN, attached_edits},
     js::{self, Form},
+    oracle::Held,
 };
+
+/// Whether a property of the type holds a value type's value, whose members
+/// a script can read. None for a type not known here.
+fn is_value_type_name(type_name: &str) -> Option<bool> {
+    if type_name.starts_with("list<") {
+        return Some(false);
+    }
+    if let Some(held) = Held::of_value(type_name) {
+        return Some(matches!(
+            held,
+            Held::Color | Held::Point | Held::Size | Held::Rect
+        ));
+    }
+    match type_name.rsplit('.').next().unwrap_or(type_name) {
+        "font" | "QFont" | "vector2d" | "QVector2D" | "vector3d" | "QVector3D" | "vector4d"
+        | "QVector4D" | "quaternion" | "QQuaternion" | "matrix4x4" | "QMatrix4x4" => Some(true),
+        "var" | "variant" | "QVariant" | "QJSValue" => Some(false),
+        name if name.ends_with('*') => Some(false),
+        // An object type of QML's: `Item`, `QtObject`. The runtime's own
+        // `QSomething` may be either.
+        name => {
+            let mut letters = name.chars();
+            let first = letters.next().is_some_and(char::is_uppercase);
+            let is_runtimes =
+                name.starts_with('Q') && letters.next().is_some_and(char::is_uppercase);
+            (first && !is_runtimes).then_some(false)
+        }
+    }
+}
 
 impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// Compiles a script to a function of the module. `args` are the
@@ -207,6 +237,35 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 )
             })
             .collect()
+    }
+
+    /// Whether what the script at `start` reads from `source` is the value of
+    /// a value type's property: `area`, or `card.area` of an id. None where
+    /// only the running program knows.
+    fn is_value_source(
+        &self,
+        source: &js::ValueSource,
+        free: &[js::Free],
+        start: u32,
+    ) -> Option<bool> {
+        let named = |at: u32| {
+            let free = free.iter().find(|free| free.span.start == at)?;
+            let found = self.lookup(&free.name, start + at)?;
+            let is_settled = found.roles.is_empty() && found.aimed.is_none();
+            is_settled.then_some((free, found.target?))
+        };
+        let (object, name) = match source {
+            js::ValueSource::Free(at) => match named(*at)?.1 {
+                Target::Property { object, name } => (object, name),
+                _ => return None,
+            },
+            js::ValueSource::Member { object, name, .. } => match named(object.start)? {
+                (free, Target::Id(id)) if free.span == *object => (id, name.clone()),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        is_value_type_name(&self.member_type(object, &Slot::Own, &name)?.type_name)
     }
 
     /// Resolves the script's free names and writes its function.
@@ -467,11 +526,21 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 }
             }
         }
-        // `const p = a.b` of a `p` whose members are written: the variable
-        // keeps where its value was read from beside it, unless an edit
-        // already made runs across where the place is cut.
+        // `const p = a.b` of a `p` whose members are written, or which is
+        // read again later: the variable keeps where its value was read from
+        // beside it, unless an edit already made runs across where the place
+        // is cut.
         let mut placed: HashSet<u32> = HashSet::new();
+        let mut known: HashMap<u32, Option<bool>> = HashMap::new();
         for place in &analysis.places {
+            let is_value = match &place.source {
+                js::ValueSource::Local { symbol, .. } => known.get(symbol).copied().flatten(),
+                source => self.is_value_source(source, &analysis.free, span.start),
+            };
+            known.insert(place.symbol, is_value);
+            if !place.is_wanted(is_value) {
+                continue;
+            }
             // A name read through the object that has it; one the engine
             // passes in by value has no place to go back to.
             let through = |start: u32| {
@@ -484,6 +553,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 placed.insert(place.symbol);
             }
         }
+        edits.extend(
+            (analysis.later_reads.iter())
+                .filter(|read| placed.contains(&read.symbol))
+                .map(js::LaterRead::edit),
+        );
         // Before the edits for attached objects: where both start at the same
         // place, this one is the outer call.
         for write in &analysis.member_writes {

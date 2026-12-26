@@ -14,7 +14,7 @@ use oxc_span::SourceType;
 
 use crate::attached::{Attached, attached_edits};
 use crate::compile::{HELD, MAKERS, VALUE_AT, VALUE_HELD, VALUE_IN};
-use crate::js::{Edit, Spelled, ValueSource};
+use crate::js::{Edit, LaterRead, Spelled, ValueSource};
 
 pub(crate) mod directives;
 pub(crate) mod module;
@@ -233,10 +233,11 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
             text,
         });
     }
-    // `var f = o.font` of an `f` whose members are written: the variable
-    // keeps where its value was read from beside it.
+    // `var f = o.font` of an `f` whose members are written, or which is read
+    // again later: the variable keeps where its value was read from beside
+    // it. What type that has, only the running program knows.
     let mut placed: HashSet<u32> = HashSet::new();
-    for place in &analysis.places {
+    for place in analysis.places.iter().filter(|p| p.is_wanted(None)) {
         // A global has no place to go back to.
         let base = |start: u32| {
             let mut found = analysis.free.iter();
@@ -247,6 +248,11 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
             placed.insert(place.symbol);
         }
     }
+    edits.extend(
+        (analysis.later_reads.iter())
+            .filter(|read| placed.contains(&read.symbol))
+            .map(LaterRead::edit),
+    );
     for write in &analysis.member_writes {
         match write {
             ValueSource::Member { .. } | ValueSource::Element { .. } => {
@@ -771,6 +777,17 @@ mod tests {
             assert!(made.contains("__ljos_vp(g, g$ljos,"), "{made}");
             assert_eq!(made.lines().count(), text.lines().count(), "{made}");
         }
+        // One read after a call shows what the property has then.
+        let text = "function moved(o) {\n  const p = o.spot; o.move(); return p.x\n}\n";
+        let made = in_context(text, false);
+        assert!(
+            made.contains("const p$ljos = __ljos_place(o, \"spot\"), p = p$ljos.v;"),
+            "{made}"
+        );
+        assert!(
+            made.contains("return __ljos_placeNow(p, p$ljos).x"),
+            "{made}"
+        );
         let made = in_context("function bold(o) { o.font.bold = true }", false);
         assert!(
             made.contains("__ljos_vt(o.font, \"bold\")") || made.contains("__ljos_vt(o, \"font\")"),

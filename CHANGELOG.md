@@ -328,6 +328,11 @@ The rest is in `git log`.
   `const p = item.spot` did: so do any parentheses, `satisfies` and casts to
   a value type around what a variable is given. They changed the variable
   alone.
+- In a Qt file or a `.js` file, a variable given a font, a point, a colour
+  or another value from a property shows what the property has when the
+  variable is read, as on Qt: after `const held = label.font`,
+  `held.pixelSize` follows the label. It kept the value it was given, and
+  still does in Ljós's own dialect, where a constant keeps its value.
 - `rect.border === rect.border`: a script gets one object for a grouped or an
   attached property at every read, so it works as a key of a `Map` or a
   `WeakMap`.

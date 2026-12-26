@@ -47,7 +47,9 @@ use oxc_syntax::operator::{
 };
 
 use crate::{
-    compile::{ATTACHED, CAST, PLACE, PLACE_OF, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN},
+    compile::{
+        ATTACHED, CAST, PLACE, PLACE_NOW, PLACE_OF, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN,
+    },
     js,
 };
 
@@ -1743,7 +1745,7 @@ impl<'p, 'a> Gen<'p, 'a> {
                     "Boolean" => Builtin::Boolean,
                     "isNaN" => Builtin::IsNaN,
                     "isFinite" => Builtin::IsFinite,
-                    VALUE_AT | VALUE_IN | VALUE_HELD | PLACE | PLACE_OF => {
+                    VALUE_AT | VALUE_IN | VALUE_HELD | PLACE | PLACE_OF | PLACE_NOW => {
                         return Err(Reason::new("write to a member of a value"));
                     }
                     ATTACHED => return Err(Reason::new("attached object of a value")),
@@ -2149,6 +2151,7 @@ fn is_known_global(name: &str) -> bool {
             | VALUE_HELD
             | PLACE
             | PLACE_OF
+            | PLACE_NOW
             | ATTACHED
             | CAST
             | SINGLETON

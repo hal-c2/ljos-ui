@@ -1011,6 +1011,9 @@ pub(crate) const LISTS: &str = r##"
     "push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin",
   ]);
   const isIndex = (key) => typeof key === "string" && /^(0|[1-9]\d*)$/.test(key);
+  // The lists made here have a type of their own, unlike a script's array.
+  const typed = new WeakSet();
+  g.__ljos_isTypedList = (list) => typed.has(list);
   // A copy of a typed list in a var: an array whose every entry is one of
   // the list's type, as one put into the list would be. It has no holes:
   // an index past the end, a longer length or a delete make the type's zero.
@@ -1068,6 +1071,7 @@ pub(crate) const LISTS: &str = r##"
         return true;
       },
     });
+    typed.add(face);
     return face;
   };
   // Qt 6.11: a list of objects takes objects and null. A function of the
@@ -1131,7 +1135,7 @@ pub(crate) const LISTS: &str = r##"
       }
       return m;
     };
-    return new Proxy(t, {
+    const face = new Proxy(t, {
       get(_, key) {
         if (objects && key === Symbol.toStringTag) return "QML List";
         read();
@@ -1164,6 +1168,8 @@ pub(crate) const LISTS: &str = r##"
       getOwnPropertyDescriptor(_, key) { read(); return Reflect.getOwnPropertyDescriptor(t, key); },
       defineProperty() { return false; },
     });
+    typed.add(face);
+    return face;
   };
 })();
 "##;

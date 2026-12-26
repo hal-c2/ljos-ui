@@ -15,7 +15,9 @@
 //! was read from. For a property that is the write-back Qt does. A variable
 //! whose members are written and whose value was read from a place keeps
 //! that place beside it (`__ljos_place`), and a write to a member goes back
-//! there too (`__ljos_vp`), as it does in Qt.
+//! there too (`__ljos_vp`), as it does in Qt. So does one that is read where
+//! the place may have been written since: `__ljos_placeNow` gives what is
+//! there now.
 //!
 //! Text is made here the way [`crate::value_types`] makes it in Rust; the
 //! two must give the same.
@@ -232,7 +234,7 @@ pub(crate) fn from_js(kind: ValueKind, fields: &[JsValue]) -> Value {
 
 /// Defines `__ljos_faces` (one `{ make, proto, fields }` per kind, and `qt`:
 /// the constructors that go on `Qt`), `__ljos_vt`, `__ljos_vl`, `__ljos_place`,
-/// `__ljos_placeOf` and `__ljos_vp`.
+/// `__ljos_placeOf`, `__ljos_placeNow` and `__ljos_vp`.
 pub(crate) const FACES: &str = r##"
 (function () {
   "use strict";
@@ -878,21 +880,42 @@ pub(crate) const FACES: &str = r##"
   // back there as well as to the variable. `v` is what the variable was
   // last given; were it given something else, the place is not its own.
   g.__ljos_place = function (object, name) {
-    return { object, name, v: object[name] };
+    const v = object[name];
+    // Qt 6.11: a value in a value (`button.icon.color`) and an element of a
+    // list with a type (`points[0]`) are given as copies, so a write to a
+    // member of one reaches the variable alone.
+    const copied = g.__ljos_isValueGroup(object) || g.__ljos_isTypedList(object);
+    return copied ? { object: { v }, name: "v", v } : { object, name, v };
   };
+  // Whether a variable goes on having what its place has: it does where the
+  // place is a property of a value type. What a `var` or a list gave is a
+  // copy.
+  const isLive = (at) => at.live ??= refusesFunction(at.object, at.name);
   // `const q = p`, of a `p` that names a place: `q` names it too, and has
   // what is there now. What is no value has no other place than `q`.
   g.__ljos_placeOf = function (now, at) {
     if (isValue(now) && at !== undefined && at.v === now) {
       const place = g.__ljos_place(at.object, at.name);
-      if (isValue(place.v)) return place;
+      if (isValue(place.v)) {
+        if (!isLive(place)) place.v = now;
+        return place;
+      }
     }
     return g.__ljos_place({ v: now }, "v");
   };
+  // The variable read where its place may have been written since.
+  g.__ljos_placeNow = function (now, at) {
+    if (!isValue(now) || at === undefined || at.v !== now || !isLive(at)) return now;
+    const there = at.object[at.name];
+    return isValue(there) ? there : now;
+  };
   g.__ljos_vp = function (now, at, put) {
     if (!isValue(now)) return now;
-    if (at === null || at === undefined || at.v !== now) return standIn(now, (next) => put(next));
+    const alone = () => standIn(now, (next) => put(next));
+    if (at === null || at === undefined || at.v !== now) return alone();
     const there = at.object[at.name];
+    // What a `var` was given since is not the variable's.
+    if (there !== now && !isLive(at)) return alone();
     const giveMember = giverOf(at.object, at.name);
     return standIn(isValue(there) ? there : now, (next, member, v) => {
       if (!giveMember(member, v)) at.object[at.name] = next;

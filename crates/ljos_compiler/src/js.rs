@@ -13,18 +13,20 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, AssignmentTargetPropertyIdentifier, AssignmentTargetPropertyProperty,
-    BinaryExpression, BindingPattern, BindingProperty, CallExpression, ChainElement,
-    ChainExpression, ComputedMemberExpression, Expression, IdentifierReference, NewExpression,
+    Argument, AssignmentExpression, AssignmentTarget, AssignmentTargetPropertyIdentifier,
+    AssignmentTargetPropertyProperty, BinaryExpression, BindingPattern, BindingProperty,
+    CallExpression, ChainElement, ChainExpression, ComputedMemberExpression, DoWhileStatement,
+    Expression, ForInStatement, ForOfStatement, ForStatement, IdentifierReference, NewExpression,
     ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
     StaticMemberExpression, StringLiteral, TSAsExpression, TSNonNullExpression,
     TSSatisfiesExpression, TSType, TSTypeAnnotation, TSTypeAssertion, TSTypeName,
     TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
-    TemplateElement, UnaryExpression, VariableDeclaration, VariableDeclarationKind,
+    TemplateElement, UnaryExpression, UpdateExpression, VariableDeclaration,
+    VariableDeclarationKind, WhileStatement,
 };
 use oxc_ast_visit::{Visit, walk};
 
-use crate::compile::{CAST, HELD, PLACE, PLACE_OF, VALUE_AT};
+use crate::compile::{CAST, HELD, PLACE, PLACE_NOW, PLACE_OF, VALUE_AT};
 use crate::i18n::message::{self, MessageCall, MessageError};
 use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
@@ -257,11 +259,12 @@ impl ValueSource {
     }
 }
 
-/// `p = spot` of `const p = spot`: a variable whose members the script
-/// writes, given a value read from somewhere. In Qt the variable names
-/// that place, and a write to one of its members goes back there, so the
-/// compiler keeps the place beside the variable. Only a variable declared
-/// once and never assigned again has one.
+/// `p = spot` of `const p = spot`: a variable given a value read from
+/// somewhere, whose members the script writes or which it reads where that
+/// place may have been written since. In Qt the variable names the place: a
+/// write to one of its members goes back there, and a read shows what is
+/// there now. So the compiler keeps the place beside the variable. Only a
+/// variable declared once and never assigned again has one.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Place {
     pub symbol: u32,
@@ -276,9 +279,119 @@ pub(crate) struct Place {
     /// What opens around the value and is closed after it: the parentheses
     /// it is in and the casts it is given to, outermost first.
     pub opens: String,
+    /// The script writes a member of the variable, or of one given it.
+    pub written: bool,
+    /// The script reads a member off the variable, or off one given it,
+    /// that a value type has ([`VALUE_MEMBERS`]).
+    pub seems_value: bool,
 }
 
+/// A read of a variable that has a place, where the place may have been
+/// written since the variable was given its value.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LaterRead {
+    /// Which variable, for [`Place::symbol`].
+    pub symbol: u32,
+    pub name: String,
+    pub span: Span,
+    /// `{ p }`, which is `{ p: p }`.
+    pub shorthand: bool,
+    /// `new p.T()`: the call that reads it is not what `new` makes one of.
+    pub constructed: bool,
+}
+
+impl LaterRead {
+    /// The edit that reads what the place has now.
+    pub fn edit(&self) -> Edit {
+        let name = &self.name;
+        let read = format!("{PLACE_NOW}({name}, {name}{HELD})");
+        let text = match (self.shorthand, self.constructed) {
+            (true, _) => format!("{name}: {read}"),
+            (false, true) => format!("({read})"),
+            (false, false) => read,
+        };
+        Edit {
+            span: self.span,
+            text,
+        }
+    }
+}
+
+/// The members of the value types. A variable of a type the compiler does
+/// not know keeps its place for a later read only where the script reads one
+/// of these off it: most variables hold something else.
+const VALUE_MEMBERS: &[&str] = &[
+    // point, size, rect, the vectors and the quaternion
+    "x",
+    "y",
+    "z",
+    "w",
+    "width",
+    "height",
+    "left",
+    "right",
+    "top",
+    "bottom",
+    "scalar",
+    // color
+    "r",
+    "g",
+    "b",
+    "a",
+    "hsvHue",
+    "hsvSaturation",
+    "hsvValue",
+    "hslHue",
+    "hslSaturation",
+    "hslLightness",
+    "valid",
+    // font
+    "family",
+    "styleName",
+    "bold",
+    "weight",
+    "italic",
+    "underline",
+    "overline",
+    "strikeout",
+    "pointSize",
+    "pixelSize",
+    "capitalization",
+    "letterSpacing",
+    "wordSpacing",
+    "hintingPreference",
+    "kerning",
+    "preferShaping",
+    "features",
+    "variableAxes",
+    "contextFontMerging",
+    "preferTypoLineMetrics",
+    // matrix4x4
+    "m11",
+    "m12",
+    "m13",
+    "m14",
+    "m21",
+    "m22",
+    "m23",
+    "m24",
+    "m31",
+    "m32",
+    "m33",
+    "m34",
+    "m41",
+    "m42",
+    "m43",
+    "m44",
+];
+
 impl Place {
+    /// Whether the place is kept, where the compiler knows of what the
+    /// variable is given that it is one of a value type or that it is not.
+    pub fn is_wanted(&self, known: Option<bool>) -> bool {
+        self.written || known.unwrap_or(self.seems_value)
+    }
+
     /// Adds to `edits` those that declare the place before the variable,
     /// which is given what the place has, in the parentheses and the casts
     /// its value is written in. A name nothing in the script declares is
@@ -508,8 +621,12 @@ pub(crate) struct Analysis {
     pub flat: Option<Flat>,
     /// What the script writes members of, in order of appearance.
     pub member_writes: Vec<ValueSource>,
-    /// The variables in `member_writes` whose value was read from a place.
+    /// The variables in `member_writes` and `later_reads` whose value was
+    /// read from a place.
     pub places: Vec<Place>,
+    /// With [`As::Cast`], the reads of the variables in `places` that may
+    /// come after a write to the place.
+    pub later_reads: Vec<LaterRead>,
     pub spelled: Spelled,
 }
 
@@ -529,6 +646,10 @@ struct Declarator {
     constant: Option<Span>,
     binding_start: u32,
     init: Option<Init>,
+    /// Where the value ends, in the wrapped program.
+    end: u32,
+    /// The function it is in, by where that starts.
+    function: Option<u32>,
 }
 
 /// The value of a [`Declarator`].
@@ -538,6 +659,16 @@ struct Init {
     start: u32,
     /// [`Place::opens`].
     opens: String,
+}
+
+/// A variable read for its value, in the wrapped program.
+struct LocalRead {
+    symbol: SymbolId,
+    name: String,
+    span: Span,
+    /// The function it is in, by where that starts.
+    function: Option<u32>,
+    shorthand: bool,
 }
 
 /// The names of the functions a translatable string is marked with.
@@ -608,6 +739,10 @@ pub(crate) fn analyze_with(
         constructed: Vec::new(),
         instance_types: Vec::new(),
         declarators: Vec::new(),
+        local_reads: Vec::new(),
+        value_reads: HashSet::new(),
+        effects: Vec::new(),
+        loops: Vec::new(),
         analysis: Analysis::default(),
     };
     reader.visit_program(program);
@@ -932,7 +1067,83 @@ struct Reader<'s, 'r> {
     instance_types: Vec<u32>,
     /// Every declaration of a single name, in order of appearance.
     declarators: Vec<Declarator>,
+    /// With [`As::Cast`], every read of a variable, in order of appearance.
+    local_reads: Vec<LocalRead>,
+    /// Where the names start that a member of [`VALUE_MEMBERS`] is read off.
+    value_reads: HashSet<u32>,
+    /// Where what may write a property ends (a call, an assignment, a wait),
+    /// in order.
+    effects: Vec<u32>,
+    /// What runs again and again, from where it does.
+    loops: Vec<Span>,
     analysis: Analysis,
+}
+
+/// Whether a call or a `new` of `callee` leaves every property as it is, as
+/// far as its name tells.
+fn changes_nothing(scoping: &Scoping, callee: &Expression<'_>) -> bool {
+    let global = |on: &Expression<'_>, names: &[&str]| {
+        matches!(on, Expression::Identifier(id)
+            if names.contains(&id.name.as_str()) && free_in(scoping, id))
+    };
+    match callee {
+        Expression::Identifier(id) => {
+            TRANSLATIONS.contains(&id.name.as_str()) && free_in(scoping, id)
+                || global(
+                    callee,
+                    &[
+                        "Array",
+                        "BigInt",
+                        "Boolean",
+                        "Date",
+                        "Error",
+                        "Map",
+                        "Number",
+                        "RegExp",
+                        "Set",
+                        "String",
+                        "isFinite",
+                        "isNaN",
+                        "parseFloat",
+                        "parseInt",
+                        "print",
+                    ],
+                )
+        }
+        Expression::StaticMemberExpression(member) => {
+            global(
+                &member.object,
+                &["Date", "JSON", "Math", "Number", "String", "console"],
+            ) || global(&member.object, &["Qt"])
+                && matches!(
+                    member.property.name.as_str(),
+                    "alpha"
+                        | "color"
+                        | "colorEqual"
+                        | "darker"
+                        | "font"
+                        | "formatDate"
+                        | "formatDateTime"
+                        | "formatTime"
+                        | "hsla"
+                        | "hsva"
+                        | "lighter"
+                        | "matrix4x4"
+                        | "md5"
+                        | "point"
+                        | "quaternion"
+                        | "rect"
+                        | "resolvedUrl"
+                        | "rgba"
+                        | "size"
+                        | "tint"
+                        | "vector2d"
+                        | "vector3d"
+                        | "vector4d"
+                )
+        }
+        _ => false,
+    }
 }
 
 /// Whether `id` names nothing the script declares: a macro of
@@ -1274,6 +1485,29 @@ impl Reader<'_, '_> {
         });
     }
 
+    /// Notes a variable of the script's read for its value.
+    fn read_local(&mut self, it: &IdentifierReference<'_>, shorthand: bool) {
+        if self.casts == As::Assertion || it.span.start < self.offset {
+            return;
+        }
+        let Some(id) = it.reference_id.get() else {
+            return;
+        };
+        let reference = self.scoping.get_reference(id);
+        if let Some(symbol) = reference.symbol_id()
+            && reference.is_value()
+            && !reference.is_write()
+        {
+            self.local_reads.push(LocalRead {
+                symbol,
+                name: it.name.to_string(),
+                span: it.span,
+                function: self.functions.last().copied(),
+                shorthand,
+            });
+        }
+    }
+
     /// `on.member = v`: notes what `on` is, where a write to a value it
     /// holds could be taken back to.
     fn written_on(&mut self, on: &Expression<'_>) {
@@ -1426,8 +1660,102 @@ impl Reader<'_, '_> {
             binding: Span::new(only.binding_start, init.start),
             source: init.source.clone(),
             opens: init.opens.clone(),
+            written: false,
+            seems_value: false,
         });
         true
+    }
+
+    /// Whether something may have been written between the variable's
+    /// declaration and `read`: by what runs in between, by what runs before
+    /// a loop comes to the read again, or before the function with the read
+    /// is called. `effects` is sorted.
+    fn is_later(&self, declared: &Declarator, read: &LocalRead) -> bool {
+        // Whether one of the effects ends after `from` and by `to`.
+        let effect_in = |from: u32, to: u32| {
+            let next = self.effects.partition_point(|end| *end <= from);
+            self.effects.get(next).is_some_and(|end| *end <= to)
+        };
+        read.function != declared.function
+            || effect_in(declared.end, read.span.start)
+            || self.loops.iter().any(|around| {
+                around.start >= declared.end
+                    && around.start <= read.span.start
+                    && read.span.end <= around.end
+                    && effect_in(around.start, around.end)
+            })
+    }
+
+    /// After the visit, the reads that may come after a write to where their
+    /// variable's value was read from, whose place is then added to
+    /// `places`.
+    //
+    // Qt 6.11: a variable given the value of a value-type property shows what
+    // the property has now, not what it had when the variable was given it.
+    // In Ljós's own dialect a constant keeps its value.
+    fn read_later(&mut self, places: &mut Vec<Place>) {
+        self.effects.sort_unstable();
+        let mut declared: HashMap<SymbolId, &Declarator> = HashMap::new();
+        for d in &self.declarators {
+            declared.insert(d.symbol, d);
+        }
+        let mut keeps: HashMap<SymbolId, bool> = HashMap::new();
+        let mut later = Vec::new();
+        for read in &self.local_reads {
+            let span = self.local(read.span);
+            let symbol = read.symbol.index() as u32;
+            // One whose member is written there has an edit of its own.
+            let is_written = || {
+                self.analysis.member_writes.iter().any(
+                    |write| matches!(write, ValueSource::Local { span: at, .. } if *at == span),
+                )
+            };
+            let Some(from) = declared.get(&read.symbol) else {
+                continue;
+            };
+            if from.init.is_none() || !self.is_later(from, read) || is_written() {
+                continue;
+            }
+            let kept = *keeps
+                .entry(read.symbol)
+                .or_insert_with(|| self.keep_place(symbol, &read.name, places));
+            if kept {
+                later.push(LaterRead {
+                    symbol,
+                    name: read.name.clone(),
+                    span,
+                    shorthand: read.shorthand,
+                    constructed: self.constructed.contains(&read.span.start),
+                });
+            }
+        }
+        self.analysis.later_reads = later;
+    }
+
+    /// Settles which of `places` are written through and which seem to hold
+    /// a value type's value, by the variables themselves and those given
+    /// them.
+    fn settle_places(&self, places: &mut [Place]) {
+        for place in &mut *places {
+            place.written = self.analysis.member_writes.iter().any(
+                |write| matches!(write, ValueSource::Local { symbol, .. } if *symbol == place.symbol),
+            );
+            place.seems_value = self.local_reads.iter().any(|read| {
+                read.symbol.index() as u32 == place.symbol
+                    && self.value_reads.contains(&read.span.start)
+            });
+        }
+        // A place comes after that of the variable it was given.
+        for at in (0..places.len()).rev() {
+            let (before, rest) = places.split_at_mut(at);
+            let ValueSource::Local { symbol, .. } = &rest[0].source else {
+                continue;
+            };
+            if let Some(from) = before.iter_mut().find(|place| place.symbol == *symbol) {
+                from.written |= rest[0].written;
+                from.seems_value |= rest[0].seems_value;
+            }
+        }
     }
 
     /// After the visit: a `const` whose members are written becomes `let`,
@@ -1455,6 +1783,8 @@ impl Reader<'_, '_> {
             }
             self.keep_place(*symbol, name, &mut places);
         }
+        self.read_later(&mut places);
+        self.settle_places(&mut places);
         self.analysis.places = places;
         for span in constants {
             self.analysis.edits.push(Edit {
@@ -1709,6 +2039,55 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         // `Reflect.get(item, key)`.
         self.analysis.spelled.by_key |= it.name == "Reflect";
         self.record(it, false);
+        self.read_local(it, false);
+    }
+
+    fn visit_assignment_expression(&mut self, it: &AssignmentExpression<'a>) {
+        walk::walk_assignment_expression(self, it);
+        let to_local = matches!(&it.left, AssignmentTarget::AssignmentTargetIdentifier(id)
+            if !free_in(self.scoping, id));
+        if !to_local {
+            self.effects.push(it.span.end);
+        }
+    }
+
+    fn visit_update_expression(&mut self, it: &UpdateExpression<'a>) {
+        walk::walk_update_expression(self, it);
+        let to_local = matches!(&it.argument, SimpleAssignmentTarget::AssignmentTargetIdentifier(id)
+            if !free_in(self.scoping, id));
+        if !to_local {
+            self.effects.push(it.span.end);
+        }
+    }
+
+    fn visit_for_statement(&mut self, it: &ForStatement<'a>) {
+        // What it starts with runs once.
+        let start = it
+            .init
+            .as_ref()
+            .map_or(it.span.start, |init| init.span().end);
+        self.loops.push(Span::new(start, it.span.end));
+        walk::walk_for_statement(self, it);
+    }
+
+    fn visit_for_in_statement(&mut self, it: &ForInStatement<'a>) {
+        self.loops.push(it.body.span());
+        walk::walk_for_in_statement(self, it);
+    }
+
+    fn visit_for_of_statement(&mut self, it: &ForOfStatement<'a>) {
+        self.loops.push(it.body.span());
+        walk::walk_for_of_statement(self, it);
+    }
+
+    fn visit_while_statement(&mut self, it: &WhileStatement<'a>) {
+        self.loops.push(it.span);
+        walk::walk_while_statement(self, it);
+    }
+
+    fn visit_do_while_statement(&mut self, it: &DoWhileStatement<'a>) {
+        self.loops.push(it.span);
+        walk::walk_do_while_statement(self, it);
     }
 
     // A string that goes on over the end of a line is QML's, not
@@ -1779,6 +2158,8 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
                     constant,
                     binding_start: id.span.start - self.offset,
                     init,
+                    end: d.span.end,
+                    function: self.functions.last().copied(),
                 });
             }
         }
@@ -1812,6 +2193,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             && let Expression::Identifier(id) = &it.value
         {
             self.record(id, true);
+            self.read_local(id, true);
             return;
         }
         walk::walk_object_property(self, it);
@@ -1831,6 +2213,11 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
         self.spells(&it.object, &it.property.name);
         self.member(Named::of_static(it));
+        if let Expression::Identifier(id) = &it.object
+            && VALUE_MEMBERS.contains(&it.property.name.as_str())
+        {
+            self.value_reads.insert(id.span.start);
+        }
         walk::walk_static_member_expression(self, it);
     }
 
@@ -1929,6 +2316,9 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             self.constructed.push(id.span.start);
         }
         walk::walk_new_expression(self, it);
+        if !changes_nothing(self.scoping, &it.callee) {
+            self.effects.push(it.span.end);
+        }
     }
 
     fn visit_tagged_template_expression(&mut self, it: &TaggedTemplateExpression<'a>) {
@@ -1941,6 +2331,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         }
         self.not_values.push(it.tag.span());
         walk::walk_tagged_template_expression(self, it);
+        self.effects.push(it.span.end);
     }
 
     fn visit_chain_expression(&mut self, it: &ChainExpression<'a>) {
@@ -1980,11 +2371,13 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     fn visit_await_expression(&mut self, it: &oxc_ast::ast::AwaitExpression<'a>) {
         self.suspend(it.span.start, false);
         walk::walk_await_expression(self, it);
+        self.effects.push(it.span.end);
     }
 
     fn visit_yield_expression(&mut self, it: &oxc_ast::ast::YieldExpression<'a>) {
         self.suspend(it.span.start, true);
         walk::walk_yield_expression(self, it);
+        self.effects.push(it.span.end);
     }
 
     fn visit_call_expression(&mut self, it: &CallExpression<'a>) {
@@ -2007,6 +2400,9 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             self.analysis.calls.push(Call { callee, args });
         }
         walk::walk_call_expression(self, it);
+        if !changes_nothing(self.scoping, &it.callee) {
+            self.effects.push(it.span.end);
+        }
     }
 
     fn visit_ts_type_annotation(&mut self, it: &TSTypeAnnotation<'a>) {
@@ -2959,6 +3355,69 @@ mod tests {
         ] {
             assert_eq!(kept(init), made, "{init}");
         }
+    }
+
+    #[test]
+    fn a_read_that_may_come_after_a_write_reads_the_place_again() {
+        let reads = |text: &str, casts: As| -> (Vec<String>, Vec<String>) {
+            let analysis = analyze_with(text, Form::Statement, &[], &[], casts).unwrap();
+            let kept = analysis.places.iter().filter(|p| p.is_wanted(None));
+            let edits: Vec<Edit> = analysis.later_reads.iter().map(LaterRead::edit).collect();
+            let edited = apply(text, &edits);
+            let read = edited.split("__ljos_placeNow(p, p$ljos)");
+            (
+                kept.map(|place| place.name.clone()).collect(),
+                read.map(str::to_owned).collect(),
+            )
+        };
+        let later = |text: &str| reads(text, As::Cast).1.len() - 1;
+        // A call, an assignment to what is no variable of the script's, a
+        // wait, the next turn of a loop and another function.
+        for (text, count) in [
+            ("{ const p = a.b; f(); use(p.x, p.y) }", 2),
+            ("{ const p = a.b; n = 1; use(p.x) }", 1),
+            ("{ const p = a.b; c.d = 1; use(p.x) }", 1),
+            ("{ const p = a.b; c.d++; use(p.x) }", 1),
+            ("{ const p = a.b; new T(); use(p.x) }", 1),
+            ("{ const p = a.b; while (use(p.x)) {} }", 1),
+            ("{ const p = a.b; for (let i = 0; i < 3; i++) use(p.x) }", 1),
+            ("{ const p = a.b; return () => p.x }", 1),
+            ("{ const p = a.b; f(p); return { p } }", 1),
+            // Nothing in between writes a property.
+            ("{ const p = a.b; use(p.x, p.y) }", 0),
+            ("{ const p = a.b; let n = 1; n = 2; use(p.x) }", 0),
+            ("{ const p = a.b; const n = Math.max(1, 2); use(p.x) }", 0),
+            ("{ for (const p of l) { f(); use(p.x) } }", 0),
+            ("{ for (;;) { const p = a.b; use(p.x); f() } }", 0),
+            // It is given another value, or none from a place.
+            ("{ let p = a.b; p = c; f(); use(p.x) }", 0),
+            ("{ const p = f(); f(); use(p.x) }", 0),
+        ] {
+            assert_eq!(later(text), count, "{text}");
+        }
+        // A file of Ljós's API keeps the value the constant was given.
+        assert_eq!(
+            reads("{ const p = a.b; f(); use(p.x) }", As::Assertion),
+            (
+                Vec::new(),
+                vec!["{ const p = a.b; f(); use(p.x) }".to_owned()]
+            )
+        );
+        // What is read off it is no member of a value type's: a place that
+        // nothing is known of is not kept.
+        let kept = |text: &str| reads(text, As::Cast).0;
+        assert!(kept("{ const p = a.b; f(); p.start() }").is_empty());
+        assert_eq!(kept("{ const p = a.b; f(); use(p.x) }"), ["p"]);
+        // Nor does the first one need its own, but for the one given it.
+        assert_eq!(kept("{ const p = a.b, q = p; f(); use(q.x) }"), ["p", "q"]);
+        let shorthand = LaterRead {
+            symbol: 0,
+            name: "p".into(),
+            span: Span::new(0, 1),
+            shorthand: true,
+            constructed: false,
+        };
+        assert_eq!(shorthand.edit().text, "p: __ljos_placeNow(p, p$ljos)");
     }
 
     #[test]

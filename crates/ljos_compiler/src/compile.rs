@@ -3581,6 +3581,10 @@ pub(crate) const PLACE: &str = "__ljos_place";
 /// one, which keeps `place` beside it.
 pub(crate) const PLACE_OF: &str = "__ljos_placeOf";
 
+/// `(value, place)`: a variable read where the `place` it keeps may have
+/// been written since: what is there now.
+pub(crate) const PLACE_NOW: &str = "__ljos_placeNow";
+
 /// What the variable that keeps a variable's place is named after it.
 pub(crate) const HELD: &str = "$ljos";
 
@@ -3688,12 +3692,13 @@ const TR_IN: &str = "__ljos_qsTr";
 /// one scope: a module's export ([`AT`]) shadows a global of the same name
 /// ([`PLACE`]) in that module alone, so two of them alike would break only
 /// the files that use both.
-const HELPERS: [&str; 17] = [
+const HELPERS: [&str; 18] = [
     VALUE_AT,
     VALUE_IN,
     VALUE_HELD,
     PLACE,
     PLACE_OF,
+    PLACE_NOW,
     NAMED,
     KNOWN,
     CAST,
