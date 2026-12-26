@@ -357,11 +357,17 @@ impl RectanglePaint {
         } else {
             Vec::new()
         };
-        let border_dash = if pattern.is_empty() || width <= 0.0 {
+        let border_dash = if pattern.is_empty() {
             None
         } else {
+            // Read for a border of no width too: a width given later paints
+            // it by `border_changed`, which follows nothing, so the offset
+            // is followed from here or not at all.
             let offset = engine.read(obj, border_dash_offset).to_number();
-            crate::shapes::dashes(&pattern, offset, width).map(Box::new)
+            (width > 0.0)
+                .then(|| crate::shapes::dashes(&pattern, offset, width))
+                .flatten()
+                .map(Box::new)
         };
         RectanglePaint {
             color: match engine.read(obj, Rectangle::COLOR.index) {
@@ -387,6 +393,12 @@ impl RectanglePaint {
     pub fn corner_radii(&self, size: kurbo::Size) -> [f32; 4] {
         let half = size.width.min(size.height) / 2.0;
         self.radii.map(|r| r.clamp(0.0, half) as f32)
+    }
+
+    /// Whether what it paints depends on the display's scale: a border that
+    /// is drawn a whole number of device pixels wide does.
+    pub(crate) fn follows_scale(&self) -> bool {
+        self.border_aligned && self.border_width > 0.0 && self.border_color.a > 0
     }
 
     /// Paints the rectangle at `size` for a display `scale` device pixels

@@ -147,6 +147,32 @@ Feature: A dashed Rectangle border
     When the property "border.dash" of "box" is set to []
     Then the pixel at 33, 21 of the window is "#ff0000"
 
+  # A border of no width paints nothing, and the pattern and the offset it
+  # is given meanwhile are for the width it gets later.
+  Scenario: A border given its width after its pattern follows the offset
+    Given the QML:
+      """qml
+      import QtQuick
+      Rectangle {
+        width: 200; height: 100
+        color: "#000000"
+        Rectangle {
+          objectName: "box"
+          x: 20; y: 20; width: 120; height: 40
+          color: "transparent"
+          border.width: 0; border.color: "#ff0000"
+          border.dash: [2, 2]
+        }
+      }
+      """
+    Then the pixel at 25, 21 of the window is "#000000"
+    When the property "border.width" of "box" is set to 4
+    Then the pixel at 25, 21 of the window is "#ff0000"
+    And the pixel at 33, 21 of the window is "#000000"
+    When the property "border.dashOffset" of "box" is set to 2
+    Then the pixel at 25, 21 of the window is "#000000"
+    And the pixel at 33, 21 of the window is "#ff0000"
+
   Scenario: The dashes go around rounded corners
     Given the QML:
       """qml
