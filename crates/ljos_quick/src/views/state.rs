@@ -423,6 +423,11 @@ pub(crate) struct ViewState {
     /// `count` was given the model's count without telling anyone: the
     /// pass that lays those rows out tells.
     pub count_untold: Cell<bool>,
+    /// Another model was given: the pass that lays its rows out tells
+    /// `count` as part of the change of `model` ([`Fresh::remake`]).
+    ///
+    /// [`Fresh::remake`]: ljos_engine::Fresh::remake
+    pub new_model: Cell<bool>,
     /// Where `currentIndex` goes when the rows are next laid out: rows
     /// came or went before the current one, and qml6 tells its new
     /// number with the layout, not at the change.
@@ -687,6 +692,7 @@ impl Default for ViewState {
             due: Cell::new(false),
             slots_stale: Cell::new(false),
             count_untold: Cell::new(false),
+            new_model: Cell::new(false),
             current_due: Cell::new(None),
             key_moved: Cell::new(None),
             last_places: RefCell::default(),

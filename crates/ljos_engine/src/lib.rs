@@ -268,8 +268,8 @@ pub use model::{
     DelegateSource, LetGo, Listeners, ObjectRows, Reader, RowObjects, RowsEdit, RowsGuard,
     TookFreed,
 };
+pub use model::{Fresh, LjosListModel, ModelSeen, ModelSignals, list_model};
 pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, models_read};
-pub use model::{LjosListModel, ModelSeen, ModelSignals, list_model};
 pub use number::{number_to_string, string_to_number, to_int32};
 pub use number_slot::NumberSlot;
 pub use object::{
