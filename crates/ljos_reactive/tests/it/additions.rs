@@ -680,6 +680,115 @@ fn listens(g: &Graph<i64>, to: NodeId, name: &'static str, log: &Log) {
     .unwrap();
 }
 
+/// A binding that follows `input` and puts off work in a batch of its own,
+/// if `batched`, that ends before the binding has given its value.
+fn puts_off_in_a_batch(g: &Rc<Graph<i64>>, input: NodeId, batched: bool, log: &Log) -> NodeId {
+    let (l, weak) = (log.clone(), Rc::downgrade(g));
+    g.binding(g.root(), 0, move |g| {
+        let v = g.get(input);
+        let l = l.clone();
+        let put_off = move || l.borrow_mut().push(format!("{v} is heard"));
+        let ask = || weak.upgrade().unwrap().after_flush(put_off);
+        if batched {
+            g.batch(ask)
+        } else {
+            ask()
+        }
+        v
+    })
+    .unwrap()
+}
+
+#[test]
+fn work_put_off_in_a_binding_s_own_batch_waits_for_who_listens_to_it() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let input = g.property(g.root(), 1).unwrap();
+    let log = Log::default();
+    let bound = puts_off_in_a_batch(&g, input, true, &log);
+    listens(&g, bound, "listener", &log);
+    log.take();
+    g.set(input, 2);
+    assert_eq!(*log.borrow(), ["listener hears 2", "2 is heard"]);
+    g.check_invariants().unwrap();
+}
+
+/// The one that reads the binding which put the work off is still to give
+/// its value too, whether a change runs it or a read does.
+#[test]
+fn work_put_off_waits_for_every_binding_that_computes() {
+    for batched in [false, true] {
+        let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+        let input = g.property(g.root(), 1).unwrap();
+        let log = Log::default();
+        let bound = puts_off_in_a_batch(&g, input, batched, &log);
+        let l = log.clone();
+        let through = g
+            .binding(g.root(), 0, move |g| {
+                let read = || g.get(bound);
+                let v = if batched { g.batch(read) } else { read() };
+                l.borrow_mut().push(format!("through gives {v}"));
+                v
+            })
+            .unwrap();
+        assert_eq!(g.get(through), 1);
+        assert_eq!(log.take(), ["through gives 1", "1 is heard"]);
+        listens(&g, through, "listener", &log);
+        log.take();
+        g.set(input, 2);
+        let said = ["through gives 2", "listener hears 2", "2 is heard"];
+        assert_eq!(*log.borrow(), said, "batched {batched}");
+        g.check_invariants().unwrap();
+    }
+}
+
+/// A change a binding makes is heard while the binding computes.
+#[test]
+fn work_put_off_by_a_change_a_binding_makes_waits_for_the_binding() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let [input, own] = [1, 1].map(|v| g.property(g.root(), v).unwrap());
+    let log = Log::default();
+    let bound = says_when_heard(&g, own, &log);
+    listens(&g, bound, "listener", &log);
+    let l = log.clone();
+    let writer = g
+        .binding(g.root(), 0, move |g| {
+            let v = g.get(input);
+            g.set(own, v);
+            l.borrow_mut().push(format!("writer gives {v}"));
+            v
+        })
+        .unwrap();
+    g.get(writer);
+    log.take();
+    g.set(input, 2);
+    assert_eq!(g.get(writer), 2);
+    let said = ["listener hears 2", "writer gives 2", "2 is heard"];
+    assert_eq!(*log.borrow(), said);
+    g.check_invariants().unwrap();
+}
+
+/// A flush that unwinds keeps what waited for it, with the effects it did
+/// not come to: the next that is done runs them, then it.
+#[test]
+fn work_put_off_for_a_flush_that_unwinds_runs_after_the_next() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let [input, other] = [1, 1].map(|v| g.property(g.root(), v).unwrap());
+    let log = Log::default();
+    let bound = says_when_heard(&g, input, &log);
+    g.watch(g.root(), bound, |_, v| assert_ne!(*v, 2, "on purpose"))
+        .unwrap();
+    listens(&g, bound, "listener", &log);
+    let read = g.binding(g.root(), 0, move |g| g.get(other)).unwrap();
+    log.take();
+    let set = std::panic::AssertUnwindSafe(|| g.set(input, 2));
+    assert!(std::panic::catch_unwind(set).is_err());
+    assert_eq!(g.get(read), 1);
+    assert!(log.borrow().is_empty(), "{log:?}");
+    g.set(other, 2);
+    assert_eq!(*log.borrow(), ["listener hears 2", "2 is heard"]);
+    g.check_invariants().unwrap();
+}
+
 /// A read in a batch evaluates a binding whose listeners the batch holds
 /// back.
 #[test]
