@@ -105,7 +105,7 @@ pub struct SwipeViewAttached {
     pub is_next_item: bool,
     #[ljos(notify, readonly)]
     pub is_previous_item: bool,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "SwipeView")]
     pub view: Option<ObjectId>,
 }
 

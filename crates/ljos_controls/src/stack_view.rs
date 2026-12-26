@@ -191,17 +191,17 @@ pub struct StackView {
     /// The first page: an item, a `Component` or a URL.
     #[ljos(notify)]
     pub initial_item: Value,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub push_enter: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub push_exit: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub pop_enter: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub pop_exit: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub replace_enter: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub replace_exit: Option<ObjectId>,
     #[ljos(skip)]
     pub(crate) state: Rc<StackState>,
@@ -215,7 +215,7 @@ pub struct StackViewAttached {
     pub object: QtObject,
     #[ljos(notify, readonly)]
     pub index: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "StackView")]
     pub view: Option<ObjectId>,
     #[ljos(notify, readonly, enumeration = "Status")]
     pub status: i32,

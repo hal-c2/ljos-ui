@@ -69,7 +69,7 @@ pub struct TabBarAttached {
     pub object: QtObject,
     #[ljos(notify, readonly)]
     pub index: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "TabBar")]
     pub tab_bar: Option<ObjectId>,
     #[ljos(notify, readonly, enumeration = "Position")]
     pub position: i32,

@@ -196,7 +196,7 @@ pub struct AbstractButton {
     pub indicator: Option<ObjectId>,
     #[ljos(group)]
     pub icon: Icon,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Action")]
     pub action: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub press_x: f64,

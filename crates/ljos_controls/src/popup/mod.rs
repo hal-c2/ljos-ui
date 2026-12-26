@@ -317,10 +317,10 @@ pub struct Popup {
     #[ljos(notify, enumeration = "PopupType")]
     pub popup_type: i32,
     /// The `Transition` that brings the popup in.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub enter: Option<ObjectId>,
     /// The `Transition` that takes the popup away.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub exit: Option<ObjectId>,
     #[ljos(notify, reset = crate::inherit::FONT_RESET)]
     pub font: Font,
