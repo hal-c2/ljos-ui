@@ -11,7 +11,7 @@ use crate::support;
 use std::cell::Cell;
 use std::time::Duration;
 
-use ljos_engine::aot::{Code, File, Frame, Kind, PropSite, Stop, Value, make};
+use ljos_engine::aot::{BinaryOp, Code, File, Frame, Kind, PropSite, Stop, Value, make};
 use ljos_engine::{Engine, ObjectId};
 use ljos_runtime::Fault;
 use support::{Harness, engine};
@@ -1202,4 +1202,71 @@ fn compiled_code_that_calls_itself_for_good_throws_before_the_stack_runs_out() {
             .any(|w| w.contains("Main.qml:5:") && w.contains("32 calls deep")),
         "{warnings:?}"
     );
+}
+
+/// A text made of a colour, which compiled code leaves to the script,
+/// after a call that gives the colour: in a binding, a function and a
+/// handler. `counted` counts how often it was called.
+const ASKS: &str = r#"import QtQuick
+Item {
+    id: root
+    property real given: 0
+    property int calls: 0
+    property string said: ""
+    property string bound: "is " + root.tint(root.given)
+    function tint(n) { return Qt.rgba(n, 0, 0, 1) }
+    function counted(n) { root.calls++; return root.tint(n) }
+    function say(n) { return "is " + root.counted(n) }
+    onGivenChanged: { root.said = "is " + root.counted(root.given) }
+}
+"#;
+
+fn is_colour(f: &Frame<'_>, function: &str, n: &Value) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    let colour = f.call(&root, function, std::slice::from_ref(n), true)?;
+    f.bin(BinaryOp::Add, &make::text("is "), &colour)
+}
+
+fn bound(f: &Frame<'_>) -> Result<Value, Stop> {
+    let n = f.get(&f.param(0)?, "given")?;
+    is_colour(f, "tint", &n)
+}
+
+fn say(f: &Frame<'_>) -> Result<Value, Stop> {
+    is_colour(f, "counted", &f.argv(0))
+}
+
+fn on_given(f: &Frame<'_>) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    let n = f.get(&root, "given")?;
+    let said = is_colour(f, "counted", &n)?;
+    f.put(&root, "said", said)?;
+    Ok(Value::Undefined)
+}
+
+// What a call gives is not known before it is made, so the run ahead says
+// nothing of what comes after: the script does that, and what was called
+// is called once (issue #1720).
+#[test]
+fn what_compiled_code_cannot_do_with_what_a_call_gave_the_script_does() {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", ASKS)]);
+    register_sites(&h, "Main", &[], &[(7, bound), (10, say), (11, on_given)]).unwrap();
+    let root = made(&h);
+    assert_eq!(h.get(root, "bound"), Value::from("is #000000"));
+
+    let said = h.engine.invoke_by_name(root, "say", &[Value::Real(1.0)]);
+    assert_eq!(said.unwrap(), Value::from("is #ff0000"));
+    assert_eq!(h.num(root, "calls"), 1.0);
+
+    h.set(root, "given", Value::Real(1.0));
+    assert_eq!(h.get(root, "said"), Value::from("is #ff0000"));
+    assert_eq!(h.num(root, "calls"), 2.0);
+    // Its binding, which the script evaluated, still follows what it read.
+    assert_eq!(h.get(root, "bound"), Value::from("is #ff0000"));
+
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.runs, stats.thrown), (0, 0), "{stats:?}");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }

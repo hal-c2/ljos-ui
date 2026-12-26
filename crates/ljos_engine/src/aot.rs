@@ -55,6 +55,17 @@ pub enum Stop {
     /// cross-check does not compare the run, and compiled code runs it for
     /// real.
     Inconclusive,
+    /// A run with its effects held needs what a call gives, which is not
+    /// known without making the call. Unlike a property's, the value may be
+    /// of any kind, one compiled code has no operation for among them: a
+    /// function or a handler, which cannot be run again once it has called
+    /// something, is the script's; a binding is run for real, and by the
+    /// script if that run is [`Stuck`](Stop::Stuck).
+    Unknown,
+    /// A run for real met something it leaves to the script, after a write,
+    /// an emit or a call. A binding is evaluated again, by the script, as
+    /// it may be at any time; anything else has thrown.
+    Stuck,
     /// A loop ran past the slice a script has (`ljos_js::Slice::hard`), and
     /// was cut there as the interrupt cuts a script: the fault is reported
     /// and the expression is not run again.

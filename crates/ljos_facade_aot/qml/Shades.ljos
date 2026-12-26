@@ -1,0 +1,48 @@
+import Ljos.Ui
+
+// A colour made legible, as a theme does it: `mix` and `named` stay
+// scripts, `reach` is compiled, and `named` hands it an array of its own.
+Item {
+    property color paper: "#1a1b26"
+    property color card: "#16161e"
+    property color text: "#c0caf5"
+    property color accent: "#3d59a1"
+
+    readonly property color ink: reach(accent, text, [paper, card], 4.5)
+    readonly property color inked: named("accent")
+
+    function named(name: string): color {
+        const grounds = new Map<string, color>()
+        grounds.set("paper", paper)
+        grounds.set("card", card)
+        return reach(name === "accent" ? accent : text, text, [grounds.get("paper") ?? paper, grounds.get("card") ?? card], 4.5)
+    }
+    function lane(from: real, to: real, at: real): real {
+        return Math.max(0, Math.min(255, Math.round((from + (to - from) * at) * 255))) / 255
+    }
+    function mix(from: color, to: color, at: real): color {
+        return rgba(lane(from.r, to.r, at), lane(from.g, to.g, at), lane(from.b, to.b, at), 1)
+    }
+    function linear(v: real): real {
+        return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+    }
+    function luminance(c: color): real {
+        return 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+    }
+    function contrast(a: color, b: color): real {
+        const x = luminance(a)
+        const y = luminance(b)
+        return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+    }
+    function reach(from: color, to: color, against: list<color>, ratio: real): color {
+        for (let i = 0; i <= 40; i++) {
+            const c = mix(from, to, i / 40)
+            let least = Infinity
+            for (const g of against)
+                least = Math.min(least, contrast(c, g))
+            if (least >= ratio)
+                return c
+        }
+        return to
+    }
+}

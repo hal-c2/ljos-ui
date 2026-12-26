@@ -302,6 +302,45 @@ Feature: Code the compiler cannot type is compiled ahead of time too
       Then the property "count" of "root" is 1
       And the property "first" of "root" is 4
 
+    # `tint` keeps a `Map`, so it stays a script, and what it gives is not
+    # known until it is called. A colour put in a text is the script's to
+    # do: compiled code finds that out after the call.
+    Scenario: What compiled code cannot do with what a call gave it, the script does
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+            id: root
+            objectName: "root"
+            property real red: 1
+            property int calls: 0
+            property string said: ""
+            property string shown: "is " + root.tint(root.red)
+            function tint(red: real): color {
+                const tints = new Map<string, color>()
+                tints.set("it", rgba(red, 0, 0, 1))
+                return tints.get("it") ?? "blue"
+            }
+            function counted(red: real): color {
+                root.calls++
+                return root.tint(red)
+            }
+            function say() {
+                root.said = "is " + root.counted(root.red)
+            }
+        }
+        """
+      And the files are compiled ahead of time
+      And the compiled code cross-check is off
+      When "Main.ljos" is loaded
+      Then the property "shown" of "root" is "is #ff0000"
+      When the method "say" of "root" is called
+      Then the property "said" of "root" is "is #ff0000"
+      And the property "calls" of "root" is 1
+      When the property "red" of "root" is set to 0
+      Then the property "shown" of "root" is "is #000000"
+      And the log has no warning matching "compiled code stopped"
+
     # A module compiled whole: its constants are the program's own.
     Scenario: Without the JavaScript engine a function that reads a module's constant runs compiled, whole
       Given the file "spots.ts":
