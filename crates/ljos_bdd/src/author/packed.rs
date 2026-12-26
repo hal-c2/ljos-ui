@@ -454,6 +454,7 @@ impl Rig {
             errors,
             desktop: None,
             bus_from: None,
+            errors_from: 0,
             wakes_from: None,
             wakes_counted_at: None,
             token_file: PathBuf::new(),
