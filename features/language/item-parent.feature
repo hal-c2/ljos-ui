@@ -180,3 +180,21 @@ Feature: An item reads through `parent` what the item it is written in declares
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
+
+    # Qt 6.11: `change.parent` is null here, and a Timer's in the same Column is the Column.
+    @headless
+    Scenario: A ParentChange's parent is the one it gives its target, not the item it is written in
+      Given the file "Notes.ljos":
+        """ljos
+        import Ljos.Ui
+        Column {
+          readonly property string why: "here"
+          ParentChange { id: change }
+          Text { text: change.parent.why }
+        }
+        """
+      When the files are checked
+      Then the check reports the lines:
+        """
+        Notes.ljos:5:38: error: `why` has no type: a QtObject has no member of that name [ts-no-any]
+        """
