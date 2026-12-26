@@ -53,6 +53,54 @@ pub(crate) fn data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     )
 }
 
+/// `Object3D.data`'s insert hook: as the append hook, and `child` is right
+/// before `anchor` then, among the node's items as well, which are drawn in
+/// that order.
+pub(crate) fn data_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
+    let (e, this, data) = (cx.engine, cx.this, Object3D::DATA.index);
+    let item = e.is::<Item>(child);
+    if item {
+        ljos::loader::note_child::<crate::Loader3D>(e, this, child);
+    } else {
+        if !e.is::<Object3D>(child) {
+            e.list_remove(this, data, child)?;
+        }
+        // In as any other gets in, before the list changes: a node that
+        // this one is in is refused.
+        data_append(cx, child)?;
+    }
+    e.list_remove(this, data, child)?;
+    if !e.list_insert_before(this, data, child, anchor)? {
+        e.list_push(this, data, child)?;
+    }
+    if !item || !e.is::<Node>(this) {
+        return Ok(());
+    }
+    let holder = holder(e, this)?;
+    let parent = Item::PARENT.index;
+    let in_holder = |o: ObjectId| {
+        e.is::<Item>(o) && e.untrack(|| e.read(o, parent)).as_object() == Some(holder)
+    };
+    if in_holder(child) {
+        // One that is there already would keep its place.
+        e.write(child, parent, Value::Null, WriteKind::Host)?;
+    }
+    let after = match e.untrack(|| e.read(this, data)) {
+        Value::List(l) => {
+            let objects = l.iter().filter_map(Value::as_object);
+            let mut after = objects.skip_while(|o| *o != child).skip(1);
+            after.find(|o| in_holder(*o))
+        }
+        _ => None,
+    };
+    match after {
+        Some(next) => e
+            .list_insert(holder, Item::DATA.index, child, next)
+            .map(|_| ()),
+        None => e.write(child, parent, Value::Object(holder), WriteKind::Host),
+    }
+}
+
 /// `Object3D.data`'s remove hook: what is taken out of the list is in
 /// nothing then.
 pub(crate) fn data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
