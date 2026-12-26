@@ -951,6 +951,61 @@ Feature: A file's own names mean the properties that file can see
         """
       Then the property "got" of "root" is "13 13, 55"
 
+    Scenario Outline: One member of the base's value given by <what> leaves the others following
+      Given the file "names.js":
+        """js
+        function write() { face.italic = true }
+        """
+      And the file "Base.qml":
+        """qml
+        import QtQuick
+        import "names.js" as Names
+        Item {
+          id: b
+          property real n: 12
+          property bool on: false
+          property font face
+          face.pixelSize: n
+          readonly property string own: face.pixelSize + " " + face.italic
+          <base>
+        }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base {
+          property font face
+          face.pixelSize: n * 2
+          readonly property string theirs: face.pixelSize + " " + face.italic
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          Derived { id: used }
+          property string got: used.own + ", " + used.theirs
+          function give() { used.on = true }
+          function grow() { used.n = 24 }
+        }
+        """
+      When the method "give" of "root" is called
+      Then the property "got" of "root" is "12 true, 24 false"
+      When the method "grow" of "root" is called
+      Then the property "got" of "root" is "24 true, 48 false"
+
+      Examples:
+        | what                              | base                                                                                |
+        | its bare name                     | onOnChanged: face.italic = true                                                     |
+        | the object's id                   | onOnChanged: b.face.italic = true                                                   |
+        | a variable that holds the value   | onOnChanged: { const f = face; f.italic = true }                                    |
+        | Qt.binding                        | onOnChanged: face.italic = Qt.binding(() => b.on)                                   |
+        | a script file's bare name         | onOnChanged: Names.write()                                                          |
+        | a state                           | states: State { when: b.on; PropertyChanges { b.face.italic: true } }               |
+        | a state's change with a target    | states: State { when: b.on; PropertyChanges { target: b; face.italic: true } }      |
+        | a Binding                         | Binding { target: b; property: "face.italic"; value: true; when: b.on }             |
+
     Scenario: An alias stands for the property of the file it is written in
       Given the file "Base.qml":
         """qml
