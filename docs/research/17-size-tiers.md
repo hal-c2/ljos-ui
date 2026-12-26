@@ -1,12 +1,12 @@
 # 17. Size tiers: one app, from a microcontroller to everything
 
-Design note, 2026-12-26, read at main `5835c7ff9`. Nothing here is built. The steps are issues,
-in order, in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`,
-all `@backlog`.
+Design note, 2026-12-26, read at main `5835c7ff9`. The sizes were measured again the same day
+at main `dc3b40ccd` (step G1, #1998). Nothing else here is built. The steps are issues, in order,
+in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`, all `@backlog`.
 
 The same `.ljos` files run today on a microcontroller with no operating system
 ([16](16-small-devices.md)) and on a desktop ([14](14-tree-shaking.md),
-[15](15-runtime-modules.md)). `examples/smartwatch` is a 4.1 MB image on the first and a 32.1 MB
+[15](15-runtime-modules.md)). `examples/smartwatch` is a 4.1 MB image on the first and a 33.5 MB
 program on the second, and there is nothing between them. This note asks what belongs between,
 what keeps it from existing, and how an author picks a point without knowing any of this.
 
@@ -19,15 +19,19 @@ what keeps it from existing, and how an author picks a point without knowing any
 | `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,110,325 B (smartwatch, board image), measured | smaller with less app |
 | `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | does not exist | about 5 MB, estimated |
 | `compact` | a desktop window | R, on the processor | the small set, and text input, lists and focus | none | static | does not exist | 10–12 MB, estimated |
-| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 31,748,872 B (hello), measured | about 28 MB, estimated |
+| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 33,175,304 B (hello), measured | about 29 MB, estimated |
 | `full` | the same, changed by the person using it | the same | everything | yes | the shared runtime and its modules | 114.96 MB, a set with the compiler, measured | the same, with 3D, media and the web engine as files of their own |
 
-- **Tree shaking is close to its end.** Leaving out what a program does not reach has taken hello
-  from 40.3 to 31.7 MB (builds of 2026-12-16 and 2026-12-19). What is left is linked whatever the QML
+- **Tree shaking is close to its end.** Leaving out what a program does not reach takes hello
+  from 41.8 to 33.2 MB (one commit, 2026-12-26). What is left is linked whatever the QML
   says. A further 4 MB or so can go from `app`, but by making parts optional, not by finding more
   unreached code (section 3).
+- **The toolkit grew as fast as shaking cut it.** Picture readers by reach (note 14, S5b) took about
+  1.1 MB of symbols out of hello after 2026-12-16, and the engine, Quick and the controls put 1.1 MB back
+  in ten days, so the program weighs what it did. The smartwatch, which uses no control, gained 1.4 MB
+  (section 1).
 - **Dropping the GPU does not make a small program.** It is worth about 7 % of the file (estimated)
-  and about 26 MiB of memory (measured, section 2.2). The step from 32 MB to 10 comes from the other
+  and about 26 MiB of memory (measured, section 2.2). The step from 33 MB to 10 comes from the other
   end: giving the device path a window.
 - **Loadable modules work on Linux for two parts,** Lottie and the compiler. 3D, media, the web
   engine, PDF and the small import modules are designed and unbuilt (section 5).
@@ -36,12 +40,11 @@ what keeps it from existing, and how an author picks a point without knowing any
 
 ## How to read the numbers
 
-- **Measured** has a date, and a commit where one is known. "Report" means a `size.json` that an
-  earlier run of `mise run bench:size` left on the build drive; this note read it and built nothing.
-  Such a report does not record its commit.
+- **Measured** has a date and a commit. The sizes of hello and the smartwatch are of 2026-12-26, main
+  `dc3b40ccd`, rustc 1.98.1, all from one run on one machine (BENCHMARKS.md, "What a program weighs").
 - **Cited** names the note that measured it.
 - **Estimated** is arithmetic on measured symbol sizes. Symbols are not file bytes: hello's add up
-  to 24.5 MB of its 31.7. An estimate is a reason to do a step, and never a result of it.
+  to 25.8 MB of its 33.2. An estimate is a reason to do a step, and never a result of it.
 
 Sizes are stripped x86-64 Linux programs at the `small` profile unless a row says otherwise.
 MB is 10⁶ bytes, MiB is 2²⁰.
@@ -53,11 +56,11 @@ MB is 10⁶ bytes, MiB is 2²⁰.
 | ESP32-S3, core only | `esp32s3-qemu`, four colour bands | 157,120 B | heap 17,376 B | cited, note 16, 2026-12-19 |
 | ESP32-S3, the whole app | `examples/smartwatch`, board image | 4,110,325 B | statics 213,844 B, heap 5,032,785 B | cited, note 16, 2026-12-22 |
 | **nothing between** | | | | |
-| Desktop, shaken | `bench/hello` | 31,748,872 B (13.7 MB gzipped) | — | report, 2026-12-19, a branch's build |
-| Desktop, shaken, before picture readers went by reach | `bench/hello` | 33,182,312 B | — | cited, note 14, `b61a09b0a` |
-| the same | `examples/smartwatch` | 32,130,728 B (28,395,336 B on aarch64) | — | cited, note 14, `b61a09b0a` |
-| the same | `examples/car-cockpit`, 3D | 36,672,296 B | — | cited, note 14, `b61a09b0a` |
-| Desktop, unshaken | `bench/hello` | 40,272,888 B | — | cited, note 14, `b61a09b0a` |
+| Desktop, shaken | `bench/hello` | 33,175,304 B (14.4 MB gzipped); aarch64 29,602,048 B (13.3) | — | measured, `dc3b40ccd` |
+| the same | `examples/smartwatch` | 33,527,448 B (14.5 MB gzipped); aarch64 29,948,560 B (13.4) | — | measured, `dc3b40ccd` |
+| the same, before picture readers went by reach | `examples/car-cockpit`, 3D | 36,672,296 B | — | cited, note 14, `b61a09b0a` |
+| Desktop, unshaken | `bench/hello` | 41,809,624 B; aarch64 37,540,936 B | — | measured, `dc3b40ccd` |
+| the same | `examples/smartwatch` | 46,387,336 B; aarch64 41,793,016 B | — | measured, `dc3b40ccd` |
 | Shared runtime, one program | hello, `--dylib`, `release` | 99.65 MB on disk | 10.9–15.1 MiB more than static | cited, note 15, `904b4e60b` |
 | Shared runtime with the compiler | the same, `--with user-qml` | 114.96 MB on disk | — | cited, note 15 |
 | Everything | the `ljos` command | 160.63 MB | — | cited, BENCHMARKS.md, 2026-12-16 |
@@ -66,23 +69,42 @@ Memory in a window, `minimal` (BENCHMARKS.md, SHM1, 2026-10-26, software GL): 11
 on the processor, 37.9 MiB through GL, 83.2 MiB for `qml6`. No run has compared the two on a machine
 with a GPU.
 
-hello's 31.7 MB, by family of symbols (report, 2026-12-19):
+hello's 33.2 MB, by family of symbols (x86-64, `dc3b40ccd`):
 
 | Family | Bytes | | Family | Bytes |
 |---|---:|---|---|---:|
-| engine, Quick, controls, styles | 7,165,960 | | wgpu | 1,214,674 |
-| platform: D-Bus, accessibility, Wayland, winit, egui | 4,675,897 | | naga (the report's "3D" family) | 1,062,321 |
-| unwinding tables | 3,376,240 | | script engine | 763,147 |
-| text and fonts | 2,055,387 | | standard library | 719,241 |
-| 2D rasterizers (its "lottie / svg / vector") | 1,814,596 | | pictures | 110,414 |
+| engine, Quick, controls, styles | 8,215,035 | | wgpu | 1,213,077 |
+| platform: D-Bus, accessibility, Wayland, winit, egui | 4,718,578 | | naga | 1,021,936 |
+| unwinding tables | 3,560,596 | | script engine | 818,688 |
+| text and fonts | 2,058,163 | | standard library | 724,348 |
+| 2D rasterizers (its "lottie / svg / vector") | 1,814,324 | | pictures | 110,192 |
 
-Two things in it were not expected:
+naga is two crates, `naga` and `naga_types`. The report counts them in its family "3D + physics", which
+in hello is 1,064,205 B: naga, and 42,269 B of Ljós's own shader code (`ljos_shader` and `ljos_3d`),
+which stays without wgpu. **wgpu and naga together are 2,235,013 B**, the two rows of this table, and
+that is the number the rest of this note uses.
+
+**What changed since 2026-12-16.** hello was 33,182,312 B at `b61a09b0a`. Since then the picture readers
+it does not reach went, and with them the rasterizer code only they used: the "pictures" and "2D" families
+fell by 1,068,261 B. The engine family grew by 1,052,657 B: `ljos_engine` by 587,988, `ljos_controls`
+by 227,261 and `ljos_quick` by 189,129. By module path, the largest part is `ljos_engine::engine`, from
+1.40 to 1.81 MB. A branch's build of 2026-12-19 was 31,748,872 B, with the readers gone and the growth
+not yet there. Why it grew is #1999's question.
+
+**The smartwatch grew by 1,396,720 B in the same days,** from 32,130,728, and most of that is the
+controls. It uses none, and it links as much of `ljos_controls` as hello does: 1,552,761 B, where it
+linked 550,025. It uses `Ljos.Design`'s `Motion`, which since `62b79a72a` (2026-12-20) reads
+`Application.styleHints`. `Application` is registered by the controls' part, and a part is kept whole
+(ARCHITECTURE.md §5.5). So a program that reads `Application` links every control, and since that
+commit so does one that uses `Motion`. No build without this was made.
+
+Two things in hello were not expected:
 
 - **The script engine is still there.** `mise run bundle` leaves QuickJS out of a program that does
   not need it, and hello, a text and a button, needs it: `ljos check bench/hello --reaches` names
-  `Ljos/Controls/Button.qml:81:46` and 27 more places (run 2026-12-26 with an existing debug
-  `ljos`). Those places are the toolkit's own.
-- **`tiny_skia`, 329,625 B, and `ttf_parser`, 72,735 B, draw the title bar.** In a shaken program they
+  `Ljos/Controls/Button.qml:81:46` and 27 more places, and so do the bundles of `dc3b40ccd`. Those
+  places are the toolkit's own.
+- **`tiny_skia`, 329,669 B, and `ttf_parser`, 72,735 B, draw the title bar.** In a shaken program they
   come only from `sctk-adwaita`, winit's title bar for Wayland compositors that draw none
   (`cargo tree -i`, 2026-12-26).
 
@@ -125,11 +147,11 @@ What `compact` would weigh is estimated from the board image and hello's symbols
 | Part | Bytes |
 |---|---:|
 | the smartwatch's board image: engine, types, compiled QML, glyphs | 4,110,325 |
-| R: `vello_cpu`, `vello_common`, `fearless_simd` | 1,383,623 |
-| text and fonts | 2,055,387 |
-| window and accessibility: winit, the Wayland crates, AccessKit, D-Bus and its codecs | 2,372,507 |
-| the standard library | 719,241 |
-| **sum** | **10,641,083** |
+| R: `vello_cpu`, `vello_common`, `fearless_simd` | 1,383,897 |
+| text and fonts | 2,058,163 |
+| window and accessibility: winit, the Wayland crates, AccessKit, D-Bus and its codecs | 2,416,065 |
+| the standard library | 724,348 |
+| **sum** | **10,692,798** |
 
 With unwinding tables on top and the baked glyphs off, **10–12 MB, estimated**. The board image is
 Xtensa code, so its share is the least certain. The first build of #2015 replaces this table.
@@ -151,8 +173,8 @@ without the GPU is in the manifest and two enums:
 - naga runs while the program runs, to turn the shell's own WGSL into GLSL (`gl_backdrop.rs`,
   `gl_blend.rs`). Those shaders are known when Ljós is built.
 
-wgpu and naga are 2,219,211 B of symbols in hello, 7 % of the file. egui, winit and the platform
-layer stay. So a program without a GPU would still be about 29 MB (estimated), and the memory it
+wgpu and naga are 2,235,013 B of symbols in hello (section 1), 7 % of the file. egui, winit and the
+platform layer stay. So a program without a GPU would still be about 31 MB (estimated), and the memory it
 saves is saved today by `ShellConfig::drawn_on_processor`.
 
 - **DECISION: "no GPU" is not a tier.** It is a build option of `app`.
@@ -168,13 +190,13 @@ What it leaves, by family, and what could still go:
 
 | Family (hello, symbols) | Can it go? | By what | What is lost | Step |
 |---|---|---|---|---|
-| engine, Quick, controls: 7.17 MB | partly; **how much is not known** | first a report by module and by who names it. A type is registered by reach, but the scene, the layout and the input code name types themselves, which keeps them linked | nothing, if unreached | #1999 |
-| platform: 4.68 MB | little | the drawn title bar (0.40 MB) and X11 as features | without the first, no title bar on a compositor that draws none; without the second, no X11 | #2008 |
-| unwinding tables: 3.38 MB, 11.7 % of the file with their headers | in `device` and `panel` | panics that abort | a failing part takes the program down, and no `ErrorBoundary` catches it | #2012 |
+| engine, Quick, controls: 8.22 MB | partly; **how much is not known** | first a report by module and by who names it. A type is registered by reach, but the scene, the layout and the input code name types themselves, which keeps them linked | nothing, if unreached | #1999 |
+| platform: 4.72 MB | little | the drawn title bar (0.40 MB) and X11 as features | without the first, no title bar on a compositor that draws none; without the second, no X11 | #2008 |
+| unwinding tables: 3.56 MB, 11.8 % of the file with their headers | in `device` and `panel` | panics that abort | a failing part takes the program down, and no `ErrorBoundary` catches it | #2012 |
 | 2D rasterizers: 1.81 MB | the title bar's part, above | R stays: grabs and processor windows draw with it | — | #2008 |
 | text and fonts: 2.06 MB of code, 0.83 MB of faces | Liberation Sans Bold, 414,568 B, when no reached text is bold | reach on `font.weight`, `font.bold` and rich text; any that is computed keeps the face (note 14 keeps it always, as the matcher chooses at run time) | nothing, if unreached | #2009 |
-| wgpu and naga: 2.22 MB | yes, on Linux | section 2.2 | section 2.2 | #2005 |
-| script engine: 0.76 MB | yes | below | nothing | #2006, #2007 |
+| wgpu and naga: 2.24 MB | yes, on Linux | section 2.2 | section 2.2 | #2005 |
+| script engine: 0.82 MB | yes | below | nothing | #2006, #2007 |
 | standard library: 0.72 MB | no | building it with the program needs a nightly compiler | — | — |
 
 **Accessibility stays,** in every tier with a window, and there is no setting that takes it out.
@@ -188,7 +210,7 @@ and keeps the rest running; that needs the tables. With no operating system ther
 a panic already aborts (`crates/ljos_engine/src/unwind.rs`). `panel` does the same and leaves
 restarting to the system that started it. `compact`, `app` and `full` unwind. D11 in ARCHITECTURE.md
 asked for the cost to be measured. The tables are now measured; what a program without them weighs is
-not. It will be less than the whole 3.7 MB, since the standard library comes with its own.
+not. It will be less than the whole 3.9 MB, since the standard library comes with its own.
 
 **Why the script engine stays, and how it goes.** The compiler has two answers for an expression it
 does not run through the engine: the interpreter's bytecode, and Rust generated ahead of time. A
@@ -202,10 +224,10 @@ debug `ljos`) gives the difference:
 | the toolkit's controls | 28 places, for a program with one Button | 20, over all the controls |
 
 So two steps: register the generated Rust (#2006), then rewrite or lower the 20 places (#2007).
-The generated Rust has a weight of its own, so #2006 may cost more than the 0.76 MB it saves. It
+The generated Rust has a weight of its own, so #2006 may cost more than the 0.82 MB it saves. It
 measures both, and if it loses, the bundle picks whichever is smaller for the program.
 
-Together #2005, #2006, #2007, #2008 and #2009 are 3.8 MB of symbols and data: **about 28 MB for hello,
+Together #2005, #2006, #2007, #2008 and #2009 are 3.9 MB of symbols and data: **about 29 MB for hello,
 estimated**. #1999 may find more, and is the only step that could find much more.
 
 ## 4. Two sets of types
@@ -341,7 +363,7 @@ counter, tier app, x86_64 Linux                                     (sizes are m
 |---|---|---|---|
 | `device` | `examples/smartwatch`, board image | the last measurement + 2 % | no size budget. The heap has one (`bench/baseline/esp32-heap.json`) |
 | `panel`, `compact` | `examples/smartwatch` | set by the first build | no program |
-| `app` | `bench/hello` | the last measurement + 2 % | 33,182,312 B. hello was already 4.3 % under it on 2026-12-19, so with its 2 % it would let 2.1 MB back in |
+| `app` | `bench/hello` | the last measurement + 2 % | 33,175,304 B, hello at `dc3b40ccd` |
 | `full` | the runtime, and each module | the same | no budget |
 
 **No CI job runs any of them.** `bench:size` needs a fat-LTO build, and the few runners are shared by
@@ -356,13 +378,13 @@ everything.
 
 ## 8. What must be measured
 
-Nothing here was built for this note. Each of these belongs to the step named:
+Each of these belongs to the step named:
 
 | What | Why | Step |
 |---|---|---|
-| hello and the smartwatch on main, x86-64 and aarch64, `none` and `types` | both tables predate picture readers by reach, and the 2026-12-19 reports are from branches | #1998 |
-| hello and the smartwatch with and without QuickJS, and the generated Rust's size | the engine is 0.76 MB of symbols; what replaces it is unknown | #2006 |
-| which modules of `ljos_quick`, `ljos_engine` and `ljos_controls` hello keeps, and who names them | 7.17 MB, the largest family, never explained | #1999 |
+| hello and the smartwatch on main, x86-64 and aarch64, `none` and `types` | **measured,** 2026-12-26, `dc3b40ccd`: section 1 | #1998 |
+| hello and the smartwatch with and without QuickJS, and the generated Rust's size | the engine is 0.82 MB of symbols; what replaces it is unknown | #2006 |
+| which modules of `ljos_quick`, `ljos_engine` and `ljos_controls` hello keeps, and who names them | 8.22 MB, the largest family, never explained, and 1.1 MB of it is ten days old | #1999 |
 | memory and first frame on a machine with a GPU: R, GL, wgpu | SHM1 ran on software GL only | #2005 |
 | the smartwatch on a framebuffer: file, memory, a whole frame, a damaged one, idle CPU | `panel` is an estimate | #2011 |
 | the first `compact` window: the same, and a screen reader reading it | the 10–12 MB is an estimate | #2015 |
@@ -376,7 +398,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 
 | # | Step | Depends on | Issue |
 |---|---|---|---|
-| G1 | Weigh hello and the smartwatch again on main | — | #1998 |
+| G1 | **Done.** Weigh hello and the smartwatch again on main | — | #1998 |
 | G2 | The size report by module, and who keeps it | G1 | #1999 |
 | G3 | The small set's type table | PR #1988 | #2000 |
 | G4 | The `tier` setting, and `ljos check --tier` | G3 | #2001 |
