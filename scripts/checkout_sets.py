@@ -116,8 +116,8 @@ def remove_builds(profile: Path, hashes: set[str]) -> int:
 
 
 def sweep(target: Path, days: float, now: float) -> tuple[set[str], int, bool]:
-    """The checkouts whose builds were removed, the bytes freed, and whether every directory was
-    free to look through."""
+    """The checkouts whose builds were removed, the bytes freed, and whether no cargo was building in
+    any of the directories."""
     owners = {
         profile: {name: said for name, said in written(profile / UNITS).items() if HASH.fullmatch(name)}
         for profile in profiles(target)
@@ -134,12 +134,17 @@ def sweep(target: Path, days: float, now: float) -> tuple[set[str], int, bool]:
         hashes = {name for name, (checkout, _) in builds.items() if checkout in done_with}
         if not hashes:
             continue
-        with locked(profile) as ours:
-            if not ours:
-                all_free = False
-                continue
-            freed += remove_builds(profile, hashes)
-            removed |= {builds[name][0] for name in hashes}
+        try:
+            with locked(profile) as ours:
+                if not ours:
+                    all_free = False
+                    continue
+                freed += remove_builds(profile, hashes)
+                removed |= {builds[name][0] for name in hashes}
+        except OSError as error:
+            # Another user's, say. It is no reason to look again at the next build: that would find
+            # the same, where a cargo that holds a lock is done by then.
+            print(f"left the builds in {profile}: {error}", file=sys.stderr)
     if all_free:
         for name, (checkout, _) in marks.items():
             if checkout in done_with:
