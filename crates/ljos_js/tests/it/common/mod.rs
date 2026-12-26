@@ -34,6 +34,10 @@ pub struct Store {
     pub named: RefCell<HashMap<u64, u32>>,
     pub statics: RefCell<Vec<JsRef>>,
     pub asked: std::cell::Cell<u64>,
+    /// What `attached_named` answers with, by object and name, and what it
+    /// was asked: the name and the file that read it.
+    pub attached: RefCell<HashMap<(u64, String), u64>>,
+    pub attached_asked: RefCell<Vec<(String, String)>>,
 }
 
 impl Store {
@@ -117,6 +121,22 @@ impl HostObjects for Store {
             }
             _ => Ok(JsValue::Array(args.to_vec())),
         }
+    }
+
+    fn attached_named<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        obj: u64,
+        name: &str,
+        script: &str,
+    ) -> Option<JsValue> {
+        self.attached_asked
+            .borrow_mut()
+            .push((name.to_owned(), script.to_owned()));
+        let attached = self.attached.borrow();
+        attached
+            .get(&(obj, name.to_owned()))
+            .map(|made| JsValue::Object(*made))
     }
 
     fn named_type(&self, obj: u64) -> Option<u32> {

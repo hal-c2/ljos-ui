@@ -1230,7 +1230,7 @@ impl Engine {
             Some((alias, bare)) => (Some(alias), bare),
             None => (None, name),
         };
-        let mut meta = self.selected_native(file, alias, bare)?;
+        let mut meta = self.selected_native(&file.ir, alias, bare)?;
         // A type registered under another name (`AbstractControl` for the
         // templates' `Control`), static or shared, is that type, which
         // objects inherit by its own name. A face resolves to what it is
@@ -1245,7 +1245,7 @@ impl Engine {
     }
 
     /// The native type the name `bare`, read through the import named
-    /// `alias`, is in `file`, chosen as the compiler chose it: the imports
+    /// `alias`, is in the file `ir`, chosen as the compiler chose it: the imports
     /// the file writes, from the last to the first, an `import Ljos.Ui`
     /// among them in its place, then the prelude the compiler added to a
     /// `.ljos` file ([`ljos_ir::Import::implicit`]). In a `.qml` file
@@ -1257,11 +1257,10 @@ impl Engine {
     /// is passed by.
     fn selected_native(
         &self,
-        file: &LoadedFile,
+        ir: &ljos_ir::CompiledFile,
         alias: Option<&str>,
         bare: &str,
     ) -> Option<MetaRef> {
-        let ir = &file.ir;
         let named = |i: &&ljos_ir::Import| i.alias.as_deref() == alias;
         let module = |i: &ljos_ir::Import| match &i.source {
             ljos_ir::ImportSource::Module(m) if !i.in_project => self.lookup_type(m, bare),
@@ -1608,7 +1607,7 @@ impl Engine {
         if !ty.starts_with(|c: char| c.is_ascii_uppercase()) {
             return None;
         }
-        let att = match self.selected_native(file, alias, ty) {
+        let att = match self.selected_native(&file.ir, alias, ty) {
             Some(meta) => self.attached_by_type(obj, &meta),
             // One a module only brings (`Component` with `QtQuick`), which
             // the runtime files under the other.
@@ -3216,7 +3215,9 @@ impl Engine {
             // still the type's, and has its keys.
             Arg::Attached { ty, .. } => match self.attacher(inst, ty, plan) {
                 Some(meta) => match self.arg_value_at(inst, arg, plan) {
-                    Some(Value::Object(attached)) => self.attached_js(s, &meta, attached),
+                    Some(Value::Object(attached)) => {
+                        self.attached_js(s, &meta, attached, &inst.file)
+                    }
                     _ => self.type_face(s, &meta, Some(&inst.file.url), inst.file.is_ljos_ui()),
                 },
                 None => JsValue::Undefined,

@@ -113,7 +113,7 @@ pub(crate) fn lower_for(
     // this function with that file's address, and the script's `Qt` is
     // the one that knows it (`__ljos_qt`, incubator/dynamic.rs). Written on
     // the first line, so the text's own lines do not move.
-    let qt = own_qt(&text);
+    let qt = own_qt(&text, &reads);
     let source = format!(
         "(function (__ljos_url, __ljos_imports, {SCOPE}) {{{qt}{text}\n;return {{ {} }};\n}})",
         members.join(", ")
@@ -376,9 +376,18 @@ fn attached_reads<'m>(
 
 /// The `Qt` of a script that asks it something its answer to which depends
 /// on the file that asks; nothing for any other. The whole name is looked
-/// for where a common word is part of it (`list.includes(…)`).
-fn own_qt(text: &str) -> &'static str {
-    let asks = MAKERS.iter().any(|maker| text.contains(maker)) || text.contains("Qt.include");
+/// for where a common word is part of it (`list.includes(…)`). One that
+/// reads `Qt` through the name of its importer's import, or may (`Q[key]`),
+/// has it too: the two are one object.
+fn own_qt(text: &str, reads: &[Read]) -> &'static str {
+    let behind = |read: &Read| match &read.used {
+        Used::Member(member) => member == "Qt",
+        Used::Whole => true,
+        Used::Asked => false,
+    };
+    let asks = MAKERS.iter().any(|maker| text.contains(maker))
+        || text.contains("Qt.include")
+        || reads.iter().any(behind);
     if asks {
         "const Qt = globalThis.__ljos_qt(__ljos_url);"
     } else {
@@ -391,7 +400,7 @@ fn own_qt(text: &str) -> &'static str {
 /// exports and write none of it.
 fn lower_module(path: &str, key: &str, source: &str) -> Script {
     let erased = module::erase(key, source);
-    let qt = own_qt(&erased.text);
+    let qt = own_qt(&erased.text, &[]);
     // Every module has `controller` (docs/DIALECT.md §4.20): its spec is
     // the Controller's, which the file made of it reads.
     let maker = if crate::controller::uses_maker(key, source) {
@@ -551,7 +560,8 @@ fn with_imports(
             .any(|later| later.kind.alias() == directive.kind.alias());
         match directive.kind {
             Kind::Module { module, alias } if last => {
-                text.push_str(&format!("const {alias}{MODULE_OF}{module}\");"));
+                let of = Script::MODULE_OF;
+                text.push_str(&format!("const {alias}{of}{module}\");"));
             }
             Kind::Path { path, alias, .. } if directive.kind.script().is_some() => {
                 if last {
@@ -570,18 +580,14 @@ fn with_imports(
     text
 }
 
-/// Between the name and the module of what [`with_imports`] writes for
-/// `.import Module as Name`.
-const MODULE_OF: &str = " = __ljos_module(\"";
-
 /// The modules a compiled script imports (`.import Module as Name`), by the
 /// name each has in it: the IR keeps only the imports of other scripts.
 pub(crate) fn module_names(compiled: &str) -> HashMap<&str, &str> {
     compiled
-        .match_indices(MODULE_OF)
+        .match_indices(Script::MODULE_OF)
         .filter_map(|(at, _)| {
             let alias = compiled[..at].rsplit(' ').next()?;
-            let (module, _) = compiled[at + MODULE_OF.len()..].split_once('"')?;
+            let (module, _) = compiled[at + Script::MODULE_OF.len()..].split_once('"')?;
             Some((alias, module))
         })
         .collect()

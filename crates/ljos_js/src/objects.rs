@@ -187,7 +187,7 @@ pub trait HostObjects {
     /// what a type attached and a singleton are written with the name of
     /// their type (`ListView.view`, `Theme.base`), and the type's keys are
     /// read off the same name. `None` for any other object. Asked where a
-    /// script reads a name `obj` does not have; it runs no script.
+    /// script reads or writes a name `obj` does not have; it runs no script.
     fn named_type(&self, _obj: u64) -> Option<u32> {
         None
     }
@@ -203,6 +203,22 @@ pub trait HostObjects {
     /// a read of the property gives it, with nothing of the list read.
     fn held_list<'js>(&self, _scope: &Scope<'js>, obj: u64, prop: u32) -> JsValue {
         JsValue::LiveList { obj, prop }
+    }
+
+    /// What the type `name` attaches to `obj`, where the script file
+    /// `script` (its module's name, or a script's address) has a type of
+    /// that name in scope that attaches to objects: `item[key]` with a
+    /// `key` that says `Layout`. Asked where a script reads a name `obj`
+    /// does not have that starts with a capital. `None` for any other name,
+    /// and nothing is attached for it.
+    fn attached_named<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        _obj: u64,
+        _name: &str,
+        _script: &str,
+    ) -> Option<JsValue> {
+        None
     }
 
     /// How many entries the list the property `prop` of `obj` holds has
@@ -386,6 +402,7 @@ pub(crate) type OwnFlags =
 // Ljós's patch to the vendored quickjs.c (vendor/QUICKJS.md).
 unsafe extern "C" {
     fn JS_SetClassOwnFlags(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, own_flags: OwnFlags);
+    pub(crate) fn JS_GetAtomStart(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> std::ffi::c_int;
 }
 
 /// Registers the wrappers' class in `rt` and gives its id.

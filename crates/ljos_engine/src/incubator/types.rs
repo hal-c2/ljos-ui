@@ -42,8 +42,12 @@ pub(crate) struct TypeFaces {
     ljos: RefCell<FxHashMap<(usize, Option<Atom>), JsRef>>,
 }
 
-/// Puts `Symbol.hasInstance` on the enums of a type; not enumerable, so the
-/// type still lists only its enums. What stands for a type is one object
+/// Puts `Symbol.hasInstance` on the enums of a type, and the name it prints
+/// by. A type lists nothing, as on Qt, and neither does an enum of it: its
+/// keys are read by name. In a file of Ljós's API it lists nothing either: a
+/// type is one thing whichever file names it, and a list of its keys would
+/// have those of every enum of it together, each beside the enums
+/// themselves. What stands for a type is one object
 /// for every script that names it, so it is frozen: a script that writes
 /// `ListView["Contain"]` changes no other's. In a file of Ljós's API, a type
 /// `__ljos_typeStatics` names by `module.name` also gets those members, its
@@ -55,9 +59,19 @@ pub(crate) struct TypeFaces {
 /// `__ljos_as` is what the compiler writes for a cast (`value as Type`).
 pub(crate) const TYPE_FACES: &str = r#"
 {
-  const named = (enums, index, root) => {
+  const unlisted = (o) => {
+    for (const key of Object.keys(o)) Object.defineProperty(o, key, { enumerable: false });
+  };
+  const named = (enums, index, root, title) => {
     // A scoped enum (`Text.HAlignment.AlignRight`) is an object of its own.
-    for (const value of Object.values(enums)) Object.freeze(value);
+    for (const value of Object.values(enums)) {
+      unlisted(value);
+      Object.freeze(value);
+    }
+    if (title !== undefined) {
+      unlisted(enums);
+      Object.defineProperty(enums, "toString", { value: () => title });
+    }
     return Object.defineProperty(enums, Symbol.hasInstance, {
       // A group (`rect.border`) is an object of its own to a script, though the
       // engine keeps its members with the object that has it (js.rs).
@@ -69,9 +83,10 @@ pub(crate) const TYPE_FACES: &str = r#"
       },
     });
   };
-  globalThis.__ljos_typeFace = (enums, index, root) => Object.freeze(named(enums, index, root));
-  globalThis.__ljos_typeFaceAt = (enums, index, root, name, url) => {
-    const face = named(enums, index, root);
+  globalThis.__ljos_typeFace = (enums, index, root, title) =>
+    Object.freeze(named(enums, index, root, title));
+  globalThis.__ljos_typeFaceAt = (enums, index, root, title, name, url) => {
+    const face = named(enums, index, root, title);
     const put = (statics) => {
       for (const [key, d] of Object.entries(Object.getOwnPropertyDescriptors(statics ?? {})))
         Object.defineProperty(face, key, { ...d, enumerable: false });
@@ -136,8 +151,14 @@ impl Engine {
             let make: ljos_js::rquickjs::Function = s.ctx().globals().get("__ljos_typeFaceAt")?;
             let enums = super::singletons::enum_keys(meta);
             let url = url.as_ref().map(ToString::to_string);
-            let value: ljos_js::rquickjs::Value =
-                make.call((s.to_value(&enums)?, index, is_root(meta), name, url))?;
+            let value: ljos_js::rquickjs::Value = make.call((
+                s.to_value(&enums)?,
+                index,
+                is_root(meta),
+                title(meta),
+                name,
+                url,
+            ))?;
             Ok::<_, ljos_js::rquickjs::Error>(s.keep(value))
         })();
         match made {
@@ -147,6 +168,20 @@ impl Engine {
             }
             Err(_) => JsValue::Handle(face),
         }
+    }
+
+    /// Whether a file of Ljós's API reads more of `meta` than its keys: its
+    /// homes for what was `Qt`'s.
+    pub(super) fn has_homes(&self, s: &Scope<'_>, meta: &MetaRef) -> bool {
+        let all = self.extension::<TypeFaces>();
+        let found = all
+            .faces
+            .borrow()
+            .iter()
+            .position(|(m, _, _)| MetaRef::ptr_eq(m, meta));
+        found
+            .or_else(|| self.shared_type_face(s, meta))
+            .is_some_and(|index| all.faces.borrow()[index].2 != Homes::None)
     }
 
     /// Makes the face of `meta` every file of Qt's QML shares, and gives
@@ -167,7 +202,7 @@ impl Engine {
                 Homes::None
             };
             let value: ljos_js::rquickjs::Value =
-                make.call((s.to_value(&enums)?, index, is_root(meta)))?;
+                make.call((s.to_value(&enums)?, index, is_root(meta), title(meta)))?;
             Ok::<_, ljos_js::rquickjs::Error>((s.keep(value), homes))
         })();
         let (face, homes) = made.ok()?;
@@ -188,6 +223,18 @@ impl Engine {
         self.meta_of(o)
             .is_some_and(|meta| is_root(ty) || meta.inherits(ty))
     }
+}
+
+/// What `meta` prints as: `QtQuick/Text`, or the name alone of a type a
+/// file declares, which is of no module. None for the two that are
+/// singletons on Qt 6.12.1, objects that list their members and print a
+/// class: each keeps listing its keys here.
+fn title(meta: &MetaRef) -> Option<String> {
+    let Some(module) = &meta.module else {
+        return Some(meta.name.to_string());
+    };
+    let object = meta.is_called("Easing") || meta.is_called("Calendar");
+    (!object).then(|| format!("{module}/{}", meta.name))
 }
 
 /// Whether `meta` is `QtObject`, which every object is one of.

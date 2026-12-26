@@ -20,8 +20,8 @@ use ljos_ir::{
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, CallExpression, ComputedMemberExpression, Expression, IdentifierReference,
-    NewExpression, Program, Statement, StaticMemberExpression, StringLiteral,
+    Argument, BindingProperty, CallExpression, ComputedMemberExpression, Expression,
+    IdentifierReference, NewExpression, Program, Statement, StaticMemberExpression, StringLiteral,
     TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
@@ -628,6 +628,11 @@ struct Walk {
     /// of it: told only where the reach names a font file, the only kind
     /// a build subsets.
     glyphs: Vec<(Dynamic, Finding)>,
+    /// The files and scripts that read a member by a name worked out as
+    /// they run (`item[key]`).
+    by_key: BTreeSet<String>,
+    /// Every string written in what is reached that may name a type.
+    type_names: BTreeSet<String>,
 }
 
 impl Walk {
@@ -688,6 +693,9 @@ impl Walk {
     /// of the runtime what it says needs to set or load it.
     fn text(&mut self, text: &str) {
         self.characters.extend(text.chars());
+        if is_type_name(text) {
+            self.type_names.insert(text.to_owned());
+        }
         if names_fixed_pitch(text) {
             self.need(Need::Monospace);
         }
@@ -872,6 +880,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             }
             w.reach.scripts.insert(script, names);
         }
+        self.attached_by_key(&files, &mut w);
         let needed = type_needs(&w.reach);
         w.reach.needs.extend(needed);
         // A format that may be Markdown says nothing where Markdown is
@@ -910,6 +919,40 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             reach: w.reach,
             findings: w.findings,
             units: w.units,
+        }
+    }
+
+    /// The types `item[key]` may read what they attach by: those in scope
+    /// of each file with such a read, its own or a script's it imports.
+    ///
+    /// DECISION: a type is kept where a string written in the program is
+    /// its name. One put together as the program runs, or brought from
+    /// outside it, keeps nothing: every type that attaches would have to
+    /// be kept for any `rows[index]`.
+    fn attached_by_key(&self, files: &BTreeSet<String>, w: &mut Walk) {
+        let names = std::mem::take(&mut w.type_names);
+        for file in files.iter().filter_map(|key| self.files.get(key.as_str())) {
+            let compiled = Here::new(file).compiled();
+            let reads = w.by_key.contains(file.key)
+                || compiled
+                    .scripts
+                    .iter()
+                    .any(|script| w.by_key.contains(&script.key));
+            if !reads {
+                continue;
+            }
+            for import in compiled.imports.iter().filter(|i| i.alias.is_none()) {
+                let ImportSource::Module(uri) = &import.source else {
+                    continue;
+                };
+                for name in &names {
+                    if let Some(ty) = self.oracle.module_type(uri, name)
+                        && self.oracle.attached(ty).is_some()
+                    {
+                        self.native(uri, ty, w);
+                    }
+                }
+            }
         }
     }
 
@@ -995,6 +1038,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 }
                 // A script's text is the compiler's making of it, whose
                 // places are not the file's: it is told of as a whole.
+                if read.by_key {
+                    w.by_key.insert(script.key.clone());
+                }
                 if read.glyphs {
                     w.glyphs
                         .push(glyph(script.key.clone(), SourceSpan::default()));
@@ -2187,6 +2233,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 if mentions_glyph(text) {
                     w.glyphs.push(glyph(here.name.clone(), binding.span));
                 }
+                // DECISION: one the pass cannot read may read by a key.
+                w.by_key.insert(here.file.key.to_owned());
                 if text.contains(PICTURE_LOADER) {
                     w.any_picture(&here.name, binding.span, DynamicKind::Picture);
                 }
@@ -2208,6 +2256,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         if scanned.collates {
             w.need(Need::Collation);
+        }
+        if scanned.by_key {
+            w.by_key.insert(here.file.key.to_owned());
         }
         // A text translated by a key it computes (`qsTr(key)`) may be any
         // of the catalogue's.
@@ -3479,6 +3530,8 @@ struct ScriptRead {
     translates: bool,
     /// It makes a character from its number.
     glyphs: bool,
+    /// It reads a member by a name it works out.
+    by_key: bool,
     /// The addresses its canvas `loadImage` calls may ask for.
     pictures: Vec<Parts>,
     /// The types it names through the modules it imports, as (module,
@@ -3504,6 +3557,7 @@ fn read_script(source: &str) -> ScriptRead {
             collates: scanned.collates,
             translates: scanned.translates,
             glyphs: !scanned.glyphs.is_empty(),
+            by_key: scanned.by_key,
             pictures: scanned
                 .pictures
                 .into_iter()
@@ -3525,6 +3579,7 @@ fn read_script(source: &str) -> ScriptRead {
                 collates: mentions_collation(source),
                 translates: mentions_translation(source),
                 glyphs: mentions_glyph(source),
+                by_key: true,
                 // DECISION: a word is enough, as for the network.
                 pictures: if source.contains(PICTURE_LOADER) {
                     vec![vec![None]]
@@ -4195,6 +4250,9 @@ struct Scanned {
     /// What each canvas `loadImage` call asks for, with where its
     /// argument starts, in bytes into the text.
     pictures: Vec<(Vec<Parts>, u32)>,
+    /// It reads a member by a name it works out: `item[key]`,
+    /// `Reflect.get(item, key)`, `const { [key]: it } = item`.
+    by_key: bool,
 }
 
 /// Reads a binding's text as the compiler wraps it: an expression, else
@@ -4227,6 +4285,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             computes_translation: false,
             glyphs: Vec::new(),
             pictures: Vec::new(),
+            by_key: false,
         };
         scanner.visit_program(&parsed.program);
         let result = if expression {
@@ -4247,6 +4306,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             computes_translation: scanner.computes_translation,
             glyphs: scanner.glyphs,
             pictures: scanner.pictures,
+            by_key: scanner.by_key,
         });
     }
     None
@@ -4279,6 +4339,7 @@ struct Scanner<'n> {
     computes_translation: bool,
     glyphs: Vec<u32>,
     pictures: Vec<(Vec<Parts>, u32)>,
+    by_key: bool,
 }
 
 impl Scanner<'_> {
@@ -4516,7 +4577,13 @@ impl<'a> Visit<'a> for Scanner<'_> {
             self.visit_expression(&it.expression);
             return;
         }
+        self.by_key |= !matches!(it.expression, Expression::NumericLiteral(_));
         walk::walk_computed_member_expression(self, it);
+    }
+
+    fn visit_binding_property(&mut self, it: &BindingProperty<'a>) {
+        self.by_key |= it.computed;
+        walk::walk_binding_property(self, it);
     }
 
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
@@ -4525,6 +4592,7 @@ impl<'a> Visit<'a> for Scanner<'_> {
         if NETWORK_GLOBALS.contains(&it.name.as_str()) {
             self.network = true;
         }
+        self.by_key |= it.name == "Reflect";
         if TRANSLATING.contains(&it.name.as_str())
             || TRANSLATING_RUNTIME.contains(&it.name.as_str())
         {

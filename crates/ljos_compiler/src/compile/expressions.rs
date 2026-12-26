@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use ljos_front::{
     TypeOracle,
     names::{Global, Resolution, Target},
-    types::{Found, Origin},
+    types::{Found, Kind, Origin},
 };
 use ljos_ir::*;
 use ljos_syntax::Span;
@@ -282,6 +282,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             {
                 self.qualified_cores.insert(core.to_string());
             }
+            self.qt_behind |= !self.ljos_ui
+                && matches!(&plan.param, Some(param) if matches!(param.arg, Arg::Types { .. }))
+                && matches!(&r.resolved, Resolved::ImportNs(source) if source.has_qt_object());
             // `url(…)` in a delegate: a model's role of the name comes
             // first, as for any name of `Ljos.Core`'s, but `url` resolves
             // against this file, so no global the running program has is
@@ -869,6 +872,19 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     };
                 }
                 let source = import_source(source);
+                // `Q.Qt` after `import QtQuick as Q` is the file's `Qt`. A
+                // file of Ljós's API has none to name.
+                if !self.ljos_ui
+                    && source.has_qt_object()
+                    && chain.first().is_some_and(|member| member == "Qt")
+                {
+                    return Plan {
+                        resolved: Resolved::Global { is_qml: true },
+                        param: None,
+                        rewrite: None,
+                        replace: Some(("Qt".to_string(), 1)),
+                    };
+                }
                 // `S.Theme.accent`: the script reads a type of the module,
                 // which is what the reference is, through the namespace.
                 let through = chain
@@ -963,8 +979,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// The types the file has behind the import name `alias`, each with
     /// what its name alone gives a script ([`type_plan`](Self::type_plan)).
     pub(super) fn named_types(&self, alias: &str) -> Vec<NamedType> {
+        // Qt's table has `Qt` as a singleton of QtQml. It is an object each
+        // file has of its own, which the running program gives past these.
         let behind = self.types.types_behind(alias).into_iter();
         behind
+            .filter(|(_, found)| !matches!(found.kind, Kind::Builtin(ty) if Some(ty) == self.qt))
             .map(|(name, found)| {
                 let attaches = || {
                     let base = self.types.base(&found.kind)?;

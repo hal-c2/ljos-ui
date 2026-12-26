@@ -604,6 +604,9 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     cores: std::collections::BTreeSet<String>,
     /// The members of `Ljos.Core` the file reads through the module's name.
     qualified_cores: std::collections::BTreeSet<String>,
+    /// A script reads the name of an import that has `Qt` behind it by a
+    /// key it works out.
+    qt_behind: bool,
     /// The type a property is declared with, by object and name.
     declared: HashMap<(usize, String), String>,
     /// The enums of the file's components: inline name, enum, keys.
@@ -687,6 +690,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             translates: false,
             cores: std::collections::BTreeSet::new(),
             qualified_cores: std::collections::BTreeSet::new(),
+            qt_behind: false,
             declared: HashMap::new(),
             enums: Vec::new(),
             qt,
@@ -3240,11 +3244,13 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 ));
             }
             source.push_str("\nconst Qt = undefined;\n");
-        } else if MAKERS.iter().any(|maker| source.contains(maker)) {
+        } else if self.qt_behind || MAKERS.iter().any(|maker| source.contains(maker)) {
             // What a script makes by address is addressed from its own
             // file, which only the running program can place: the module
             // has a `Qt` of its own, and the runtime says where the file
-            // is before it runs anything. At the end, so no line moves.
+            // is before it runs anything. At the end, so no line moves. The
+            // `Qt` a key finds behind an import (`Q[key]`) is that one, so a
+            // file that may read it has it too.
             source.push_str(&format!(
                 "\nlet Qt = globalThis.Qt;\nexport function {AT}(url) {{\n  Qt = globalThis.{QT_AT}(url);\n}}\n"
             ));

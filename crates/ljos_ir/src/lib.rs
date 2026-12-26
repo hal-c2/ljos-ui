@@ -198,6 +198,23 @@ pub struct Script {
     pub names: List<Param>,
 }
 
+impl Script {
+    /// Between the name and the module of the declaration `.import Module
+    /// as Name` is compiled to. [`Script::imports`] has the scripts a
+    /// script imports alone: a module it imports is in its source only.
+    pub const MODULE_OF: &'static str = " = __ljos_module(\"";
+
+    /// Whether the script has the names of a file that imports it by its
+    /// path: a library has not, and Qt gives none to a script with an
+    /// `.import` of its own.
+    pub fn sees_its_importer(&self) -> bool {
+        !self.library
+            && !self.path.is_empty()
+            && self.imports.is_empty()
+            && !self.source.contains(Self::MODULE_OF)
+    }
+}
+
 /// One `.import "path" as Name` line of a script.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ScriptImport {
@@ -1147,3 +1164,12 @@ impl Resolved {
 
 mod reload;
 pub use reload::{FilePatch, ReloadOp, ReloadPatch};
+
+impl ImportSource {
+    /// Whether a file of Qt's QML has the `Qt` object behind the name it
+    /// imports this as (`import QtQuick as Q`, `Q.Qt`). Measured on Qt
+    /// 6.12.1: `QtQml` and `QtQuick` have it, `QtQuick.Controls` has not.
+    pub fn has_qt_object(&self) -> bool {
+        matches!(self, Self::Module(uri) if uri == "QtQml" || uri == "QtQuick")
+    }
+}

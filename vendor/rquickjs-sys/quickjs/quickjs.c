@@ -4592,6 +4592,30 @@ static int js_class_own_flags(JSContext *ctx, JSObject *p, JSAtom prop)
     return cl->own_flags ? cl->own_flags(ctx, JS_MKPTR(JS_TAG_OBJECT, p), prop) : -1;
 }
 
+/* Ljós: how the text of an atom starts, without making a string of it: its
+   first two UTF-16 units, the second shifted left by 8, each 0 where the
+   text ends and 0x7f for one outside ASCII. 0 for an index, -1 for a
+   symbol. */
+int JS_GetAtomStart(JSContext *ctx, JSAtom atom);
+int JS_GetAtomStart(JSContext *ctx, JSAtom atom)
+{
+    JSRuntime *rt = ctx->rt;
+    JSAtomStruct *p;
+    int i, c, start = 0;
+
+    if (__JS_AtomIsTaggedInt(atom))
+        return 0;
+    assert(atom < rt->atom_size);
+    p = rt->atom_array[atom];
+    if (p->atom_type != JS_ATOM_TYPE_STRING)
+        return -1;
+    for (i = 0; i < 2 && i < p->len; i++) {
+        c = p->is_wide_char ? str16(p)[i] : str8(p)[i];
+        start |= (c < 0x7f ? c : 0x7f) << (8 * i);
+    }
+    return start;
+}
+
 static inline JSValue js_empty_string(JSRuntime *rt)
 {
     JSAtomStruct *p = rt->atom_array[JS_ATOM_empty_string];

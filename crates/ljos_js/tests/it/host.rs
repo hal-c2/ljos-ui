@@ -3936,21 +3936,71 @@ fn an_object_named_by_its_type_has_the_types_keys() {
     assert_eq!(store.asked.get(), 0);
 }
 
+/// A script asks rows for members they do not have all the time
+/// (`row.text ?? ""`), and no type or key has a name that starts so.
+#[test]
+fn a_missing_name_that_no_type_can_have_asks_the_host_nothing() {
+    let (host, store) = host_with_named_types();
+    store.asked.set(0);
+    let text: String = host
+        .enter("read", host.config().slice, |s| {
+            s.eval("`${named.text} ${other['on']} ${other.onto} ${named[7]} ${'text' in named}`")
+        })
+        .unwrap();
+    assert_eq!(text, "undefined undefined undefined undefined false");
+    assert_eq!(store.asked.get(), 0);
+    assert!(store.attached_asked.borrow().is_empty());
+}
+
+/// `item[key]` with a `key` that names a type which attaches to objects.
+#[test]
+fn a_missing_name_is_looked_for_among_what_types_attach() {
+    let (host, store) = host_with_named_types();
+    store.attached.borrow_mut().insert((2, "Layout".into()), 1);
+    let read = |src: &str| {
+        host.enter("read", host.config().slice, |s| s.eval::<String, _>(src))
+            .unwrap()
+    };
+    assert_eq!(
+        read(
+            "const key = 'Layout'; `${other[key] === named} ${other?.[key].width} \
+             ${Reflect.get(other, key).width} ${(({ Layout }) => Layout.width)(other)}`"
+        ),
+        "true 10 10 10"
+    );
+    // All four reads were this script's, `Reflect.get`'s too.
+    let asked = store.attached_asked.take();
+    assert_eq!(asked.len(), 4);
+    assert!(asked.iter().all(|one| *one == asked[0]), "{asked:?}");
+    // Nothing is attached to answer `in`, and a key of the type goes first.
+    assert_eq!(
+        read("`${'Layout' in other} ${typeof other.Keys} ${named.Contain}`"),
+        "false undefined 4"
+    );
+    let asked = store.attached_asked.take();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, "Keys");
+}
+
 #[test]
 fn a_key_of_the_type_is_not_written_through_the_object() {
     let (host, _store) = host_with_named_types();
     let run = |src: &str| {
         host.enter("write", host.config().slice, |s| {
-            s.eval::<String, _>(format!("'use strict'; {src}"))
+            s.eval::<String, _>(format!("'use strict'; {{ {src} }}"))
         })
         .unwrap()
     };
     let caught =
         run("let e; try { named.Contain = 9 } catch (x) { e = x } `${e.name}: ${e.message}`");
-    // The object has no property of the name, as in Qt.
+    // As for a property of the object that cannot be written.
     assert_eq!(
         caught,
-        "Error: Cannot assign to non-existent property \"Contain\""
+        "TypeError: Cannot assign to read-only property \"Contain\""
+    );
+    assert_eq!(
+        run("let e; try { named.Nothing = 9 } catch (x) { e = x } `${e.name}: ${e.message}`"),
+        "Error: Cannot assign to non-existent property \"Nothing\""
     );
     assert_eq!(run("`${delete named.Contain} ${named.Contain}`"), "true 4");
 }

@@ -288,6 +288,48 @@ fn a_script_reaches_the_types_it_reads_of_a_module_it_imports() {
     );
 }
 
+/// `item[key]` reads what a type in scope attaches: one is kept where a
+/// string of the program's is its name and something reads by a key.
+#[test]
+fn a_type_that_attaches_is_reached_where_a_string_names_it_and_a_key_reads() {
+    let reached = |files: &[(&str, &str)]| {
+        let (analysis, _) = analyse(files);
+        natives(&analysis, "QtQuick")
+    };
+    let by = |read: &str| {
+        let main = format!(
+            "import QtQuick\nItem {{\n    property string key: \"Keys\"\n    \
+             property string shown: \"Text\"\n    property var a: {read}\n}}\n"
+        );
+        reached(&[("Main.qml", main.as_str())])
+    };
+    for read in [
+        "this[key].enabled",
+        "Reflect.get(this, key)",
+        "{ const { [key]: it } = this; return it }",
+    ] {
+        let types = by(read);
+        assert!(types.contains("Keys"), "{read}: {types:?}");
+        // A type that attaches nothing, and one no string names.
+        assert!(!types.contains("Text"), "{read}: {types:?}");
+        assert!(!types.contains("Accessible"), "{read}: {types:?}");
+    }
+    for read in ["key", "[1, 2][0]"] {
+        let types = by(read);
+        assert!(!types.contains("Keys"), "{read}: {types:?}");
+    }
+    // A script reads with the names of the file that imports it.
+    let types = reached(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport \"read.js\" as Read\n\
+             Item { property var a: Read.of(this, \"Keys\") }\n",
+        ),
+        ("read.js", "function of(o, name) { return o[name] }\n"),
+    ]);
+    assert!(types.contains("Keys"), "{types:?}");
+}
+
 #[test]
 fn a_native_type_made_by_its_module_and_name_is_reached() {
     let (analysis, _) = analyse(&[(

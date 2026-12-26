@@ -604,6 +604,11 @@ the value `controller({ … })` gave, and `Size.Breakpoint` names the
 Controller's type (§4.20). An enum's keys are read-only: Qt ignores a
 write to one, and here, where every script is strict, it is a TypeError.
 
+DECISION: a type lists nothing, in a file of Ljós's API too: `Object.keys(Text)`
+is empty and `for (const key in Text)` runs no time, as on Qt, while
+`"AlignRight" in Text` is true. A script that needs an enum's keys writes
+them out.
+
 A signal's handler is a member too: `item.onPoke`, `item["onPoke"]` and
 `Component.onCompleted` read as an object whose `connect` and `disconnect`
 are the signal's, as on Qt.

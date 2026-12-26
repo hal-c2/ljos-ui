@@ -13,23 +13,26 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{NamedType, NamedTypeKind, ObjRef};
+use ljos_ir::{ImportSource, NamedType, NamedTypeKind, ObjRef};
 use ljos_js::{JsRef, JsValue, Scope, rquickjs};
 
 use super::Instance;
+use crate::atom::Atom;
 use crate::collections::FxHashMap;
 use crate::engine::Engine;
 use crate::ids::{ContextId, ObjectId};
+use crate::js::WrittenIn;
 use crate::loader::LoadedFile;
 use crate::meta::{AttachedTypeId, MetaRef};
 use crate::object::ObjectFlags;
 use crate::value::Value;
 
 /// The types objects are named by. The index of one is the number the
-/// script host knows it by.
+/// script host knows it by. Beside a type that a file of Ljós's API reads
+/// more than keys of (`Component.load`), the file.
 #[derive(Default)]
 pub(crate) struct NamedTypes {
-    types: RefCell<Vec<MetaRef>>,
+    types: RefCell<Vec<(MetaRef, Option<Atom>)>>,
     /// The type that attached an object, by the key the object is kept
     /// under.
     attachers: RefCell<FxHashMap<AttachedTypeId, MetaRef>>,
@@ -46,11 +49,13 @@ impl NamedTypes {
         }
     }
 
-    fn index(&self, meta: &MetaRef) -> u32 {
+    fn index(&self, meta: &MetaRef, file: Option<&Atom>) -> u32 {
         let mut types = self.types.borrow_mut();
-        let found = types.iter().position(|m| MetaRef::ptr_eq(m, meta));
+        let found = types
+            .iter()
+            .position(|(m, f)| MetaRef::ptr_eq(m, meta) && f.as_ref() == file);
         let index = found.unwrap_or_else(|| {
-            types.push(meta.clone());
+            types.push((meta.clone(), file.cloned()));
             types.len() - 1
         });
         index as u32
@@ -169,15 +174,15 @@ impl Engine {
                 named.attachers.borrow().get(key)?.clone()
             }
         };
-        Some(named.index(&meta))
+        Some(named.index(&meta, None))
     }
 
     /// What stands for the type numbered `ty` ([`Engine::named_type`]) in a
     /// script.
     pub(crate) fn type_statics(&self, s: &Scope<'_>, ty: u32) -> Option<JsRef> {
         let named = self.extension::<NamedTypes>();
-        let meta = named.types.borrow().get(ty as usize)?.clone();
-        match self.type_face(s, &meta, None, false) {
+        let (meta, file) = named.types.borrow().get(ty as usize)?.clone();
+        match self.type_face(s, &meta, file.as_ref(), file.is_some()) {
             JsValue::Handle(face) => Some(face),
             _ => None,
         }
@@ -193,16 +198,24 @@ impl Engine {
     /// What `meta` attached, `attached`, as a script that wrote the name of
     /// `meta` has it. A type made from one that attaches names the same
     /// object, and may have keys that one does not: the object goes by both
-    /// names then.
-    pub(crate) fn attached_js(&self, s: &Scope<'_>, meta: &MetaRef, attached: ObjectId) -> JsValue {
+    /// names then. So it does in `file`, one of Ljós's API, where the type
+    /// has members beside its keys (`Component.load`).
+    pub(crate) fn attached_js(
+        &self,
+        s: &Scope<'_>,
+        meta: &MetaRef,
+        attached: ObjectId,
+        file: &LoadedFile,
+    ) -> JsValue {
         let whole = || self.to_js(&Value::Object(attached));
-        if !adds_keys(meta) {
+        let homes = (file.is_ljos_ui() && self.has_homes(s, meta)).then_some(&file.url);
+        if homes.is_none() && !adds_keys(meta) {
             return whole();
         }
         let Some(js) = self.inner.js.borrow().clone() else {
             return whole();
         };
-        let key = (attached, self.extension::<NamedTypes>().index(meta));
+        let key = (attached, self.extension::<NamedTypes>().index(meta, homes));
         if let Some(held) = js.named.wrappers.borrow().get(&key) {
             return JsValue::Handle(held.clone());
         }
@@ -241,6 +254,9 @@ impl Engine {
             return JsValue::Undefined;
         };
         let made = s.keep(made);
+        // Kept on purpose where `object` is `None`: a script module's types
+        // are no object's and last as long as the module, so no object's end
+        // takes the entry away. There is at most one per table (`spaces`).
         js.named.readers.borrow_mut().insert(
             reader,
             Reader {
@@ -257,8 +273,111 @@ impl Engine {
 
     /// `__ljos_hasTypeIn(table, name)`: whether the import has a type of
     /// that name.
-    pub(crate) fn has_type_in(&self, table: u32, name: &str) -> bool {
-        self.type_in(table, name).is_some()
+    pub(crate) fn has_type_in(&self, s: &Scope<'_>, table: u32, name: &str) -> bool {
+        if self.type_in(table, name).is_some() {
+            return true;
+        }
+        self.import_of(table).is_some_and(|(file, alias)| {
+            self.import_member_js(s, &file, &file.url, &alias, name)
+                .is_some()
+        })
+    }
+
+    /// The file whose import the table is of, and what the import is named.
+    fn import_of(&self, table: u32) -> Option<(Rc<LoadedFile>, ljos_ir::Text)> {
+        let js = self.inner.js.borrow().clone()?;
+        let tables = js.named.tables.borrow();
+        let table = tables.get(table as usize)?;
+        Some((table.file.upgrade()?, table.alias.clone()))
+    }
+
+    /// What the import `alias` of `file` has under `name` that is no type,
+    /// for a script at `url`: `Qt`, or a function of `Ljos.Core`'s.
+    pub(super) fn import_member_js(
+        &self,
+        s: &Scope<'_>,
+        file: &LoadedFile,
+        url: &str,
+        alias: &str,
+        name: &str,
+    ) -> Option<JsValue> {
+        let of = |has: fn(&ImportSource) -> bool| {
+            let mut imports = file.ir.imports.iter();
+            imports.any(|i| i.alias.as_deref() == Some(alias) && has(&i.source))
+        };
+        let qt = || {
+            let of = s.globals().get::<_, rquickjs::Function>("__ljos_qt")?;
+            of.call::<_, rquickjs::Object>((url,))
+        };
+        let found = match name {
+            "Qt" if !file.is_ljos_ui() && of(ImportSource::has_qt_object) => {
+                qt().map(rquickjs::Object::into_value)
+            }
+            // What translates is lowered where it is called, so nothing
+            // reads it through the name of its module.
+            "Qt" | "t" | "msg" | "plural" | "select" | "selectOrdinal" => return None,
+            _ if !of(|from| matches!(from, ImportSource::Module(uri) if uri == "Ljos.Core")) => {
+                return None;
+            }
+            // It resolves against the file that reads it.
+            "url" => qt().and_then(|qt| qt.get("resolvedUrl")),
+            _ => {
+                let found = super::core(s, name);
+                return (!matches!(found, JsValue::Undefined)).then_some(found);
+            }
+        };
+        s.from_value(&found.ok()?).ok()
+    }
+
+    /// What the type `name` attaches to `obj`, where the script `script` has
+    /// a type of that name in scope that attaches: `item[key]`, which the
+    /// compiler cannot read as the `item.Layout` it stands for. The scope is
+    /// that of the file the script is written in, or for a script file the
+    /// one of a file that imports it, as Qt has it.
+    ///
+    /// Qt gives any type in scope this way, and what an import is named.
+    /// Those have a name of their own to be read by, so only what is the
+    /// object's is given here. A component of the project's by the name of
+    /// a type that attaches is not known to the running program
+    /// ([`Engine::selected_native`]).
+    pub(crate) fn attached_in_scope(
+        &self,
+        obj: ObjectId,
+        name: &str,
+        script: &str,
+    ) -> Option<ObjectId> {
+        // Most names are no type's at all.
+        self.lookup_type_any(name)?;
+        // What a type attached, and a singleton, have the type's keys.
+        if self.named_type(obj).is_some() {
+            return None;
+        }
+        let js = self.inner.js.borrow().clone()?;
+        let written = js.lines.borrow().written_in(script)?;
+        let meta = match written {
+            WrittenIn::Qml(file) => self.selected_native(&file, None, name)?,
+            WrittenIn::Script(url) => {
+                let importers: Vec<_> = {
+                    let loader = self.inner.loader.borrow();
+                    loader
+                        .files
+                        .values()
+                        .chain(loader.qml_types.loaded())
+                        .filter(|file| {
+                            file.ir.scripts.iter().any(|script| {
+                                script.sees_its_importer()
+                                    && crate::loader::join_url(&file.url, &script.path) == url
+                            })
+                        })
+                        .map(|file| file.ir.clone())
+                        .collect()
+                };
+                importers
+                    .iter()
+                    .find_map(|file| self.selected_native(file, None, name))?
+            }
+        };
+        self.attached_by_type(obj, &meta)
     }
 
     fn type_in(&self, table: u32, name: &str) -> Option<(Rc<LoadedFile>, Rc<[NamedType]>, usize)> {
@@ -284,7 +403,10 @@ impl Engine {
         name: &str,
     ) -> JsValue {
         let Some((file, types, at)) = self.type_in(table, name) else {
-            return JsValue::Undefined;
+            return self
+                .import_of(table)
+                .and_then(|(file, alias)| self.import_member_js(s, &file, &file.url, &alias, name))
+                .unwrap_or(JsValue::Undefined);
         };
         let NamedType { ty, kind, .. } = &types[at];
         let reader = self
@@ -304,7 +426,7 @@ impl Engine {
             .then(|| self.attached_object(reader?.object?, &meta).ok())
             .flatten();
         match attached {
-            Some(attached) => self.attached_js(s, &meta, attached),
+            Some(attached) => self.attached_js(s, &meta, attached, &file),
             None => self.type_face(s, &meta, Some(&file.url), file.is_ljos_ui()),
         }
     }
