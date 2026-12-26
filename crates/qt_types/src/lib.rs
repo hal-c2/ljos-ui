@@ -1070,6 +1070,34 @@ pub struct EnumValue {
     pub number: Option<i64>,
 }
 
+/// The value types a script of Qt's QML can name, those of `QtQml`.
+const QML_VALUE_TYPES: &[&str] = &[
+    "bool", "date", "double", "int", "point", "real", "rect", "regexp", "size", "string", "url",
+    "var", "variant",
+];
+
+/// What `QtQuick` has beside [`QML_VALUE_TYPES`].
+const QUICK_VALUE_TYPES: &[&str] = &[
+    "color",
+    "font",
+    "matrix4x4",
+    "quaternion",
+    "vector2d",
+    "vector3d",
+    "vector4d",
+];
+
+/// Whether `module`, one of Qt's, gives a script the value type `name`.
+pub fn has_value_type(module: &str, name: &str) -> bool {
+    match module {
+        "QtQml" => QML_VALUE_TYPES.contains(&name),
+        "QtQuick" | "QtQuick.Window" => {
+            QML_VALUE_TYPES.contains(&name) || QUICK_VALUE_TYPES.contains(&name)
+        }
+        _ => false,
+    }
+}
+
 /// Whether some module of the table has a type called `name`.
 pub fn is_type_name(name: &str) -> bool {
     static NAMES: OnceLock<HashSet<&'static str>> = OnceLock::new();

@@ -325,9 +325,11 @@ pub enum Cause {
     QtFormatNotText {
         member: String,
     },
-    /// `pragma ValueTypeBehavior: Addressable`: the file's scripts name the
-    /// value types, which Ljós's API has no names for.
-    ValueTypesNamed,
+    /// A script of a file of `pragma ValueTypeBehavior: Addressable` names a
+    /// value type, which Ljós's API has no names for.
+    ValueTypeNamed {
+        name: String,
+    },
     /// `Qt.application` handed on whole, as a target or a value: `App` is
     /// the application read member by member, not the object.
     QtApplicationWhole,
@@ -976,8 +978,9 @@ impl fmt::Display for Cause {
                 f,
                 "`Qt.{member}` given a format that is not a string has no home in Ljós's API yet"
             ),
-            Cause::ValueTypesNamed => f.write_str(
-                "`pragma ValueTypeBehavior: Addressable` makes names such as `rect` types in its scripts, and Ljós's API has no names for the value types",
+            Cause::ValueTypeNamed { name } => write!(
+                f,
+                "`{name}` is a value type here, as the file's `pragma ValueTypeBehavior: Addressable` says, and Ljós's API has no names for the value types"
             ),
             Cause::QtApplicationWhole => f.write_str(
                 "`Qt.application` handed on whole has no home in Ljós's API yet: `App` is read member by member",

@@ -44,6 +44,7 @@ mod scope;
 mod tables;
 mod unalias;
 mod unnamed;
+mod value_types;
 mod words;
 
 use std::{
@@ -605,7 +606,7 @@ fn lower_parsed(
         mut reasons,
         fills,
     } = lower_parsed_once(source, parsed, stem, locals, named, every.is_some());
-    if let Some(named) = names_value_types(&parsed.document)
+    if let Some(named) = value_types::named(&parsed.document)
         && let Outcome::Kept(kept) = std::mem::replace(&mut outcome, Outcome::Kept(named))
     {
         reasons.push(kept);
@@ -637,20 +638,6 @@ impl Read {
             fills: Vec::new(),
         }
     }
-}
-
-/// Where the file's pragma lets its scripts name the value types: `rect`
-/// is a type there, and in Ljós's API what makes a rect.
-fn names_value_types(document: &ljos_syntax::ast::LjosDocument<'_>) -> Option<Kept> {
-    let name = "ValueTypeBehavior";
-    if !ljos_syntax::pragma_sets(document, name, "Addressable", "Inaddressable") {
-        return None;
-    }
-    let pragma = document.pragmas.iter().find(|pragma| pragma.name == name)?;
-    Some(Kept {
-        cause: Cause::ValueTypesNamed,
-        at: pragma.span.start as usize,
-    })
 }
 
 /// [`lower_parsed`], and where `every`, each reason past the first.
