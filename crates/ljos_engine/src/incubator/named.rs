@@ -9,11 +9,12 @@
 //! The compiler reads `ListView.Contain` as the number it is, and nothing
 //! here is asked for it.
 
+use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{ImportSource, NamedType, NamedTypeKind, ObjRef};
+use ljos_ir::{ImportSource, NamedType, NamedTypeKind, TypeRef};
 use ljos_js::{JsRef, JsValue, Scope, rquickjs};
 
 use super::Instance;
@@ -122,12 +123,16 @@ impl NamedValues {
         });
     }
 
-    /// The number of the table of what `file` imports as `alias`.
+    /// The number of the table of what `file` imports as `alias`: one with
+    /// the types the compiler knew there, or an empty one for a script that
+    /// reads names it did not.
     fn table(&self, file: &Rc<LoadedFile>, alias: &str, types: &[NamedType]) -> u32 {
         let mut tables = self.tables.borrow_mut();
-        let found = tables
-            .iter()
-            .position(|t| core::ptr::eq(t.file.as_ptr(), Rc::as_ptr(file)) && t.alias == alias);
+        let found = tables.iter().position(|t| {
+            core::ptr::eq(t.file.as_ptr(), Rc::as_ptr(file))
+                && t.alias == alias
+                && t.types.is_empty() == types.is_empty()
+        });
         let index = found.unwrap_or_else(|| {
             // A file a reload replaced is asked for no more; its number
             // stays its own, since a script may still hold it.
@@ -227,19 +232,18 @@ impl Engine {
     }
 
     /// The types `inst`'s file imports as `alias`, as the object `object`
-    /// reads them.
+    /// reads them: `types`, and the singletons the compiler did not know.
     pub(crate) fn types_behind(
         &self,
         s: &Scope<'_>,
         inst: &Instance,
         alias: &str,
-        object: ObjRef,
+        object: Option<ObjectId>,
         types: &[NamedType],
     ) -> JsValue {
         let Some(js) = self.inner.js.borrow().clone() else {
             return JsValue::Undefined;
         };
-        let object = inst.resolve(object);
         let table = js.named.table(&inst.file, alias, types);
         if let Some((_, held)) = js.named.spaces.borrow().get(&(object, table)) {
             return JsValue::Handle(held.clone());
@@ -280,6 +284,7 @@ impl Engine {
         self.import_of(table).is_some_and(|(file, alias)| {
             self.import_member_js(s, &file, &file.url, &alias, name)
                 .is_some()
+                || self.unlisted_singleton(&file, &alias, name).is_some()
         })
     }
 
@@ -327,6 +332,18 @@ impl Engine {
             }
         };
         s.from_value(&found.ok()?).ok()
+    }
+
+    /// The singleton `name` of what `file` imports as `alias`, in a module
+    /// the compiler did not know: what [`Engine::singleton_named`] is for a
+    /// bare name.
+    pub(super) fn unlisted_singleton(
+        &self,
+        file: &LoadedFile,
+        alias: &str,
+        name: &str,
+    ) -> Option<TypeRef> {
+        self.imported_singleton(&file.ir, &format!("{alias}.{name}"))
     }
 
     /// What the type `name` attaches to `obj`, where the script `script` has
@@ -402,22 +419,26 @@ impl Engine {
         reader: u32,
         name: &str,
     ) -> JsValue {
-        let Some((file, types, at)) = self.type_in(table, name) else {
-            return self
-                .import_of(table)
-                .and_then(|(file, alias)| self.import_member_js(s, &file, &file.url, &alias, name))
-                .unwrap_or(JsValue::Undefined);
-        };
-        let NamedType { ty, kind, .. } = &types[at];
         let reader = self
             .inner
             .js
             .borrow()
             .as_ref()
             .and_then(|js| js.named.readers.borrow().get(&reader).copied());
+        let singleton =
+            |ty: &TypeRef| self.singleton_js(self.singleton_handle(ty, reader.map(|r| r.context)));
+        let Some((file, types, at)) = self.type_in(table, name) else {
+            let Some((file, alias)) = self.import_of(table) else {
+                return JsValue::Undefined;
+            };
+            return self
+                .import_member_js(s, &file, &file.url, &alias, name)
+                .or_else(|| Some(singleton(&self.unlisted_singleton(&file, &alias, name)?)))
+                .unwrap_or(JsValue::Undefined);
+        };
+        let NamedType { ty, kind, .. } = &types[at];
         if *kind == NamedTypeKind::Singleton {
-            let handle = self.singleton_handle(ty, reader.map(|r| r.context));
-            return self.singleton_js(handle);
+            return singleton(ty);
         }
         let Ok(meta) = self.type_meta(&file, ty) else {
             return JsValue::Undefined;

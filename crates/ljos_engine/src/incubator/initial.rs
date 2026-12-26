@@ -15,12 +15,13 @@ use crate::float::FloatExt as _;
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
+use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
 
-use super::Initial;
+use super::{Initial, LoadedFile};
 use crate::WriteKind;
 use crate::atom::Atom;
 use crate::engine::{Engine, Free};
@@ -415,7 +416,7 @@ impl Engine {
                 let p = self.find_property(root, name).ok_or(Missing::Property)?;
                 (root, p, None, false)
             }
-            Mode::Created(_) | Mode::Incubated(_) => self.initial_target(root, name)?,
+            Mode::Created(_) | Mode::Incubated(_) => self.initial_target(root, name, mode)?,
         };
         let (ty, readonly) = self
             .meta_of(obj)
@@ -562,34 +563,57 @@ impl Engine {
         }
     }
 
+    /// The file whose script asks for an object: where the call was, or for
+    /// `createObject`, which makes it within the call, the script running.
+    fn asking_file(&self, mode: Mode<'_>) -> Option<Rc<LoadedFile>> {
+        let (place, running) = match mode {
+            Mode::Created(place) => (place, true),
+            Mode::Incubated(place) => (place, false),
+            Mode::Native | Mode::Required => return None,
+        };
+        place.and_then(|p| self.file_at(&p.file)).or_else(|| {
+            running
+                .then(|| self.calling_context())
+                .flatten()
+                .and_then(|ctx| self.file_of_context(ctx))
+        })
+    }
+
     /// Where the name of an initial property leads, as it would in the
     /// declaration: a property of the new object, of a group or an object on
     /// the way (`border.width`), of what a type attaches to it
     /// (`Accessible.name`), or a member of a value (`font.pixelSize`), whose
     /// name is then given too. Also whether the property is of what a type
-    /// attaches.
+    /// attaches: one imported by the file whose script makes the object, or
+    /// for `createObject` by the file of the component.
     fn initial_target(
         &self,
         root: ObjectId,
         name: &str,
+        mode: Mode<'_>,
     ) -> Result<(ObjectId, PropIndex, Option<String>, bool), Missing> {
         if let Some(p) = self.find_property(root, name) {
             return Ok((root, p, None, false));
         }
-        let mut path: Vec<ljos_ir::Text> = name.split('.').map(ljos_ir::Text::from).collect();
-        if path.len() < 2 {
+        if !name.contains('.') {
             return Err(Missing::Property);
         }
         let mut obj = root;
-        let attached = path[0].starts_with(|c: char| c.is_ascii_uppercase());
+        let mut rest = name;
+        let attached = name.starts_with(|c: char| c.is_ascii_uppercase());
         if attached {
-            // The component's imports are not at hand here; the type is
-            // looked for in every module, as a script's `Qt` does.
-            obj = self
-                .attached_by_name(root, "", &path[0])
+            let caller = self.asking_file(mode);
+            // Qt 6.11: createObject asks the component's file too, and
+            // incubateObject and Loader.setSource only the caller's.
+            let own = caller.is_none() || matches!(mode, Mode::Created(_));
+            let (ty, after) = caller
+                .and_then(|file| self.imported_path(&file.ir, name))
+                .or_else(|| own.then(|| self.type_of_path(root, name)).flatten())
                 .ok_or(Missing::Start)?;
-            path.remove(0);
+            obj = self.attached_by_type(root, &ty).ok_or(Missing::Start)?;
+            rest = after;
         }
+        let path: Vec<ljos_ir::Text> = rest.split('.').map(ljos_ir::Text::from).collect();
         let (leaf, through) = path.split_last().ok_or(Missing::Start)?;
         if !through.is_empty()
             && let Some((t, _)) = self.value_target(obj, through)

@@ -350,3 +350,36 @@ fn a_qml_singleton_that_reads_a_window_s_object_is_one_for_each_window() {
         "{warnings:?}"
     );
 }
+
+/// The same through the name of an import (`R.Document`), of a module the
+/// compiler did not know, by a binding and a QML singleton.
+#[test]
+fn a_window_s_object_is_read_through_the_name_of_an_import() {
+    let h = with_types();
+    h.files(&[
+        (
+            "Theme",
+            "pragma Singleton\nimport QtQuick\nimport Repro as R\nQtObject {\n    readonly property string title: R.Document.title\n}\n",
+        ),
+        (
+            "Main",
+            r#"import QtQuick
+import Repro as R
+Item {
+    property string title: [R.Document.title, Theme.title, typeof R.Missing].join()
+    function name(t) { R.Document.title = t }
+}
+"#,
+        ),
+    ]);
+    let a = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    let b = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    for (root, name) in [(a, "A"), (b, "B")] {
+        h.engine
+            .invoke_by_name(root, "name", &[Value::from(name)])
+            .unwrap();
+    }
+    assert_eq!(text(&h, a, "title"), "A,A,undefined");
+    assert_eq!(text(&h, b, "title"), "B,B,undefined");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}

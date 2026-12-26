@@ -359,9 +359,8 @@ impl Engine {
             // Asked for by a module that has the type after another did:
             // the object is the one the first module's name stands for,
             // as it is for a name asked for once both were there. Only a
-            // name registered itself is: another module's type of the
-            // same bare name, which the lookup falls back to, is not its
-            // type, and the name's own may be registered later.
+            // name registered itself is: the type of a module it brings
+            // is not its own, which may be registered later.
             let own = match &ty {
                 TypeRef::Native { module, name } => self.is_native_singleton(module, name),
                 _ => false,
@@ -559,29 +558,37 @@ impl Engine {
         )
     }
 
-    /// A native singleton by its name alone, for a script of `ctx` whose
+    /// The singleton `name` is to a script of `ctx`, in `file`, whose
     /// compiler did not know the type: the name was left to be looked up
-    /// when the program runs.
-    pub(crate) fn singleton_named(&self, name: &str, ctx: ContextId) -> Option<ObjectId> {
-        let ty = {
-            let all = self.extension::<Singletons>();
-            let natives = all.natives.borrow();
-            if natives.is_empty() {
-                return None;
-            }
-            let (module, _) = natives.keys().find(|(_, n)| n == name)?;
-            TypeRef::Native {
-                module: module.as_str().into(),
-                name: name.into(),
-            }
-        };
-        self.singleton_object(&ty, Some(ctx))
+    /// when the program runs, in what the file imports.
+    pub(crate) fn singleton_named(
+        &self,
+        name: &str,
+        file: &ljos_ir::CompiledFile,
+        ctx: ContextId,
+    ) -> Option<ObjectId> {
+        self.singleton_object(&self.imported_singleton(file, name)?, Some(ctx))
+    }
+
+    /// The singleton type `name` is in `file`, as
+    /// [`Engine::imported_type`] finds it. None for a type of which there
+    /// is no one object.
+    pub(crate) fn imported_singleton(
+        &self,
+        file: &ljos_ir::CompiledFile,
+        name: &str,
+    ) -> Option<TypeRef> {
+        let (module, name) = self.imported_type(file, name)?;
+        let ty = TypeRef::Native { module, name };
+        (!matches!(self.singleton_kind(&ty), Kind::Keys(_))).then_some(ty)
     }
 
     /// The singleton `name` is to a script no compiler saw, run by a tool
     /// in `ctx` (none for the global scope) as code written in the
-    /// application's files: the type a loaded file resolved the name to,
-    /// the file `from` first; else a native singleton of the name; else a
+    /// application's files: the type the file `from` resolved the name to
+    /// or has from its imports; else the one another loaded file resolved it
+    /// to; else a native singleton of the name in any module, since the
+    /// script is of no file and imports nothing; else a
     /// file that says `pragma Singleton`, named `name` in the directory of
     /// a loaded file. A singleton for each window needs `ctx`.
     pub(crate) fn singleton_for_tool(
@@ -607,13 +614,17 @@ impl Engine {
         files.sort_by(|a, b| {
             (Some(a.key.as_str()) != from, &a.key).cmp(&(Some(b.key.as_str()) != from, &b.key))
         });
-        let resolved = files.iter().find_map(|f| {
+        let resolved_in = |f: &Rc<LoadedFile>| {
             f.ir.exprs
                 .iter()
                 .flat_map(|b| &b.params)
                 .find_map(|p| (p.name == name).then(|| singleton(&p.arg)).flatten())
                 .cloned()
-        });
+        };
+        let own = files.first().filter(|f| Some(f.key.as_str()) == from);
+        let resolved = own
+            .and_then(|f| resolved_in(f).or_else(|| self.imported_singleton(&f.ir, name)))
+            .or_else(|| files.iter().find_map(resolved_in));
         let ty = resolved.or_else(|| {
             let all = self.extension::<Singletons>();
             let natives = all.natives.borrow();
@@ -679,8 +690,8 @@ impl Engine {
     /// What stands for the singleton `ty`, read by a script of `ctx`, in
     /// that script: the number `__ljos_single` is called with.
     pub(crate) fn singleton_handle(&self, ty: &TypeRef, ctx: Option<ContextId>) -> usize {
-        // A name the lookup reaches only by its bare name is another
-        // module's type: that one's object, never one of its own, until
+        // A name the module has only from one it brings is that module's
+        // type: that one's object, never one of its own, until
         // its own module registers it. It is looked up again each time,
         // and an entry made for it before stays for that registration.
         if let TypeRef::Native { module, name } = ty
@@ -774,18 +785,30 @@ impl Engine {
                         }),
                         // A name the compiler left to the run time
                         // ([`Engine::singleton_named`]).
-                        Some(Read::Named(name)) => {
-                            let all = self.extension::<Singletons>();
-                            let natives = all.natives.borrow();
-                            natives.iter().any(|((_, n), native)| {
-                                n == name && native.scope == SingletonScope::Window
-                            })
-                        }
+                        Some(Read::Named(name)) => self
+                            .imported_singleton(&file.ir, name)
+                            .is_some_and(|t| self.singleton_windowed(&t, seen)),
+                        // Which of the import's names is read is known only
+                        // as the script runs.
+                        Some(Read::Through(alias)) => self.windowed_through(&file.ir, alias),
                         None => false,
                     })
             }
             Kind::Keys(_) => false,
         }
+    }
+
+    /// Whether a native singleton `file` has from what it imports as
+    /// `alias` is one for each window.
+    fn windowed_through(&self, file: &ljos_ir::CompiledFile, alias: &str) -> bool {
+        let all = self.extension::<Singletons>();
+        let natives = all.natives.borrow();
+        natives.iter().any(|((module, name), native)| {
+            native.scope == SingletonScope::Window
+                && self
+                    .imported_type(file, &format!("{alias}.{name}"))
+                    .is_some_and(|(m, _)| m == *module)
+        })
     }
 
     /// The entry of the type whose entry without a scope is `base`, in
@@ -854,16 +877,11 @@ impl Engine {
         };
         let all = self.extension::<Singletons>();
         let natives = all.natives.borrow();
-        natives
-            .get(&(module.as_str().to_owned(), name.as_str().to_owned()))
-            .or_else(|| {
-                // The compiler may know the type by another module than
-                // the one it was registered in.
-                natives
-                    .iter()
-                    .find_map(|((_, n), m)| (n == name).then_some(m))
-            })
-            .cloned()
+        self.brought(module, &mut |m| {
+            natives
+                .get(&(m.to_owned(), name.as_str().to_owned()))
+                .cloned()
+        })
     }
 
     fn singleton_kind(&self, ty: &TypeRef) -> Kind {
@@ -1552,6 +1570,8 @@ enum Read<'a> {
     /// One of the types behind the name of an import.
     Behind(&'a [ljos_ir::NamedType]),
     Named(&'a str),
+    /// A name of an import, by its alias, that the compiler did not know.
+    Through(&'a str),
 }
 
 /// The singleton type `arg` gives a script, or the name it is looked up
@@ -1561,6 +1581,10 @@ fn singleton_read(arg: &ljos_ir::Arg) -> Option<Read<'_>> {
         ljos_ir::Arg::Singleton(t) => Some(Read::Type(t)),
         ljos_ir::Arg::Types { types, .. } => Some(Read::Behind(types)),
         ljos_ir::Arg::Dynamic(name) => Some(Read::Named(name)),
+        ljos_ir::Arg::Namespace {
+            alias,
+            source: ljos_ir::ImportSource::Module(_),
+        } => Some(Read::Through(alias)),
         ljos_ir::Arg::Context {
             fallback: Some(f), ..
         } => singleton_read(f),

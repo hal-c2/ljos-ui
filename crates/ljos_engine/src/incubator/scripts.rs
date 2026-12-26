@@ -471,6 +471,10 @@ impl Engine {
                 let url = crate::loader::join_url(&file.url, &script.path);
                 return self
                     .import_member_js(s, &file, &url, alias, ty)
+                    .or_else(|| {
+                        let ty = self.unlisted_singleton(&file, alias, ty)?;
+                        Some(self.singleton_value_js(&ty, ctx))
+                    })
                     .map(Imported::Value);
             };
             let NamedType { ty, kind, .. } = &types[at];
@@ -490,21 +494,6 @@ impl Engine {
             Arg::Namespace { .. } | Arg::Types { .. } => return Some(Imported::Types),
             _ => return None,
         }))
-    }
-
-    /// The file whose instance has the context `ctx`.
-    fn file_of_context(&self, ctx: ContextId) -> Option<Rc<LoadedFile>> {
-        if let Some(inst) = self.context_instance(ctx) {
-            return Some(inst.file.clone());
-        }
-        let url = self.context_file(ctx)?;
-        let loader = self.inner.loader.borrow();
-        loader
-            .files
-            .values()
-            .chain(loader.qml_types.loaded())
-            .find(|file| file.url == url)
-            .cloned()
     }
 
     /// What stands for a module whose top level still runs. A binding that

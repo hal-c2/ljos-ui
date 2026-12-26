@@ -1002,6 +1002,7 @@ View3D {
     fn a_member_the_graph_leaves_out_draws_as_the_engines_default() {
         let (e, view) = load(
             r##"
+import QtQuick3D.Helpers
 View3D {
     property QtObject ortho_: ortho
     property QtObject point_: point

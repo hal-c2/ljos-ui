@@ -184,7 +184,8 @@ pub(crate) fn aim(engine: &Engine, binding: ObjectId, target: ObjectId, prop: Pr
 /// dotted for one of a group (`border.width`), one of an object it holds
 /// (`button.opacity`), or one a type attaches to it (`Accessible.name`),
 /// made on first use as QML makes it where it is written. A type's name is
-/// capitalised; a property's is not. None, with a warning, of one that is
+/// capitalised, a property's is not, and it is one the Binding's own file
+/// imports. None, with a warning, of one that is
 /// not there and one a file may not assign.
 fn property_of(
     engine: &Engine,
@@ -193,9 +194,9 @@ fn property_of(
     name: &str,
 ) -> Option<(ObjectId, PropIndex)> {
     let attacher = name
-        .split_once('.')
-        .filter(|(ty, _)| ty.starts_with(|c: char| c.is_ascii_uppercase()))
-        .and_then(|(ty, rest)| Some((engine.lookup_type_any(ty)?, rest)));
+        .starts_with(|c: char| c.is_ascii_uppercase())
+        .then(|| engine.type_of_path(me, name))
+        .flatten();
     let (aim, shown) = match attacher {
         Some((attacher, rest)) => {
             let attached = engine.attached_object(target, &attacher).ok();

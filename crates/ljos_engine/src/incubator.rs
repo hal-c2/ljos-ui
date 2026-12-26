@@ -1027,7 +1027,10 @@ impl Engine {
                 Some((key.as_str().to_owned(), inline.clone()))
             }
             TypeRef::Native { module, name } => self.qml_type_key(module, name).map(|k| (k, None)),
-            TypeRef::Unresolved(name) => self.qml_type_key_any(name).map(|k| (k, None)),
+            TypeRef::Unresolved(name) => self
+                .imported_type(&f.file.ir, name)
+                .and_then(|(module, name)| self.qml_type_key(&module, &name))
+                .map(|k| (k, None)),
         };
         if let Some((key, inline)) = &component {
             let inner_file = if *key == f.file.key {
@@ -1261,9 +1264,21 @@ impl Engine {
         alias: Option<&str>,
         bare: &str,
     ) -> Option<MetaRef> {
+        self.import_with(ir, alias, |module| self.lookup_type(module, bare))
+    }
+
+    /// What `found` says of the first module that has it, of those `ir`
+    /// imports as `alias`, in the order [`Engine::selected_native`] asks
+    /// them.
+    fn import_with<T>(
+        &self,
+        ir: &ljos_ir::CompiledFile,
+        alias: Option<&str>,
+        found: impl Fn(&str) -> Option<T>,
+    ) -> Option<T> {
         let named = |i: &&ljos_ir::Import| i.alias.as_deref() == alias;
         let module = |i: &ljos_ir::Import| match &i.source {
-            ljos_ir::ImportSource::Module(m) if !i.in_project => self.lookup_type(m, bare),
+            ljos_ir::ImportSource::Module(m) if !i.in_project => found(m),
             _ => None,
         };
         let gives_way = |i: &&ljos_ir::Import| {
@@ -1290,6 +1305,79 @@ impl Engine {
             })
     }
 
+    /// The module `ir` has the type `written` from (`Theme`, `C.Theme`
+    /// after `import Ljos.Controls as C`), with the name it has there: a
+    /// name the compiler left to be looked up as the program runs. Only
+    /// what the file imports has names in it, whatever else the program
+    /// registers.
+    pub(crate) fn imported_type(
+        &self,
+        ir: &ljos_ir::CompiledFile,
+        written: &str,
+    ) -> Option<(String, String)> {
+        let (alias, bare) = match written.split_once('.') {
+            Some((alias, bare)) => (Some(alias), bare),
+            None => (None, written),
+        };
+        let module = self.import_with(ir, alias, |module| {
+            self.brought(module, &mut |m| {
+                self.lookup_type(m, bare).map(|_| m.to_owned())
+            })
+        })?;
+        Some((module, bare.to_owned()))
+    }
+
+    /// The type a path in a string begins with in the file that declares
+    /// `at` (`Layout` of `"Layout.fillWidth"`, `L.Layout` of
+    /// `"L.Layout.fillWidth"` after `import QtQuick.Layouts as L`), and the
+    /// rest of the path. An object native code made has no file and so no
+    /// imports: a type of any module is found for it.
+    pub fn type_of_path<'p>(&self, at: ObjectId, path: &'p str) -> Option<(MetaRef, &'p str)> {
+        match self.document_url(at).and_then(|url| self.file_at(&url)) {
+            Some(file) => self.imported_path(&file.ir, path),
+            None => {
+                let (ty, rest) = path.split_once('.')?;
+                Some((self.lookup_type_any(ty)?, rest))
+            }
+        }
+    }
+
+    /// [`Engine::type_of_path`] in `ir`.
+    pub(crate) fn imported_path<'p>(
+        &self,
+        ir: &ljos_ir::CompiledFile,
+        path: &'p str,
+    ) -> Option<(MetaRef, &'p str)> {
+        let (first, mut rest) = path.split_once('.')?;
+        let mut written = first;
+        if ir.imports.iter().any(|i| i.alias.as_deref() == Some(first)) {
+            let (ty, after) = rest.split_once('.')?;
+            written = &path[..first.len() + 1 + ty.len()];
+            rest = after;
+        }
+        let (module, ty) = self.imported_type(ir, written)?;
+        Some((self.lookup_type(&module, &ty)?, rest))
+    }
+
+    /// The file whose instance has the context `ctx`.
+    pub(crate) fn file_of_context(&self, ctx: ContextId) -> Option<Rc<LoadedFile>> {
+        if let Some(inst) = self.context_instance(ctx) {
+            return Some(inst.file.clone());
+        }
+        self.file_at(&self.context_file(ctx)?)
+    }
+
+    /// The loaded file whose address is `url`.
+    pub(crate) fn file_at(&self, url: &str) -> Option<Rc<LoadedFile>> {
+        let loader = self.inner.loader.borrow();
+        loader
+            .files
+            .values()
+            .chain(loader.qml_types.loaded())
+            .find(|file| &*file.url == url)
+            .cloned()
+    }
+
     /// The type a [`TypeRef`] names, seen from `file`.
     fn type_meta(&self, file: &Rc<LoadedFile>, ty: &TypeRef) -> Result<MetaRef, EngineError> {
         match ty {
@@ -1306,7 +1394,8 @@ impl Engine {
                 self.object_meta(&lf, c, 0)
             }
             TypeRef::Unresolved(name) => self
-                .lookup_type_any(name)
+                .imported_type(&file.ir, name)
+                .and_then(|(module, name)| self.lookup_type(&module, &name))
                 .ok_or_else(|| self.unknown_type("", name)),
         }
     }
@@ -1326,13 +1415,9 @@ impl Engine {
             })
     }
 
-    /// `QtQuick` sees `QtQml`; the compiler's `QML` pseudo-module is
-    /// `QtQml`.
+    /// The type `name` of `module`, or of a module that one brings.
     fn native_meta(&self, module: &str, name: &str) -> Result<MetaRef, EngineError> {
-        let module = if module == "QML" { "QtQml" } else { module };
-        self.lookup_type(module, name)
-            .or_else(|| self.lookup_type("QtQml", name))
-            .or_else(|| self.lookup_type_any(name))
+        self.brought(module, &mut |m| self.lookup_type(m, name))
             .ok_or_else(|| self.unknown_type(module, name))
     }
 
@@ -3231,20 +3316,21 @@ impl Engine {
             Arg::Singleton(t) => {
                 JsValue::Number(self.singleton_handle(t, Some(inst.context)) as f64)
             }
-            // A type read through it has a parameter of its own, so what
-            // a script reads off the namespace itself is a name the module
-            // does not have: nothing, as any member of an object that is
-            // not there.
             Arg::Namespace {
                 source: ljos_ir::ImportSource::Path(path),
                 ..
             } if ljos_ir::is_script_path(path) => self.script_object(s, inst, path),
-            Arg::Namespace { .. } => JsValue::Map(Vec::new()),
+            // A type read through it has a parameter of its own, so what
+            // a script reads off the namespace itself is a name the
+            // compiler did not know there: looked up as it is read.
+            Arg::Namespace { alias, .. } => {
+                self.types_behind(s, inst, alias, inst.objects.first().copied(), &[])
+            }
             Arg::Types {
                 alias,
                 object,
                 types,
-            } => self.types_behind(s, inst, alias, *object, types),
+            } => self.types_behind(s, inst, alias, inst.resolve(*object), types),
             Arg::Context {
                 component,
                 name,
@@ -3296,7 +3382,7 @@ impl Engine {
             }
             Arg::Dynamic(name) => match self.context_name(inst.context, name) {
                 Some(v) => self.to_js(&v),
-                None => match self.singleton_named(name, inst.context) {
+                None => match self.singleton_named(name, &inst.file.ir, inst.context) {
                     Some(o) => self.to_js(&Value::Object(o)),
                     // Nothing has the name: the script throws where it
                     // reads it (`__ljos_named`), which a value could not
