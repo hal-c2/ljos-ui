@@ -296,12 +296,25 @@ fn built(
             String::from_utf8_lossy(&built.stderr)
         ));
     }
-    let target =
-        std::env::var_os("CARGO_TARGET_DIR").map_or_else(|| root.join("target"), PathBuf::from);
-    Ok(match kind {
-        Built::Bin => target.join("debug").join(name),
-        Built::Example => target.join("debug").join("examples").join(name),
+    executable(&String::from_utf8_lossy(&built.stdout), kind, name).ok_or_else(|| {
+        format!(
+            "`cargo build -p {package} {} {name}` did not say where the program is",
+            kind.flag()
+        )
     })
+}
+
+/// Where the program is, from what cargo says of its build. The checkout's
+/// own cargo settings may put it anywhere, so no path is made up for it.
+fn executable(messages: &str, kind: Built, name: &str) -> Option<PathBuf> {
+    messages
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|m| {
+            m["target"]["name"] == name
+                && m["target"]["kind"][0] == kind.flag().trim_start_matches('-')
+        })
+        .find_map(|m| m["executable"].as_str().map(PathBuf::from))
 }
 
 /// Where builds are rationed (one build slot for the machine, say), the
@@ -359,7 +372,10 @@ pub(crate) fn may_build(what: &str, var: &str) -> std::result::Result<(), String
 fn build_command(package: &str, kind: Built, name: &str) -> Command {
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(cargo);
-    command.args(["build", "--quiet", "-p", package, kind.flag(), name]);
+    // What it built is said on the output, in JSON, and what the compiler
+    // says still goes to the error stream as text.
+    command.args(["build", "--quiet", "--message-format"]);
+    command.args(["json-render-diagnostics", "-p", package, kind.flag(), name]);
     for (key, _) in std::env::vars_os() {
         if key.to_str().is_some_and(told_of_the_test) {
             command.env_remove(key);
@@ -800,8 +816,38 @@ mod tests {
         let args: Vec<_> = command.get_args().filter_map(|a| a.to_str()).collect();
         assert_eq!(
             args,
-            ["build", "--quiet", "-p", "ljos_cli", "--bin", "ljos"]
+            [
+                "build",
+                "--quiet",
+                "--message-format",
+                "json-render-diagnostics",
+                "-p",
+                "ljos_cli",
+                "--bin",
+                "ljos"
+            ]
         );
+    }
+
+    /// The checkout a run is started in may build into a directory only its
+    /// cargo settings name.
+    #[test]
+    fn a_built_program_is_where_cargo_says_it_is() {
+        let said = r#"{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"ljos"},"executable":null}
+{"reason":"compiler-artifact","target":{"kind":["custom-build"],"name":"build-script-build"},"executable":null}
+{"reason":"compiler-artifact","target":{"kind":["bin"],"name":"ljos"},"executable":"/set/elsewhere/debug/ljos"}
+{"reason":"compiler-artifact","target":{"kind":["example"],"name":"feed"},"executable":"/set/elsewhere/debug/examples/feed"}
+{"reason":"build-finished","success":true}
+"#;
+        assert_eq!(
+            executable(said, Built::Bin, "ljos").as_deref(),
+            Some(Path::new("/set/elsewhere/debug/ljos"))
+        );
+        assert_eq!(
+            executable(said, Built::Example, "feed").as_deref(),
+            Some(Path::new("/set/elsewhere/debug/examples/feed"))
+        );
+        assert_eq!(executable(said, Built::Example, "ljos"), None);
     }
 
     #[test]

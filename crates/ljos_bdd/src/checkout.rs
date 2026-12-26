@@ -9,12 +9,15 @@
 //! outside any (an application's own suite, linked with this crate) reads.
 
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 /// This crate's manifest, which only a checkout of this repository has here.
-const MARK: &str = "crates/ljos_bdd/Cargo.toml";
+pub(crate) const MARK: &str = "crates/ljos_bdd/Cargo.toml";
 
 /// The checkout to read from: the one the program was started in, else the
-/// one it was built from.
+/// one it was built from. That is settled when this is first asked, which
+/// the runner does as it starts: an application linked with a suite may
+/// change its directory in the middle of the run.
 #[must_use]
 pub fn root() -> PathBuf {
     started_in().unwrap_or_else(|| built_from().to_path_buf())
@@ -27,10 +30,10 @@ pub fn root() -> PathBuf {
 /// The program was started outside any checkout; the message names where it
 /// was started and where it was built.
 pub(crate) fn to_write(what: &str) -> Result<PathBuf, String> {
-    let at = std::env::current_dir().map_err(|e| {
+    let at = started_at().map_err(|e| {
         format!("{what} goes into the checkout the run is started in, which cannot be told: {e}")
     })?;
-    around(&at).ok_or_else(|| outside(what, &at))
+    around(at).ok_or_else(|| outside(what, at))
 }
 
 fn outside(what: &str, at: &Path) -> String {
@@ -44,7 +47,14 @@ fn outside(what: &str, at: &Path) -> String {
 }
 
 fn started_in() -> Option<PathBuf> {
-    around(&std::env::current_dir().ok()?)
+    around(started_at().ok()?)
+}
+
+/// The directory the program was in when this was first asked.
+fn started_at() -> Result<&'static Path, &'static String> {
+    static AT: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    AT.get_or_init(|| std::env::current_dir().map_err(|e| e.to_string()))
+        .as_deref()
 }
 
 /// The checkout `at` is in.
