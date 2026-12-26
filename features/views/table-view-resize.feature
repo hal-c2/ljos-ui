@@ -244,6 +244,25 @@ Feature: Resizing a TableView's columns and rows
     When the method "at" of "root" is called
     Then the property "out" of "root" is "0,0"
 
+  Scenario: The end of a row behind some that were never measured resizes that row
+    Given the QML:
+      """qml
+      import QtQuick
+      Sized { resizableRows: true; function jump() { tv.contentY = 300 } function heights() { out = [tv.explicitRowHeight(1), tv.explicitRowHeight(9), tv.explicitRowHeight(10), tv.explicitRowHeight(11)].join(",") } }
+      """
+    When 50 milliseconds pass
+    And the method "jump" of "root" is called
+    And 50 milliseconds pass
+    And the user moves the pointer to 50, 29
+    And the user moves the pointer to 50, 30
+    And the user presses the pointer at 50, 30
+    And the user moves the pointer to 50, 45
+    And the user moves the pointer to 50, 55
+    And the user releases the pointer at 50, 55
+    And 50 milliseconds pass
+    And the method "heights" of "root" is called
+    Then the property "out" of "root" is "-1,-1,40,-1"
+
   Scenario: A column dragged narrower than nothing is 0.001 wide
     Given the QML:
       """qml

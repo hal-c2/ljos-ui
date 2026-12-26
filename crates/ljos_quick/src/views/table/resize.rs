@@ -214,8 +214,9 @@ fn ends(e: &Engine, view: ObjectId, st: &TableState, at: kurbo::Point) -> [Optio
             let lines: Vec<(f64, f64)> = ys
                 .iter()
                 .zip(heights.iter())
+                // One not measured yet has no size to end, and stays in the
+                // list: a line's place there is the view's row.
                 .map(|(y, h)| (*y, *h))
-                .filter(|(_, h)| !h.is_nan())
                 .collect();
             let gap = read(TableView::ROW_SPACING.index).to_number().max(0.0);
             end_at(&lines, gap, y)
