@@ -221,3 +221,59 @@ Item {
     frame(&mut s, &e);
     assert!(painted(&s, fx).is_some(), "what is sampled is drawn");
 }
+
+/// A Rectangle's border is a whole number of the display's pixels wide, in
+/// an effect as in the scene: 1.4 is 1 on a display of one pixel to the
+/// logical one and 1.5 on one of two. A source written in the effect itself
+/// is in no scene, and is drawn all the same. A picture has a pixel to the
+/// logical one, and a square rectangle is not antialiased: 1.5 fills two.
+#[test]
+fn an_effect_draws_the_border_of_a_rectangle_as_the_scene_does() {
+    let e = engine();
+    let root = load(
+        &e,
+        r##"
+import QtQuick
+import QtQuick.Effects
+Item {
+    width: 200; height: 120
+    Rectangle {
+        id: card; objectName: "card"
+        width: 20; height: 20; color: "#000000"
+        border.width: 1.4; border.color: "#ffffff"
+    }
+    MultiEffect { objectName: "fx"; source: card; x: 40; width: 20; height: 20 }
+    MultiEffect {
+        objectName: "alone"
+        x: 80; width: 20; height: 20
+        source: Rectangle {
+            width: 20; height: 20; color: "#000000"
+            border.width: 1.4; border.color: "#ffffff"
+        }
+    }
+}
+"##,
+    );
+    let (fx, alone) = (find(&e, root, "fx"), find(&e, root, "alone"));
+    let mut s = scene(&e, root, 200.0, 120.0);
+    // The red of the first three pixels from the left, halfway down.
+    let left = |s: &QuickScene, fx| {
+        let image = painted(s, fx).expect("the effect paints a picture");
+        let row = image.height() as usize / 2 * image.width() as usize * 4;
+        [0, 1, 2].map(|x| image.data()[row + x * 4])
+    };
+    frame(&mut s, &e);
+    assert_eq!(left(&s, fx), [255, 0, 0]);
+    assert_eq!(left(&s, alone), [255, 0, 0]);
+    s.set_scale_factor(2.0);
+    frame(&mut s, &e);
+    assert_eq!(left(&s, fx), [255, 255, 0]);
+    set(
+        &e,
+        find(&e, root, "card"),
+        "border.pixelAligned",
+        Value::Bool(false),
+    );
+    frame(&mut s, &e);
+    assert_eq!(left(&s, fx), [255, 0, 0], "1.4, as it was given");
+}
