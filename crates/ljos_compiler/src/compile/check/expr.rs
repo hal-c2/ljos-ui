@@ -59,8 +59,9 @@ struct Place {
     ty: Ty,
     word: String,
     key: Option<Key>,
-    /// For an optional member of an object, its type without the
-    /// `undefined` its absence reads as.
+    /// For an optional member of an object, or one that a type of an
+    /// intersection makes optional, its type without the `undefined` its
+    /// absence reads as.
     exact: Option<Ty>,
     /// It is a native property that `undefined` resets: it is given
     /// `undefined` as well as its type, and reads as its type after.
@@ -3287,8 +3288,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 field.ty
             }
             Some(field) => {
-                reads.holds |= self.arena.has_undefined(field.ty);
-                return Some(field.ty);
+                let ty = field.ty;
+                if self.arena.has_undefined(ty) {
+                    let field = field.clone();
+                    reads.holds |= self.arena.exact(part, &field).is_none();
+                }
+                return Some(ty);
             }
             None => {
                 if let Some(given) = self.given_of(part, name) {
@@ -8883,7 +8888,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .shape()
             .map(|_| self.arena.field(object, name, false).cloned());
         let (ty, exact) = match found {
-            Some(Some(field)) => (reads, field.optional.then_some(field.ty)),
+            Some(Some(field)) => (reads, self.arena.exact(object, &field)),
             // What an index signature reads may be missing; what it is
             // given is its value, of every one that covers the key.
             // Not of a name `Object` has, which is that member after a dot.

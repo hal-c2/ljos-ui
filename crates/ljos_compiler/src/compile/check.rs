@@ -3128,7 +3128,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if !mixed {
             let objects =
                 !parts.contains(&Ty::OBJECT) || self.takes_in(Ty::OBJECT, source, strict, loose);
-            return (!objects).then_some(false);
+            let fits = objects && !self.arena.sets_unset(target, parts, source);
+            return (!fits).then_some(false);
         }
         Some(parts.iter().all(|&part| {
             self.takes_in(part, source, strict, loose)
@@ -4608,6 +4609,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// first field of the place it does not fill: its name, its type, and
     /// what is given for it, if anything.
     fn field_refused(&self, target: Ty, given: Ty) -> Option<(Box<str>, Ty, Option<Ty>)> {
+        // An intersection's own first, whose members are all of its types'.
+        let parts = self.arena.met_parts(target).unwrap_or_default();
+        std::iter::once(&target)
+            .chain(parts)
+            .find_map(|part| self.field_refused_by(*part, given))
+    }
+
+    /// `field_refused`, of the object type `target`'s own members.
+    fn field_refused_by(&self, target: Ty, given: Ty) -> Option<(Box<str>, Ty, Option<Ty>)> {
         let (Some((want, ..)), Some(_)) = (
             self.arena.kind(target).shape(),
             self.arena.kind(given).shape(),
