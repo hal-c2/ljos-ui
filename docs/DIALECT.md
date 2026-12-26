@@ -3336,15 +3336,16 @@ it with hooks, and lit with reactive controllers.
 **The design.** A `Controller` is a non-visual object declared inside an
 item. That item is its **host**. It has:
 
-- `host`, the item it is declared in (an `Item`, readonly). A popup is
+- `host`, the item it is declared in (an `Item`, readonly), or the one a
+  script has put it in the `data` of since. A popup is
   not an item, but what is declared in it goes into its content item, so
   that item is the host of a Controller or a gesture declared in a popup,
   and when the popup's content item is replaced the new one is;
 - a lifecycle, as signals: `attached(host)` once its host is complete,
   or when it is put into a host; `detached()` when the host goes, or the
   controller is taken out (a `Loader` unloading, a delegate removed), or
-  it leaves its host for a popup's new content item, where it is
-  attached again;
+  it leaves its host for the item whose `data` it is put in or for a
+  popup's new content item, where it is attached again;
   `updated()` once after `attached`, and then once after each turn in
   which a property of the host changed, after bindings settle and before
   drawing;

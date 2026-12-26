@@ -4,10 +4,12 @@
 //! Its lifecycle is three signals. `attached(host)` runs once the host is
 //! complete: after the host's own `Component.onCompleted`, so what the
 //! host sets up there is set up, or at once for a Controller put into a
-//! host that is complete already. `detached()` runs as the Controller is
-//! destroyed, which its host's destruction does too, or as it leaves its
-//! host for another: one declared in a popup moves to the popup's new
-//! content item, and is attached to it.
+//! host that is complete already: made in it, or put in its `data`.
+//! `detached()` runs as the Controller is destroyed, which its host's
+//! destruction does too, or as it leaves its host for another: one put in
+//! the `data` of another item acts on that one from then on, and one
+//! declared in a popup moves to the popup's new content item. It is
+//! attached to the new host.
 //! `updated()` runs once after `attached` and then once a frame in which
 //! a property of the host changed, before the frame is laid out.
 //!
@@ -24,7 +26,10 @@ use ljos_engine::{
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 
-use crate::item::is_item;
+use crate::handlers::PointerHandler;
+use crate::input::TapHandler;
+use crate::item::{is_item, is_unset};
+use crate::wheel_handler::WheelHandler;
 
 /// `Controller` (Ljos.Core).
 #[derive(Debug, Default, LjosObject)]
@@ -32,10 +37,10 @@ use crate::item::is_item;
 pub struct Controller {
     #[ljos(base)]
     pub object: QtObject,
-    /// The item it is declared in, or the host of the Controller it is
-    /// declared in, or the item a popup it is declared in keeps its
-    /// content in, which changes as the popup's content item is replaced
-    /// ([`adopt`]). Unset outside all of them.
+    /// The item it is declared in or was last put in the `data` of, or the
+    /// host of the Controller it is declared in, or the item a popup it is
+    /// declared in keeps its content in, which changes as the popup's
+    /// content item is replaced ([`adopt`]). Unset outside all of them.
     #[ljos(notify, readonly, holds = "Item")]
     pub host: Option<ObjectId>,
     /// What is declared in it: other Controllers, gestures, objects of
@@ -62,7 +67,7 @@ impl Controller {
         let (e, me) = (cx.engine, cx.this);
         // Adopted before it was complete: put into a popup that is.
         if let Some(host) = host(e, me) {
-            return take(e, me, e.owner(me), host);
+            return take(e, me, None, host);
         }
         let Some(host) = host_of(e, me) else {
             return Ok(());
@@ -105,50 +110,53 @@ pub fn host(e: &Engine, controller: ObjectId) -> Option<ObjectId> {
     e.get(controller, Controller::HOST).ok().flatten()
 }
 
-/// Gives `obj`, if it is a Controller not declared in an item, the item
-/// `host` as its host. For an object that is not an item but keeps what
-/// is declared in it in an item (a popup and its content item), which
-/// calls this for each object declared in it once that item is known,
-/// and again when it is replaced: the Controller then leaves the item it
-/// had, and is detached from it, and is attached to the new one. What is
-/// declared in the Controller goes with it.
+/// Gives `obj`, if it is a Controller that does not act on the item that
+/// has it already, the item `host` as its host. An item calls this for
+/// what is put in its `data`. An object that is not an item but keeps what
+/// is declared in it in one (a popup and its content item) calls it for
+/// each object declared in it once that item is known, and again when it
+/// is replaced. The Controller leaves the item it had, and is detached
+/// from it, and is attached to the new one. What is declared in the
+/// Controller goes with it.
+// Qt 6.11: a pointer handler acts on the item it was last put in the
+// `data` of, whichever it was declared in.
 pub fn adopt(e: &Engine, obj: ObjectId, host: ObjectId) -> Result<(), EngineError> {
-    // One declared in an item acts on that item, whatever holds it.
-    if !e.inherits(obj, Controller::static_meta()) || !is_item(e, host) || host_of(e, obj).is_some()
-    {
+    if !e.inherits(obj, Controller::static_meta()) || !is_item(e, host) {
         return Ok(());
     }
     let had = self::host(e, obj);
     if had == Some(host) {
         return Ok(());
     }
-    e.set_internal(obj, Controller::HOST, Some(host))?;
     let complete = e
         .flags(obj)
         .is_some_and(|f| f.contains(ljos_engine::ObjectFlags::COMPLETED));
+    // One an item has acts on that item, whatever else lists it: it does
+    // already, or it takes that item when it completes.
+    if let Some(on) = host_of(e, obj)
+        && (!complete || had == Some(on))
+    {
+        return Ok(());
+    }
+    e.set_internal(obj, Controller::HOST, Some(host))?;
     // One not complete yet takes its host when it completes.
     if !complete {
         return Ok(());
     }
-    match had {
-        Some(had) => {
-            Controllers::of(e).detach(e, obj)?;
-            leave(e, obj, had)?;
-            take(e, obj, Some(had), host)
-        }
-        None => take(e, obj, e.owner(obj), host),
+    if let Some(had) = had {
+        Controllers::of(e).detach(e, obj)?;
+        leave(e, obj, had)?;
     }
+    take(e, obj, had, host)
 }
 
-/// A Controller adopted by `host`, which is not what it is declared in:
-/// it and what is declared in it go among the host's resources and its
-/// `data`, and a gesture that took `was` for its `parent` and its
-/// `target` (what it is declared in, as a gesture does when nobody gives
-/// it one, or the host it had) takes the host.
+/// A Controller adopted by `host`: it and what is declared in it go among
+/// the host's resources and its `data`, and a gesture takes the host for
+/// its `parent` and its `target` as it did `had`, the host it had.
 fn take(
     e: &Engine,
     me: ObjectId,
-    was: Option<ObjectId>,
+    had: Option<ObjectId>,
     host: ObjectId,
 ) -> Result<(), EngineError> {
     share_resource(e, host, me)?;
@@ -159,22 +167,46 @@ fn take(
             share_resource(e, host, child)?;
         }
     }
-    if let Some(was) = was.filter(|w| *w != host) {
-        for name in ["parent", "target"] {
-            if let Some(p) = e.find_property(me, name)
-                && e.untrack(|| e.read(me, p)).as_object() == Some(was)
-            {
-                e.write_internal(
-                    me,
-                    p,
-                    ljos_engine::Value::Object(host),
-                    ljos_engine::WriteKind::Imperative,
-                )?;
-            }
-        }
+    if e.is::<PointerHandler>(me) || e.is::<TapHandler>(me) || e.is::<WheelHandler>(me) {
+        follow_host(e, me, had, host)?;
     }
     if listens(e, me) {
         after_host_completes(e, me, host)?;
+    }
+    Ok(())
+}
+
+/// Gives the gesture `me` the item `host` for its `parent`, unless that is
+/// an item other than the host it `had`, which somebody gave it. Outside
+/// an item it had none, or what it was declared in. Its `target` goes along
+/// when it was the parent, or when nobody has given one (`null` is one).
+fn follow_host(
+    e: &Engine,
+    me: ObjectId,
+    had: Option<ObjectId>,
+    host: ObjectId,
+) -> Result<(), EngineError> {
+    let (Some(parent), Some(target)) =
+        (e.find_property(me, "parent"), e.find_property(me, "target"))
+    else {
+        return Ok(());
+    };
+    let object = |p| e.untrack(|| e.read(me, p)).as_object();
+    let was = object(parent);
+    if was.is_some_and(|p| is_item(e, p) && Some(p) != had) {
+        return Ok(());
+    }
+    let follows = is_unset(e, me, target) || (was.is_some() && object(target) == was);
+    for p in [Some(parent), follows.then_some(target)]
+        .into_iter()
+        .flatten()
+    {
+        e.write_internal(
+            me,
+            p,
+            ljos_engine::Value::Object(host),
+            ljos_engine::WriteKind::Imperative,
+        )?;
     }
     Ok(())
 }

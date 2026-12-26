@@ -116,6 +116,46 @@ Feature: Controllers: behaviour an item is given by declaring it
       Then the property "updates" of "root" is 2
       And the application has nothing scheduled
 
+    # As a pointer handler of Qt's does (features/input/handler-host.feature).
+    Scenario Outline: A Controller made in <under> acts on the item it was last put in the data of: <act>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import Ljos.Core
+        Item {
+          id: root; objectName: "root"
+          property string seen: ""
+          Item { id: a; objectName: "a" }
+          Item { id: b; objectName: "b" }
+          Pane { id: pane; contentItem: Item { objectName: "inside" } }
+          Popup { id: popup; contentItem: Item { objectName: "popped" } }
+          ApplicationWindow { id: window; Component.onCompleted: contentItem.objectName = "windowed" }
+          Component {
+            id: made
+            Controller {
+              onAttached: (host) => { root.seen += "+" + host.objectName }
+              onDetached: root.seen += "-"
+            }
+          }
+          function act() { const c = made.createObject(<under>); <act> }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | under | act                              | seen      |
+        | null  | a.data.push(c)                   | +a        |
+        | null  | a.data.push(c); b.data.push(c)   | +a-+b     |
+        | a     | b.data.push(c)                   | +a-+b     |
+        | a     | a.data.push(c)                   | +a        |
+        | a     | b.resources.push(c)              | +a        |
+        | null  | a.resources.push(c)              |           |
+        | null  | pane.contentData.push(c)         | +inside   |
+        | null  | popup.contentData.push(c)        | +popped   |
+        | null  | window.contentData.push(c)       | +windowed |
+
   Rule: A Controller is detached once, as it or its host goes
 
     Scenario: A Controller is detached when its host is unloaded

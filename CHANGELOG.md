@@ -78,7 +78,9 @@ The rest is in `git log`.
 - An object that is not an item and is put in an item's `data` by a script,
   or in what stands for it (`flickableData`, a pane's or a popup's
   `contentData`, a 3D node's `data`), belongs to that item from then on, as
-  on Qt: it is destroyed with it. Put it in `resources` to list it only.
+  on Qt: it is destroyed with it. Put it in `resources` to list it only. A
+  3D node put in a `View3D` keeps its owner. A `Controller`, a gesture and a
+  pointer handler act on the item they were last put in the `data` of.
 - `visibility: Window.AutomaticVisibility` no longer shows a hidden
   `Window`: it leaves that to `visible`, as on Qt. A hidden window told
   `Window.Hidden` stays hidden when its `visible` is set to true; give it
