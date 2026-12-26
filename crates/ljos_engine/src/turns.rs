@@ -312,6 +312,11 @@ impl fmt::Debug for TurnGuard<'_> {
 impl Drop for TurnGuard<'_> {
     fn drop(&mut self) {
         let t = &self.engine.inner.turns;
+        // Within the turn: it may run a script, which is no turn of its own.
+        #[cfg(feature = "js")]
+        if self.outer {
+            self.engine.settle_let_go();
+        }
         t.depth.set(t.depth.get() - 1);
         if self.outer {
             self.engine.end_turn();
@@ -324,6 +329,10 @@ impl Drop for TurnGuard<'_> {
 pub(crate) struct TurnState {
     depth: Cell<u32>,
     pub(crate) at_end: RefCell<Vec<ObjectId>>,
+    /// The objects of the scripts that a script let go of in this turn
+    /// ([`Engine::leave_to_scripts`]): whether they go is asked at its end.
+    #[cfg(feature = "js")]
+    pub(crate) let_go: RefCell<Vec<ObjectId>>,
     budget: Cell<Option<Duration>>,
     /// When the outermost turn began; `None` when it is not timed.
     started: Cell<Option<Instant>>,

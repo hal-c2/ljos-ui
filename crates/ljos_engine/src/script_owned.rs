@@ -13,6 +13,10 @@
 //! price of not counting every write to every property; it is paid only
 //! by an application that has such objects, and only when it stores or
 //! drops one.
+//!
+//! Whether one goes is asked when the turn ends, not when a script lets go
+//! of it: more than one handler may be given the same object, and the next
+//! may keep what the one before only read.
 
 #[cfg(feature = "js")]
 use crate::collections::{HashMap, HashSet};
@@ -81,7 +85,14 @@ impl Engine {
             && self
                 .js()
                 .is_ok_and(|js| js.host.script_holds(obj_to_u64(obj)));
-        if !held && self.owner(obj).is_none() {
+        if held {
+            return;
+        }
+        if self.is_script_owned(obj) {
+            self.inner.turns.let_go.borrow_mut().push(obj);
+            // Outside a turn, one has to come to settle it.
+            self.wake_host();
+        } else if self.owner(obj).is_none() {
             self.destroy_at_turn_end(obj);
         }
     }
@@ -151,13 +162,39 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// The collector freed the wrappers of `released`: destroys those
-    /// that nothing holds any more.
+    /// The wrappers of `released` were freed: destroys those that nothing
+    /// holds any more, once the turn is over. One handler that is done
+    /// with a value says nothing of the next one that hears the same
+    /// signal, which may keep it or put it in the `data` of an object.
     pub(crate) fn scripts_let_go(&self, released: &[u64]) {
+        let gone = released.iter().map(|o| u64_to_obj(*o));
+        if self.in_turn() {
+            let gone = gone.filter(|o| self.is_script_owned(*o));
+            self.inner.turns.let_go.borrow_mut().extend(gone);
+        } else {
+            self.destroy_unheld(gone);
+        }
+    }
+
+    #[cfg(feature = "js")]
+    /// Settles what the scripts let go of in the turn that ends now.
+    pub(crate) fn settle_let_go(&self) {
+        loop {
+            // Taken first: to hold one may free wrappers of others.
+            let gone = core::mem::take(&mut *self.inner.turns.let_go.borrow_mut());
+            if gone.is_empty() {
+                return;
+            }
+            self.destroy_unheld(gone.into_iter());
+        }
+    }
+
+    #[cfg(feature = "js")]
+    /// Destroys those of `gone` that are the scripts' still, and that no
+    /// script and no property holds.
+    fn destroy_unheld(&self, gone: impl Iterator<Item = ObjectId>) {
         let Ok(js) = self.js() else { return };
-        let candidates: HashSet<ObjectId> = released
-            .iter()
-            .map(|o| u64_to_obj(*o))
+        let candidates: HashSet<ObjectId> = gone
             .filter(|o| self.is_script_owned(*o))
             // A script took it up again: its new wrapper will be heard of.
             .filter(|o| !js.host.script_holds(obj_to_u64(*o)))
