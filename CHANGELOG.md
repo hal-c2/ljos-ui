@@ -198,6 +198,19 @@ The rest is in `git log`.
   (`length = 0`, `pop()`, `= []`) leaves the window, and one taken out of the
   `contentChildren` of a `DialogButtonBox` leaves the box and its `count`, as
   on Qt. They stayed where they were, and on the screen.
+- `DialogButtonBox` and `MenuBar` are of the type `Container`, as on Qt. They
+  have `currentIndex`, `currentItem`, `contentModel`, `insertItem()`,
+  `moveItem()`, `takeItem()` and the other members of one, go in a
+  `list<Container>`, and an item put in or taken out moves the current index as
+  in any container. A box keeps its buttons in the order of the platform:
+  `itemAt()`, `contentChildren` and `contentModel` have the order the buttons
+  are shown in. `moveItem()` of a bar moves the menu of the item too.
+- A menu given to `addMenu()` or `insertMenu()` of a `MenuBar` it is in already
+  stays where it is and is warned about, as on Qt.
+- Properties of the controls that hold an object say of which type, as in Qt:
+  `AbstractButton.action` is an `Action`, `MenuBarItem.menu` a `Menu`,
+  `Popup.enter` a `Transition`, `ButtonGroup.group` a `ButtonGroup` and so on.
+  `ljos check` knows their members, and another object is refused.
 - `contentChildren[0] = item` and `splice(0, 1, item)` on the content lists of
   a `Pane`, a `Popup` and an `ApplicationWindow` put the item in the place of
   the old one, as on Qt. The assignment did nothing and `splice` threw.

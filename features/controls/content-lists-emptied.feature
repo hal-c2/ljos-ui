@@ -74,6 +74,7 @@ Feature: What a script takes out of the content of a window or a button box leav
         import QtQuick.Controls.Basic
         DialogButtonBox {
           id: box
+          buttonLayout: DialogButtonBox.WinLayout
           property string seen
           Button { id: a; text: "a"; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
           Button { id: b; text: "b"; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
