@@ -4170,7 +4170,9 @@ Column {                                     }
 - **A name of JavaScript's stays JavaScript's in an expression.** With a
   `Map.ljos`, or a script a `qmldir` lists as `Map`, `new Map()` in a
   `.ljos` file still makes JavaScript's `Map`, and the first read of the
-  name is `global-shadow`, a warning. `Map { }` makes the file's type, as
+  name is `global-shadow`, a warning. A file that imports the name says
+  what it means: after `import { Map } from "./Map.ljos"` the name is that
+  type's, to the checker as to the program. `Map { }` makes the file's type, as
   no global can be written there. DECISION (#1893): a `.qml` file has Qt's
   rule instead, the project's `Map` before the global, in bindings,
   handlers and the scripts it imports; here a file added to a directory
@@ -4398,6 +4400,13 @@ the module's under the file's qualifier (`Widgets.Badge`), as Qt makes a
 object names it all the same (`Widgets 1.0 Widgets.ljos`): the module has
 no `Widgets` type, and `Widgets.Badge` and `Widgets.Chip`. Nothing new is
 written in `qmldir`.
+
+A script a `qmldir` lists (`Prices prices.lts`) is imported as the types
+beside it are: `import { Prices } from "./kit/"` gives the one object
+`import * as Prices from "./kit/prices.lts"` would, and through the name of
+the whole import (`import * as Kit from "./kit/"`, `import Shop as S`) it
+is `Kit.Prices` and `S.Prices`. Where a script and a type have one name, an
+expression reads the script and `Prices { }` makes the type, as in Qt.
 
 **Resolution lives in one place.** The rule that takes a file, a
 specifier and a project to the file or directory meant, and lists what a
@@ -5373,13 +5382,27 @@ name is it:
    named style for the controls it takes from Basic's;
 3. the files beside this one.
 
-A version (`import QtQuick.Controls 2.15`) changes nothing, and the imports
+A version (`import QtQuick.Controls 2.15`) changes no type, and the imports
 under one name (`as T`) follow the same order among themselves. So a
 program's `Text` is the program's where its module is imported after
 `QtQuick`, and Qt's where before; its `Button` beside `QtQuick.Controls` and
 its `Timer` beside `QtQuick` are the program's either way. The members of a
 type of the program's keep their names, and one with the name of a type Ljós
 renames keeps it.
+
+A version says which script is read where a `qmldir` lists several by one
+name, a line for each version
+(features/language/qmldir-script-versions.feature): the newest of the major
+version asked for that is no newer than the minor one. An import with no
+version reads the line with none, else the one with the highest minor
+number. `ljos migrate` keeps the version, so the lowered file reads the same
+script.
+
+In an expression a script a `qmldir` lists comes before a type: one the
+`qmldir` beside the file lists, then one an import gives, the first written
+first. A file in another directory than its module's `qmldir` also has the
+module's scripts without importing it, which Qt does not give it, so there
+they come after every type above.
 
 The `Ljos.*` modules of a lowered file have the simple order of §4.24, the
 last written first. Where that would find another type than Qt's (a
@@ -5680,12 +5703,12 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   file, the project or an import has the name. A file with no script that
   reads the name keeps `Map { }`. What no import can give another name
   keeps the file `.qml`: an inline component, the name of an import
-  (`import "map.js" as Map`) and a script a `qmldir` lists. A run in compat mode changes nothing
-  here, as the file it lowers is still a `.qml` one. Only the scripts
-  written in the file are read for this. A JavaScript file it imports, or
-  one a `qmldir` lists, that sees its types (one with no `.pragma library`
-  and no `.import`) and reads `Map` reads the global once the file is a
-  `.ljos` one, and migrate does not say so yet (#2208).
+  (`import "map.js" as Map`) and a script a `qmldir` lists. A run in
+  compat mode changes nothing here, as the file it lowers is still a `.qml`
+  one. Only the scripts written in the file are read for this. A JavaScript
+  file it imports, or one a `qmldir` lists, that sees its types (one with no
+  `.pragma library` and no `.import`) and reads `Map` reads the global once
+  the file is a `.ljos` one, and migrate does not say so yet (#2208).
 - A lowered file says its scripts are still Qt's JavaScript:
   `pragma Scripts: JavaScript`, on the import's line so that every line
   stays where it was. The checker does not hold such a file to its rules,

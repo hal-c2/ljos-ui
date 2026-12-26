@@ -92,11 +92,15 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
         };
         let directory = project::directory(&key);
         let read = project.javascript(&key, source);
-        let imports = crate::script::script_imports(source)
-            .chain(read.imports.iter().map(String::as_str))
-            .filter(|path| project::is_script(path) && !erase::is_module(path));
-        for path in imports {
-            let reached = project::join(directory, path);
+        let written = read
+            .imports
+            .iter()
+            .map(|path| project::join(directory, path));
+        let imports = crate::script::imported_scripts(&key, source, project.front())
+            .into_iter()
+            .chain(written)
+            .filter(|key| project::is_script(key) && !erase::is_module(key));
+        for reached in imports {
             if !scripts.contains(&reached) {
                 scripts.push(reached);
             }

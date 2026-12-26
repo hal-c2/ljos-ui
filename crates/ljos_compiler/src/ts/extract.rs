@@ -226,20 +226,44 @@ pub fn extract(
             && let Some(name) = &import.alias
         {
             let script = project.front.import_dir(key, path);
+            if !ljos_front::project::is_script(&script) {
+                // A directory: what is behind its name is told below.
+                continue;
+            }
             let origin = writer.origin(import.span.start);
             named.push((name.name.to_string(), script, origin));
         }
     }
     // What a `qmldir` lists is in scope by its name with no import of it. A
-    // global of the name is what this file reads instead.
-    for (name, script) in types.listed_scripts() {
-        if types.listed_script(None, &name) == Some(script)
-            && types.namespace(&name).is_none()
-            && ljos_front::names::global(&name).is_none()
+    // global of the name is what this file reads instead, but where it
+    // imports the script by that name.
+    let summary = project.front.summary(key);
+    let by_name = |name: &str| summary.is_some_and(|summary| summary.named(name).is_some());
+    for (name, script) in types.bare_scripts() {
+        if types.namespace(&name).is_none()
+            && (ljos_front::names::global(&name).is_none() || by_name(&name))
             && source.contains(name.as_str())
         {
             named.push((name, script.to_owned(), None));
         }
+    }
+    // What an import has behind its name: the scripts as an import of each
+    // would name them. A type there is the checker's to check, and `any` to
+    // TypeScript.
+    let mut behind = Vec::new();
+    for alias in types.qualifiers() {
+        if named.iter().any(|(name, ..)| name == alias) || !source.contains(alias) {
+            continue;
+        }
+        let mut members = String::new();
+        for (name, script) in types.scripts_behind(alias) {
+            let through = writer.fresh("script");
+            let _ = write!(members, "readonly {name:?}: typeof {through}; ");
+            named.push((through, script.to_owned(), None));
+        }
+        behind.push(format!(
+            "declare const {alias}: {{ {members}readonly [name: string]: any }};"
+        ));
     }
     for (name, script, origin) in named {
         if !crate::script::module::is_module(&script)
@@ -262,6 +286,7 @@ pub fn extract(
             writer.namespaces.push(name);
         }
     }
+    imports.extend(behind.into_iter().map(|line| (line, None)));
     writer.collect_signals(&parsed.document.root);
     writer
         .out

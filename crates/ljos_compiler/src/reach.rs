@@ -5162,7 +5162,8 @@ mod tests {
     #[test]
     fn a_script_says_which_types_it_names_of_the_modules_it_imports() {
         let types = |text: &str| {
-            let read = read_script(&crate::script::lower("k.js", "k.js", text).source);
+            let front = ljos_front::project::Project::default();
+            let read = read_script(&crate::script::lower("k.js", "k.js", text, &front).source);
             let named = |(module, ty): (String, Option<String>)| {
                 format!("{module}.{}", ty.as_deref().unwrap_or("*"))
             };

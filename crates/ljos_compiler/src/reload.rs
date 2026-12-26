@@ -665,7 +665,8 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             .scripts()
             .filter(|(key, _)| !self.broken_scripts.contains_key(*key))
             .map(|(key, text)| {
-                let imported = crate::script::lower("", key, text).imports;
+                let front = self.project.front();
+                let imported = crate::script::lower("", key, text, front).imports;
                 (
                     key.to_owned(),
                     imported.into_iter().map(|i| i.key).collect(),

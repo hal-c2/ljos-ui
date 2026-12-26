@@ -17,6 +17,7 @@ use ljos_design::{limits, theme};
 use ljos_front::{
     QtTypeOracle, TypeOracle,
     discover::{self, Module, Type},
+    listed::{Script, keyed},
     project::{Project, Source, Summary, join},
 };
 
@@ -279,9 +280,7 @@ impl<'r> Loader<'r> {
         }
         for (dir, scripts) in listed_scripts(self.scan()) {
             if let Some(dir) = self.key(&dir) {
-                let scripts = scripts
-                    .into_iter()
-                    .map(|script| (script.name, join(&dir, &script.path)));
+                let scripts = keyed(&dir, scripts);
                 self.project.set_directory_scripts(&dir, scripts);
             }
         }
@@ -359,7 +358,7 @@ impl<'r> Loader<'r> {
                     .retain(|ty| self.project.module_type(&module.uri, &ty.name).is_none());
                 module
                     .scripts
-                    .retain(|s| self.project.module_script(&module.uri, &s.name).is_none());
+                    .retain(|s| !self.project.module_lists(&module.uri, &s.name));
                 self.module(&dir, &module);
                 // The files beside a type are types to it, listed or not.
                 for ty in &module.types {
@@ -415,11 +414,8 @@ impl<'r> Loader<'r> {
             }
         }
         if let Some(dir) = self.key(dir) {
-            for script in &module.scripts {
-                let file = join(&dir, &script.path);
-                self.project
-                    .add_module_script(&module.uri, &script.name, &file);
-            }
+            let scripts = keyed(&dir, module.scripts.clone());
+            self.project.add_module_scripts(&module.uri, scripts);
         }
     }
 
@@ -496,7 +492,12 @@ fn described(scan: &Scan) -> Vec<(PathBuf, Module)> {
         if names.iter().any(|n| n == "CMakeLists.txt")
             && let Ok(text) = std::fs::read_to_string(dir.join("CMakeLists.txt"))
         {
-            found.extend(discover::cmake(&text).into_iter().map(|m| (dir.clone(), m)));
+            let mut built = discover::cmake(&text);
+            for module in &mut built {
+                let beside = found.iter().filter(|(at, _)| at == dir);
+                module.yield_to(beside.map(|(_, by)| by));
+            }
+            found.extend(built.into_iter().map(|m| (dir.clone(), m)));
         }
     }
     found
@@ -504,7 +505,7 @@ fn described(scan: &Scan) -> Vec<(PathBuf, Module)> {
 
 /// The scripts each `qmldir` of a tree lists, whether or not it names a
 /// module, by the directory it is in.
-fn listed_scripts(scan: &Scan) -> Vec<(PathBuf, Vec<Type>)> {
+fn listed_scripts(scan: &Scan) -> Vec<(PathBuf, Vec<Script>)> {
     scan.dirs
         .iter()
         .filter(|(_, names)| names.iter().any(|n| n == "qmldir"))

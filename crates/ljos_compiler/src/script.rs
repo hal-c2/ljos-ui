@@ -6,6 +6,8 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ljos_front::listed::Asked;
+use ljos_front::project::{self, Project};
 use ljos_ir::{Script, ScriptImport};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{BindingPattern, Statement};
@@ -68,9 +70,10 @@ pub(crate) struct Lowered {
 }
 
 /// `path` is the import's own, `key` where the file is from the root. A
-/// script no file imports, or that only other scripts do.
-pub(crate) fn lower(path: &str, key: &str, source: &str) -> Script {
-    lower_for(path, key, source, None).script
+/// script no file imports, or that only other scripts do. `front` says what
+/// scripts the modules it imports list.
+pub(crate) fn lower(path: &str, key: &str, source: &str, front: &Project) -> Script {
+    lower_for(path, key, source, front, None).script
 }
 
 /// The script at `key`, which the file `importer` answers for imports as
@@ -79,6 +82,7 @@ pub(crate) fn lower_for(
     path: &str,
     key: &str,
     source: &str,
+    front: &Project,
     importer: Option<&dyn Importer>,
 ) -> Lowered {
     // An ECMAScript module, by its name or by its syntax:
@@ -99,7 +103,7 @@ pub(crate) fn lower_for(
     // Declared after the names are taken: what a script imports is its
     // own, not a member of the name it is imported as.
     let mut imports = Vec::new();
-    let text = with_imports(source, &directives, key, &mut imports);
+    let text = with_imports(source, &directives, key, front, &mut imports);
     // Qt 6.11: a script with an `.import` of its own is given none of its
     // importer's types and imports, though it keeps the importer's ids and
     // members. A library has neither, which `!library` leaves out below.
@@ -202,11 +206,7 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
         .filter(|free| imported(&free.name))
         .map(|free| Read {
             name: free.name.clone(),
-            used: match free.chain.first() {
-                Some(member) => Used::Member(member.clone()),
-                None if free.asked || free.instance_type => Used::Asked,
-                None => Used::Whole,
-            },
+            used: used(free),
         })
         .collect();
     let value_bases: HashSet<u32> = analysis
@@ -494,17 +494,20 @@ fn module_key(name: &str) -> String {
 
 /// `source` with each `.import` declaring its name where it is written, so
 /// lines stay put, and its other directives blank. `.import Module as Name`
-/// is the module's types, each read as a script reads a type, by its enums;
-/// `.import "file.js" as Name` the object of that script, which the runtime
-/// hands the script in the order of `imports`. Of a name declared twice the
-/// last is the one, as in Qt.
+/// is the module's types, each read as a script reads a type, by its enums,
+/// and the scripts its `qmldir` lists that the text reads; `.import
+/// "file.js" as Name` the object of that script. The runtime hands the
+/// script the scripts in the order of `imports`. Of a name declared twice
+/// the last is the one, as in Qt.
 fn with_imports(
     source: &str,
     directives: &[Directive<'_>],
     key: &str,
+    front: &Project,
     imports: &mut Vec<ScriptImport>,
 ) -> String {
-    let directory = ljos_front::project::directory(key);
+    let directory = project::directory(key);
+    let mut listed = listed_scripts(source, directives, key, front);
     let mut text = String::with_capacity(source.len());
     let mut at = 0;
     for (index, directive) in directives.iter().enumerate() {
@@ -516,7 +519,26 @@ fn with_imports(
         match directive.kind {
             Kind::Module { module, alias } if last => {
                 let of = Script::MODULE_OF;
-                text.push_str(&format!("const {alias}{of}{module}\");"));
+                text.push_str(&format!("const {alias}{of}{module}\""));
+                // Got as they are read: one that awaits is handed over once
+                // it is done.
+                let scripts = listed.remove(alias).unwrap_or_default();
+                if !scripts.is_empty() {
+                    let mut faces = Vec::new();
+                    for (name, script) in scripts {
+                        let index = imports.len();
+                        let name = module_key(&name);
+                        faces.push(format!(
+                            "get {name}() {{ return __ljos_imports[{index}]; }}"
+                        ));
+                        imports.push(ScriptImport {
+                            path: project::relative(key, &script),
+                            key: script,
+                        });
+                    }
+                    text.push_str(&format!(", {{ {} }}", faces.join(", ")));
+                }
+                text.push_str(");");
             }
             Kind::Path { path, alias, .. } if directive.kind.script().is_some() => {
                 if last {
@@ -525,7 +547,7 @@ fn with_imports(
                 }
                 imports.push(ScriptImport {
                     path: path.to_string(),
-                    key: ljos_front::project::join(directory, path),
+                    key: project::join(directory, path),
                 });
             }
             Kind::Library | Kind::Module { .. } | Kind::Path { .. } => {}
@@ -535,15 +557,82 @@ fn with_imports(
     text
 }
 
+/// The scripts the script at `key` reads through the modules it imports
+/// (`S.Prices` of `.import Shop as S`): by the name of each import, their
+/// names and keys.
+///
+/// DECISION: those it reads alone, as for a QML file, and each of the
+/// module's where it keeps the import's name or works out what it reads of
+/// it. Qt runs every script of the module, read or not.
+fn listed_scripts<'s>(
+    source: &str,
+    directives: &[Directive<'s>],
+    key: &str,
+    front: &Project,
+) -> HashMap<&'s str, Vec<(String, String)>> {
+    let mut modules: HashMap<&str, &str> = HashMap::new();
+    for directive in directives {
+        // The last of a name declared twice.
+        match directive.kind {
+            Kind::Module { module, alias } => modules.insert(alias, module),
+            Kind::Path { alias, .. } => modules.remove(alias),
+            Kind::Library => None,
+        };
+    }
+    modules.retain(|_, module| front.module_script_names(module).next().is_some());
+    if modules.is_empty() {
+        return HashMap::new();
+    }
+    let text = directives::blanked(source, directives);
+    let form = crate::js::Form::Statement;
+    // One that does not parse says so when it runs, and reads nothing.
+    let Ok(analysis) = crate::js::analyze_with(&text, form, &[], &[], crate::js::As::Cast) else {
+        return HashMap::new();
+    };
+    let mut read: HashMap<&str, Vec<(String, String)>> = HashMap::new();
+    for free in &analysis.free {
+        let Some((&alias, &module)) = modules.get_key_value(free.name.as_str()) else {
+            continue;
+        };
+        let names = match used(free) {
+            Used::Member(name) => vec![name],
+            Used::Asked => Vec::new(),
+            Used::Whole => front
+                .module_script_names(module)
+                .map(str::to_owned)
+                .collect(),
+        };
+        let read = read.entry(alias).or_default();
+        for name in names {
+            // Qt 6.11: a script does not find itself in its own module.
+            if let Some(script) = front.module_script(module, &name, Asked::Directive)
+                && script != key
+                && !read.iter().any(|(known, _)| *known == name)
+            {
+                read.push((name, script.to_owned()));
+            }
+        }
+    }
+    read
+}
+
+/// What a script does with the name `free` stands for.
+fn used(free: &crate::js::Free) -> Used {
+    match free.chain.first() {
+        Some(member) => Used::Member(member.clone()),
+        None if free.asked || free.instance_type => Used::Asked,
+        None => Used::Whole,
+    }
+}
+
 /// The modules a compiled script imports (`.import Module as Name`), by the
 /// name each has in it: the IR keeps only the imports of other scripts.
 pub(crate) fn module_names(compiled: &str) -> HashMap<&str, &str> {
     Script::modules_in(compiled).collect()
 }
 
-/// The paths of the scripts `source`'s `.import` lines import, as written:
-/// a module a script imports is one the file that imports the script
-/// reaches.
+/// The paths of the scripts `source`'s `.import` lines name, as written.
+/// Those it reads through a module are in [`imported_scripts`].
 pub(crate) fn script_imports(source: &str) -> impl Iterator<Item = &str> {
     directives(source)
         .into_iter()
@@ -557,10 +646,18 @@ pub(crate) fn written_imports(key: &str, source: &str) -> Vec<String> {
     if is_module(key) || module::is_javascript_module(key, source) {
         return module::written_imports(key, source);
     }
-    let directory = ljos_front::project::directory(key);
+    let directory = project::directory(key);
     script_imports(source)
-        .map(|path| ljos_front::project::join(directory, path))
+        .map(|path| project::join(directory, path))
         .collect()
+}
+
+/// The keys of the scripts the classic script at `key` imports: those its
+/// `.import` lines name, and those it reads through a module's.
+pub(crate) fn imported_scripts(key: &str, source: &str, front: &Project) -> Vec<String> {
+    let mut imports = Vec::new();
+    with_imports(source, &directives(source), key, front, &mut imports);
+    imports.into_iter().map(|import| import.key).collect()
 }
 
 /// A script's text with its `.pragma` and `.import` directives blank, which
@@ -675,7 +772,92 @@ fn declared(text: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Importer, Read, Used, lower, lower_for, standalone_module, syntax_error};
+    use ljos_front::listed::{Script as Listed, Version};
+    use ljos_front::project::Project;
+    use ljos_ir::Script;
+
+    use super::{Importer, Lowered, Read, Used, imported_scripts, standalone_module, syntax_error};
+
+    /// As in a project whose modules list no scripts.
+    fn lower(path: &str, key: &str, source: &str) -> Script {
+        super::lower(path, key, source, &Project::default())
+    }
+
+    fn lower_for(path: &str, key: &str, source: &str, importer: Option<&dyn Importer>) -> Lowered {
+        super::lower_for(path, key, source, &Project::default(), importer)
+    }
+
+    /// A module `Shop` whose `qmldir`, in `Shop`, lists `lines`: a name, a
+    /// version of 1 and a file each.
+    fn shop(lines: &[(&str, u16, &str)]) -> Project {
+        let mut front = Project::default();
+        let listed = lines.iter().map(|(name, minor, path)| Listed {
+            name: (*name).to_string(),
+            version: Some(Version {
+                major: 1,
+                minor: Some(*minor),
+            }),
+            path: format!("Shop/{path}"),
+        });
+        front.add_module_scripts("Shop", listed.collect());
+        front
+    }
+
+    #[test]
+    fn a_script_a_module_lists_is_read_through_the_name_of_its_import() {
+        let front = shop(&[
+            ("Prices", 0, "prices.js"),
+            ("Rates", 0, "rates.js"),
+            ("Prices", 1, "more.js"),
+            ("Tax", 0, "tax.js"),
+        ]);
+        let read = |text: &str| {
+            let text = format!(".import Shop as S\n{text}");
+            imported_scripts("app/logic.js", &text, &front)
+        };
+        // The last line of a name, and the ones read alone.
+        assert_eq!(
+            read("function f() { return S.Prices.label(1) }"),
+            ["Shop/more.js"]
+        );
+        assert_eq!(
+            read("var a = S.Tax.of(1) + S.Prices.of(S.Tax.of(2))"),
+            ["Shop/tax.js", "Shop/more.js"]
+        );
+        // A type of the module, one of the text's own, and none at all.
+        assert!(read("var a = S.Badge.Low").is_empty());
+        assert!(read("function f(S) { return S.Prices }").is_empty());
+        assert!(read("var a = 1").is_empty());
+        // Which one is known only as it runs.
+        assert_eq!(read("function f(name) { return S[name] }").len(), 3);
+        // Qt 6.11: not itself, in its own module's.
+        let own = ".import Shop as S\nvar all = S.Rates || S.Tax";
+        assert_eq!(
+            imported_scripts("Shop/rates.js", own, &front),
+            ["Shop/tax.js"]
+        );
+    }
+
+    #[test]
+    fn the_scripts_read_through_a_module_are_handed_over_with_its_types() {
+        let front = shop(&[("Prices", 0, "prices.js")]);
+        let text = ".import \"units.js\" as Units\n.import Shop as S\n\
+            function f() { return S.Prices.label(Units.one) }\n";
+        let made = super::lower("logic.js", "app/logic.js", text, &front);
+        let line = "const S = __ljos_module(\"Shop\", \
+            { get Prices() { return __ljos_imports[1]; } });";
+        assert!(made.source.contains(line), "{}", made.source);
+        let imports: Vec<(&str, &str)> = (made.imports.iter())
+            .map(|import| (import.path.as_str(), import.key.as_str()))
+            .collect();
+        assert_eq!(
+            imports,
+            [
+                ("units.js", "app/units.js"),
+                ("../Shop/prices.js", "Shop/prices.js")
+            ]
+        );
+    }
 
     /// The text a script nothing but the runtime answers for runs as.
     fn in_context(text: &str, scoped: bool) -> String {

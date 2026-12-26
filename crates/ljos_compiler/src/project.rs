@@ -11,6 +11,7 @@ use std::{
 use ljos_front::{
     TypeOracle,
     discover::{self, Module},
+    listed::keyed,
     project::{self, ControlsStyle, is_script, is_shader, join},
 };
 
@@ -1000,8 +1001,7 @@ impl<O: TypeOracle> Project<O> {
 
     /// Says which scripts the `qmldir` in `dir` lists, whose text is `text`.
     fn add_listed_scripts(&mut self, dir: &str, text: &str) {
-        let listed = discover::qmldir_scripts(text).into_iter();
-        let scripts = listed.map(|script| (script.name, join(dir, &script.path)));
+        let scripts = keyed(dir, discover::qmldir_scripts(text));
         self.front.set_directory_scripts(dir, scripts);
         self.callable.get_mut().clear();
     }
@@ -1043,11 +1043,8 @@ impl<O: TypeOracle> Project<O> {
         }
         // Whether the script was read is asked where one is used: the
         // import that would tell of one that is not there is not written.
-        for script in &module.scripts {
-            let file = join(dir, &script.path);
-            self.front
-                .add_module_script(&module.uri, &script.name, &file);
-        }
+        let scripts = keyed(dir, module.scripts.clone());
+        self.front.add_module_scripts(&module.uri, scripts);
         let importers = self.compat_changed(qml_compat::Changed::Module(&module.uri));
         // A file that imports the directory by path read its files as its
         // types, and may have brought in a name the module now has.
@@ -1970,17 +1967,8 @@ fn described_by(dir: &Path, qmldir: Option<&str>, cmake: Option<&str>) -> (Vec<M
     if let Some(text) = cmake {
         let at = |path: &str| dir.join(path.strip_prefix("./").unwrap_or(path));
         let mut built = discover::cmake(text);
-        // A program reads the qmldir, not the build: where both name a type
-        // of the same module, the qmldir's file is the type.
         for module in &mut built {
-            let uri = &module.uri;
-            let named = |name: &str| {
-                modules
-                    .iter()
-                    .filter(|by| &by.uri == uri)
-                    .any(|by| by.types.iter().any(|ty| ty.name == name))
-            };
-            module.types.retain(|ty| !named(&ty.name));
+            module.yield_to(&modules);
         }
         for (i, module) in built.iter().enumerate() {
             for file in &module.resources {
@@ -2237,7 +2225,7 @@ impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
 
         let front = self.around.front;
         let of_module = |uri: &str| {
-            if front.module_script(uri, name).is_some() {
+            if front.module_lists(uri, name) {
                 return Some(ProjectName::Script);
             }
             let file = front.module_type(uri, name)?;
@@ -2248,7 +2236,7 @@ impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
             Some(Imported::Dir(path)) => front.import_dir(self.key, path),
             None => project::directory(self.key).to_owned(),
         };
-        if front.directory_script(&dir, name).is_some() {
+        if front.directory_lists(&dir, name) {
             return Some(ProjectName::Script);
         }
         if let Some(file) = self.around.type_file(self.key, &dir, name) {
@@ -2297,8 +2285,7 @@ impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
                 (front.has_module(uri) && !native).then(|| {
                     // A script the module lists is what an expression reads
                     // by the name, before any type.
-                    front.module_type(uri, name).is_some()
-                        || front.module_script(uri, name).is_some()
+                    front.module_type(uri, name).is_some() || front.module_lists(uri, name)
                 })
             }
             qml_compat::Imported::Dir(path) => {

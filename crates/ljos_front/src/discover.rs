@@ -7,13 +7,19 @@
 
 use std::collections::HashMap;
 
+use crate::{
+    listed::{Script, Version},
+    project::is_script,
+};
+
 /// A module, and the files that are its types.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Module {
     pub uri: String,
     pub types: Vec<Type>,
-    /// The scripts its `qmldir` lists ([`qmldir_scripts`]).
-    pub scripts: Vec<Type>,
+    /// The scripts its `qmldir` lists ([`qmldir_scripts`]), or the build
+    /// has it list: a line for each version of one.
+    pub scripts: Vec<Script>,
     /// The files the build keeps in the program with the module
     /// (`RESOURCES`), from the directory of what describes it.
     pub resources: Vec<String>,
@@ -34,6 +40,20 @@ impl Module {
     /// of its `resources` by.
     pub fn address(&self, resource: &str) -> String {
         address(&[&self.prefix, &self.uri.replace('.', "/"), resource])
+    }
+
+    /// Leaves out of what a build says of the module the names a `qmldir`
+    /// beside it, one of `described`, gives a file: a program reads the
+    /// `qmldir`, not the build.
+    pub fn yield_to<'m>(&mut self, described: impl IntoIterator<Item = &'m Self>) {
+        for by in described {
+            if by.uri != self.uri {
+                continue;
+            }
+            (self.types).retain(|ty| !by.types.iter().any(|named| named.name == ty.name));
+            (self.scripts)
+                .retain(|script| !by.scripts.iter().any(|named| named.name == script.name));
+        }
     }
 }
 
@@ -149,28 +169,26 @@ pub fn qmldir(text: &str) -> Option<Module> {
 /// Prices 1.0 prices.js
 /// ```
 ///
-/// Of several lines of one name the first counts: versions are not read, and
-/// Qt gives an import without one the first line too.
-pub fn qmldir_scripts(text: &str) -> Vec<Type> {
-    let mut scripts: Vec<Type> = Vec::new();
-    for line in text.lines() {
+/// A name may have several lines, one for each version of the module: all
+/// are given, in the order they are written, and what an import asks for
+/// says which one it reads ([`crate::listed`]).
+pub fn qmldir_scripts(text: &str) -> Vec<Script> {
+    let script = |line: &str| {
         let line = line.split('#').next().unwrap_or(line);
         let words: Vec<&str> = line.split_whitespace().collect();
-        let ([name, path] | [name, _, path]) = words.as_slice() else {
-            continue;
+        let (name, version, path) = match words.as_slice() {
+            [name, path] => (*name, None, *path),
+            [name, version, path] => (*name, Version::parse(version), *path),
+            _ => return None,
         };
-        if matches!(*name, "module" | "singleton" | "internal")
-            || !crate::project::is_script(path)
-            || scripts.iter().any(|script| script.name == *name)
-        {
-            continue;
-        }
-        scripts.push(Type {
-            name: (*name).to_string(),
-            path: (*path).to_string(),
-        });
-    }
-    scripts
+        let listed = !matches!(name, "module" | "singleton" | "internal") && is_script(path);
+        listed.then(|| Script {
+            name: name.to_string(),
+            version,
+            path: path.to_string(),
+        })
+    };
+    text.lines().filter_map(script).collect()
 }
 
 /// Whether `path` names a component file: `.qml`, or `.ljos`, Ljós's own
@@ -200,9 +218,10 @@ fn block_type(line: &str) -> Option<Type> {
 /// qt_add_qml_module(app URI Thermostat QML_FILES Main.qml views/RoomView.qml)
 /// ```
 ///
-/// A file is the type its name says, as it is to the build. Only what is
-/// written there is read: a list in a variable `set` in the same file is
-/// followed, anything computed is not.
+/// A file is the type its name says, as it is to the build, and a script
+/// one the module lists by that name, or by the one the build gives it
+/// (`QT_QML_SOURCE_TYPENAME`). Only what is written there is read: a list in
+/// a variable `set` in the same file is followed, anything computed is not.
 pub fn cmake(text: &str) -> Vec<Module> {
     build(text).0
 }
@@ -225,6 +244,7 @@ fn build(text: &str) -> (Vec<Module>, Vec<Resource>) {
     }
     let mut modules = Vec::new();
     let mut kept = Vec::new();
+    let mut files = HashMap::new();
     for (name, arguments) in commands(text) {
         let arguments = expand(&arguments, &variables);
         match name.to_ascii_lowercase().as_str() {
@@ -243,7 +263,24 @@ fn build(text: &str) -> (Vec<Module>, Vec<Resource>) {
                         .extend(values.iter().cloned());
                 }
             }
-            "qt_add_qml_module" | "qt6_add_qml_module" => modules.extend(module(&arguments)),
+            "set_source_files_properties" => {
+                if let Some((paths, properties)) = split_at(&arguments, "PROPERTIES") {
+                    for [property, value] in properties.as_chunks::<2>().0 {
+                        say(&mut files, paths, property, std::slice::from_ref(value));
+                    }
+                }
+            }
+            "set_property" => {
+                if let Some((of, [property, values @ ..])) = split_at(&arguments, "PROPERTY")
+                    && let [what, paths @ ..] = of
+                    && what == "SOURCE"
+                {
+                    say(&mut files, paths, property, values);
+                }
+            }
+            "qt_add_qml_module" | "qt6_add_qml_module" => {
+                modules.extend(module(&arguments, &files));
+            }
             "qt_add_resources" | "qt6_add_resources" => kept.extend(resources(&arguments)),
             _ => {}
         }
@@ -287,9 +324,93 @@ fn resources(arguments: &[String]) -> Vec<Resource> {
     files.into_iter().map(named).collect()
 }
 
-fn module(arguments: &[String]) -> Option<Module> {
+/// What a build says of a file, beside that a module has it.
+#[derive(Default)]
+struct Said {
+    /// `QT_QML_SOURCE_TYPENAME`: the name it is known by.
+    name: Option<String>,
+    /// `QT_QML_SOURCE_VERSIONS`: the versions of the module that have it.
+    versions: Vec<Version>,
+    /// `QT_QML_SKIP_QMLDIR_ENTRY`: it is in the module by no name.
+    skipped: bool,
+}
+
+/// Takes down that `property` of the files at `paths` is `values`:
+///
+/// ```text
+/// set_source_files_properties(prices.js PROPERTIES QT_QML_SOURCE_TYPENAME Prices)
+/// set_property(SOURCE prices.js PROPERTY QT_QML_SOURCE_VERSIONS 1.1 2.0)
+/// ```
+fn say(files: &mut HashMap<String, Said>, paths: &[String], property: &str, values: &[String]) {
+    for path in paths {
+        let said = files.entry(beside(path).to_string()).or_default();
+        match property {
+            "QT_QML_SOURCE_TYPENAME" => said.name = values.first().cloned(),
+            "QT_QML_SOURCE_VERSIONS" => {
+                let versions = values.iter().flat_map(|value| value.split(';'));
+                said.versions = versions.filter_map(Version::parse).collect();
+            }
+            "QT_QML_SKIP_QMLDIR_ENTRY" => {
+                said.skipped = values.first().is_some_and(|value| is_true(value));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether CMake takes `value` for true.
+fn is_true(value: &str) -> bool {
+    ["TRUE", "ON", "YES", "Y", "1"]
+        .iter()
+        .any(|word| value.eq_ignore_ascii_case(word))
+}
+
+/// The arguments before the first that is `word`, and those after it.
+fn split_at<'a>(arguments: &'a [String], word: &str) -> Option<(&'a [String], &'a [String])> {
+    let at = arguments.iter().position(|argument| argument == word)?;
+    Some((&arguments[..at], &arguments[at + 1..]))
+}
+
+/// `path` from the directory of the build, without what may name it.
+fn beside(path: &str) -> &str {
+    let path = path
+        .strip_prefix("${CMAKE_CURRENT_SOURCE_DIR}/")
+        .unwrap_or(path);
+    path.strip_prefix("./").unwrap_or(path)
+}
+
+/// The lines of the `qmldir` a build writes for a script: one for each of the
+/// `versions` it is said to be in, else for the module's own.
+fn script_lines(name: &str, versions: &[Version], module: Version, path: &str) -> Vec<Script> {
+    let own = [module];
+    let versions = if versions.is_empty() {
+        &own[..]
+    } else {
+        versions
+    };
+    let line = |version: &Version| Script {
+        name: name.to_string(),
+        version: Some(*version),
+        path: path.to_string(),
+    };
+    versions.iter().map(line).collect()
+}
+
+/// The version a build gives a module that says none: one no import asks for
+/// by number.
+const NO_VERSION: Version = Version {
+    major: 254,
+    minor: Some(0),
+};
+
+/// The module `qt_add_qml_module` makes of its `arguments`. `said` is what
+/// the build says of its files above it; what it says below comes too late
+/// to count.
+fn module(arguments: &[String], said: &HashMap<String, Said>) -> Option<Module> {
     let mut uri = None;
+    let mut version = NO_VERSION;
     let mut types = Vec::new();
+    let mut scripts = Vec::new();
     let mut resources = Vec::new();
     let mut prefix = PREFIX.to_string();
     let mut native = Vec::new();
@@ -301,14 +422,32 @@ fn module(arguments: &[String]) -> Option<Module> {
         }
         match keyword {
             "URI" => uri = Some(argument.clone()),
+            // The lines of the `qmldir` a build writes have the module's
+            // major version, and no minor one.
+            "VERSION" => {
+                if let Some(Version { major, .. }) = Version::parse(argument) {
+                    version = Version {
+                        major,
+                        minor: Some(0),
+                    };
+                }
+            }
             "QML_FILES" => {
                 let file = argument.rsplit('/').next().unwrap_or(argument);
-                let name = file.split('.').next().unwrap_or(file);
-                if is_component_file(file) && is_type_name(name) {
+                let stem = file.split('.').next().unwrap_or(file);
+                let said = said.get(beside(argument));
+                let name = said.and_then(|said| said.name.as_deref()).unwrap_or(stem);
+                if !is_type_name(name) || said.is_some_and(|said| said.skipped) {
+                    continue;
+                }
+                if is_component_file(file) {
                     types.push(Type {
                         name: name.to_string(),
                         path: argument.clone(),
                     });
+                } else if is_script(file) {
+                    let versions = said.map_or_else(Vec::new, |said| said.versions.clone());
+                    scripts.push((name.to_string(), versions, beside(argument).to_string()));
                 }
             }
             "RESOURCES" => resources.push(argument.clone()),
@@ -320,7 +459,10 @@ fn module(arguments: &[String]) -> Option<Module> {
     Some(Module {
         uri: uri?,
         types,
-        scripts: Vec::new(),
+        scripts: scripts
+            .into_iter()
+            .flat_map(|(name, versions, path)| script_lines(&name, &versions, version, &path))
+            .collect(),
         resources,
         prefix,
         native,

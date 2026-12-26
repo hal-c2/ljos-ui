@@ -174,6 +174,69 @@ fn a_listed_script_that_is_not_there_is_an_error_where_it_is_read() {
 }
 
 #[test]
+fn a_listed_script_is_imported_by_its_name_or_through_its_directory_s() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "kit/prices.lts",
+        "export function vat(n: number): number { return n / 4 }\n",
+    );
+    project.add_script(
+        "kit/ages.lts",
+        "export function oldest(): number { return 9 }\n",
+    );
+    project.add_qmldir("kit", "Prices 1.0 prices.lts\nMap 1.0 ages.lts\n");
+    for (import, read) in [
+        ("import { Prices } from \"./kit/\"", "Prices.vat(8)"),
+        ("import { Prices as Costs } from \"./kit/\"", "Costs.vat(8)"),
+        ("import * as Kit from \"./kit/\"", "Kit.Prices.vat(8)"),
+        // The name of a global is what the file imports by it, to the
+        // checker as to the program.
+        ("import { Map } from \"./kit/\"", "Map.oldest()"),
+    ] {
+        project.add_ljos("Main", format!("{import}\nItem {{ width: {read} }}\n"));
+        let compiled = compiled(&project, "Main");
+        assert!(
+            compiled.diagnostics.is_empty(),
+            "{import}: {:#?}",
+            compiled.diagnostics
+        );
+        let mut params = compiled.file.exprs.iter().flat_map(|expr| &expr.params);
+        let path = |arg: &Arg| match arg {
+            Arg::Namespace {
+                source: ImportSource::Path(path),
+                ..
+            } => Some(path.clone()),
+            _ => None,
+        };
+        let script = params.find_map(|param| path(&param.arg));
+        let file = if read.starts_with("Map") {
+            "./kit/ages.lts"
+        } else {
+            "./kit/prices.lts"
+        };
+        assert_eq!(script.as_deref(), Some(file), "{import}");
+    }
+}
+
+#[test]
+fn a_global_s_name_imported_by_name_is_what_the_file_imports() {
+    let mut project = Project::new(Runtime::new());
+    project.add_script(
+        "shop.lts",
+        "export function parseInt(text: string): string { return text }\n",
+    );
+    project.add_ljos("Kind", "Item { enum Of { Flat, Round } }\n");
+    project.add_ljos(
+        "Main",
+        "import { Kind as Map } from \"./Kind.ljos\"\n\
+         import { parseInt } from \"./shop.lts\"\n\
+         Item {\n    property int kind: Map.Round\n    property string text: parseInt(\"7\")\n}\n",
+    );
+    let said = diagnostics(&project, "Main");
+    assert!(said.is_empty(), "{said:#?}");
+}
+
+#[test]
 fn a_value_imported_by_name_is_read_off_its_script() {
     let mut project = Project::new(Runtime::new());
     project.add_script("shop.ts", "export const total: number = 3\n");

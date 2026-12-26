@@ -24,6 +24,7 @@
 
 pub mod discover;
 pub mod imports;
+pub mod listed;
 pub mod names;
 pub mod oracle;
 pub mod paths;

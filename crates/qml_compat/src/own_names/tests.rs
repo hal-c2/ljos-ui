@@ -251,6 +251,23 @@ fn a_name_an_import_gives_is_not_taken() {
     );
 }
 
+/// A script of the file's module comes after an import's type, and one the
+/// `qmldir` beside the file lists before it.
+#[test]
+fn a_script_the_file_has_with_no_import_is_the_directorys_or_comes_last() {
+    let source = "import Lib\nItem { x: Map.N }\n";
+    let mut has = Has(vec![
+        ("", "Map", ProjectName::Script),
+        ("Lib", "Map", module("Lib")),
+    ]);
+    assert_eq!(
+        renamed(source, &has).as_deref(),
+        Some("import Lib\nimport Lib as LibTypes\nItem { x: LibTypes.Map.N }\n")
+    );
+    has.0.push((".", "Map", ProjectName::Script));
+    assert_eq!(why(source, &has).1, source.find("Map").unwrap());
+}
+
 #[test]
 fn the_import_keeps_the_lines_around_it() {
     for (source, now) in [

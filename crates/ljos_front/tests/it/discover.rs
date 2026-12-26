@@ -1,6 +1,20 @@
 //! What a project's `qmldir` and `CMakeLists.txt` files say its modules are.
 
 use ljos_front::discover::{Module, Resource, Type, cmake, kept, qmldir, qmldir_scripts};
+use ljos_front::listed::{Script, Version};
+
+/// The scripts, each as the line of a `qmldir` that lists it.
+fn lines(scripts: &[Script]) -> Vec<String> {
+    let version = |version: Version| match version.minor {
+        Some(minor) => format!(" {}.{minor}", version.major),
+        None => format!(" {}", version.major),
+    };
+    let line = |script: &Script| {
+        let version = script.version.map(version).unwrap_or_default();
+        format!("{}{version} {}", script.name, script.path)
+    };
+    scripts.iter().map(line).collect()
+}
 
 fn module(uri: &str, types: &[(&str, &str)]) -> Module {
     Module {
@@ -37,8 +51,9 @@ fn a_qmldir_names_the_module_and_its_types() {
         Some(Module {
             // Its plugin may register more.
             open: true,
-            scripts: vec![Type {
+            scripts: vec![Script {
                 name: "Helpers".to_string(),
+                version: Version::parse("1.0"),
                 path: "helpers.js".to_string(),
             }],
             ..module(
@@ -61,15 +76,17 @@ fn a_qmldir_names_its_scripts_with_or_without_a_module() {
         singleton Theme 1.0 Theme.qml\n\
         Prices 1.0 prices.js\n\
         Prices 2.0 newer.js\n\
-        Rates 1.0 sub/rates.mjs\n\
+        Rates sub/rates.mjs\n\
         Badge 1.0 Badge.qml\n";
-    let names: Vec<(String, String)> = qmldir_scripts(text)
-        .into_iter()
-        .map(|script| (script.name, script.path))
-        .collect();
-    let expected = [("Prices", "prices.js"), ("Rates", "sub/rates.mjs")]
-        .map(|(name, path)| (name.to_string(), path.to_string()));
-    assert_eq!(names, expected);
+    // Each line of a name: which is read is the import's to ask.
+    assert_eq!(
+        lines(&qmldir_scripts(text)),
+        [
+            "Prices 1.0 prices.js",
+            "Prices 2.0 newer.js",
+            "Rates sub/rates.mjs"
+        ]
+    );
 }
 
 #[test]
@@ -172,6 +189,93 @@ qt6_add_qml_module(controls URI Thermostat.Controls QML_FILES Knob.qml)
     );
     // A module with no name is not one anything can import.
     assert_eq!(cmake("qt_add_qml_module(app QML_FILES Main.qml)"), []);
+}
+
+/// The lines are those Qt 6.11's build writes in the `qmldir` for the same
+/// text.
+#[test]
+fn a_build_lists_the_scripts_among_the_files_of_its_module() {
+    let files = "QML_FILES Main.qml Prices.js Rates.mjs sub/More.calc.js low.js";
+    let listed = |text: &str| {
+        let modules = cmake(text);
+        assert_eq!(modules.len(), 1, "{text}");
+        lines(&modules[0].scripts)
+    };
+    assert_eq!(
+        listed(&format!(
+            "qt_add_qml_module(app URI Shop VERSION 2.3 {files})"
+        )),
+        [
+            "Prices 2.0 Prices.js",
+            "Rates 2.0 Rates.mjs",
+            "More 2.0 sub/More.calc.js"
+        ]
+    );
+    assert_eq!(
+        listed(&format!("qt_add_qml_module(app URI Shop {files})")),
+        [
+            "Prices 254.0 Prices.js",
+            "Rates 254.0 Rates.mjs",
+            "More 254.0 sub/More.calc.js"
+        ]
+    );
+}
+
+/// As above: what Qt 6.11's build writes.
+#[test]
+fn a_build_says_what_a_file_of_its_module_is_known_by() {
+    let text = r#"
+set(calculators prices.js "${CMAKE_CURRENT_SOURCE_DIR}/more.js")
+set_source_files_properties(prices.js PROPERTIES
+    QT_QML_SOURCE_TYPENAME Prices
+    QT_QML_SOURCE_VERSIONS "1.1;2.0"
+)
+set_source_files_properties(more.js PROPERTIES QT_QML_SOURCE_TYPENAME More)
+set_property(SOURCE Rates.js PROPERTY QT_QML_SOURCE_TYPENAME Sums)
+set_property(SOURCE Hidden.js Gone.qml PROPERTY QT_QML_SKIP_QMLDIR_ENTRY TRUE)
+set_source_files_properties(Lower.js PROPERTIES QT_QML_SOURCE_TYPENAME lower)
+set_source_files_properties(plain.qml PROPERTIES QT_QML_SOURCE_TYPENAME Plain)
+qt_add_qml_module(app URI Shop VERSION 2.3
+    QML_FILES ${calculators} Rates.js Hidden.js Lower.js Late.js plain.qml Gone.qml Badge.qml
+)
+set_source_files_properties(Late.js PROPERTIES QT_QML_SOURCE_TYPENAME TooLate)
+"#;
+    let modules = cmake(text);
+    assert_eq!(
+        lines(&modules[0].scripts),
+        [
+            "Prices 1.1 prices.js",
+            "Prices 2.0 prices.js",
+            "More 2.0 more.js",
+            "Sums 2.0 Rates.js",
+            "Late 2.0 Late.js"
+        ]
+    );
+    let types: Vec<(&str, &str)> = (modules[0].types.iter())
+        .map(|ty| (ty.name.as_str(), ty.path.as_str()))
+        .collect();
+    assert_eq!(types, [("Plain", "plain.qml"), ("Badge", "Badge.qml")]);
+}
+
+#[test]
+fn a_qmldir_says_what_a_name_is_before_the_build_does() {
+    let described = qmldir("module Shop\nPrices 1.0 new.js\nBadge 1.0 New.qml\n");
+    let files = "QML_FILES Prices.js Rates.js Badge.qml Sign.qml";
+    let mut modules = cmake(&format!(
+        "qt_add_qml_module(a URI Shop VERSION 1.0 {files})\n\
+         qt_add_qml_module(b URI Other VERSION 1.0 {files})\n"
+    ));
+    for module in &mut modules {
+        module.yield_to(&described);
+    }
+    let types = |module: &Module| -> Vec<String> {
+        module.types.iter().map(|ty| ty.name.clone()).collect()
+    };
+    assert_eq!(lines(&modules[0].scripts), ["Rates 1.0 Rates.js"]);
+    assert_eq!(types(&modules[0]), ["Sign"]);
+    // Another module's names are its own.
+    assert_eq!(modules[1].scripts.len(), 2);
+    assert_eq!(types(&modules[1]), ["Badge", "Sign"]);
 }
 
 #[test]

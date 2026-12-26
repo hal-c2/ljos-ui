@@ -232,10 +232,8 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         let Some(source) = project.script(&script) else {
             continue;
         };
-        let directory = project::directory(&script);
-        for path in crate::script::script_imports(source) {
-            let key = project::join(directory, path);
-            let list = if erase::is_module(path) {
+        for key in crate::script::imported_scripts(&script, source, project.front()) {
+            let list = if erase::is_module(&key) {
                 &mut keys
             } else {
                 &mut scripts
