@@ -51,3 +51,13 @@ pub fn running_workers(_engine: &Engine) -> usize {
 pub fn let_workers_run(_engine: &Engine, _budget: Duration) -> bool {
     true
 }
+
+/// [`let_workers_run`] with something else to stop for: there are none to
+/// wait on.
+pub fn let_workers_run_until(
+    _engine: &Engine,
+    _budget: Duration,
+    _done: &mut dyn FnMut(&Engine) -> bool,
+) -> bool {
+    true
+}

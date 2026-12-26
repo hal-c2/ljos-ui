@@ -37,6 +37,11 @@ The rest is in `git log`.
   what a call gave it: the script does it, so a release build gives the
   value a debug build does. A function or a handler that uses what a native
   method, or a function that was not compiled, gives now runs as a script.
+- In a QtTest file, `wait`, `tryCompare`, `tryVerify`, `SignalSpy.wait` and a
+  case's `when` give a `Worker` or `WorkerScript` the time it needs, up to as
+  long as the wait is. They passed no real time at all, so an answer was seen
+  only if the worker's thread was quick. A check that fails after a wait a
+  worker outlasted says so.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does

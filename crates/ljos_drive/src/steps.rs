@@ -207,3 +207,39 @@ pub fn finish_promised<'f, E>(
     }
     Ok(())
 }
+
+/// How the real time given to the application's workers ended
+/// ([`let_workers_run`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkerTime {
+    /// What the caller waits for came to hold.
+    Done,
+    /// Every worker has answered all it was sent, or there is none.
+    AtRest,
+    /// One was still at work when the time ran out.
+    StillAtWork,
+}
+
+/// Gives the application's workers up to `budget` of real time and no more
+/// than they need, for time a test clock lets pass moves no worker's
+/// thread. `done` is called after each delivery to bring the scene to rest
+/// and say whether the wait is over; not while every worker is at rest.
+pub fn let_workers_run<E>(
+    engine: &Engine,
+    budget: Duration,
+    mut done: impl FnMut() -> Result<bool, E>,
+) -> Result<WorkerTime, E> {
+    if !ljos_platform::has_workers(engine) {
+        return Ok(WorkerTime::AtRest);
+    }
+    let mut last = Ok(false);
+    let in_time = ljos_platform::let_workers_run_until(engine, budget, &mut |_| {
+        last = done();
+        !matches!(last, Ok(false))
+    });
+    Ok(match (last?, in_time) {
+        (true, _) => WorkerTime::Done,
+        (false, true) => WorkerTime::AtRest,
+        (false, false) => WorkerTime::StillAtWork,
+    })
+}

@@ -12,7 +12,9 @@
 //! - **Time is virtual.** A run owns a [`ljos_runtime::VirtualClock`];
 //!   `wait(ms)` moves it, `tryCompare` moves it from one timer or frame
 //!   to the next up to its timeout. Nothing sleeps, so a suite takes as
-//!   long as its own work and gives the same result every time.
+//!   long as its own work and gives the same result every time. A Worker
+//!   runs on a thread of its own, in the machine's time: a wait gives it
+//!   what it needs of that, up to as long as the wait is.
 //! - **No parser.** The runner is given compiled files; whoever calls it
 //!   (the `ljos test` command) compiles them.
 //!
