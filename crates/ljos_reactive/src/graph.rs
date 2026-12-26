@@ -617,11 +617,9 @@ struct Inner<V> {
     mark_stack: Vec<(NodeId, NodeState, u64)>,
     /// Nodes currently computing, outermost first.
     eval_stack: Vec<NodeId>,
-    /// Work put off until a node that was computing has its value, with
-    /// the node it waits for.
-    after: Vec<(NodeId, Box<dyn FnOnce()>)>,
-    /// Work put off until a flush is done ([`Graph::after_flush`]).
-    after_flush: Vec<PutOff>,
+    /// Work put off, with what it waits for. One list for both kinds: few
+    /// programs put off any, and each has the graph.
+    after: Vec<(Until, Box<dyn FnOnce()>)>,
     /// The node whose freshly computed value is being announced. A mark
     /// that travels back to it closes a dependency cycle.
     wave_origin: Option<NodeId>,
@@ -954,12 +952,15 @@ impl<V: Clone + 'static> Drop for BatchLift<'_, V> {
     }
 }
 
-/// Work put off until a flush is done ([`Graph::after_flush`]): one no
-/// deeper than `depth`, that runs the queue `level` or one below it.
-struct PutOff {
-    depth: u32,
-    level: usize,
-    f: Box<dyn FnOnce()>,
+/// What work that was put off waits for (`Inner::after`).
+enum Until {
+    /// The node has its value ([`Graph::after_evaluation`]).
+    Valued(NodeId),
+    /// A flush is done ([`Graph::after_flush`]): one no deeper than
+    /// `depth`, that runs the queue `level` or one below it. The call stack
+    /// ends long before either is 65 536, as `Node::queued_level` says; so
+    /// small, both fit where the node is.
+    Flushed { depth: u16, level: u16 },
 }
 
 struct FlushGuard<'g, V: Clone + 'static>(&'g Graph<V>);
@@ -1129,7 +1130,6 @@ impl<V: Clone + 'static> Graph<V> {
                 mark_stack: Vec::new(),
                 eval_stack: Vec::new(),
                 after: Vec::new(),
-                after_flush: Vec::new(),
                 wave_origin: None,
                 walks: 0,
                 settling: Vec::new(),
@@ -4018,11 +4018,11 @@ impl<V: Clone + 'static> Graph<V> {
         // one waited for is still to come, a level further in.
         let to_come = batching || i.flush_depth == 0;
         let depth = i.flush_depth + u32::from(to_come);
-        i.after_flush.push(PutOff {
-            depth,
-            level,
-            f: Box::new(f),
-        });
+        let until = Until::Flushed {
+            depth: depth as u16,
+            level: level as u16,
+        };
+        i.after.push((until, Box::new(f)));
     }
 
     /// What waited for the flush that is ending, in the order it was put
@@ -4034,11 +4034,16 @@ impl<V: Clone + 'static> Graph<V> {
                 let mut i = self.inner.borrow_mut();
                 let depth = i.flush_depth + further;
                 let top = i.queues.len() - 1;
-                let over = |p: &PutOff| p.depth >= depth && p.level >= top;
-                let Some(at) = i.after_flush.iter().position(over) else {
+                let over = |(until, _): &(Until, _)| match *until {
+                    Until::Flushed { depth: d, level } => {
+                        u32::from(d) >= depth && usize::from(level) >= top
+                    }
+                    Until::Valued(_) => false,
+                };
+                let Some(at) = i.after.iter().position(over) else {
                     return;
                 };
-                i.after_flush.remove(at).f
+                i.after.remove(at).1
             };
             f();
         }
@@ -4449,7 +4454,10 @@ impl<V: Clone + 'static> Graph<V> {
     pub fn after_evaluation(&self, f: impl FnOnce() + 'static) {
         let running = self.inner.borrow().eval_stack.last().copied();
         match running {
-            Some(n) => self.inner.borrow_mut().after.push((n, Box::new(f))),
+            Some(n) => {
+                let mut i = self.inner.borrow_mut();
+                i.after.push((Until::Valued(n), Box::new(f)));
+            }
             None => f(),
         }
     }
@@ -4460,13 +4468,15 @@ impl<V: Clone + 'static> Graph<V> {
         let due: Vec<Box<dyn FnOnce()>> = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
-            if i.after.is_empty() {
+            let all = i.eval_stack.is_empty();
+            let is_due = |(until, _): &(Until, _)| match *until {
+                Until::Valued(id) => all || id == n,
+                Until::Flushed { .. } => false,
+            };
+            if !i.after.iter().any(is_due) {
                 return;
             }
-            let all = i.eval_stack.is_empty();
-            let (due, rest) = core::mem::take(&mut i.after)
-                .into_iter()
-                .partition(|(id, _)| all || *id == n);
+            let (due, rest) = core::mem::take(&mut i.after).into_iter().partition(is_due);
             i.after = rest;
             due.into_iter().map(|(_, f)| f).collect()
         };
