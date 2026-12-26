@@ -315,10 +315,15 @@ pub fn watch<K: Loads>(cx: &Cx) -> Result<(), EngineError> {
                         let _ = e.write_internal(me, K::ACTIVE, on.into(), WriteKind::Imperative);
                     }
                 }
-                // The binding stays; what it gave goes in once it has.
+                // The binding stays; what it gave goes in once it has. An
+                // item made or given back for it is part of its change, as
+                // in Qt: a binding that reads `item` is a loop, which ends
+                // here.
                 Interception::Binding => e.after_binding(move |e| {
-                    turned::<K>(e, me, on);
-                    let _ = e.write_internal(me, K::ACTIVE, on.into(), WriteKind::Host);
+                    e.as_change_of(me, K::ACTIVE, || {
+                        turned::<K>(e, me, on);
+                        let _ = e.write_internal(me, K::ACTIVE, on.into(), WriteKind::Host);
+                    });
                 }),
             }
             true
