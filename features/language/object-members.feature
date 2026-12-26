@@ -671,6 +671,35 @@ Feature: An object's members are its own
       When the method "change" of "root" is called
       Then the property "log" of "root" is "width 4;script;color #ff0000;"
 
+    Scenario: Handlers in groups hear it where an alias goes through an object a property holds
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string log
+          component Panel: Rectangle {
+            id: own
+            property Rectangle sub: Rectangle { }
+            property alias frame: own.sub.border
+          }
+          Panel {
+            id: panel
+            border.onWidthChanged: root.log += "own " + border.width + ";"
+            sub.border.onWidthChanged: root.log += "held " + sub.border.width + ";"
+            frame.onColorChanged: root.log += "alias " + frame.color + ";"
+          }
+          function change() {
+            panel.border.width = 6
+            panel.sub.border.width = 7
+            panel.sub.border.color = "#ff0000"
+          }
+        }
+        """
+      When the method "change" of "root" is called
+      Then the property "log" of "root" is "own 6;held 7;alias #ff0000;"
+
     # A group is no object of its own on Ljós (docs/ARCHITECTURE.md), so
     # nothing that takes an object takes one: a `property QtObject` refuses
     # it as this target does.
