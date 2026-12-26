@@ -1983,7 +1983,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         "`{of}` is an object not known to have it: check `\"{name}\" in {of}` first"
                     ),
                     Kind::Null => format!("`{of}` may be null: compare it with `null` first"),
-                    _ => format!("{} has no member of that name", self.word(part)),
+                    _ => self.lacks(part),
                 };
                 // What is unknown or may be null is said at the value read,
                 // as tsc says it; a member it has not is said at its name.
@@ -1995,6 +1995,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
         }
         self.member(receiver, name)
+    }
+
+    /// What is said of a name `part` does not have. An enum has keys, not
+    /// members.
+    fn lacks(&self, part: Ty) -> String {
+        let what = match self.arena.kind(part) {
+            Kind::EnumNs { .. } => "key",
+            _ => "member",
+        };
+        format!("{} has no {what} of that name", self.word(part))
     }
 
     /// Whether `receiver` is a JavaScript file with no declarations, so
@@ -2197,10 +2207,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some(self.loose())
             }
             Kind::Global(global) => builtins::global_member(&mut self.arena, global, name),
-            Kind::EnumNs { object, .. } => Some(self.arena.intern(Kind::Key {
+            Kind::EnumNs {
                 object,
-                key: name.into(),
-            })),
+                name: scope,
+            } => self.has_key(object, &scope, name).then(|| {
+                self.arena.intern(Kind::Key {
+                    object,
+                    key: name.into(),
+                })
+            }),
             // A value of a type parameter has what each type it `extends`
             // has.
             Kind::Param { constraint, .. } => {
@@ -7272,7 +7287,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 return true;
             }
             if untyped {
-                let fix = format!("{} has no member of that name", self.word(part));
+                let fix = self.lacks(part);
                 self.untyped(name, &fix, span);
                 return true;
             }
@@ -10495,7 +10510,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Kind::Error | Kind::Never | Kind::Undefined | Kind::Void | Kind::Global(Global::Qt)
             );
             if checked && self.member_one(part, name).is_none() {
-                let fix = format!("{} has no member of that name", self.word(part));
+                let fix = self.lacks(part);
                 return self.untyped(name, &fix, qualified.right.span);
             }
         }
