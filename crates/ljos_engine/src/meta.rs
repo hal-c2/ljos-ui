@@ -150,6 +150,9 @@ bitflags::bitflags! {
         /// those the list does not hold elsewhere (`Router.routes`, which
         /// makes what is no `Route` the router's own child).
         const TAKES_ANY = 1 << 14;
+        /// Found on its object alone (`model.row`), and not by its bare
+        /// name where the object is a context's.
+        const MEMBER_ONLY = 1 << 15;
     }
 }
 
@@ -298,6 +301,12 @@ pub enum PropertyAccess {
     GroupRoot,
     /// A property declared in QML, stored in the object's dynamic slots.
     Dynamic { slot: u32 },
+    /// What `read` makes of the value another property has in `slot`; it
+    /// holds none of its own ([`MetaBuilder::reading`]).
+    Reading {
+        slot: u32,
+        read: fn(&Value) -> Value,
+    },
 }
 
 impl fmt::Debug for PropertyAccess {
@@ -307,6 +316,7 @@ impl fmt::Debug for PropertyAccess {
             PropertyAccess::Group { leaf, .. } => write!(f, "Group({})", leaf.0),
             PropertyAccess::GroupRoot => f.write_str("GroupRoot"),
             PropertyAccess::Dynamic { slot } => write!(f, "Dynamic({slot})"),
+            PropertyAccess::Reading { slot, .. } => write!(f, "Reading({slot})"),
         }
     }
 }
@@ -949,6 +959,26 @@ impl MetaObject {
     pub fn property_index(&self, name: &str) -> Option<PropIndex> {
         crate::lookups::member();
         self.lookup().props.get(name).copied()
+    }
+
+    /// [`MetaObject::property_index`] for a name a script wrote alone, on
+    /// an object that is in its scope.
+    pub(crate) fn property_in_scope(&self, name: &str) -> Option<PropIndex> {
+        self.property_index(name)
+            .filter(|p| !self.is_member_only(*p))
+    }
+
+    /// [`MetaObject::signal_index`], as [`MetaObject::property_in_scope`]:
+    /// the change signal goes with its property.
+    pub(crate) fn signal_in_scope(&self, name: &str) -> Option<SignalIndex> {
+        self.signal_index(name).filter(|s| {
+            !(self.signal(*s).and_then(|s| s.notify_of)).is_some_and(|p| self.is_member_only(p))
+        })
+    }
+
+    fn is_member_only(&self, p: PropIndex) -> bool {
+        self.property(p)
+            .is_some_and(|p| p.flags.contains(PropertyFlags::MEMBER_ONLY))
     }
 
     /// The property a native type calls `name`, whatever this type calls
@@ -1798,6 +1828,39 @@ impl MetaBuilder {
             flags,
             notify,
             PropertyAccess::Dynamic { slot },
+        );
+        self
+    }
+
+    /// A read-only property that is what `read` makes of the property `of`,
+    /// one with a dynamic slot: it costs an object nothing. Whoever writes
+    /// `of` tells who reads this one ([`Engine::notify`](crate::Engine::notify)).
+    ///
+    /// # Panics
+    ///
+    /// If `of` is no property with a dynamic slot.
+    #[inline(never)]
+    pub(crate) fn reading(
+        mut self,
+        name: &str,
+        ty: TypeTag,
+        flags: PropertyFlags,
+        of: &str,
+        read: fn(&Value) -> Value,
+    ) -> Self {
+        let slot = (self.meta.properties.iter().rev())
+            .find(|p| p.name == of)
+            .and_then(|p| match p.access {
+                PropertyAccess::Dynamic { slot } => Some(slot),
+                _ => None,
+            })
+            .expect("a property with a slot");
+        self.push_property(
+            Atom::intern(name),
+            ty,
+            flags | PropertyFlags::READONLY,
+            true,
+            PropertyAccess::Reading { slot, read },
         );
         self
     }
