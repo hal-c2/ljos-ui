@@ -37,17 +37,25 @@
 //! runtime would leave out whatever of it ran inside the app's scope. The
 //! runtime's work nests, and an App scope opened inside it changes nothing.
 //!
-//! The current tag is one for the whole program: a device with no operating
-//! system runs its loop on one thread, and a host that measures runs the
-//! program the same way. Code on another thread at the same time is charged
-//! to whatever that one thread said last, except on a thread the runtime
-//! started for its own work (compiling scripts ahead, writing the log,
-//! watching turns): that thread says so once ([`runtime_thread`]), and all it
-//! allocates is the runtime's, whatever scope is open while it runs. It runs
-//! whenever the system lets it, so were it charged to the open scope, an App
-//! scope that happened to overlap it would be charged for its work.
+//! A scope, and the runtime's own work, are those of the thread that opened
+//! them: no other thread is charged by them. A thread that opened none is
+//! the runtime's from its first allocation, which std makes before the
+//! thread's own code runs (it keeps a copy of the thread's name for its
+//! stack-overflow message). When another thread runs is up to the system, so
+//! were it charged to a scope open elsewhere, what an app is charged would
+//! depend on the machine's timing.
+//!
+//! So the threads the runtime starts (compiling scripts ahead, the compute
+//! pool, writing the log, watching turns) are the runtime's from start to
+//! end, and what starting one takes on the thread that starts it is marked
+//! as the runtime's work. What is the app's on another thread counts as the
+//! app's only where that thread opens an App scope: a worker's script, a job
+//! the app gave the pool and a thread the app starts are the runtime's
+//! otherwise, which errs high for the budget. Without `std` there is one
+//! thread, and one scope.
 
 use core::alloc::{GlobalAlloc, Layout};
+use core::marker::PhantomData;
 use core::mem::{align_of, size_of};
 use core::ptr;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -67,7 +75,7 @@ pub enum AllocTag {
 }
 
 impl AllocTag {
-    // A tag read back from a header or from `current`; anything else is the
+    // A tag read back from a header or from a scope; anything else is the
     // runtime's, as nothing else is ever written.
     fn from_word(word: usize) -> Self {
         if word == AllocTag::App as usize {
@@ -99,9 +107,9 @@ pub struct AllocUse {
 /// less than the sum of the two sides' marks, as they need not peak together.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct AllocStats {
-    /// Allocations made while [`AllocTag::Runtime`] was current.
+    /// Allocations charged to [`AllocTag::Runtime`].
     pub runtime: AllocUse,
-    /// Allocations made while [`AllocTag::App`] was current.
+    /// Allocations charged to [`AllocTag::App`].
     pub app: AllocUse,
     /// Both together.
     pub total: AllocUse,
@@ -144,15 +152,64 @@ impl Counter {
     }
 }
 
+/// What one thread says of its allocations. Atomics, as without `std` it is
+/// a plain static.
+struct Said {
+    // The scope the host opened last and has not closed.
+    scope: AtomicUsize,
+    // How deep the runtime's own work is ([`RuntimeWork`]): while above
+    // nought, `scope` is set aside. A depth rather than a saved tag, so
+    // pieces of that work may end in any order.
+    runtime_work: AtomicUsize,
+}
+
+impl Said {
+    // What a thread that has said nothing is: the runtime's.
+    const fn nothing() -> Self {
+        Self {
+            scope: AtomicUsize::new(AllocTag::Runtime as usize),
+            runtime_work: AtomicUsize::new(0),
+        }
+    }
+
+    fn scope(&self) -> AllocTag {
+        AllocTag::from_word(self.scope.load(Ordering::Relaxed))
+    }
+}
+
+#[cfg(feature = "std")]
+std::thread_local! {
+    // A constant start and no destructor, so reading it from the allocator
+    // allocates nothing, on any thread and while one ends.
+    static SAID: Said = const { Said::nothing() };
+}
+
+#[cfg(not(feature = "std"))]
+static SAID: Said = Said::nothing();
+
+/// Reads or changes what the calling thread has said, or gives `ended` where
+/// the thread is too near its end to say anything.
+fn said<R>(ended: R, f: impl FnOnce(&Said) -> R) -> R {
+    #[cfg(feature = "std")]
+    {
+        SAID.try_with(f).unwrap_or(ended)
+    }
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = ended;
+        f(&SAID)
+    }
+}
+
+// Keeps a guard on the thread whose scope it ends.
+type OnItsThread = PhantomData<*const ()>;
+
 /// A [`GlobalAlloc`] that counts what goes through it, by [`AllocTag`].
+///
+/// A program has one: a thread's scope is the same for any other.
 #[derive(Debug)]
 pub struct CountingAlloc<A> {
     inner: A,
-    current: AtomicUsize,
-    // How deep the runtime's own work is ([`RuntimeWork`]): while above
-    // nought, `current` is set aside. A depth rather than a saved tag, so
-    // pieces of that work may end in any order.
-    runtime_work: AtomicUsize,
     // Runtime, app, total.
     counters: [Counter; 3],
 }
@@ -166,8 +223,6 @@ impl<A> CountingAlloc<A> {
     pub const fn new(inner: A) -> Self {
         Self {
             inner,
-            current: AtomicUsize::new(AllocTag::Runtime as usize),
-            runtime_work: AtomicUsize::new(0),
             counters: [Counter::new(), Counter::new(), Counter::new()],
         }
     }
@@ -177,33 +232,38 @@ impl<A> CountingAlloc<A> {
         &self.inner
     }
 
-    /// The tag the host's scope charges: what new allocations are charged
-    /// to outside the runtime's own work.
+    /// The tag the calling thread's scope charges: what its new allocations
+    /// are charged to outside the runtime's own work.
     pub fn current(&self) -> AllocTag {
-        AllocTag::from_word(self.current.load(Ordering::Relaxed))
+        said(AllocTag::Runtime, Said::scope)
     }
 
-    /// The tag a new allocation is charged to now: the runtime's while its
-    /// own work runs, the host's scope otherwise.
+    /// The tag a new allocation of the calling thread is charged to now: the
+    /// runtime's while its own work runs, the host's scope otherwise.
     pub fn charging(&self) -> AllocTag {
-        if self.runtime_work.load(Ordering::Relaxed) > 0 || on_runtime_thread() {
-            AllocTag::Runtime
-        } else {
-            self.current()
-        }
+        said(AllocTag::Runtime, |s| {
+            if s.runtime_work.load(Ordering::Relaxed) > 0 {
+                AllocTag::Runtime
+            } else {
+                s.scope()
+            }
+        })
     }
 
-    /// Charges new allocations to `tag` until the guard is dropped, then to
-    /// the tag that was current before, so scopes nest.
+    /// Charges the calling thread's new allocations to `tag` until the guard
+    /// is dropped, then to the tag that was current before, so scopes nest.
     pub fn enter(&self, tag: AllocTag) -> TagGuard<'_, A> {
-        let before = AllocTag::from_word(self.current.swap(tag as usize, Ordering::Relaxed));
+        let before = said(AllocTag::Runtime, |s| {
+            AllocTag::from_word(s.scope.swap(tag as usize, Ordering::Relaxed))
+        });
         TagGuard {
-            alloc: self,
             before,
+            alloc: PhantomData,
+            on_its_thread: PhantomData,
         }
     }
 
-    /// Runs `f` with its allocations charged to `tag`.
+    /// Runs `f` with what this thread allocates in it charged to `tag`.
     pub fn tagged<R>(&self, tag: AllocTag, f: impl FnOnce() -> R) -> R {
         let _guard = self.enter(tag);
         f()
@@ -256,35 +316,42 @@ impl<A> CountingAlloc<A> {
 #[derive(Debug)]
 #[must_use = "the tag is current only while the guard lives"]
 pub struct TagGuard<'a, A> {
-    alloc: &'a CountingAlloc<A>,
     before: AllocTag,
+    alloc: PhantomData<&'a CountingAlloc<A>>,
+    on_its_thread: OnItsThread,
 }
 
 impl<A> Drop for TagGuard<'_, A> {
     fn drop(&mut self) {
-        self.alloc
-            .current
-            .store(self.before as usize, Ordering::Relaxed);
+        said((), |s| {
+            s.scope.store(self.before as usize, Ordering::Relaxed);
+        });
     }
 }
 
 /// What the runtime tells the program's allocator about its own work
 /// ([`set_alloc_counter`]). [`CountingAlloc`] is one.
 pub trait RuntimeWorkCounter: Sync {
-    /// The runtime's own work starts: what is allocated until it ends is
-    /// the runtime's, whatever scope is current.
+    /// The runtime's own work starts on the calling thread: what that
+    /// thread allocates until it ends is the runtime's, whatever scope is
+    /// current.
     fn runtime_work_begins(&self);
-    /// That work ends. Each end matches one start, in any order.
+    /// That work ends. Each end matches one start on the same thread, in any
+    /// order.
     fn runtime_work_ends(&self);
 }
 
 impl<A: Sync> RuntimeWorkCounter for CountingAlloc<A> {
     fn runtime_work_begins(&self) {
-        self.runtime_work.fetch_add(1, Ordering::Relaxed);
+        said((), |s| {
+            s.runtime_work.fetch_add(1, Ordering::Relaxed);
+        });
     }
 
     fn runtime_work_ends(&self) {
-        self.runtime_work.fetch_sub(1, Ordering::Relaxed);
+        said((), |s| {
+            s.runtime_work.fetch_sub(1, Ordering::Relaxed);
+        });
     }
 }
 
@@ -307,12 +374,13 @@ pub fn set_alloc_counter(
     COUNTER.set(counter).map_err(|_| counter)
 }
 
-/// The runtime's own work, while it lives: what is allocated meanwhile is
-/// charged to the runtime ([`set_alloc_counter`]). Free of cost but one
-/// load when no program counts.
+/// The runtime's own work, while it lives: what its thread allocates
+/// meanwhile is charged to the runtime ([`set_alloc_counter`]). Free of cost
+/// but one load when no program counts.
 #[must_use = "the work is the runtime's only while this lives"]
 pub struct RuntimeWork {
     counter: Option<&'static dyn RuntimeWorkCounter>,
+    on_its_thread: OnItsThread,
 }
 
 impl core::fmt::Debug for RuntimeWork {
@@ -329,7 +397,10 @@ impl RuntimeWork {
         if let Some(c) = counter {
             c.runtime_work_begins();
         }
-        Self { counter }
+        Self {
+            counter,
+            on_its_thread: PhantomData,
+        }
     }
 }
 
@@ -345,38 +416,6 @@ impl Drop for RuntimeWork {
 pub fn runtime_work<R>(f: impl FnOnce() -> R) -> R {
     let _work = RuntimeWork::begin();
     f()
-}
-
-#[cfg(feature = "std")]
-std::thread_local! {
-    // A constant start and no destructor, so reading it from the allocator
-    // allocates nothing, on any thread and while one ends.
-    static RUNTIME_THREAD: core::cell::Cell<bool> = const { core::cell::Cell::new(false) };
-}
-
-/// Says the calling thread is one the runtime started for its own work:
-/// from now until it ends, all it allocates is the runtime's, whatever scope
-/// another thread has open (the module's rule). A thread does not pass it on
-/// to the threads it starts. Nothing without `std`, which has one thread.
-pub fn runtime_thread() {
-    #[cfg(feature = "std")]
-    {
-        // Only fails while the thread ends, when there is nothing left to say.
-        let _ = RUNTIME_THREAD.try_with(|t| t.set(true));
-    }
-}
-
-fn on_runtime_thread() -> bool {
-    #[cfg(feature = "std")]
-    {
-        RUNTIME_THREAD
-            .try_with(core::cell::Cell::get)
-            .unwrap_or(false)
-    }
-    #[cfg(not(feature = "std"))]
-    {
-        false
-    }
 }
 
 // The header in front of an allocation: one word for its tag, or the
@@ -615,26 +654,39 @@ mod tests {
     }
 
     #[test]
-    fn a_runtime_thread_is_the_runtimes_whatever_scope_is_open() {
+    fn a_scope_charges_the_thread_that_opened_it_and_no_other() {
         let a = counting();
         let app = a.enter(AllocTag::App);
-        let (mine, theirs) = std::thread::scope(|s| {
-            let runtimes = s.spawn(|| {
-                runtime_thread();
+        let theirs = std::thread::scope(|s| {
+            s.spawn(|| {
+                let said_nothing = a.charging();
                 let (p, pl) = alloc(&a, 4096, 8);
                 // SAFETY: from `alloc` with this layout.
                 unsafe { a.dealloc(p, pl) };
-                a.charging()
-            });
-            // A thread that has not said so is charged to the open scope.
-            let other = s.spawn(|| a.charging()).join().unwrap();
-            (runtimes.join().unwrap(), other)
+                (said_nothing, a.tagged(AllocTag::App, || a.charging()))
+            })
+            .join()
+            .unwrap()
         });
-        assert_eq!((mine, theirs), (AllocTag::Runtime, AllocTag::App));
+        assert_eq!(theirs, (AllocTag::Runtime, AllocTag::App));
         assert_eq!(a.charging(), AllocTag::App, "the scope's own thread");
         drop(app);
         let s = a.stats();
         assert_eq!((s.runtime.high_water, s.app.high_water), (4096, 0));
+    }
+
+    #[test]
+    fn the_runtimes_own_work_leaves_another_threads_app_scope_alone() {
+        let a = counting();
+        a.runtime_work_begins();
+        let theirs = std::thread::scope(|s| {
+            s.spawn(|| a.tagged(AllocTag::App, || a.charging()))
+                .join()
+                .unwrap()
+        });
+        assert_eq!(theirs, AllocTag::App);
+        assert_eq!(a.charging(), AllocTag::Runtime);
+        a.runtime_work_ends();
     }
 
     #[test]

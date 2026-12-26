@@ -3,11 +3,11 @@
 //! of it is the runtime's, so a budget that holds the runtime leaves none of
 //! it out. The memory gate (`mise run check:memory`) counts this way.
 //!
-//! No test harness: the allocator's scope is the whole program's, and the
-//! harness's threads would be counted in it. `main` speaks the part of
-//! libtest's command line that runners use (`--list --format terse`,
-//! `--exact <name>`, a name filter), so `cargo nextest` runs each kind in a
-//! process of its own and `cargo test` runs them all in one.
+//! No test harness: the counts are the whole program's, and what the
+//! harness's threads allocate would be counted as the runtime's. `main`
+//! speaks the part of libtest's command line that runners use (`--list
+//! --format terse`, `--exact <name>`, a name filter), so `cargo nextest` runs
+//! each kind in a process of its own and `cargo test` runs them all in one.
 
 #[path = "it/support/mod.rs"]
 mod support;

@@ -150,6 +150,9 @@ impl ComputePool {
     /// Queue `work`. It runs on a pool thread, after every waiting job of a
     /// more urgent lane and every earlier job of its own.
     pub fn spawn(&self, lane: Lane, work: impl FnOnce() + Send + 'static) -> Result<(), PoolFull> {
+        let work: Work = Box::new(work);
+        // The queue and its threads are the runtime's, whoever's the job is.
+        let machinery = crate::RuntimeWork::begin();
         let start_thread = {
             let mut s = self.shared.lock();
             if s.queue.len() >= self.shared.capacity {
@@ -159,11 +162,7 @@ impl ComputePool {
             }
             s.seq += 1;
             let seq = s.seq;
-            s.queue.push(Queued {
-                lane,
-                seq,
-                work: Box::new(work),
-            });
+            s.queue.push(Queued { lane, seq, work });
             // A parked thread takes the job; otherwise grow up to the limit.
             let grow = s.parked == 0 && s.threads < self.shared.max_threads;
             if grow {
@@ -191,6 +190,7 @@ impl ComputePool {
                         s.queue.clear();
                         let room = std::mem::take(&mut s.room);
                         drop(s);
+                        drop(machinery);
                         run_all(room);
                         return Err(PoolFull { capacity: 0 });
                     }
