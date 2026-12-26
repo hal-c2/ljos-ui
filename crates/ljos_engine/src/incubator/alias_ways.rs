@@ -57,11 +57,10 @@ impl AliasWay {
     }
 }
 
-/// The ways of an engine's aliases.
+/// The ways of an engine's aliases. Not made until an alias goes by one, or
+/// a reload wires one anew: until then nobody asks.
 #[derive(Default)]
 pub(crate) struct Ways {
-    /// Whether an alias ever went by one: until then nobody asks.
-    any: Cell<bool>,
     /// Those being walked, innermost last. One that comes back to itself
     /// leads nowhere.
     walked: RefCell<Vec<*const AliasWay>>,
@@ -100,6 +99,17 @@ impl Ways {
         for obj in gone {
             held.remove(obj);
         }
+    }
+
+    fn take_held(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
+        let mut held = self.held.borrow_mut();
+        let layers = held.get_mut(&obj)?;
+        let at = layers.iter().position(|l| l.0 == id)?;
+        let (_, on, prop) = layers.swap_remove(at);
+        if layers.is_empty() {
+            held.remove(&obj);
+        }
+        Some((on, prop))
     }
 }
 
@@ -243,7 +253,7 @@ impl Engine {
     /// object, an error where it leads to nothing there is. What it reads
     /// is tracked if the caller is.
     fn way_leads_to(&self, way: &Rc<AliasWay>) -> Result<Option<AliasTarget>, EngineError> {
-        let ways = &self.inner.ways;
+        let ways = self.inner.ways.made();
         if ways.walked.borrow().contains(&Rc::as_ptr(way)) {
             return Ok(None);
         }
@@ -418,7 +428,7 @@ impl Engine {
         through: &[Text],
         name: &Text,
     ) -> Result<(), EngineError> {
-        self.inner.ways.any.set(true);
+        self.inner.ways.made();
         let way = Rc::new(AliasWay {
             inst: inst.clone(),
             object: target,
@@ -449,9 +459,7 @@ impl Engine {
     /// The way `prop` of `obj` goes by: its own, or that of the alias it
     /// is an alias of.
     pub(crate) fn alias_way(&self, obj: ObjectId, prop: PropIndex) -> Option<Rc<AliasWay>> {
-        if !self.inner.ways.any.get() {
-            return None;
-        }
+        self.inner.ways.get()?;
         let mut cur = (obj, prop);
         for _ in 0..MOST {
             match self.alias_to(cur.0, cur.1)? {
@@ -470,7 +478,7 @@ impl Engine {
     /// What the property the way leads to reads: `undefined` while it
     /// leads nowhere. Tracked if the caller is, the way as well as its end.
     pub(crate) fn read_way(&self, way: Rc<AliasWay>) -> Result<Value, EngineError> {
-        let ways = &self.inner.ways;
+        let ways = self.inner.ways.made();
         if ways.reads.get() >= MOST {
             return Ok(Value::Undefined);
         }
@@ -573,7 +581,7 @@ impl Engine {
         if self.alias_way(obj, prop).is_none() {
             return;
         }
-        let mut held = self.inner.ways.held.borrow_mut();
+        let mut held = self.inner.ways.made().held.borrow_mut();
         held.entry(obj).or_default().push((id, on.0, on.1));
     }
 
@@ -588,8 +596,8 @@ impl Engine {
         let Some(n) = node else {
             return;
         };
-        let mut left = self.inner.ways.left.borrow_mut();
         for id in self.inner.graph.override_ids(n) {
+            let mut left = self.inner.ways.made().left.borrow_mut();
             if left.iter().all(|l| l.0 != id) {
                 left.push((id, on, prop));
             }
@@ -612,27 +620,14 @@ impl Engine {
     /// that went by a way then, or one was wired anew since; it is held no
     /// more.
     fn take_layer(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
+        let ways = self.inner.ways.get()?;
         let left = {
-            let mut left = self.inner.ways.left.borrow_mut();
+            let mut left = ways.left.borrow_mut();
             let at = left.iter().position(|l| l.0 == id);
             at.map(|at| left.swap_remove(at))
         };
-        let noted = self.take_held(obj, id);
+        let noted = ways.take_held(obj, id);
         noted.or(left.map(|(_, on, prop)| (on, prop)))
-    }
-
-    fn take_held(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
-        let mut held = self.inner.ways.held.borrow_mut();
-        if held.is_empty() {
-            return None;
-        }
-        let layers = held.get_mut(&obj)?;
-        let at = layers.iter().position(|l| l.0 == id)?;
-        let (_, on, prop) = layers.swap_remove(at);
-        if layers.is_empty() {
-            held.remove(&obj);
-        }
-        Some((on, prop))
     }
 
     // ------------------------------------------------------- the creation

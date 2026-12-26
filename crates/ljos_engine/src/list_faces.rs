@@ -202,15 +202,15 @@ impl PropertyInfo {
     /// The type it holds is known by its module as well: another module's
     /// may be called the same (`Menu` of Qt.labs.platform and of Controls).
     fn refuses(&self, meta: &MetaObject) -> bool {
-        self.list_field.is_some()
+        self.list_field().is_some()
             && self.holds.as_ref().is_some_and(|name| {
-                *name != "QtObject" && !meta.is_native_type(self.holds_in.as_ref(), name)
+                *name != "QtObject" && !meta.is_native_type(self.holds_in(), name)
             })
     }
 
     /// The class a warning gives the type this list holds.
     fn class_held(&self) -> String {
-        let module = self.holds_in.as_ref().map_or("", |m| m.as_str());
+        let module = self.holds_in().map_or("", |m| m.as_str());
         let name = self.holds.as_ref().map_or("", |n| n.as_str());
         crate::js_common::qt_class_in(module, name)
     }
@@ -445,7 +445,7 @@ impl Engine {
             let Some(p) = store.objects.get(obj).and_then(|h| h.meta.property(prop)) else {
                 return v;
             };
-            if p.list_field.is_none() || p.is_fixed() {
+            if p.list_field().is_none() || p.is_fixed() {
                 return v;
             }
             let nulls = p.flags.contains(PropertyFlags::NULLS);
@@ -513,7 +513,7 @@ impl Engine {
             }
             (
                 p.class_held(),
-                p.list_field.is_none() || p.flags.contains(PropertyFlags::NULLS),
+                p.list_field().is_none() || p.flags.contains(PropertyFlags::NULLS),
             )
         };
         if let Some(o) = item {
@@ -670,7 +670,7 @@ impl Engine {
             .objects
             .get(obj)
             .and_then(|h| h.meta.property(prop))
-            .is_some_and(|p| p.list_field.is_some())
+            .is_some_and(|p| p.list_field().is_some())
     }
 
     #[cfg(feature = "js")]

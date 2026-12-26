@@ -213,6 +213,10 @@ The rest is in `git log`.
   of its name whatever kind that is, so `property string clear` on a
   TextField reads as the property. A tool that looks a name up as a script
   does asks `MetaObject::member`.
+- The list hooks of a `ljos_engine::PropertyInfo` are read by methods of the
+  same names (`list_append()`, `list_insert()`, `list_remove()`,
+  `list_field()`, `holds_in()`), no longer as fields: a property that is no
+  list keeps no room for them.
 - A `Binding` and a `PropertyChanges` inside a `Component` may name an object
   of the component around it by its id (`Binding { label.text: … }`,
   `PropertyChanges { label.text: … }`), as on Qt. What they gave it was

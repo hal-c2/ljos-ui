@@ -48,6 +48,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::ids::ObjectId;
 use crate::journal::JournalRun;
+use crate::rarely::Rarely;
 
 #[cfg(feature = "std")]
 mod marker;
@@ -325,6 +326,16 @@ impl Drop for TurnGuard<'_> {
     }
 }
 
+/// What turns are timed on when it is not the machine's clock
+/// ([`Engine::set_turn_clock`]).
+#[derive(Default)]
+struct GivenClock {
+    clock: RefCell<Option<Rc<dyn Clock>>>,
+    /// The clock that the turn in progress began on, and when: it ends on
+    /// the same one, whatever is set while it runs.
+    began: RefCell<Option<(Rc<dyn Clock>, Time)>>,
+}
+
 #[derive(Default)]
 pub(crate) struct TurnState {
     depth: Cell<u32>,
@@ -336,11 +347,8 @@ pub(crate) struct TurnState {
     budget: Cell<Option<Duration>>,
     /// When the outermost turn began; `None` when it is not timed.
     started: Cell<Option<Instant>>,
-    /// What turns are timed on, when it is not the machine's clock.
-    clock: RefCell<Option<Rc<dyn Clock>>>,
-    /// The clock given that the turn in progress began on, and when: it
-    /// ends on the same one, whatever is set while it runs.
-    began: RefCell<Option<(Rc<dyn Clock>, Time)>>,
+    /// Made by a test that times turns on a clock of its own.
+    given: Rarely<GivenClock>,
     /// The marker's number of the turn in progress.
     turn: Cell<u64>,
     /// What the turn in progress ran, for its warning.
@@ -393,7 +401,7 @@ impl Engine {
     /// machine. The watchdog and the journal stay on the machine's clock,
     /// and timers have their own ([`Engine::set_clock`]).
     pub fn set_turn_clock(&self, clock: Option<Rc<dyn Clock>>) {
-        *self.inner.turns.clock.borrow_mut() = clock;
+        *self.inner.turns.given.made().clock.borrow_mut() = clock;
     }
 
     /// What a host's shell turns on: in a debug build a budget of
@@ -467,11 +475,13 @@ impl Engine {
         }
         let at = Instant::now();
         t.started.set(Some(at));
-        let clock = t.clock.borrow().clone();
-        *t.began.borrow_mut() = clock.map(|clock| {
-            let began = clock.now();
-            (clock, began)
-        });
+        if let Some(given) = t.given.get() {
+            let clock = given.clock.borrow().clone();
+            *given.began.borrow_mut() = clock.map(|clock| {
+                let began = clock.now();
+                (clock, began)
+            });
+        }
         let mut c = Cause::of(cause, origin);
         if let Some(m) = marker {
             // Named now: the watchdog cannot ask the engine, and the
@@ -505,7 +515,7 @@ impl Engine {
         let Some(started) = t.started.take() else {
             return;
         };
-        let took = match t.began.take() {
+        let took = match t.given.get().and_then(|given| given.began.take()) {
             Some((clock, began)) => clock.now().saturating_since(began),
             None => started.elapsed(),
         };
