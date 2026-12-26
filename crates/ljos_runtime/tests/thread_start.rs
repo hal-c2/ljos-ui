@@ -1,14 +1,15 @@
-//! What starting a thread allocates is the runtime's, whatever App scope is
-//! open meanwhile (`ljos_runtime::counting_alloc`'s rule), std's part of it
-//! included. A program of its own: only a program's global allocator sees
+//! What starting a thread and queueing a job allocate is the runtime's,
+//! whatever App scope is open meanwhile (`ljos_runtime::counting_alloc`'s
+//! rule), std's part of it included; and a job the pool refuses costs no
+//! allocation. A program of its own: only a program's global allocator sees
 //! what std allocates.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 
-use ljos_runtime::{AllocTag, ComputePool, CountingAlloc, Lane};
+use ljos_runtime::{AllocTag, ComputePool, CountingAlloc, Lane, PoolFull};
 
 /// The length of the held thread's name, and so the size of the copy std
 /// makes of it on the new thread: one nothing else here allocates.
@@ -23,6 +24,9 @@ static COPY_MADE: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// The thread that starts the other: its own copies of the name go by.
     static STARTS: Cell<bool> = const { Cell::new(false) };
+    /// How many allocations this thread has made. The test harness allocates
+    /// on a thread of its own whenever it likes.
+    static MADE_HERE: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The system's allocator, except that the new thread's copy of its name
@@ -33,6 +37,7 @@ struct HeldBack;
 // SAFETY: every call goes to `System` with the caller's own arguments.
 unsafe impl GlobalAlloc for HeldBack {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        MADE_HERE.set(MADE_HERE.get() + 1);
         if layout.size() == COPY && !STARTS.get() {
             while !SCOPE_OPEN.load(Ordering::Acquire) {
                 std::thread::yield_now();
@@ -67,6 +72,37 @@ fn charged_to_the_app(f: impl FnOnce()) -> usize {
     ALLOC.stats().app.allocations - before
 }
 
+/// How many allocations this thread made while `f` ran, whoever is charged.
+fn made_here(f: impl FnOnce()) -> usize {
+    let before = MADE_HERE.get();
+    f();
+    MADE_HERE.get() - before
+}
+
+/// A job that holds something, so its box is an allocation.
+fn job() -> impl FnOnce() + Send + 'static {
+    let held = [7_u8; 64];
+    move || {
+        std::hint::black_box(held);
+    }
+}
+
+/// A pool whose one thread is busy and whose queue's one place is taken,
+/// until the sender is dropped.
+fn full_pool() -> (ComputePool, mpsc::Sender<()>) {
+    let pool = ComputePool::new(1, 1);
+    let (busy, wait) = mpsc::channel::<()>();
+    let (started, starts) = mpsc::channel::<()>();
+    pool.spawn(Lane::Visible, move || {
+        started.send(()).expect("the test waits");
+        let _ = wait.recv();
+    })
+    .expect("the pool has room");
+    starts.recv().expect("the job starts");
+    pool.spawn(Lane::Visible, || {}).expect("one place is left");
+    (pool, busy)
+}
+
 #[test]
 fn what_std_allocates_before_a_threads_code_runs_is_not_the_apps() {
     let _turn = counted();
@@ -93,10 +129,39 @@ fn what_std_allocates_before_a_threads_code_runs_is_not_the_apps() {
 fn starting_a_pool_thread_in_the_apps_work_is_the_runtimes() {
     let _turn = counted();
     let pool = ComputePool::new(1, 4);
-    // A job that holds nothing, so all there is to charge is the pool's.
     let charged = charged_to_the_app(|| {
-        pool.spawn(Lane::Visible, || {}).expect("the pool has room");
+        pool.spawn(Lane::Visible, job()).expect("the pool has room");
     });
     pool.wait_idle();
-    assert_eq!(charged, 0, "allocations of the queue and the thread");
+    assert_eq!(
+        charged, 0,
+        "allocations of the queue, the job's box and the thread"
+    );
+}
+
+#[test]
+fn a_refused_job_costs_no_allocation() {
+    let _turn = counted();
+    let (pool, busy) = full_pool();
+    let mut answer = Ok(());
+    let made = made_here(|| answer = pool.spawn(Lane::Visible, job()));
+    assert_eq!(answer, Err(PoolFull { capacity: 1 }));
+    assert_eq!(made, 0, "allocations of a job the pool refused");
+    drop(busy);
+    pool.wait_idle();
+}
+
+#[test]
+fn what_waits_for_room_is_kept_in_the_runtimes_memory() {
+    let _turn = counted();
+    let (pool, busy) = full_pool();
+    let mut made = 0;
+    let charged = charged_to_the_app(|| made = made_here(|| pool.when_room(job())));
+    assert_ne!(
+        made, 0,
+        "what waits is boxed, so there is something to charge"
+    );
+    assert_eq!(charged, 0, "allocations of what waits for room");
+    drop(busy);
+    pool.wait_idle();
 }
