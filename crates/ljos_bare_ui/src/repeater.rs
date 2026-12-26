@@ -244,6 +244,8 @@ impl Repeater {
         let me = cx.this;
         let delegates = Delegates::new(me, Rc::new(Host { me }), RemovalOrder::LastToFirst);
         cx.with_mut::<Repeater, _>(|r| r.delegates = Some(delegates.clone()))?;
+        cx.engine
+            .warn_if_read_back(me, Repeater::MODEL.index, Repeater::COUNT.index);
         let seen = ModelSeen::default();
         let parent = Cell::new(None);
         cx.engine.effect_in(me, move |e| {

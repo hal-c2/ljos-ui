@@ -997,6 +997,7 @@ fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
     on_model_made(engine, combo, ComboBox::MODEL.index, move |e| {
         adopt_model(e, combo, true);
     })?;
+    engine.warn_if_read_back(combo, ComboBox::MODEL.index, ComboBox::COUNT.index);
     adopt_model(engine, combo, restart);
     for p in [
         ComboBox::CURRENT_INDEX.index,

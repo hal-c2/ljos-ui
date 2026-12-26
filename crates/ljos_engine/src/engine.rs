@@ -604,6 +604,28 @@ impl Engine {
         self.warn(msg);
     }
 
+    /// Warns of a binding loop where the binding of `prop` of `obj` itself
+    /// reads `made`, which tells what `obj` makes of `prop`: the `count` of
+    /// a view, for its `model`. For the first value, which is taken once
+    /// the binding has run ([`crate::Fresh::remake`] does the later ones): a
+    /// model as long as the rows it is made from changes nothing the graph
+    /// could see, yet its length is no one's but the binding's own. Qt
+    /// reports it as the first model is set, whatever it is, unless it is
+    /// `undefined`; it does not when the binding reads the count through
+    /// another property.
+    pub fn warn_if_read_back(&self, obj: ObjectId, prop: PropIndex, made: PropIndex) {
+        if matches!(self.untrack(|| self.read(obj, prop)), Value::Undefined) {
+            return;
+        }
+        let (at, bound) = self.redirect(obj, prop);
+        let Some(binding) = self.node_if_any(at, bound) else {
+            return;
+        };
+        if self.observers_of(obj, made).contains(&binding) {
+            self.warn_binding_loop(obj, prop);
+        }
+    }
+
     /// Qt's binding-loop message for `prop` of `obj`. Qt has two forms:
     /// most properties name the object and give the binding's place on a
     /// second line; the few that are bindable in Qt ([`QT_BINDABLE`]) have

@@ -427,6 +427,11 @@ fn init(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         adopt(e)
     })?;
     on_model_made(engine, obj, SearchField::SUGGESTION_MODEL.index, adopt)?;
+    engine.warn_if_read_back(
+        obj,
+        SearchField::SUGGESTION_MODEL.index,
+        SearchField::SUGGESTION_COUNT.index,
+    );
     adopt(engine);
     engine.watch(obj, SearchField::TEXT_ROLE.index, move |e, _| {
         list::notify_rows(&LIST, e, obj)

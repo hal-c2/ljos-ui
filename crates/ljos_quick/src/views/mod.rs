@@ -743,6 +743,7 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
     let delegates = ViewDelegates::new(me, Rc::new(changes::Host(me)));
     *st.delegates.borrow_mut() = Some(delegates.clone());
 
+    e.warn_if_read_back(me, ItemView::MODEL.index, ItemView::COUNT.index);
     // A new model or delegate: every row is made again. A model equal
     // to the one shown is not new (qml6), and a keyed view brings the rows
     // it shows to a new list in place.

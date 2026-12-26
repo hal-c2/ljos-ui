@@ -148,7 +148,7 @@ Feature: Binding loops through what a type makes of the value
         }
         """
       Then the property "suggestionCount" of "v" is 2
-      And the log has 1 warnings matching "QML SearchField: Binding loop detected for property .suggestionModel."
+      And the log has 2 warnings matching "QML SearchField: Binding loop detected for property .suggestionModel."
 
     @qt-parity
     Scenario: The model of a Repeater counts its parent's children
@@ -201,6 +201,116 @@ Feature: Binding loops through what a type makes of the value
       Then the property "count" of "v" is 2
       When the property "extra" of "root" is set to 2
       Then the property "count" of "v" is 4
+
+  Rule: A model that reads its own count is a loop though it settles
+
+    @qt-parity
+    Scenario Outline: The <model> of a <type> is <value>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          <type> {
+            objectName: "v"
+            width: 100
+            height: 100
+            <model>: <value>
+            delegate: ItemDelegate { text: index }
+          }
+        }
+        """
+      Then the property "<count>" of "v" is <rows>
+      And the log has 1 warnings matching "QML <type>: Binding loop detected for property .<model>."
+
+      Examples:
+        | type | model | count | value | rows |
+        | Repeater | model | count | count | 0 |
+        | Repeater | model | count | Math.max(count, 2) | 2 |
+        | ListView | model | count | count | 0 |
+        | ListView | model | count | Math.max(count, 2) | 2 |
+        | GridView | model | count | count | 0 |
+        | GridView | model | count | Math.max(count, 2) | 2 |
+        | ComboBox | model | count | count | 0 |
+        | ComboBox | model | count | Math.max(count, 2) | 2 |
+        | SearchField | suggestionModel | suggestionCount | suggestionCount | 0 |
+        | SearchField | suggestionModel | suggestionCount | Math.max(suggestionCount, 2) | 2 |
+
+    @qt-parity
+    Scenario Outline: The model of a <type> reads the count and is <value>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          <type> {
+            id: v
+            width: 100
+            height: 100
+            model: { const rows = v.count; return rows > 5 ? 1 : <value> }
+            delegate: Item { width: 10; height: 10 }
+          }
+        }
+        """
+      Then the log has <n> warnings matching "Binding loop detected for property .model."
+
+      Examples: No model is none to make rows of
+        | type | value | n |
+        | Repeater | undefined | 0 |
+        | ListView | undefined | 0 |
+
+      Examples: An empty one is
+        | type | value | n |
+        | Repeater | null | 1 |
+        | Repeater | [] | 1 |
+        | ListView | null | 1 |
+        | ListView | [] | 1 |
+
+    @qt-parity
+    Scenario Outline: The model of a <type> reads a property that follows the count
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          property int rows: v.count
+          <type> {
+            id: v
+            objectName: "v"
+            width: 100
+            height: 100
+            model: Math.max(root.rows, 2)
+            delegate: Item { width: 10; height: 10 }
+          }
+        }
+        """
+      Then the property "count" of "v" is 2
+      And the log has no warnings
+
+      Examples:
+        | type |
+        | Repeater |
+        | ListView |
+        | GridView |
+
+    @qt-parity
+    Scenario Outline: The model of a <type> follows its own count unreported
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        import QtQuick.Controls.Basic
+        Item {
+          <type> { objectName: "v"; model: Math.max(count, 2)<delegate> }
+        }
+        """
+      Then the property "count" of "v" is 2
+      And the log has no warnings
+
+      Examples:
+        | type | delegate |
+        | Instantiator | ; delegate: Item {} |
+        | DelegateModel | ; delegate: Item {} |
+        | Tumbler | ; width: 60; height: 100 |
 
   Rule: What a handler changes while the rows are made is part of the change
 

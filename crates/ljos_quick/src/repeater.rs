@@ -312,6 +312,8 @@ impl Repeater {
             r.delegates = Some(delegates.clone());
             r.keyed.clone()
         })?;
+        cx.engine
+            .warn_if_read_back(me, Repeater::MODEL.index, Repeater::COUNT.index);
         let seen = ljos_engine::ModelSeen::default();
         let parent = std::cell::Cell::new(None);
         cx.engine.effect_in(me, move |e| {

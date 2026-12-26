@@ -83,7 +83,26 @@ Feature: Repeater3D
         }
         """
       Then the property "count" of "loop" is 2
+      And the log has 2 warnings matching "QML Repeater3D: Binding loop detected for property .model."
+
+    # Measured with qml6 6.12.1 as well.
+    Scenario Outline: A model that reads its own count is a loop though it settles
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          Repeater3D { objectName: "loop"; model: <value>; delegate: Node {} }
+        }
+        """
+      Then the property "count" of "loop" is <rows>
       And the log has 1 warnings matching "QML Repeater3D: Binding loop detected for property .model."
+
+      Examples:
+        | value | rows |
+        | count | 0 |
+        | Math.max(count, 2) | 2 |
 
   Rule: The nodes are drawn, and move with the Repeater3D
 
