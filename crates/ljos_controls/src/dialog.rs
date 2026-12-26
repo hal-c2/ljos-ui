@@ -2,7 +2,7 @@
 //!
 //! A dialog is a popup with a title above its content and a row of
 //! buttons below it, and it closes with a result. The row is a
-//! `DialogButtonBox`: each button in it has a role, the role says where
+//! `DialogButtonBox`, a `Container` of buttons: each has a role, which says where
 //! in the row the platform puts the button and what a click on it means.
 //!
 //! Documentation: doc.qt.io/qt-6/qml-qtquick-controls-dialog.html and
@@ -12,21 +12,22 @@
 //! dialog.feature` and `dialog-button-box.feature` pin them.
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, ConnectionId, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MetaRef,
-    ObjectFlags, ObjectId, OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value,
-    WriteKind, ljos_impl,
+    Atom, ConnectionId, Cx, Engine, EngineError, LjosObject, LjosType, MetaRef, ObjectId,
+    OverrideContent, OverrideId, PropIndex, QtObject, RestoreMode, Value, WriteKind, ljos_impl,
 };
-use ljos_quick::{Item, follows_implicit_size, set_parent_item};
+use ljos_quick::{Item, ItemView, follows_implicit_size};
 
 use crate::button::{AbstractButton, Button};
-use crate::containers::{Host, Page, host_append, host_complete, host_remove};
+use crate::container::{self, Change, Container};
+use crate::containers::Page;
 use crate::control::Control;
 use crate::popup::{self, Popup};
-use crate::taking::{self, Watched};
-use crate::util::{bind_default, check, emit, is_a, num, object, set_computed};
+use crate::taking;
+use crate::util::{check, emit, is_a, num, object, set_computed};
 
 /// `DialogButtonBox.ButtonRole`.
 pub(crate) mod role {
@@ -222,15 +223,14 @@ fn platform_layout() -> i32 {
 
 // ------------------------------------------------------- DialogButtonBox
 
-/// A button of a box and what the box put on it.
-#[derive(Clone, Debug)]
+/// What a box put on a button of it.
+#[derive(Clone, Copy, Debug)]
 struct Member {
-    button: ObjectId,
     /// The box listens to the button's `clicked`.
     clicked: ConnectionId,
-    /// Where the box holds the button's position.
-    x: OverrideId,
-    y: OverrideId,
+    /// Where the box holds the button's position, x and y. A view in the
+    /// content item places the buttons itself.
+    at: Option<(OverrideId, OverrideId)>,
     /// And its size, along each axis its author did not give.
     width: Option<OverrideId>,
     height: Option<OverrideId>,
@@ -238,16 +238,13 @@ struct Member {
     standard: i32,
 }
 
-/// What a box remembers that QML does not see.
+/// What a box remembers that QML does not see, beside what its container
+/// does.
 #[derive(Debug, Default)]
 pub(crate) struct BoxState {
-    /// The buttons in the order they came.
-    members: RefCell<Vec<Member>>,
-    /// The same buttons in the order of the row.
-    row: RefCell<Vec<ObjectId>>,
+    members: RefCell<HashMap<ObjectId, Member>>,
     /// The box is making a standard button, which it puts in itself.
     making: Cell<bool>,
-    watched: Rc<Watched>,
 }
 
 /// `DialogButtonBox`.
@@ -255,21 +252,14 @@ pub(crate) struct BoxState {
 #[ljos(
     module = "QtQuick.Templates",
     name = "DialogButtonBox",
-    extends = Control,
+    extends = Container,
     default = "contentData",
     enums = box_enums,
     attached = DialogButtonBoxAttached
 )]
 pub struct DialogButtonBox {
     #[ljos(base)]
-    pub control: Control,
-    #[ljos(notify, list, append = box_append, holds = "QtObject")]
-    pub content_data: LjosList,
-    #[ljos(notify, list, append = box_append, remove = box_child_remove, holds = "QtQuick.Item")]
-    pub content_children: LjosList,
-    /// How many buttons the box has.
-    #[ljos(notify, readonly)]
-    pub count: i32,
+    pub container: Container,
     /// `Qt.Alignment` flags: where the buttons are in a box that is
     /// larger than they need. 0 lets them share the whole width.
     #[ljos(notify, flags = "Qt.Alignment")]
@@ -285,39 +275,19 @@ pub struct DialogButtonBox {
     pub position: i32,
     #[ljos(notify, flags = "StandardButton")]
     pub standard_buttons: i32,
-    #[ljos(notify, reset = BUTTONS_ASKED)]
-    pub content_width: f64,
-    #[ljos(notify, reset = BUTTONS_ASKED)]
-    pub content_height: f64,
     #[ljos(skip)]
     pub(crate) state: Rc<BoxState>,
-}
-
-/// `contentWidth = undefined`: the box has what its buttons ask for again.
-/// Qt's keeps the size it was given until its buttons next change; here it
-/// follows at once
-/// (`features/bindings/property-reset-content-size-at-once.feature`).
-const BUTTONS_ASKED: ljos_engine::Reset = ljos_engine::Reset::Follow(buttons_asked);
-
-fn buttons_asked(engine: &Engine, bx: ObjectId, size: ljos_engine::PropIndex) -> Value {
-    let wide = size == DialogButtonBox::CONTENT_WIDTH.index;
-    Value::Real(asked(engine, bx).map_or(0.0, |a| if wide { a.implicit.0 } else { a.implicit.1 }))
 }
 
 impl Default for DialogButtonBox {
     fn default() -> Self {
         Self {
-            control: Control::default(),
-            content_data: LjosList::default(),
-            content_children: LjosList::default(),
-            count: 0,
+            container: Container::default(),
             alignment: 0,
             button_layout: platform_layout(),
             delegate: None,
             position: 1,
             standard_buttons: 0,
-            content_width: 0.0,
-            content_height: 0.0,
             state: Rc::default(),
         }
     }
@@ -346,40 +316,6 @@ impl Default for DialogButtonBoxAttached {
     }
 }
 
-pub(crate) const BOX: Host = Host {
-    content_item: Control::CONTENT_ITEM.index,
-    content_data: DialogButtonBox::CONTENT_DATA.index,
-    content_children: DialogButtonBox::CONTENT_CHILDREN.index,
-    follows: false,
-    owns: false,
-};
-
-fn box_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
-    host_append(cx, child, BOX)?;
-    let e = cx.engine;
-    // What is declared in the box is taken in when the box is complete,
-    // when the roles of its buttons are known.
-    let complete = e
-        .flags(cx.this)
-        .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
-    if complete && is_a::<AbstractButton>(e, child) {
-        join(e, cx.this, child, None, 0)?;
-        sort(e, cx.this)?;
-    }
-    Ok(())
-}
-
-/// The remove hook of `contentChildren`: what a script takes out of it
-/// leaves the box, as with `takeItem`.
-// Qt 6.11: `contentData` has none, so emptying that one empties the list
-// alone, and the buttons stay in the box.
-fn box_child_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
-    if leave(cx.engine, cx.this, child)? {
-        return sort(cx.engine, cx.this);
-    }
-    host_remove(cx, child, BOX)
-}
-
 #[ljos_impl]
 impl DialogButtonBox {
     /// A button of the box was clicked.
@@ -398,65 +334,6 @@ impl DialogButtonBox {
     fn help_requested();
     #[ljos(signal)]
     fn reset();
-
-    /// The button at `index` of the row.
-    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
-    fn item_at(cx: &Cx, index: Value) -> Value {
-        usize::try_from(index.to_number() as i64)
-            .ok()
-            .and_then(|i| row(cx.engine, cx.this).get(i).copied())
-            .map_or(Value::Null, Value::Object)
-    }
-
-    #[ljos(invokable, name = "addItem")]
-    fn add_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
-        insert(cx.engine, cx.this, item, None)
-    }
-
-    /// The role of the button decides where in the row it goes; `index`
-    /// is its place among the buttons of the same role.
-    #[ljos(invokable, name = "insertItem")]
-    fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
-        let at = usize::try_from(index.to_number() as i64).ok();
-        insert(cx.engine, cx.this, item, at)
-    }
-
-    /// Takes a button out of the box and destroys it.
-    #[ljos(invokable, name = "removeItem")]
-    fn remove_item(cx: &Cx, item: Value) -> Result<(), EngineError> {
-        let e = cx.engine;
-        // Qt 6 is given the item; Qt 5 was given its index.
-        let button = match item {
-            Value::Object(o) => Some(o),
-            Value::Undefined | Value::Null => None,
-            index => usize::try_from(index.to_number() as i64)
-                .ok()
-                .and_then(|i| row(e, cx.this).get(i).copied()),
-        };
-        if let Some(b) = button
-            && leave(e, cx.this, b)?
-        {
-            sort(e, cx.this)?;
-            e.destroy(b);
-        }
-        Ok(())
-    }
-
-    /// Takes the button at `index` out of the box and returns it.
-    #[ljos(invokable, name = "takeItem", object = "Item")]
-    fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
-        let e = cx.engine;
-        let button = usize::try_from(index.to_number() as i64)
-            .ok()
-            .and_then(|i| row(e, cx.this).get(i).copied());
-        match button {
-            Some(b) if leave(e, cx.this, b)? => {
-                sort(e, cx.this)?;
-                Ok(Value::Object(b))
-            }
-            _ => Ok(Value::Null),
-        }
-    }
 
     /// The button the box made for a standard button flag.
     #[ljos(invokable, reads_only, name = "standardButton")]
@@ -477,16 +354,14 @@ fn box_state(engine: &Engine, bx: ObjectId) -> Option<Rc<BoxState>> {
         .ok()
 }
 
-/// The buttons of a box in the order of its row.
-fn row(engine: &Engine, bx: ObjectId) -> Vec<ObjectId> {
-    box_state(engine, bx).map_or_else(Vec::new, |s| {
-        s.row
-            .borrow()
-            .iter()
-            .copied()
-            .filter(|b| engine.is_alive(*b))
-            .collect()
-    })
+/// Whether the container is a button box.
+pub(crate) fn is_box(engine: &Engine, me: ObjectId) -> bool {
+    is_a::<DialogButtonBox>(engine, me)
+}
+
+/// Whether the container is a box that is making a standard button.
+pub(crate) fn is_making(engine: &Engine, me: ObjectId) -> bool {
+    box_state(engine, me).is_some_and(|st| st.making.get())
 }
 
 fn attacher() -> MetaRef {
@@ -513,42 +388,17 @@ fn set_box(engine: &Engine, button: ObjectId, bx: Option<ObjectId>) -> Result<()
     )
 }
 
+/// What a box does beyond what its container has done by now.
 fn init_box(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
-    host_complete(e, bx, BOX)?;
-    let declared: Vec<ObjectId> = match e.untrack(|| e.read(bx, BOX.content_children)) {
-        Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
-        _ => Vec::new(),
-    };
-    for child in declared {
-        if e.is_alive(child) && is_a::<AbstractButton>(e, child) {
-            join(e, bx, child, None, 0)?;
-        }
-    }
-    make_standard(e, bx)?;
-    sort(e, bx)?;
-
-    e.bind_initial(bx, Control::IMPLICIT_CONTENT_WIDTH.index, move |e| {
-        Value::Real(asked(e, bx).map_or(0.0, |a| a.implicit.0))
-    })?;
-    e.bind_initial(bx, Control::IMPLICIT_CONTENT_HEIGHT.index, move |e| {
-        Value::Real(asked(e, bx).map_or(0.0, |a| a.implicit.1))
-    })?;
-    bind_default(e, bx, DialogButtonBox::CONTENT_WIDTH.index, move |e| {
-        Value::Real(asked(e, bx).map_or(0.0, |a| a.implicit.0))
-    })?;
-    bind_default(e, bx, DialogButtonBox::CONTENT_HEIGHT.index, move |e| {
-        Value::Real(asked(e, bx).map_or(0.0, |a| a.implicit.1))
-    })?;
-
     e.watch(bx, DialogButtonBox::BUTTON_LAYOUT.index, move |e, _| {
-        check(e, "buttonLayout", sort(e, bx));
+        check(e, "buttonLayout", container::changed(e, bx, Change::Sorted));
     })?;
     for prop in [
         DialogButtonBox::STANDARD_BUTTONS.index,
         DialogButtonBox::DELEGATE.index,
     ] {
         e.watch(bx, prop, move |e, _| {
-            let made = make_standard(e, bx).and_then(|()| sort(e, bx));
+            let made = make_standard(e, bx).and_then(|()| container::changed(e, bx, Change::Added));
             check(e, "standardButtons", made);
         })?;
     }
@@ -558,53 +408,58 @@ fn init_box(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
         };
         e.untrack(|| check(e, "buttons", place(e, bx, &m)));
     })?;
-    taking::accept(e, bx, "DialogButtonBox", take_child);
     Ok(())
 }
 
 /// A button that becomes a child of the box is one of its buttons, once
 /// it has its role and its size; anything else is only a child (measured
 /// on Qt 6.12.1).
-fn take_child(e: &Engine, bx: ObjectId, button: ObjectId) -> Result<(), EngineError> {
-    let Some(st) = box_state(e, bx) else {
-        return Ok(());
-    };
-    let known = st.members.borrow().iter().any(|m| m.button == button);
-    if known || st.making.get() || !is_a::<AbstractButton>(e, button) {
-        return Ok(());
+pub(crate) fn take_child(e: &Engine, bx: ObjectId, button: ObjectId) {
+    if is_making(e, bx) || !is_a::<AbstractButton>(e, button) {
+        return;
     }
     taking::when_complete(e, button, move |e| {
         // What it was made with may have put it elsewhere.
         if e.is_alive(bx) && e.untrack(|| e.visual_parent(button)) == Some(bx) {
-            check(e, "DialogButtonBox", insert(e, bx, Some(button), None));
+            let taken = container::insert(e, bx, Some(button), None);
+            check(e, "DialogButtonBox", taken);
         }
     });
-    Ok(())
 }
 
-/// Takes `button` into the box, as the `at`-th of its buttons or the
-/// last. The row is not put in order yet.
-fn join(
-    e: &Engine,
-    bx: ObjectId,
-    button: ObjectId,
-    at: Option<usize>,
-    standard: i32,
-) -> Result<(), EngineError> {
+/// Whether a view in the box's content item places the buttons.
+fn view_places(e: &Engine, bx: ObjectId) -> bool {
+    e.untrack(|| object(e, bx, Control::CONTENT_ITEM.index))
+        .is_some_and(|ci| is_a::<ItemView>(e, ci))
+}
+
+/// Puts a layer of the box's own over a property of a button, with the
+/// value it has.
+fn hold(e: &Engine, button: ObjectId, prop: PropIndex) -> Result<OverrideId, EngineError> {
+    let now = e.untrack(|| e.read(button, prop));
+    e.push_override(button, prop, OverrideContent::Value(now))
+}
+
+fn hold_place(e: &Engine, button: ObjectId) -> Result<(OverrideId, OverrideId), EngineError> {
+    Ok((
+        hold(e, button, Item::X.index)?,
+        hold(e, button, Item::Y.index)?,
+    ))
+}
+
+fn let_go(e: &Engine, button: ObjectId, prop: PropIndex, layer: Option<OverrideId>) {
+    if let Some(layer) = layer {
+        let _ = e.remove_override(button, prop, layer, RestoreMode::BindingOrValue);
+    }
+}
+
+/// The container `bx` takes `button` in. One that is no button box does
+/// nothing more with it.
+pub(crate) fn join(e: &Engine, bx: ObjectId, button: ObjectId) -> Result<(), EngineError> {
     let Some(st) = box_state(e, bx) else {
         return Ok(());
     };
-    if let Some(m) = st
-        .members
-        .borrow_mut()
-        .iter_mut()
-        .find(|m| m.button == button)
-    {
-        // Making a button in the box has put it in already, as one the
-        // author might have declared.
-        if standard != 0 {
-            m.standard = standard;
-        }
+    if st.members.borrow().contains_key(&button) {
         return Ok(());
     }
     // A size the author gave the button is the button's.
@@ -614,157 +469,111 @@ fn join(
             !follows_implicit_size(e, button, false),
         )
     });
-    let hold = |prop: PropIndex| {
-        let now = e.untrack(|| e.read(button, prop));
-        e.push_override(button, prop, OverrideContent::Value(now))
-    };
     let member = Member {
-        button,
         clicked: e.connect_by_name(button, "clicked", move |e, _| clicked(e, bx, button))?,
-        x: hold(Item::X.index)?,
-        y: hold(Item::Y.index)?,
-        width: (!own_width).then(|| hold(Item::WIDTH.index)).transpose()?,
-        height: (!own_height)
-            .then(|| hold(Item::HEIGHT.index))
+        at: (!view_places(e, bx))
+            .then(|| hold_place(e, button))
             .transpose()?,
-        standard,
+        width: (!own_width)
+            .then(|| hold(e, button, Item::WIDTH.index))
+            .transpose()?,
+        height: (!own_height)
+            .then(|| hold(e, button, Item::HEIGHT.index))
+            .transpose()?,
+        standard: 0,
     };
-    {
-        let mut members = st.members.borrow_mut();
-        let at = at.map_or(members.len(), |i| i.min(members.len()));
-        members.insert(at, member);
-    }
-    st.watched
-        .watch(e, bx, button, "DialogButtonBox", |e, bx, button| {
-            leave(e, bx, button)?;
-            sort(e, bx)
-        })?;
+    st.members.borrow_mut().insert(button, member);
     set_box(e, button, Some(bx))
 }
 
-/// Takes `button` out of the box: it is no child of it any more and
-/// keeps what it was given. False if it was not in the box.
-fn leave(e: &Engine, bx: ObjectId, button: ObjectId) -> Result<bool, EngineError> {
-    let Some(st) = box_state(e, bx) else {
-        return Ok(false);
-    };
-    let member = {
-        let mut members = st.members.borrow_mut();
-        match members.iter().position(|m| m.button == button) {
-            Some(i) => members.remove(i),
-            None => return Ok(false),
-        }
+/// `button` left the container `bx`: it keeps what it was given, and tells
+/// the box nothing more.
+pub(crate) fn left(e: &Engine, bx: ObjectId, button: ObjectId) -> Result<(), EngineError> {
+    let member = box_state(e, bx).and_then(|st| st.members.borrow_mut().remove(&button));
+    let Some(member) = member else {
+        return Ok(());
     };
     e.disconnect(member.clicked);
-    st.watched.unwatch(e, button);
     if !e.is_alive(button) {
-        return Ok(true);
-    }
-    for (prop, layer) in [
-        (Item::X.index, Some(member.x)),
-        (Item::Y.index, Some(member.y)),
-        (Item::WIDTH.index, member.width),
-        (Item::HEIGHT.index, member.height),
-    ] {
-        if let Some(layer) = layer {
-            let _ = e.remove_override(button, prop, layer, RestoreMode::BindingOrValue);
-        }
-    }
-    e.list_remove(bx, BOX.content_data, button)?;
-    e.list_remove(bx, BOX.content_children, button)?;
-    set_parent_item(e, button, None)?;
-    set_box(e, button, None)?;
-    Ok(true)
-}
-
-/// Makes `item` a child of the box, if it is not one.
-fn adopt(e: &Engine, bx: ObjectId, item: ObjectId) -> Result<(), EngineError> {
-    let known = matches!(
-        e.untrack(|| e.read(bx, BOX.content_data)),
-        Value::List(l) if l.iter().any(|v| v.as_object() == Some(item))
-    );
-    if let Some(ci) = e.untrack(|| object(e, bx, BOX.content_item))
-        && ljos_quick::is_item(e, item)
-    {
-        set_parent_item(e, item, Some(ci))?;
-    }
-    if !known {
-        e.list_push(bx, BOX.content_data, item)?;
-        if ljos_quick::is_item(e, item) {
-            e.list_push(bx, BOX.content_children, item)?;
-        }
-    }
-    Ok(())
-}
-
-/// `addItem` and `insertItem`.
-fn insert(
-    e: &Engine,
-    bx: ObjectId,
-    item: Option<ObjectId>,
-    at: Option<usize>,
-) -> Result<(), EngineError> {
-    let Some(item) = item.filter(|i| e.is_alive(*i)) else {
         return Ok(());
-    };
-    let adopted = adopt(e, bx, item);
-    if adopted.is_err() {
-        return e.warn_if_inside(item, adopted);
     }
-    if is_a::<AbstractButton>(e, item) {
-        join(e, bx, item, at, 0)?;
-        sort(e, bx)?;
-    }
-    Ok(())
+    let_go(e, button, Item::X.index, member.at.map(|at| at.0));
+    let_go(e, button, Item::Y.index, member.at.map(|at| at.1));
+    let_go(e, button, Item::WIDTH.index, member.width);
+    let_go(e, button, Item::HEIGHT.index, member.height);
+    set_box(e, button, None)
 }
 
-/// Puts the row in the order of the platform: by role, and among the
-/// buttons of one role in the order they came. A role that changes later
-/// moves nothing until then, as in Qt.
-fn sort(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
+/// The box has another content item: a view in it places the buttons, and
+/// in any other the box does.
+pub(crate) fn rehomed(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
     let Some(st) = box_state(e, bx) else {
         return Ok(());
     };
-    st.members.borrow_mut().retain(|m| e.is_alive(m.button));
-    let button_layout = e
-        .untrack(|| e.read(bx, DialogButtonBox::BUTTON_LAYOUT.index))
-        .to_number() as i32;
-    let mut row: Vec<ObjectId> = st.members.borrow().iter().map(|m| m.button).collect();
-    row.sort_by_key(|b| rank(button_layout, role_of(e, *b)));
-    let count = row.len() as i32;
-    let moved = *st.row.borrow() != row;
-    *st.row.borrow_mut() = row;
-    let p = DialogButtonBox::COUNT.index;
-    if e.untrack(|| e.read(bx, p)).to_number() as i32 != count {
-        e.write_internal(bx, p, Value::Int(count), WriteKind::Imperative)
-    } else if moved {
-        // Nothing the row's size is worked out from has changed, but
-        // where each button is has.
-        match e.untrack(|| measure(e, bx)) {
-            Some(m) => e.untrack(|| place(e, bx, &m)),
-            None => Ok(()),
-        }
-    } else {
-        Ok(())
-    }
-}
-
-/// Makes the buttons `standardButtons` asks for, in place of the ones
-/// made before.
-fn make_standard(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
-    let Some(st) = box_state(e, bx) else {
-        return Ok(());
-    };
-    let old: Vec<ObjectId> = st
+    let viewed = view_places(e, bx);
+    let turned: Vec<(ObjectId, Option<(OverrideId, OverrideId)>)> = st
         .members
         .borrow()
         .iter()
-        .filter(|m| m.standard != 0)
-        .map(|m| m.button)
+        .filter(|(button, m)| m.at.is_some() == viewed && e.is_alive(**button))
+        .map(|(button, m)| (*button, m.at))
         .collect();
-    for b in old {
-        leave(e, bx, b)?;
-        e.destroy(b);
+    if turned.is_empty() {
+        return Ok(());
+    }
+    for (button, held) in turned {
+        let at = match held {
+            Some((x, y)) => {
+                let_go(e, button, Item::X.index, Some(x));
+                let_go(e, button, Item::Y.index, Some(y));
+                None
+            }
+            None => Some(hold_place(e, button)?),
+        };
+        if let Some(m) = st.members.borrow_mut().get_mut(&button) {
+            m.at = at;
+        }
+    }
+    e.untrack(|| measure(e, bx).map_or(Ok(()), |m| place(e, bx, &m)))
+}
+
+/// The buttons of a box in the order of the platform: by role, and among
+/// the buttons of one role as they stand. A role that changes later moves
+/// nothing until the next button comes, as in Qt. None for a container
+/// that is no box.
+pub(crate) fn in_order(e: &Engine, bx: ObjectId) -> Option<Vec<ObjectId>> {
+    if !is_box(e, bx) {
+        return None;
+    }
+    let button_layout = e
+        .untrack(|| e.read(bx, DialogButtonBox::BUTTON_LAYOUT.index))
+        .to_number() as i32;
+    let mut row = container::items(e, bx);
+    row.sort_by_cached_key(|b| rank(button_layout, role_of(e, *b)));
+    Some(row)
+}
+
+/// What the buttons of a box ask for together along one axis (tracked).
+/// None for a container that is no box.
+pub(crate) fn asked_size(e: &Engine, bx: ObjectId, horizontal: bool) -> Option<f64> {
+    let implicit = asked(e, bx)?.implicit;
+    Some(if horizontal { implicit.0 } else { implicit.1 })
+}
+
+/// Makes the buttons `standardButtons` asks for, in place of the ones
+/// made before. [`container::changed`] is to be called after it. A
+/// container that is no box has none.
+pub(crate) fn make_standard(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
+    let Some(st) = box_state(e, bx) else {
+        return Ok(());
+    };
+    let is_old = |b: &ObjectId| st.members.borrow().get(b).is_some_and(|m| m.standard != 0);
+    // `count` tells of them one by one (qml6).
+    while let Some(at) = container::each(e, bx).position(|b| is_old(&b)) {
+        let Some(old) = container::take(e, bx, at)? else {
+            break;
+        };
+        e.destroy(old);
     }
     let wanted = e
         .untrack(|| e.read(bx, DialogButtonBox::STANDARD_BUTTONS.index))
@@ -777,20 +586,16 @@ fn make_standard(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
         if wanted & flag == 0 {
             continue;
         }
-        let button = match delegate {
-            Some(d) => {
-                st.making.set(true);
-                let made = e.component_create(d, Some(bx), Vec::new());
-                st.making.set(false);
-                made?
-            }
-            None => {
-                // A box without a style: the template, which draws nothing.
-                let b = e.create_native_incomplete(Button::default(), Some(bx))?;
-                e.complete(b)?;
-                b
-            }
+        st.making.set(true);
+        let made = match delegate {
+            Some(d) => e.component_create(d, Some(bx), Vec::new()),
+            // A box without a style: the template, which draws nothing.
+            None => e
+                .create_native_incomplete(Button::default(), Some(bx))
+                .and_then(|b| e.complete(b).map(|()| b)),
         };
+        st.making.set(false);
+        let button = made?;
         if !is_a::<AbstractButton>(e, button) {
             crate::util::warn(e, "DialogButtonBox: the delegate is not a button");
             e.destroy(button);
@@ -807,8 +612,10 @@ fn make_standard(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
             Value::Int(role),
             WriteKind::Imperative,
         )?;
-        adopt(e, bx, button)?;
-        join(e, bx, button, None, flag)?;
+        container::take_in(e, bx, button, None)?;
+        if let Some(m) = st.members.borrow_mut().get_mut(&button) {
+            m.standard = flag;
+        }
     }
     Ok(())
 }
@@ -818,8 +625,8 @@ fn standard_button(engine: &Engine, bx: ObjectId, flag: i32) -> Option<ObjectId>
     let members = st.members.borrow();
     members
         .iter()
-        .find(|m| m.standard != 0 && m.standard == flag && engine.is_alive(m.button))
-        .map(|m| m.button)
+        .find(|(b, m)| m.standard != 0 && m.standard == flag && engine.is_alive(**b))
+        .map(|(b, _)| *b)
 }
 
 /// A button of the box said `clicked`: the box says which, and then what
@@ -860,10 +667,11 @@ const ALIGN_BOTTOM: i32 = 0x40;
 #[derive(Debug, Default)]
 struct Asked {
     /// The buttons in the order of the row, and the size each asks for.
-    buttons: Vec<(Member, f64, f64)>,
+    buttons: Vec<(ObjectId, Member, f64, f64)>,
     spacing: f64,
     alignment: i32,
-    /// The tallest button.
+    /// The widest and the tallest button.
+    widest: f64,
     tallest: f64,
     /// What the row asks for.
     implicit: (f64, f64),
@@ -892,39 +700,37 @@ struct Measured {
 /// has: the box's size comes from this.
 fn asked(e: &Engine, bx: ObjectId) -> Option<Asked> {
     let st = box_state(e, bx)?;
-    // The row changes with the count; the order with the layout.
-    let _ = e.read(bx, DialogButtonBox::COUNT.index);
-    let _ = e.read(bx, DialogButtonBox::BUTTON_LAYOUT.index);
-    let row: Vec<Member> = {
+    // The row changes with the count, and its order with the list.
+    let _ = e.read(bx, Container::COUNT.index);
+    let _ = e.read(bx, Container::CONTENT_CHILDREN.index);
+    let buttons: Vec<(ObjectId, Member, f64, f64)> = {
         let members = st.members.borrow();
-        st.row
-            .borrow()
-            .iter()
-            .filter_map(|b| members.iter().find(|m| m.button == *b).cloned())
-            .filter(|m| e.is_alive(m.button))
+        container::each(e, bx)
+            .filter_map(|b| members.get(&b).map(|m| (b, *m, 0.0, 0.0)))
             .collect()
     };
-    let buttons: Vec<(Member, f64, f64)> = row
+    let buttons: Vec<_> = buttons
         .into_iter()
-        .map(|m| {
-            let w = num(e, m.button, Item::IMPLICIT_WIDTH.index);
-            let h = num(e, m.button, Item::IMPLICIT_HEIGHT.index);
-            (m, w, h)
+        .map(|(b, m, ..)| {
+            let w = num(e, b, Item::IMPLICIT_WIDTH.index);
+            let h = num(e, b, Item::IMPLICIT_HEIGHT.index);
+            (b, m, w, h)
         })
         .collect();
     let mut a = Asked {
         spacing: num(e, bx, Control::SPACING.index),
         alignment: e.read(bx, DialogButtonBox::ALIGNMENT.index).to_number() as i32,
-        tallest: buttons.iter().fold(0.0_f64, |a, b| a.max(b.2)),
+        widest: buttons.iter().fold(0.0_f64, |a, b| a.max(b.2)),
+        tallest: buttons.iter().fold(0.0_f64, |a, b| a.max(b.3)),
         buttons,
         implicit: (0.0, 0.0),
     };
     let n = a.buttons.len() as f64;
     let width = if a.sideways() {
-        a.buttons.iter().map(|b| b.1).sum::<f64>()
+        a.buttons.iter().map(|b| b.2).sum::<f64>()
     } else {
         // Each as wide as the widest.
-        a.buttons.iter().fold(0.0_f64, |w, b| w.max(b.1)) * n
+        a.widest * n
     };
     a.implicit = (width + a.gaps(), a.tallest);
     Some(a)
@@ -951,12 +757,19 @@ fn measure(e: &Engine, bx: ObjectId) -> Option<Measured> {
         });
     }
     let (sideways, align, tallest) = (a.sideways(), a.alignment, a.tallest);
-    let share = ((room_w - a.gaps()) / n as f64).max(0.0);
+    let share = if room_w <= 0.0 && view_places(e, bx) {
+        // A box as wide as the view over its buttons has no room until they
+        // have some: they start as wide as they ask, and what the view then
+        // says is what they go on sharing.
+        a.widest
+    } else {
+        ((room_w - a.gaps()) / n as f64).max(0.0)
+    };
     let mut x = 0.0;
     let mut cells = Vec::with_capacity(n);
-    for (m, iw, _) in &a.buttons {
+    for (b, m, iw, _) in &a.buttons {
         let w = if m.width.is_none() {
-            num(e, m.button, Item::WIDTH.index)
+            num(e, *b, Item::WIDTH.index)
         } else if !sideways {
             share
         } else if n == 1 && m.standard != 0 {
@@ -966,11 +779,11 @@ fn measure(e: &Engine, bx: ObjectId) -> Option<Measured> {
             *iw
         };
         let h = if m.height.is_none() {
-            num(e, m.button, Item::HEIGHT.index)
+            num(e, *b, Item::HEIGHT.index)
         } else {
             tallest
         };
-        cells.push((m.button, [x, w, h]));
+        cells.push((*b, [x, w, h]));
         x += w + a.spacing;
     }
     let taken = x - a.spacing;
@@ -1003,14 +816,14 @@ fn place(e: &Engine, bx: ObjectId, m: &Measured) -> Result<(), EngineError> {
     let Some(st) = box_state(e, bx) else {
         return Ok(());
     };
-    let members = st.members.borrow().clone();
     for (button, [x, w, h]) in &m.cells {
-        let Some(member) = members.iter().find(|mb| mb.button == *button) else {
+        let member = st.members.borrow().get(button).copied();
+        let Some(member) = member else {
             continue;
         };
         for (prop, layer, v) in [
-            (Item::X.index, Some(member.x), *x),
-            (Item::Y.index, Some(member.y), 0.0),
+            (Item::X.index, member.at.map(|at| at.0), *x),
+            (Item::Y.index, member.at.map(|at| at.1), 0.0),
             (Item::WIDTH.index, member.width, *w),
             (Item::HEIGHT.index, member.height, *h),
         ] {
@@ -1028,9 +841,6 @@ fn place(e: &Engine, bx: ObjectId, m: &Measured) -> Result<(), EngineError> {
 /// Where the content item of a button box is: around its buttons where
 /// the box's alignment puts them (tracked). None for any other control.
 pub(crate) fn button_box_rect(engine: &Engine, obj: ObjectId) -> Option<[f64; 4]> {
-    if !is_a::<DialogButtonBox>(engine, obj) {
-        return None;
-    }
     measure(engine, obj).map(|m| m.rect)
 }
 

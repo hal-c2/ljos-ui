@@ -17,7 +17,7 @@ use ljos_quick::{
 };
 
 use crate::control::Control;
-use crate::dialog::{BOX, DialogButtonBox};
+use crate::dialog::DialogButtonBox;
 use crate::parts::{PartKind, manage_part};
 use crate::popup::{POPUP, Popup};
 use crate::util::{bind_default, check, flag, is_a, num, object};
@@ -289,7 +289,7 @@ fn holder(engine: &Engine, host: ObjectId, content_item: ObjectId) -> ObjectId {
 /// declared in an item acts on that item. One declared in a host that is
 /// one has that item already, and is left as it is, unlike one that was
 /// complete before it was given to the host.
-fn adopt_controllers(
+pub(crate) fn adopt_controllers(
     engine: &Engine,
     obj: ObjectId,
     host: Host,
@@ -349,7 +349,11 @@ fn content_list(engine: &Engine, obj: ObjectId, list: PropIndex) -> Vec<ObjectId
 }
 
 /// Gives the host a content item if it has none.
-fn make_content_item(engine: &Engine, obj: ObjectId, host: Host) -> Result<(), EngineError> {
+pub(crate) fn make_content_item(
+    engine: &Engine,
+    obj: ObjectId,
+    host: Host,
+) -> Result<(), EngineError> {
     if engine
         .untrack(|| object(engine, obj, host.content_item))
         .is_some()
@@ -385,7 +389,7 @@ pub(crate) fn content_item_reached(engine: &Engine, obj: ObjectId) -> Result<(),
     } else if is_a::<Popup>(engine, obj) {
         make_content_item(engine, obj, POPUP)
     } else if is_a::<DialogButtonBox>(engine, obj) {
-        make_content_item(engine, obj, BOX)
+        make_content_item(engine, obj, crate::container::HOST)
     } else if is_a::<ApplicationWindow>(engine, obj) {
         make_content_item(engine, obj, HOST)
     } else if is_a::<Window>(engine, obj) {
