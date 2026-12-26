@@ -77,7 +77,9 @@ impl Trace {
         };
         let times = &mut self.hearers[at].1;
         *times += 1;
-        *times <= cap / Self::rounds(cap)
+        // A cap of none traces no round and gives no more runs either.
+        cap.checked_div(Self::rounds(cap))
+            .is_some_and(|most| *times <= most)
     }
 
     /// Forgets the rounds so far: a loop they show is ended.
