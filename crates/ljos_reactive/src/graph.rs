@@ -3443,8 +3443,8 @@ impl<V: Clone + 'static> Graph<V> {
         Some(p)
     }
 
-    /// The value of the base layer, whatever is over it. `None` when it is a
-    /// binding, and when an animation has written over it.
+    /// The value of the base layer, whatever override or animation is over
+    /// it. `None` when the base is a binding.
     pub fn base_value(&self, n: NodeId) -> Option<V> {
         let g = self.inner.borrow();
         let node = g.nodes.get(n)?;
