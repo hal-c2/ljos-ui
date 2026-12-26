@@ -18,7 +18,9 @@
 Feature: Starting the authoring server from a checkout of Ljós
   `mise-tasks/mcp` starts `ljos mcp` on a checkout of Ljós: the repository's
   `.mcp.json` runs it for an editor or an agent, and so does `mise run mcp`.
-  It builds the server first, then starts it. A linked worktree whose own
+  Run as here, with an input that is at its end, it builds the server first,
+  then starts it. (A client is answered before the build, which its first call
+  starts: `scripts/mcp_front_test.py` has those sessions.) A linked worktree whose own
   cargo settings name no target builds into the target directory of the
   main checkout (the `build.target-dir` its cargo settings name, or a file
   they include, else its `target/`), so a new worktree does not make a build of its own; a

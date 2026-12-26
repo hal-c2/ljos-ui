@@ -1811,8 +1811,11 @@ in_worktree() {
   cat "$real/built.log"
 }
 if [ -d "$real/wt" ]; then
+  # What the MCP task runs behind.
+  mkdir -p "$real/wt/scripts"
+  cp "$ljos_root/scripts/mcp_front.py" "$real/wt/scripts/"
   task="$(CARGO_BUILD_TARGET_DIR="$real/stray" in_worktree types)"
-  mcp="$(LJOS_MCP_BEHIND=1 in_worktree mcp)"
+  mcp="$(in_worktree mcp)"
   if [ "$task" = "$repo/target build.jobs = 2" ] && [ "$task" = "$mcp" ]; then
     ok "a cargo task and the MCP server agree in a worktree: $repo/target, with its main checkout's settings"
   else
@@ -1822,7 +1825,7 @@ if [ -d "$real/wt" ]; then
   mkdir "$real/wt/.cargo"
   printf '[build]\njobs = 3\n' >"$real/wt/.cargo/config"
   task="$(in_worktree types)"
-  mcp="$(LJOS_MCP_BEHIND=1 in_worktree mcp)"
+  mcp="$(in_worktree mcp)"
   if [ "$task" = "$repo/target none" ] && [ "$task" = "$mcp" ]; then
     ok "with settings of its own, a worktree's cargo task and MCP server both build with its own keys over its main checkout's"
   else
@@ -1859,7 +1862,6 @@ if [ "$out" = "$want" ]; then ok "the MCP server's build names the checkout's ow
 # cannot have waited for it.
 if [ -d "$real/wt" ] && command -v python3 >/dev/null 2>&1; then
   mkdir -p "$real/mcpbin" "$real/wt/scripts"
-  cp "$ljos_root/scripts/mcp_front.py" "$real/wt/scripts/"
   cat >"$real/mcpbin/server" <<'SERVER'
 #!/usr/bin/env python3
 import json, sys
