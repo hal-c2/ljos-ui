@@ -43,7 +43,8 @@ use crate::value::Value;
 use crate::{LjosObject, ljos_impl};
 
 /// The role a sorter or filter works on when none is named (Qt's
-/// display role, which a model of roles has only if it says so).
+/// display role, which a model of roles has only if it says so; the rows
+/// of a list of texts or numbers show themselves).
 fn display_role() -> Atom {
     Atom::intern("display")
 }
@@ -305,6 +306,54 @@ struct FilterCfg {
     inverted: bool,
 }
 
+/// How the sorters and filters read the rows of a source.
+///
+/// A model of roles is asked for the role, and a role it does not have is
+/// `undefined` in every row: that orders nothing, and is no value a filter
+/// has, as in Qt. A source whose rows are values (an array, a number, a
+/// list of objects, or a proxy of one) names no roles: the role is then what
+/// the value has by that name, as a `textRole` reads it.
+struct RoleReader<'a> {
+    engine: &'a Engine,
+    source: &'a dyn ItemModel,
+    /// Whether the rows are values.
+    values: bool,
+    display: Atom,
+}
+
+impl<'a> RoleReader<'a> {
+    fn of(engine: &'a Engine, source: &'a dyn ItemModel) -> Self {
+        Self {
+            engine,
+            source,
+            values: source.role_names().is_empty(),
+            display: display_role(),
+        }
+    }
+
+    fn role(&self, row: usize, role: &Atom) -> Value {
+        if !self.values {
+            return self.source.data(self.engine, row, role);
+        }
+        match self.engine.row_role(self.source, row, role) {
+            // A sorter or filter that names no role works on what the row
+            // shows: text, a number or a boolean shows itself.
+            Value::Undefined if *role == self.display => self
+                .source
+                .model_data(self.engine, row)
+                .filter(shows_itself)
+                .unwrap_or_default(),
+            v => v,
+        }
+    }
+}
+
+/// Whether `v` is a value with no parts to name: what a list of texts or of
+/// numbers has in its rows.
+fn shows_itself(v: &Value) -> bool {
+    matches!(v, Value::String(_) | Value::Url(_) | Value::Bool(_)) || v.as_number().is_some()
+}
+
 /// The rows of a `SortFilterProxyModel`, shared with the views that
 /// show it: the source and the order its rows appear in.
 struct ProxyState {
@@ -402,10 +451,11 @@ impl ProxyState {
             return (Vec::new(), HashMap::new());
         };
         let (filters, sorters) = self.config(engine);
+        let read = RoleReader::of(engine, &*source);
         let mut rows: Vec<usize> = (0..source.row_count())
             .filter(|&r| {
                 filters.iter().all(|f| {
-                    let v = source.data(engine, r, &f.role);
+                    let v = read.role(r, &f.role);
                     v.strict_equals(&f.value) != f.inverted
                 })
             })
@@ -414,15 +464,7 @@ impl ProxyState {
             // Read each row's values once, not once per comparison.
             let values: HashMap<usize, Vec<Value>> = rows
                 .iter()
-                .map(|&r| {
-                    (
-                        r,
-                        sorters
-                            .iter()
-                            .map(|s| source.data(engine, r, &s.role))
-                            .collect(),
-                    )
-                })
+                .map(|&r| (r, sorters.iter().map(|s| read.role(r, &s.role)).collect()))
                 .collect();
             let flip_tail = sorters.first().is_some_and(|s| s.descending);
             rows.sort_by(|&a, &b| {
@@ -1168,7 +1210,11 @@ impl SortFilterProxyModel {
             return Ok(());
         };
         e.set_object_model(me, Some(state.clone()))?;
-        // `model` and `sourceModel` are the one property by two names.
+        // `model` and `sourceModel` are the one property by two names. An
+        // array of objects is copied as it is written, so what one was
+        // given never equals what it came from: it is told by what it was
+        // given, or each would hand the other its copy without end.
+        let given: Rc<Cell<Option<Value>>> = Rc::default();
         for (from, to) in [
             (
                 SortFilterProxyModel::MODEL.index,
@@ -1179,10 +1225,15 @@ impl SortFilterProxyModel {
                 SortFilterProxyModel::MODEL,
             ),
         ] {
+            let given = given.clone();
             e.watch(me, from, move |e, v| {
-                let now = e.untrack(|| e.get(me, to)).unwrap_or_default();
-                if !now.change_equals(v) {
+                if given.take().is_some_and(|g| g.change_equals(v)) {
+                    return;
+                }
+                let now = || e.untrack(|| e.get(me, to)).unwrap_or_default();
+                if !now().change_equals(v) {
                     let _ = e.set_internal(me, to, v.clone());
+                    given.set(Some(now()));
                 }
             })?;
         }

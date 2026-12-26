@@ -306,6 +306,145 @@ Feature: SortFilterProxyModel
       Then the property "shown" of "root" is "b2,c3"
       And the property "count" of "rep" is 2
 
+  # Qt 6.11.2 crashes (exit 139) on a sorter or a filter over an array, so
+  # there is nothing to compare: the rows are Ljós's own choice, the same as
+  # a textRole or a section.property reads in such rows.
+  @qt-diverges
+  Rule: Rows that are values are sorted and filtered by what the values have
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property var rows: []
+          property string shown: ""
+          function show() { var s = []; for (var i = 0; i < rep.count; ++i) s.push(rep.itemAt(i).tag); shown = s.join(",") }
+          function words() { rows = ["pear", "Apple", "fig"] }
+          function numbers() { rows = [10, 9, 100, 9] }
+          function people() { rows = [{ name: "c", cost: 3 }, { name: "a", cost: 1 }, { name: "b", cost: 2 }, { name: "d" }] }
+          function objects() { rows = [one, two, three] }
+          QtObject { id: one; property string name: "c"; property int cost: 3 }
+          QtObject { id: two; property string name: "a"; property int cost: 1 }
+          QtObject { id: three; property string name: "b"; property int cost: 2 }
+          RoleSorter { id: rs; objectName: "rs" }
+          StringSorter { id: ss; objectName: "ss"; enabled: false; caseSensitivity: Qt.CaseInsensitive }
+          ValueFilter { id: vf; objectName: "vf"; enabled: false }
+          SortFilterProxyModel { id: pm; model: root.rows; sorters: [rs, ss]; filters: [vf] }
+          Repeater { id: rep; objectName: "rep"; model: pm; Item { property string tag: modelData.name ?? String(modelData) } }
+        }
+        """
+
+    Scenario Outline: A sorter that names no role orders <what> by the values themselves
+      When the method "<what>" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "<up>"
+      When the property "sortOrder" of "rs" is set to 1
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "<down>"
+
+      Examples:
+        | what    | up             | down           |
+        | words   | Apple,fig,pear | pear,fig,Apple |
+        | numbers | 9,9,10,100     | 100,10,9,9     |
+
+    Scenario: A StringSorter folds the case of the values
+      When the property "enabled" of "rs" is set to false
+      And the property "enabled" of "ss" is set to true
+      And the property "rows" of "root" is set to ["pear", "Fig", "apple"]
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "apple,Fig,pear"
+
+    Scenario: A row without the role comes first
+      When the property "roleName" of "rs" is set to "cost"
+      And the method "people" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "d,a,b,c"
+
+    Scenario Outline: The rows of <what> are filtered by a role they have
+      When the property "enabled" of "vf" is set to true
+      And the property "roleName" of "vf" is set to "<role>"
+      And the property "value" of "vf" is set to <value>
+      And the method "<what>" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "<kept>"
+      When the property "inverted" of "vf" is set to true
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "<left>"
+
+      Examples:
+        | what    | role      | value  | kept | left       |
+        | people  | cost      | 2      | b    | c,a,d      |
+        | people  | name      | "a"    | a    | c,b,d      |
+        | objects | cost      | 2      | b    | c,a        |
+        | words   | display   | "fig"  | fig  | Apple,pear |
+        | words   | modelData | "fig"  | fig  | Apple,pear |
+        | numbers | modelData | 9      | 9,9  | 10,100     |
+
+    Scenario: A list of objects is sorted by a property of theirs
+      When the property "roleName" of "rs" is set to "cost"
+      And the method "objects" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "a,b,c"
+
+    Scenario: A role that no row has orders nothing and says nothing
+      When the property "roleName" of "rs" is set to "none"
+      And the method "people" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "c,a,b,d"
+      And the log has no warnings
+
+    Scenario: A proxy of a proxy of an array sorts what the first one leaves
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "chain"
+          property string shown: ""
+          function show() { var s = []; for (var i = 0; i < rep.count; ++i) s.push(rep.itemAt(i).tag); shown = s.join(",") }
+          SortFilterProxyModel {
+            id: inner
+            model: [{ name: "c", grp: "x" }, { name: "b", grp: "y" }, { name: "a", grp: "x" }]
+            filters: [ ValueFilter { roleName: "grp"; value: "x" } ]
+          }
+          SortFilterProxyModel { id: outer; model: inner; sorters: [ StringSorter { roleName: "name" } ] }
+          Repeater { id: rep; model: outer; Item { property string tag: modelData.name } }
+        }
+        """
+      When the method "show" of "chain" is called
+      Then the property "shown" of "chain" is "a,c"
+
+  @qt-parity
+  Rule: A role that no row of a model has orders nothing and matches nothing
+
+    Scenario: The rows of a ListModel keep their order, or all go
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "root"
+          property string shown: ""
+          function show() { var s = []; for (var i = 0; i < rep.count; ++i) s.push(rep.itemAt(i).tag); shown = s.join(",") }
+          ListModel { id: lm; ListElement { name: "c" } ListElement { name: "a" } ListElement { name: "b" } }
+          RoleSorter { id: rs; objectName: "rs"; roleName: "none" }
+          ValueFilter { id: vf; objectName: "vf"; enabled: false; roleName: "none"; value: "a" }
+          SortFilterProxyModel { id: pm; model: lm; sorters: [rs]; filters: [vf] }
+          Repeater { id: rep; objectName: "rep"; model: pm; Item { property string tag: name } }
+        }
+        """
+      When the method "show" of "root" is called
+      Then the property "shown" of "root" is "c,a,b"
+      When the property "roleName" of "rs" is set to "modelData"
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "c,a,b"
+      When the property "enabled" of "vf" is set to true
+      Then the property "count" of "rep" is 0
+      And the log has no warnings
+
   # Not built yet: the rest of the Qt 6.11 surface. Each scenario below
   # says what it waits for. FunctionFilter and FunctionSorter are not
   # tagged @qt-parity: qml6 of Qt 6.11.2 dumps core on the documented
