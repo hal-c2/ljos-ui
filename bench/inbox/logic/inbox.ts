@@ -297,7 +297,8 @@ export function weekly(rows: readonly Issue[]): readonly Week[] {
     const counts: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     for (const r of rows) {
         if (r.created >= first && r.created <= now) {
-            counts[Math.floor((r.created - first) / (7 * DAY))] += 1
+            const week = Math.floor((r.created - first) / (7 * DAY))
+            counts[week] = (counts[week] ?? 0) + 1
         }
     }
     const out: Week[] = []
@@ -340,7 +341,7 @@ export function tally(rows: readonly Issue[]): Tally {
             open += 1
         }
         if (r.priority >= 0 && r.priority < 4) {
-            byPriority[r.priority] += 1
+            byPriority[r.priority] = (byPriority[r.priority] ?? 0) + 1
         }
     }
     return { open, closed: rows.length - open, byPriority }

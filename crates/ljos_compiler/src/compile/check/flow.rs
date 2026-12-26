@@ -1526,13 +1526,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         after
     }
 
-    /// A `for…of` or `for…in` over what gives `elem`; `names` are the names
-    /// it assigns.
+    /// A `for…of` or `for…in` over what gives `elem`, of which `items` are
+    /// written in place; `names` are the names it assigns.
     pub(super) fn each(
         &mut self,
         left: &ForStatementLeft<'a>,
         elem: Ty,
         right: &Expression<'a>,
+        items: &[&Expression<'a>],
         body: &Statement<'a>,
         names: &HashSet<&'a str>,
     ) -> bool {
@@ -1576,7 +1577,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     checker.bind_pattern(&declarator.id, elem, binding, &source);
                 }
             } else if let Some(target) = left.as_assignment_target() {
-                checker.pattern_writes(target, elem, None, &source);
+                checker.each_target(target, elem, items, &source);
             }
             let live = checker.statement(body);
             let live = checker.next_lap(live);

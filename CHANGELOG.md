@@ -14,6 +14,14 @@ The rest is in `git log`.
   `import QtQuick3D.AssetUtils`.
 - `ljos check` refuses, in a file of Ljós's API, a key an enum does not have
   (`Text.HAlignment.AlignRigth`).
+- `ljos check` refuses, in a file of Ljós's API, a write that a script never
+  makes: to a property declared `readonly`, to one a native type gives only to
+  be read (`area.pressed`, `note.contentWidth`), to a function, an enum's key
+  or an object's id. Such a write throws a `TypeError` where it runs. As in
+  TypeScript, `list[i] += 1` is held to `list[i]` being there (write
+  `list[i] = (list[i] ?? 0) + 1`), and `[o.p] = [{ … }]` and
+  `for (o.p of [{ … }])` to the keys that `o.p` has. So is a literal with
+  `as const` after it, wherever it is given.
 - A type's name read as a value prints as on Qt (`QtQuick/Text`), and
   `Object.keys(Text)` is empty: a type's keys are read by their names. Only
   `Easing` and `Calendar` list theirs, as on Qt. `item[key]` gives what the type

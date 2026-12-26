@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
     TypeOracle,
-    names::{DESTROY, Target},
+    names::{DESTROY, Resolution, Target},
     types::Kind as QKind,
 };
 use ljos_syntax::{
@@ -72,6 +72,14 @@ struct Place {
     /// The further index signatures the key writes into, which hold what
     /// it is given too.
     also: Vec<Ty>,
+}
+
+impl Place {
+    /// Whether it is a member that may not be there, which is not one that
+    /// is there and holds undefined.
+    fn may_lack(&self) -> bool {
+        self.exact.is_some() || self.reads != self.ty
+    }
 }
 
 /// How a script writes a member.
@@ -180,10 +188,23 @@ fn is_pattern(target: &AssignmentTarget<'_>) -> bool {
     )
 }
 
+/// `value` without what may stand around a literal written in place and
+/// leaves it one: parentheses, `as const` and `!`.
+fn in_place<'b, 'a>(mut value: &'b Expression<'a>) -> &'b Expression<'a> {
+    loop {
+        value = match value {
+            Expression::ParenthesizedExpression(inner) => &inner.expression,
+            Expression::TSAsExpression(cast) if is_const(&cast.type_annotation) => &cast.expression,
+            Expression::TSNonNullExpression(inner) => &inner.expression,
+            _ => return value,
+        };
+    }
+}
+
 /// The element at `at` of `value`, an array written in place, where nothing
 /// spread before it says it is another.
 fn written_element<'b, 'a>(value: &'b Expression<'a>, at: usize) -> Option<&'b Expression<'a>> {
-    let Expression::ArrayExpression(array) = value.without_parentheses() else {
+    let Expression::ArrayExpression(array) = in_place(value) else {
         return None;
     };
     let spread = array
@@ -194,10 +215,45 @@ fn written_element<'b, 'a>(value: &'b Expression<'a>, at: usize) -> Option<&'b E
     (!spread).then(|| array.elements.get(at)?.as_expression())?
 }
 
+/// The elements from `at` on of `value`, an array written in place, each with
+/// where it is written, where nothing spread before `at` says they are others.
+fn written_rest<'b, 'a>(value: &'b Expression<'a>, at: usize) -> Vec<(usize, &'b Expression<'a>)> {
+    let Expression::ArrayExpression(array) = in_place(value) else {
+        return Vec::new();
+    };
+    let elements = array.elements.iter().enumerate();
+    if elements
+        .clone()
+        .take(at)
+        .any(|(_, element)| matches!(element, ArrayExpressionElement::SpreadElement(_)))
+    {
+        return Vec::new();
+    }
+    elements
+        .skip(at)
+        .filter_map(|(at, element)| Some((at, element.as_expression()?)))
+        .collect()
+}
+
+/// Each item written in place that a loop over `value` may take.
+fn written_items<'b, 'a>(value: &'b Expression<'a>) -> Vec<&'b Expression<'a>> {
+    match in_place(value) {
+        Expression::ConditionalExpression(conditional) => {
+            let mut items = written_items(&conditional.consequent);
+            items.extend(written_items(&conditional.alternate));
+            items
+        }
+        value => written_rest(value, 0)
+            .into_iter()
+            .map(|(_, item)| item)
+            .collect(),
+    }
+}
+
 /// The value the member `name` of `value`, an object written in place, is
 /// given last, where no spread or computed key after it may write it again.
 fn written_member<'b, 'a>(value: &'b Expression<'a>, name: &str) -> Option<&'b Expression<'a>> {
-    let Expression::ObjectExpression(object) = value.without_parentheses() else {
+    let Expression::ObjectExpression(object) = in_place(value) else {
         return None;
     };
     for property in object.properties.iter().rev() {
@@ -6766,21 +6822,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let Some(place) = place else {
                     return self.expr(&assignment.right, None);
                 };
-                let given = match assignment.operator {
+                let at = assignment.left.span();
+                let want = place.exact.unwrap_or(place.ty);
+                // What it gives, what is written, and what the target may
+                // hold still where nothing is.
+                let (given, put, kept) = match assignment.operator {
                     AssignmentOperator::Assign => {
-                        let target = Some(assignment.left.span());
-                        let want = place.exact.unwrap_or(place.ty);
                         let given =
-                            self.placed(target, |this| this.expr(&assignment.right, Some(want)));
-                        if self.left_undefined(&place, given, assignment.left.span()) {
-                            return given;
-                        }
-                        given
+                            self.placed(Some(at), |this| this.expr(&assignment.right, Some(want)));
+                        (given, given, Ty::NEVER)
                     }
                     operator => {
                         // It reads what the target holds there, which a test
                         // or an assignment before it may have narrowed.
-                        let now = place.key.and_then(|key| self.fact(key)).unwrap_or(place.ty);
+                        let now = place
+                            .key
+                            .and_then(|key| self.fact(key))
+                            .unwrap_or(place.reads);
                         let mark = self.facts.len();
                         // What the target keeps where a logical one leaves
                         // the value unread, and what it holds where it is
@@ -6797,24 +6855,46 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         if let (Some(reads), Some(key)) = (reads, place.key) {
                             self.push_fact(key, reads);
                         }
-                        let right = self.expr(&assignment.right, Some(place.ty));
+                        let right = self.expr(&assignment.right, Some(want));
                         if let Some(binary) = operator.to_binary_operator() {
-                            self.binary(
+                            let given = self.binary(
                                 binary,
-                                (now, assignment.left.span()),
+                                (now, at),
                                 (right, assignment.right.span()),
                                 assignment.span,
-                            )
+                            );
+                            // What it reads may be missing still, as
+                            // TypeScript has it: `xs[i] += 1` is refused,
+                            // and says nothing of the next `xs[i]`.
+                            let kept = match self.arena.has_undefined(now) {
+                                true => Ty::UNDEFINED,
+                                false => Ty::NEVER,
+                            };
+                            (given, given, kept)
                         } else {
                             let ran = self.facts.split_off(mark);
                             self.meet_branches(mark, vec![ran, Vec::new()]);
-                            self.arena.or(kept, right)
+                            // DECISION: a member that may be missing gives
+                            // what it is declared to hold, as TypeScript
+                            // has it: `o.a &&= 1` is a number, though `o`
+                            // may have no `a`. What `o.a` is read as after
+                            // it says that it may.
+                            let left = match operator {
+                                AssignmentOperator::LogicalAnd if place.may_lack() => {
+                                    self.falsy(want)
+                                }
+                                _ => kept,
+                            };
+                            (self.arena.or(left, right), right, kept)
                         }
                     }
                 };
-                let at = assignment.left.span();
-                self.write_place(&place, given, Some(&assignment.right), true, at);
-                if let Some((key, now)) = self.written_fact(&place, given) {
+                if self.left_undefined(&place, put, at) {
+                    return given;
+                }
+                self.write_place(&place, put, Some(&assignment.right), true, at);
+                if let Some((key, now)) = self.written_fact(&place, put) {
+                    let now = self.arena.or(now, kept);
                     self.assign(key, Some(now));
                 }
                 given
@@ -7359,10 +7439,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         given: Ty,
         said: &Said,
     ) -> bool {
-        match e {
-            Expression::ParenthesizedExpression(inner) => {
-                self.excess(&inner.expression, target, given, said)
-            }
+        match in_place(e) {
             // What each branch is read as is not told apart from the
             // other's: neither is held to a member it does not fit.
             Expression::ConditionalExpression(conditional) => {
@@ -7427,17 +7504,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // ask each one only of the one it wraps is twice the work for
             // each `satisfies` written.
             Expression::TSSatisfiesExpression(_) => {
-                let mut inner = e;
+                let mut inner = in_place(e);
                 let mut held = Vec::new();
-                loop {
-                    match inner {
-                        Expression::ParenthesizedExpression(paren) => inner = &paren.expression,
-                        Expression::TSSatisfiesExpression(satisfies) => {
-                            held.push(&satisfies.type_annotation);
-                            inner = &satisfies.expression;
-                        }
-                        _ => break,
-                    }
+                while let Expression::TSSatisfiesExpression(satisfies) = inner {
+                    held.push(&satisfies.type_annotation);
+                    inner = in_place(&satisfies.expression);
                 }
                 let shown =
                     |checker: &Self, ty| checker.arena.display(ty, &|o| checker.obj_name(o));
@@ -8548,7 +8619,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// What to do where a readonly member of `object` is written: one a
     /// script declared is given in a new object, and one of the language's
-    /// (a `Map`'s `size`, a string's `length`) is not given at all.
+    /// (a `Map`'s `size`, a string's `length`) or of a QML object is not
+    /// given at all.
     fn readonly_fix(&self, object: Ty) -> &'static str {
         let own = |part: Ty| {
             matches!(
@@ -8564,6 +8636,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     | Kind::Map { .. }
                     | Kind::Web(_)
                     | Kind::Global(Global::Math | Global::Number)
+                    | Kind::Object(_)
+                    | Kind::Type(_)
+                    | Kind::EnumNs { .. }
+                    | Kind::Namespace(_)
+                    | Kind::Module(_)
             )
         };
         match self.arena.members(object).into_iter().any(own) {
@@ -8575,7 +8652,24 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// What a write to the member `name` of `part` meets: None where `part`
     /// has none that is written. An intersection's is readonly where that
     /// of each of its types is.
-    fn write_of(&self, part: Ty, name: &str) -> Option<Write> {
+    fn write_of(&mut self, part: Ty, name: &str) -> Option<Write> {
+        // A type, an enum and its keys, and what a module exports are names
+        // a file is given, which none but where they are declared changes.
+        let of_type = name.starts_with(|c: char| c.is_ascii_uppercase());
+        let own = match *self.arena.kind(part) {
+            Kind::Object(o) => self.object_member(o, name),
+            Kind::Type(o) if !of_type => self.type_property(o, name),
+            Kind::Type(_) | Kind::EnumNs { .. } | Kind::Namespace(_) | Kind::Module(_) => {
+                return self.own_of(part, name).map(|_| Write::Fixed);
+            }
+            _ => None,
+        };
+        if let Some(own) = own {
+            return Some(match own.readonly {
+                true => Write::Fixed,
+                false => Write::Open,
+            });
+        }
         let kind = self.arena.kind(part);
         if kind.shape().is_some() {
             return match self.arena.field(part, name, false) {
@@ -8592,11 +8686,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let fixed = match kind {
             Kind::Meet(parts) => {
                 let joint = self.arena.object_part(part);
-                let others = parts
+                let others: Vec<Ty> = parts
                     .iter()
                     .copied()
-                    .filter(|of| self.arena.object_part(*of).is_none());
+                    .filter(|of| self.arena.object_part(*of).is_none())
+                    .collect();
                 return others
+                    .into_iter()
                     .chain(joint)
                     .filter_map(|of| self.write_of(of, name))
                     .min();
@@ -8608,7 +8704,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .filter_map(|of| self.write_of(of, name))
                     .max();
             }
-            Kind::NoInfer(param) => return self.write_of(*param, name),
+            Kind::NoInfer(param) => {
+                let param = *param;
+                return self.write_of(param, name);
+            }
             Kind::Function(_) | Kind::Method(..) => matches!(name, "length" | "name"),
             Kind::String | Kind::Str(_) | Kind::Template(_) => name == "length",
             Kind::Array { readonly, .. } => *readonly && name == "length",
@@ -8739,14 +8838,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let readonly = member
             || parts.into_iter().any(|part| {
                 let shaped = self.arena.object_part(part).unwrap_or(part);
-                let kind = self.arena.kind(shaped);
-                let Some((_, string, number_index)) = kind.shape() else {
+                if self.arena.kind(shaped).shape().is_none() {
                     return false;
-                };
+                }
                 keys.iter().any(|key| {
                     if let Some(name) = self.key_name(*key) {
                         return self.write_of(part, &name) == Some(Write::FixedKeys);
                     }
+                    let kind = self.arena.kind(shaped);
+                    let Some((_, string, number_index)) = kind.shape() else {
+                        return false;
+                    };
                     // A key reads each index signature that covers it at once
                     // (tsc's `getApplicableIndexInfos`), so it is readonly only
                     // where each of them is.
@@ -8858,17 +8960,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 also: Vec::new(),
             });
         };
-        if resolution.aimed.is_some() || !resolution.roles.is_empty() {
-            return None;
-        }
-        let Some(Target::Property {
-            object,
-            name: property,
-        }) = resolution.target
-        else {
-            return None;
-        };
-        let own = self.instance_member(object, &property)?;
+        let own = self.scope_member(resolution)?;
         Some(Place {
             name: name.to_string(),
             ty: own.ty,
@@ -8879,6 +8971,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             reads: own.ty,
             also: Vec::new(),
         })
+    }
+
+    /// The member of a QML object that a bare name found as `resolution`
+    /// is, as a script writes it.
+    fn scope_member(&mut self, resolution: Resolution<O::Type>) -> Option<super::Own> {
+        if resolution.aimed.is_some() || !resolution.roles.is_empty() {
+            return None;
+        }
+        let Some(Target::Property { object, name }) = resolution.target else {
+            return None;
+        };
+        self.instance_member(object, &name)
     }
 
     fn place_member(&mut self, object: Ty, name: &str, key: Option<Key>) -> Option<Place> {
@@ -8902,22 +9006,44 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             });
         }
         let reads = self.member(object, name);
-        let found = self
-            .arena
-            .kind(object)
-            .shape()
-            .map(|_| self.arena.field(object, name, false).cloned());
-        let (ty, exact) = match found {
-            Some(Some(field)) => (reads, self.arena.exact(object, &field)),
-            // What an index signature reads may be missing; what it is
-            // given is its value, of every one that covers the key.
-            // Not of a name `Object` has, which is that member after a dot.
-            Some(None) if self.arena.object_given(name).is_none() => (
-                self.index_read(object, name)
-                    .map_or(reads, |index| index.value),
-                None,
-            ),
-            Some(None) | None => (reads, None),
+        // A union takes what the member of any of its types does, and is
+        // left undefined only where one that lacks it is not declared to
+        // hold undefined: `{ a?: number } | { a: number }` as `{ a?: number }`.
+        let (mut held, mut optional) = (Vec::new(), false);
+        for part in self.write_parts(object) {
+            let shaped = self.arena.object_part(part).unwrap_or(part);
+            let field = self
+                .arena
+                .kind(shaped)
+                .shape()
+                .map(|_| self.arena.field(shaped, name, false).cloned());
+            let value = match field {
+                Some(Some(field)) => {
+                    let exact = self.arena.exact(part, &field);
+                    optional |= exact.is_some();
+                    Some(exact.unwrap_or(field.ty))
+                }
+                // What an index signature reads may be missing; what it is
+                // given is its value, of every one that covers the key.
+                // Not of a name `Object` has, which is that member after a
+                // dot.
+                Some(None) if self.arena.object_given(name).is_none() => {
+                    self.index_read(shaped, name).map(|index| index.value)
+                }
+                Some(None) | None => None,
+            };
+            held.push(match value {
+                Some(value) => value,
+                None => self.member(part, name),
+            });
+        }
+        let (ty, exact) = match (held.is_empty(), optional) {
+            (true, _) => (reads, None),
+            (false, false) => (self.arena.union(held), None),
+            (false, true) => {
+                let exact = self.arena.union(held);
+                (self.arena.or(exact, Ty::UNDEFINED), Some(exact))
+            }
         };
         Some(Place {
             name: name.to_string(),
@@ -8929,6 +9055,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             reads,
             also: Vec::new(),
         })
+    }
+
+    /// The types a write to a member of `object` is held to: those of a
+    /// union, and of what a type parameter extends.
+    fn write_parts(&self, object: Ty) -> Vec<Ty> {
+        self.arena
+            .members(object)
+            .into_iter()
+            .flat_map(|part| match *self.arena.kind(part) {
+                Kind::Param { constraint, .. } => self.arena.members(constraint),
+                _ => vec![part],
+            })
+            .filter(|part| !matches!(*part, Ty::UNDEFINED | Ty::VOID | Ty::NEVER))
+            .collect()
     }
 
     fn need_number(&mut self, operator: &str, ty: Ty, span: Span) {
@@ -9533,7 +9673,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         source: &Source<'_, 'a>,
     ) {
         let mut written = Vec::new();
-        self.pattern_walk(target, given, value, source, &mut written);
+        self.pattern_walk(target, given, (value, 0), source, &mut written);
         // As TypeScript has it, what a target is after the pattern is not
         // yet known within it.
         for (key, now) in written {
@@ -9541,13 +9681,37 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// What the head of a loop writes, given each of the values of type
+    /// `elem` it goes over, of which `items` are written in place.
+    pub(super) fn each_target(
+        &mut self,
+        target: &AssignmentTarget<'a>,
+        elem: Ty,
+        items: &[&Expression<'a>],
+        source: &Source<'_, 'a>,
+    ) {
+        let before = self.reported();
+        self.pattern_writes(target, elem, None, source);
+        // Each item written in place is held to the keys its target has;
+        // what the target is after is said by all of them.
+        for &item in items {
+            if self.reported() != before {
+                break;
+            }
+            self.unwritten(|checker| {
+                checker.pattern_walk(target, elem, (Some(item), 0), source, &mut Vec::new());
+            });
+        }
+    }
+
     /// `pattern_writes` for `target` or a pattern in it. What each place
-    /// written then holds goes into `written`.
+    /// written then holds goes into `written`. The value is that of the
+    /// elements of `value` from `from` on, where `target` is a rest's.
     fn pattern_walk(
         &mut self,
         target: &AssignmentTarget<'a>,
         given: Ty,
-        value: Option<&Expression<'a>>,
+        (value, from): (Option<&Expression<'a>>, usize),
         source: &Source<'_, 'a>,
         written: &mut Vec<(Key, Ty)>,
     ) {
@@ -9563,7 +9727,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(_)
                     );
                     let part = self.element_at(given, at, element.span(), defaulted);
-                    let value = value.and_then(|value| written_element(value, at));
+                    let value = value.and_then(|value| written_element(value, from + at));
                     self.pattern_part(element, part, value, &source.element(Some(at)), written);
                 }
                 if let Some(rest) = &array.rest {
@@ -9575,7 +9739,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         true => want,
                         false => left,
                     };
-                    self.pattern_walk(&rest.target, left, None, &source.rest(), written);
+                    let source = source.rest();
+                    let start = from + array.elements.len();
+                    if is_pattern(&rest.target) {
+                        self.pattern_walk(&rest.target, left, (value, start), &source, written);
+                        return;
+                    }
+                    let before = self.reported();
+                    self.pattern_walk(&rest.target, left, (None, 0), &source, written);
+                    if let Some(value) = value
+                        && let Some((elem, _)) = self.arena.elem_of(want)
+                    {
+                        let name = self.text(rest.target.span()).to_owned();
+                        for (at, item) in written_rest(value, start) {
+                            if self.reported() != before {
+                                break;
+                            }
+                            let said = Said::Named(format!("{name}[{}]", at - start));
+                            self.excess(item, elem, Ty::ERROR, &said);
+                        }
+                    }
                 }
             }
             AssignmentTarget::ObjectAssignmentTarget(object) => {
@@ -9623,7 +9806,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 if let Some(rest) = &object.rest {
                     let left = self.rest_of(given, &names, rest.target.span());
-                    self.pattern_walk(&rest.target, left, None, &source.rest(), written);
+                    self.pattern_walk(&rest.target, left, (None, 0), &source.rest(), written);
                 }
             }
             target => {
@@ -9657,7 +9840,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 return;
             };
             if is_pattern(target) {
-                self.pattern_walk(target, given, value, source, written);
+                self.pattern_walk(target, given, (value, 0), source, written);
             } else {
                 let place = self.leaf_target(target);
                 self.pattern_place((place, target.span()), None, part, value, written);
@@ -9676,7 +9859,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let default = self.default_value(&it.init, given, Some(want));
         if given == Ty::UNDEFINED {
             let from = Source::of(&it.init);
-            self.pattern_walk(&it.binding, default, Some(&it.init), &from, written);
+            self.pattern_walk(&it.binding, default, (Some(&it.init), 0), &from, written);
             return;
         }
         let held = if matches!(given, Ty::ERROR | Ty::UNKNOWN) {
@@ -9689,7 +9872,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             given
         };
         let from = source.clone().or(&it.init);
-        self.pattern_walk(&it.binding, held, value, &from, written);
+        self.pattern_walk(&it.binding, held, (value, 0), &from, written);
     }
 
     /// Holds `place`, which a pattern writes at `at`, to what it is given:
@@ -9754,19 +9937,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// by: an array written in place is a tuple to an array's pattern, as
     /// TypeScript has it, of what each target takes.
     fn pattern_want(&mut self, target: &AssignmentTarget<'a>) -> Ty {
+        // The targets are read again, and told of, as they are written.
+        self.quiet += 1;
+        let want = self.unwritten(|checker| checker.target_want(target));
+        self.quiet -= 1;
+        want
+    }
+
+    /// What `walk` gives, over what is walked for real beside it: what it
+    /// noted as read and written is forgotten.
+    fn unwritten<T>(&mut self, walk: impl FnOnce(&mut Self) -> T) -> T {
         let facts = self.facts.len();
         let assigned = self.assigned.len();
         let reads = self.context_reads.len();
         let locals = self.written_locals.len();
-        self.quiet += 1;
-        let want = self.target_want(target);
-        self.quiet -= 1;
-        // The targets are read again, and told of, as they are written.
+        let given = walk(self);
         self.facts.truncate(facts);
         self.assigned.truncate(assigned);
         self.context_reads.truncate(reads);
         self.written_locals.truncate(locals);
-        want
+        given
     }
 
     /// `pattern_want`, read as its own walk reads: the error, which takes
@@ -9790,11 +9980,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 if let Some(rest) = &array.rest {
                     let all = self.target_want(&rest.target);
-                    let ty = self.arena.elem_of(all).map_or(Ty::ERROR, |(elem, _)| elem);
-                    elems.push(Elem {
-                        ty,
-                        place: Slot::Rest,
-                    });
+                    match self.arena.kind(all) {
+                        // `[a, ...[b, c]]` takes what `[a, b, c]` does.
+                        Kind::Tuple(tuple) if is_pattern(&rest.target) => {
+                            elems.extend(tuple.elems.iter().cloned());
+                        }
+                        _ => {
+                            let elem = self.arena.elem_of(all);
+                            elems.push(Elem {
+                                ty: elem.map_or(Ty::ERROR, |(elem, _)| elem),
+                                place: Slot::Rest,
+                            });
+                        }
+                    }
                 }
                 self.arena.tuple(elems, false)
             }
@@ -10009,8 +10207,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// `name = …` or `name++`, where `name` is a constant, which
-    /// JavaScript refuses with a `TypeError` where it runs. Whether it is
-    /// one, reported.
+    /// JavaScript refuses with a `TypeError` where it runs, or names a
+    /// QML object or a member of one that is readonly. Whether it is one,
+    /// reported.
     fn constant_write(&mut self, id: &IdentifierReference<'a>) -> bool {
         if self.desugared(id.span.start) {
             return false;
@@ -10041,11 +10240,36 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some("function") => format!(
                     "`{name}` is a function of the root context, which a script calls and does not assign: declare it with `let` in context.d.ts to assign it"
                 ),
-                _ => return false,
+                Some(_) => return false,
+                None => match self.scope_write(id) {
+                    Some(message) => message,
+                    None => return false,
+                },
             },
         };
         self.report(Code::TsReadonly, message, id.span);
         true
+    }
+
+    /// What is said of a write to `id`, a name of the file's QML scope that
+    /// is not written: an object's id, or a readonly member.
+    fn scope_write(&mut self, id: &IdentifierReference<'a>) -> Option<String> {
+        if self.module.is_some() {
+            return None;
+        }
+        let name = id.name.as_str();
+        let resolution = self.c.lookup(name, id.span.start)?;
+        if let Some(Target::Id(_)) = resolution.target
+            && resolution.aimed.is_none()
+            && resolution.roles.is_empty()
+        {
+            return Some(format!(
+                "`{name}` is the id of an object, and always names it: declare a property to hold another"
+            ));
+        }
+        self.scope_member(resolution)?
+            .readonly
+            .then(|| format!("`{name}` is readonly: a script reads it and never writes it"))
     }
 
     /// The word `context.d.ts` declares the root context's `id` with, where
@@ -11041,6 +11265,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     &statement.left,
                     elem,
                     &statement.right,
+                    &written_items(&statement.right),
                     &statement.body,
                     &names,
                 )
@@ -11060,6 +11285,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     &statement.left,
                     Ty::STRING,
                     &statement.right,
+                    &[],
                     &statement.body,
                     &names,
                 )

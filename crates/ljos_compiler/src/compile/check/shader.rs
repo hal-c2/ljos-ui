@@ -53,6 +53,7 @@ impl<O: TypeOracle> Checker<'_, '_, '_, '_, O> {
                 written: Some("var".to_string()),
                 property: true,
                 resets: false,
+                readonly: true,
             },
         );
     }

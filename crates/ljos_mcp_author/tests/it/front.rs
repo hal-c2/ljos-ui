@@ -398,6 +398,29 @@ fn type_lookup_describes_a_type_with_its_chain() {
     );
 }
 
+/// No module exports either type, so Ljós's table calls each by its class
+/// (`QtQuick.PinchEvent`); a handler's author knows it by its name alone.
+/// Qt's table describes neither.
+#[test]
+fn type_lookup_names_what_a_signal_hands_as_a_script_does() {
+    if qt_types::has_qt_table() {
+        return;
+    }
+    let signal = |name: &str, signal: &str| {
+        let info = lookup("QtQuick", name).unwrap();
+        let found = info.signals.iter().find(|s| s.starts_with(signal)).cloned();
+        found.unwrap_or_else(|| panic!("{name}: {:?}", info.signals))
+    };
+    assert_eq!(
+        signal("PinchArea", "pinchStarted("),
+        "pinchStarted(pinch: PinchEvent)"
+    );
+    assert_eq!(
+        signal("Text", "lineLaidOut("),
+        "lineLaidOut(line: TextLine)"
+    );
+}
+
 /// No type of the chain lists them, so an answer without them reads as if
 /// `destroy` were a misspelt name.
 #[test]

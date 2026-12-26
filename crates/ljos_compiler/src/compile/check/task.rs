@@ -192,6 +192,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     written,
                     property: true,
                     resets: false,
+                    readonly: true,
                 },
             );
         }
@@ -226,6 +227,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     written: None,
                     property: false,
                     resets: false,
+                    readonly: false,
                 },
             );
         }
