@@ -93,13 +93,12 @@ pub trait TypeOracle {
     /// property of what `Layout` attaches.
     fn attached(&self, ty: Self::Type) -> Option<Self::Type>;
 
-    /// Whether the type is known to attach nothing, so that `Name.member`
-    /// written on another object is no property. Where this is false and
-    /// [`attached`](Self::attached) has nothing, it may attach what the
-    /// oracle does not describe.
-    fn attaches_nothing(&self, ty: Self::Type) -> bool {
-        self.attached(ty).is_none() && self.members_known(ty)
-    }
+    /// Whether the type attaches nothing, so that `Name.member` written on
+    /// another object is no property. Where this is false and
+    /// [`attached`](Self::attached) has nothing, it attaches what the
+    /// runtime does not build. There is no default: the obvious one, that
+    /// `attached` has nothing, is wrong of such a type.
+    fn attaches_nothing(&self, ty: Self::Type) -> bool;
 
     /// Whether `Type.key`, or `Type.scope.key` with `scope`, is a key of an
     /// enum of the type.
@@ -528,7 +527,7 @@ impl TypeOracle for QtTypeOracle {
 
     fn attaches_nothing(&self, ty: QtType) -> bool {
         // What Qt attaches and Ljós does not build (`StackLayout`) is there.
-        ty.0.attached().is_none() && self.members_known(ty)
+        ty.0.attached().is_none()
     }
 
     fn has_enum_key(&self, ty: QtType, scope: Option<&str>, key: &str) -> bool {

@@ -162,6 +162,19 @@ fn what_is_behind_an_import_is_the_same_with_either_table() {
     assert!(has("QtQuick.Controls.Universal", "Tumbler"));
 }
 
+/// `RowLayout` attaches nothing in Qt. `StackLayout` attaches what Ljós does
+/// not build: only Qt's table knows of it, and Ljós's own says it is nothing.
+#[test]
+fn a_type_that_attaches_what_is_not_built_does_not_attach_nothing() {
+    let qt = QtTypeOracle;
+    let row = qt.module_type("QtQuick.Layouts", "RowLayout").unwrap();
+    assert!(qt.attached(row).is_none());
+    assert!(qt.attaches_nothing(row));
+    let stack = qt.module_type("QtQuick.Layouts", "StackLayout").unwrap();
+    assert!(qt.attached(stack).is_none());
+    assert_eq!(qt.attaches_nothing(stack), !qt_types::has_qt_table());
+}
+
 #[test]
 fn the_table_says_when_it_does_not_list_all_the_members_of_a_type() {
     let qt = QtTypeOracle;

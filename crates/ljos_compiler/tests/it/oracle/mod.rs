@@ -534,6 +534,10 @@ impl TypeOracle for Runtime {
         self.types[ty].attached.and_then(|name| self.named(name))
     }
 
+    fn attaches_nothing(&self, ty: usize) -> bool {
+        self.types[ty].attached.is_none()
+    }
+
     fn has_enum_key(&self, ty: usize, scope: Option<&str>, key: &str) -> bool {
         self.enum_value(ty, scope, key).is_some()
     }

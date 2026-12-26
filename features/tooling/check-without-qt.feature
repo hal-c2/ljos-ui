@@ -299,6 +299,30 @@ Feature: Checking files on a machine that has no Qt
         | What a positioner's items have        | Row.isFirstItem: true             | `Row.isFirstItem` is not a property; did you mean `Positioner.isFirstItem`? `Row` attaches nothing                       | unknown-property |
         | What a view's delegates have          | TreeView.view: null               | `TreeView.view` is not a property; did you mean `TableView.view`? `TreeView` attaches nothing                            | unknown-property |
         | What nothing attaches                 | Item.x: 1                         | `Item.x` is not a property: `Item` attaches nothing                                                                      | unknown-property |
+        | A handler below such a name           | RowLayout.deep.onSparkle: { }     | `RowLayout.deep.onSparkle` is not a property: `RowLayout` attaches nothing                                               | unknown-property |
+        | A name below a handler                | RowLayout.onSparkle.deep: 1       | `RowLayout.onSparkle.deep` is not a property: `RowLayout` attaches nothing                                               | unknown-property |
+
+    # Ljós builds none of it, so it has nothing to say of a name there, not even that Qt lets no file write the property.
+    @qt-table
+    Scenario Outline: <what> that Qt's `StackLayout` attaches is no error with Qt's table
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          <given>
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+      Examples:
+        | what       | given                                   |
+        | A handler  | StackLayout.onIsCurrentItemChanged: { } |
+        | A property | StackLayout.isCurrentItem: true         |
 
     @no-qt-table
     Scenario Outline: <what> given by the name of a type that attaches nothing is a warning without Qt's table
@@ -326,6 +350,9 @@ Feature: Checking files on a machine that has no Qt
         | What a positioner's items have        | Row.isFirstItem: true             | `Row.isFirstItem` is not a property: `Row` attaches nothing in Ljós's table of types                                                              | unknown-property |
         | What a view's delegates have          | TreeView.view: null               | `TreeView.view` is not a property; did you mean `TableView.view`? `TreeView` attaches nothing in Ljós's table of types                            | unknown-property |
         | What nothing attaches                 | Item.x: 1                         | `Item.x` is not a property: `Item` attaches nothing in Ljós's table of types                                                                      | unknown-property |
+        | A handler below such a name           | RowLayout.deep.onSparkle: { }     | `RowLayout.deep.onSparkle` is not a property: `RowLayout` attaches nothing in Ljós's table of types                                               | unknown-property |
+        | A name below a handler                | RowLayout.onSparkle.deep: 1       | `RowLayout.onSparkle.deep` is not a property: `RowLayout` attaches nothing in Ljós's table of types                                               | unknown-property |
+        | What Qt's stack attaches              | StackLayout.isCurrentItem: true   | `StackLayout.isCurrentItem` is not a property: `StackLayout` attaches nothing in Ljós's table of types                                            | unknown-property |
 
     Scenario: A mouse area nobody named is reported as it is with Qt's types
       Given the file "Main.qml":
