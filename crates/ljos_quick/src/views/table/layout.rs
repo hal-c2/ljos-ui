@@ -378,8 +378,14 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         // A row that ends where the content in sight begins is not in
         // sight (qml6); one of no known height may be.
         let reaches = if guess > 0.0 { y + guess > cy } else { y >= cy };
-        let in_sight =
-            cols > 0 && reaches && y <= cy + h.max(0.0) && loaded_rows.len() < MAX_LOADED_ROWS;
+        // Until one row is measured there is nothing to guess the others by,
+        // and a view that starts further down (`contentY: 400`) would have
+        // no row there. The first ones are measured for that, as in qml6.
+        let gauge = !reaches && average == 0.0 && row < MAX_LOADED_ROWS;
+        let in_sight = cols > 0
+            && (reaches || gauge)
+            && y <= cy + h.max(0.0)
+            && loaded_rows.len() < MAX_LOADED_ROWS;
         if in_sight {
             if shown.is_none() {
                 let found = columns_in_sight(e, st, &d, row, &given, &mut widths, sight, col_gap);
@@ -402,7 +408,11 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
                 tall = t;
                 heights[row] = tall;
             }
-            loaded_rows.push(row);
+            if gauge && (tall.is_nan() || y + tall <= cy) {
+                wanted.retain(|i| i / cols != row);
+            } else {
+                loaded_rows.push(row);
+            }
             let measured = heights.iter().filter(|x| !x.is_nan());
             let count = measured.clone().count();
             average = measured.sum::<f64>() / count.max(1) as f64;

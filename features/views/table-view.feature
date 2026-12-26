@@ -166,6 +166,29 @@ Feature: TableView shows a model in rows and columns
       | cells but no room     | 0     | 3     | 50 by 50 | false 50 50 -1 -1   |
       | no cells              | 100   | 0     | 0 by 0   | false 0 0 -1 -1     |
 
+  Scenario Outline: A view that starts <where> shows the rows that are there
+    Given the QML:
+      """qml
+      import QtQuick
+      TableView {
+        id: tv; objectName: "tv"; width: 100; height: 100
+        property string out: ""
+        function go() { out = contentY + "," + contentHeight + " " + topRow + " " + itemAtCell(0, topRow).y }
+        model: 50
+        delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+        <given>
+      }
+      """
+    When the method "go" of "tv" is called
+    Then the property "out" of "tv" is "<out>"
+
+    Examples:
+      | where                 | given                                     | out             |
+      | within a row          | contentY: 30                              | 30,1000 1 20    |
+      | many rows down        | contentY: 400                             | 400,1000 20 400 |
+      | at its item's place   | contentItem.y: -400                       | 400,1000 20 400 |
+      | down by given heights | contentY: 400; rowHeightProvider: r => 40 | 400,2000 10 400 |
+
   Scenario Outline: A delegate with no implicit <what> makes a cell 50 <what>
     Given the QML:
       """qml
