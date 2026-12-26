@@ -1,15 +1,12 @@
 //! `mise run features:lint`: structure, step coverage and phrasing sprawl.
 
-use std::{
-    path::{Path, PathBuf},
-    process::ExitCode,
-};
+use std::{path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
     // A directory given is linted instead of the ledger: scenarios a
     // project keeps beside its own QML are held to the same rules.
     let dir = std::env::args_os().nth(1).map_or_else(
-        || Path::new(env!("CARGO_MANIFEST_DIR")).join("../../features"),
+        || ljos_bdd::checkout::root().join("features"),
         PathBuf::from,
     );
     let steps = ljos_bdd::steps::source();

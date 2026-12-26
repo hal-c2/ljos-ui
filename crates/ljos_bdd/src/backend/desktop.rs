@@ -227,7 +227,7 @@ fn which_picture(taken: &Value, now: &Result<Value>, root: &Result<Value>) -> St
 /// names (its `LJOS_CUA_HOME`), which is the one the application runs on
 /// whatever this process inherited.
 fn sandbox_keyboard(sandbox: &Sandbox, on: bool) -> Result<()> {
-    let script = crate::runner::workspace_root().join("scripts/cua-sandbox.sh");
+    let script = crate::checkout::root().join("scripts/cua-sandbox.sh");
     let told = Command::new(&script)
         .args(["keyboard", if on { "on" } else { "off" }])
         .env("LJOS_CUA_HOME", sandbox.path("LJOS_CUA_HOME")?)

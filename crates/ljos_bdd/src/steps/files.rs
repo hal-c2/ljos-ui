@@ -120,8 +120,8 @@ fn a_file_of_the_example(w: &mut LjosWorld, name: String, id: String) -> StepRes
     if name.starts_with('.') {
         return Err(format!("{name:?} is no file of an example"));
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../examples")
+    let path = crate::checkout::root()
+        .join("examples")
         .join(&id)
         .join(&name);
     let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -176,10 +176,7 @@ fn directory_name(path: &std::path::Path) -> Option<String> {
 }
 
 fn application_files(w: &mut LjosWorld, tree: &str, id: &str, skip: &[&str]) -> StepResult {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join(tree)
-        .join(id);
+    let root = crate::checkout::root().join(tree).join(id);
     stage_tree(w, &root, "", skip)
 }
 
@@ -637,7 +634,7 @@ fn a_served_text_file(w: &mut LjosWorld, name: String, step: &Step) -> StepResul
 // fixture's files.
 #[given(regex = r#"^the system has the folder "([^"]+)" with the files of "([^"]+)"$"#)]
 fn the_system_folder(w: &mut LjosWorld, at: String, from: String) -> StepResult {
-    let from = crate::runner::workspace_root().join("features").join(&from);
+    let from = crate::checkout::root().join("features").join(&from);
     w.each(|b| b.files()?.system_folder(&at, &from))
 }
 
@@ -710,8 +707,8 @@ fn prefixed_streamed_bytes(
 
 /// A file of `features/<dir>`, which the scenarios keep beside themselves.
 pub(super) fn feature_file(dir: &str, name: &str) -> Result<Vec<u8>, String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../features")
+    let path = crate::checkout::root()
+        .join("features")
         .join(dir)
         .join(name);
     std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))

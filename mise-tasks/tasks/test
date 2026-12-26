@@ -529,6 +529,7 @@ done
 # character, not a comma between two).
 glob="$(printf '%s' "$glob" | sed -E 's/\{(([^][{},]|\[[^]]*\])*)\}/\1/g')"
 [ -z "${LEDGER_PID:-}" ] || echo $$ >"$LEDGER_PID"
+[ -z "${LEDGER_CWD:-}" ] || pwd -P >"$LEDGER_CWD"
 # Expanded as a pattern but never split into words, so a space stays in.
 IFS=
 # shellcheck disable=SC2206
@@ -574,6 +575,10 @@ LEDGER_PID="$real/ledger.pid" LJOS_BDD_FEATURES_BIN="$real/ledger" bash mise-tas
 task=$!
 wait "$task" || true
 if [ "$(cat "$real/ledger.pid" 2>/dev/null)" = "$task" ]; then ok "features:run runs the ledger in its own process"; else bad "features:run ran the ledger as $(cat "$real/ledger.pid" 2>/dev/null), not in its own process $task"; fi
+# A ledger another checkout built reads and writes the one it is started in
+# (crates/ljos_bdd/src/checkout.rs), so the task starts it in this one.
+LEDGER_CWD="$real/ledger.cwd" features_run --input "$suite" >/dev/null || true
+if [ "$(cat "$real/ledger.cwd" 2>/dev/null)" = "$(pwd -P)/crates/ljos_bdd" ]; then ok "features:run starts a ledger built elsewhere in this checkout"; else bad "features:run started the ledger in $(cat "$real/ledger.cwd" 2>/dev/null), not in $(pwd -P)/crates/ljos_bdd"; fi
 if out="$(features_run --input "$suite/missing")"; then
   bad "features:run --input of a missing path passed" "$out"
 elif [ "$out" = "features:run: --input $suite/missing is no file or directory" ]; then
