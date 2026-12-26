@@ -1570,6 +1570,10 @@ Ljós file says what it means.
   - A file that does not parse whole is named, and the command fails, with `--check` too. What was
     read is still merged, but nothing is taken out of the catalogue and nothing made obsolete: a
     message that was not found may be in the part that was not read.
+  - What the translator's tools wrote in the file comes back: the header's comments and fields, in
+    their order, and gettext's plural forms (`msgid_plural`, `msgstr[n]`), of which Ljós shows the
+    first. `Language` and `Content-Type` are Ljós's to set, and the fields of its own header are
+    added where they are missing. `ljos migrate --catalogue` keeps the same of a file already there.
   - Places (`#:`) are paths from the catalogue's directory, as in a `.ts` file. A message found in
     several places is one entry with every place.
   - The summary is one line: `is.po: N messages, N new, N translated, N obsolete`. A tree with

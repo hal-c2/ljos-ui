@@ -57,6 +57,12 @@ The rest is in `git log`.
   is in both. The same goes for a signal's argument, a property given to
   `createObject` and `Qt.binding`. `Array.from(list)` makes a copy. A list of
   values (`list<int>`) is copied still.
+- `ljos i18n extract` and `ljos migrate --catalogue` keep what a translator's
+  tools wrote in a `.po` file that is already there: the header's fields and
+  comments, gettext's plural forms and `#|` lines. They set `Language` and
+  `Content-Type`. A blank line in a `.po` file no longer ends a message, as in
+  gettext, and a plural form left out (`msgstr[0]`, then `msgstr[2]`) is an
+  error.
 - Code compiled ahead of time no longer throws where it has no operation for
   what a call gave it: the script does it, so a release build gives the
   value a debug build does. A function or a handler that uses what a native

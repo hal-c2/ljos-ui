@@ -50,7 +50,7 @@ With no catalogue loaded, the label reads `"3 files"`, and `"4 files"` after a p
 
 `ljos check` holds a message to what a catalogue can carry: a form that is not written out cannot be extracted (`i18n-literal`), forms without `other` are reported (`i18n-other`), and a translated text joined to a value with `+` is two messages (`i18n-concat`), whose fix is one message such as `` t`${minutes} minutes ago` ``.
 
-Translators get a PO catalogue with ICU MessageFormat in it, as Lingui writes it: `ljos i18n extract . -o i18n/is.po` writes each message once, with where it is used, its context and its note, and keeps every translation when it runs again. The catalogues of an application sit in `i18n` beside its main file, one file per language: a `.po` file, a Qt `.ts` file or a compiled, memory-mapped `.ljl`. Running the application loads every one of them, and the UI language walks a fallback chain such as `is-IS` → `is` → `en`.
+Translators get a PO catalogue with ICU MessageFormat in it, as Lingui writes it: `ljos i18n extract . -o i18n/is.po` writes each message once, with where it is used, its context and its note, and keeps every translation when it runs again, with the header and the comments your translators' tools wrote. The catalogues of an application sit in `i18n` beside its main file, one file per language: a `.po` file, a Qt `.ts` file or a compiled, memory-mapped `.ljl`. Running the application loads every one of them, and the UI language walks a fallback chain such as `is-IS` → `is` → `en`.
 
 ### Coming from Qt's `qsTr`
 

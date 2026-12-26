@@ -452,6 +452,117 @@ Feature: ljos migrate writes qsTr as a tagged template
       msgstr "Geyma"
       """
 
+  Scenario: The header a translator's tools wrote in the catalogue stays
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item { property string save: qsTr("Save") }
+      """
+    And the file "app_is.ts":
+      """xml
+      <TS version="2.1" language="is">
+      <context><name>Main</name>
+        <message><source>Save</source><translation>Geyma</translation></message></context>
+      </TS>
+      """
+    And the file "is.po":
+      """po
+      # Icelandic translation of the app.
+      msgid ""
+      msgstr ""
+      "Project-Id-Version: app 1.2\n"
+      "Last-Translator: A Translator\n"
+      "Language: is\n"
+      "Plural-Forms: nplurals=2; plural=(n%10!=1 || n%100==11);\n"
+      """
+    When the author runs "ljos migrate --write --catalogue app_is.ts Main.qml"
+    Then the file "is.po" is:
+      """po
+      # Icelandic translation of the app.
+      msgid ""
+      msgstr ""
+      "Project-Id-Version: app 1.2\n"
+      "Last-Translator: A Translator\n"
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "Plural-Forms: nplurals=2; plural=(n%10!=1 || n%100==11);\n"
+      "X-Generator: ljos i18n extract\n"
+
+      msgid "Save"
+      msgstr "Geyma"
+      """
+
+  Scenario: What a translator's tools wrote on a message of the catalogue stays
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+        property string save: qsTr("Save")
+        //: The File menu
+        property string open: qsTr("Open")
+      }
+      """
+    And the file "app_is.ts":
+      """xml
+      <TS version="2.1" language="is">
+      <context><name>Main</name>
+        <message><source>Save</source><translation>Geyma</translation></message>
+        <message><source>Open</source><extracomment>The File menu</extracomment>
+          <translation>Opna</translation></message></context>
+      </TS>
+      """
+    And the file "is.po":
+      """po
+      # As the rest of the desktop says it
+      #. A button
+      #: Other.ljos:7
+      msgid "Open"
+      msgstr "Opna"
+
+      #, fuzzy, c-format
+      #| msgid "Safe"
+      msgid "Save"
+      msgid_plural "Save all"
+      msgstr[0] "Vista"
+      msgstr[1] "Vista allt"
+
+      msgid "%d file"
+      msgid_plural "%d files"
+      msgstr[0] "%d skrá"
+      msgstr[1] "%d skrár"
+      """
+    When the author runs "ljos migrate --write --catalogue app_is.ts Main.qml"
+    Then the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      msgid "%d file"
+      msgid_plural "%d files"
+      msgstr[0] "%d skrá"
+      msgstr[1] "%d skrár"
+
+      # As the rest of the desktop says it
+      #. A button
+      #. The File menu
+      #: Other.ljos:7
+      msgid "Open"
+      msgstr "Opna"
+
+      #, c-format
+      msgid "Save"
+      msgid_plural "Save all"
+      msgstr[0] "Geyma"
+      msgstr[1] "Vista allt"
+      """
+
   Scenario: A translation that shows the values in another order shows each where the translator put it
     `t` numbers a value that is not a name in the order the text shows it,
     so the translation's numbers are the source's.
