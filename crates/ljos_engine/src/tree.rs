@@ -79,6 +79,11 @@ pub trait ItemTree {
         None
     }
 
+    /// The model this one reads ([`ItemModel::reads_from`]).
+    fn reads_from(&self) -> Option<Rc<dyn ItemModel>> {
+        None
+    }
+
     /// The columns every row has.
     fn column_count(&self) -> usize {
         1
@@ -178,6 +183,10 @@ impl ItemModel for TopLevel {
 
     fn set_data(&self, engine: &Engine, row: usize, role: &str, value: &Value) -> bool {
         self.0.set_data(engine, &[row], 0, role, value)
+    }
+
+    fn reads_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.0.reads_from()
     }
 
     fn can_fetch_more(&self) -> bool {

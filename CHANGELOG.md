@@ -88,6 +88,14 @@ The rest is in `git log`.
   `Window`: it leaves that to `visible`, as on Qt. A hidden window told
   `Window.Hidden` stays hidden when its `visible` is set to true; give it
   another `visibility`, or call `show()`.
+- A model that has its rows from itself no longer ends or hangs the program.
+  A `DelegateModel` given a `DelegateModel`, itself or another, has one row,
+  that object, as on Qt; it had the other's rows. What would close a ring
+  through a `SortFilterProxyModel`, a `ComboBox`, a `SearchField` or a header
+  view is not used, with a warning, until it has its rows from elsewhere. A
+  view in a row of a `DelegateModel` counts that model's rows and has no item
+  for them. A model written in Rust that reads another says which in
+  `ItemModel::reads_from` and takes it through an `ljos_engine::RowsGuard`.
 - `StackView.push`, `replace` and `initialItem` with an object among the
   pages that is no page (a `Window`, a `QtObject`) take none of the pages,
   as on Qt, where they took the others. `pushItems` and `replaceCurrentItem`

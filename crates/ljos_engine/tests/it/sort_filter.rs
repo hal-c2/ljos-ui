@@ -185,3 +185,33 @@ fn a_proxy_that_refused_its_model_takes_another() {
     assert_eq!(names(&h, &shown), "abc");
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
+
+/// The proxies are apart again without a word to the one that refused its
+/// model, which takes it then.
+#[test]
+fn a_refused_model_is_taken_once_it_has_its_rows_from_elsewhere() {
+    let h = engine();
+    let root = h.load(&PLAIN.replace(
+        "sorters: [rs]; filters: [vf] }",
+        "sorters: [rs]; filters: [vf] }
+  SortFilterProxyModel { id: over; objectName: \"over\"; model: pm }",
+    ));
+    let e = &h.engine;
+    let (pm, over) = (h.find(root, "pm"), h.find(root, "over"));
+    let shown = e.object_model(pm).expect("the proxy object is a model");
+    let source = h.get(pm, "model");
+
+    h.set(pm, "model", Value::Object(over));
+    assert_eq!(shown.row_count(), 0);
+    let warnings = h.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+
+    h.set(over, "model", source);
+    assert_eq!(names(&h, &shown), "abc");
+
+    // And refused again, with another warning, once it is one of its own.
+    h.set(over, "model", Value::Object(pm));
+    assert_eq!(shown.row_count(), 0);
+    let warnings = h.warnings();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+}

@@ -282,6 +282,14 @@ fn may_get_one(model: &Rc<dyn ItemModel>) -> bool {
     model.delegates_from().is_some()
 }
 
+/// Whether `view` is in an object that shows a row of `model`, or is one.
+/// Making the row there would make the view again in it, and so on; a row
+/// shown elsewhere would be taken from the view that shows this one.
+fn in_own_row(engine: &Engine, model: &Rc<dyn ItemModel>, view: ObjectId) -> bool {
+    matches!(model.delegate_source(), DelegateSource::Component(_))
+        && core::iter::successors(Some(view), |o| engine.owner(*o)).any(|o| model.shows_row_with(o))
+}
+
 impl State {
     /// Whether there are no rows as nothing can make their delegates.
     fn lacks_delegate(&self, model: &Rc<dyn ItemModel>) -> bool {
@@ -795,6 +803,9 @@ impl Shared {
             if let Some(r) = s.state.borrow_mut().rows.get_mut(index) {
                 r.refused = true;
             }
+            return;
+        }
+        if in_own_row(engine, &model, s.owner) {
             return;
         }
         let component = match model.delegate_source() {
@@ -2177,7 +2188,9 @@ impl ViewDelegates {
             Have::Object(o) => return Some((o, Made::Existing)),
             Have::Failed => return None,
             Have::Again(_) | Have::Nothing
-                if s.refused(engine, &model) || s.yielded(engine, &model, index) =>
+                if s.refused(engine, &model)
+                    || s.yielded(engine, &model, index)
+                    || in_own_row(engine, &model, s.owner) =>
             {
                 return None;
             }

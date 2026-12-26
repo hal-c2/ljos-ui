@@ -352,6 +352,9 @@ Keep these details in mind when filtering folders:
 ## Limits and edge cases
 
 - On `DelegateModel`, `rootIndex` and `parts` are not built, nor are `DelegateModelGroup`'s `get`, `create`, and `resolve` methods, or the attached properties named after each group. Ljós has no `Package` type for `parts`. In addition, a delegate of a filtered `DelegateModel` does not carry the index of its row in the underlying model.
+- A `DelegateModel` given another `DelegateModel` as its `model` has one row: that object. To show the other's rows, give the view the other model.
+- A model cannot have its rows from itself, for example through a `SortFilterProxyModel` or a `ComboBox`'s `delegateModel`. The model that would close the ring is not used and Ljós logs a warning. It is used once it has its rows from elsewhere.
+- A view inside a delegate of a `DelegateModel` that shows the same `DelegateModel` has the model's `count` and no items.
 - `XmlListModel` enforces fixed resource limits that are specific to Ljós: 16 MiB per document, 128 levels of nesting, 10,000 rows, 100,000 cells, 1 MiB per value, and 8 MiB of copied text.
 - The XML parser stops at an unknown entity and does not expand custom entities.
 

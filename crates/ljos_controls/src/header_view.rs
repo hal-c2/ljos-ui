@@ -11,11 +11,12 @@
 //! doc.qt.io/qt-6/qml-qtquick-controls-horizontalheaderview.html,
 //! -verticalheaderview, -headerviewdelegate and -tableviewdelegate.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, ItemModel, ItemTree, LjosObject, ModelChange, ObjectId,
-    TreeChange, TreeListener, Value, ljos_impl,
+    Atom, Cx, Engine, EngineError, ItemModel, ItemTree, LjosObject, ModelChange, ObjectId, Reader,
+    RowsGuard, TreeChange, TreeListener, TreeListeners, Value, ljos_impl,
 };
 use ljos_quick::TableView;
 
@@ -167,9 +168,8 @@ impl Default for VerticalHeaderView {
     }
 }
 
-/// A header without a model of its own shows a proxy of its `syncView`'s,
-/// remade when the `syncView` or its model is another; synced, its
-/// `textRole` is `display` unless given.
+/// A header without a model of its own shows a proxy of its `syncView`'s;
+/// synced, its `textRole` is `display` unless given.
 fn start(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     let across = !is_a::<VerticalHeaderView>(e, me);
     bind_default(e, me, HeaderViewBase::TEXT_ROLE.index, move |e| {
@@ -180,13 +180,16 @@ fn start(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         return Ok(());
     }
     let proxy = e.create_native(ProxyObject::default(), Some(me))?;
-    // Without its sections yet the proxy would be a model of one object,
-    // and the header would make a delegate for it.
-    let empty: Rc<dyn ItemTree> = Rc::new(Proxy {
-        source: None,
-        across,
-    });
-    check(e, "header model", e.set_object_tree(proxy, empty));
+    // The proxy has a model before it is shown: without one it would be a
+    // model of one object, and the header would make a delegate for it. That
+    // model stays, as what reads the `syncView`'s model below would start
+    // over at each new one if that is this header's own.
+    let sections = Rc::new(Proxy::new(across));
+    check(
+        e,
+        "header model",
+        e.set_object_tree(proxy, sections.clone()),
+    );
     e.bind(me, TableView::MODEL.index, move |e| {
         if object(e, me, TableView::SYNC_VIEW.index).is_some() {
             Value::Object(proxy)
@@ -201,8 +204,9 @@ fn start(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         e.track_model(&source);
         e.untrack(|| {
             let source = e.plain(&source).as_object().and_then(|o| e.object_model(o));
-            let tree: Rc<dyn ItemTree> = Rc::new(Proxy { source, across });
-            check(e, "header model", e.set_object_tree(proxy, tree));
+            if let Some(model) = e.object_model(proxy) {
+                sections.read_from(e, me, &model, source);
+            }
         });
     })?;
     Ok(())
@@ -217,13 +221,86 @@ pub struct ProxyObject {}
 /// source model, every role of each its number from one. A source that is
 /// no model object (a number, a list) has none.
 struct Proxy {
-    source: Option<Rc<dyn ItemModel>>,
+    source: RefCell<Option<(Rc<dyn ItemModel>, u64)>>,
+    listeners: Rc<TreeListeners>,
+    guard: RowsGuard,
     across: bool,
 }
 
+impl Drop for Proxy {
+    fn drop(&mut self) {
+        if let Some((m, id)) = self.source.get_mut().take() {
+            m.unsubscribe(id);
+        }
+    }
+}
+
 impl Proxy {
+    fn new(across: bool) -> Self {
+        Self {
+            source: RefCell::new(None),
+            listeners: Rc::default(),
+            guard: RowsGuard::default(),
+            across,
+        }
+    }
+
+    fn source(&self) -> Option<Rc<dyn ItemModel>> {
+        self.source.borrow().as_ref().map(|(m, _)| m.clone())
+    }
+
+    /// Heads `source`, the model of the `syncView` of `header`, whose own
+    /// model `me` is. One that has its rows from this header has no
+    /// sections to give it.
+    fn read_from(
+        self: &Rc<Self>,
+        e: &Engine,
+        header: ObjectId,
+        me: &Rc<dyn ItemModel>,
+        source: Option<Rc<dyn ItemModel>>,
+    ) {
+        let reader = Reader {
+            model: me.clone(),
+            object: Some(header),
+            type_name: if self.across {
+                "HorizontalHeaderView"
+            } else {
+                "VerticalHeaderView"
+            },
+            given: "the model of its syncView",
+        };
+        let (weak, own) = (Rc::downgrade(self), Rc::downgrade(me));
+        let source = self.guard.admit(e, source, reader, move |e, m| {
+            if let (Some(p), Some(me)) = (weak.upgrade(), own.upgrade()) {
+                p.read_from(e, header, &me, Some(m));
+            }
+        });
+        if source.is_none() && self.source.borrow().is_none() {
+            return;
+        }
+        let subscribed = source.map(|m| {
+            let listeners = Rc::downgrade(&self.listeners);
+            // Any change to the source may add or take sections.
+            let id = m.subscribe(Rc::new(move |e: &Engine, c: &ModelChange| {
+                let about = matches!(
+                    c,
+                    ModelChange::RowsAboutToBeInserted { .. }
+                        | ModelChange::RowsAboutToBeRemoved { .. }
+                );
+                if let (false, Some(l)) = (about, listeners.upgrade()) {
+                    l.emit(e, &TreeChange::ModelReset);
+                }
+            }));
+            (m, id)
+        });
+        if let Some((m, id)) = self.source.replace(subscribed) {
+            m.unsubscribe(id);
+        }
+        self.listeners.emit(e, &TreeChange::ModelReset);
+    }
+
     fn sections(&self) -> usize {
-        let Some(source) = &self.source else {
+        let Some(source) = self.source() else {
             return 0;
         };
         match (self.across, source.tree()) {
@@ -257,11 +334,12 @@ impl ItemTree for Proxy {
         if self.across { self.sections() } else { 1 }
     }
 
+    fn reads_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.source()
+    }
+
     fn role_names(&self) -> Vec<Atom> {
-        self.source
-            .as_ref()
-            .map(|s| s.role_names())
-            .unwrap_or_default()
+        self.source().map(|s| s.role_names()).unwrap_or_default()
     }
 
     fn data(&self, _: &Engine, path: &[usize], column: usize, role: &str) -> Value {
@@ -278,25 +356,11 @@ impl ItemTree for Proxy {
     }
 
     fn subscribe(&self, listener: TreeListener) -> u64 {
-        let Some(source) = &self.source else {
-            return 0;
-        };
-        // Any change to the source may add or take sections.
-        source.subscribe(Rc::new(move |e: &Engine, c: &ModelChange| {
-            if !matches!(
-                c,
-                ModelChange::RowsAboutToBeInserted { .. }
-                    | ModelChange::RowsAboutToBeRemoved { .. }
-            ) {
-                listener(e, &TreeChange::ModelReset);
-            }
-        }))
+        self.listeners.add(listener)
     }
 
     fn unsubscribe(&self, id: u64) {
-        if let Some(source) = &self.source {
-            source.unsubscribe(id);
-        }
+        self.listeners.remove(id);
     }
 }
 

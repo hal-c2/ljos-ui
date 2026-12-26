@@ -24,7 +24,6 @@
 //! `features/models/sort-filter-proxy-model.feature`.
 
 use crate::collections::{HashMap, HashSet};
-use alloc::format;
 use alloc::rc::Rc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -38,8 +37,7 @@ use crate::error::EngineError;
 use crate::ids::ObjectId;
 use crate::list::LjosList;
 use crate::model::{
-    ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, is_model, models_behind,
-    same_model,
+    ItemModel, ModelChange, ModelListener, ModelListeners, Reader, RowKey, RowsGuard, same_model,
 };
 use crate::value::Value;
 use crate::{LjosObject, ljos_impl};
@@ -333,6 +331,7 @@ struct ProxyState {
     /// What hears of the source's delegates, and the ear it has there.
     heard: Rc<crate::Listeners<crate::DelegateNews>>,
     hears: Cell<u64>,
+    guard: RowsGuard,
 }
 
 impl ProxyState {
@@ -350,6 +349,7 @@ impl ProxyState {
             takers: RefCell::new(HashMap::new()),
             heard: Rc::default(),
             hears: Cell::new(0),
+            guard: RowsGuard::default(),
         })
     }
 
@@ -590,10 +590,7 @@ impl ProxyState {
 
     /// The source the rows are read from. A model the engine knows
     /// (`ListModel`, another proxy, a model written in Rust); a plain
-    /// object is none, as Qt takes only an item model. So is this proxy
-    /// itself, and one that has its rows from it: what either is asked
-    /// or told goes on to its source, and would never end (Qt 6.12.1
-    /// crashes on it).
+    /// object is none, as Qt takes only an item model.
     fn set_source(self: &Rc<Self>, engine: &Engine, value: &Value) {
         let same = self.source_value.borrow().change_equals(value);
         if same && self.source.borrow().is_some() {
@@ -605,15 +602,24 @@ impl ProxyState {
             Value::Undefined | Value::Null | Value::Object(_) => None,
             other => Some(engine.model_from_value(other, self.me.get())),
         };
-        let own = |m: &Rc<dyn ItemModel>| models_behind(m.clone()).any(|m| is_model(&m, &**self));
-        let model = if model.as_ref().is_some_and(own) {
-            if !same {
-                self.warn_of_its_own_rows(engine);
-            }
-            None
-        } else {
-            model
+        self.take_source(engine, model);
+    }
+
+    /// Reads the rows from `model`, but for this proxy itself and one that
+    /// has its rows from it (Qt 6.12.1 crashes on those).
+    fn take_source(self: &Rc<Self>, engine: &Engine, model: Option<Rc<dyn ItemModel>>) {
+        let reader = Reader {
+            model: self.clone(),
+            object: self.me.get(),
+            type_name: "SortFilterProxyModel",
+            given: "its model",
         };
+        let weak = Rc::downgrade(self);
+        let model = self.guard.admit(engine, model, reader, move |e, m| {
+            if let Some(state) = weak.upgrade() {
+                state.take_source(e, Some(m));
+            }
+        });
         let weak = Rc::downgrade(self);
         let subscribed = model.map(|m| {
             let id = m.subscribe(Rc::new(move |e: &Engine, c: &ModelChange| {
@@ -647,16 +653,6 @@ impl ProxyState {
         self.set_order(order, at);
         self.listeners.emit(engine, &ModelChange::ModelReset);
         self.tell_sources(engine, before);
-    }
-
-    fn warn_of_its_own_rows(&self, engine: &Engine) {
-        let me = self.me.get();
-        let at = me.and_then(|o| engine.declared_at(o)).unwrap_or_default();
-        let ty = me.map(|o| engine.warning_type_name(o, "SortFilterProxyModel"));
-        engine.warn(format!(
-            "{at}QML {}: its model has its rows from this one, so it is not used",
-            ty.as_deref().unwrap_or("SortFilterProxyModel")
-        ));
     }
 
     /// Tells the source the proxy had `before` and the one it has now of
@@ -899,6 +895,10 @@ impl ItemModel for ProxyState {
 
     fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
         self.holding(object)?.delegate_shower(engine, object)
+    }
+
+    fn shows_row_with(&self, object: ObjectId) -> bool {
+        self.model().is_some_and(|m| m.shows_row_with(object))
     }
 
     fn keeps_delegate_data(&self) -> bool {

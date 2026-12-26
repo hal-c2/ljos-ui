@@ -24,7 +24,7 @@ use std::rc::{Rc, Weak};
 
 use ljos_engine::{
     Atom, Engine, ItemModel, LjosObject, LjosType, MetaRef, ModelChange, ModelListener,
-    ModelListeners, ObjectId, RowKey, Value,
+    ModelListeners, ObjectId, Reader, RowKey, RowsGuard, Value,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -161,6 +161,7 @@ pub(crate) struct GroupState {
     /// that a write of this telling is not read as the author changing the
     /// item's groups back.
     telling: Cell<bool>,
+    guard: RowsGuard,
 }
 
 impl std::fmt::Debug for GroupState {
@@ -180,6 +181,7 @@ impl Default for GroupState {
             }),
             listeners: Rc::default(),
             telling: Cell::new(false),
+            guard: RowsGuard::default(),
         }
     }
 }
@@ -473,7 +475,19 @@ impl GroupState {
     /// there, and in the ones that take new items for the rows that are
     /// new. Data inserted into a group stays after them.
     pub(crate) fn set_underlying(self: &Rc<Self>, e: &Engine, model: Option<Rc<dyn ItemModel>>) {
+        let reader = Reader {
+            model: self.clone(),
+            object: self.inner.borrow().dm,
+            type_name: "DelegateModel",
+            given: "its model",
+        };
         let weak: Weak<Self> = Rc::downgrade(self);
+        let again = weak.clone();
+        let model = self.guard.admit(e, model, reader, move |e, m| {
+            if let Some(s) = again.upgrade() {
+                s.set_underlying(e, Some(m));
+            }
+        });
         let subscription = model.as_ref().map_or(0, |m| {
             let weak = weak.clone();
             m.subscribe(Rc::new(move |e: &Engine, c: &ModelChange| {
