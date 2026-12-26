@@ -545,7 +545,12 @@ fn lay_out_other_change(e: &Engine, view: ObjectId, st: &ViewState, coming: OpKi
         .as_ref()
         .is_some_and(|op| op.kind != coming);
     if other && st.due.get() {
+        // Rows that come after all went leave the view where it is, as rows
+        // that go after some came do: only the last layout of the turn says
+        // how long the content is.
+        st.between.set(true);
         pass::refresh(e, view);
+        st.between.set(false);
     }
 }
 

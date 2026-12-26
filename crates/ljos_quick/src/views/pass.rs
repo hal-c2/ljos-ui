@@ -30,7 +30,7 @@ use super::fetch::{self, Reads as _};
 use super::state::{Extra, Geo, OnWay, Sent, Slot, Steady, ViewState, average, position_target};
 use super::{
     GridView, ItemView, ListView, Part, ViewAttached, attached_of, changes, current, enrol,
-    grid_flow, orientation, put, section_criteria, stack, state_of, strike,
+    grid_flow, orientation, position, put, section_criteria, stack, state_of, strike,
     vertical_layout_direction, warn,
 };
 use crate::enums::layout_direction;
@@ -127,10 +127,10 @@ pub(crate) fn read_geo(e: &Engine, view: ObjectId, st: &ViewState) -> Geo {
     let margin_begin = n(ItemView::DISPLAY_MARGIN_BEGINNING.index);
     let margin_end = n(ItemView::DISPLAY_MARGIN_END.index);
     let mut g = if st.grid.get() {
-        let cw = n(GridView::CELL_WIDTH.index).max(0.0);
-        let ch = n(GridView::CELL_HEIGHT.index).max(0.0);
+        let cw = n(GridView::CELL_WIDTH.index);
+        let ch = n(GridView::CELL_HEIGHT.index);
         let fit = |space: f64, cell: f64| {
-            if cell > 0.0 && space.is_finite() {
+            if space.is_finite() {
                 ((space / cell).floor() as usize).max(1)
             } else {
                 1
@@ -1883,7 +1883,10 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
             // Content that got shorter here would bring the view inside
             // it, and lay rows out at every place it passes on the way.
             st.laid.set(Some((origin, hi - lo)));
-        } else {
+        } else if !st.between.get() {
+            // Between two changes of a turn the length is not told: the
+            // Flickable would bring the view inside a content that is short
+            // only until the next one.
             put(e, view, dir.origin, Value::Real(origin));
             put(e, view, dir.content, Value::Real(hi - lo));
         }
@@ -1891,23 +1894,24 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
 
     // Where the view is.
     let b = flickable::bounds(e, view, g.main);
+    let before = st.bounds.get();
+    let beside = head + foot + rd(e, view, dir.lead) + rd(e, view, dir.trail);
+    let settled = over.is_none() && !st.between.get();
     if to_begin {
         let begin = if g.reversed { b.max } else { b.min };
         flickable::scroll_to(e, view, g.main, begin);
         st.positioned.set(true);
-        st.bounds.set((b.min, b.max, 0.0));
-    } else if over.is_none() && st.bounds.get() != (b.min, b.max, 0.0) {
+        st.bounds.set((b.min, b.max, beside));
+    } else if settled && before != (b.min, b.max, beside) {
         // The content got shorter, or starts elsewhere: what is past its
         // ends now comes back inside.
-        st.bounds.set((b.min, b.max, 0.0));
+        st.bounds.set((b.min, b.max, beside));
         let inside = b.position.clamp(b.min.min(b.max), b.max);
         if inside != b.position {
             flickable::scroll_to(e, view, g.main, inside);
         }
     }
-    if over.is_none()
-        && let Some((end, at)) = st.at_edge.get()
-    {
+    if settled && let Some((end, at)) = st.at_edge.get() {
         // Rows a method made at an edge take their length after it put
         // the view there: the edge moves, and the view goes with it until
         // they all have one. Moved by anything else, it stays.
@@ -1917,11 +1921,11 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         let kept = (b.position - at).abs() < 0.5;
         if kept && edge != b.position {
             flickable::scroll_to(e, view, g.main, edge);
-            st.bounds.set((b.min, b.max, 0.0));
+            st.bound(&b);
         }
         st.at_edge.set((kept && !settled).then_some((end, edge)));
     }
-    if let Some(sent) = sent {
+    if let Some(sent) = sent.filter(|_| settled) {
         // Whether something else moved it is seen by where this pass found
         // it: the pass may just have brought it back itself, inside a
         // content whose rows have no length yet.
@@ -1944,11 +1948,15 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
             at = to.clamp(b.min.min(b.max), b.max);
             if at != b.position {
                 flickable::scroll_to(e, view, g.main, at);
-                st.bounds.set((b.min, b.max, 0.0));
+                st.bound(&b);
             }
         }
         st.sent
             .set((kept && known.is_none()).then_some(Sent { at, ..sent }));
+    }
+    if settled && !to_begin && !first_pass && (anew.all || beside != before.2) {
+        let tops = slots.iter().map(Slot::top);
+        position::snap_laid(e, view, st, &g, tops, current_span);
     }
     let v_now = match over {
         Some(v) => v,

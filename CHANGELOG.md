@@ -139,6 +139,11 @@ The rest is in `git log`.
   of the change that is in view, each told its own row, as on Qt, and no
   longer for one row alone. Rows out of view run none. An animation of `x` or
   `y` in them that names no `to` ends at the row's place, not at 0.
+- A `ListView` or `GridView` whose rows are cleared and filled again in one turn
+  stays where it was scrolled to; one with a `snapMode` goes to a row's start
+  after its rows were laid out anew, and the end of its content is a place to
+  rest at too. A `GridView` keeps its `cellWidth` and `cellHeight` when they are
+  given 0 or less (#1951).
 - `ljos::accessible::register_accessible_defaults::<T>` gives a native type
   its role, name and description for an assistive technology, with no
   dependency on `ljos_quick`. What the author says with `Accessible` wins.
