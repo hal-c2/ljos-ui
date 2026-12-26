@@ -23,8 +23,9 @@ what keeps it from existing, and how an author picks a point without knowing any
 | `full` | the same, changed by the person using it | the same | everything | yes | the shared runtime and its modules | 114.96 MB, a set with the compiler, measured | the same, with 3D, media and the web engine as files of their own |
 
 - **Tree shaking is close to its end.** Leaving out what a program does not reach has taken hello
-  from 40.3 to 31.7 MB (builds of 2026-12-16 and 2026-12-19). What is left is linked whatever the QML says. A further 4 MB or so can go
-  from `app`, but by making parts optional, not by finding more unreached code (section 3).
+  from 40.3 to 31.7 MB (builds of 2026-12-16 and 2026-12-19). What is left is linked whatever the QML
+  says. A further 4 MB or so can go from `app`, but by making parts optional, not by finding more
+  unreached code (section 3).
 - **Dropping the GPU does not make a small program.** It is worth about 7 % of the file (estimated)
   and about 26 MiB of memory (measured, section 2.2). The step from 32 MB to 10 comes from the other
   end: giving the device path a window.
