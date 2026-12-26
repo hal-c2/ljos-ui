@@ -401,8 +401,9 @@ fn a_handler_of_a_bound_property_runs_inside_its_update() {
     // A picture: its implicit height is placed by the type (here a watch on
     // the source size), not bound. The height follows the implicit height
     // and the source size follows the height. Loading places 60; asking for
-    // 60 places 40, which the height takes; the source size would follow
-    // it, and that is where the loop ends, with the source size kept at 60.
+    // 60 places 40, which the height would take: it is in its update still,
+    // for its change is what the source size took. The loop ends there, with
+    // both kept at 60, as Qt 6.11.2 ends it.
     for eager in [false, true] {
         let g = graph(eager);
         let [implicit, height, source] = props(&g);
@@ -413,10 +414,213 @@ fn a_handler_of_a_bound_property_runs_inside_its_update() {
         g.set(implicit, 60);
         assert_eq!(
             settled(&g, [implicit, height, source]),
-            [40, 40, 60],
+            [40, 60, 60],
             "eager {eager}"
         );
-        assert_eq!(loops(&g), [source], "eager {eager}");
+        assert_eq!(loops(&g), [height], "eager {eager}");
+    }
+}
+
+/// `n`'s handler: adds one to `to` until it is `most`.
+fn stepping(g: &Graph<i64>, n: NodeId, to: NodeId, most: i64) {
+    g.watch(g.root(), n, move |g, _| {
+        let v = g.get(to);
+        if v < most {
+            g.set(to, v + 1);
+        }
+    })
+    .unwrap();
+}
+
+#[test]
+fn a_loop_a_handler_closes_over_a_chain_ends_where_its_change_comes_in() {
+    // x → a → b → c, and c's handler writes what the first, the second or
+    // the last of them reads too. Each is in its update while the handler
+    // runs: the one that reads it keeps its value, the rest agree with it.
+    for eager in [false, true] {
+        for (reads, want) in [(0, [10, 10, 10]), (1, [10, 10, 10]), (2, [10, 10, 10])] {
+            let g = graph(eager);
+            let [x, more, a, b, c] = props(&g);
+            let of =
+                move |g: &Graph<i64>, at, n| g.get(n) + if at == reads { g.get(more) } else { 0 };
+            g.bind(a, move |g| of(g, 0, x)).unwrap();
+            g.bind(b, move |g| of(g, 1, a)).unwrap();
+            g.bind(c, move |g| of(g, 2, b)).unwrap();
+            settled(&g, [a, b, c]);
+            stepping(&g, c, more, 5);
+            g.set(x, 10);
+            assert_eq!(settled(&g, [a, b, c]), want, "eager {eager} reads {reads}");
+            assert_eq!(g.get(more), 1, "eager {eager} reads {reads}");
+            assert_eq!(loops(&g), [[a, b, c][reads]], "eager {eager} reads {reads}");
+            // It follows the next change again.
+            g.set(x, 20);
+            assert_eq!(settled(&g, [a, b, c])[2], 21, "eager {eager} reads {reads}");
+            g.check_invariants().unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_loop_a_handler_closes_ends_at_the_one_of_two_ways_its_change_comes_to() {
+    // x → a → b and x → d → b: b's handler writes what d reads. (Qt runs b,
+    // and its handler, once for each of the two; the loop is d's there too.)
+    for eager in [false, true] {
+        let g = graph(eager);
+        let [x, more, a, d, b] = props(&g);
+        g.bind(a, move |g| g.get(x)).unwrap();
+        g.bind(d, move |g| g.get(x) * 2 + g.get(more)).unwrap();
+        g.bind(b, move |g| g.get(a) + g.get(d)).unwrap();
+        settled(&g, [a, d, b]);
+        stepping(&g, b, more, 5);
+        g.set(x, 10);
+        assert_eq!(settled(&g, [a, d, b]), [10, 20, 30], "eager {eager}");
+        assert_eq!(loops(&g), [d], "eager {eager}");
+    }
+}
+
+#[test]
+fn a_binding_that_changed_before_the_handlers_change_is_not_held() {
+    // b reads a and y. y changes; a had its change before, or gives what it
+    // gave (`y` in it, taken away again), and is in no update: what b's
+    // handler writes that a reads goes through it, and comes back to b.
+    for eager in [false, true] {
+        for same in [false, true] {
+            let g = graph(eager);
+            let [x, y, a, b] = props(&g);
+            g.bind(a, move |g| {
+                g.get(x) + if same { g.get(y).min(0) } else { 0 }
+            })
+            .unwrap();
+            g.bind(b, move |g| g.get(a) + g.get(y)).unwrap();
+            settled(&g, [a, b]);
+            g.set(x, 1);
+            assert_eq!(settled(&g, [a, b]), [1, 1], "eager {eager} same {same}");
+            stepping(&g, b, x, 5);
+            g.set(y, 1);
+            assert_eq!(settled(&g, [a, b]), [2, 2], "eager {eager} same {same}");
+            assert_eq!(loops(&g), [b], "eager {eager} same {same}");
+        }
+    }
+}
+
+#[test]
+fn a_binding_put_on_is_held_while_a_handler_of_what_follows_it_runs() {
+    // Put on at run time its change is what the handler is called for; put
+    // on in a batch, as a document's bindings are, each is a change of its
+    // own, and only the one whose handler runs is in its update.
+    for eager in [false, true] {
+        for batch in [false, true] {
+            let g = graph(eager);
+            let [x, more, a, b] = props(&g);
+            g.set(x, 10);
+            let of_a = move |g: &Graph<i64>| g.get(x) + g.get(more);
+            let of_b = move |g: &Graph<i64>| g.get(a);
+            if batch {
+                g.watch(g.root(), b, move |g, _| g.set(more, 1)).unwrap();
+                g.batch(|| {
+                    g.bind(a, of_a).unwrap();
+                    g.bind(b, of_b).unwrap();
+                });
+                assert_eq!(settled(&g, [a, b]), [11, 10], "eager {eager}");
+                assert_eq!(loops(&g), [b], "eager {eager}");
+            } else {
+                g.bind(b, of_b).unwrap();
+                settled(&g, [b]);
+                g.watch(g.root(), b, move |g, _| g.set(more, 1)).unwrap();
+                g.bind(a, of_a).unwrap();
+                assert_eq!(settled(&g, [a, b]), [10, 10], "eager {eager}");
+                assert_eq!(loops(&g), [a], "eager {eager}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_change_a_type_tells_itself_holds_the_bindings_it_came_through() {
+    // on = want && !item, and active: on. A type that takes the value of
+    // `active` on its way in (a Loader) has written nothing yet when it
+    // makes its item: the loop is where the item is read, not at `active`.
+    for eager in [false, true] {
+        let g = Rc::new(graph(eager));
+        let [want, item, on, active] = props(&g);
+        let weak = Rc::downgrade(&g);
+        g.bind(on, move |g| i64::from(g.get(want) == 1 && g.get(item) == 0))
+            .unwrap();
+        g.bind(active, move |g| {
+            if g.get(on) == 1 {
+                let weak = weak.clone();
+                g.after_evaluation(move || {
+                    let g = weak.upgrade().unwrap();
+                    g.as_change_of(active, || g.set(item, 1));
+                });
+            }
+            // As it was: what it gives goes in from the type.
+            0
+        })
+        .unwrap();
+        settled(&g, [on, active]);
+        g.set(want, 1);
+        assert_eq!(settled(&g, [active, on, item]), [0, 1, 1], "eager {eager}");
+        assert_eq!(loops(&g), [on], "eager {eager}");
+        g.check_invariants().unwrap();
+    }
+}
+
+#[test]
+fn a_loop_through_what_a_type_works_out_ends_at_an_authors_binding() {
+    // x → rect → rows, and the handler of rows changes what rect reads. An
+    // author's rect is where that ends; one its type works out (an item's
+    // childrenRect) is written by it in Qt, and the loop goes on to rows.
+    for eager in [false, true] {
+        for made in [false, true] {
+            let g = graph(eager);
+            let [x, more, rect, rows] = props(&g);
+            let sum = move |g: &Graph<i64>| g.get(x) + g.get(more);
+            if made {
+                g.bind_made(rect, sum).unwrap();
+            } else {
+                g.bind(rect, sum).unwrap();
+            }
+            g.bind(rows, move |g| g.get(rect)).unwrap();
+            settled(&g, [rect, rows]);
+            stepping(&g, rows, more, 5);
+            g.set(x, 10);
+            let (want, at) = if made {
+                ([11, 10], rows)
+            } else {
+                ([10, 10], rect)
+            };
+            assert_eq!(settled(&g, [rect, rows]), want, "eager {eager} made {made}");
+            assert_eq!(g.get(more), 1, "eager {eager} made {made}");
+            assert_eq!(loops(&g), [at], "eager {eager} made {made}");
+            // An author's binding in its place is one again.
+            g.bind(rect, sum).unwrap();
+            settled(&g, [rect, rows]);
+            g.set(more, 0);
+            g.take_diagnostics();
+            g.set(x, 20);
+            settled(&g, [rect, rows]);
+            assert_eq!(loops(&g), [rect], "eager {eager} made {made}");
+        }
+    }
+}
+
+#[test]
+fn a_panicking_handler_lets_go_of_every_binding_it_held() {
+    for eager in [false, true] {
+        let g = graph(eager);
+        let [x, a, b] = props(&g);
+        g.bind(a, move |g| g.get(x)).unwrap();
+        g.bind(b, move |g| g.get(a)).unwrap();
+        settled(&g, [a, b]);
+        g.watch(g.root(), b, |_, v| assert_ne!(*v, 1, "as asked"))
+            .unwrap();
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.set(x, 1)));
+        assert!(ran.is_err(), "eager {eager}");
+        g.set(x, 2);
+        assert_eq!(settled(&g, [a, b]), [2, 2], "eager {eager}");
+        assert_eq!(loops(&g), [], "eager {eager}");
+        g.check_invariants().unwrap();
     }
 }
 
@@ -521,25 +725,27 @@ fn a_held_handler_sees_an_effect_its_write_reaches_through_a_dirty_binding() {
 #[test]
 fn a_held_binding_settles_before_a_handler_queued_ahead_of_it_runs() {
     // a_handler_queued_before_a_held_one_runs_after_it_and_is_no_loop,
-    // with the index's count from a lazy binding the handler leaves dirty
-    // (it writes `wake`); brought up to date as the hold ends, that binding
+    // and the index also reads a lazy binding that the handler leaves dirty
+    // (it writes `wake`), one the change did not come through, for it gave
+    // what it had; brought up to date as the hold ends, that binding
     // writes `side` for the first time, which flushes. The handler queued
     // ahead must not run in that flush: it writes chosen while the index
     // still settles, which would read as the change coming back.
     for eager in [false, true] {
         let g = graph(eager);
-        let [rows, chosen, index, text, wake, side, count] = props(&g);
+        let [rows, chosen, index, text, wake, side, count, same] = props(&g);
         g.set(rows, 2);
         g.set(chosen, 1);
-        g.bind(count, move |g| {
+        g.bind(count, move |g| g.get(rows)).unwrap();
+        g.bind(same, move |g| {
             if g.get(wake) > 0 {
                 g.set(side, 1);
             }
-            g.get(rows)
+            g.get(rows).min(0)
         })
         .unwrap();
         g.bind(index, move |g| {
-            let c = g.get(chosen);
+            let c = g.get(chosen) + g.get(same);
             if c < g.get(count) { c } else { -1 }
         })
         .unwrap();

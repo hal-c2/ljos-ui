@@ -56,9 +56,21 @@ struct Layer<V> {
     hold: bool,
     /// Whose the content is, for an override its owner lets go of.
     giver: Giver,
-    /// What the property's type makes it follow, not an author's binding
-    /// ([`Graph::mark_following`]).
-    following: bool,
+    /// Whose its binding is, when it has one.
+    from: BoundBy,
+}
+
+/// Whose a binding is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BoundBy {
+    /// An author's: written for the property.
+    Author,
+    /// What a type works out for a property of its own
+    /// ([`Graph::bind_made`]).
+    Type,
+    /// What the property's type makes it follow for as long as nothing
+    /// else is given it ([`Graph::mark_following`]).
+    Following,
 }
 
 /// How an override is pushed ([`Graph::push_layer`]).
@@ -502,6 +514,9 @@ struct Node<V> {
 /// ([`entered`]). A flush goes round a loop that no mark follows up to
 /// [`Options::max_reruns_per_flush`] times, and the binding the change came in
 /// at is then one ahead of those behind it.
+///
+/// And whether its last result was a change, one that came of the change it
+/// is marked by ([`Inner::on_the_way_to`]).
 #[derive(Clone, Copy, Default)]
 struct Turns(u8);
 
@@ -516,11 +531,13 @@ impl Turns {
     /// of a Loader whose `active` reads `item`, deleted once the turn ends,
     /// and running for it would start the loop over.
     const LOOPED: u8 = 1 << 6;
-    const ROUND: u8 = 1 << 6;
+    /// Its last result was a change, and nothing marked it since.
+    const CHANGED: u8 = 1 << 5;
+    const ROUND: u8 = 1 << 5;
 
     /// Starts at none, for another flush.
     fn restart(&mut self) {
-        self.0 &= !(Self::ROUND - 1);
+        self.0 &= Self::FIRST | Self::LOOPED;
     }
 
     fn put_on(&mut self, in_batch: bool) {
@@ -550,6 +567,16 @@ impl Turns {
         if !self.first() {
             self.0 = (self.0 & !(Self::ROUND - 1)) | self.with(true);
         }
+        self.0 |= Self::CHANGED;
+    }
+
+    /// Another change reached it: what its last one was is past.
+    fn marked(&mut self) {
+        self.0 &= !Self::CHANGED;
+    }
+
+    fn changed(self) -> bool {
+        self.0 & Self::CHANGED != 0
     }
 
     /// It has run.
@@ -1089,16 +1116,24 @@ impl<V: Clone + 'static> Drop for SettleGuard<'_, V> {
     }
 }
 
-/// Holds a bound property while a handler of its change runs, with the
-/// flush level the handler runs on.
-struct HandlerHold<'g, V: Clone + 'static>(&'g Graph<V>, NodeId, Option<LevelGuard<'g, V>>);
+/// Holds a bound property, and the bindings its change came through, while
+/// a handler of the change runs, with the flush level the handler runs on.
+struct HandlerHold<'g, V: Clone + 'static>(
+    &'g Graph<V>,
+    SmallVec<[NodeId; 2]>,
+    Option<LevelGuard<'g, V>>,
+);
 
 impl<V: Clone + 'static> Drop for HandlerHold<'_, V> {
     fn drop(&mut self) {
         // The hold ends on the handler's level: a write of a source that
         // its end brings up to date flushes only what that write queued,
         // and what waited from before the hold runs once it has ended.
-        self.0.end_handler_hold(self.1);
+        // The property's own first, then what led to it, as Qt's updates
+        // return.
+        for n in core::mem::take(&mut self.1) {
+            self.0.end_handler_hold(n);
+        }
         drop(self.2.take());
     }
 }
@@ -1540,7 +1575,7 @@ impl<V: Clone + 'static> Graph<V> {
                     cover: false,
                     hold: false,
                     giver: Giver::Any,
-                    following: false,
+                    from: BoundBy::Author,
                 },
                 overrides: Overrides::NONE,
                 animated: false,
@@ -1574,7 +1609,7 @@ impl<V: Clone + 'static> Graph<V> {
                         cover: false,
                         hold: false,
                         giver: Giver::Any,
-                        following: false,
+                        from: BoundBy::Author,
                     },
                     overrides: Overrides::NONE,
                     animated: false,
@@ -1807,7 +1842,7 @@ impl<V: Clone + 'static> Graph<V> {
     #[inline(never)]
     fn watched(&self, target: NodeId, handler: &mut dyn FnMut(&Graph<V>, &V)) {
         if let Some(v) = self.try_get(target) {
-            let _hold = self.hold_for_handler(target);
+            let _hold = self.hold_for_handler(target, false);
             self.untrack(|| handler(self, &v));
         }
     }
@@ -1822,25 +1857,33 @@ impl<V: Clone + 'static> Graph<V> {
     /// only makes its property follow ([`Graph::mark_following`]) is no
     /// such binding.
     ///
+    /// So are the bindings the change came through on its way to the
+    /// property ([`Inner::on_the_way_to`]): each is in its update while the
+    /// next takes its value. The loop ends at the one the handler's change
+    /// comes back to first, and the rest agree with what that one keeps.
+    ///
     /// The handler runs on a flush level of its own, so a flush nested in
     /// it runs only what the handler's writes queued. What waited from
     /// before, as another handler of the change that made the binding
     /// update, runs after the handler ends, as Qt sends a signal to its
     /// handlers one after another: the binding is then no longer held, and
     /// what that one changes the binding follows.
-    fn hold_for_handler(&self, target: NodeId) -> Option<HandlerHold<'_, V>> {
+    fn hold_for_handler(&self, target: NodeId, under_way: bool) -> Option<HandlerHold<'_, V>> {
         let mut g = self.inner.borrow_mut();
         let i = &mut *g;
-        let node = i.nodes.get_mut(target)?;
-        let held = matches!(&node.kind, Kind::Property(p) if p.is_bound() && !p.top().following);
-        if !held || node.flags.has(Flags::SETTLING) {
-            return None;
-        }
-        node.flags.set(Flags::SETTLING, true);
-        node.flags.set(Flags::CAME_BACK, false);
-        node.flags.set(Flags::MISSED, false);
+        let mut held = i.on_the_way_to(target, under_way);
+        held.retain(|n| {
+            let node = &mut i.nodes[*n];
+            if node.flags.has(Flags::SETTLING) {
+                return false;
+            }
+            node.flags.set(Flags::SETTLING, true);
+            node.flags.set(Flags::CAME_BACK, false);
+            node.flags.set(Flags::MISSED, false);
+            true
+        });
         drop(g);
-        Some(HandlerHold(self, target, Some(self.handler_level())))
+        (!held.is_empty()).then(|| HandlerHold(self, held, Some(self.handler_level())))
     }
 
     /// Runs `f` as part of the change `target`'s binding is making, as a
@@ -1852,7 +1895,7 @@ impl<V: Clone + 'static> Graph<V> {
     /// itself, as a Behavior does with its `targetValue`. When `target` is
     /// not bound, or its change is held already, `f` simply runs.
     pub fn as_change_of<R>(&self, target: NodeId, f: impl FnOnce() -> R) -> R {
-        let Some(hold) = self.hold_for_handler(target) else {
+        let Some(hold) = self.hold_for_handler(target, true) else {
             return f();
         };
         let lift = hold.2.as_ref().map(|own| self.lift_batches(own));
@@ -1864,7 +1907,8 @@ impl<V: Clone + 'static> Graph<V> {
         r
     }
 
-    /// Ends the hold [`Graph::hold_for_handler`] took on `n`.
+    /// Ends the hold [`Graph::hold_for_handler`] took on `n`, one of those
+    /// it holds.
     fn end_handler_hold(&self, n: NodeId) {
         let (sources, cycle): (SmallVec<[NodeId; 4]>, Vec<NodeId>) = {
             let mut g = self.inner.borrow_mut();
@@ -1928,7 +1972,7 @@ impl<V: Clone + 'static> Graph<V> {
             core::mem::replace(&mut i.ahead, change)
         };
         let _ahead = AheadGuard(self, outer);
-        let hold = self.hold_for_handler(target);
+        let hold = self.hold_for_handler(target, false);
         // Of a property nothing binds, too: what the handler writes
         // flushes only what it queued, and the bindings and handlers the
         // change it is told of reached run after it ends, as in Qt.
@@ -2924,6 +2968,23 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         f: impl FnMut(&Graph<V>) -> V + 'static,
     ) -> Result<(), ReactiveError> {
+        self.bind_from(n, Box::new(f), BoundBy::Author)
+    }
+
+    /// [`Graph::bind`] of what a type works out for a property of its own
+    /// (the `childrenRect` of an item), which Qt's types write when what it
+    /// comes from changes. A change that comes to an author's binding
+    /// through it is held up at that binding and not at this one
+    /// ([`Inner::on_the_way_to`]): a loop ends at what an author wrote.
+    pub fn bind_made(
+        &self,
+        n: NodeId,
+        f: impl FnMut(&Graph<V>) -> V + 'static,
+    ) -> Result<(), ReactiveError> {
+        self.bind_from(n, Box::new(f), BoundBy::Type)
+    }
+
+    fn bind_from(&self, n: NodeId, f: BindingFn<V>, from: BoundBy) -> Result<(), ReactiveError> {
         let dropped = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
@@ -2939,9 +3000,8 @@ impl<V: Clone + 'static> Graph<V> {
             }
             let layer = p.layer_mut(at);
             layer.provenance = Provenance::Bound;
-            layer.following = false;
-            let dropped =
-                core::mem::replace(&mut layer.content, Content::Binding(Some(Box::new(f))));
+            layer.from = from;
+            let dropped = core::mem::replace(&mut layer.content, Content::Binding(Some(f)));
             if !covered {
                 i.make_bound_dirty(n);
             }
@@ -3178,9 +3238,9 @@ impl<V: Clone + 'static> Graph<V> {
             p.animated = false;
             let covered = !cover && p.overrides.last().is_some_and(|layer| layer.cover);
             let mut followed = None;
-            if write && !covered && p.top().following {
+            if write && !covered && p.top().from == BoundBy::Following {
                 let top = p.top_mut();
-                top.following = false;
+                top.from = BoundBy::Author;
                 top.provenance = Provenance::Assigned;
                 followed = Some(core::mem::replace(&mut top.content, Content::Value(None)));
                 i.make_plain(n);
@@ -3207,7 +3267,7 @@ impl<V: Clone + 'static> Graph<V> {
                             cover,
                             hold,
                             giver,
-                            following: false,
+                            from: BoundBy::Author,
                         },
                     );
                     if let Some(v) = active {
@@ -3224,7 +3284,7 @@ impl<V: Clone + 'static> Graph<V> {
                             cover,
                             hold,
                             giver,
-                            following: false,
+                            from: BoundBy::Author,
                         },
                     );
                     if !covered {
@@ -3361,7 +3421,7 @@ impl<V: Clone + 'static> Graph<V> {
                 }
                 let below = p.layer_mut(beneath);
                 below.provenance = removed.layer.provenance;
-                below.following = removed.layer.following;
+                below.from = removed.layer.from;
                 // While a value's layer is on top the value lives in the
                 // node, and it goes on living there.
                 let old = core::mem::replace(&mut below.content, removed.layer.content);
@@ -3738,7 +3798,7 @@ impl<V: Clone + 'static> Graph<V> {
         let mut i = self.inner.borrow_mut();
         match i.nodes.get_mut(n).map(|node| &mut node.kind) {
             Some(Kind::Property(p)) => {
-                p.top_mut().following = true;
+                p.top_mut().from = BoundBy::Following;
                 Ok(())
             }
             Some(_) => Err(ReactiveError::NotAProperty(n)),
@@ -3751,7 +3811,7 @@ impl<V: Clone + 'static> Graph<V> {
     pub fn is_following(&self, n: NodeId) -> bool {
         matches!(
             self.inner.borrow().nodes.get(n).map(|node| &node.kind),
-            Some(Kind::Property(p)) if p.top().following
+            Some(Kind::Property(p)) if p.top().from == BoundBy::Following
         )
     }
 
@@ -5569,7 +5629,10 @@ impl<V: Clone + 'static> Inner<V> {
                     && !node.flags.has(Flags::SETTLING)
                     && matches!(
                         &node.kind,
-                        Kind::Property(p) if p.is_bound() && !p.placed && !p.top().following
+                        Kind::Property(p)
+                            if p.is_bound()
+                                && !p.placed
+                                && p.top().from != BoundBy::Following
                     )
             })
         };
@@ -5641,6 +5704,62 @@ impl<V: Clone + 'static> Inner<V> {
                 Some(Kind::Property(p)) if p.is_bound() && !p.placed
             )
         })
+    }
+
+    /// The bindings of an author's that `target`'s last change came through:
+    /// its own, then those that lead to it and changed in the same change.
+    /// One that this change reached and that gave what it gave before is
+    /// none of them, nor is one that changed in another change of the same
+    /// flush; and what lies behind a property the change was written to is
+    /// not asked, for it has no binding. A value a type works out
+    /// ([`Graph::bind_made`], [`Graph::mark_following`],
+    /// [`Graph::set_placed`]) is gone past. With `under_way` the change is
+    /// still being made: what the binding of `target` gave has not gone in.
+    fn on_the_way_to(&mut self, target: NodeId, under_way: bool) -> SmallVec<[NodeId; 2]> {
+        let mut found = SmallVec::new();
+        let Some(node) = self.nodes.get(target) else {
+            return found;
+        };
+        let Kind::Property(p) = &node.kind else {
+            return found;
+        };
+        if !p.is_bound() {
+            return found;
+        }
+        if p.top().from != BoundBy::Following {
+            found.push(target);
+        }
+        if !under_way && !node.turns.changed() {
+            return found;
+        }
+        let change = node.marked_by;
+        self.tick += 1;
+        let seen = self.tick;
+        let mut next: SmallVec<[NodeId; 4]> = SmallVec::from_slice(&[target]);
+        while let Some(n) = next.pop() {
+            for at in 0..self.nodes[n].sources.len() {
+                let src = self.nodes[n].sources[at].node;
+                let Some(node) = self.nodes.get_mut(src) else {
+                    continue;
+                };
+                let Kind::Property(p) = &node.kind else {
+                    continue;
+                };
+                if node.mark == seen
+                    || node.marked_by != change
+                    || !node.turns.changed()
+                    || !p.is_bound()
+                {
+                    continue;
+                }
+                node.mark = seen;
+                if !p.placed && p.top().from == BoundBy::Author {
+                    found.push(src);
+                }
+                next.push(src);
+            }
+        }
+        found
     }
 
     /// The cycle through `n`: `n`, then one chain of sources that its
@@ -5756,6 +5875,8 @@ impl<V: Clone + 'static> Inner<V> {
         }
         self.waiting_again(n);
         self.mark_observers(n, NodeState::Check);
+        // What it gives is this change's, as what follows from it is.
+        self.nodes[n].marked_by = self.marking;
     }
 
     /// The node was marked while it ran: it is dirty again.
@@ -6247,6 +6368,7 @@ impl<V: Clone + 'static> Inner<V> {
                     // what it waits on still came from the change that
                     // reached it.
                     node.marked_by = self.marking;
+                    node.turns.marked();
                     // An effect is behind a property, which may have been
                     // gone past; a property gone past, past which nothing
                     // waited, has something now.

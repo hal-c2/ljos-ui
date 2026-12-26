@@ -24,7 +24,7 @@ use crate::WriteKind;
 use crate::atom::Atom;
 use crate::delayed_errors::BindingLayer;
 use crate::describe::member_type;
-use crate::engine::{BindingFn, Engine, Free};
+use crate::engine::{BindingFn, By, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::member_aliases::member_refusal;
@@ -806,6 +806,7 @@ impl Engine {
             move |e| e.run_binding(obj, prop, || ValueMembers::run(&members, e, obj, prop)),
             internal,
             free,
+            By::Author,
         )?;
         self.keep_held_place(obj, prop);
         Ok(())
