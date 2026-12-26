@@ -257,7 +257,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 5 errors
       """
 
-  # TypeScript 7.0.2: TS2322 at 1:70, 2:76, 3:60, 4:75, and TS2542 at the first three; the array or
+  # TypeScript 7.0.2: TS2322 at 1:70, 2:76, 3:60, 4:78, and TS2542 at the first three; the array or
   # the string is what is said here. Line 5 is accepted.
   Scenario: A key that may be an element of a readonly array or of a string is refused there, whatever else it may be
     Given the file "keys.ts" without its indentation:
@@ -265,7 +265,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       export function put(a: readonly number[], k: 0 | "toString"): void { a[k] = 1 }
       export function many(a: readonly number[], k: number | "toString"): void { a[k] = 1 }
       export function text(s: string, k: 0 | "toString"): void { s[k] = "a" }
-      export function named(a: readonly number[], k: "at" | "toString"): void { a[k] = 1 }
+      export function named(a: readonly number[], k: "slice" | "toString"): void { a[k] = 1 }
       export function good(a: readonly number[]): void { a["toString"] = () => "" }
       export const count: number = 0
       """
@@ -275,7 +275,7 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       keys.ts:1:70: error: `a` is a readonly number[]: build a new array rather than change it [ts-readonly]
       keys.ts:2:76: error: `a` is a readonly number[]: build a new array rather than change it [ts-readonly]
       keys.ts:3:60: error: `s` is a string: build a new string rather than change it [ts-readonly]
-      keys.ts:4:75: error: `a[k]` is a function; this gives it a number [ts-assign-type]
+      keys.ts:4:78: error: `a[k]` is a function; this gives it a number [ts-assign-type]
       2 files, 4 errors, 0 warnings
       ljos: 4 errors
       """
