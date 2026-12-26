@@ -409,6 +409,10 @@ pub(crate) struct HostState {
     connect_installed: Cell<bool>,
     /// The class of a global with constants ([`JsHost::set_namespace`]).
     namespace_class: rquickjs::qjs::JSClassID,
+    /// Those globals, in the order they were made. A script can put
+    /// something else under the name, and what is made over one later is
+    /// over the one the host made all the same.
+    namespaces: RefCell<Vec<Persistent<Object<'static>>>>,
     /// The functions of [`JsHost::set_global_function`], by the `magic`
     /// QuickJS calls them with.
     globals: RefCell<Vec<HostFn>>,
@@ -1981,6 +1985,7 @@ impl Drop for JsHost {
         self.state.by_object.borrow_mut().clear();
         self.state.color.borrow_mut().take();
         self.state.owned_face.borrow_mut().take();
+        self.state.namespaces.borrow_mut().clear();
         self.state.kinds.borrow_mut().clear();
         self.state.globals.borrow_mut().clear();
     }
@@ -2199,6 +2204,7 @@ impl JsHost {
             handler_class,
             connect_installed: Cell::new(false),
             namespace_class,
+            namespaces: RefCell::default(),
         });
         // SAFETY: the context is alive; the raw accessors read it back as a
         // `Weak` (raw_state), and `Drop` takes it out before the context goes.

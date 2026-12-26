@@ -2950,8 +2950,127 @@ fn a_member_over_a_namespaces_takes_its_place() {
     );
     assert_eq!(
         eval_text(&host, &src),
-        "file|global|true|true|true|read|made,late,now,more|made,late,now|1|true|false|made,now,after,more"
+        "file|global|true|true|true|read|late,now,made,more|made,late,now|1|true|false|now,after,made,more"
     );
+}
+
+/// What a script puts on an object over a namespace is an ordinary property
+/// from then on: a write goes to its setter, a definition leaves what it
+/// does not name as it is, a frozen one is refused, and with it deleted the
+/// namespace's is there again.
+#[test]
+fn a_member_over_a_namespaces_is_an_ordinary_property() {
+    let host = with_namespace();
+    let src = "(() => { 'use strict';
+        const o = over(), heard = [], at = [];
+        const thrown = (f) => { try { f(); return 'done'; } catch (e) { return e.name; } };
+        const flags = (n) => { const d = Object.getOwnPropertyDescriptor(o, n);
+          return [d.writable, d.enumerable, d.configurable].map(Number).join(''); };
+        Object.defineProperty(o, 'made', {
+          get() { return 'kept'; }, set(v) { heard.push(v); }, configurable: true });
+        o.made = 1; o.made = 2;
+        at.push(heard.join('+'), o.made);
+        at.push(delete o.made, o.made, Object.hasOwn(o, 'made'));
+        o.made = 'mine';
+        at.push(o.made, delete o.made, o.made, delete o.made, o.made, N.made);
+        Object.defineProperty(o, 'made', { value: 3, writable: false, enumerable: false });
+        at.push(flags('made'), thrown(() => { o.made = 4; }));
+        Object.defineProperty(o, 'made', { value: 5 });
+        at.push(o.made, flags('made'));
+        Object.defineProperty(o, 'made', { value: 6, configurable: false });
+        at.push(thrown(() => { delete o.made; }), o.made, N.made);
+        return at.join(); })()";
+    assert_eq!(
+        eval_text(&host, src),
+        "1+2,kept,true,global,true,mine,true,global,true,global,global,\
+         001,TypeError,5,001,TypeError,6,global"
+    );
+}
+
+/// A hidden function is an ordinary member but for the listings: a script
+/// writes, defines and deletes it, on the namespace and on an object over
+/// it, and puts it back. One of the object's own is no more enumerable, and
+/// is an own name of it, as any property that is not enumerable.
+#[test]
+fn a_hidden_function_is_a_member_a_script_may_change() {
+    for o in ["N", "over()"] {
+        let host = with_namespace();
+        let (gone, own) = if o == "N" {
+            ("undefined", "made")
+        } else {
+            ("function", "made; made,make")
+        };
+        let src = format!(
+            "(() => {{ 'use strict'; {LISTINGS}
+               N.make = () => 'made'; unlist('make');
+               const o = {o}, at = [listed(o)];
+               o.make = () => 'mine';
+               at.push(o.make(), listed(o));
+               at.push(delete o.make, typeof o.make);
+               Object.assign(o, {{ make: () => 'again' }});
+               at.push(o.make());
+               Object.defineProperty(o, 'make', {{ value: 7, enumerable: true, configurable: true }});
+               at.push(o.make, Object.keys(o).includes('make'), N.hidden);
+               return at.join('|'); }})()"
+        );
+        assert_eq!(
+            eval_text(&host, &src),
+            format!("made|mine|{own}|true|{gone}|again|7|true|1"),
+            "{o}"
+        );
+    }
+}
+
+/// `Object.seal` and `Object.freeze` stop a namespace and an object over one
+/// as any object: no error, no write, definition or `delete` after it, and
+/// all it has still there.
+#[test]
+fn a_namespace_can_be_sealed_and_frozen() {
+    for o in ["N", "over()"] {
+        for (how, asked) in [("seal", "isSealed"), ("freeze", "isFrozen")] {
+            let host = with_namespace();
+            let src = format!(
+                "(() => {{ 'use strict'; {LISTINGS}
+                   N.make = () => 'made'; unlist('make');
+                   const o = {o}, before = listed(o);
+                   const thrown = (f) => {{ try {{ f(); return 'done'; }} catch (e) {{ return e.name; }} }};
+                   const at = [Object.{how}(o) === o, Object.{asked}(o), Object.isExtensible(o)];
+                   at.push(thrown(() => {{ o.more = 1; }}));
+                   at.push(thrown(() => {{ delete o.made; }}));
+                   at.push(thrown(() => {{ delete o.make; }}));
+                   at.push(thrown(() => {{ Object.defineProperty(o, 'made', {{ enumerable: false }}); }}));
+                   at.push(o.made, o.make(), o.Two, o.Two, o.hidden, listed(o) === before);
+                   if ('{how}' === 'freeze') {{
+                     at.push(thrown(() => {{ o.made = 1; }}), thrown(() => {{ o.make = 1; }}), o.made, o.make());
+                   }}
+                   return at.join(); }})()"
+            );
+            let mut expected = "true,true,false,TypeError,TypeError,TypeError,TypeError,\
+                 global,made,2,2,1,true"
+                .to_owned();
+            if how == "freeze" {
+                expected += ",TypeError,TypeError,global,made";
+            }
+            assert_eq!(eval_text(&host, &src), expected, "{how} {o}");
+        }
+    }
+}
+
+/// What a script puts under the namespace's name is no namespace: an object
+/// made over one later is over the host's, and what is hidden later is
+/// hidden in it.
+#[test]
+fn a_replaced_name_leaves_the_namespace_to_what_is_made_over_it() {
+    let host = with_namespace();
+    let src = format!(
+        "(() => {{ {LISTINGS}
+           const real = N; globalThis.N = {{ made: 'other', Two: 0 }};
+           const o = over();
+           const at = [o.made, o.Two, listed(o)];
+           unlist('made');
+           return [...at, listed(o), listed(real), listed(N)].join('|'); }})()"
+    );
+    assert_eq!(eval_text(&host, &src), "global|2|made|||made,Two");
 }
 
 /// The signal of a member that is no property of the object's is read by
@@ -2965,13 +3084,19 @@ fn a_signal_is_read_by_its_id() {
         .load_module(
             "signal.js",
             "export function f(o) { return [typeof signalOf(o, 7), typeof signalOf(o, 7).connect,\n\
-               typeof signalOf({}, 7), typeof signalOf(null, 7)].join(); }",
+               typeof signalOf({}, 7), typeof signalOf(null, 7)].join(); }\n\
+             export function g() { const a = []; a.push(a); return typeof signalOf(a, 7); }",
         )
         .unwrap();
     assert_eq!(
         host.call(m.function("f").unwrap(), &[JsValue::Object(1)])
             .unwrap(),
         JsValue::String("function,function,undefined,undefined".into())
+    );
+    // What is no object of the host's is not read to find that out.
+    assert_eq!(
+        host.call(m.function("g").unwrap(), &[]).unwrap(),
+        JsValue::String("undefined".into())
     );
 }
 

@@ -7223,6 +7223,16 @@ static inline JSShapeProperty *find_own_property1(JSObject *p, JSAtom atom)
     return NULL;
 }
 
+/* Ljós: whether an object keeps a property of the name itself, which its
+   class is not asked about: what a class that answers for names has to know
+   to leave alone those a script put on the object. */
+int JS_KeepsProperty(JSValueConst obj, JSAtom prop);
+int JS_KeepsProperty(JSValueConst obj, JSAtom prop)
+{
+    return JS_VALUE_GET_TAG(obj) == JS_TAG_OBJECT &&
+        find_own_property1(JS_VALUE_GET_OBJ(obj), prop) != NULL;
+}
+
 static inline JSShapeProperty *find_own_property(JSProperty **ppr,
                                                  JSObject *p,
                                                  JSAtom atom)
