@@ -1090,8 +1090,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// A type a native member is written with, as the module that declares
     /// the member names it: a file's own `component Item` does not make
-    /// `nextItemInFocusChain` give one. A name no such module has is looked
-    /// up as the file would.
+    /// `nextItemInFocusChain` give one. A name no such module has is a class
+    /// of the table (`QtQuick.TextLine`, Qt's `QQuickDragEvent`), else it is
+    /// looked up as the file would.
     fn native_written(&mut self, written: &str, from: O::Type, types: &Types<'_, O>) -> Ty {
         if let Some(inner) = written
             .strip_prefix("list<")
@@ -1121,6 +1122,16 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     return self.object_ty(&QKind::Builtin(ty));
                 }
             }
+        }
+        // After the names: `QtObject` is also Qt's class of the `Qt`
+        // singleton. A class with no QML name (`QModelIndex`) stays unknown:
+        // Qt describes little of what a script may read of one.
+        if let Some(ty) = oracle
+            .type_of_class(written)
+            .filter(|&ty| oracle.name(ty) != written)
+        {
+            let ty = self.qml_value(ty);
+            return self.object_ty(&QKind::Builtin(ty));
         }
         self.written(written, false, types)
     }

@@ -632,6 +632,10 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    fn type_of_class(&self, class: &str) -> Option<EngineType> {
+        QtTypeOracle.type_of_class(class).map(EngineType::Qt)
+    }
+
     fn signal_types(&self, ty: EngineType, name: &str) -> Option<Vec<String>> {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.signal_types(ty, name),

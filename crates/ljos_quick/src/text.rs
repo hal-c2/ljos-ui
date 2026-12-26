@@ -16,6 +16,7 @@ mod links;
 mod rich;
 mod scope;
 
+pub use lines::TextLine;
 pub use rich::RichHandle;
 pub(crate) use rich::{editor_css_color, editor_image, table_frame};
 pub use scope::SelectionScope;

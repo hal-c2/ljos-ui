@@ -5902,7 +5902,7 @@ module Ljos.Ui
 		signal linkActivated link:string
 		signal linkHovered link:string
 		signal contentSizeChanged
-		signal lineLaidOut line:TextLine
+		signal lineLaidOut line:QtQuick.TextLine
 		method forceLayout
 		method linkAt returns:string
 	type Ljos.Ui.TextFlag TextFlag
@@ -9015,10 +9015,10 @@ module QtQuick
 	type QtQuick.PinchArea PinchArea
 		prototype QtQuick.Item named
 		prop pinch QtQuick.Pinch named pointer readonly
-		signal pinchStarted pinch:PinchEvent
-		signal pinchUpdated pinch:PinchEvent
-		signal pinchFinished pinch:PinchEvent
-		signal smartZoom pinch:PinchEvent
+		signal pinchStarted pinch:QtQuick.PinchEvent
+		signal pinchUpdated pinch:QtQuick.PinchEvent
+		signal pinchFinished pinch:QtQuick.PinchEvent
+		signal smartZoom pinch:QtQuick.PinchEvent
 	type QtQuick.PinchHandler PinchHandler
 		prototype QtQuick.PointerHandler named
 		prop minimumPointCount QtQml.int named
@@ -9753,7 +9753,7 @@ module QtQuick
 		signal linkActivated link:string
 		signal linkHovered link:string
 		signal contentSizeChanged
-		signal lineLaidOut line:TextLine
+		signal lineLaidOut line:QtQuick.TextLine
 		method forceLayout
 		method linkAt returns:string
 	type QtQuick.TextDocument TextDocument
@@ -10819,6 +10819,33 @@ module QtQuick
 		signal widthChanged
 		signal heightChanged
 		signal visibilityChanged
+	type QtQuick.PinchEvent PinchEvent
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop center QtQml.point named readonly
+		prop startCenter QtQml.point named readonly
+		prop previousCenter QtQml.point named readonly
+		prop scale QtQml.real named readonly
+		prop previousScale QtQml.real named readonly
+		prop angle QtQml.real named readonly
+		prop previousAngle QtQml.real named readonly
+		prop rotation QtQml.real named readonly
+		prop point1 QtQml.point named readonly
+		prop point2 QtQml.point named readonly
+		prop startPoint1 QtQml.point named readonly
+		prop startPoint2 QtQml.point named readonly
+		prop pointCount QtQml.int named readonly
+		prop accepted QtQml.bool named
+	type QtQuick.TextLine TextLine
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop number QtQml.int named readonly
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop width QtQml.real named
+		prop height QtQml.real named
+		prop implicitWidth QtQml.real named readonly
+		prop isLast QtQml.bool named readonly
 	type QtQuick.SafeMargins SafeMargins
 		is uncreatable
 		prop left QtQml.real named readonly

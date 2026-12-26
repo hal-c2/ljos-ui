@@ -247,7 +247,7 @@ pub use text::{
     font_info, set_text_engine, set_text_engine_later, shown_text_style, text_engine,
     text_engine_in_use, text_style, texts_measured,
 };
-pub use text::{RichHandle, SelectionScope};
+pub use text::{RichHandle, SelectionScope, TextLine};
 pub use text_input::{
     AccessibleTextAction, Clipboard, DoubleValidator, ImeGeometry, ImeState, ImeText, IntValidator,
     PlatformTextInput, RegularExpressionValidator, TextEdit, TextEditor, TextInput,

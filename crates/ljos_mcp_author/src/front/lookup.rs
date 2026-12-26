@@ -282,7 +282,10 @@ fn argument(name: &str, ty: &str) -> String {
     if ty.is_empty() {
         return name.to_owned();
     }
-    let known = qml_value_name(ty);
+    // Ljós's table calls a type no module exports by its class, which has a
+    // dot (`QtQuick.PinchEvent`).
+    let class = ty.contains('.').then(|| qt_types::type_of_class(ty));
+    let known = qml_value_name(ty).or_else(|| class.flatten().map(label));
     format!("{name}: {}", known.unwrap_or(ty))
 }
 
