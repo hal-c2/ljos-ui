@@ -256,6 +256,75 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output does not mention "localstorage"
 
+    Scenario: A program with Ljós's motion and no control links no control
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Design
+        Rectangle {
+          NumberAnimation on opacity { duration: Motion.enterSmall }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --list-parts"
+      Then the command exits with status 0
+      And the command's output mentions "links controls::DESIGN for Ljos.Design.Motion"
+      And the command's output does not mention "controls::CONTROLS"
+      And the command's output does not mention "styles::STYLES"
+
+    Scenario Outline: What a program reads of its <what> links no control
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        <import>
+        <root> {
+          <reads>
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --list-parts"
+      Then the command exits with status 0
+      And the command's output does not mention "controls::CONTROLS"
+
+      Examples:
+        | what         | import                  | root   | reads                                          |
+        | window       | import QtQuick.Window   | Window | title: "Clock"                                 |
+        | screen       | import QtQuick.Window   | Item   | width: Screen.width                            |
+        | application  | import QtQuick.Window   | Item   | visible: Application.state === Qt.ApplicationActive |
+        | system menus | import Qt.labs.platform | Item   | MenuBar { Menu { title: "File" } }             |
+
+    Scenario: A build says which parts it links, and what asked for each
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import Ljos.Design
+        ApplicationWindow {
+          Button { text: "Click"; width: Motion.enterSmall }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --list-parts"
+      Then the command exits with status 0
+      And the command's output mentions "links controls::CONTROLS for QtQuick.Controls.Basic.ApplicationWindow, QtQuick.Controls.Basic.Button"
+      And the command's output mentions "links controls::DESIGN for Ljos.Design.Motion"
+
+    Scenario: The parts linked are counted when no list is asked for
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "of the toolkit its QML reaches (--list-parts lists them)"
+      And the command's output does not mention "controls::CONTROLS"
+
+    Scenario: A large part linked for one of its types is named without being asked
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          Label { text: "Click" }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "links controls::CONTROLS for QtQuick.Controls.Basic.Label alone, of its"
+
     Scenario: What a shaken build left out is named when asked for
       Given the file "Main.qml":
         """qml

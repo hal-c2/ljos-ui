@@ -15,6 +15,7 @@
 #USAGE flag "--list-styles" help="Also list the style files the build carries"
 #USAGE flag "--list-files" help="Also list the files beside the QML the build leaves out (without it, they are counted)"
 #USAGE flag "--list-code" help="Also list the components and exports the build drops (without it, they are counted)"
+#USAGE flag "--list-parts" help="Also list the parts of the toolkit the build links and what asked for each (without it, they are counted, and only a large part linked for one of its types is named)"
 #USAGE flag "--locale <locale>" help="Carry the catalogue (i18n/*.po, *.ts, *.ljl) of this locale (de, pt_BR) and leave out the others', which the program names when its UI language would use one; without it every language's is carried; may be given again"
 #USAGE flag "--subset-font <pattern>" help="Cut this font (fonts/icons.ttf, fonts/*.ttf) to the characters the QML and its catalogues write out; one whose glyphs are drawn other than by character is kept whole, and the report says why; may be given again"
 #USAGE flag "--strip-docs" help="Drop the files' /// descriptions from the pack, as a shaken build does unless told --keep-docs; the inspector keeps them"
@@ -39,7 +40,7 @@ dir=. root=Main title="" triple="" features=() out="" dry=false profile="" repor
 # --no-js.
 js=auto
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
-list_code=false docs=""
+list_code=false list_parts=false docs=""
 locales=() subset_fonts=() update_for="" update_key="" sign=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -73,6 +74,7 @@ while [ $# -gt 0 ]; do
     --list-styles) list_styles=true ;;
     --list-files) list_files=true ;;
     --list-code) list_code=true ;;
+    --list-parts) list_parts=true ;;
     --strip-docs) docs="strip" ;;
     --keep-docs) docs="keep" ;;
     --profile) profile="${2:?--profile needs a name}"; shift ;;
@@ -243,11 +245,13 @@ for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset
 # need (`needs network, regex`, `needs nothing`; every one for a build that
 # does not shake), the style the QML is compiled for (`style: Basic`, or
 # `carries every style`), for a build that shakes the style files it
-# carries, the files beside the QML it leaves out (`leaves out
-# img/old.png`, `leaves out no files`, or `carries every file`), where
-# a path it cannot see is computed (`computed: Main.qml:4:27 …`) or a
-# picture's format is not known before it runs (`decodes its own: …`,
-# `from the network: …`), and the
+# carries, each part of the toolkit it links and what asked for it (`links
+# controls::DESIGN for Ljos.Design.Motion`; a large part linked for one
+# type ends in `alone, of its 90 types`), the files beside the QML it
+# leaves out (`leaves out img/old.png`, `leaves out no files`, or `carries
+# every file`), where a path it cannot see is computed (`computed:
+# Main.qml:4:27 …`) or a picture's format is not known before it runs
+# (`decodes its own: …`, `from the network: …`), and the
 # components and exports it drops (`drops Main.qml Old, logic.lts cube`,
 # `drops no components or exports`, or `keeps every component and
 # export`), what it carries of the catalogues (`carries catalogues de (12
@@ -258,6 +262,7 @@ for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset
 # line is not always there.
 reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot tell what $dir reaches"
 reaches="" needs="" style="" carries="" files="" computed=() code="" catalogues="" fonts="" js_line=""
+links=()
 while IFS= read -r line; do
   case "$line" in
     # A root that reaches nothing prints a bare `reaches`.
@@ -272,6 +277,7 @@ while IFS= read -r line; do
     "keeps every component and export" | "drops "*) code="$line" ;;
     "carries catalogues "* | "carries no catalogues"*) catalogues="$line" ;;
     "subsets "* | "keeps "*" whole"*) fonts="$line" ;;
+    "links "*) links+=("$line") ;;
     "carries "*) carries="$line" ;;
   esac
 done <<<"$reach_out"
@@ -279,6 +285,22 @@ echo "reaches $reaches"
 [ -z "$needs" ] || echo "$needs"
 [ -z "$style" ] || echo "$style"
 if [ "$list_styles" = true ] && [ -n "$carries" ]; then echo "$carries"; fi
+# The parts linked are counted, and listed when asked. A large one linked
+# for one of its types is always named: that type may belong in a part of
+# its own, and the program pays for the rest until it is.
+counted=0
+for line in ${links[@]+"${links[@]}"}; do
+  if [ "$list_parts" = true ] || [[ "$line" == *" alone, of its "*" types" ]]; then
+    echo "$line"
+  else
+    counted=$((counted + 1))
+  fi
+done
+if [ "$counted" -gt 0 ]; then
+  if [ "$counted" = 1 ]; then noun="part"; else noun="parts"; fi
+  if [ "$counted" -lt ${#links[@]} ]; then noun="more $noun"; fi
+  echo "links $counted $noun of the toolkit its QML reaches (--list-parts lists them)"
+fi
 # The files left out are many in a picture-heavy program: counted, and
 # listed when asked.
 case "$files" in

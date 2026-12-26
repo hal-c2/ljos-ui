@@ -169,7 +169,7 @@ use ljos_front::project::ControlsStyle;
 pub use self::catalogs::Catalogues;
 pub use self::fonts::Fonts;
 pub use self::js_engine::JsEngine;
-pub use self::shake::{Crate, Registration, Shake};
+pub use self::shake::{Crate, Link, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
 use crate::compile::{OnError, compile_styled, compile_styled_with_oracle};
@@ -2039,6 +2039,20 @@ impl Options {
         oracle: &O,
     ) -> Registration {
         self.closure(engine, reach, oracle).registration
+    }
+
+    /// Why this build keeps each part of the standard modules that not
+    /// every program has, for `reach`: what a build's report prints, so
+    /// that a part kept for one type of it ([`Link::alone`]) is seen. None
+    /// for a build that does not shake. `engine` has every module the QML
+    /// was compiled against.
+    pub fn links<O: ljos_front::TypeOracle>(
+        &self,
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &O,
+    ) -> Vec<Link> {
+        self.closure(engine, reach, oracle).links
     }
 
     /// What `source`'s files, compiled from `dirs` against `oracle`,

@@ -409,6 +409,17 @@ The rest is in `git log`.
   any more. Without them a request fails naming `--with network`, a
   `RegularExpressionValidator` accepts everything and Markdown is shown as
   plain text, each with a warning that names its feature.
+- A program with no control links no control where it reads `Application`,
+  `Screen` or a window's properties, or uses `Ljos.Design`'s motion, which
+  reads `Application`. Those types are a part of their own now
+  (`controls::WINDOW`) that every program has, so `App` and
+  `Qt.application` are there without the controls too. The system's menus
+  are another (`controls::PLATFORM_MENUS`), linked when they are used. A
+  program that registers parts by name in place of the `modules.rs` its
+  build writes adds `controls::WINDOW` when it leaves the controls out.
+  `ljos check --reaches` says which parts a build links and what asked for
+  each, as `mise run bundle --list-parts` does, and `bundle` always names a
+  large part linked for one of its types.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

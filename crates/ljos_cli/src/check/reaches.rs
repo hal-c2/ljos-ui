@@ -14,6 +14,11 @@
 //! whose address on the network names no format. Then what the build carries of the
 //! controls' styles (§6.4): `style: Basic` and the style files its QML
 //! reaches, or `carries every style` for a build that does not shake.
+//! Then, for a build that shakes, each part of the toolkit it links that
+//! not every program has, with the types and parts outside it that asked
+//! for it: `links controls::DESIGN for Ljos.Design.Motion`, or, where one
+//! type brings in a large part, `links controls::CONTROLS for
+//! QtQuick.Controls.Button alone, of its 90 types`.
 //! Then what it leaves out of the files beside its QML (§7, S6): `leaves
 //! out img/old.png, fonts/title.ttf`, `leaves out no files`, or `carries
 //! every file` for a build that does not shake. When it leaves any out,
@@ -167,6 +172,9 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     // A build that carries every style has said so once.
     if carried != Carried::Every {
         outln!("{}", carried.files_line());
+    }
+    for link in options.links(&engine, &reach, &oracle) {
+        outln!("{link}");
     }
     let files = options
         .carried_files(&[dir.as_path()], &reach)
