@@ -3402,7 +3402,10 @@ wrap_dev_tools_message_observer! {
             let result: Json = result
                 .and_then(|r| serde_json::from_slice(r).ok())
                 .unwrap_or(Json::Null);
-            dev_result(&self.shared, message_id, success != 0, result);
+            if dev_result(&self.shared, message_id, success != 0, result) {
+                let mut task = BootTold::new(Arc::downgrade(&self.shared));
+                post_task(ThreadId::UI, Some(&mut task));
+            }
         }
 
         fn on_dev_tools_event(
@@ -3430,7 +3433,25 @@ wrap_task! {
     }
 }
 
-fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
+wrap_task! {
+    // The view's first page may load as this is known. A load has Chromium
+    // tell its DevTools observers of it at once: one begun as it tells of
+    // the answer would have it tell of the one within the other, which it
+    // logs as an error.
+    struct BootTold { shared: std::sync::Weak<Shared> }
+    impl Task {
+        fn execute(&self) {
+            if let Some(shared) = self.shared.upgrade() {
+                shared.boot_step(|b| b.untold = b.untold.saturating_sub(1));
+            }
+        }
+    }
+}
+
+/// Chromium answered the call `id`. Whether that settles one of the calls
+/// the first page waits for (see [`Boot::untold`]), which the caller counts
+/// once Chromium is done telling.
+fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) -> bool {
     let mut out = Vec::new();
     // Scripts whose result goes to the view once the lock is let go.
     let mut answered = Vec::new();
@@ -3530,15 +3551,13 @@ fn dev_result(shared: &Shared, id: i32, success: bool, result: Json) {
         script_result(shared, script, success, &result);
     }
     shared.send_dev(out);
-    if booted {
-        shared.boot_step(|b| b.untold = b.untold.saturating_sub(1));
-    }
     if let Some((origin, kind)) = heard {
         kept(shared, &origin, kind);
     }
     if let Some(note) = note {
         shared.sink.send(Ev::Note(note));
     }
+    booted
 }
 
 /// Chromium's own reason for refusing a call.
@@ -5961,8 +5980,8 @@ mod tests {
         );
         shared.boot_step(|b| b.loaded = true);
         let first = Shared::lock(&shared.dev).next_id;
-        dev_result(&shared, first, false, refused.clone());
-        assert!(shared.booting(), "nothing is known of the renderer");
+        let told = dev_result(&shared, first, false, refused.clone());
+        assert!(!told, "nothing is known of the renderer");
         assert_eq!(
             shared.sink.notes(),
             [
@@ -5972,7 +5991,13 @@ mod tests {
         );
         let again = Shared::lock(&shared.dev).next_id;
         assert_ne!(first, again, "it is asked again");
-        dev_result(&shared, again, true, json!({ "result": { "value": 0 } }));
+        let told = dev_result(&shared, again, true, json!({ "result": { "value": 0 } }));
+        assert!(told);
+        assert!(
+            shared.booting(),
+            "no page loads while Chromium tells of the answer"
+        );
+        shared.boot_step(|b| b.untold -= 1);
         assert!(!shared.booting());
     }
 
@@ -5987,12 +6012,11 @@ mod tests {
             &mut Vec::new(),
         );
         shared.boot_step(|b| b.loaded = true);
-        for _ in 0..=BOOT_ASKED_AGAIN {
-            assert!(shared.booting());
+        for refused in 0..=BOOT_ASKED_AGAIN {
             let asked = Shared::lock(&shared.dev).next_id;
-            dev_result(&shared, asked, false, Json::Null);
+            let told = dev_result(&shared, asked, false, Json::Null);
+            assert_eq!(told, refused == BOOT_ASKED_AGAIN);
         }
-        assert!(!shared.booting());
         let notes = shared.sink.notes();
         assert_eq!(notes.len(), BOOT_ASKED_AGAIN + 1);
         assert!(
