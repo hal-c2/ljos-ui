@@ -219,6 +219,9 @@ impl Api {
             roots.push(qt);
         }
         let mut reached: BTreeMap<&'static str, &'static Type> = BTreeMap::new();
+        // What a signal hands may be a type no module exports, and is then
+        // called by its class: a file may name one of its own so.
+        let mut handed: HashSet<&'static str> = HashSet::new();
         let mut todo = roots;
         while let Some(ty) = todo.pop() {
             if reached.insert(ty.class, ty).is_some() || ty.qml_file.is_some() && !ty.is_own {
@@ -229,6 +232,15 @@ impl Api {
             todo.extend(ty.attached());
             for property in &ty.properties {
                 todo.extend(property.value_type());
+            }
+            // Qt's names every value by a class too (`float`), and no such
+            // class is an interface.
+            if ty.is_own {
+                let arguments = ty.signals.iter().flat_map(|s| &s.parameter_types);
+                for argument in arguments.filter_map(|name| by_class(name, ty)) {
+                    handed.insert(argument.class);
+                    todo.push(argument);
+                }
             }
         }
         // A primitive is no interface.
@@ -247,6 +259,7 @@ impl Api {
                 // so a file that writes `QtObject` without `Ljos.Core` is told
                 // TypeScript cannot find it, as the checker tells it.
                 let alone = by_name[ty.name].len() == 1
+                    && !handed.contains(ty.class)
                     && !exported.contains_key(ty.name)
                     && !elsewhere.contains_key(ty.name);
                 let name = if !ty.name.is_empty() && is_word(ty.name) && (claimed || alone) {
@@ -329,12 +342,7 @@ impl Api {
     }
 
     fn resolved(&self, name: &str, owner: Option<&'static Type>) -> Option<String> {
-        // Only Qt's description names a type by a bare class. A file, and
-        // Ljós's own table, name it as QML does, and beside Qt's table a
-        // QML name can be another type's class: `QtObject` is the class of
-        // the `Qt` singleton there.
-        if owner.is_some_and(|owner| !owner.is_own)
-            && let Some(ty) = qt_types::type_of_class(name)
+        if let Some(ty) = owner.and_then(|owner| by_class(name, owner))
             && let Some(found) = self.object_type(ty)
         {
             return Some(found);
@@ -1292,6 +1300,18 @@ fn exports<'a>(modules: &[&'a str]) -> Exports<'a> {
     (exported, roots, seen)
 }
 
+/// The type whose class the description of `owner` names. Only Qt's names one
+/// by a bare class. A file, and Ljós's own table, name a type as QML does,
+/// and beside Qt's table a QML name can be another type's class: `QtObject`
+/// is the class of the `Qt` singleton there. Ljós's own names one no module
+/// exports by its class, which has a dot (`QtQuick.TextLine`).
+fn by_class(name: &str, owner: &Type) -> Option<&'static Type> {
+    if owner.is_own && !name.contains('.') {
+        return None;
+    }
+    qt_types::type_of_class(name)
+}
+
 /// A class as a TypeScript name: `QtQuick.Anchors` is `QtQuick_Anchors`.
 fn sanitized(class: &str) -> String {
     class
@@ -1644,14 +1664,35 @@ mod tests {
             ("DropArea", "entered", "drag: DragEvent"),
             ("Window", "closing", "close: CloseEvent"),
         ] {
-            let owner = api.named(ty).expect(ty);
-            let found = owner
-                .signals
-                .iter()
-                .find(|s| s.name == signal)
-                .expect(signal);
-            assert_eq!(api.parameters(found, owner), handed);
+            assert_eq!(handed_by(&api, ty, signal), handed);
         }
+    }
+
+    fn handed_by(api: &Api, ty: &str, signal: &str) -> String {
+        let owner = api.named(ty).expect(ty);
+        let found = owner.signals.iter().find(|s| s.name == signal);
+        api.parameters(found.expect(signal), owner)
+    }
+
+    #[test]
+    fn an_event_no_module_exports_goes_by_its_class() {
+        // Qt's table names the two and describes neither, and Ljós's
+        // description of a module of Qt's is passed over beside it.
+        if qt_types::module("QtQuick").is_some_and(|module| !module.is_own) {
+            return;
+        }
+        let api = Api::of(API).expect("Ljos.Ui");
+        let line = "line: QtQuick_TextLine";
+        assert_eq!(handed_by(&api, "Text", "lineLaidOut"), line);
+        let pinch = "pinch: QtQuick_PinchEvent";
+        assert_eq!(handed_by(&api, "PinchArea", "pinchUpdated"), pinch);
+        let declarations = api.declarations();
+        assert!(declarations.contains("\ninterface QtQuick_TextLine extends"));
+        // The name stays a file's to give.
+        assert!(matches!(
+            api.written_type("TextLine"),
+            Some(Written::Unnamed(word)) if word == "TextLine"
+        ));
     }
 
     #[test]

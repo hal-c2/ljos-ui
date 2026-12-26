@@ -31,7 +31,7 @@ use std::{
 };
 
 use ljos_engine::{
-    DescribedValue, Engine, EnumInfo, MetaObject, MetaRef, PropertyAccess, PropertyFlags,
+    DescribedValue, Engine, EnumInfo, LjosType, MetaObject, MetaRef, PropertyAccess, PropertyFlags,
     PropertyInfo, TypeTag, Value, qt_namespace,
 };
 use ljos_front::{QtTypeOracle, TypeOracle};
@@ -47,6 +47,21 @@ const QT_NAMESPACE: (&str, &str) = ("QtQml", "Qt");
 
 /// The type an object is when nothing says more, as a description names it.
 const OBJECT: &str = "QtQml.QtObject";
+
+/// The module that describes what a signal hands its handler and no module
+/// exports ([`handed`]).
+const HANDED_IN: &str = "QtQuick";
+
+/// The types of what a signal hands its handler that no module exports, as
+/// Qt exports neither: a file's own `TextLine.qml` keeps its name. Nothing
+/// registered leads to them, so they are listed here, and a signal that
+/// names a type found nowhere fails the test.
+fn handed() -> [&'static MetaObject; 2] {
+    [
+        <ljos_quick::PinchEvent as LjosType>::static_meta(),
+        <ljos_quick::TextLine as LjosType>::static_meta(),
+    ]
+}
 
 const HEADER: &str = "\
 # Every module Ljós implements, as its native types and the QML files of its
@@ -350,6 +365,11 @@ impl<'a, 'c> Module<'a, 'c> {
                 self.describe(&registered.meta, &home.class, true);
             }
         }
+        if self.uri == HANDED_IN {
+            for meta in handed() {
+                self.link(&MetaRef::from(meta));
+            }
+        }
         while let Some(meta) = self.unnamed.pop_front() {
             let class = self.class(&meta.name);
             self.describe(&meta, &class, false);
@@ -496,8 +516,7 @@ impl<'a, 'c> Module<'a, 'c> {
         }
         if let Some(attached) = meta.attached {
             assert!(
-                attached()
-                    .inherits(<ljos_engine::QtObject as ljos_engine::LjosType>::static_meta()),
+                attached().inherits(<ljos_engine::QtObject as LjosType>::static_meta()),
                 "what {} attaches is an object, so its type builds on QtObject",
                 meta.name
             );
@@ -655,7 +674,7 @@ impl<'a, 'c> Module<'a, 'c> {
             let _ = write!(out, "\t\tsignal {}", signal.name);
             for (name, ty) in &signal.params {
                 let name = if name.is_empty() { "_" } else { name };
-                let _ = write!(out, " {name}:{}", ty.name());
+                let _ = write!(out, " {name}:{}", self.argument(ty, meta, &signal.name));
             }
             out.push('\n');
         }
@@ -684,6 +703,25 @@ impl<'a, 'c> Module<'a, 'c> {
             }
         }
         self.types.push_str(&out);
+    }
+
+    /// What the signal `signal` of `meta` hands, as the table writes it: an
+    /// object type by the name a module exports it by, or by its class where
+    /// none does.
+    fn argument(&self, ty: &TypeTag, meta: &MetaObject, signal: &str) -> String {
+        let TypeTag::Object(Some(name)) = ty else {
+            return ty.name();
+        };
+        if self.all.meant(self.uri, name).is_some() {
+            return ty.name();
+        }
+        assert!(
+            handed().iter().any(|handed| *handed.name == **name),
+            "`{signal}` of {} hands a `{name}`, which no module exports: a handler could read \
+             anything off it. Add its type to `handed` in this file.",
+            meta.name
+        );
+        format!("{HANDED_IN}.{name}")
     }
 
     /// An object type as a property names it.

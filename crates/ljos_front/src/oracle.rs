@@ -24,6 +24,14 @@ pub trait TypeOracle {
     /// module's own, or of a module that comes with it.
     fn module_type(&self, uri: &str, name: &str) -> Option<Self::Type>;
 
+    /// The type the table calls `class`: what one of its descriptions says a
+    /// signal hands (`QQuickDragEvent`), a type no module may export
+    /// (`QtQuick.PinchEvent`). No file names a type so. None where the oracle
+    /// describes no such class.
+    fn type_of_class(&self, _class: &str) -> Option<Self::Type> {
+        None
+    }
+
     /// Every name [`module_type`](Self::module_type) finds a type of `uri`
     /// the runtime has by: what a script may ask an import name for with a
     /// key that is only known when it runs (`Q[name]`). A type that is only
@@ -721,6 +729,10 @@ impl TypeOracle for QtTypeOracle {
 
     fn template(&self, ty: QtType) -> Option<QtType> {
         ty.0.template().map(QtType)
+    }
+
+    fn type_of_class(&self, class: &str) -> Option<QtType> {
+        qt_types::type_of_class(class).map(QtType)
     }
 
     fn signal_types(&self, ty: QtType, name: &str) -> Option<Vec<String>> {

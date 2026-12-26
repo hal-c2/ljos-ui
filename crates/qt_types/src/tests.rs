@@ -1407,7 +1407,25 @@ fn every_line_of_the_own_table_is_understood() {
                 let ty = &own.types[own.classes[class]];
                 assert!(own_property(ty, name).is_some(), "{}", at());
             }
-            (2, ["is" | "enum" | "flags" | "signal" | "method", ..]) => {}
+            // What a handler is given has a type, or a script reads anything
+            // off it: one a module exports, by its name, else by its class.
+            (2, ["signal", _, arguments @ ..]) => {
+                for argument in arguments {
+                    let ty = argument.split_once(':').map_or("", |(_, ty)| ty);
+                    let ty = ty
+                        .strip_prefix("list<")
+                        .and_then(|ty| ty.strip_suffix('>'))
+                        .unwrap_or(ty);
+                    let exported = |uri| own.type_named(uri, ty, &mut Vec::new()).is_some();
+                    let found = if ty.contains('.') {
+                        own.classes.contains_key(ty)
+                    } else {
+                        [module, "QtQuick", "QtQml"].into_iter().any(exported)
+                    };
+                    assert!(found, "no type `{ty}`: {}", at());
+                }
+            }
+            (2, ["is" | "enum" | "flags" | "method", ..]) => {}
             _ => panic!("{}", at()),
         }
     }

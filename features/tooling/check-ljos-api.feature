@@ -769,6 +769,30 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 4 errors
         """
 
+    # Qt exports neither type and its table describes neither, so beside that table nothing is
+    # known of what these two hand.
+    @no-qt-table
+    Scenario: A member a pinch or a laid-out line lacks is refused, whatever a file names so
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          component TextLine: Rectangle { property real place: 0 }
+          property real at: 0
+          PinchArea { onPinchUpdated: (pinch) => { root.at = pinch.scale + pinch.turn } }
+          Text { onLineLaidOut: (line) => { line.width = 40; root.at = line.place } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:82: error: `turn` has no type: a PinchEvent has no member of that name [ts-no-any]
+        Gauge.ljos:7:77: error: `place` has no type: a TextLine has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: Nothing a script reads is without a type
 
     Scenario: A parameter, or a local, with nothing to type it is reported

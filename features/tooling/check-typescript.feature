@@ -83,8 +83,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Gauge.ljos:4:30: error: Type 'string' is not assignable to type 'number'. [TS2322]
         """
 
-    # What a handler is handed when its signal says no more than an object goes by the
-    # name TypeScript declares it as, `QtObject`, beside Ljós's table and Qt's alike.
+    # What a handler is handed goes by the class its signal names, beside Ljós's table and
+    # Qt's alike.
     Scenario: A handler is given the types of its signal's arguments
       Given the file "Pad.ljos":
         """ljos
@@ -97,7 +97,7 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       When the files are checked with TypeScript
       Then TypeScript reports the lines:
         """
-        Pad.ljos:4:33: error: Type 'QtObject' is not assignable to type 'string'. [TS2322]
+        Pad.ljos:4:33: error: Type 'MouseEvent' is not assignable to type 'string'. [TS2322]
         """
 
     # A `.ljos` file sees Ljos.Ui, Ljos.Layout and Ljos.Core without importing them, its
@@ -271,6 +271,28 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         """
       When the files are checked with TypeScript
       Then TypeScript reports nothing
+
+    # A Timer is no item: it reads the item it is written in as its parent and never sets it, so
+    # what is declared of this one has no setter. The checker itself lets such a write by (#1994).
+    Scenario: A Timer's parent is declared to be read and not written
+      Given the file "Notes.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          Column {
+            readonly property string why: "not measured"
+            Text { id: note }
+            Timer { id: tick; onTriggered: { note.text = parent.why } }
+          }
+          function move(): void { tick.parent = root }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Notes.ljos:9:40: error: Cannot assign to 'parent' because it is a read-only property. [TS2540]
+        """
 
     # TypeScript's declarations know nothing of a component of the project's own beyond what
     # the file writes: an item written in one still reads an Item's members through `parent`.
