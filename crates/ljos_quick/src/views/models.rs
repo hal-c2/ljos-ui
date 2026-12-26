@@ -733,10 +733,13 @@ impl DelegateModel {
             if e.with(me, |m: &DelegateModel| m.driven).unwrap_or(true) {
                 return;
             }
-            // One that is given a DelegateModel, itself or another, has one
-            // row, which is that object, as in Qt 6.11.2: not its rows.
+            // One that is given a DelegateModel, itself or another, or an
+            // ObjectModel has one row, which is that object, as in Qt
+            // 6.11.2: not its rows. What makes items is no list of data.
             let read = match model.as_object().filter(|o| e.is_alive(*o)) {
-                Some(o) if is_a::<DelegateModel>(e, o) => Value::list(vec![model.clone()]),
+                Some(o) if is_a::<DelegateModel>(e, o) || is_a::<ObjectModel>(e, o) => {
+                    Value::list(vec![model.clone()])
+                }
                 _ => model.clone(),
             };
             let generation = e.track_model(&read);
