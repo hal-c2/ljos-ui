@@ -35,6 +35,11 @@ use crate::views::{fetch, put, warn};
 /// would hardly fill the view.
 const MAX_LOADED_ROWS: usize = 1024;
 
+/// Rows that say in one pass at most that they are hidden: no such row
+/// brings the end of the sight nearer. Those after them are asked in the
+/// next pass, which comes in the engine's next turn.
+const MAX_HIDDEN_ROWS: usize = 1024;
+
 impl fetch::Reads for TableState {
     fn of(e: &Engine, view: ObjectId) -> Option<Rc<Self>> {
         state_of(e, view)
@@ -59,6 +64,26 @@ pub(crate) fn bump(e: &Engine, st: &TableState) {
     if let Some(n) = st.trigger.get() {
         crate::item::bump_node(e, n);
     }
+}
+
+/// Has the next pass ask the hidden rows for their height again: what gives
+/// it may say something else now.
+pub(crate) fn ask_hidden_rows(st: &TableState) {
+    st.said_hidden.borrow_mut().clear();
+}
+
+/// Lays the cells out once more in the engine's next turn, for the rows
+/// this pass did not ask.
+fn ask_on(e: &Engine, view: ObjectId, st: &TableState) {
+    if st.asks_on.replace(true) {
+        return;
+    }
+    e.call_at(e.now(), move |e| {
+        if let Some(st) = state_of(e, view).filter(|_| e.is_alive(view)) {
+            st.asks_on.set(false);
+            bump(e, &st);
+        }
+    });
 }
 
 /// Lays the cells out now, or in a batch when the batch ends.
@@ -377,6 +402,10 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     // reached, a hidden one too.
     let mut asked = 0;
     let mut last = None;
+    // How many rows said that they are hidden, and the first one that was
+    // not asked any more: where it and those after it go is not known yet.
+    let mut told = 0;
+    let mut unasked: Option<usize> = None;
     let mut row_y = Vec::with_capacity(rows);
     let mut y = 0.0;
     for row in 0..rows {
@@ -397,9 +426,21 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         let gauge = !reaches && average.is_none() && tall.is_nan();
         let in_sight =
             cols > 0 && (reaches || gauge) && y <= cy + h.max(0.0) && asked < MAX_LOADED_ROWS;
-        if in_sight {
+        // A hidden row stays so while it is in sight, until its height is
+        // asked for anew ([`ask_hidden_rows`]): a view may have thousands
+        // of them where it is, and lays its cells out as it scrolls.
+        let synced = synced_height(row);
+        let may_hide = tall.is_nan() || tall == 0.0;
+        let said = tall == 0.0 && st.said_hidden.borrow().contains(&row);
+        if said && !in_sight {
+            st.said_hidden.borrow_mut().remove(&row);
+        }
+        let asks = in_sight && may_hide && !said && synced.is_none();
+        if asks && told >= MAX_HIDDEN_ROWS {
+            unasked = unasked.or(Some(row));
+        } else if in_sight {
             let fixed = || {
-                synced_height(row)
+                synced
                     .or_else(|| provided(e, view, &row_provider, row))
                     .or_else(|| super::resize::own(st, super::resize::ROWS, row))
             };
@@ -407,7 +448,8 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
             // A row not known to have a height is asked for one before it
             // has delegates, so that a hidden one gets none, and again when
             // it has them, as a provider may go by those (qml6).
-            let mut hidden = (tall.is_nan() || tall == 0.0) && fixed() == Some(0.0);
+            let mut hidden = said || (may_hide && fixed() == Some(0.0));
+            let loads = !hidden;
             if hidden {
                 tall = 0.0;
             } else {
@@ -435,10 +477,16 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
                 };
                 hidden = tall == 0.0;
             }
+            if hidden && !said && synced.is_none() {
+                told += 1;
+                st.said_hidden.borrow_mut().insert(row);
+            }
             heights[row] = tall;
             let above = gauge && (tall.is_nan() || y + tall <= cy);
             if hidden || above {
-                wanted.retain(|i| i / cols != row);
+                if loads {
+                    wanted.retain(|i| i / cols != row);
+                }
             } else {
                 loaded_rows.push(row);
             }
@@ -465,9 +513,10 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     let shown = shown.unwrap_or_default();
 
     // Cells that left: their delegates go, but for the edited cell's,
-    // which is kept out of the way.
+    // which is kept out of the way, and those of rows that may not have
+    // left, which stay as they are until the next pass knows.
     for (i, o) in d.held() {
-        if wanted.contains(&i) {
+        if wanted.contains(&i) || unasked.is_some_and(|row| i / cols.max(1) >= row) {
             continue;
         }
         if st.editing.get().is_some_and(|ed| ed.delegate == o) {
@@ -533,6 +582,15 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     } else {
         content_h
     };
+    // How much room the rows not asked yet take is not known: a view
+    // scrolled down to them is not brought back up meanwhile.
+    let content_h = if unasked.is_some() {
+        content_h
+            .max(n(Flickable::CONTENT_HEIGHT.index))
+            .max(cy + h.max(0.0))
+    } else {
+        content_h
+    };
 
     for &row in &loaded_rows {
         for &c in &shown {
@@ -582,8 +640,11 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     } else {
         (first(loaded_rows.first()), first(loaded_rows.last()))
     };
-    let at_end = rows == 0 || last == Some(rows - 1);
+    let at_end = rows == 0 || (last == Some(rows - 1) && unasked.is_none());
     fetch::laid_out(e, view, st, at_end);
+    if unasked.is_some() {
+        ask_on(e, view, st);
+    }
     put(e, view, TableView::TOP_ROW.index, Value::Int(top));
     put(e, view, TableView::BOTTOM_ROW.index, Value::Int(bottom));
     put(

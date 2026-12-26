@@ -10,7 +10,7 @@ use std::rc::Rc;
 use common::*;
 use ljos_engine::{Atom, Engine, LjosListModel, ModelSignals, ObjectId, QtObject, Value};
 use ljos_quick::{QuickScene, child_items, update_system_prefs, view_layout_passes};
-use ljos_runtime::{Time, VirtualClock};
+use ljos_runtime::{Clock, Time, VirtualClock};
 
 /// A scene on `root` whose delegates are all made: frames until nothing
 /// is left in the incubator.
@@ -794,6 +794,174 @@ TableView {
     let before = view_layout_passes(&e, root);
     e.invoke_by_name(root, "forceLayout", &[]).unwrap();
     assert_eq!(view_layout_passes(&e, root) - before, 1);
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+/// A table whose `rowHeightProvider` hides rows and counts its calls.
+fn hiding(e: &Engine, more: &str) -> ObjectId {
+    let source = format!(
+        r#"import QtQuick
+TableView {{
+  width: 200; height: 200
+  property var seen: ({{ calls: 0 }})
+  function calls() {{ return seen.calls }}
+  function shows(row) {{ return itemAtCell(0, row) !== null }}
+  delegate: Item {{ implicitWidth: 100; implicitHeight: 20 }}
+  {more}
+}}
+"#
+    );
+    load(e, &source)
+}
+
+/// How often the view lays its cells out during `what`, and how often it
+/// asks its `rowHeightProvider`.
+fn passes_and_calls(e: &Engine, view: ObjectId, what: impl FnOnce()) -> (u64, u64) {
+    let calls = || {
+        let n = e.invoke_by_name(view, "calls", &[]).unwrap();
+        n.to_number() as u64
+    };
+    let before = (view_layout_passes(e, view), calls());
+    what();
+    (view_layout_passes(e, view) - before.0, calls() - before.1)
+}
+
+fn shows(e: &Engine, view: ObjectId, row: i32) -> bool {
+    e.invoke_by_name(view, "shows", &[Value::Int(row)]).unwrap() == Value::Bool(true)
+}
+
+/// The engine's turns, one a frame, on a clock that moves only there: what
+/// asks for the next turn has it in the next frame.
+struct Turns(VirtualClock);
+
+impl Turns {
+    fn new(e: &Engine) -> Self {
+        let clock = VirtualClock::new();
+        e.set_clock(Rc::new(clock.clone()));
+        Self(clock)
+    }
+
+    fn run(&self, e: &Engine, s: &mut QuickScene, turns: usize) {
+        for _ in 0..turns {
+            self.0.advance_ms(16);
+            s.frame(e, self.0.now());
+        }
+    }
+}
+
+/// What a pass asks at most: the hidden rows of one pass, and a few calls
+/// for those in sight.
+const ASKED_IN_A_PASS: u64 = 1024 + 40;
+
+#[test]
+fn a_table_view_asks_a_bounded_number_of_hidden_rows_in_a_pass() {
+    let e = engine();
+    let turns = Turns::new(&e);
+    let root = hiding(
+        &e,
+        "model: 5010; rowHeightProvider: r => { seen.calls++; return r < 5000 ? 0 : 50 }",
+    );
+    let mut s = scene(&e, root, 400.0, 400.0);
+    let calls = || e.invoke_by_name(root, "calls", &[]).unwrap().to_number() as u64;
+    let passes = view_layout_passes(&e, root);
+    assert!(
+        calls() <= passes * ASKED_IN_A_PASS,
+        "{} in {passes}",
+        calls()
+    );
+    // Each turn goes on where the one before stopped, so the row behind
+    // all of them is found, and no row is asked twice for it.
+    for _ in 0..10 {
+        let (passes, calls) = passes_and_calls(&e, root, || turns.run(&e, &mut s, 1));
+        assert!(calls <= passes * ASKED_IN_A_PASS, "{calls} in {passes}");
+    }
+    assert_eq!(num(&e, root, "topRow"), 5000.0);
+    assert!(shows(&e, root, 5000));
+    assert_eq!(num(&e, root, "contentHeight"), 500.0);
+    assert!((5000..5200).contains(&calls()), "{} in all", calls());
+    // Then the view rests.
+    assert_eq!(
+        passes_and_calls(&e, root, || turns.run(&e, &mut s, 1)),
+        (0, 0)
+    );
+
+    // A pass for another reason asks no hidden row again.
+    let (passes, calls) = passes_and_calls(&e, root, || set(&e, root, "height", Value::Int(150)));
+    assert!(passes >= 1);
+    assert!(calls <= passes * 40, "{calls} in {passes}");
+
+    // One that is asked for asks them, as many in a pass, and what is in
+    // sight stays there meanwhile.
+    let (passes, calls) = passes_and_calls(&e, root, || {
+        e.invoke_by_name(root, "forceLayout", &[]).unwrap();
+    });
+    assert!(calls >= 1024, "{calls}");
+    assert!(calls <= passes * ASKED_IN_A_PASS, "{calls} in {passes}");
+    assert_eq!(num(&e, root, "topRow"), 5000.0);
+    assert!(shows(&e, root, 5000));
+    turns.run(&e, &mut s, 10);
+    assert_eq!(
+        passes_and_calls(&e, root, || turns.run(&e, &mut s, 1)),
+        (0, 0)
+    );
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
+fn a_table_view_whose_rows_are_all_hidden_rests_once_it_asked_them() {
+    let e = engine();
+    let turns = Turns::new(&e);
+    let root = hiding(
+        &e,
+        "model: 5000; rowHeightProvider: r => { seen.calls++; return 0 }
+  property var other: r => r < 4990 ? 0 : 20",
+    );
+    let mut s = scene(&e, root, 400.0, 400.0);
+    turns.run(&e, &mut s, 10);
+    let calls = e.invoke_by_name(root, "calls", &[]).unwrap().to_number();
+    assert_eq!(calls, 5000.0);
+    assert_eq!(num(&e, root, "topRow"), -1.0);
+    assert_eq!(num(&e, root, "contentHeight"), 50.0);
+    let rest = passes_and_calls(&e, root, || turns.run(&e, &mut s, 10));
+    assert_eq!(rest, (0, 0));
+
+    // Another provider is asked too.
+    set(&e, root, "rowHeightProvider", get(&e, root, "other"));
+    turns.run(&e, &mut s, 10);
+    assert_eq!(num(&e, root, "topRow"), 4990.0);
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
+fn a_table_view_stays_where_it_is_while_it_asks_its_hidden_rows_again() {
+    let e = engine();
+    let turns = Turns::new(&e);
+    let root = hiding(
+        &e,
+        "property ListModel rows: ListModel {}
+  rowHeightProvider: r => { seen.calls++; return r < 1500 ? 0 : 50 }
+  function more() { rows.append({ a: -1 }) }
+  Component.onCompleted: {
+    for (let i = 0; i < 1600; ++i) rows.append({ a: i });
+    model = rows
+  }",
+    );
+    let mut s = scene(&e, root, 400.0, 400.0);
+    turns.run(&e, &mut s, 10);
+    set(&e, root, "contentY", Value::Real(500.0));
+    turns.run(&e, &mut s, 10);
+    let at = |e: &Engine| (num(e, root, "contentY"), num(e, root, "topRow"));
+    assert_eq!(at(&e), (500.0, 1510.0));
+    let shown = child_items(&e, get(&e, root, "contentItem").as_object().unwrap());
+    // Every height is asked for anew, and the first pass does not get to
+    // the rows in sight.
+    e.invoke_by_name(root, "more", &[]).unwrap();
+    turns.run(&e, &mut s, 1);
+    assert_eq!(num(&e, root, "contentY"), 500.0);
+    assert!(shown.iter().all(|o| e.is_alive(*o)));
+    turns.run(&e, &mut s, 10);
+    assert_eq!(at(&e), (500.0, 1510.0));
+    assert_eq!(num(&e, root, "contentHeight"), 101.0 * 50.0);
     assert_eq!(warnings(&e), Vec::<String>::new());
 }
 

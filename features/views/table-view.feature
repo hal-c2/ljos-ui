@@ -217,6 +217,23 @@ Feature: TableView shows a model in rows and columns
       | every one of them       | rowHeightProvider: r => 0                                              | -1 -1 50 ----- |
       | every one, further down | contentY: 400; rowHeightProvider: r => 0                               | -1 -1 50 ----- |
 
+  Scenario: A row is shown however many hidden ones there are before it
+    Given the QML:
+      """qml
+      import QtQuick
+      TableView {
+        id: tv; objectName: "tv"; width: 100; height: 100
+        property string out: ""
+        function go() { out = topRow + " " + (itemAtCell(0, 2500) !== null) }
+        model: 2600
+        delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+        rowHeightProvider: r => r < 2500 ? 0 : 40
+      }
+      """
+    When 500 milliseconds pass
+    And the method "go" of "tv" is called
+    Then the property "out" of "tv" is "2500 true"
+
   Scenario: A row that is hidden is hidden in a view synced to it as well
     Given the QML:
       """qml
