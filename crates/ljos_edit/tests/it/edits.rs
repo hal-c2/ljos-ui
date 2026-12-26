@@ -1,6 +1,6 @@
 //! Each edit on a small file, with the exact text it must give.
 
-use ljos_edit::{BadPath, Edit, Error, NodePath, Step, apply, find_id};
+use ljos_edit::{BadPath, Edit, Error, NodePath, Scripts, Step, apply, find_id};
 
 const PAGE: &str = r#"import QtQuick
 
@@ -29,7 +29,9 @@ Item {
 "#;
 
 fn edit(edit: Edit) -> String {
-    apply(PAGE, &edit).expect("the edit applies").text
+    apply(PAGE, Scripts::Qml, &edit)
+        .expect("the edit applies")
+        .text
 }
 
 fn root() -> NodePath {
@@ -133,6 +135,7 @@ fn a_child_put_in_an_empty_object_opens_it() {
     let source = "Item {\n    Item {}\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::InsertObject {
             parent: NodePath::root().child(0),
             index: 0,
@@ -153,6 +156,7 @@ fn removing_the_last_child_of_an_object_closes_it() {
         "Item {\n    Item {\n        Rectangle {\n            width: 1\n        }\n    }\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::RemoveObject {
             object: NodePath::root().child(0).child(0),
         },
@@ -217,6 +221,7 @@ fn moving_a_child_back_gives_the_file_back() {
     });
     let back = apply(
         &moved,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(1),
             parent: root(),
@@ -236,6 +241,7 @@ fn a_child_moved_out_of_an_object_and_back_stands_on_its_own_line_again() {
     let source = "Item {\n    Behavior on width {\n        NumberAnimation { duration: 250 }\n    }\n    Item {}\n}\n";
     let moved = apply(
         source,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(0).child(0),
             parent: root(),
@@ -250,6 +256,7 @@ fn a_child_moved_out_of_an_object_and_back_stands_on_its_own_line_again() {
     );
     let back = apply(
         &moved,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(2),
             parent: root().child(0),
@@ -268,6 +275,7 @@ fn a_child_moved_back_under_bindings_that_share_a_line_leaves_them_on_it() {
     let source = "Item {\n    Bar {\n        y: 80; width: 10\n        Button {\n            text: \"a\"\n        }\n    }\n}\n";
     let moved = apply(
         source,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(0).child(0),
             parent: root(),
@@ -278,6 +286,7 @@ fn a_child_moved_back_under_bindings_that_share_a_line_leaves_them_on_it() {
     .text;
     let back = apply(
         &moved,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(1),
             parent: root().child(0),
@@ -326,6 +335,7 @@ fn crlf_files_stay_crlf() {
     let source = PAGE.replace('\n', "\r\n");
     let out = apply(
         &source,
+        Scripts::Qml,
         &Edit::InsertObject {
             parent: NodePath::root(),
             index: 0,
@@ -342,6 +352,7 @@ fn an_object_cannot_move_into_itself() {
     assert_eq!(
         apply(
             PAGE,
+            Scripts::Qml,
             &Edit::MoveObject {
                 object: root().child(0),
                 parent: root().child(0).child(0),
@@ -356,6 +367,7 @@ fn an_object_cannot_move_into_itself() {
 fn an_edit_that_would_break_the_file_changes_nothing() {
     let result = apply(
         PAGE,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root(),
             name: "width".into(),
@@ -369,6 +381,7 @@ fn an_edit_that_would_break_the_file_changes_nothing() {
 fn a_file_that_does_not_parse_is_refused() {
     let result = apply(
         "Item { width: }",
+        Scripts::Qml,
         &Edit::RemoveObject {
             object: root().child(0),
         },
@@ -378,11 +391,15 @@ fn a_file_that_does_not_parse_is_refused() {
 
 #[test]
 fn objects_are_found_by_id_and_through_values() {
-    assert_eq!(find_id(PAGE, "footer").unwrap(), Some(root().child(1)));
+    assert_eq!(
+        find_id(PAGE, Scripts::Qml, "footer").unwrap(),
+        Some(root().child(1))
+    );
     let source = "Button {\n    background: Rectangle {\n        Text {}\n    }\n}\n";
     let path = NodePath(vec![Step::Value("background".into()), Step::Child(0)]);
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: path,
             name: "text".into(),
@@ -402,6 +419,7 @@ fn an_object_written_on_one_line_opens_up_for_a_child_of_several_lines() {
     let source = "Item {\n    Rectangle { width: 10; height: 10 }\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::InsertObject {
             parent: NodePath::root().child(0),
             index: 0,
@@ -417,7 +435,9 @@ fn an_object_written_on_one_line_opens_up_for_a_child_of_several_lines() {
 }
 
 fn applied(source: &str, edit: Edit) -> String {
-    apply(source, &edit).expect("the edit applies").text
+    apply(source, Scripts::Qml, &edit)
+        .expect("the edit applies")
+        .text
 }
 
 /// An object opened up is laid out as the formatter lays it out.
@@ -583,7 +603,7 @@ fn a_group_with_a_comment_of_its_own_stays() {
 #[test]
 fn groups_are_not_children() {
     let source = "Item {\n    font { bold: true }\n    Rectangle { id: a }\n    layer { effect: ShaderEffect { id: b } }\n}\n";
-    let all: Vec<String> = ljos_edit::objects(source)
+    let all: Vec<String> = ljos_edit::objects(source, Scripts::Qml)
         .unwrap()
         .into_iter()
         .map(|(path, name)| format!("{path} {name}"))
@@ -597,7 +617,10 @@ fn groups_are_not_children() {
         ]
     );
     assert_eq!(
-        find_id(source, "b").unwrap().unwrap().to_string(),
+        find_id(source, Scripts::Qml, "b")
+            .unwrap()
+            .unwrap()
+            .to_string(),
         "root/layer.effect:"
     );
     assert_eq!(
@@ -612,6 +635,7 @@ fn groups_are_not_children() {
     assert_eq!(
         apply(
             source,
+            Scripts::Qml,
             &Edit::RemoveObject {
                 object: root().child(1)
             }
@@ -743,6 +767,7 @@ const TIGHT: &str = "Item {\n    width: 200\n\n    Rectangle {}\n    Text {}\n}\
 fn the_blank_line_ending_the_bindings_is_not_spacing_among_children() {
     let first = apply(
         TIGHT,
+        Scripts::Qml,
         &Edit::InsertObject {
             parent: root(),
             index: 0,
@@ -761,6 +786,7 @@ fn a_child_put_first_among_spaced_children_is_spaced() {
     let spaced = TIGHT.replace("{}\n    Text", "{}\n\n    Text");
     let first = apply(
         &spaced,
+        Scripts::Qml,
         &Edit::InsertObject {
             parent: root(),
             index: 0,
@@ -779,6 +805,7 @@ fn a_second_child_after_the_bindings_blank_line_is_not_spaced() {
     let one = "Item {\n    width: 200\n\n    Rectangle {}\n}\n";
     let second = apply(
         one,
+        Scripts::Qml,
         &Edit::InsertObject {
             parent: root(),
             index: 1,
@@ -809,7 +836,9 @@ fn put(source: &str, index: usize, apart: bool) -> String {
             text,
         }
     };
-    apply(source, &edit).expect("the edit applies").text
+    apply(source, Scripts::Qml, &edit)
+        .expect("the edit applies")
+        .text
 }
 
 #[test]
@@ -856,6 +885,7 @@ fn an_object_apart_is_taken_out_to_give_the_file_back_with_its_lines() {
     let with = put(SNUG, 1, true);
     let removed = apply(
         &with,
+        Scripts::Qml,
         &Edit::RemoveObject {
             object: root().child(1),
         },
@@ -880,6 +910,7 @@ fn an_object_apart_in_an_empty_object_is_put_as_it_always_was() {
 fn set_in(source: &str, name: &str, value: &str) -> Result<String, Error> {
     apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: NodePath::root(),
             name: name.into(),
@@ -994,6 +1025,7 @@ fn removing_is_found_as_setting_is() {
     let remove = |source: &str, name: &str| {
         apply(
             source,
+            Scripts::Qml,
             &Edit::RemoveBinding {
                 object: NodePath::root(),
                 name: name.into(),
@@ -1026,6 +1058,7 @@ fn a_match_is_kept_beside_an_edit_and_written_by_one() {
     let source = "import Ljos.Ui\n\nItem {\n    width: 640\n    property string look: match (width) {\n        when 640: \"wide\";\n        default: \"narrow\";\n    }\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root(),
             name: "width".into(),
@@ -1037,6 +1070,7 @@ fn a_match_is_kept_beside_an_edit_and_written_by_one() {
     assert_eq!(out, source.replace("width: 640", "width: 800"));
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root(),
             name: "height".into(),
@@ -1056,6 +1090,7 @@ fn a_pipe_is_kept_beside_an_edit_and_written_by_one() {
     let source = "import Ljos.Ui\n\nItem {\n    width: 640\n    property int half: width |> % / 2 |> Math.round(%)\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root(),
             name: "width".into(),
@@ -1067,6 +1102,7 @@ fn a_pipe_is_kept_beside_an_edit_and_written_by_one() {
     assert_eq!(out, source.replace("width: 640", "width: 800"));
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root(),
             name: "height".into(),
@@ -1088,6 +1124,7 @@ fn a_written_value_leaves_the_lines_inside_its_literals_as_given() {
         "{\n    let t = `a  \n\n  b ${`c\n d`} e\n`\n    let s = \"x \n  y\"\n    print(t, s)\n}";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root().child(0),
             name: "onClicked".into(),
@@ -1108,6 +1145,7 @@ fn a_new_value_put_in_a_group_leaves_the_lines_inside_its_literals_as_given() {
     let source = "Text {\n    anchors { fill: parent; margins: 2 }\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root(),
             name: "font.family".into(),
@@ -1129,6 +1167,7 @@ fn a_moved_object_leaves_the_lines_inside_its_literals_as_given() {
     let source = "Item {\n    Item {\n        Text {\n            text: `a\n            b`\n        }\n    }\n}\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(0).child(0),
             parent: root(),
@@ -1148,6 +1187,7 @@ fn in_a_crlf_file_a_moved_literal_keeps_its_own_line_breaks_and_code_takes_the_f
     let source = "Item {\r\n    Item {\r\n        Text {\r\n            text: `a\r\n            b`\r\n        }\r\n    }\r\n}\r\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::MoveObject {
             object: root().child(0).child(0),
             parent: root(),
@@ -1171,6 +1211,7 @@ fn in_a_crlf_file_a_written_value_breaks_its_code_lines_as_the_file_and_its_lite
     let source = "Item {\r\n    MouseArea {\r\n        onClicked: {}\r\n    }\r\n}\r\n";
     let out = apply(
         source,
+        Scripts::Qml,
         &Edit::SetBinding {
             object: root().child(0),
             name: "onClicked".into(),
@@ -1183,4 +1224,84 @@ fn in_a_crlf_file_a_written_value_breaks_its_code_lines_as_the_file_and_its_lite
         out,
         "Item {\r\n    MouseArea {\r\n        onClicked: {\r\n            print(`a\n  b`)\r\n        }\r\n    }\r\n}\r\n"
     );
+}
+
+/// Two statements in a `.ljos` file. In a `.qml` one the second line goes on
+/// with the first as a cast, and what follows it is no script.
+const TYPED: &str = "import Ljos.UI\n\nItem {\n    id: root\n    function f(): void {\n        let first = 1\n        as(first)!.toString()\n    }\n    Text { id: label }\n}\n";
+
+#[test]
+fn a_file_is_edited_as_its_scripts_are_read() {
+    let edit = Edit::SetBinding {
+        object: root(),
+        name: "width".into(),
+        value: "40".into(),
+    };
+    let out = apply(TYPED, Scripts::Typed, &edit).unwrap().text;
+    assert_eq!(
+        out,
+        TYPED.replace("    id: root\n", "    id: root\n    width: 40\n")
+    );
+    assert_eq!(
+        find_id(TYPED, Scripts::Typed, "label").unwrap(),
+        Some(root().child(0))
+    );
+    assert_eq!(ljos_edit::objects(TYPED, Scripts::Typed).unwrap().len(), 2);
+    for refused in [
+        apply(TYPED, Scripts::Qml, &edit).err(),
+        find_id(TYPED, Scripts::Qml, "label").err(),
+        ljos_edit::objects(TYPED, Scripts::Qml).err(),
+    ] {
+        assert!(matches!(refused, Some(Error::Syntax(_))), "{refused:?}");
+    }
+}
+
+#[test]
+fn a_value_that_only_the_other_kind_of_file_can_hold_is_refused() {
+    let source = "Item {\n    id: root\n}\n";
+    let handler = |line: &str| Edit::SetBinding {
+        object: root(),
+        name: "onWidthChanged".into(),
+        value: format!("{{\n    const it = root\n        {line}\n}}"),
+    };
+    // A cast that starts a line, and a call of a function named `as`.
+    for (line, scripts, other) in [
+        ("as Item", Scripts::Qml, Scripts::Typed),
+        ("as(it)!.toString()", Scripts::Typed, Scripts::Qml),
+    ] {
+        let applied = apply(source, scripts, &handler(line)).unwrap();
+        assert!(applied.text.contains(line), "{}", applied.text);
+        let refused = apply(source, other, &handler(line));
+        assert!(matches!(refused, Err(Error::WouldBreak(_))), "{refused:?}");
+    }
+    // The pragma makes a `.ljos` file's scripts QML's.
+    let javascript = format!("pragma Scripts: JavaScript\n{source}");
+    apply(&javascript, Scripts::Typed, &handler("as Item")).unwrap();
+}
+
+#[test]
+fn a_literal_is_found_in_a_value_as_its_file_reads_it() {
+    // Whether the template's second line is the literal's own is known only
+    // by reading the value, and only a `.ljos` file can read this one.
+    let source = "Item {\r\n    MouseArea {\r\n        onClicked: {}\r\n    }\r\n}\r\n";
+    let value = "{\n    let first = 1\n    as(first)!.toString()\n    print(`a\n  b`)\n}";
+    let clicked = |source: &str, value: &str| {
+        apply(
+            source,
+            Scripts::Typed,
+            &Edit::SetBinding {
+                object: root().child(0),
+                name: "onClicked".into(),
+                value: value.into(),
+            },
+        )
+        .expect("the edit applies")
+        .text
+    };
+    let out = clicked(source, value);
+    assert!(out.contains("print(`a\n  b`)\r\n"), "{out:?}");
+    // One that says `pragma Scripts: JavaScript` reads a cast there.
+    let cast = "{\n    let first = root\n        as Item\n    print(`a\n  b`)\n}";
+    let out = clicked(&format!("pragma Scripts: JavaScript\r\n{source}"), cast);
+    assert!(out.contains("print(`a\n  b`)\r\n"), "{out:?}");
 }

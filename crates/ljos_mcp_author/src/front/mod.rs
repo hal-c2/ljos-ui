@@ -86,6 +86,7 @@ use std::{
 
 use ljos_mcp_core::SurfaceError;
 
+pub(crate) use load::scripts_of;
 pub use usage::{ApiUse, Resolution, Usage};
 
 use crate::{Diagnostic, FrontEnd, ModuleInfo, Severity, TypeInfo};

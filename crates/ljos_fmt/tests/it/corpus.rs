@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use ljos_fmt::Kind;
+use ljos_syntax::Scripts;
 
 fn files_below(dir: &Path, kinds: &[Kind], out: &mut Vec<PathBuf>) {
     let Ok(read) = std::fs::read_dir(dir) else {
@@ -72,7 +73,8 @@ fn prove(dirs: &[&str], kinds: &[Kind]) -> Tally {
         tally.formatted += 1;
         // A module was compared tree to tree by `format_as` itself.
         if kind != Kind::Module
-            && let Err(e) = ljos_fmt::same_tree(&source, &formatted)
+            && let Err(e) =
+                ljos_fmt::same_tree(&source, &formatted, Scripts::of(kind == Kind::Ljos))
         {
             faults.push(format!("{}: not the same tree: {e}", path.display()));
         }

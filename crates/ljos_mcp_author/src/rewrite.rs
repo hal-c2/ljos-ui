@@ -8,7 +8,7 @@
 //! change what the expression gives.
 
 use ljos_syntax::{
-    Allocator, GetSpan,
+    Allocator, GetSpan, Scripts,
     ast::{LjosBindingValue, LjosMember, LjosObject},
     js::{ArrowFunctionBody, Expression, FunctionBody, Statement},
 };
@@ -19,11 +19,11 @@ pub(crate) struct Proposal {
     pub note: &'static str,
 }
 
-/// The form to try for the binding of `source` whose value starts at byte
-/// `start`, if a rule knows one.
-pub(crate) fn propose(source: &str, start: u32) -> Option<Proposal> {
+/// The form to try for the binding of `source`, whose scripts are `scripts`,
+/// whose value starts at byte `start`, if a rule knows one.
+pub(crate) fn propose(source: &str, scripts: Scripts, start: u32) -> Option<Proposal> {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if !parsed.is_ok() {
         return None;
     }
@@ -274,7 +274,7 @@ mod tests {
     fn proposed(value: &str) -> Option<String> {
         let source = format!("import QtQuick\nItem {{\n    opacity: {value}\n}}\n");
         let start = source.find("opacity: ").unwrap() + "opacity: ".len();
-        propose(&source, start as u32).map(|p| p.source)
+        propose(&source, Scripts::Qml, start as u32).map(|p| p.source)
     }
 
     #[test]

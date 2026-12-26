@@ -1,6 +1,6 @@
 //! How often an object's key depends on the order of its siblings, and
-//! what that does to two writers, over every `.qml` file under the given
-//! directories:
+//! what that does to two writers, over every `.qml` and `.ljos` file under
+//! the given directories:
 //!
 //! `cargo run -p ljos_edit --example key_collisions -- corpus/qtdoc crates`
 //!
@@ -16,10 +16,11 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use ljos_edit::{Edit, NodePath, Step, TreeChange};
+use ljos_edit::{Edit, NodePath, Scripts, Step, TreeChange};
 use ljos_ir::KeySeg;
+use ljos_ir::files::{Dialect, is_component_extension};
 
-fn qml_under(dir: &Path, out: &mut Vec<PathBuf>) {
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -27,8 +28,12 @@ fn qml_under(dir: &Path, out: &mut Vec<PathBuf>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
-            qml_under(&path, out);
-        } else if path.extension().is_some_and(|e| e == "qml") {
+            files_under(&path, out);
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(is_component_extension)
+        {
             out.push(path);
         }
     }
@@ -62,14 +67,16 @@ fn main() {
     let dirs: Vec<PathBuf> = std::env::args().skip(1).map(PathBuf::from).collect();
     let mut files = Vec::new();
     for dir in &dirs {
-        qml_under(dir, &mut files);
+        files_under(dir, &mut files);
     }
     let mut count = Count::default();
     for path in &files {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
-        let Ok(objects) = ljos_edit::keys(&text) else {
+        let ljos = path.to_str().and_then(Dialect::of) == Some(Dialect::Ljos);
+        let scripts = Scripts::of(ljos);
+        let Ok(objects) = ljos_edit::keys(&text, scripts) else {
             continue;
         };
         count.files += 1;
@@ -101,6 +108,7 @@ fn main() {
                 }
                 let Ok(applied) = ljos_edit::apply(
                     &text,
+                    scripts,
                     &Edit::RemoveObject {
                         object: gone.path.clone(),
                     },
@@ -109,8 +117,9 @@ fn main() {
                 };
                 count.removals += 1;
                 count.misnamed_by_key += group.len() - 1 - i;
-                let changes = ljos_edit::diff(&text, &applied.text).expect("both texts parse");
-                match judge(&text, &applied.text, group, i, &changes) {
+                let changes =
+                    ljos_edit::diff(&text, &applied.text, scripts).expect("both texts parse");
+                match judge(&text, &applied.text, scripts, group, i, &changes) {
                     Verdict::Right => {}
                     Verdict::Interchangeable => count.interchangeable += 1,
                     Verdict::Wrong(n) => {
@@ -154,6 +163,7 @@ enum Verdict {
 fn judge(
     old: &str,
     new: &str,
+    scripts: Scripts,
     group: &[&ljos_edit::Object],
     gone: usize,
     changes: &[TreeChange],
@@ -190,11 +200,12 @@ fn judge(
         && others == 0
         && ljos_edit::apply(
             old,
+            scripts,
             &Edit::RemoveObject {
                 object: other.clone(),
             },
         )
-        .is_ok_and(|a| ljos_edit::diff(&a.text, new).is_ok_and(|d| d.is_empty()))
+        .is_ok_and(|a| ljos_edit::diff(&a.text, new, scripts).is_ok_and(|d| d.is_empty()))
     {
         return Verdict::Interchangeable;
     }

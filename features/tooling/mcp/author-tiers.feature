@@ -225,6 +225,34 @@ Feature: Asking which tier a binding runs in
       And the answer's "/expressions/0/rewrite/source" is "count / 2"
       And the answer's "/expressions/0/rewrite/tier" is "1"
 
+    # docs/DIALECT.md section 4.24: a line of a `.ljos` file that starts
+    # with `as` starts a statement.
+    Scenario: A `.ljos` file is read as TypeScript, whatever starts its lines
+      Given the file "Counter.ljos":
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            property int total: 0
+            width: 40
+            scale: (function() { return root.total / 2 })()
+
+            function as(n: number): string { root.total = n; return "" }
+            function start(): void {
+                let first = 1
+                as(first)!.toString()
+            }
+        }
+        """
+      When the agent calls the tool "binding_tier_explain" with:
+        """json
+        {"file": "Counter.ljos", "property": "scale"}
+        """
+      Then the answer's "/expressions/0/tier" is "js"
+      And the answer's "/expressions/0/rewrite/source" is "root.total / 2"
+      And the answer's "/expressions/0/rewrite/tier" is "1"
+
     Scenario: Where no cheaper form means the same, none is made up
       Given the file "Main.qml":
         """qml

@@ -3,11 +3,12 @@
 //! left to do on a second pass.
 
 use ljos_fmt::{Error, Kind, format, format_as, same_tree};
+use ljos_syntax::Scripts;
 
 #[track_caller]
 fn fmt(source: &str) -> String {
     let out = format(source).unwrap_or_else(|e| panic!("{e}\n{source}"));
-    same_tree(source, &out).unwrap_or_else(|e| panic!("{e}\n{out}"));
+    same_tree(source, &out, Scripts::Qml).unwrap_or_else(|e| panic!("{e}\n{out}"));
     assert_eq!(
         format(&out).as_deref(),
         Ok(out.as_str()),
@@ -253,19 +254,27 @@ fn the_same_text_always_gives_the_same_layout() {
 
 #[test]
 fn same_tree_tells_a_changed_token_from_changed_spacing() {
-    assert!(same_tree("Item { width: 1+2 }", "Item {\n    width: 1 + 2\n}\n").is_ok());
-    assert!(same_tree("Item { width: 1+2 }", "Item { width: 1+3 }").is_err());
-    assert!(same_tree("Item { width: 1 }", "Item { height: 1 }").is_err());
-    assert!(same_tree("Item { /* a */ }", "Item { /* b */ }").is_err());
+    assert!(
+        same_tree(
+            "Item { width: 1+2 }",
+            "Item {\n    width: 1 + 2\n}\n",
+            Scripts::Qml
+        )
+        .is_ok()
+    );
+    assert!(same_tree("Item { width: 1+2 }", "Item { width: 1+3 }", Scripts::Qml).is_err());
+    assert!(same_tree("Item { width: 1 }", "Item { height: 1 }", Scripts::Qml).is_err());
+    assert!(same_tree("Item { /* a */ }", "Item { /* b */ }", Scripts::Qml).is_err());
     assert!(
         same_tree(
             "Item { function f() { return 1 } }",
-            "Item { function f() { return 2 } }"
+            "Item { function f() { return 2 } }",
+            Scripts::Qml
         )
         .is_err()
     );
-    assert!(same_tree("import A\nItem {}", "import B\nItem {}").is_err());
-    assert!(same_tree("Item {}", "Item {").is_err());
+    assert!(same_tree("import A\nItem {}", "import B\nItem {}", Scripts::Qml).is_err());
+    assert!(same_tree("Item {}", "Item {", Scripts::Qml).is_err());
 }
 
 /// `match` and `is` are Ljós's script syntax: the formatter keeps them as
@@ -340,7 +349,7 @@ fn a_description_stays_with_what_it_describes() {
 fn a_description_that_moved_is_not_the_same_document() {
     let source = "Item {\n    /// How full.\n    property real level: 0\n}\n";
     let moved = "Item {\n    /// How full.\n\n    property real level: 0\n}\n";
-    let said = same_tree(source, moved).expect_err("the description moved");
+    let said = same_tree(source, moved, Scripts::Qml).expect_err("the description moved");
     assert!(said.contains("`///`"), "{said}");
 }
 
@@ -359,6 +368,9 @@ fn a_line_that_starts_with_as_is_read_as_its_file_is() {
     }
     let cast = "import Ljos.Ui\n\nItem {\n    function f() {\n        return held\n            as Item\n    }\n}\n";
     assert!(matches!(format_as(Kind::Ljos, cast), Err(Error::Syntax(_))));
+    // Two texts are compared as their file is read, too.
+    assert_eq!(same_tree(cast, cast, Scripts::Qml), Ok(()));
+    assert!(same_tree(cast, cast, Scripts::Typed).is_err());
     assert_eq!(fmt(cast), cast);
     let javascript = format!("pragma Scripts: JavaScript\n{cast}");
     assert_eq!(

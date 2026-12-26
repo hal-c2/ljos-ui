@@ -93,6 +93,12 @@ The rest is in `git log`.
   `Map.qml` is a TypeError: rename the file, or make the map in a script that
   is a `.pragma library`. A `.ljos` file keeps the global, and
   `global-shadow` warns of the clash.
+- `qml_edit_apply`, `blocks_list` and `binding_tier_explain` read a `.ljos`
+  file as TypeScript, as `ljos check` does: one with a line that calls a
+  function named `as` is no longer refused, and an edit that would start a
+  line with a cast is. In Rust the functions of `ljos_edit` that read a file,
+  and `ljos_fmt::same_tree`, take the file's `Scripts`: `Scripts::Typed` for
+  a `.ljos` file, `Scripts::Qml` for a `.qml` one.
 - `Item` has `containmentMask`: another item, or an object with a
   `contains(point)` function, that says which points are in the item for
   `contains()`, `childAt()`, the pointer, hover and drops, outside its

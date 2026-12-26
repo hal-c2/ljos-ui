@@ -3808,14 +3808,14 @@ fn outside_project(key: &str) -> bool {
 }
 
 /// The modules the Workers written in a file whose text is `source` run, as
-/// it writes them.
-pub(crate) fn worker_modules(source: &str) -> Vec<String> {
+/// it writes them; its scripts are `scripts`.
+pub(crate) fn worker_modules(source: &str, scripts: ljos_syntax::Scripts) -> Vec<String> {
     // Most files write no Worker, and are not parsed to learn so.
     if !source.contains("Worker") {
         return Vec::new();
     }
     let allocator = Allocator::default();
-    let lowered = ljos_syntax::parse_lowered(&allocator, source);
+    let lowered = ljos_syntax::parse_lowered_as(&allocator, source, scripts);
     check::written_modules(&lowered.parsed.document)
         .into_iter()
         .map(|(path, _)| path.to_owned())

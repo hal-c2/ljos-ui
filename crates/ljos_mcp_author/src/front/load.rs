@@ -28,6 +28,11 @@ pub(super) fn is_ljos(path: &Path) -> bool {
     )
 }
 
+/// How the scripts of the file at `path` are read, as its extension says.
+pub(crate) fn scripts_of(path: &Path) -> ljos_syntax::Scripts {
+    ljos_syntax::Scripts::of(is_ljos(path))
+}
+
 /// A project tree walk stops after this many directories, so a pathological
 /// root (a home directory) cannot stall a tool call.
 const MAX_DIRS: usize = 20_000;

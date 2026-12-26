@@ -579,3 +579,104 @@ Feature: Editing QML with the authoring tools
         """
       Then the agent is refused with "not_found"
       And the refusal mentions "root/3"
+
+  # docs/DIALECT.md section 4.24: a statement of a `.ljos` file ends where
+  # TypeScript ends it, so a line that starts with `as` starts one.
+  Rule: A file's scripts are read as its extension says
+
+    Background:
+      Given the authoring tools are connected with the capabilities "fs"
+
+    Scenario: A `.ljos` file that calls a function named `as` can be edited
+      Given the file "Counter.ljos":
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            property int total: 0
+            width: 40
+
+            function as(n: number): string { root.total = n; return "" }
+            function start(): void {
+                let first = 1
+                as(first)!.toString()
+            }
+        }
+        """
+      When the agent calls the tool "qml_edit_apply" with:
+        """json
+        {"path": "Counter.ljos", "write": true, "edit": {"op": "set_binding", "object": {"id": "root"}, "name": "width", "value": "48"}}
+        """
+      Then the answer's "/written" is true
+      And the file "Counter.ljos" is:
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            property int total: 0
+            width: 48
+
+            function as(n: number): string { root.total = n; return "" }
+            function start(): void {
+                let first = 1
+                as(first)!.toString()
+            }
+        }
+        """
+
+    Scenario: A cast that starts a line is not written into a `.ljos` file, which cannot hold it
+      Given the file "Cast.ljos":
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            width: 40
+        }
+        """
+      When the agent calls the tool "qml_edit_apply" with:
+        """json
+        {"path": "Cast.ljos", "write": true, "edit": {"op": "set_binding", "object": {"id": "root"}, "name": "onWidthChanged", "value": "{\n    const it = root\n        as Item\n    it.x = 1\n}"}}
+        """
+      Then the agent is refused with "would_break"
+      And the file "Cast.ljos" is:
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            width: 40
+        }
+        """
+
+    Scenario: The same cast is written into a `.qml` file, where it goes on with the line above
+      Given the file "Cast.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            id: root
+            width: 40
+        }
+        """
+      When the agent calls the tool "qml_edit_apply" with:
+        """json
+        {"path": "Cast.qml", "write": true, "edit": {"op": "set_binding", "object": {"id": "root"}, "name": "onWidthChanged", "value": "{\n    const it = root\n        as Item\n    it.x = 1\n}"}}
+        """
+      Then the answer's "/written" is true
+      And the file "Cast.qml" is:
+        """qml
+        import QtQuick
+
+        Item {
+            id: root
+            width: 40
+            onWidthChanged: {
+                const it = root
+                    as Item
+                it.x = 1
+            }
+        }
+        """

@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 
 use ljos_compiler::{Project, compile_text};
 use ljos_front::QtTypeOracle;
+use ljos_ir::files::{Dialect, is_component_extension};
 use ljos_ir::{CompIdx, KeySeg, ObjIdx, ObjRef};
 
-fn qml_under(dir: &Path, out: &mut Vec<PathBuf>) {
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -17,19 +18,23 @@ fn qml_under(dir: &Path, out: &mut Vec<PathBuf>) {
     entries.sort();
     for path in entries {
         if path.is_dir() {
-            qml_under(&path, out);
-        } else if path.extension().is_some_and(|e| e == "qml") {
+            files_under(&path, out);
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(is_component_extension)
+        {
             out.push(path);
         }
     }
 }
 
 #[test]
-fn qml_edit_keys_objects_as_the_compiler_does() {
+fn ljos_edit_keys_objects_as_the_compiler_does() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["crates", "examples", "bench", "corpus/qtdoc"] {
-        qml_under(&root.join(dir), &mut files);
+        files_under(&root.join(dir), &mut files);
     }
     let mut project = Project::new(QtTypeOracle);
     let (mut checked, mut objects, mut stand_in) = (0, 0, 0);
@@ -38,10 +43,14 @@ fn qml_edit_keys_objects_as_the_compiler_does() {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
-        if ljos_edit::keys(&text).is_err() {
+        let Some(dialect) = path.to_str().and_then(Dialect::of) else {
+            continue;
+        };
+        let scripts = ljos_edit::Scripts::of(dialect == Dialect::Ljos);
+        if ljos_edit::keys(&text, scripts).is_err() {
             continue;
         }
-        let Ok(compiled) = compile_text(&mut project, "Main", &text) else {
+        let Ok(compiled) = compile_text(&mut project, &dialect.file_name("Main"), &text) else {
             continue;
         };
         let file = &compiled.file;
@@ -88,7 +97,7 @@ fn qml_edit_keys_objects_as_the_compiler_does() {
                 })
             })
         };
-        let Ok(ours) = ljos_edit::keys_with(&text, &templates) else {
+        let Ok(ours) = ljos_edit::keys_with(&text, scripts, &templates) else {
             continue;
         };
         checked += 1;

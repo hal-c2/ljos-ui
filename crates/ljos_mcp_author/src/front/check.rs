@@ -25,7 +25,7 @@ use super::{
     LjosFrontEnd, closest, diagnostic,
     facts::{Script, is_handler_name},
     last_part, lint,
-    load::{Loader, is_ljos},
+    load::{Loader, is_ljos, scripts_of},
 };
 use crate::{Diagnostic, Severity, lints};
 
@@ -244,8 +244,7 @@ fn file(
     pending: &mut dyn FnMut(String, Diagnostic),
 ) {
     let allocator = Allocator::default();
-    let scripts = ljos_syntax::Scripts::of(is_ljos(path));
-    let mut parsed = ljos_syntax::parse_as(&allocator, source, scripts);
+    let mut parsed = ljos_syntax::parse_as(&allocator, source, scripts_of(path));
     if !parsed.is_ok() {
         return;
     }

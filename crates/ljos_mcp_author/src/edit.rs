@@ -11,11 +11,12 @@ use std::sync::Arc;
 
 use ljos_edit::{Edit, NodePath};
 use ljos_mcp_core::{CallCtx, Cap, ErrorCode, SurfaceError, ToolHandler, typed};
+use ljos_syntax::Scripts;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{Project, tools};
+use crate::{Project, front, tools};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -94,9 +95,9 @@ pub(crate) struct EditOut {
 
 pub(crate) const DESCRIPTION: &str = "Edit one QML file structurally: set_binding, remove_binding, insert_object, move_object or remove_object, by `id` or path (`root/0`). Bytes outside the edited member stay as written. Answers the splices; `write: true` changes the file and needs `fs`.";
 
-fn resolve(source: &str, address: Address) -> Result<NodePath, SurfaceError> {
+fn resolve(source: &str, scripts: Scripts, address: Address) -> Result<NodePath, SurfaceError> {
     match (address.id, address.path) {
-        (Some(id), None) => ljos_edit::find_id(source, &id)
+        (Some(id), None) => ljos_edit::find_id(source, scripts, &id)
             .map_err(refusal)?
             .ok_or_else(|| SurfaceError::not_found(format!("no object has the id `{id}`"))),
         (None, Some(path)) => path
@@ -108,19 +109,19 @@ fn resolve(source: &str, address: Address) -> Result<NodePath, SurfaceError> {
     }
 }
 
-fn plan(source: &str, spec: EditSpec) -> Result<Edit, SurfaceError> {
+fn plan(source: &str, scripts: Scripts, spec: EditSpec) -> Result<Edit, SurfaceError> {
     Ok(match spec {
         EditSpec::SetBinding {
             object,
             name,
             value,
         } => Edit::SetBinding {
-            object: resolve(source, object)?,
+            object: resolve(source, scripts, object)?,
             name,
             value,
         },
         EditSpec::RemoveBinding { object, name } => Edit::RemoveBinding {
-            object: resolve(source, object)?,
+            object: resolve(source, scripts, object)?,
             name,
         },
         EditSpec::InsertObject {
@@ -128,20 +129,20 @@ fn plan(source: &str, spec: EditSpec) -> Result<Edit, SurfaceError> {
             index,
             text,
         } => Edit::InsertObject {
-            parent: resolve(source, parent)?,
+            parent: resolve(source, scripts, parent)?,
             index,
             text,
         },
         EditSpec::RemoveObject { object } => Edit::RemoveObject {
-            object: resolve(source, object)?,
+            object: resolve(source, scripts, object)?,
         },
         EditSpec::MoveObject {
             object,
             parent,
             index,
         } => Edit::MoveObject {
-            object: resolve(source, object)?,
-            parent: resolve(source, parent)?,
+            object: resolve(source, scripts, object)?,
+            parent: resolve(source, scripts, parent)?,
             index,
         },
     })
@@ -183,8 +184,9 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
         }
         let source = std::fs::read_to_string(&path)
             .map_err(|e| SurfaceError::not_found(format!("`{}` cannot be read: {e}", args.path)))?;
-        let edit = plan(&source, args.edit)?;
-        let applied = ljos_edit::apply(&source, &edit).map_err(refusal)?;
+        let scripts = front::scripts_of(&path);
+        let edit = plan(&source, scripts, args.edit)?;
+        let applied = ljos_edit::apply(&source, scripts, &edit).map_err(refusal)?;
         if args.write {
             std::fs::write(&path, &applied.text).map_err(|e| {
                 SurfaceError::new(

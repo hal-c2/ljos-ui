@@ -14,8 +14,11 @@ use std::{collections::HashSet, sync::Arc};
 
 use ljos_compiler::tier1::{self, Outcome};
 use ljos_front::QtTypeOracle;
-use ljos_ir::{BindingKind, CompiledFile, ExprId, Literal, Members, ObjectDef, TypeRef};
+use ljos_ir::{
+    BindingKind, CompiledFile, ExprId, Literal, Members, ObjectDef, TypeRef, files::Dialect,
+};
 use ljos_mcp_core::{CallCtx, ErrorCode, SurfaceError, ToolHandler, typed};
+use ljos_syntax::Scripts;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -727,6 +730,7 @@ struct Loaded {
     shown: String,
     key: String,
     source: String,
+    scripts: Scripts,
     compiler: Compiler,
     compiled: ljos_compiler::Compiled,
 }
@@ -734,16 +738,14 @@ struct Loaded {
 fn load(project: &Project, file: &str) -> Result<Loaded, SurfaceError> {
     let path = project.confine(file)?;
     let shown = project.display(&path);
-    let Some(key) = ljos_ir::files::split(&shown)
-        .map(|(stem, _)| stem)
-        .filter(|_| path.is_file())
-    else {
+    let Some((key, dialect)) = ljos_ir::files::split(&shown).filter(|_| path.is_file()) else {
         return Err(SurfaceError::invalid_argument(format!(
             "`{shown}` is not a `.qml` or `.ljos` file"
         )));
     };
     let source = std::fs::read_to_string(&path)
         .map_err(|e| SurfaceError::new(ErrorCode::Internal, format!("`{shown}`: {e}")))?;
+    let scripts = Scripts::of(dialect == Dialect::Ljos);
     let to_checker = |first: String, details: Vec<String>| {
         SurfaceError::invalid_argument(format!(
             "`{shown}` does not compile ({first}), so it has no tiers to explain; run \
@@ -755,7 +757,7 @@ fn load(project: &Project, file: &str) -> Result<Loaded, SurfaceError> {
         // The compiler keeps what it can of a file with syntax errors, and
         // the tiers of half a file would mislead.
         let allocator = ljos_syntax::Allocator::default();
-        let parsed = ljos_syntax::parse(&allocator, &source);
+        let parsed = ljos_syntax::parse_as(&allocator, &source, scripts);
         if !parsed.is_ok() {
             let details: Vec<String> = parsed
                 .diagnostics
@@ -776,9 +778,10 @@ fn load(project: &Project, file: &str) -> Result<Loaded, SurfaceError> {
     let mut compiler = Compiler::load(project.root(), QtTypeOracle)
         .map_err(|e| SurfaceError::new(ErrorCode::Internal, e.to_string()))?;
     // A walk of the project leaves build output and hidden directories
-    // out; a file that is named is explained wherever it is.
-    if compiler.source(key) != Some(source.as_str()) {
-        compiler.add(key, source.clone());
+    // out, and a `.qml` file with a `.ljos` one of its name beside it; a
+    // file that is named is explained wherever it is.
+    if compiler.dialect(key) != dialect || compiler.source(key) != Some(source.as_str()) {
+        compiler.add_as(key, dialect, source.clone());
     }
     let compiled = ljos_compiler::compile_file(&compiler, key).map_err(|diagnostics| {
         let details: Vec<String> = diagnostics
@@ -797,6 +800,7 @@ fn load(project: &Project, file: &str) -> Result<Loaded, SurfaceError> {
         key: key.to_owned(),
         shown,
         source,
+        scripts,
         compiler,
         compiled,
     })
@@ -807,6 +811,7 @@ fn explain(project: &Project, args: &TierArgs) -> Result<TierOut, SurfaceError> 
         shown,
         key,
         source,
+        scripts,
         mut compiler,
         compiled,
     } = load(project, &args.file)?;
@@ -894,7 +899,7 @@ fn explain(project: &Project, args: &TierArgs) -> Result<TierOut, SurfaceError> 
                      expression is left to the JavaScript engine."
                 );
                 if row.kind == Kind::Binding
-                    && let Some(proposal) = rewrite::propose(&source, row.start)
+                    && let Some(proposal) = rewrite::propose(&source, scripts, row.start)
                     && let Some(tier) =
                         verified(&mut compiler, key, &source, row, &proposal, errors)
                 {
@@ -986,6 +991,7 @@ pub fn cheaper_forms(
     let Loaded {
         key,
         source,
+        scripts,
         mut compiler,
         compiled,
         ..
@@ -1021,7 +1027,7 @@ pub fn cheaper_forms(
         });
         if row.kind == Kind::Binding
             && reason.is_some()
-            && let Some(proposal) = rewrite::propose(&source, row.start)
+            && let Some(proposal) = rewrite::propose(&source, scripts, row.start)
             && let Some(tier) = verified(&mut compiler, &key, &source, row, &proposal, errors)
         {
             found.push(Some(CheaperForm {
