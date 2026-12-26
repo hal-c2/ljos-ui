@@ -110,10 +110,16 @@ impl TypeTag {
     /// assignment does: a number given an `int` is rounded rather than
     /// truncated (qml6). `None` for what gives nothing, so that the
     /// property keeps what it has: NaN given an `int`.
+    // Qt 6.12: `undefined` is false to a bool and NaN to a real, where an
+    // assignment refuses it; null leaves an int as it is, and a url a bool or
+    // a real.
     pub fn from_variant(&self, v: Value) -> Option<Value> {
-        match v {
-            Value::Real(n) if *self == TypeTag::Int => variant_to_int(n).map(Value::Int),
-            v => Some(v),
+        match (self, v) {
+            (TypeTag::Int, Value::Real(n)) => variant_to_int(n).map(Value::Int),
+            (TypeTag::Int, Value::Null) | (TypeTag::Bool | TypeTag::Real, Value::Url(_)) => None,
+            (TypeTag::Bool, Value::Undefined) => Some(Value::Bool(false)),
+            (TypeTag::Real, Value::Undefined) => Some(Value::Real(f64::NAN)),
+            (_, v) => Some(v),
         }
     }
 

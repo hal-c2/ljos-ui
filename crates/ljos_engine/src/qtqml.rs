@@ -1950,7 +1950,7 @@ impl Engine {
 
     /// The number JavaScript makes of what a script holds (`{}`, a Date);
     /// `None` for a function, and for any other value.
-    pub(crate) fn js_number(&self, v: &Value) -> Option<f64> {
+    pub fn js_number(&self, v: &Value) -> Option<f64> {
         let Value::Js(h) = v else {
             return None;
         };

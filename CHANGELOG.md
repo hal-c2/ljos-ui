@@ -432,6 +432,10 @@ The rest is in `git log`.
   (`sub.width`) and an alias of a member. A state that changes one member
   leaves the others alone too: they go on following what they are bound to,
   and keep what a script gives them.
+- A `Binding` whose `value` is `undefined` gives a `bool` false and a `real`
+  NaN, one whose `value` is null leaves an `int` as it is, and a `url` leaves a
+  `bool` or a `real`, as on Qt; a member (`font.bold`) converts as a whole
+  property does.
 - A value a state gives that the property cannot take (`PropertyChanges {
   target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
   became NaN. An object of a script's given to a point, a size, a rectangle

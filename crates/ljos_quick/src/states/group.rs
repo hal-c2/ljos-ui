@@ -481,7 +481,7 @@ fn asked_once(ty: &TypeTag) -> TypeTag {
 // Qt 6.12: such a value is a variant, and a number, a bool, a text or a url
 // that cannot be made of it stays what it was without a word, where a binding
 // makes a real NaN or warns.
-pub(super) fn variant_as(engine: &Engine, at: &str, ty: &TypeTag, v: Value) -> Option<Value> {
+fn variant_as(engine: &Engine, at: &str, ty: &TypeTag, v: Value) -> Option<Value> {
     let number = matches!(
         v,
         Value::Int(_) | Value::Real(_) | Value::Enum(_) | Value::Bool(_)

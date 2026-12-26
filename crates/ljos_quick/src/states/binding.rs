@@ -25,7 +25,7 @@
 use ljos_engine::{
     Atom, CoveredList, Cx, Engine, EngineError, ForeignMember, ForeignValue, HeldMember, Lent,
     LjosObject, LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex, PropertyFlags,
-    QtObject, RestoreMode, Value, ljos_impl,
+    QtObject, RestoreMode, TypeTag, Value, ljos_impl,
 };
 use ljos_reactive::WriteKind;
 
@@ -34,7 +34,7 @@ use crate::enums::EnumTable;
 use crate::item::{init_item, is_item};
 use crate::named::{Named, type_of};
 
-use super::group::{lent_of, variant_as};
+use super::group::lent_of;
 use super::place::{Place, keep_member, place_of};
 
 pub(crate) fn binding_enums() -> EnumTable {
@@ -526,17 +526,27 @@ fn write(engine: &Engine, me: ObjectId) {
     });
 }
 
-/// What `value`, a variant, gives the place: a number given an int is
-/// rounded rather than truncated, and NaN gives nothing (qml6). A list
-/// whose entries go in one by one takes it as it is.
+/// What `value`, a variant, gives the place ([`TypeTag::from_variant`]), a
+/// member as a whole property: `None` leaves it what it is, without a word
+/// (qml6). A list whose entries go in one by one takes it as it is.
 // Qt 6.11: a `var` holding an array empties `children` and gives it
 // nothing; here it gives its items, as `Binding { box.children: [a] }` does.
 fn given(engine: &Engine, me: ObjectId, place: &Place) -> Option<Value> {
     let v = engine.untrack(|| engine.read(me, Binding::VALUE.index));
+    if place.member.is_none() && engine.list_appends_through_hook(place.target, place.prop) {
+        return Some(v);
+    }
     let ty = place.ty(engine);
+    // A script's object is the number JavaScript makes of it.
+    let v = match &ty {
+        TypeTag::Real => engine.js_number(&v).map_or(v, Value::Real),
+        _ => v,
+    };
     match &place.member {
-        Some(_) => variant_as(engine, "", &ty, engine.plain(&v)),
-        None if engine.list_appends_through_hook(place.target, place.prop) => Some(v),
+        Some(_) => {
+            let v = ty.from_variant(engine.plain(&v))?;
+            ty.coerce(&v).ok()
+        }
         None => ty.from_variant(engine.typed(v, &ty)),
     }
 }

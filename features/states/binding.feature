@@ -1056,6 +1056,66 @@ Feature: The Binding element
         | root   | face.pixelSize       | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
         | root   | inner.font.pixelSize | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
 
+    # No row gives an int 0: a font takes no pixel size of 0, and an int property does.
+    Scenario Outline: A member converts <value> as a whole property does
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property var given: 1; property bool on: false
+          property bool yes: true; property bool no: false
+          property int n: 5; property real r: 5
+          property string s: "own"
+          property point p: Qt.point(5, 5)
+          readonly property string flags: yes + " " + no
+          readonly property string flagsOfFont: t.font.bold + " " + t.font.italic
+          readonly property string amount: String(r)
+          readonly property string amountOfPoint: String(p.x)
+          Text { id: t; objectName: "t"; font { pixelSize: 5; bold: true; italic: false; family: "own" } }
+          Binding { target: root; property: "yes"; value: root.given; when: root.on }
+          Binding { target: root; property: "no"; value: root.given; when: root.on }
+          Binding { target: root; property: "n"; value: root.given; when: root.on }
+          Binding { target: root; property: "r"; value: root.given; when: root.on }
+          Binding { target: root; property: "s"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.bold"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.italic"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.pixelSize"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.family"; value: root.given; when: root.on }
+          Binding { target: root; property: "p.x"; value: root.given; when: root.on }
+          function give() { given = <value>; on = true }
+        }
+        """
+      When the method "give" of "root" is called
+      Then the property "flags" of "root" is "<flags>"
+      And the property "flagsOfFont" of "root" is "<flags>"
+      And the property "n" of "root" is <number>
+      And the property "font.pixelSize" of "t" is <number>
+      And the property "amount" of "root" is "<amount>"
+      And the property "amountOfPoint" of "root" is "<amount>"
+      And the property "s" of "root" is "<words>"
+      And the property "font.family" of "t" is "<words>"
+      And the log has no warnings
+
+      Examples:
+        | value           | flags       | number | amount | words   |
+        | 2.6             | true true   | 3      | 2.6    | 2.6     |
+        | NaN             | false false | 5      | NaN    | nan     |
+        | true            | true true   | 1      | 1      | true    |
+        | null            | false false | 5      | 0      |         |
+        | undefined       | false false | 5      | NaN    | own     |
+        | ''              | false false | 5      | 0      |         |
+        | '12'            | true true   | 12     | 12     | 12      |
+        | 'abc'           | true true   | 5      | NaN    | abc     |
+        | 'false'         | true true   | 5      | NaN    | false   |
+        | []              | true true   | 5      | 0      |         |
+        | ['a', 'b']      | true true   | 5      | NaN    | ab      |
+        | ({ a: 1 })      | true true   | 5      | NaN    | own     |
+        | root            | true true   | 5      | NaN    | own     |
+        | Qt.point(1, 2)  | true true   | 5      | NaN    | own     |
+        | Qt.color('red') | true true   | 5      | NaN    | #ff0000 |
+        | Qt.url('x:y')   | true false  | 5      | 5      | x:y     |
+
     Scenario: A member of a value that is only read is not taken, and the Binding says why
       Given the QML:
         """qml

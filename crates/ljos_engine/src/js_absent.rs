@@ -204,7 +204,7 @@ impl Engine {
     }
 
     /// `None`: only a JS value is made a number by the JS host.
-    pub(crate) fn js_number(&self, _v: &Value) -> Option<f64> {
+    pub fn js_number(&self, _v: &Value) -> Option<f64> {
         None
     }
 
