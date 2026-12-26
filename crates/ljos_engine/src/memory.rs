@@ -239,6 +239,7 @@ impl ObjectExt {
             + vec_bytes(&self.contexts)
             + vec_bytes(&self.keep)
             + self.made_on_read.bytes()
+            + self.held.as_ref().map_or(0, |h| h.bytes())
     }
 }
 

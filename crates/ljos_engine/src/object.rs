@@ -17,7 +17,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ContextId, MethodIndex, ObjectId, PropIndex};
-use crate::incubator::alias_ways::AliasWay;
+use crate::incubator::alias_ways::{AliasWay, HeldLayers};
 use crate::meta::{AttachedTypeId, MetaObject, MetaRef};
 use crate::value::Value;
 
@@ -878,6 +878,8 @@ pub(crate) struct ObjectExt {
     /// Values made when the property is next read
     /// ([`Engine::make_on_read`]).
     pub(crate) made_on_read: crate::made_on_read::Makers,
+    /// What is held through the object's aliases; hardly any has some.
+    pub(crate) held: Option<Box<HeldLayers>>,
 }
 
 /// See [`ObjectExt::write_hook`].
