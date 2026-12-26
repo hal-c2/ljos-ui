@@ -286,6 +286,9 @@ The rest is in `git log`.
   same names (`list_append()`, `list_insert()`, `list_remove()`,
   `list_field()`, `holds_in()`), no longer as fields: a property that is no
   list keeps no room for them.
+- `CountingAlloc` counts what the compute pool keeps for a waiting job, and
+  for a `when_room` that waits, as the runtime's. It was the app's where the
+  app's scope was open. What the job itself holds is still its maker's.
 - A `Binding` and a `PropertyChanges` inside a `Component` may name an object
   of the component around it by its id (`Binding { label.text: … }`,
   `PropertyChanges { label.text: … }`), as on Qt. What they gave it was
