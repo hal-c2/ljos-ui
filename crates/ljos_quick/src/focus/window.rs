@@ -37,7 +37,7 @@ pub struct WindowAttached {
     #[ljos(notify, readonly)]
     pub window: Option<ObjectId>,
     /// Where the window's items are.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub width: i32,

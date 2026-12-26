@@ -382,7 +382,7 @@ fn box_child_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
 #[ljos_impl]
 impl DialogButtonBox {
     /// A button of the box was clicked.
-    #[ljos(signal)]
+    #[ljos(signal, object = "AbstractButton")]
     fn clicked(button: Option<ObjectId>);
     /// A button that accepts (`AcceptRole`, `YesRole`) was clicked.
     #[ljos(signal)]
@@ -399,7 +399,7 @@ impl DialogButtonBox {
     fn reset();
 
     /// The button at `index` of the row.
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         usize::try_from(index.to_number() as i64)
             .ok()
@@ -442,7 +442,7 @@ impl DialogButtonBox {
     }
 
     /// Takes the button at `index` out of the box and returns it.
-    #[ljos(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem", object = "Item")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let e = cx.engine;
         let button = usize::try_from(index.to_number() as i64)

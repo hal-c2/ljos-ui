@@ -216,15 +216,15 @@ fn reorder(
 
 #[ljos_impl]
 impl Repeater {
-    #[ljos(signal, name = "itemAdded")]
+    #[ljos(signal, name = "itemAdded", object = "Item")]
     fn item_added(index: i32, item: Option<ObjectId>);
 
-    #[ljos(signal, name = "itemRemoved")]
+    #[ljos(signal, name = "itemRemoved", object = "Item")]
     fn item_removed(index: i32, item: Option<ObjectId>);
 
     /// The item for row `index`; `null` when there is none. A binding
     /// that calls it runs again when the Repeater's items change.
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         let Ok(Some(delegates)) = cx.with::<Repeater, _>(|r| r.delegates.clone()) else {
             return Value::Null;

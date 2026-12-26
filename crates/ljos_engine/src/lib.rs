@@ -440,4 +440,14 @@ pub mod __private {
             (tag, _) => tag,
         }
     }
+
+    /// `narrow` for what a method gives: one that gives `null` where there
+    /// is no object returns a `Value`, whose tag says nothing, and an
+    /// object of the type it names is what a script reads there too.
+    pub fn gives(tag: crate::TypeTag, object: Option<&str>) -> crate::TypeTag {
+        match (tag, object) {
+            (crate::TypeTag::Var, Some(t)) => crate::TypeTag::Object(Some(crate::Atom::intern(t))),
+            (tag, _) => narrow(tag, object),
+        }
+    }
 }

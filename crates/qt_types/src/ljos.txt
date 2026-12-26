@@ -6060,7 +6060,7 @@ module Ljos.Ui
 		prop key QtQml.string named
 		prop count QtQml.int named readonly
 		prop currentIndex QtQml.int named
-		prop currentItem QtQml.QtObject named pointer readonly
+		prop currentItem QtQuick.Item named pointer readonly
 		prop keyNavigationWraps QtQml.bool named
 		prop keyNavigationEnabled QtQml.bool named
 		prop cacheBuffer QtQml.int named
@@ -6070,9 +6070,9 @@ module Ljos.Ui
 		prop effectiveLayoutDirection Qt::LayoutDirection readonly
 		prop verticalLayoutDirection VerticalLayoutDirection
 		prop header QtQml.Component named pointer
-		prop headerItem QtQml.QtObject named pointer readonly
+		prop headerItem QtQuick.Item named pointer readonly
 		prop footer QtQml.Component named pointer
-		prop footerItem QtQml.QtObject named pointer readonly
+		prop footerItem QtQuick.Item named pointer readonly
 		prop populate QtQml.QtObject named pointer
 		prop enter QtQml.QtObject named pointer was=add
 		prop addDisplaced QtQml.QtObject named pointer
@@ -6082,7 +6082,7 @@ module Ljos.Ui
 		prop removeDisplaced QtQml.QtObject named pointer
 		prop displaced QtQml.QtObject named pointer
 		prop highlight QtQml.Component named pointer
-		prop highlightItem QtQml.QtObject named pointer readonly
+		prop highlightItem QtQuick.Item named pointer readonly
 		prop highlightFollowsCurrentItem QtQml.bool named
 		prop highlightRangeMode HighlightRangeMode
 		prop preferredHighlightBegin QtQml.real named reset
@@ -6127,8 +6127,8 @@ module Ljos.Ui
 		method positionViewAtBeginning
 		method positionViewAtEnd
 		method indexAt returns:int
-		method itemAt
-		method itemAtIndex
+		method itemAt returns:Item
+		method itemAtIndex returns:Item
 		method forceLayout
 	type Ljos.Ui.ItemViewAttached ItemViewAttached
 		prototype QtQml.QtObject named
@@ -8098,7 +8098,7 @@ module QtQuick
 		prop contentY QtQml.real named
 		prop contentWidth QtQml.real named
 		prop contentHeight QtQml.real named
-		prop contentItem QtQml.QtObject named pointer readonly
+		prop contentItem QtQuick.Item named pointer readonly
 		prop flickableData QtQml.QtObject named list pointer
 		prop flickableChildren QtQuick.Item named list pointer
 		prop originX QtQml.real named readonly
@@ -8537,7 +8537,7 @@ module QtQuick
 		method mapToGlobal
 		method mapFromGlobal
 		method contains returns:bool
-		method childAt
+		method childAt returns:Item
 		method grabToImage returns:bool
 		method forceActiveFocus
 		method nextItemInFocusChain returns:Item
@@ -8926,10 +8926,10 @@ module QtQuick
 		prop model QtQml.var named
 		prop path QtQuick.Path named pointer
 		prop currentIndex QtQml.int named
-		prop currentItem QtQml.QtObject named pointer readonly
+		prop currentItem QtQuick.Item named pointer readonly
 		prop offset QtQml.real named
 		prop highlight QtQml.Component named pointer
-		prop highlightItem QtQml.QtObject named pointer readonly
+		prop highlightItem QtQuick.Item named pointer readonly
 		prop preferredHighlightBegin QtQml.real named
 		prop preferredHighlightEnd QtQml.real named
 		prop highlightRangeMode HighlightRangeMode
@@ -8981,8 +8981,8 @@ module QtQuick
 		method decrementCurrentIndex
 		method positionViewAtIndex
 		method indexAt returns:int
-		method itemAt
-		method itemAtIndex
+		method itemAt returns:Item
+		method itemAtIndex returns:Item
 	type QtQuick.PauseAnimation PauseAnimation
 		prototype QtQuick.Animation named
 		prop duration QtQml.int named
@@ -9203,9 +9203,9 @@ module QtQuick
 		signal keyChanged
 		signal enterChanged
 		signal exitChanged
-		signal itemAdded index:int item:QtObject
-		signal itemRemoved index:int item:QtObject
-		method itemAt
+		signal itemAdded index:int item:Item
+		signal itemRemoved index:int item:Item
+		method itemAt returns:Item
 	type QtQuick.Rotation Rotation
 		prototype QtQuick.Transform
 		prop origin QtQuick.vector3d named
@@ -9596,8 +9596,8 @@ module QtQuick
 		signal rowMoved logicalIndex:int oldVisualIndex:int newVisualIndex:int
 		signal layoutChanged
 		method forceLayout
-		method itemAtCell
-		method itemAtIndex
+		method itemAtCell returns:Item
+		method itemAtIndex returns:Item
 		method cellAtPosition
 		method index
 		method modelIndex
@@ -10028,7 +10028,7 @@ module QtQuick
 		prop transientParent QtQml.QtObject named pointer
 		prop screen QtQml.QtObject named pointer readonly
 		prop activeFocusItem QtQml.QtObject named pointer readonly
-		prop contentItem QtQml.QtObject named pointer readonly
+		prop contentItem QtQuick.Item named pointer readonly
 		signal titleChanged
 		signal visibleChanged
 		signal xChanged
@@ -10312,7 +10312,7 @@ module QtQuick
 		prop key QtQml.string named
 		prop count QtQml.int named readonly
 		prop currentIndex QtQml.int named
-		prop currentItem QtQml.QtObject named pointer readonly
+		prop currentItem QtQuick.Item named pointer readonly
 		prop keyNavigationWraps QtQml.bool named
 		prop keyNavigationEnabled QtQml.bool named
 		prop cacheBuffer QtQml.int named
@@ -10322,9 +10322,9 @@ module QtQuick
 		prop effectiveLayoutDirection Qt::LayoutDirection readonly
 		prop verticalLayoutDirection VerticalLayoutDirection
 		prop header QtQml.Component named pointer
-		prop headerItem QtQml.QtObject named pointer readonly
+		prop headerItem QtQuick.Item named pointer readonly
 		prop footer QtQml.Component named pointer
-		prop footerItem QtQml.QtObject named pointer readonly
+		prop footerItem QtQuick.Item named pointer readonly
 		prop populate QtQml.QtObject named pointer
 		prop add QtQml.QtObject named pointer
 		prop addDisplaced QtQml.QtObject named pointer
@@ -10334,7 +10334,7 @@ module QtQuick
 		prop removeDisplaced QtQml.QtObject named pointer
 		prop displaced QtQml.QtObject named pointer
 		prop highlight QtQml.Component named pointer
-		prop highlightItem QtQml.QtObject named pointer readonly
+		prop highlightItem QtQuick.Item named pointer readonly
 		prop highlightFollowsCurrentItem QtQml.bool named
 		prop highlightRangeMode HighlightRangeMode
 		prop preferredHighlightBegin QtQml.real named reset
@@ -10379,8 +10379,8 @@ module QtQuick
 		method positionViewAtBeginning
 		method positionViewAtEnd
 		method indexAt returns:int
-		method itemAt
-		method itemAtIndex
+		method itemAt returns:Item
+		method itemAtIndex returns:Item
 		method forceLayout
 	type QtQuick.ItemViewAttached ItemViewAttached
 		prototype QtQml.QtObject named
@@ -10808,7 +10808,7 @@ module QtQuick
 		prop activeFocusItem QtQml.QtObject named pointer readonly
 		prop active QtQml.bool named readonly
 		prop window QtQml.QtObject named pointer readonly
-		prop contentItem QtQml.QtObject named pointer readonly
+		prop contentItem QtQuick.Item named pointer readonly
 		prop width QtQml.int named readonly
 		prop height QtQml.int named readonly
 		prop visibility Visibility readonly
@@ -15612,14 +15612,14 @@ module QtQuick.Templates
 		prototype QtQml.QtObject named
 		attached QtQuick.Templates.ButtonGroupAttached
 		prop buttons QtQuick.Templates.AbstractButton named list pointer
-		prop checkedButton QtQml.QtObject named pointer
+		prop checkedButton QtQuick.Templates.AbstractButton named pointer
 		prop exclusive QtQml.bool named
 		prop checkState Qt::CheckState
 		signal buttonsChanged
 		signal checkedButtonChanged
 		signal exclusiveChanged
 		signal checkStateChanged
-		signal clicked button:QtObject
+		signal clicked button:AbstractButton
 		method addButton
 		method removeButton
 	type QtQuick.Templates.CheckBox CheckBox
@@ -15711,7 +15711,7 @@ module QtQuick.Templates
 		prop contentModel QtQml.var named readonly
 		prop count QtQml.int named readonly
 		prop currentIndex QtQml.int named
-		prop currentItem QtQml.QtObject named pointer readonly
+		prop currentItem QtQuick.Item named pointer readonly
 		prop contentWidth QtQml.real named reset
 		prop contentHeight QtQml.real named reset
 		signal contentDataChanged
@@ -15722,12 +15722,12 @@ module QtQuick.Templates
 		signal currentItemChanged
 		signal contentWidthChanged
 		signal contentHeightChanged
-		method itemAt
+		method itemAt returns:Item
 		method addItem
 		method insertItem
 		method moveItem
 		method removeItem
-		method takeItem
+		method takeItem returns:Item
 		method setCurrentIndex
 		method incrementCurrentIndex
 		method decrementCurrentIndex
@@ -15893,18 +15893,18 @@ module QtQuick.Templates
 		signal standardButtonsChanged
 		signal contentWidthChanged
 		signal contentHeightChanged
-		signal clicked button:QtObject
+		signal clicked button:AbstractButton
 		signal accepted
 		signal rejected
 		signal applied
 		signal discarded
 		signal helpRequested
 		signal reset
-		method itemAt
+		method itemAt returns:Item
 		method addItem
 		method insertItem
 		method removeItem
-		method takeItem
+		method takeItem returns:Item
 		method standardButton
 	type QtQuick.Templates.DoubleSpinBox DoubleSpinBox
 		prototype QtQuick.Templates.Control named
@@ -16012,12 +16012,12 @@ module QtQuick.Templates
 		signal delegateChanged
 		signal currentIndexChanged
 		signal contentModelChanged
-		method itemAt
+		method itemAt returns:Item
 		method addItem
 		method insertItem
 		method moveItem
 		method removeItem
-		method takeItem
+		method takeItem returns:Item
 		method menuAt
 		method addMenu
 		method insertMenu
@@ -16049,11 +16049,11 @@ module QtQuick.Templates
 		signal contentWidthChanged
 		signal contentHeightChanged
 		signal menubarKeysChanged
-		method itemAt
+		method itemAt returns:Item
 		method addItem
 		method insertItem
 		method removeItem
-		method takeItem
+		method takeItem returns:Item
 		method menuAt
 		method addMenu
 		method insertMenu
@@ -16507,7 +16507,7 @@ module QtQuick.Templates
 		enum LoadBehavior DontLoad=0 ForceLoad=1
 		enum Operation Transition=-1 Immediate=0 PushTransition=1 ReplaceTransition=2 PopTransition=3
 		prop busy QtQml.bool named readonly
-		prop currentItem QtQml.QtObject named pointer readonly
+		prop currentItem QtQuick.Item named pointer readonly
 		prop depth QtQml.int named readonly
 		prop empty QtQml.bool named readonly
 		prop initialItem QtQml.var named
@@ -16737,7 +16737,7 @@ module QtQuick.Templates
 		prop model QtQml.var named
 		prop count QtQml.int named readonly
 		prop currentIndex QtQml.int named
-		prop currentItem QtQml.QtObject named pointer readonly
+		prop currentItem QtQuick.Item named pointer readonly
 		prop delegate QtQml.Component named pointer
 		prop visibleItemCount QtQml.int named
 		prop wrap QtQml.bool named reset
@@ -16984,7 +16984,7 @@ module QtQuick.Templates
 		prop activeFocusItem QtQml.QtObject named pointer readonly
 		prop active QtQml.bool named readonly
 		prop window QtQml.QtObject named pointer readonly
-		prop contentItem QtQml.QtObject named pointer readonly
+		prop contentItem QtQuick.Item named pointer readonly
 		prop width QtQml.int named readonly
 		prop height QtQml.int named readonly
 		prop visibility Visibility readonly
