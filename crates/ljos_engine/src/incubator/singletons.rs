@@ -579,7 +579,10 @@ impl Engine {
         name: &str,
     ) -> Option<TypeRef> {
         let (module, name) = self.imported_type(file, name)?;
-        let ty = TypeRef::Native { module, name };
+        let ty = TypeRef::Native {
+            module: module.as_str().into(),
+            name: name.as_str().into(),
+        };
         (!matches!(self.singleton_kind(&ty), Kind::Keys(_))).then_some(ty)
     }
 

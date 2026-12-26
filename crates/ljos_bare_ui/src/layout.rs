@@ -428,16 +428,18 @@ fn all_padding(engine: &Engine, obj: ObjectId, _side: PropIndex) -> Value {
 
 /// Registers `Ljos.Layout`, and makes a box measure again when one of its
 /// children gets its `Layout` object after it was measured.
+///
+/// A file finds a type in the module the compiler names, which is the one
+/// that has it on the desktop: `QtQuick`'s `Row` for a file that imports
+/// that, and `QtQuick.Layouts`' `Layout` for either.
 pub fn register_layout(engine: &Engine) {
     engine.register_module(
         ljos_engine::module!("Ljos.Layout" 1.0 => [Row, Column, Grid, crate::flow::Flow, Layout]),
     );
-    // The desktop's `Flow` is `QtQuick`'s, and its `Positioner` with it.
-    engine.register_type(
-        "QtQuick",
-        ljos_engine::Version::new(2, 0),
-        MetaRef::Static(crate::flow::Flow::static_meta()),
+    engine.register_module(
+        ljos_engine::module!("QtQuick" 2.0 => [Row, Column, Grid, crate::flow::Flow]),
     );
+    engine.register_module(ljos_engine::module!("QtQuick.Layouts" 1.0 => [Layout]));
     crate::positioner::register(engine, crate::flow::is_flow);
     engine.on_attached_created_of::<LayoutAttached>(|e, item, _att| {
         if is_layout(e, item)
