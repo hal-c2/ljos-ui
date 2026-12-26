@@ -22,6 +22,7 @@ use ljos_engine::{
 };
 
 use super::delegate_groups::{self, GroupState, count_of, index_of, strings_of};
+use super::group_item;
 use crate::item::{is_a, write_computed};
 
 /// `ObjectModel` (QtQml.Models): a list of items that a view shows as
@@ -353,15 +354,20 @@ pub struct DelegateModelGroup {
 }
 
 fn linked_group(cx: &Cx) -> Option<(Rc<GroupState>, String)> {
+    linked_model(cx).map(|(_, state, name)| (state, name))
+}
+
+/// The DelegateModel a group is of, its groups, and this one's name.
+fn linked_model(cx: &Cx) -> Option<(ObjectId, Rc<GroupState>, String)> {
     let link = cx.with(|g: &DelegateModelGroup| g.link.clone()).ok()?;
-    let (_, state) = link.borrow().clone()?;
+    let (dm, state) = link.borrow().clone()?;
     let name = state.name_of(cx.this).unwrap_or_else(|| {
         cx.engine
             .read(cx.this, DelegateModelGroup::NAME.index)
             .to_js_string()
             .to_string()
     });
-    Some((state, name))
+    Some((dm, state, name))
 }
 
 #[ljos_impl]
@@ -371,6 +377,16 @@ impl DelegateModelGroup {
 
     #[ljos(signal, name = "defaultIncludeChanged")]
     fn default_include_changed();
+
+    /// `get(index)`: the item there, to read and to change its groups
+    /// (see [`super::group_item`]). `undefined` for no place of the group.
+    #[ljos(invokable)]
+    fn get(cx: &Cx, index: Value) -> Result<Value, EngineError> {
+        let Some((dm, state, name)) = linked_model(cx) else {
+            return Ok(Value::Undefined);
+        };
+        group_item::get(cx.engine, dm, &state, (cx.this, &name), &index)
+    }
 
     /// `addGroups(index, count, groups)`: the items also belong to
     /// `groups`.

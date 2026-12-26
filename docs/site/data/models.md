@@ -162,7 +162,9 @@ The three rectangles appear at `y` positions `0`, `20`, and `60`.
 
 A `DelegateModel` packages a `model` together with the `delegate` for its rows. Assigning a new `model` to it replaces the rows. It provides `count`, an `items` group containing all rows by default, a `persistedItems` group that starts empty, custom `groups` of type `DelegateModelGroup`, and `filterOnGroup` to restrict which group a view displays.
 
-Each `DelegateModelGroup` has `name`, `includeByDefault`, `count`, `addGroups`, `removeGroups`, `setGroups`, `remove`, `move`, and `insert`. Inside a delegate, you can read the attached properties `DelegateModel.model`, `DelegateModel.groups`, `DelegateModel.isUnresolved`, `DelegateModel.inItems`, `DelegateModel.inPersistedItems`, `DelegateModel.itemsIndex`, and `DelegateModel.persistedItemsIndex`.
+Each `DelegateModelGroup` has `name`, `includeByDefault`, `count`, `get`, `addGroups`, `removeGroups`, `setGroups`, `remove`, `move`, and `insert`. `get(index)` gives a handle to one item, whether or not its delegate exists: `model` has the row's roles, `groups`, `inItems` and `itemsIndex` tell where the item is (each custom group has its own `in…` and `…Index`), and writing `groups` or an `in…` moves it. A handle follows its item when rows move.
+
+In a delegate of a filtered `DelegateModel`, `index` is the row in the underlying model, and `DelegateModel.itemsIndex` the place in the `items` group. Inside a delegate, you can read the attached properties `DelegateModel.model`, `DelegateModel.groups`, `DelegateModel.isUnresolved`, `DelegateModel.inItems`, `DelegateModel.inPersistedItems`, `DelegateModel.itemsIndex`, and `DelegateModel.persistedItemsIndex`.
 
 ```ljos
 // The pragma stays until `ljos check` types a `DelegateModelGroup`'s methods.
@@ -354,7 +356,7 @@ Keep these details in mind when filtering folders:
 
 ## Limits and edge cases
 
-- On `DelegateModel`, `rootIndex` and `parts` are not built, nor are `DelegateModelGroup`'s `get`, `create`, and `resolve` methods, or the attached properties named after each group. Ljós has no `Package` type for `parts`. In addition, a delegate of a filtered `DelegateModel` does not carry the index of its row in the underlying model.
+- On `DelegateModel`, `rootIndex` and `parts` are not built, nor are `DelegateModelGroup`'s `create` and `resolve` methods, or the attached properties named after each custom group: use `get` for those. Ljós has no `Package` type for `parts`. The groups of a model that a `ComboBox` or a `SearchField` makes for itself have no `get`.
 - A `DelegateModel` given another `DelegateModel` as its `model` has one row: that object. To show the other's rows, give the view the other model.
 - A model cannot have its rows from itself, for example through a `SortFilterProxyModel` or a `ComboBox`'s `delegateModel`. The model that would close the ring is not used and Ljós logs a warning. It is used once it has its rows from elsewhere.
 - A view inside a delegate of a `DelegateModel` that shows the same `DelegateModel` has the model's `count` and no items.

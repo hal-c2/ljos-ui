@@ -956,8 +956,10 @@ impl Shared {
     /// Takes on what the view that made `object` gave it of its row, now
     /// row `index` here, to keep it in step from now on.
     fn adopt_data(&self, engine: &Engine, object: ObjectId, index: usize) {
-        let model = self.state.borrow().model.clone();
-        let Some(data) = model.and_then(|m| shared_given(&m, object)) else {
+        let Some(model) = self.state.borrow().model.clone() else {
+            return;
+        };
+        let Some(data) = shared_given(&model, object) else {
             return;
         };
         {
@@ -967,7 +969,7 @@ impl Shared {
             };
             row.data = Some(data.clone());
         }
-        data.set_index(engine, index as i32);
+        data.show(engine, &model, index);
     }
 
     /// Gives the row `id` an object it did not make: its own, or one
@@ -1259,16 +1261,20 @@ impl Shared {
 
     /// Tells the rows in `from..to` where they are now.
     fn reindex(&self, engine: &Engine, from: usize, to: usize) {
-        let rows: Vec<(Given, usize)> = {
+        let (model, rows): (_, Vec<(Given, usize)>) = {
             let st = self.state.borrow();
+            let Some(model) = st.model.clone() else {
+                return;
+            };
             let to = to.min(st.rows.len());
-            (from..to)
+            let rows = (from..to)
                 .filter(|i| self.keeps_in_step(engine, &st, &st.rows[*i]))
                 .filter_map(|i| Some((st.rows[i].data.clone()?, i)))
-                .collect()
+                .collect();
+            (model, rows)
         };
         for (d, i) in rows {
-            d.set_index(engine, i as i32);
+            d.show(engine, &model, i);
         }
     }
 
@@ -1422,8 +1428,8 @@ impl RowPlan {
     /// What row `i` gives `r`.
     fn value(&self, engine: &Engine, model: &Rc<dyn ItemModel>, i: usize, feed: Feed) -> Value {
         match feed {
-            Feed::Index => Value::Int(i as i32),
-            Feed::Column => column_of(&Value::Int(i as i32)),
+            Feed::Index => Value::Int(model.shown_index(i)),
+            Feed::Column => column_of(&Value::Int(model.shown_index(i))),
             Feed::ModelData => model.model_data(engine, i).unwrap_or_default(),
             Feed::Role(k) => model.data(engine, i, &self.shape.roles[k].0),
         }
@@ -1495,6 +1501,11 @@ impl Given {
             .is_none_or(|d| !d.aliased && d.shape.members.is_empty())
     }
 
+    /// It is row `i` of `model` now.
+    fn show(&self, engine: &Engine, model: &Rc<dyn ItemModel>, i: usize) {
+        self.set_index(engine, model.shown_index(i));
+    }
+
     fn set_index(&self, engine: &Engine, i: i32) {
         match self {
             Given::Row(d) => engine.set_row_index(d, i),
@@ -1513,8 +1524,17 @@ impl Given {
     }
 
     /// Brings what row `i` gave up to date in `roles` (all of them when
-    /// there are none) and in `modelData`.
+    /// there are none) and in `modelData`. `index` among them: where the
+    /// model says the row is.
     fn refresh(&self, engine: &Engine, model: &Rc<dyn ItemModel>, i: usize, roles: &[crate::Atom]) {
+        if roles.iter().any(|r| r == "index") {
+            self.show(engine, model, i);
+            // Nothing of the row itself changed: `modelData` keeps what the
+            // delegate wrote on it.
+            if roles.len() == 1 && !model.role_names().iter().any(|r| r == "index") {
+                return;
+            }
+        }
         match self {
             Given::Row(d) => refresh_row(engine, model, i, d, roles),
             Given::Fed(root, plan) => {
@@ -2282,7 +2302,7 @@ impl ViewDelegates {
             if let Some((Some(object), Some(data))) = reused {
                 model.hold_delegate(engine, index, object, s.owner, true);
                 engine.batch(|| {
-                    data.set_index(engine, index as i32);
+                    data.show(engine, &model, index);
                     data.refresh(engine, &model, index, &[]);
                 });
                 return Some((object, Made::Reused));
@@ -2557,7 +2577,7 @@ impl ViewShared {
         model.hold_delegate(engine, index, object, self.owner, true);
         // This view keeps its row in step from now on.
         if let Some(d) = data {
-            d.set_index(engine, index as i32);
+            d.show(engine, model, index);
         }
         self.host.allocated(engine, index, object);
         Some((object, Made::Created))
@@ -2602,7 +2622,7 @@ impl ViewShared {
             held.and_then(|h| h.data.clone())
         };
         if let Some(d) = data {
-            d.set_index(engine, index as i32);
+            d.show(engine, model, index);
         }
         self.host.allocated(engine, index, object);
         Some((object, Made::Created))
@@ -2705,7 +2725,7 @@ impl ViewShared {
         engine.destroy(obj);
         model.hold_delegate(engine, index, other, s.owner, true);
         if let Some(d) = data {
-            d.set_index(engine, index as i32);
+            d.show(engine, &model, index);
         }
         s.host.allocated(engine, index, other);
         Some(other)
@@ -2981,16 +3001,17 @@ impl ViewShared {
             }
             writes
         };
-        let model = self.state.borrow().model.clone();
+        let Some(model) = self.state.borrow().model.clone() else {
+            return;
+        };
         // A view that shares the object and does not show it leaves its
         // row to the one that does.
-        let writes = writes.into_iter().filter(|(_, _, o)| match (&model, o) {
-            (Some(m), Some(o)) => m.shows_delegate(engine, *o, self.owner),
-            _ => true,
-        });
+        let writes = writes
+            .into_iter()
+            .filter(|(_, _, o)| o.is_none_or(|o| model.shows_delegate(engine, o, self.owner)));
         let writes: Vec<(Given, usize)> = writes.map(|(d, i, _)| (d, i)).collect();
         for (d, i) in writes {
-            d.set_index(engine, i as i32);
+            d.show(engine, &model, i);
         }
     }
 

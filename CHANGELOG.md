@@ -425,6 +425,12 @@ The rest is in `git log`.
   `hasChildren`, `sibling`, `parent` and `flags`, and the proxy `index`,
   `mapToSource` and `mapFromSource`. A role may be given by its name, which
   Qt takes for the first role.
+- `DelegateModelGroup.get(index)` gives a handle to an item of a
+  `DelegateModel`: its `model`, its groups and its place in each, also to
+  write. In a delegate of a filtered `DelegateModel`, `index` is the row in
+  the model, as in Qt, where it was the place among the rows shown. The rows
+  of a `ComboBox` and a `SearchField` have the `DelegateModel` attached
+  values too.
 - `ComboBox.find` takes `Qt.MatchRegularExpression`, and sets of characters
   (`[a-c]`) in a wildcard pattern.
 - A `SortFilterProxyModel` sorts and filters rows that are values: an array

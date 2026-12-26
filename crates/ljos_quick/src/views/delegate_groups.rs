@@ -14,12 +14,12 @@
 //! What is not here: the `in<Group>` and `<group>Index` attached properties
 //! Qt makes up from each group's name (an attached type in Ljós has the
 //! same properties for every DelegateModel, so they cannot be its to give;
-//! `DelegateModel.groups` says membership), `get`, `create` and `resolve`
-//! of a group, which hand out a row object or a delegate made outside a
-//! view (the engine makes row objects for itself), and `rootIndex`, which
-//! needs a model whose rows have children.
+//! `DelegateModel.groups` says membership; what `get` of a group gives has
+//! them, see [`super::group_item`]), `create` and `resolve` of a group,
+//! which make a delegate outside a view, and `rootIndex`, which needs a
+//! model whose rows have children.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
@@ -63,6 +63,9 @@ struct Entry {
     key: u64,
     src: Src,
     groups: FxHashSet<String>,
+    /// A script moved it away from where its row is, so that says nothing
+    /// about where the rows beside it go.
+    moved: bool,
 }
 
 #[derive(Default)]
@@ -83,7 +86,8 @@ struct Inner {
     /// The rows a removal is about, while the model still has them.
     pending_removed: Option<Vec<RowKey>>,
     model_map: Option<FxHashMap<RowKey, usize>>,
-    cached_count: Option<usize>,
+    /// Where in `entries` the rows are that a view shows, in order.
+    shown: OnceCell<Box<[u32]>>,
     extra_roles: Vec<Atom>,
 }
 
@@ -96,19 +100,24 @@ impl Inner {
         }
     }
 
-    fn in_filter(&self, e: &Entry) -> bool {
-        // The name is small and the groups are few: comparing the name the
-        // view is filtered on is the whole test.
-        let f = self.effective_filter();
-        e.groups.contains(f)
+    fn shown(&self) -> &[u32] {
+        self.shown.get_or_init(|| {
+            let f = self.effective_filter();
+            let entries = self.entries.iter().enumerate();
+            entries
+                .filter(|(_, e)| e.groups.contains(f))
+                .map(|(i, _)| i as u32)
+                .collect()
+        })
+    }
+
+    /// The entries a view shows, in order.
+    fn filtered(&self) -> impl Iterator<Item = &Entry> {
+        self.shown().iter().map(|i| &self.entries[*i as usize])
     }
 
     fn filtered_keys(&self) -> Vec<u64> {
-        self.entries
-            .iter()
-            .filter(|e| self.in_filter(e))
-            .map(|e| e.key)
-            .collect()
+        self.filtered().map(|e| e.key).collect()
     }
 
     fn group_keys(&self, name: &str) -> Vec<u64> {
@@ -119,17 +128,44 @@ impl Inner {
             .collect()
     }
 
-    fn filtered_count(&mut self) -> usize {
-        if let Some(c) = self.cached_count {
-            return c;
-        }
-        let c = self.entries.iter().filter(|e| self.in_filter(e)).count();
-        self.cached_count = Some(c);
-        c
+    fn entry_at_filtered(&self, row: usize) -> Option<&Entry> {
+        self.entries.get(*self.shown().get(row)? as usize)
     }
 
-    fn entry_at_filtered(&self, row: usize) -> Option<&Entry> {
-        self.entries.iter().filter(|e| self.in_filter(e)).nth(row)
+    /// Entries a script moved, and moved back until all are in the order
+    /// of their rows again, are where their rows are.
+    fn settle(&mut self) {
+        let mut rows = self.last_keys.iter();
+        let in_order = self.entries.iter().all(|en| match en.src {
+            Src::Model(k) => rows.any(|r| *r == k),
+            Src::Synthetic(_) => true,
+        });
+        if in_order {
+            for en in &mut self.entries {
+                en.moved = false;
+            }
+        }
+    }
+
+    fn entry(&self, key: u64) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.key == key)
+    }
+
+    /// The groups `entry` is in, in the order the model has them.
+    fn groups_of(&self, entry: &Entry) -> Vec<String> {
+        let names = self.defs.iter().map(|d| &d.name);
+        names
+            .filter(|n| entry.groups.contains(*n))
+            .cloned()
+            .collect()
+    }
+
+    /// The place of the entry `at` in `group`: its own index there when it
+    /// is in, and the number of the group's members before it when it is
+    /// not. Both are the same count (read on qml6).
+    fn place_in(&self, at: usize, group: &str) -> i32 {
+        let before = self.entries[..at].iter();
+        before.filter(|en| en.groups.contains(group)).count() as i32
     }
 
     fn default_groups(&self) -> FxHashSet<String> {
@@ -335,6 +371,32 @@ fn filtered_change(before: &[u64], after: &[u64]) -> Option<ModelChange> {
     Some(ModelChange::ModelReset)
 }
 
+/// The rows, first and count, that are not where they were in the model:
+/// `shown` has the key in the model of each row that is where it was for a
+/// view, `before` and `after` the model's rows.
+fn renumbered(
+    shown: &[Option<RowKey>],
+    before: &[RowKey],
+    after: &[RowKey],
+) -> Option<(usize, usize)> {
+    let places = |rows: &[RowKey]| -> FxHashMap<RowKey, usize> {
+        rows.iter().enumerate().map(|(i, k)| (*k, i)).collect()
+    };
+    // Most models are shown whole and in their own order: no map is made.
+    let maps = OnceCell::new();
+    let mut moved = shown.iter().enumerate().filter_map(|(row, key)| {
+        let key = key.as_ref()?;
+        if before.get(row) == Some(key) && after.get(row) == Some(key) {
+            return None;
+        }
+        let (was, is) = maps.get_or_init(|| (places(before), places(after)));
+        (was.get(key) != is.get(key)).then_some(row)
+    });
+    let first = moved.next()?;
+    let last = moved.last().unwrap_or(first);
+    Some((first, last - first + 1))
+}
+
 impl GroupState {
     pub(crate) fn bind_dm(&self, dm: ObjectId) {
         self.inner.borrow_mut().dm = Some(dm);
@@ -357,18 +419,57 @@ impl GroupState {
     /// filtered model, and each group whose members are other than they
     /// were.
     fn mutate(self: &Rc<Self>, e: &Engine, f: impl FnOnce(&mut Inner)) {
+        self.mutate_from(e, None, f);
+    }
+
+    /// [`GroupState::mutate`] for a change of the model's rows, whose keys
+    /// were `rows` before it: the views are also told of the rows that are
+    /// elsewhere in the model and still where they were for a view.
+    fn mutate_from(
+        self: &Rc<Self>,
+        e: &Engine,
+        rows: Option<Vec<RowKey>>,
+        f: impl FnOnce(&mut Inner),
+    ) {
         let before = self.snapshot();
         {
             let mut inner = self.inner.borrow_mut();
             f(&mut inner);
-            inner.cached_count = None;
+            inner.shown = OnceCell::new();
         }
         let after = self.snapshot();
         self.sync_counts(e);
-        if before.filtered != after.filtered
-            && let Some(change) = filtered_change(&before.filtered, &after.filtered)
-        {
+        let change = filtered_change(&before.filtered, &after.filtered);
+        // Read now: what the views do about the first change may change
+        // the rows again.
+        let renumbered = match (&change, rows) {
+            (Some(ModelChange::ModelReset), _) | (_, None) => None,
+            (_, Some(rows)) => {
+                let inner = self.inner.borrow();
+                let keys: Vec<Option<RowKey>> = inner
+                    .filtered()
+                    .zip(&before.filtered)
+                    .map(|(en, was)| match en.src {
+                        Src::Model(k) if en.key == *was => Some(k),
+                        _ => None,
+                    })
+                    .collect();
+                renumbered(&keys, &rows, &inner.last_keys)
+            }
+        };
+        if let Some(change) = change {
             self.listeners.emit(e, &change);
+        }
+        if let Some((first, count)) = renumbered {
+            let roles = vec![Atom::intern("index")];
+            self.listeners.emit(
+                e,
+                &ModelChange::DataChanged {
+                    first,
+                    count,
+                    roles,
+                },
+            );
         }
         retell_all(e, self);
         let old: FxHashMap<&str, &Vec<u64>> = before
@@ -526,6 +627,7 @@ impl GroupState {
                         key: inner.next_key,
                         src: Src::Model(*k),
                         groups: defaults.clone(),
+                        moved: false,
                     });
                 }
                 inner.last_keys = keys;
@@ -534,6 +636,11 @@ impl GroupState {
         });
         // What the views had is gone either way.
         self.listeners.emit(e, &ModelChange::ModelReset);
+    }
+
+    /// The keys of the model's rows before the change it tells of now.
+    fn rows_were(&self) -> Option<Vec<RowKey>> {
+        Some(self.inner.borrow().last_keys.clone())
     }
 
     fn on_underlying_change(self: &Rc<Self>, e: &Engine, change: &ModelChange) {
@@ -559,7 +666,7 @@ impl GroupState {
             }
             ModelChange::RowsInserted { first, count } => {
                 let (first, count) = (*first, *count);
-                self.mutate(e, move |inner| {
+                self.mutate_from(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let Some(m) = inner.underlying.clone() else {
                         return;
@@ -590,6 +697,7 @@ impl GroupState {
                                 key: inner.next_key,
                                 src: Src::Model(k),
                                 groups: defaults.clone(),
+                                moved: false,
                             });
                         }
                         inner.entries.splice(at..at, made);
@@ -599,7 +707,7 @@ impl GroupState {
             }
             ModelChange::RowsRemoved { first, count } => {
                 let (first, count) = (*first, *count);
-                self.mutate(e, move |inner| {
+                self.mutate_from(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let gone: FxHashSet<RowKey> = match inner.pending_removed.take() {
                         Some(keys) if !keys.is_empty() => keys.into_iter().collect(),
@@ -621,7 +729,7 @@ impl GroupState {
             }
             ModelChange::RowsMoved { from, to, count } => {
                 let (from, to, count) = (*from, *to, *count);
-                self.mutate(e, move |inner| {
+                self.mutate_from(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let moved: Vec<RowKey> = inner
                         .last_keys
@@ -640,7 +748,9 @@ impl GroupState {
                             .iter()
                             .position(|en| matches!(en.src, Src::Model(m) if m == *k))
                         {
-                            block.push(inner.entries.remove(i));
+                            let mut entry = inner.entries.remove(i);
+                            entry.moved = false;
+                            block.push(entry);
                         }
                     }
                     let Some(m) = inner.underlying.clone() else {
@@ -670,12 +780,7 @@ impl GroupState {
                         .map(|r| m.row_key(r))
                         .collect();
                     let mut pos: Vec<usize> = Vec::new();
-                    for (i, en) in inner
-                        .entries
-                        .iter()
-                        .filter(|en| inner.in_filter(en))
-                        .enumerate()
-                    {
+                    for (i, en) in inner.filtered().enumerate() {
                         if matches!(en.src, Src::Model(k) if changed.contains(&k)) {
                             pos.push(i);
                         }
@@ -725,6 +830,7 @@ impl GroupState {
                                 key: inner.next_key,
                                 src: Src::Model(*k),
                                 groups: was.get(k).cloned().unwrap_or_else(|| defaults.clone()),
+                                moved: false,
                             });
                         }
                         inner.last_keys = keys;
@@ -739,9 +845,6 @@ impl GroupState {
     }
 }
 
-/// Where in `entries` a block that starts at row `start` of the model (as
-/// `keys` has it now) goes: after the entry of the row before it, or
-/// before the entry of the first row after the block that has one.
 impl GroupState {
     /// The group `object` is the definition of, by the object itself so
     /// that a group renamed since it was defined is still the same group.
@@ -862,7 +965,9 @@ impl GroupState {
             let mut block: Vec<Entry> = Vec::new();
             for k in &keys {
                 if let Some(i) = inner.entries.iter().position(|en| en.key == *k) {
-                    block.push(inner.entries.remove(i));
+                    let mut entry = inner.entries.remove(i);
+                    entry.moved = true;
+                    block.push(entry);
                 }
             }
             let rest = inner.group_keys(&group);
@@ -882,6 +987,7 @@ impl GroupState {
                 inner.entries.len()
             };
             inner.entries.splice(at..at, block);
+            inner.settle();
         });
     }
 
@@ -946,6 +1052,7 @@ impl GroupState {
                 key: inner.next_key,
                 src: Src::Synthetic(data),
                 groups,
+                moved: false,
             };
             inner.entries.insert(at, entry);
         });
@@ -995,6 +1102,129 @@ impl GroupState {
         self.inner.borrow().entry_at_filtered(row).map(|en| en.key)
     }
 
+    /// Where the item `key` is: in no group, once it is gone.
+    pub(crate) fn place_of(&self, key: u64) -> Place {
+        let inner = self.inner.borrow();
+        let Some(at) = inner.entries.iter().position(|en| en.key == key) else {
+            return Place::default();
+        };
+        let entry = &inner.entries[at];
+        Place {
+            groups: inner.groups_of(entry),
+            unresolved: matches!(entry.src, Src::Synthetic(_)),
+            items_index: inner.place_in(at, "items"),
+            persisted_items_index: inner.place_in(at, "persistedItems"),
+        }
+    }
+
+    /// The place of the item `key` in `group`, 0 once it is gone.
+    pub(crate) fn index_in(&self, key: u64, group: &str) -> i32 {
+        let inner = self.inner.borrow();
+        let at = inner.entries.iter().position(|en| en.key == key);
+        at.map_or(0, |at| inner.place_in(at, group))
+    }
+
+    pub(crate) fn is_in(&self, key: u64, group: &str) -> bool {
+        let inner = self.inner.borrow();
+        inner.entry(key).is_some_and(|en| en.groups.contains(group))
+    }
+
+    pub(crate) fn group_names(&self) -> Vec<String> {
+        let inner = self.inner.borrow();
+        inner.defs.iter().map(|d| d.name.clone()).collect()
+    }
+
+    /// The item at `index` of `group`.
+    pub(crate) fn key_at(&self, group: &str, index: i64) -> Option<u64> {
+        self.targets(group, index, 1)?.first().copied()
+    }
+
+    /// Where the item `key` is in the model, or -1.
+    pub(crate) fn model_row(&self, key: u64) -> i32 {
+        let src = match self.inner.borrow().entry(key).map(|en| &en.src) {
+            Some(Src::Model(k)) => *k,
+            _ => return -1,
+        };
+        self.model_index_of(src).map_or(-1, |i| i as i32)
+    }
+
+    pub(crate) fn role_of(&self, engine: &Engine, key: u64, role: &str) -> Value {
+        let entry = self.inner.borrow().entry(key).cloned();
+        entry.map_or(Value::Undefined, |en| self.entry_data(engine, &en, role))
+    }
+
+    pub(crate) fn set_role_of(&self, engine: &Engine, key: u64, role: &str, value: &Value) -> bool {
+        let entry = self.inner.borrow().entry(key).cloned();
+        entry.is_some_and(|en| self.set_entry_data(engine, &en, role, value))
+    }
+
+    pub(crate) fn model_data_of(&self, engine: &Engine, key: u64) -> Value {
+        let entry = self.inner.borrow().entry(key).cloned();
+        entry
+            .and_then(|en| self.entry_model_data(engine, &en))
+            .unwrap_or_default()
+    }
+
+    fn entry_data(&self, engine: &Engine, entry: &Entry, role: &str) -> Value {
+        match &entry.src {
+            Src::Synthetic(data) => data
+                .iter()
+                .find(|(n, _)| n == role)
+                .map_or(Value::Undefined, |(_, v)| v.clone()),
+            Src::Model(k) => match (self.rows_from(), self.model_index_of(*k)) {
+                (Some(m), Some(i)) => m.data(engine, i, role),
+                _ => Value::Undefined,
+            },
+        }
+    }
+
+    fn entry_model_data(&self, engine: &Engine, entry: &Entry) -> Option<Value> {
+        match &entry.src {
+            Src::Synthetic(_) => None,
+            Src::Model(k) => {
+                let m = self.rows_from()?;
+                m.model_data(engine, self.model_index_of(*k)?)
+            }
+        }
+    }
+
+    fn set_entry_data(&self, engine: &Engine, entry: &Entry, role: &str, value: &Value) -> bool {
+        if let Src::Model(k) = &entry.src {
+            return match (self.rows_from(), self.model_index_of(*k)) {
+                (Some(m), Some(i)) => m.set_data(engine, i, role, value),
+                _ => false,
+            };
+        }
+        let row = {
+            let mut inner = self.inner.borrow_mut();
+            let Some(Src::Synthetic(data)) = inner
+                .entries
+                .iter_mut()
+                .find(|en| en.key == entry.key)
+                .map(|en| &mut en.src)
+            else {
+                return false;
+            };
+            if let Some((_, v)) = data.iter_mut().find(|(n, _)| n == role) {
+                *v = value.clone();
+            } else {
+                data.push((role.to_owned(), value.clone()));
+            }
+            inner.filtered().position(|en| en.key == entry.key)
+        };
+        if let Some(first) = row {
+            self.listeners.emit(
+                engine,
+                &ModelChange::DataChanged {
+                    first,
+                    count: 1,
+                    roles: vec![Atom::intern(role)],
+                },
+            );
+        }
+        true
+    }
+
     fn model_index_of(&self, key: RowKey) -> Option<usize> {
         let mut inner = self.inner.borrow_mut();
         if inner.model_map.is_none() {
@@ -1008,6 +1238,26 @@ impl GroupState {
     }
 }
 
+/// Where an item is among the groups.
+#[derive(Default)]
+pub(crate) struct Place {
+    groups: Vec<String>,
+    /// Data inserted into a group, no row of the model.
+    pub(crate) unresolved: bool,
+    items_index: i32,
+    persisted_items_index: i32,
+}
+
+impl Place {
+    fn is_in(&self, group: &str) -> bool {
+        self.groups.iter().any(|g| g == group)
+    }
+
+    pub(crate) fn groups_value(self) -> Value {
+        Value::list(self.groups.into_iter().map(Value::string).collect())
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Membership {
     Add,
@@ -1015,24 +1265,26 @@ pub(crate) enum Membership {
     Set,
 }
 
+/// Where in `entries` a block that starts at row `start` of the model (as
+/// `keys` has it now) goes: before the first entry of a row after it, or
+/// after every row's when there is none. An entry a script moved is
+/// passed over (Qt 6.11.2: with row 0 moved behind row 1, a new row 0 is
+/// the first entry, not the one before the moved one).
 fn insert_place(inner: &Inner, keys: &[RowKey], start: usize) -> usize {
-    let at = |k: RowKey| {
-        inner
-            .entries
-            .iter()
-            .position(|en| matches!(en.src, Src::Model(m) if m == k))
+    let after: FxHashSet<RowKey> = keys.iter().skip(start).copied().collect();
+    let row = |en: &Entry| match en.src {
+        Src::Model(k) => Some(k),
+        Src::Synthetic(_) => None,
     };
-    if start > 0
-        && let Some(i) = keys.get(start - 1).and_then(|k| at(*k))
-    {
-        return i + 1;
-    }
-    for k in keys.iter().skip(start) {
-        if let Some(i) = at(*k) {
-            return i;
-        }
-    }
-    inner.entries.len()
+    inner
+        .entries
+        .iter()
+        .position(|en| !en.moved && row(en).is_some_and(|k| after.contains(&k)))
+        .or_else(|| {
+            let last = inner.entries.iter().rposition(|en| row(en).is_some())?;
+            Some(last + 1)
+        })
+        .unwrap_or(inner.entries.len())
 }
 
 /// The key of the entry itself, for telling one item.
@@ -1200,71 +1452,43 @@ pub(crate) fn tell(
     let Some((_, _, key)) = lookup(e, item) else {
         return;
     };
-    let values = {
-        let inner = state.inner.borrow();
-        let at = inner.entries.iter().position(|en| tell_key(en) == key);
-        let (names, unresolved) = match at {
-            Some(at) => {
-                let entry = &inner.entries[at];
-                (
-                    inner
-                        .defs
-                        .iter()
-                        .filter(|d| entry.groups.contains(&d.name))
-                        .map(|d| d.name.clone())
-                        .collect::<Vec<String>>(),
-                    matches!(entry.src, Src::Synthetic(_)),
-                )
-            }
-            None => (Vec::new(), false),
-        };
-        // The place of an entry in a group: its own index there when it
-        // is in, and the number of the group's members before it when it
-        // is not. Both numbers are the same count (read on qml6).
-        let place = |group: &str| -> i32 {
-            match at {
-                Some(at) => inner.entries[..at]
-                    .iter()
-                    .filter(|en| en.groups.contains(group))
-                    .count() as i32,
-                None => 0,
-            }
-        };
-        (names, unresolved, place("items"), place("persistedItems"))
-    };
-    let (names, unresolved, items_at, persisted_at) = values;
     let was = state.telling.replace(true);
+    tell_place(e, att, dm, state.place_of(key));
+    state.telling.set(was);
+}
+
+fn tell_place(e: &Engine, att: ObjectId, dm: ObjectId, place: Place) {
+    type Att = DelegateModelAttached;
     let write = |p, v: Value| {
         let _ = write_computed(e, att, p, v);
     };
     e.batch(|| {
-        write(DelegateModelAttached::MODEL.index, Value::Object(dm));
+        write(Att::MODEL.index, Value::Object(dm));
+        write(Att::IN_ITEMS.index, Value::Bool(place.is_in("items")));
         write(
-            DelegateModelAttached::IN_ITEMS.index,
-            Value::Bool(names.iter().any(|n| n == "items")),
+            Att::IN_PERSISTED_ITEMS.index,
+            Value::Bool(place.is_in("persistedItems")),
         );
+        write(Att::ITEMS_INDEX.index, Value::Int(place.items_index));
         write(
-            DelegateModelAttached::IN_PERSISTED_ITEMS.index,
-            Value::Bool(names.iter().any(|n| n == "persistedItems")),
+            Att::PERSISTED_ITEMS_INDEX.index,
+            Value::Int(place.persisted_items_index),
         );
-        write(
-            DelegateModelAttached::ITEMS_INDEX.index,
-            Value::Int(items_at),
-        );
-        write(
-            DelegateModelAttached::PERSISTED_ITEMS_INDEX.index,
-            Value::Int(persisted_at),
-        );
-        write(
-            DelegateModelAttached::IS_UNRESOLVED.index,
-            Value::Bool(unresolved),
-        );
-        write(
-            DelegateModelAttached::GROUPS.index,
-            Value::list(names.into_iter().map(Value::string).collect()),
-        );
+        write(Att::IS_UNRESOLVED.index, Value::Bool(place.unresolved));
+        write(Att::GROUPS.index, place.groups_value());
     });
-    state.telling.set(was);
+}
+
+/// Tells `att`, the attached object of a delegate of `dm`, whose rows a
+/// native control drives ([`super::models::drive_delegate_model`]), the
+/// row it shows now: every row is in `items`, and in no other group.
+pub fn tell_driven_place(e: &Engine, att: ObjectId, dm: ObjectId, row: Option<usize>) {
+    let place = row.map_or_else(Place::default, |row| Place {
+        groups: vec!["items".to_owned()],
+        items_index: row as i32,
+        ..Place::default()
+    });
+    tell_place(e, att, dm, place);
 }
 
 fn retell_all(e: &Engine, state: &Rc<GroupState>) {
@@ -1307,7 +1531,7 @@ pub(crate) fn retell_for_row(e: &Engine, item: ObjectId, row: usize) {
 
 impl ItemModel for GroupState {
     fn row_count(&self) -> usize {
-        self.inner.borrow_mut().filtered_count()
+        self.inner.borrow().shown().len()
     }
 
     fn role_names(&self) -> Vec<Atom> {
@@ -1325,73 +1549,49 @@ impl ItemModel for GroupState {
     }
 
     fn data(&self, engine: &Engine, row: usize, role: &str) -> Value {
-        let (entry, underlying) = {
-            let inner = self.inner.borrow();
-            let Some(entry) = inner.entry_at_filtered(row).cloned() else {
-                return Value::Undefined;
-            };
-            (entry, inner.underlying.clone())
-        };
-        match &entry.src {
-            Src::Synthetic(data) => data
-                .iter()
-                .find(|(n, _)| n == role)
-                .map_or(Value::Undefined, |(_, v)| v.clone()),
-            Src::Model(k) => match (underlying, self.model_index_of(*k)) {
-                (Some(m), Some(i)) => m.data(engine, i, role),
-                _ => Value::Undefined,
-            },
-        }
+        let entry = self.inner.borrow().entry_at_filtered(row).cloned();
+        entry.map_or(Value::Undefined, |en| self.entry_data(engine, &en, role))
     }
 
     fn set_data(&self, engine: &Engine, row: usize, role: &str, value: &Value) -> bool {
-        let (entry, underlying) = {
+        let entry = self.inner.borrow().entry_at_filtered(row).cloned();
+        entry.is_some_and(|en| self.set_entry_data(engine, &en, role, value))
+    }
+
+    fn shown_index(&self, row: usize) -> i32 {
+        let key = {
             let inner = self.inner.borrow();
-            let Some(entry) = inner.entry_at_filtered(row).cloned() else {
-                return false;
-            };
-            (entry, inner.underlying.clone())
-        };
-        match &entry.src {
-            Src::Model(k) => match (underlying, self.model_index_of(*k)) {
-                (Some(m), Some(i)) => m.set_data(engine, i, role, value),
-                _ => false,
-            },
-            Src::Synthetic(_) => {
-                let changed = {
-                    let mut inner = self.inner.borrow_mut();
-                    match inner
-                        .entries
-                        .iter_mut()
-                        .find(|en| tell_key(en) == tell_key(&entry))
-                    {
-                        Some(Entry {
-                            src: Src::Synthetic(data),
-                            ..
-                        }) => {
-                            if let Some((_, v)) = data.iter_mut().find(|(n, _)| n == role) {
-                                *v = value.clone();
-                            } else {
-                                data.push((role.to_owned(), value.clone()));
-                            }
-                            true
-                        }
-                        _ => false,
-                    }
-                };
-                if changed {
-                    self.listeners.emit(
-                        engine,
-                        &ModelChange::DataChanged {
-                            first: row,
-                            count: 1,
-                            roles: vec![Atom::intern(role)],
-                        },
-                    );
-                }
-                changed
+            match inner.entry_at_filtered(row).map(|en| &en.src) {
+                Some(Src::Model(k)) if inner.last_keys.get(row) == Some(k) => return row as i32,
+                Some(Src::Model(k)) => *k,
+                _ => return -1,
             }
+        };
+        self.model_index_of(key).map_or(-1, |i| i as i32)
+    }
+
+    fn row_of_index(
+        &self,
+        engine: &Engine,
+        index: i32,
+        delegate: Option<ObjectId>,
+    ) -> Option<usize> {
+        let Ok(index) = usize::try_from(index) else {
+            // Inserted data has no index in the model: the delegate that
+            // shows it does.
+            let (_, state, key) = lookup(engine, delegate?)?;
+            if !std::ptr::eq(Rc::as_ptr(&state), self) {
+                return None;
+            }
+            return self.inner.borrow().filtered().position(|en| en.key == key);
+        };
+        let inner = self.inner.borrow();
+        let row = *inner.last_keys.get(index)?;
+        let is_row = |en: &Entry| matches!(en.src, Src::Model(k) if k == row);
+        if inner.entry_at_filtered(index).is_some_and(is_row) {
+            return Some(index);
         }
+        inner.filtered().position(is_row)
     }
 
     fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
@@ -1407,13 +1607,7 @@ impl ItemModel for GroupState {
 
     fn model_data(&self, engine: &Engine, row: usize) -> Option<Value> {
         let entry = self.inner.borrow().entry_at_filtered(row).cloned()?;
-        match &entry.src {
-            Src::Synthetic(_) => None,
-            Src::Model(k) => {
-                let m = self.inner.borrow().underlying.clone()?;
-                m.model_data(engine, self.model_index_of(*k)?)
-            }
-        }
+        self.entry_model_data(engine, &entry)
     }
 
     fn row_object(&self, row: usize) -> Option<ObjectId> {
@@ -1442,7 +1636,7 @@ impl ItemModel for GroupState {
 
 #[cfg(test)]
 mod tests {
-    use super::{filtered_change, ranges};
+    use super::{filtered_change, ranges, renumbered};
     use ljos_engine::ModelChange;
 
     #[test]
@@ -1480,6 +1674,20 @@ mod tests {
             filtered_change(&[1, 2], &[3, 4]),
             Some(ModelChange::ModelReset)
         );
+    }
+
+    #[test]
+    fn rows_elsewhere_in_the_model() {
+        // Shown whole, one row more at the end.
+        let whole = [Some(1), Some(2)];
+        assert_eq!(renumbered(&whole, &[1, 2], &[1, 2, 3]), None);
+        // The rows 2 and 4 of a model that lost its first.
+        let some = [Some(2), Some(4)];
+        assert_eq!(renumbered(&some, &[1, 2, 3, 4], &[2, 3, 4]), Some((0, 2)));
+        // Only the last is after what went; the second is inserted data.
+        let some = [Some(1), None, Some(4)];
+        assert_eq!(renumbered(&some, &[1, 2, 3, 4], &[1, 3, 4]), Some((2, 1)));
+        assert_eq!(renumbered(&some, &[1, 2, 3, 4], &[1, 3, 2, 4]), None);
     }
 
     #[test]

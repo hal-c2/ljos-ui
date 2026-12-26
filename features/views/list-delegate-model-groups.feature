@@ -140,3 +140,32 @@ Feature: The groups of a DelegateModel
     And the property "count" of "list" is 5
     And the property "grp" of "rowe" is ["items", "allg"]
     And the property "y" of "rowe" is 80
+
+  Scenario: A delegate of a filtered model carries the index of its row in the model
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQml.Models
+      Item {
+        id: root; objectName: "scene"; width: 200; height: 300
+        function pick() { dm.items.addGroups(1, 1, ["selected"]); dm.items.addGroups(3, 1, ["selected"]); dm.filterOnGroup = "selected" }
+        ListModel { id: lm; ListElement { name: "a" } ListElement { name: "b" } ListElement { name: "c" } ListElement { name: "d" } }
+        DelegateModel {
+          id: dm; model: lm
+          groups: [DelegateModelGroup { name: "selected" }]
+          delegate: Item {
+            required property string name
+            required property int index
+            objectName: "item" + name; width: 200; height: 20
+            property int seen: index
+          }
+        }
+        ListView { objectName: "rows"; anchors.fill: parent; model: dm }
+      }
+      """
+    When 100 milliseconds pass
+    And the method "pick" of "scene" is called
+    And 100 milliseconds pass
+    Then the property "count" of "rows" is 2
+    And the property "seen" of "itemb" is 1
+    And the property "seen" of "itemd" is 3

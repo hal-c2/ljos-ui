@@ -20,6 +20,7 @@ pub(crate) mod cull;
 pub(crate) mod current;
 pub(crate) mod delegate_groups;
 pub(crate) mod fetch;
+mod group_item;
 mod models;
 mod pass;
 pub mod path_view;
@@ -43,6 +44,7 @@ use crate::item::{is_a, write_computed};
 
 pub use changes::view_delegate_leaving;
 pub(crate) use changes::{incubation_begins, incubation_ends, polish_ends};
+pub use delegate_groups::tell_driven_place;
 pub use models::{
     DelegateModel, DelegateModelAttached, DelegateModelGroup, ObjectModel, drive_delegate_model,
     model_of_object, object_model_changed, object_model_rows,
