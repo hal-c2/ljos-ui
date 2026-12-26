@@ -858,13 +858,18 @@ impl ItemView {
     }
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
-    /// has none now.
+    /// is not laid out now. That can be the current row, whose delegate is
+    /// `currentItem` wherever the view is.
     #[ljos(invokable, reads_only, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)
             .ok()
-            .and_then(|i| state_of(e, me)?.delegates()?.object_at(i))
+            .and_then(|i| {
+                let st = state_of(e, me)?;
+                let item = st.delegates()?.object_at(i)?;
+                (!st.is_aside(item)).then_some(item)
+            })
             .map_or(Value::Null, Value::Object)
     }
 

@@ -84,7 +84,7 @@ Three cells of 80 pixels fit across the 250-pixel width, and the arrow keys move
 
 ## Current item, highlights, and keyboard navigation
 
-In both `ListView` and `GridView`, the first item (`currentIndex` `0`) is current at the start, and setting `currentIndex` to `-1` means no item is current. You can read the active delegate via `currentItem`.
+In both `ListView` and `GridView`, the first item (`currentIndex` `0`) is current at the start, and setting `currentIndex` to `-1` means no item is current. You can read the active delegate via `currentItem`. It is there however far the view is scrolled away from it, where `itemAtIndex` gives `null` for a row that is not laid out.
 
 When `highlightFollowsCurrentItem` is true, the `highlight` item (`highlightItem`) takes the position and size of the current row or cell, moving over `highlightMoveDuration` and scrolling the view if the new current item lies above or below the viewport. With `highlightMoveDuration` set to `0`, both the highlight and the view jump immediately. If `highlightFollowsCurrentItem` is false, the highlight stays where it is when `currentIndex` changes.
 
