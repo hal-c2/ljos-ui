@@ -9,6 +9,8 @@ unset LJOS_CI_WORKFLOW LJOS_FEATURES_NO_BUILD LJOS_FEATURES_KEEP \
   GIT_CONFIG GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
 . "$(dirname "$0")/../_lib/env.sh"
+# Nor is the task that started this one, by its name or by its flags.
+unset "${!usage_@}" "${!MISE_TASK_@}"
 cd "$ljos_root"
 
 # macOS's TMPDIR ends in "/" and lies under /var, a link to /private/var: the
@@ -29,6 +31,12 @@ bad() {
   [ $# -eq 0 ] || printf '      %s\n' "$@" >&2
   failed=1
 }
+
+# stand_in <file>: writes the task on stdin there. Its #MISE and #USAGE lines are
+# written %MISE and %USAGE here, as mise reads such lines wherever they stand in
+# a file, a here-document too: this task had the description and the flags of
+# its stand-ins, and their defaults in its environment.
+stand_in() { sed -E 's/^%(MISE|USAGE) /#\1 /' >"$1"; }
 
 # --- Nothing here fetches, or touches the checkout --------------------------------
 
@@ -887,11 +895,11 @@ fi
 # --help` asks the program the task runs, as does a word further on.
 mkdir -p "$helpless/repo/mise-tasks/_lib"
 cp "$ljos_root/mise-tasks/_lib/env.sh" "$helpless/repo/mise-tasks/_lib/"
-cat >"$helpless/repo/mise-tasks/probe" <<'EOF'
+stand_in "$helpless/repo/mise-tasks/probe" <<'EOF'
 #!/usr/bin/env bash
-#MISE description="Probe a 2.1\" display"
-#USAGE flag "--size <n>" help="How big, 2.1\" say" default="2"
-#USAGE arg "[args]..." var=#true help="For the program"
+%MISE description="Probe a 2.1\" display"
+%USAGE flag "--size <n>" help="How big, 2.1\" say" default="2"
+%USAGE arg "[args]..." var=#true help="For the program"
 set -euo pipefail
 . "$(dirname "$0")/_lib/env.sh"
 echo "ran: $*"
@@ -942,7 +950,7 @@ dump='for v in "${!usage_@}"; do printf "%s=%s\n" "$v" "${!v}"; done'
 # spell_out sees to; or its
 # words all go to another program, "$@" whole or each one the loop does not know.
 unread() {
-  local code line spec name
+  local code line spec name words
   code="$(grep -vE '^[[:space:]]*#' "$1")"
   while IFS= read -r line; do
     spec="${line#*\"}"
@@ -953,7 +961,10 @@ unread() {
       '#USAGE flag '*)
         ! grep -qE -- "usage_$(printf '%s' "${name#--}" | tr - _)([^a-z0-9_]|\$)" <<<"$code" || continue
         if ! grep -qE -- "(^|[[:space:]\"|])$name([]\"|)[:space:]]|\$)" <<<"$code"; then
-          ! grep -vE '(for [a-z_]+ in|set --) "\$@"' <<<"$code" | grep -qE -e '"\$@"' -e '-\*\) [a-z]+\+=\("\$' || continue
+          # Not into `grep -q`, which stops reading at its first match: under
+          # pipefail the grep before it then fails, now and then.
+          words="$(grep -vE '(for [a-z_]+ in|set --) "\$@"' <<<"$code" || true)"
+          ! grep -qE -e '"\$@"' -e '-\*\) [a-z]+\+=\("\$' <<<"$words" || continue
         elif [ "${spec% <*}" = "$spec" ] || grep -qF -e "$name=" -e 'spell_out "$@"' <<<"$code"; then
           continue
         fi
@@ -982,8 +993,8 @@ drops() {
   # The task's own header over a body that only says what it was given.
   { header "$task" && printf '. "%s"\n%s\n' "$dumps/mise-tasks/_lib/env.sh" "$dump"; } >"$dumps/$file"
   declared="$(header "$task" | grep '^#USAGE ' || true)"
-  [ "$declared" = "$(sed -n '/^#/!q;p' "$task" | grep '^#USAGE ' || true)" ] ||
-    echo "$file has a #USAGE line below a comment, where mise does not read it"
+  [ "$(header "$task" | grep -cE '^#(MISE|USAGE) ')" = "$(grep -cE '^#(MISE|USAGE) ' "$task")" ] ||
+    echo "$file has a #MISE or #USAGE line below its first comment or command, where mise does not read it or takes another script's for the task's"
   while IFS= read -r line; do
     [ -n "$line" ] || continue
     n=$((n + 1))
@@ -1072,17 +1083,17 @@ fi
 
 # Each form of a word, against what mise 2026.12.3 made of the same words and
 # the same declarations.
-cat >"$helpless/repo/mise-tasks/words" <<EOF
+stand_in "$helpless/repo/mise-tasks/words" <<EOF
 #!/usr/bin/env bash
-#MISE description="Say what was given"
-#USAGE flag "--check" help="c, default=\"no\""
-#USAGE flag "-n --dry-name <n>" help="n"
-#USAGE flag "--style <s>" var=#true help="s"
-#USAGE flag "--top <n>" default="10" help="t"
-#USAGE arg "[file]" help="f" default="feed"
-#USAGE arg "[args]..." var=#true help="a"
+%MISE description="Say what was given"
+%USAGE flag "--check" help="c, default=\"no\""
+%USAGE flag "-n --dry-name <n>" help="n"
+%USAGE flag "--style <s>" var=#true help="s"
+%USAGE flag "--top <n>" default="10" help="t"
+%USAGE arg "[file]" help="f" default="feed"
+%USAGE arg "[args]..." var=#true help="a"
 # mise reads no #USAGE line below a comment.
-#USAGE flag "--late" help="l"
+%USAGE flag "--late" help="l"
 set -euo pipefail
 . "\$(dirname "\$0")/_lib/env.sh"
 $dump
@@ -1169,6 +1180,25 @@ if [ "$said" = $'usage_check=true\nusage_other=1\nusage_top=7' ]; then
   ok "a task mise runs has the flags as mise read them"
 else
   bad "a task mise runs has not the flags as mise read them" "$said"
+fi
+# Which holds because mise hands a task no flags but its own, also when another
+# task's are in the environment it is started in.
+if command -v mise >/dev/null 2>&1; then
+  mkdir -p "$real/nest/mise-tasks"
+  stand_in "$real/nest/mise-tasks/inner" <<EOF
+#!/usr/bin/env bash
+%USAGE flag "--check" help="c"
+%USAGE flag "--top <n>" help="t"
+$dump
+EOF
+  chmod +x "$real/nest/mise-tasks/inner"
+  said="$(cd "$real/nest" && unset "${!MISE_@}" && MISE_CEILING_PATHS="$real" usage_check=true usage_other=1 \
+    mise run --skip-tools inner --top 9 2>"$real/nest/said")" || true
+  if [ "$said" = usage_top=9 ]; then
+    ok "mise hands a task its own flags, not those of the task it was started from"
+  else
+    bad "mise did not hand a task its own flags alone" "$said" "$(cat "$real/nest/said")"
+  fi
 fi
 # However the path is typed.
 odd=()
@@ -2265,8 +2295,10 @@ done
 # Read as code, not comments: the drive exports what it pinned, and
 # gallery:run runs that.
 code() { grep -vE '^[[:space:]]*#' "$ljos_root/mise-tasks/$1"; }
-if code gallery/drive | grep -qF 'GALLERY_LJOS="$(pinned_program ljos "$programs")"' && code gallery/drive | grep -qE '^[[:space:]]*export GALLERY_LJOS$' \
-  && code gallery/run | grep -qF 'ljos="$GALLERY_LJOS"' && ! code gallery/run | grep -q 'LJOS_BIN'; then
+drive_code="$(code gallery/drive)"
+run_code="$(code gallery/run)"
+if grep -qF 'GALLERY_LJOS="$(pinned_program ljos "$programs")"' <<<"$drive_code" && grep -qE '^[[:space:]]*export GALLERY_LJOS$' <<<"$drive_code" \
+  && grep -qF 'ljos="$GALLERY_LJOS"' <<<"$run_code" && ! grep -q 'LJOS_BIN' <<<"$run_code"; then
   ok "gallery:drive pins its program once and gallery:run runs that one"
 else
   bad "gallery:drive does not pin its program once for every example gallery:run starts"
@@ -2276,7 +2308,7 @@ fi
 # eframe/default_fonts, so each is pinned by a build of its own.
 egui_pins="$(code bench/egui | grep -F 'pin_programs' || true)"
 if [ "$(grep -cF -- '-p ljos_cli' <<<"$egui_pins")" = 1 ] && [ "$(grep -cF -- '--example feed_egui' <<<"$egui_pins")" = 1 ] \
-  && ! grep -F -- '-p ljos_cli' <<<"$egui_pins" | grep -qF -- 'feed_egui'; then
+  && [ "$(grep -F -- '-p ljos_cli' <<<"$egui_pins" | grep -cF -- 'feed_egui')" = 0 ]; then
   ok "bench:egui builds ljos apart from its feed_egui example"
 else
   bad "bench:egui does not build ljos and feed_egui in two builds of their own:" "$egui_pins"
