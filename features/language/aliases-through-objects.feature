@@ -245,6 +245,38 @@ Feature: An alias through an object that a property holds
       And the method "show" of "root" is called
       Then the property "shown" of "root" is "6 7 7"
 
+    # Qt 6.12.1 restores no member through such an alias either: `one` stays
+    # slanted.
+    @qt-diverges
+    Scenario: A state changes a member through the alias, and it goes back to the object that had it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: r
+          objectName: "root"
+          property alias face: holder.sub.font
+          property int size: 12
+          property string shown
+          function show() { shown = [one.font.pixelSize, one.font.italic, two.font.italic].join(" ") }
+          function swap() { holder.sub = two }
+          QtObject { id: holder; property Text sub: one }
+          Text { id: one; font.pixelSize: r.size }
+          Text { id: two }
+          states: State { name: "on"; PropertyChanges { r.face.italic: true } }
+        }
+        """
+      When the property "state" of "root" is set to "on"
+      And the method "swap" of "root" is called
+      And the property "size" of "root" is set to 14
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "14 true false"
+      When the property "state" of "root" is set to ""
+      And the property "size" of "root" is set to 16
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "16 false false"
+      And the log has no warnings
+
     # Qt 6.12.1 crashes where the alias is read or written.
     @qt-diverges
     Scenario: While there is no object the alias is undefined, and a write is refused

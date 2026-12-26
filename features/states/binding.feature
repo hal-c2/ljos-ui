@@ -912,3 +912,402 @@ Feature: The Binding element
       Then the property "got" of "named" is 40
       And the property "got" of "bare" is -1
       And the log has a warning matching "Property 'Layout.preferredWidth' does not exist"
+
+  # Verified on Qt 6.12.1 (qml6, offscreen), as the rest of this file from here on.
+  # A font, a point, a rectangle and a color are values, of which a property holds the whole. Qt
+  # gives each member a binding of its own, so a Binding takes the one it names.
+  Rule: A Binding may name one member of a value, and leaves the others alone
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          property int n: 20
+          property int size: 12
+          property bool slanted: true
+          readonly property string named: label.font.pixelSize + " " + label.font.italic
+          readonly property string written: other.font.pixelSize + " " + other.font.italic
+          Text { id: label; font.pixelSize: root.size; font.italic: root.slanted }
+          Text { id: other; font.pixelSize: root.size; font.italic: root.slanted }
+          Binding { target: label; property: "font.pixelSize"; value: root.n; when: root.on }
+          Binding { other.font.pixelSize: root.n; when: root.on }
+          function each(give) { give(label); give(other) }
+          function write() { each(t => t.font.pixelSize = 33) }
+          function bind() { each(t => t.font.pixelSize = Qt.binding(() => root.size + 30)) }
+          function upright() { each(t => t.font.italic = false) }
+          function whole() { each(t => t.font = Qt.font({pixelSize: 44, italic: false})) }
+        }
+        """
+
+    @api-QtQml.Binding.property
+    Scenario: The member has the value while the condition holds, and then what it had
+      Then the property "named" of "root" is "12 true"
+      And the property "written" of "root" is "12 true"
+      When the property "on" of "root" is set to true
+      Then the property "named" of "root" is "20 true"
+      And the property "written" of "root" is "20 true"
+      When the property "n" of "root" is set to 21
+      Then the property "named" of "root" is "21 true"
+      And the property "written" of "root" is "21 true"
+      When the property "on" of "root" is set to false
+      Then the property "named" of "root" is "12 true"
+      And the property "written" of "root" is "12 true"
+      And the log has no warnings
+
+    Scenario: The other members go on following, and the binding that comes back follows too
+      When the property "on" of "root" is set to true
+      And the property "slanted" of "root" is set to false
+      And the property "size" of "root" is set to 14
+      Then the property "named" of "root" is "20 false"
+      And the property "written" of "root" is "20 false"
+      When the property "on" of "root" is set to false
+      Then the property "named" of "root" is "14 false"
+      And the property "written" of "root" is "14 false"
+      When the property "size" of "root" is set to 16
+      Then the property "named" of "root" is "16 false"
+      And the property "written" of "root" is "16 false"
+
+    Scenario Outline: What the member is given by <method> meanwhile stays
+      When the property "on" of "root" is set to true
+      And the method "<method>" of "root" is called
+      Then the property "named" of "root" is "<given>"
+      And the property "written" of "root" is "<given>"
+      When the property "on" of "root" is set to false
+      Then the property "named" of "root" is "<given>"
+      And the property "written" of "root" is "<given>"
+      When the property "size" of "root" is set to 15
+      Then the property "named" of "root" is "<then>"
+      And the property "written" of "root" is "<then>"
+
+      Examples:
+        | method | given    | then     |
+        | write  | 33 true  | 33 true  |
+        | bind   | 42 true  | 45 true  |
+        | whole  | 44 false | 44 false |
+
+    # A binding given in the body is one of the member's, which a write ends. A `value` is
+    # written again each time it changes.
+    Scenario: A new value takes the member again, and what it had first comes back
+      When the property "on" of "root" is set to true
+      And the method "write" of "root" is called
+      And the property "n" of "root" is set to 22
+      Then the property "named" of "root" is "22 true"
+      And the property "written" of "root" is "33 true"
+      When the property "on" of "root" is set to false
+      Then the property "named" of "root" is "12 true"
+      And the property "written" of "root" is "33 true"
+      When the property "size" of "root" is set to 15
+      Then the property "named" of "root" is "15 true"
+      And the property "written" of "root" is "33 true"
+
+    Scenario: What another member is given meanwhile stays, and the Binding goes on
+      When the property "on" of "root" is set to true
+      And the method "upright" of "root" is called
+      Then the property "named" of "root" is "20 false"
+      And the property "written" of "root" is "20 false"
+      When the property "n" of "root" is set to 22
+      Then the property "named" of "root" is "22 false"
+      And the property "written" of "root" is "22 false"
+      When the property "on" of "root" is set to false
+      Then the property "named" of "root" is "12 false"
+      And the property "written" of "root" is "12 false"
+
+  Rule: Any member of any value may be named, through whatever leads to it
+
+    Scenario Outline: The member "<member>" of "<object>" is <given> while the condition holds
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          property point p: Qt.point(1, 2)
+          property rect r: Qt.rect(1, 2, 3, 4)
+          property color c: "red"
+          property alias size: label.font.pixelSize
+          property alias face: label.font
+          property alias inner: label
+          Text { id: label; font.pixelSize: 12; font.italic: true }
+          Rectangle { id: box; border.color: "black" }
+          readonly property string is: [p, r, c, label.font.pixelSize, label.font.italic,
+                                        box.border.color].join(" ")
+          Binding { target: <object>; property: "<member>"; value: <value>; when: root.on }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "is" of "root" is "<is>"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 12 true #000000"
+      And the log has no warnings
+
+      Examples:
+        | object | member               | value | given     | is                                                           |
+        | root   | p.x                  | 9     | 9         | QPointF(9, 2) QRectF(1, 2, 3, 4) #ff0000 12 true #000000     |
+        | root   | r.width              | 9     | 9         | QPointF(1, 2) QRectF(1, 2, 9, 4) #ff0000 12 true #000000     |
+        | root   | c.g                  | 1     | 1         | QPointF(1, 2) QRectF(1, 2, 3, 4) #ffff00 12 true #000000     |
+        | box    | border.color.g       | 1     | 1         | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 12 true #00ff00     |
+        | label  | font.pixelSize       | 20.7  | rounded   | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 21 true #000000     |
+        | label  | font.pixelSize       | "x"   | unchanged | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 12 true #000000     |
+        | label  | font.pixelSize       | NaN   | unchanged | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 12 true #000000     |
+        | root   | size                 | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
+        | root   | face.pixelSize       | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
+        | root   | inner.font.pixelSize | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
+
+    Scenario: A member of a value that is only read is not taken, and the Binding says why
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          readonly property alias face: label.font
+          readonly property font fixed: Qt.font({pixelSize: 5})
+          readonly property string is: label.font.pixelSize + " " + fixed.pixelSize
+          Text { id: label; font.pixelSize: 12 }
+          Binding { target: root; property: "face.pixelSize"; value: 20 }
+          Binding { target: root; property: "fixed.pixelSize"; value: 20 }
+          Binding { target: label; property: "font.nope"; value: 20 }
+        }
+        """
+      Then the property "is" of "root" is "12 5"
+      And the log has a warning matching "Binding: Property 'face.pixelSize' on \w+ is read-only"
+      And the log has a warning matching "Binding: Property 'fixed.pixelSize' on \w+ is read-only"
+      And the log has a warning matching "Binding: Property 'font.nope' does not exist on Text"
+
+    Scenario Outline: The member "<member>" of a value of numbers, or of an object held, is taken
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          property vector2d a: Qt.vector2d(1, 2)
+          property vector3d b: Qt.vector3d(1, 2, 3)
+          property vector4d c: Qt.vector4d(1, 2, 3, 4)
+          property quaternion q: Qt.quaternion(1, 2, 3, 4)
+          property size s: Qt.size(1, 2)
+          property Item sub: Item {
+            width: 1; property alias held: inner.font
+            Text { id: inner; font.pixelSize: 3 }
+          }
+          readonly property string is: [a.x, a.y, b.y, b.z, c.w, c.x, q.scalar, q.x, s.width,
+                                        s.height, sub.width, sub.held.pixelSize].join(" ")
+          Binding { target: root; property: "<member>"; value: 9; when: root.on }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "is" of "root" is "<is>"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "1 2 2 3 4 1 1 2 1 2 1 3"
+      And the log has no warnings
+
+      Examples:
+        | member             | is                      |
+        | a.x                | 9 2 2 3 4 1 1 2 1 2 1 3 |
+        | b.y                | 1 2 9 3 4 1 1 2 1 2 1 3 |
+        | c.w                | 1 2 2 3 9 1 1 2 1 2 1 3 |
+        | q.scalar           | 1 2 2 3 4 1 9 2 1 2 1 3 |
+        | s.width            | 1 2 2 3 4 1 1 2 9 2 1 3 |
+        | sub.width          | 1 2 2 3 4 1 1 2 1 2 9 3 |
+        | sub.held.pixelSize | 1 2 2 3 4 1 1 2 1 2 1 9 |
+
+    Scenario: Each name a Binding cannot take is told of, and again when it turns on again
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          property int n: 1
+          property string name: "font.nope"
+          readonly property point fixed: Qt.point(1, 2)
+          property Item sub: Item { }
+          Binding { target: root; property: root.name; value: root.n; when: root.on }
+        }
+        """
+      Then the log has no warnings
+      When the property "on" of "root" is set to true
+      And the property "n" of "root" is set to 2
+      Then the log has 1 warning matching "Binding: Property 'font.nope' does not exist on \w+"
+      When the property "name" of "root" is set to "fixed.x"
+      And the property "name" of "root" is set to "sub.nope"
+      Then the log has 1 warning matching "Binding: Property 'fixed.x' on \w+ is read-only"
+      And the log has 1 warning matching "Binding: Property 'sub.nope' does not exist on \w+"
+      When the property "on" of "root" is set to false
+      And the property "on" of "root" is set to true
+      Then the log has 2 warnings matching "Binding: Property 'sub.nope' does not exist on \w+"
+
+  Rule: The restore mode says what of a member comes back
+
+    Scenario Outline: With <mode> a bound member is <bound> afterwards and a plain one <plain>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: true
+          property int size: 12
+          readonly property string is: follows.font.pixelSize + " " + plain.font.pixelSize
+          Text { id: follows; font.pixelSize: root.size; font.italic: true }
+          Text { id: plain; font.pixelSize: 13; font.italic: root.on }
+          Binding {
+            target: follows; property: "font.pixelSize"; value: 20; when: root.on
+            restoreMode: Binding.<mode>
+          }
+          Binding {
+            target: plain; property: "font.pixelSize"; value: 20; when: root.on
+            restoreMode: Binding.<mode>
+          }
+        }
+        """
+      Then the property "is" of "root" is "20 20"
+      When the property "on" of "root" is set to false
+      And the property "size" of "root" is set to 14
+      Then the property "is" of "root" is "<bound> <plain>"
+
+      Examples:
+        | mode                  | bound | plain |
+        | RestoreNone           | 20    | 20    |
+        | RestoreBinding        | 14    | 20    |
+        | RestoreValue          | 20    | 13    |
+        | RestoreBindingOrValue | 14    | 13    |
+
+  Rule: A member of a value that is bound whole is taken too
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          property bool more: false
+          property int n: 20
+          property int size: 12
+          readonly property string is: label.font.pixelSize + " " + label.font.italic
+          Text { id: from; font.pixelSize: root.size; font.italic: true }
+          Text { id: label; font: from.font }
+          Binding { target: label; property: "font.pixelSize"; value: root.n; when: root.on }
+          Binding { target: label; property: "font.italic"; value: false; when: root.more }
+          function write() { label.font.pixelSize = 33 }
+        }
+        """
+
+    Scenario: The binding of the whole value comes back
+      When the property "on" of "root" is set to true
+      Then the property "is" of "root" is "20 true"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "12 true"
+      When the property "size" of "root" is set to 14
+      Then the property "is" of "root" is "14 true"
+
+    Scenario: Two Bindings take a member each
+      When the property "on" of "root" is set to true
+      And the property "more" of "root" is set to true
+      Then the property "is" of "root" is "20 false"
+      When the property "n" of "root" is set to 22
+      Then the property "is" of "root" is "22 false"
+      When the property "more" of "root" is set to false
+      Then the property "is" of "root" is "22 true"
+      When the property "on" of "root" is set to false
+      And the property "size" of "root" is set to 14
+      Then the property "is" of "root" is "14 true"
+
+    Scenario: What the member is given meanwhile stays, and the whole is bound no more
+      When the property "on" of "root" is set to true
+      And the method "write" of "root" is called
+      And the property "on" of "root" is set to false
+      And the property "size" of "root" is set to 14
+      Then the property "is" of "root" is "33 true"
+
+  Rule: A Binding's body may give several members, and those of an attached object
+
+    Scenario: Each member given is taken, and comes back
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          property bool slanted: true
+          readonly property string is: [label.font.pixelSize, label.font.bold, label.font.italic,
+                                        label.Layout.fillWidth].join(" ")
+          Text { id: label; font.pixelSize: 12; font.bold: true }
+          Binding {
+            label.font.pixelSize: 20
+            label.font.bold: false
+            label.font.italic: root.slanted
+            label.Layout.fillWidth: true
+            when: root.on
+          }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "is" of "root" is "20 false true true"
+      When the property "slanted" of "root" is set to false
+      Then the property "is" of "root" is "20 false false true"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "12 true false false"
+
+    Scenario: A Binding in a component made later takes a member of an object outside it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool made: false
+          property bool on: true
+          readonly property string is: [inner.font.pixelSize, label.font.pixelSize, label.width,
+                                        box.border.width, other.font.pixelSize,
+                                        other.font.italic].join(" ")
+          Text { id: inner; font.pixelSize: 10 }
+          Text { id: label; font.pixelSize: 10; width: 20 }
+          Rectangle { id: box; border.width: 1 }
+          Text { id: other; font.pixelSize: 10; font.italic: root.on }
+          Binding { inner.font.pixelSize: 30 }
+          Binding { label.font.pixelSize: 40; label.width: 77 }
+          Binding { box.border.width: 5 }
+          Component { id: late; Item { Binding { other.font.pixelSize: 50; when: root.on } } }
+          Loader { active: root.made; sourceComponent: late }
+        }
+        """
+      Then the property "is" of "root" is "30 40 77 5 10 true"
+      When the property "made" of "root" is set to true
+      Then the property "is" of "root" is "30 40 77 5 50 true"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "30 40 77 5 10 false"
+      And the log has no warnings
+
+    Scenario: The members of every kind of value are taken, and an alias of one
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property bool on: false
+          component Labelled: Text {
+            property alias inside: inner.font.pixelSize
+            property rect area: Qt.rect(1, 2, 3, 4)
+            property color tint: "#ff0000"
+            font.pixelSize: 3
+            Text { id: inner; font.pixelSize: 3 }
+          }
+          Labelled { id: t }
+          Rectangle { id: r; border.width: 3; border.color: "#ff0000" }
+          readonly property string is: [t.font.pixelSize, t.area.width, t.tint, t.inside,
+                                        r.border.width, r.border.color].join(" ")
+          Binding {
+            when: root.on
+            t.font.pixelSize: 9; t.area.width: 9; t.tint.g: 1; t.inside: 9
+            r.border.width: 9; r.border.color: "#0000ff"
+          }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "is" of "root" is "9 9 #ffff00 9 9 #0000ff"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "3 3 #ff0000 3 3 #ff0000"
+      And the log has no warnings
