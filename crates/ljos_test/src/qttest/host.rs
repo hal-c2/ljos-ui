@@ -643,12 +643,14 @@ impl Host {
 
     /// Lets the application's time pass up to the next thing that is due:
     /// a timer, a frame of an animation. The Workers are given the real
-    /// time until then first, `most` when nothing is due, and `done` may
-    /// come to hold with what they say.
+    /// time until then first, `most` when nothing is due and never more
+    /// than `for_workers`, what is left to them of the whole wait. `done`
+    /// may come to hold with what they say.
     pub(crate) fn advance_to_next(
         &self,
         engine: &Engine,
         most: Duration,
+        for_workers: Duration,
         done: &mut dyn FnMut() -> Result<bool, EngineError>,
     ) -> Result<Next, EngineError> {
         let clock = self.clock()?;
@@ -656,7 +658,7 @@ impl Host {
         let budget = self
             .next_due(engine)?
             .map_or(most, |due| due.saturating_since(clock.now()).min(most));
-        let ran = self.let_workers_run(engine, budget, done)?;
+        let ran = self.let_workers_run(engine, budget.min(for_workers), done)?;
         if ran == WorkerTime::Done {
             return Ok(Next::Came { working: false });
         }

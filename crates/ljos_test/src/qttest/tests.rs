@@ -191,16 +191,14 @@ fn a_file_that_cannot_be_made_is_a_failed_test_named_after_it() {
     );
 }
 
-/// Not a scenario, for a run gives a case five minutes to be ready.
-#[test]
-fn a_case_that_is_never_ready_says_a_worker_was_still_at_work() {
+/// What a run of the one test case `Never` says, whose `when` never comes to
+/// hold within `when_timeout`. `script` is the Worker's, `extra` stands
+/// beside the case. Not scenarios, for a run gives a case five minutes to
+/// be ready.
+fn never_ready(script: &str, extra: &str, when: &str, when_timeout: Duration) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
-    let script = dir.path().join("endless.js");
-    std::fs::write(
-        &script,
-        "WorkerScript.onMessage = function (n) { for (;;) { } }",
-    )
-    .unwrap();
+    let file = dir.path().join("worker.js");
+    std::fs::write(&file, script).unwrap();
     let qml = format!(
         r#"
 import QtQuick
@@ -208,12 +206,13 @@ import QtTest
 Item {{
     id: root
     property int shown: 0
-    WorkerScript {{ id: worker; source: "file://{}"; onMessage: (n) => root.shown = n }}
+    WorkerScript {{ id: worker; source: "file://{}"; onMessage: (n) => root.answered(n) }}
     Component.onCompleted: worker.sendMessage(4)
-    TestCase {{ name: "Never"; when: root.shown === 4; function test_it() {{}} }}
+    TestCase {{ name: "Never"; when: {when}; function test_it() {{}} }}
+    {extra}
 }}
 "#,
-        script.display()
+        file.display()
     );
     let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
     project.add("tst_never", &qml);
@@ -227,21 +226,50 @@ Item {{
     let (out, sink) = lines();
     let (_, diagnostics) = lines();
     let options = Options {
-        when_timeout: Duration::from_millis(50),
+        when_timeout,
         ..Options::default()
     };
     let mut session = Session::new(options, sink, diagnostics);
     session.run_file(&engine, "tst_never", "tst_never");
-    assert_eq!(session.finish().totals.failed, 1);
-    let out = out.borrow();
-    let failed = out
+    let failed = session.finish().totals.failed;
+    let out = out.borrow().clone();
+    assert_eq!(failed, 1, "{out:#?}");
+    let at = out
         .iter()
         .position(|l| l.starts_with("FAIL!  : Never::initTestCase() 'when' never became true"))
         .unwrap_or_else(|| panic!("{out:#?}"));
+    out[at..].to_vec()
+}
+
+#[test]
+fn a_case_that_is_never_ready_says_a_worker_was_still_at_work() {
+    let said = never_ready(
+        "WorkerScript.onMessage = function (n) { for (;;) { } }",
+        "function answered(n) { shown = n }",
+        "root.shown === 4",
+        Duration::from_millis(50),
+    );
     assert!(
-        out[failed..].iter().any(|l| l
+        said.iter().any(|l| l
             == "INFO   : Never::initTestCase() A Worker was still at work after the 50 ms waited"),
-        "{out:#?}"
+        "{said:#?}"
+    );
+}
+
+/// Each answer sends the Worker the next message by a timer of 1 ms, so ten
+/// take ten of the clock's milliseconds and a second of the machine's.
+#[test]
+fn a_wait_does_not_begin_again_with_each_answer_of_a_worker() {
+    never_ready(
+        "WorkerScript.onMessage = function (n) {
+            const until = Date.now() + 100;
+            while (Date.now() < until) { }
+            WorkerScript.sendMessage(n);
+        }",
+        "function answered(n) { shown++; again.start() }
+         Timer { id: again; interval: 1; onTriggered: worker.sendMessage(4) }",
+        "root.shown >= 10",
+        Duration::from_millis(300),
     );
 }
 
