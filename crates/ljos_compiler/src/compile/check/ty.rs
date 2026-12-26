@@ -1916,6 +1916,10 @@ pub(crate) struct Arena {
     /// What each template with a type parameter in it extends, made with it
     /// for `Checker::takes`, which makes no type (see `template_base`).
     bases: HashMap<Ty, Ty>,
+    /// How many types a template was to make when a type was last put in a
+    /// type parameter's place, where they are more than it may: whoever put
+    /// it there takes this and says so at what is written.
+    pub(crate) overflow: Option<usize>,
 }
 
 /// Why a type is no hole of a template.
@@ -1990,6 +1994,7 @@ impl Arena {
             keyof: HashMap::new(),
             keyof_of: HashMap::new(),
             bases: HashMap::new(),
+            overflow: None,
         };
         for kind in [
             Kind::Error,
@@ -3030,12 +3035,20 @@ impl Arena {
                     .collect();
                 self.union(parts)
             }
-            // What is no hole's was said where it was given.
-            Kind::Template(pattern) => self
-                .put_holes(&pattern, &mut |arena, hole| {
+            Kind::Template(pattern) => {
+                let made = self.put_holes(&pattern, &mut |arena, hole| {
                     arena.substitute_under(hole, with, bound)
-                })
-                .unwrap_or(Ty::ERROR),
+                });
+                match made {
+                    Some(Ok(ty)) => ty,
+                    Some(Err(made)) => {
+                        self.overflow = Some(made);
+                        Ty::ERROR
+                    }
+                    // What is no hole's was said where it was given.
+                    None => Ty::ERROR,
+                }
+            }
             Kind::Record(fields) => {
                 let fields: Vec<Field> = fields
                     .into_vec()
@@ -3376,12 +3389,13 @@ impl Arena {
 
     /// The template `pattern` with what `put` makes of each type parameter
     /// or intersection in its place, or None where that is no hole's. More
-    /// types than a template may make are `string`.
+    /// types than a template may make are the error, how many, as in
+    /// `templates`.
     fn put_holes(
         &mut self,
         pattern: &Pattern,
         put: &mut dyn FnMut(&mut Arena, Ty) -> Ty,
-    ) -> Option<Ty> {
+    ) -> Option<Result<Ty, usize>> {
         let mut parts: Vec<Vec<Vec<Piece>>> = Vec::with_capacity(pattern.0.len());
         for piece in &pattern.0 {
             let (cases, inner) = cases_of(piece);
@@ -3398,11 +3412,60 @@ impl Arena {
             }
             parts.push(options);
         }
-        Some(self.templates(parts).unwrap_or(Ty::STRING))
+        Some(self.templates(parts))
+    }
+
+    /// The strings of the template `pattern` as JSON writes them: a type
+    /// parameter's hole is of what it extends, and that of an intersection
+    /// (`` `row-${string & { at: number }}` ``) of what is no member in it,
+    /// for no text says which members its string has.
+    pub(crate) fn written_template(&mut self, pattern: &Pattern) -> Ty {
+        match self.put_holes(pattern, &mut Arena::written_hole) {
+            Some(Ok(ty)) => ty,
+            _ => Ty::STRING,
+        }
+    }
+
+    fn written_hole(&mut self, hole: Ty) -> Ty {
+        let parts: Vec<Ty> = self
+            .members(hole)
+            .into_iter()
+            .map(|part| {
+                let within = match self.kind(part) {
+                    Kind::Param { constraint, .. } => *constraint,
+                    Kind::NoInfer(param) => *param,
+                    Kind::Meet(parts) => {
+                        let text = parts
+                            .iter()
+                            .find(|part| self.is_primitive(**part) || self.hole_param(**part, 0));
+                        text.copied().unwrap_or(Ty::STRING)
+                    }
+                    _ => return part,
+                };
+                self.written_hole(within)
+            })
+            .collect();
+        self.union(parts)
+    }
+
+    /// The regular expressions that find the keys `written_template` says
+    /// of `pattern`, each as `Pattern::sure_regex` writes it.
+    pub(crate) fn written_keys(&mut self, pattern: &Pattern) -> Vec<String> {
+        let written = self.written_template(pattern);
+        self.members(written)
+            .into_iter()
+            .map(|part| match self.kind(part) {
+                Kind::Template(pattern) => pattern.sure_regex(),
+                Kind::Str(text) => Pattern(Box::new([Piece::Text(text.clone())])).sure_regex(),
+                _ => "^".to_string(),
+            })
+            .collect()
     }
 
     /// What the template `pattern` extends: the template of what each type
-    /// parameter in it does, those each of these is of in turn.
+    /// parameter in it does, those each of these is of in turn. One of more
+    /// types than a template may make is read as `string`: what it is made
+    /// with is said where it is made.
     fn make_template_base(&mut self, pattern: &Pattern) -> Ty {
         let base = self.put_holes(pattern, &mut |arena, hole| {
             let bounds: Vec<(Ty, Ty)> = arena
@@ -3418,7 +3481,10 @@ impl Arena {
                 bound.map(|(_, constraint)| *constraint)
             })
         });
-        let base = base.unwrap_or(Ty::STRING);
+        let base = match base {
+            Some(Ok(base)) => base,
+            _ => Ty::STRING,
+        };
         if !self.is_generic(base) {
             return base;
         }

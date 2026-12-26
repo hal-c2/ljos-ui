@@ -65,7 +65,7 @@ use crate::{Code, Diagnostic};
 use expr::Given;
 use ty::{
     Arena, Field, Index, Kind, Param, Pattern, Piece, Sig, Tuple, Ty, article, is_number_name,
-    takes_text,
+    number_key, takes_text,
 };
 
 /// The module of Ljós's items. A `.qml` file that imports it is written
@@ -4055,9 +4055,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             .all(|part| match self.arena.kind(*part) {
                 Kind::Never => true,
                 Kind::Str(text) => takes_text(hole, text),
+                // `${1}` is the text `1`, which is of `Uppercase<string>`
+                // and is no `${bigint}`, though a string `1` is one.
+                Kind::Num(bits) if matches!(hole, Piece::Cased(..)) => {
+                    takes_text(hole, &number_key(f64::from_bits(*bits)))
+                }
                 Kind::Number | Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. } => {
                     *hole == Piece::Number
                 }
+                Kind::Boolean => takes_text(hole, "true") && takes_text(hole, "false"),
+                Kind::Bool(true) => takes_text(hole, "true"),
+                Kind::Bool(false) => takes_text(hole, "false"),
+                Kind::Null => takes_text(hole, "null"),
+                Kind::Undefined => takes_text(hole, "undefined"),
                 Kind::Template(pattern) => {
                     matches!(hole, Piece::Cased(..))
                         && Pattern(Box::new([hole.clone()])).covers(pattern)
