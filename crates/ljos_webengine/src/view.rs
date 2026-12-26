@@ -1901,6 +1901,7 @@ mod tests {
     const A: &str = "http://127.0.0.1:8000/a";
     const B: &str = "http://127.0.0.1:8000/b";
     const C: &str = "http://127.0.0.1:8000/c";
+    const TOOLS: &str = "devtools://devtools/bundled/inspector.html";
 
     /// A browser that keeps where it was told to go. An address with `#` is
     /// within the page it shows.
@@ -1953,7 +1954,7 @@ mod tests {
         fn forget_permission(&self, _: &str, _: i32) {}
         fn redraw(&self) {}
         fn dev_tools_url(&self) -> Option<String> {
-            None
+            Some(TOOLS.to_owned())
         }
         fn close_dev_tools(&self) {}
         fn close(&self) {}
@@ -2169,6 +2170,37 @@ mod tests {
             assert_eq!(links(), [Some(two), Some(one)]);
             e.graph().set(turned, false.into());
             assert_eq!(links(), [Some(one), Some(two)]);
+        }
+    }
+
+    /// Measured on Qt 6.11: what a view that shows DevTools is given as its
+    /// `url` takes it away from them, written or bound. The link stays, and
+    /// making it again changes nothing; let go of and made anew, it has the
+    /// DevTools show again.
+    #[test]
+    fn a_dev_tools_view_goes_where_its_url_says_and_keeps_its_link() {
+        let e = Engine::new();
+        let (page, page_told) = view_at_a(&e);
+        let (tools, told) = view_at_a(&e);
+        let from = bound_url(&e, tools, &told);
+        let link_to = |to: Option<ObjectId>| {
+            e.set(page, WebEngineView::DEV_TOOLS_VIEW, to).unwrap();
+            went(&e, &page_told);
+            url_of(&e, tools)
+        };
+        assert_eq!(link_to(Some(tools)), TOOLS);
+        for (bound, to) in [(true, B), (false, C)] {
+            if bound {
+                e.graph().set(from, Value::from(to));
+            } else {
+                go(&e, tools, to);
+            }
+            assert_eq!(url_of(&e, tools), to);
+            assert_eq!(dev_tools_view(&e, page), Some(tools));
+            assert_eq!(inspected_view(&e, tools), Some(page));
+            assert_eq!(link_to(Some(tools)), to, "linked as it was");
+            assert_eq!(link_to(None), to, "let go of");
+            assert_eq!(link_to(Some(tools)), TOOLS, "linked anew");
         }
     }
 
