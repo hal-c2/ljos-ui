@@ -109,6 +109,14 @@ The rest is in `git log`.
   refused.
 - `ljos_compiler::rename::LtsRename::apply`, which the authoring server's
   renames use, writes no file over an edit saved since the plan either.
+- In a QtTest file, the same waits and `when` give a server the application
+  has a `WebSocket` open to the time they last, and end once what they wait
+  for holds. In a test that lets time pass (a scenario's step, `ljos:test`, an
+  agent's `advance`), what a timer sends a `Worker` on the way is answered in
+  that time, too.
+- `ljos test` says where the mistake is in a component that does not compile
+  and that a test uses (`Twice.ljos:5:1: Unexpected token`). It said `No such
+  file`, of a `.qml` file even where the component is a `.ljos` one.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does
