@@ -89,7 +89,7 @@ pub use clock::{RealClock, SETTLE_WALL, SceneClock};
 pub use keys::{Chord, MODIFIER_KEYS, parse_modifiers};
 pub use steps::{
     Advance, MAX_ANSWER_ROUNDS, MAX_SETTLE_FRAMES, MAX_TIMER_STEPS, Settling, WorkerTime,
-    finish_promised, let_workers_run,
+    finish_promised, has_work, let_live_sources_run, let_workers_run,
 };
 
 /// The distance between the points of a drag or a swipe, in logical
@@ -239,20 +239,38 @@ impl<'a> Driver<'a> {
         })
     }
 
-    /// Gives the application's workers (`WorkerScript`) up to `ms` of real
-    /// time, delivering what they say, and settles the scene after. The
-    /// test clock does not move a worker's thread, so time a test lets
-    /// pass is given to its workers too; they take no more than they
-    /// need, and a scene without workers is left as it is.
-    pub fn let_workers_run(&mut self, ms: u64) -> Result<(), DriveError> {
-        if !ljos_platform::has_workers(self.engine) {
+    /// Gives the application's workers (`WorkerScript`) the real time left
+    /// of `advance`, not past `give_up` if given, delivering what they say,
+    /// and settles the scene after. The test clock does not move a worker's
+    /// thread, so time a test lets pass is given to its workers too, before
+    /// each stop, as a timer may have sent one something at the last. They
+    /// take no more than they need, and a scene whose workers have nothing
+    /// to answer is left as it is.
+    pub fn let_workers_run(
+        &mut self,
+        advance: &Advance,
+        give_up: Option<std::time::Instant>,
+    ) -> Result<(), DriveError> {
+        if ljos_platform::workers_at_rest(self.engine) {
             return Ok(());
         }
         // A WorkerScript destroyed in the last step is gone before its
         // worker is given time to answer it.
-        self.settle()?;
-        ljos_platform::let_workers_run(self.engine, std::time::Duration::from_millis(ms));
-        self.settle()
+        self.settle_work()?;
+        let budget = advance.real_time_left();
+        let budget = give_up.map_or(budget, |g| {
+            budget.min(g.saturating_duration_since(std::time::Instant::now()))
+        });
+        ljos_platform::let_workers_run(self.engine, budget);
+        self.settle_work()
+    }
+
+    /// [`settle`](Self::settle), if there is something to settle.
+    fn settle_work(&mut self) -> Result<(), DriveError> {
+        if has_work(self.engine, self.scene) {
+            self.settle()?;
+        }
+        Ok(())
     }
 
     /// Gives the application's live sources (a server's connection) the
@@ -309,8 +327,8 @@ impl<'a> Driver<'a> {
         // The scene says when it next wants a frame only after a frame.
         self.settle()?;
         self.finish_promised()?;
-        self.let_workers_run(ms)?;
         loop {
+            self.let_workers_run(&advance, None)?;
             let extra = also.as_deref_mut().and_then(|f| f());
             self.let_live_sources_run(&advance, extra, None)?;
             if advance

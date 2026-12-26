@@ -984,6 +984,16 @@ pub fn let_workers_run(engine: &Engine, budget: Duration) -> bool {
     let_workers_run_until(engine, budget, &mut |_| false)
 }
 
+/// Whether every worker has answered all it was sent and its answers are
+/// delivered, so that [`let_workers_run`] would return at once. True of an
+/// engine without workers.
+pub fn workers_at_rest(engine: &Engine) -> bool {
+    let workers = engine.extension::<Workers>();
+    let owners = workers.owners.borrow();
+    !has_workers(engine)
+        || (owners.values().all(Owner::at_rest) && Platform::of(engine).is_drained())
+}
+
 /// [`let_workers_run`], stopping also once `done` holds, which is asked
 /// after each delivery: for a harness that waits for one thing a worker
 /// says while the worker may go on for as long as it likes. It is not
@@ -994,18 +1004,12 @@ pub fn let_workers_run_until(
     budget: Duration,
     done: &mut dyn FnMut(&Engine) -> bool,
 ) -> bool {
-    let platform = Platform::of(engine);
-    let at_rest = |e: &Engine| {
-        let workers = e.extension::<Workers>();
-        let owners = workers.owners.borrow();
-        owners.values().all(Owner::at_rest) && platform.is_drained()
-    };
-    if !has_workers(engine) || at_rest(engine) {
+    if workers_at_rest(engine) {
         return true;
     }
     // A test may wait for as long as a number can say.
     let deadline = Instant::now() + budget.min(LONGEST_BUDGET);
-    platform.deliver_until(engine, deadline, &mut |e| done(e) || at_rest(e))
+    Platform::of(engine).deliver_until(engine, deadline, &mut |e| done(e) || workers_at_rest(e))
 }
 
 #[cfg(test)]

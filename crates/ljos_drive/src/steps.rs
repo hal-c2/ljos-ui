@@ -69,11 +69,20 @@ impl Settling {
     }
 }
 
+/// Whether a frame would find something to do now, by which a host decides
+/// to make one. A settle without it is not for free: the wake its frame
+/// names takes the place of the one the scene asked for at rest (a held
+/// press's next frame).
+pub fn has_work(engine: &Engine, scene: &QuickScene) -> bool {
+    scene.needs_frame() || engine.has_due_calls() || engine.has_deferred_deletes()
+}
+
 /// One advance under way: the stops between now and its end.
 #[derive(Debug)]
 pub struct Advance {
     end: Time,
     ms: u64,
+    started: Instant,
     stops: usize,
     done: bool,
     due: bool,
@@ -89,6 +98,7 @@ impl Advance {
         Ok(Self {
             end: now + Duration::from_millis(ms),
             ms,
+            started: Instant::now(),
             stops: 0,
             done: false,
             due: false,
@@ -98,6 +108,17 @@ impl Advance {
     /// Where it ends.
     pub fn end(&self) -> Time {
         self.end
+    }
+
+    /// The machine's time still to give to what does not run on the test
+    /// clock (the workers): as much of it as the advance lets pass, for the
+    /// whole advance and not for each stop, and none once its end is
+    /// reached.
+    pub fn real_time_left(&self) -> Duration {
+        if self.done {
+            return Duration::ZERO;
+        }
+        Duration::from_millis(self.ms).saturating_sub(self.started.elapsed())
     }
 
     /// Whether the last stop was at something due (a timer, the scene's
@@ -242,4 +263,31 @@ pub fn let_workers_run<E>(
         (false, true) => WorkerTime::AtRest,
         (false, false) => WorkerTime::StillAtWork,
     })
+}
+
+/// Gives the application's live sources (a server's connection) the real
+/// time from `now`, where the test clock stands still meanwhile, until the
+/// time `next` says. `next` is called first and after each delivery, to
+/// bring the scene to rest and say what is due then: an answer may have
+/// started a timer. `None` ends the wait. The last source to close ends it
+/// too, without a call, so the caller settles after. False when there was
+/// no live source and nothing was done.
+pub fn let_live_sources_run<E>(
+    engine: &Engine,
+    now: Time,
+    mut next: impl FnMut() -> Result<Option<Time>, E>,
+) -> Result<bool, E> {
+    if !ljos_platform::has_live_sources(engine) {
+        return Ok(false);
+    }
+    let started = Instant::now();
+    let mut ran = Ok(true);
+    ljos_platform::let_live_sources_run(engine, &mut |_| match next() {
+        Ok(due) => due.map(|due| started + due.saturating_since(now)),
+        Err(e) => {
+            ran = Err(e);
+            None
+        }
+    });
+    ran
 }
