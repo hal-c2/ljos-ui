@@ -51,9 +51,12 @@ def kept_days(text: str | None) -> float:
 
 
 def profiles(target: Path) -> list[Path]:
-    """The directories of `target` with builds written down: <profile>, <triple>/<profile>."""
+    """The directories of `target` with builds written down: <profile>, <triple>/<profile>. One a
+    link leads to is not among them, as it need not be in `target`, and what is outside is not this
+    script's to remove."""
+    target = target.resolve()
     found = [*target.glob(f"*/{UNITS}"), *target.glob(f"*/*/{UNITS}")]
-    return sorted(units.parent for units in found if units.is_dir())
+    return sorted(units.parent for units in found if units.is_dir() and units.resolve() == units)
 
 
 def written(directory: Path) -> dict[str, tuple[str, float]]:
@@ -84,6 +87,8 @@ def last_used(target: Path, build: Path) -> dict[str, float]:
 
 
 def marked(target: Path) -> dict[str, tuple[str, float]]:
+    if (target / CHECKOUTS).is_symlink():
+        return {}
     return {name: said for name, said in written(target / CHECKOUTS).items() if name != SWEPT}
 
 
@@ -128,7 +133,7 @@ def remove_builds(profile: Path, hashes: set[str]) -> int:
     """Removes the builds with these hashes from `profile`, and says how many bytes that freed."""
     freed = 0
     for place in PLACES:
-        # What a link leads to is not this directory's to remove from.
+        # As in profiles().
         if (profile / place).is_symlink() or not (profile / place).is_dir():
             continue
         with os.scandir(profile / place) as entries:
