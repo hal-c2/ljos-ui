@@ -1,9 +1,9 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick3d-repeater3d.html
 #   https://doc.qt.io/qt-6/qml-qtquick-repeater.html
-# Not yet verified on Qt: QtQuick3D is not installed beside qml6 on the
-# reference machine. The expectations come from the documentation; each
-# Rule is tagged as checked against Qt once qml6 has checked it.
+# Not verified on Qt 6.11.2, the Qt that `@qt-parity` scenarios run on: that
+# build has no QtQuick3D. The expectations come from the documentation, but
+# for a scenario whose comment names the Qt it was measured on.
 
 Feature: Repeater3D
   A Repeater3D makes one node from its delegate for each row of its model:
@@ -70,7 +70,8 @@ Feature: Repeater3D
       And the object "m0" does not exist
       And the pixel at 50, 50 of the window is within 2 of "#000000"
 
-    # Qt 6.12.1 ends the loop with the same two nodes.
+    # Measured with qml6 6.12.1 (QT_QPA_PLATFORM=offscreen): the same two
+    # nodes, and the warning twice.
     Scenario: A model that asks for one node more than there are is a loop
       Given the QML:
         """qml
