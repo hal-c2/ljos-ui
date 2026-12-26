@@ -3,9 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+use ljos_ir::files::Dialect;
 use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject, LjosTypeName};
 use ljos_syntax::js::{Expression, FormalParameters, TSType, TSTypeAnnotation, TSTypeName};
-use ljos_syntax::{Allocator, GetSpan, text};
+use ljos_syntax::{Allocator, GetSpan, Scripts, text};
 
 use crate::{
     ActionEntry, BlockContract, BlockDecl, BlockRegistry, BlocksError, CONTRIBUTION, EventEntry,
@@ -22,7 +23,8 @@ const RESOURCE: &str = "McpResource";
 pub(crate) type Noted = Vec<(u32, String)>;
 
 /// The contract of the block `decl` of `module`, from its file's `source`;
-/// `file` is what [`Origin::Qml`] says. `Err` says why a file that does
+/// `file` is what [`Origin::Qml`] says, and its extension says how its
+/// scripts are read. `Err` says why a file that does
 /// not parse has none: a contract read from a damaged file would be
 /// missing the members that failed.
 pub fn qml_contract(
@@ -43,7 +45,8 @@ pub(crate) fn read_contract(
     source: &str,
 ) -> Result<(BlockContract, Noted), String> {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let scripts = Scripts::of(Dialect::of(file) == Some(Dialect::Ljos));
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if let Some(d) = parsed.diagnostics.first() {
         let (line, column) = d.position(source);
         return Err(format!("{file}:{line}:{column}: {}", d.message));

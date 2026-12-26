@@ -324,3 +324,15 @@ fn add_qml_block_reads_one_file() {
     assert_eq!(registry.blocks().count(), 1);
     assert_eq!(registry.problems().len(), 1);
 }
+
+#[test]
+fn a_blocks_scripts_are_read_as_its_file_is() {
+    // Two statements in a `.ljos` file; in a `.qml` one the second line goes
+    // on with the first, and does not parse.
+    let source = "import Ljos.UI\n\nItem {\n    function start(): void {\n        let first = 1\n        as(first)!.toString()\n    }\n}\n";
+    let read = read_qmldir("module M\n# block Counter 1.0 Counter.ljos\n");
+    let decl = &read.blocks[0].1;
+    let contract = ljos_blocks::qml_contract("M", decl, "Counter.ljos", source).unwrap();
+    assert_eq!(contract.actions[0].name, "start");
+    ljos_blocks::qml_contract("M", decl, "Counter.qml", source).unwrap_err();
+}

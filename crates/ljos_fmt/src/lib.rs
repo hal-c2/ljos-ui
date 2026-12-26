@@ -268,18 +268,18 @@ fn syntax_errors(parsed: &ljos_syntax::Parsed<'_>, source: &str) -> Vec<SyntaxEr
     errors
 }
 
-/// Whether two QML texts are the same document: the same pragmas and
-/// imports in the same order, the same tree of objects and members, the
-/// same JavaScript (compared node by node, so spacing does not count) and
-/// the same comments. `Err` says where the first difference is.
+/// Whether two texts, whose scripts are `scripts`, are the same document: the
+/// same pragmas and imports in the same order, the same tree of objects and
+/// members, the same JavaScript (compared node by node, so spacing does not
+/// count) and the same comments. `Err` says where the first difference is.
 ///
 /// # Errors
 /// A description of the first difference, or of why a text did not parse.
-pub fn same_tree(a: &str, b: &str) -> Result<(), String> {
+pub fn same_tree(a: &str, b: &str, scripts: ljos_syntax::Scripts) -> Result<(), String> {
     let (a, b) = (normalise(a), normalise(b));
     let allocator = ljos_syntax::Allocator::default();
-    let pa = ljos_syntax::parse(&allocator, &a);
-    let pb = ljos_syntax::parse(&allocator, &b);
+    let pa = ljos_syntax::parse_as(&allocator, &a, scripts);
+    let pb = ljos_syntax::parse_as(&allocator, &b, scripts);
     for (parsed, which) in [(&pa, "first"), (&pb, "second")] {
         if !parsed.is_ok() {
             return Err(format!("the {which} text does not parse"));

@@ -100,6 +100,38 @@ Feature: Listing the functional blocks of a project
     Then the answer's "/blocks" has 1 entry
     And the answer's "/errors/0" is {"file": "App/Chat/qmldir", "line": 2, "message": "block Thread: App/Chat/Thread.qml does not exist"}
 
+  # docs/DIALECT.md section 4.24: a line of a `.ljos` file that starts with
+  # `as` starts a statement.
+  Scenario: A block in a `.ljos` file is read as TypeScript, whatever starts its lines
+    Given the file "App/Count/qmldir":
+      """
+      module App.Count
+      # block Counter 1.0 Counter.ljos
+      """
+    And the file "App/Count/Counter.ljos":
+      """qml
+      import Ljos.UI
+
+      Item {
+          id: root
+          property int total: 0
+          width: 40
+
+          function as(n: number): string { root.total = n; return "" }
+          function start(): void {
+              let first = 1
+              as(first)!.toString()
+          }
+      }
+      """
+    When the agent calls the tool "blocks_list" with:
+      """json
+      {"module": "App.Count"}
+      """
+    Then the answer's "/errors" has 0 entries
+    And the answer's "/blocks/0/name" is "Counter"
+    And the answer's "/blocks/0/actions/1/name" is "start"
+
   Scenario: A block written in Rust comes from the project's type dump
     Given the file "ljostypes.json":
       """json

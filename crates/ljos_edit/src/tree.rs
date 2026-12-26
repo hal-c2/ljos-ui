@@ -17,7 +17,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use ljos_ir::KeySeg;
 use ljos_syntax::{
-    Allocator,
+    Allocator, Scripts,
     ast::{LjosBindingValue, LjosMember, LjosObject},
 };
 
@@ -90,13 +90,13 @@ pub fn template_by_name(owner: &Object, property: &str) -> bool {
     last == "delegate" || last.ends_with("Delegate") || last.ends_with("Component")
 }
 
-/// Every object of `source` with its key, root first, in the order written;
-/// templates by [`template_by_name`].
+/// Every object of `source`, whose scripts are `scripts`, with its key, root
+/// first, in the order written; templates by [`template_by_name`].
 ///
 /// # Errors
 /// [`Error::Syntax`] when `source` does not parse.
-pub fn keys(source: &str) -> Result<Vec<Object>, Error> {
-    keys_with(source, &template_by_name)
+pub fn keys(source: &str, scripts: Scripts) -> Result<Vec<Object>, Error> {
+    keys_with(source, scripts, &template_by_name)
 }
 
 /// [`keys`], with `template` saying which values are templates (see
@@ -105,9 +105,13 @@ pub fn keys(source: &str) -> Result<Vec<Object>, Error> {
 ///
 /// # Errors
 /// [`Error::Syntax`] when `source` does not parse.
-pub fn keys_with(source: &str, template: &Templates<'_>) -> Result<Vec<Object>, Error> {
+pub fn keys_with(
+    source: &str,
+    scripts: Scripts,
+    template: &Templates<'_>,
+) -> Result<Vec<Object>, Error> {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if !parsed.is_ok() {
         return Err(Error::Syntax(first_problem(&parsed, source)));
     }
@@ -119,31 +123,36 @@ pub fn keys_with(source: &str, template: &Templates<'_>) -> Result<Vec<Object>, 
 /// property, as [`template_by_name`] takes them.
 pub type Templates<'f> = dyn Fn(&Object, &str) -> bool + 'f;
 
-/// What changed from `old` to `new`, two versions of one file: removals
-/// first, then additions, then for each object both have, in the order of
-/// the new text, a move or a key change, a type change, and its binding
-/// changes by name. Templates are found by [`template_by_name`].
+/// What changed from `old` to `new`, two versions of one file whose scripts
+/// are `scripts`: removals first, then additions, then for each object both
+/// have, in the order of the new text, a move or a key change, a type change,
+/// and its binding changes by name. Templates are found by [`template_by_name`].
 ///
 /// # Errors
 /// [`Error::Syntax`] when either text does not parse.
-pub fn diff(old: &str, new: &str) -> Result<Vec<TreeChange>, Error> {
-    diff_with(old, new, &template_by_name)
+pub fn diff(old: &str, new: &str, scripts: Scripts) -> Result<Vec<TreeChange>, Error> {
+    diff_with(old, new, scripts, &template_by_name)
 }
 
 /// [`diff`], with templates found as [`keys_with`] finds them.
 ///
 /// # Errors
 /// [`Error::Syntax`] when either text does not parse.
-pub fn diff_with(old: &str, new: &str, template: &Templates<'_>) -> Result<Vec<TreeChange>, Error> {
+pub fn diff_with(
+    old: &str,
+    new: &str,
+    scripts: Scripts,
+    template: &Templates<'_>,
+) -> Result<Vec<TreeChange>, Error> {
     let allocator = Allocator::default();
-    let was = ljos_syntax::parse(&allocator, old);
+    let was = ljos_syntax::parse_as(&allocator, old, scripts);
     if !was.is_ok() {
         return Err(Error::Syntax(format!(
             "the old text: {}",
             first_problem(&was, old)
         )));
     }
-    let now = ljos_syntax::parse(&allocator, new);
+    let now = ljos_syntax::parse_as(&allocator, new, scripts);
     if !now.is_ok() {
         return Err(Error::Syntax(format!(
             "the new text: {}",
@@ -880,7 +889,7 @@ mod tests {
     #[test]
     fn keys_are_the_compilers() {
         let all = keys(
-            "Item {\n  Rectangle { }\n  Text { }\n  Rectangle { id: r; Text { objectName: \"t\" } }\n  Rectangle { }\n  states: [State { }]\n  transitions: Transition { }\n  component Row: Item { Text { } }\n}\n",
+            "Item {\n  Rectangle { }\n  Text { }\n  Rectangle { id: r; Text { objectName: \"t\" } }\n  Rectangle { }\n  states: [State { }]\n  transitions: Transition { }\n  component Row: Item { Text { } }\n}\n", Scripts::Qml,
         )
         .unwrap();
         let got: Vec<(String, Option<String>, Vec<KeySeg>)> = all
@@ -918,7 +927,7 @@ mod tests {
     #[test]
     fn a_template_is_keyed_from_its_root() {
         let all = keys(
-            "Item {\n  ListView { id: list; delegate: Rectangle { Text { } } }\n  Repeater { Text { } }\n  Repeater { Text { } }\n}\n",
+            "Item {\n  ListView { id: list; delegate: Rectangle { Text { } } }\n  Repeater { Text { } }\n  Repeater { Text { } }\n}\n", Scripts::Qml,
         )
         .unwrap();
         let got: Vec<(String, Option<String>, Vec<KeySeg>)> = all
@@ -959,14 +968,14 @@ mod tests {
     #[test]
     fn the_same_text_has_no_changes() {
         let text = "Item {\n  Rectangle { color: \"red\" }\n  Rectangle { }\n}\n";
-        assert_eq!(diff(text, text).unwrap(), vec![]);
+        assert_eq!(diff(text, text, Scripts::Qml).unwrap(), vec![]);
     }
 
     #[test]
     fn a_sibling_put_first_shifts_the_others_keys_and_is_added() {
         let old = "Column {\n  Text { text: \"a\" }\n  Text { text: \"b\" }\n}\n";
         let new = "Column {\n  Text { text: \"new\" }\n  Text { text: \"a\" }\n  Text { text: \"b\" }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         let added: Vec<_> = changes
             .iter()
             .filter_map(|c| match c {
@@ -997,7 +1006,7 @@ mod tests {
         let old =
             "Column {\n  Text { text: \"a\" }\n  Text { text: \"b\" }\n  Text { text: \"c\" }\n}\n";
         let new = "Column {\n  Text { text: \"b\" }\n  Text { text: \"C\" }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         assert_eq!(
             changes,
             vec![
@@ -1060,7 +1069,7 @@ mod tests {
     fn an_object_with_an_id_is_followed_to_its_new_parent() {
         let old = "Item {\n  Row { Text { id: t; text: \"a\" } }\n  Column { }\n}\n";
         let new = "Item {\n  Row { }\n  Column { Text { id: t; text: \"b\" } }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         assert!(matches!(
             &changes[0],
             TreeChange::Moved { was, now } if was.path == path("root/0/0") && now.path == path("root/1/0")
@@ -1076,7 +1085,7 @@ mod tests {
     fn an_unnamed_object_is_followed_by_its_content() {
         let old = "Item {\n  Row { Text { text: \"only\" } }\n  Column { }\n}\n";
         let new = "Item {\n  Row { }\n  Column { Text { text: \"only\" } }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         assert!(
             matches!(&changes[..], [TreeChange::Moved { was, now }] if was.path == path("root/0/0") && now.path == path("root/1/0")),
             "{changes:#?}"
@@ -1087,7 +1096,7 @@ mod tests {
     fn swapped_siblings_are_a_move() {
         let old = "Row {\n  Text { text: \"a\" }\n  Rectangle { }\n}\n";
         let new = "Row {\n  Rectangle { }\n  Text { text: \"a\" }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         assert_eq!(changes.len(), 1, "{changes:#?}");
         assert!(matches!(&changes[0], TreeChange::Moved { .. }));
     }
@@ -1096,7 +1105,7 @@ mod tests {
     fn identical_siblings_are_told_apart_by_what_stands_between() {
         let old = "Column {\n  Item { }\n  Text { id: t }\n  Item { }\n}\n";
         let new = "Column {\n  Text { id: t }\n  Item { }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         assert!(
             matches!(
                 &changes[..],
@@ -1111,7 +1120,7 @@ mod tests {
     fn a_new_id_rekeys_and_changes_a_binding() {
         let old = "Item {\n  Rectangle { }\n}\n";
         let new = "Item {\n  Rectangle { id: box }\n}\n";
-        let changes = diff(old, new).unwrap();
+        let changes = diff(old, new, Scripts::Qml).unwrap();
         assert!(matches!(
             &changes[..],
             [TreeChange::Rekeyed { now, .. }, TreeChange::Changed { name, .. }]
@@ -1124,6 +1133,7 @@ mod tests {
         let changes = diff(
             "Item {\n  Text { id: a }\n}\n",
             "Item {\n  Label { id: a }\n}\n",
+            Scripts::Qml,
         )
         .unwrap();
         assert!(
@@ -1135,7 +1145,7 @@ mod tests {
     fn grouped_and_declared_values_are_bindings() {
         let old = "Item {\n  property int n: 1\n  font { bold: true }\n}\n";
         let new = "Item {\n  property int n: 2\n  font.bold: false\n}\n";
-        let names: Vec<String> = diff(old, new)
+        let names: Vec<String> = diff(old, new, Scripts::Qml)
             .unwrap()
             .into_iter()
             .filter_map(|c| match c {
@@ -1144,5 +1154,24 @@ mod tests {
             })
             .collect();
         assert_eq!(names, ["font.bold", "n"]);
+    }
+
+    #[test]
+    fn a_typed_files_objects_are_keyed_and_compared() {
+        // Read as QML's, the second line of the function is a cast that does
+        // not parse.
+        let old = "Item {\n  function f(): void {\n    let first = 1\n    as(first)!.toString()\n  }\n  Text { id: a }\n}\n";
+        let new = old.replace("id: a", "id: a; width: 1");
+        let all = keys(old, Scripts::Typed).unwrap();
+        assert_eq!(all[1].key, [KeySeg::Id("a".into())]);
+        assert!(matches!(
+            &diff(old, &new, Scripts::Typed).unwrap()[..],
+            [TreeChange::Changed { name, .. }] if name == "width"
+        ));
+        assert!(matches!(keys(old, Scripts::Qml), Err(Error::Syntax(_))));
+        assert!(matches!(
+            diff(old, &new, Scripts::Qml),
+            Err(Error::Syntax(_))
+        ));
     }
 }

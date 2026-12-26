@@ -1,7 +1,7 @@
-//! Every edit, on every object of every QML file in the repository, undone
-//! again: by its inverse changes the file must come back byte for byte, and
-//! by the opposite edit too, except that a move may leave an empty line
-//! elsewhere (see `ljos_edit`'s `Snippet::gaps`).
+//! Every edit, on every object of every `.qml` and `.ljos` file in the
+//! repository, undone again: by its inverse changes the file must come back
+//! byte for byte, and by the opposite edit too, except that a move may leave
+//! an empty line elsewhere (see `ljos_edit`'s `Snippet::gaps`).
 //!
 //! The files are the ones Ljós ships and tests with (the Controls styles,
 //! the design module, the QML test suites, the examples and benchmarks), so
@@ -10,7 +10,8 @@
 
 use std::path::{Path, PathBuf};
 
-use ljos_edit::{Applied, Edit, Error, NodePath, Step, apply, objects, splice};
+use ljos_edit::{Applied, Edit, Error, NodePath, Scripts, Step, apply, objects, splice};
+use ljos_ir::files::{Dialect, is_component_extension};
 use ljos_syntax::Allocator;
 use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject};
 
@@ -42,7 +43,11 @@ fn collect(directory: &Path, found: &mut Vec<PathBuf>) {
         let path = entry.path();
         if path.is_dir() {
             collect(&path, found);
-        } else if path.extension().is_some_and(|e| e == "qml") {
+        } else if path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(is_component_extension)
+        {
             found.push(path);
         }
     }
@@ -65,8 +70,14 @@ struct Tally {
 
 /// Applies `edit`, checks that the untouched text is the input's, and
 /// returns the new text. `Unsupported` is counted, not failed.
-fn step(tally: &mut Tally, where_: &str, source: &str, edit: &Edit) -> Option<String> {
-    match apply(source, edit) {
+fn step(
+    tally: &mut Tally,
+    where_: &str,
+    scripts: Scripts,
+    source: &str,
+    edit: &Edit,
+) -> Option<String> {
+    match apply(source, scripts, edit) {
         Ok(Applied { text, changes }) => {
             let mut at = 0;
             let mut out = 0;
@@ -103,15 +114,16 @@ fn step(tally: &mut Tally, where_: &str, source: &str, edit: &Edit) -> Option<St
 fn round_trip(
     tally: &mut Tally,
     where_: &str,
+    scripts: Scripts,
     source: &str,
     there: &Edit,
     back: impl FnOnce(&str) -> Edit,
 ) {
-    let Some(changed) = step(tally, where_, source, there) else {
+    let Some(changed) = step(tally, where_, scripts, source, there) else {
         return;
     };
     let back = back(&changed);
-    let Some(restored) = step(tally, where_, &changed, &back) else {
+    let Some(restored) = step(tally, where_, scripts, &changed, &back) else {
         return;
     };
     if restored != source && matches!(there, Edit::MoveObject { .. }) {
@@ -122,10 +134,10 @@ fn round_trip(
         // the objects its bindings hold by name, so a value that moved from
         // one object to another fails even when every line is still there.
         assert!(
-            tree(source) == tree(&restored),
+            tree(source, scripts) == tree(&restored, scripts),
             "{where_}: {there:?} then {back:?} changed the document\n{restored}"
         );
-        if ljos_fmt::same_tree(source, &restored).is_ok() {
+        if ljos_fmt::same_tree(source, &restored, scripts).is_ok() {
             tally.respaced.push(where_.to_owned());
         } else {
             tally.reordered.push(where_.to_owned());
@@ -134,7 +146,7 @@ fn round_trip(
     }
     if restored != source && matches!(there, Edit::InsertObject { .. }) {
         // A one-line object was opened up to take several lines.
-        if let Err(difference) = ljos_fmt::same_tree(source, &restored) {
+        if let Err(difference) = ljos_fmt::same_tree(source, &restored, scripts) {
             panic!(
                 "{where_}: {there:?} then {back:?} changed the document: {difference}\n{restored}"
             );
@@ -161,11 +173,11 @@ struct Tree {
     held: Vec<(String, Tree)>,
 }
 
-/// A file as its pragmas, imports and comments around the root object,
+/// A file whose scripts are `scripts` as its pragmas, imports and comments around the root object,
 /// and the root as a [`Tree`].
-fn tree(source: &str) -> (Vec<String>, Tree) {
+fn tree(source: &str, scripts: Scripts) -> (Vec<String>, Tree) {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     assert!(parsed.is_ok(), "the file no longer parses\n{source}");
     let root = &parsed.document.root;
     let around = format!(
@@ -257,8 +269,8 @@ fn shape(source: &str, object: &LjosObject<'_>) -> Tree {
     }
 }
 
-fn children(source: &str, parent: &NodePath) -> usize {
-    objects(source)
+fn children(source: &str, scripts: Scripts, parent: &NodePath) -> usize {
+    objects(source, scripts)
         .unwrap()
         .iter()
         .filter(|(path, _)| {
@@ -274,12 +286,13 @@ fn every_edit_on_the_repository_files_can_be_undone_byte_for_byte() {
     let mut tally = Tally::default();
     for file in files() {
         let source = std::fs::read_to_string(&file).unwrap();
-        let Ok(all) = objects(&source) else {
+        let name = file.display().to_string();
+        let scripts = Scripts::of(Dialect::of(&name) == Some(Dialect::Ljos));
+        let Ok(all) = objects(&source, scripts) else {
             // Files that do not parse on purpose (error fixtures).
             continue;
         };
         tally.files += 1;
-        let name = file.display().to_string();
         for (path, _) in &all {
             tally.objects += 1;
             let where_ = format!("{name} at {path}");
@@ -290,6 +303,7 @@ fn every_edit_on_the_repository_files_can_be_undone_byte_for_byte() {
                 round_trip(
                     &mut tally,
                     &where_,
+                    scripts,
                     &source,
                     &Edit::SetBinding {
                         object: path.clone(),
@@ -303,11 +317,12 @@ fn every_edit_on_the_repository_files_can_be_undone_byte_for_byte() {
                 );
             }
 
-            let count = children(&source, path);
+            let count = children(&source, scripts, path);
             for index in [0, count] {
                 round_trip(
                     &mut tally,
                     &where_,
+                    scripts,
                     &source,
                     &Edit::InsertObject {
                         parent: path.clone(),
@@ -328,14 +343,15 @@ fn every_edit_on_the_repository_files_can_be_undone_byte_for_byte() {
                 round_trip(
                     &mut tally,
                     &where_,
+                    scripts,
                     &source,
                     &Edit::MoveObject {
                         object: path.clone(),
                         parent: root.clone(),
-                        index: children(&source, &root) - usize::from(parent == root),
+                        index: children(&source, scripts, &root) - usize::from(parent == root),
                     },
                     |changed| Edit::MoveObject {
-                        object: root.child(children(changed, &root) - 1),
+                        object: root.child(children(changed, scripts, &root) - 1),
                         parent: parent.clone(),
                         index: n,
                     },
@@ -384,6 +400,7 @@ fn the_round_trip_tree_sees_what_a_move_must_not_change() {
     let base = "import Ljos.Ui\nItem {\n    environment: Rect { width: 10 }\n    property string label: \"A B\"\n    Rect { width: 20 }\n}\n";
     // A child back elsewhere among the bindings is the same tree.
     let moved = "import Ljos.Ui\nItem {\n    Rect { width: 20 }\n    environment: Rect { width: 10 }\n    property string label: \"A B\"\n}\n";
+    let tree = |source| tree(source, Scripts::Qml);
     assert_eq!(tree(base), tree(moved));
     for changed in [
         // A value that went from one object to another of the same type.

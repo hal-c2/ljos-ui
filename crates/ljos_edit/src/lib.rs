@@ -47,6 +47,10 @@
 //! refused ([`Error::Syntax`]): a splice computed on a partial tree could
 //! land in the part the parser skipped.
 //!
+//! What parses depends on the file: a line of a script may start with the
+//! `as` of a cast in a `.qml` file and not in a `.ljos` one. So whoever
+//! calls says which it is ([`Scripts`]), as they know the file's name.
+//!
 //! # Two writers
 //!
 //! [`transform`] rebases one writer's changes over another's made from the
@@ -67,6 +71,7 @@ use std::ops::Range;
 mod transform;
 mod tree;
 
+pub use ljos_syntax::Scripts;
 pub use transform::{Overlap, Ties, transform, transform_all, transform_all_with, transform_with};
 pub use tree::{Object, Templates, TreeChange, diff, diff_with, keys, keys_with, template_by_name};
 
@@ -287,17 +292,17 @@ pub enum Error {
     WouldBreak(String),
 }
 
-/// Applies `edit` to `source`.
+/// Applies `edit` to `source`, whose scripts are `scripts`.
 ///
 /// # Errors
 /// See [`Error`]; on any error the caller's text stays as it was.
-pub fn apply(source: &str, edit: &Edit) -> Result<Applied, Error> {
+pub fn apply(source: &str, scripts: Scripts, edit: &Edit) -> Result<Applied, Error> {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if !parsed.is_ok() {
         return Err(Error::Syntax(first_problem(&parsed, source)));
     }
-    let text = Text::new(source, &parsed);
+    let text = Text::new(source, scripts, &parsed);
     let mut changes = text.plan(&parsed.document.root, edit)?;
     changes.sort_by_key(|c| c.range.start);
     if changes
@@ -307,7 +312,7 @@ pub fn apply(source: &str, edit: &Edit) -> Result<Applied, Error> {
         return Err(Error::Unsupported("the edit's changes overlap"));
     }
     let out = splice(source, &changes);
-    let again = ljos_syntax::parse(&allocator, &out);
+    let again = ljos_syntax::parse_as(&allocator, &out, scripts);
     if !again.is_ok() {
         return Err(Error::WouldBreak(first_problem(&again, &out)));
     }
@@ -318,9 +323,9 @@ pub fn apply(source: &str, edit: &Edit) -> Result<Applied, Error> {
 ///
 /// # Errors
 /// [`Error::Syntax`] when `source` does not parse.
-pub fn find_id(source: &str, id: &str) -> Result<Option<NodePath>, Error> {
+pub fn find_id(source: &str, scripts: Scripts, id: &str) -> Result<Option<NodePath>, Error> {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if !parsed.is_ok() {
         return Err(Error::Syntax(first_problem(&parsed, source)));
     }
@@ -344,9 +349,9 @@ pub fn find_id(source: &str, id: &str) -> Result<Option<NodePath>, Error> {
 ///
 /// # Errors
 /// [`Error::Syntax`] when `source` does not parse.
-pub fn objects(source: &str) -> Result<Vec<(NodePath, String)>, Error> {
+pub fn objects(source: &str, scripts: Scripts) -> Result<Vec<(NodePath, String)>, Error> {
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
+    let parsed = ljos_syntax::parse_as(&allocator, source, scripts);
     if !parsed.is_ok() {
         return Err(Error::Syntax(first_problem(&parsed, source)));
     }
@@ -490,6 +495,8 @@ struct Snippet {
 
 struct Text<'s> {
     src: &'s str,
+    /// How a script of the document is read, its pragmas heeded.
+    scripts: Scripts,
     /// Start and end of every comment, by start.
     comments: Vec<(usize, usize)>,
     nl: &'static str,
@@ -497,7 +504,7 @@ struct Text<'s> {
 }
 
 impl<'s> Text<'s> {
-    fn new(src: &'s str, parsed: &ljos_syntax::Parsed<'_>) -> Self {
+    fn new(src: &'s str, scripts: Scripts, parsed: &ljos_syntax::Parsed<'_>) -> Self {
         let mut comments: Vec<(usize, usize)> = parsed
             .comments
             .iter()
@@ -505,8 +512,10 @@ impl<'s> Text<'s> {
             .collect();
         comments.sort_unstable();
         let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+        let javascript = ljos_syntax::pragma_says(&parsed.document, "Scripts", "JavaScript");
         let mut text = Self {
             src,
+            scripts: if javascript { Scripts::Qml } else { scripts },
             comments,
             nl,
             unit: "    ".to_owned(),
@@ -710,7 +719,7 @@ impl<'s> Text<'s> {
                 gaps: None,
             },
             &indent,
-            &literal_breaks(value, VALUE_LEAD),
+            &literal_breaks(value, self.scripts, VALUE_LEAD),
         );
         Change {
             range: span.start as usize..span.end as usize,
@@ -807,7 +816,7 @@ impl<'s> Text<'s> {
             if prefers_groups(root) {
                 // The value's own lines move in with it, but for those that
                 // are a literal's text.
-                let literal = literal_breaks(value, VALUE_LEAD);
+                let literal = literal_breaks(value, self.scripts, VALUE_LEAD);
                 let mut lines = value.split('\n').enumerate();
                 let mut value = lines.next().map_or("", |(_, l)| l).to_owned();
                 for (i, line) in lines {
@@ -1465,7 +1474,11 @@ impl<'s> Text<'s> {
     /// The snippet with its lines after the first at `indent` instead of
     /// `snippet.base`; the first line is placed by the caller.
     fn reindent(&self, snippet: &Snippet, indent: &str) -> String {
-        self.reindent_lines(snippet, indent, &literal_breaks(&snippet.text, ""))
+        self.reindent_lines(
+            snippet,
+            indent,
+            &literal_breaks(&snippet.text, self.scripts, ""),
+        )
     }
 
     /// [`Self::reindent`], with `literal` from [`literal_breaks`]: a line
@@ -1836,9 +1849,10 @@ const VALUE_LEAD: &str = "p: ";
 /// For each line break of `text`, whether it is inside a string or template
 /// literal (nested `${…}` included), so that the line after it is the
 /// literal's text and not code to indent. `text` is read as a member of an
-/// object after `lead` (`VALUE_LEAD` for a binding's value). What does not
+/// object after `lead` (`VALUE_LEAD` for a binding's value), in a document
+/// whose scripts are `scripts`. What does not
 /// parse has only the literals the parser found around its errors.
-fn literal_breaks(text: &str, lead: &str) -> Vec<bool> {
+fn literal_breaks(text: &str, scripts: Scripts, lead: &str) -> Vec<bool> {
     let breaks = text.bytes().filter(|&b| b == b'\n').count();
     if breaks == 0 || !text.contains(['"', '\'', '`']) {
         return vec![false; breaks];
@@ -1846,7 +1860,7 @@ fn literal_breaks(text: &str, lead: &str) -> Vec<bool> {
     let head = format!("X {{\n{lead}");
     let source = format!("{head}{text}\n}}\n");
     let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, &source);
+    let parsed = ljos_syntax::parse_as(&allocator, &source, scripts);
     let literals = ljos_syntax::multiline_literals(&source, &parsed);
     text.match_indices('\n')
         .map(|(i, _)| {

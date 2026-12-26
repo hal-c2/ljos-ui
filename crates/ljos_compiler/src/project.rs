@@ -904,7 +904,7 @@ impl<O: TypeOracle> Project<O> {
         let mut named: BTreeSet<String> = self.front.imported_scripts().into_iter().collect();
         for (key, source) in &self.sources {
             named.extend(
-                crate::compile::worker_modules(source)
+                crate::compile::worker_modules(source, self.scripts_read_as(key))
                     .iter()
                     .map(|path| self.front.import_dir(key, path)),
             );

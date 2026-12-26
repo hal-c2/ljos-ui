@@ -4664,6 +4664,7 @@ dependencies = [
 name = "ljos_blocks"
 version = "0.0.0"
 dependencies = [
+ "ljos_ir",
  "ljos_syntax",
  "serde",
  "serde_json",

@@ -1002,4 +1002,9 @@ fn a_project_names_the_scripts_its_modules_take_types_alone_from() {
     // What the Workers of a file run is a script the file names.
     let worker = "Item { Worker { module: \"../lib/w.ts\"; onMessage: (n) => n } }\n";
     assert_eq!(unread(&[("Main.ljos", worker)]).0, ["../lib/w.ts"]);
+    // So is one after a script that only a typed file can hold: read as
+    // QML's, the function does not parse, and what shares its last line is
+    // lost with it.
+    let after = "import Ljos.UI\nItem {\n    function f(): void {\n        let first = 1\n        as(first)!.toString()\n    } Worker { module: \"../lib/w.ts\" }\n}\n";
+    assert_eq!(unread(&[("Main.ljos", after)]).0, ["../lib/w.ts"]);
 }
