@@ -503,12 +503,14 @@ Feature: ComboBox
           property string got: ""
           property string flags: [Qt.MatchExactly, Qt.MatchContains, Qt.MatchStartsWith, Qt.MatchEndsWith,
             Qt.MatchWildcard, Qt.MatchFixedString, Qt.MatchCaseSensitive].join(" ")
+          function findIn(rows, text, flags) { n.model = rows; got = "" + n.find(text, flags) }
           function find(text, flags) { got = "" + c.find(text, flags) }
           function findPlain(text) { got = "" + c.find(text) }
           function textAt(i) { got = "[" + c.textAt(i) + "]" }
           function valueAt(i) { got = "" + r.valueAt(i) }
           function indexOfValue(v) { got = "" + r.indexOfValue(v) }
           ComboBox { id: c; model: ["One", "Two", "Three", "Tw*", "two"] }
+          ComboBox { id: n; y: 100 }
           ComboBox { id: r; y: 50; textRole: "label"; valueRole: "v"
                      model: [{ label: "A", v: 1 }, { label: "B", v: 2 }, { label: "C", v: "x" }] }
         }
@@ -539,6 +541,35 @@ Feature: ComboBox
         | Tw?  | as a pattern                           | 5     | 1   |
         | Tw*  | exactly                                | 0     | 3   |
         | X    | anywhere                               | 1     | -1  |
+
+    Scenario Outline: Looking for the pattern "<text>" (<flags>) finds row <row>
+      When the method "findIn" of "root" is called with ["Abc", "a/b", "xb", "3"], "<text>", <flags>
+      Then the property "got" of "root" is "<row>"
+      And the log has no warnings
+
+      Examples: a wildcard pattern may give a set of characters
+        | text    | flags | row |
+        | [xy]b   | 5     | 2   |
+        | [!a]b   | 5     | 2   |
+        | [a-z]/* | 5     | 1   |
+        | a.c     | 5     | -1  |
+
+      Examples: a regular expression matches the whole text of a row
+        | text  | flags | row |
+        | x.    | 4     | 2   |
+        | b     | 4     | -1  |
+        | ^ABC$ | 4     | 0   |
+        | ^ABC$ | 20    | -1  |
+
+    Scenario Outline: "<text>" (<flags>) is no pattern, so no row is found and that is said
+      When the method "findIn" of "root" is called with ["Abc", "a[1", "("], "<text>", <flags>
+      Then the property "got" of "root" is "-1"
+      And the log has a warning matching "a\[1|\("
+
+      Examples:
+        | text | flags |
+        | a[1  | 5     |
+        | (    | 4     |
 
     Scenario: Without flags the text is looked for exactly
       When the method "findPlain" of "root" is called with "two"
