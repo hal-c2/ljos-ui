@@ -1764,13 +1764,15 @@ impl Engine {
     /// A script's write of one `member` of the value the property holds, or
     /// its `Qt.binding` of it. False when that is no different from
     /// writing the whole value, which is left to the script: no member of
-    /// it has a binding of its own, or it cannot be written.
+    /// it has a binding of its own, or it cannot be written. `nested` says
+    /// the script got to the value through one it is in (`button.icon`).
     fn give_script_member(
         &self,
         scope: &Scope<'_>,
         (obj, prop): (ObjectId, PropIndex),
         member: &str,
         value: &JsValue,
+        nested: bool,
     ) -> Result<bool, EngineError> {
         // An alias of a member is a value of its own.
         if self.alias_member(obj, prop).is_some() {
@@ -1792,13 +1794,22 @@ impl Engine {
             };
             self.bind_member(at, Box::new(f), false, Free::Never)
         } else {
-            if self.members_bound(to, tp).is_none() {
+            let members = self.members_bound(to, tp).is_some();
+            if !members && !nested {
                 return Ok(false);
             }
             self.note_written(obj);
             let v = self.js_to_value_kept(scope, value.clone(), &TypeTag::Var);
             let _nested = self.aot_nested();
-            self.write_member(at, &v, crate::WriteKind::Imperative, false)
+            if members {
+                self.write_member(at, &v, crate::WriteKind::Imperative, false)
+            } else {
+                match self.write_nested_member((to, tp, member), &v) {
+                    // A reload runs the binding again, which decides.
+                    Ok(given) => return Ok(given),
+                    Err(e) => Err(e),
+                }
+            }
         };
         match given {
             Ok(()) => {}
@@ -2847,8 +2858,16 @@ impl Engine {
         // has the members of `name` bound one by one.
         let w = Rc::downgrade(&self.inner);
         let give_member: HostFn = Rc::new(move |scope, args| {
-            let (Some(inner), [object, property, JsValue::String(member), value]) =
-                (w.upgrade(), args)
+            let (
+                Some(inner),
+                [
+                    object,
+                    property,
+                    JsValue::String(member),
+                    value,
+                    JsValue::Bool(nested),
+                ],
+            ) = (w.upgrade(), args)
             else {
                 return Ok(JsValue::Bool(false));
             };
@@ -2857,7 +2876,7 @@ impl Engine {
                 return Ok(JsValue::Bool(false));
             };
             engine
-                .give_script_member(scope, at, member, value)
+                .give_script_member(scope, at, member, value, *nested)
                 .map(JsValue::Bool)
                 .map_err(host_err)
         });

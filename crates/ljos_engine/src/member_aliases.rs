@@ -280,6 +280,25 @@ impl Engine {
         })
     }
 
+    /// A script's write of `member` of a value that is in a value itself
+    /// (`button.icon.color.r`), where that follows something. False where
+    /// it does not: then this is a write like any other.
+    pub(crate) fn write_nested_member(
+        &self,
+        (to, tp, member): (ObjectId, PropIndex, &str),
+        v: &Value,
+    ) -> Result<bool, EngineError> {
+        let node = self.node_if_any(to, tp);
+        if !node.is_some_and(|n| self.graph().written_is_bound(n)) {
+            return Ok(false);
+        }
+        let whole = self.with_member_of(to, tp, member, v)?;
+        // Qt 6.11: the binding of the inner value goes on, and gives it its
+        // own again when it next runs.
+        self.write_impl(to, tp, whole, WriteKind::Layout, false)?;
+        Ok(true)
+    }
+
     /// A binding of `to`'s `tp`'s `member` alone, through an alias of it.
     pub(crate) fn bind_member(
         &self,

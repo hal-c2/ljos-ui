@@ -848,10 +848,11 @@ pub(crate) const FACES: &str = r##"
     const place = placeOf(object, name);
     if (place === undefined) return false;
     // Qt 6.11: a value in a value (`button.icon.color.r`) takes no binding.
-    if (g.__ljos_isValueGroup(object) && v !== null && typeof v === "object" && v.__ljosBinding !== undefined) {
+    const nested = g.__ljos_isValueGroup(object);
+    if (nested && v !== null && typeof v === "object" && v.__ljosBinding !== undefined) {
       throw new Error("Cannot create binding on nested value type property");
     }
-    return g.__ljos_giveMember(place[0], place[1], member, v);
+    return g.__ljos_giveMember(place[0], place[1], member, v, nested);
   };
   g.__ljos_vt = function (object, name) {
     const now = object[name];
