@@ -609,6 +609,8 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// A script reads the name of an import that has `Qt` behind it by a
     /// key it works out.
     qt_behind: bool,
+    /// What the file's scripts may read off an object as names of types.
+    spelled: js::Spelled,
     /// The type a property is declared with, by object and name.
     declared: HashMap<(usize, String), String>,
     /// The enums of the file's components: inline name, enum, keys.
@@ -703,6 +705,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             cores: std::collections::BTreeSet::new(),
             qualified_cores: std::collections::BTreeSet::new(),
             qt_behind: false,
+            spelled: js::Spelled::default(),
             declared: HashMap::new(),
             enums: Vec::new(),
             qt,
@@ -2569,12 +2572,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         Some(match expression {
             Expression::NumericLiteral(number) => Literal::Number(number.value),
             Expression::StringLiteral(string) if color => Literal::Color(string.value.to_string()),
-            Expression::StringLiteral(string) => Literal::String(string.value.to_string()),
+            Expression::StringLiteral(string) => {
+                self.spelled.writes(&string.value);
+                Literal::String(string.value.to_string())
+            }
             Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
                 let text = template.quasis.first()?.value.cooked.as_ref()?.to_string();
                 if color {
                     Literal::Color(text)
                 } else {
+                    self.spelled.writes(&text);
                     Literal::String(text)
                 }
             }
@@ -3080,7 +3087,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             mut script,
             reads,
             yields,
+            spelled,
         } = crate::script::lower_for(path, &key, text, Some(&*self));
+        self.spelled.extend(spelled);
         script.names = self.script_names(&reads);
         for at in yields {
             let line = 1 + text[..at as usize].matches('\n').count();
@@ -3215,9 +3224,37 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         None
     }
 
+    /// The types a script of the file may read off an object. The `Qt` it
+    /// may read so is the file's own.
+    fn names_off_objects(&mut self, document: &LjosDocument<'a>) -> Vec<NamedType> {
+        if self.ljos_ui {
+            return Vec::new();
+        }
+        let spelled = std::mem::take(&mut self.spelled);
+        self.qt_behind |= spelled.has("Qt")
+            && document.imports.iter().any(|import| {
+                import.alias.is_none()
+                    && matches!(&import.source, LjosImportSource::Module(name)
+                        if ImportSource::Module(name.to_string()).has_qt_object())
+            });
+        let aliases: Vec<&str> = document
+            .imports
+            .iter()
+            .filter(|import| match &import.source {
+                LjosImportSource::Module(_) => true,
+                LjosImportSource::Path(path) => {
+                    !ljos_front::project::is_script(path) && !ljos_ir::is_shader_path(path)
+                }
+            })
+            .filter_map(|import| Some(import.alias.as_ref()?.name.as_str()))
+            .collect();
+        self.named_in_scope(&spelled, &aliases)
+    }
+
     fn finish(mut self, document: &LjosDocument<'a>) -> Compiled {
         let mut stood_in = self.stood_in();
         let scripts = self.scripts(document);
+        let named = self.names_off_objects(document);
         let tree = self.tree;
         let mut inline = Vec::new();
         for (index, context) in tree.contexts.iter().enumerate() {
@@ -3408,6 +3445,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             invocable,
             scripts,
             stripped: None,
+            named,
             // `compile_alone` fills it: what the comments say is read from
             // the text before anything is compiled.
             docs: Docs::default(),

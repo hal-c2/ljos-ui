@@ -9,17 +9,18 @@
 //! apply.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, AssignmentTargetPropertyIdentifier, BinaryExpression, BindingPattern, CallExpression,
-    ChainElement, ChainExpression, ComputedMemberExpression, Expression, IdentifierReference,
-    NewExpression, ObjectProperty, Program, SimpleAssignmentTarget, Statement,
+    Argument, AssignmentTargetPropertyIdentifier, AssignmentTargetPropertyProperty,
+    BinaryExpression, BindingPattern, BindingProperty, CallExpression, ChainElement,
+    ChainExpression, ComputedMemberExpression, Expression, IdentifierReference, NewExpression,
+    ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
     StaticMemberExpression, StringLiteral, TSAsExpression, TSNonNullExpression,
     TSSatisfiesExpression, TSType, TSTypeAnnotation, TSTypeAssertion, TSTypeName,
     TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
-    UnaryExpression, VariableDeclaration, VariableDeclarationKind,
+    TemplateElement, UnaryExpression, VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -424,6 +425,50 @@ struct CastTo {
     member: Option<(String, Span)>,
 }
 
+/// The names that start with a capital a script writes where it may come to
+/// read one off an object: on Qt that gives the type of the name
+/// ([`CompiledFile::named`](ljos_ir::CompiledFile)).
+#[derive(Debug, Default)]
+pub(crate) struct Spelled {
+    /// Read off a value: `item.Panel`, `item["Panel"]`, `{ Panel } = item`.
+    /// Not those of a type, which are its keys (`Qt.Window`).
+    pub read: BTreeSet<String>,
+    /// Written as a text, or as a key of an object the script makes.
+    pub text: BTreeSet<String>,
+    /// The script reads members by keys it works out (`item[key]`).
+    pub by_key: bool,
+}
+
+impl Spelled {
+    pub fn extend(&mut self, other: Spelled) {
+        self.read.extend(other.read);
+        self.text.extend(other.text);
+        self.by_key |= other.by_key;
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.read.contains(name) || self.by_key && self.text.contains(name)
+    }
+
+    fn reads(&mut self, name: &str) {
+        if is_type_name(name) {
+            self.read.insert(name.to_owned());
+        }
+    }
+
+    pub fn writes(&mut self, text: &str) {
+        if is_type_name(text) {
+            self.text.insert(text.to_owned());
+        }
+    }
+}
+
+/// Whether `text` can be the name of a type.
+fn is_type_name(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_uppercase())
+        && text.chars().all(|c| c.is_alphanumeric() || c == '_')
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Analysis {
     /// In order of appearance, every occurrence.
@@ -465,6 +510,7 @@ pub(crate) struct Analysis {
     pub member_writes: Vec<ValueSource>,
     /// The variables in `member_writes` whose value was read from a place.
     pub places: Vec<Place>,
+    pub spelled: Spelled,
 }
 
 /// See [`Analysis::flat`].
@@ -1551,6 +1597,26 @@ impl Reader<'_, '_> {
         }
     }
 
+    /// A script reads `name` of `object`.
+    fn spells(&mut self, object: &Expression<'_>, name: &str) {
+        let is_type = matches!(object, Expression::Identifier(id)
+            if is_type_name(&id.name) && free_in(self.scoping, id));
+        if !is_type {
+            self.analysis.spelled.reads(name);
+        }
+    }
+
+    /// A pattern takes the member `key` names.
+    fn takes(&mut self, key: &PropertyKey<'_>, is_computed: bool) {
+        if let PropertyKey::StaticIdentifier(name) = key {
+            self.analysis.spelled.reads(&name.name);
+        } else if let Some(name) = key.as_expression().and_then(constant_key) {
+            self.analysis.spelled.reads(name);
+        } else {
+            self.analysis.spelled.by_key |= is_computed;
+        }
+    }
+
     fn named_element<'b, 'a>(&self, it: &'b ComputedMemberExpression<'a>) -> Option<Named<'b, 'a>> {
         let key = it.expression.span();
         let name = constant_key(&it.expression)?;
@@ -1640,6 +1706,8 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
+        // `Reflect.get(item, key)`.
+        self.analysis.spelled.by_key |= it.name == "Reflect";
         self.record(it, false);
     }
 
@@ -1652,6 +1720,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         if it.span.start < self.offset {
             return;
         }
+        self.analysis.spelled.writes(&it.value);
         let raw = &self.source[it.span.start as usize..it.span.end as usize];
         if !raw.contains(['\n', '\r']) {
             return;
@@ -1716,7 +1785,29 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         walk::walk_variable_declaration(self, it);
     }
 
+    fn visit_template_element(&mut self, it: &TemplateElement<'a>) {
+        if let Some(text) = &it.value.cooked {
+            self.analysis.spelled.writes(text);
+        }
+    }
+
+    fn visit_binding_property(&mut self, it: &BindingProperty<'a>) {
+        self.takes(&it.key, it.computed);
+        walk::walk_binding_property(self, it);
+    }
+
+    fn visit_assignment_target_property_property(
+        &mut self,
+        it: &AssignmentTargetPropertyProperty<'a>,
+    ) {
+        self.takes(&it.name, it.computed);
+        walk::walk_assignment_target_property_property(self, it);
+    }
+
     fn visit_object_property(&mut self, it: &ObjectProperty<'a>) {
+        if let PropertyKey::StaticIdentifier(name) = &it.key {
+            self.analysis.spelled.writes(&name.name);
+        }
         if it.shorthand
             && let Expression::Identifier(id) = &it.value
         {
@@ -1730,6 +1821,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         &mut self,
         it: &AssignmentTargetPropertyIdentifier<'a>,
     ) {
+        self.analysis.spelled.reads(&it.binding.name);
         self.record(&it.binding, true);
         if let Some(init) = &it.init {
             self.visit_expression(init);
@@ -1737,11 +1829,17 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
+        self.spells(&it.object, &it.property.name);
         self.member(Named::of_static(it));
         walk::walk_static_member_expression(self, it);
     }
 
     fn visit_computed_member_expression(&mut self, it: &ComputedMemberExpression<'a>) {
+        match constant_key(&it.expression) {
+            Some(name) => self.spells(&it.object, name),
+            None if matches!(it.expression, Expression::NumericLiteral(_)) => {}
+            None => self.analysis.spelled.by_key = true,
+        }
         if let Some(named) = self.named_element(it) {
             self.member(named);
         }

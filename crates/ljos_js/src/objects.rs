@@ -225,12 +225,13 @@ pub trait HostObjects {
         JsValue::LiveList { obj, prop }
     }
 
-    /// What the type `name` attaches to `obj`, where the script file
-    /// `script` (its module's name, or a script's address) has a type of
-    /// that name in scope that attaches to objects: `item[key]` with a
-    /// `key` that says `Layout`. Asked where a script reads a name `obj`
-    /// does not have that starts with a capital. `None` for any other name,
-    /// and nothing is attached for it.
+    /// What `name` is off `obj` where the script file `script` (its
+    /// module's name, or a script's address) has it in scope: what the type
+    /// of that name attaches to `obj`, as `item[key]` reads it with a `key`
+    /// that says `Layout`, and in a `.qml` file any other type, `Qt`, or
+    /// the name of an import. Asked where a script reads a name `obj` does
+    /// not have that starts with a capital. `None` for any other name, and
+    /// nothing is attached for it.
     fn attached_named<'js>(
         &self,
         _scope: &Scope<'js>,

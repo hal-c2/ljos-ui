@@ -46,6 +46,13 @@ The rest is in `git log`.
   put a member of its own in the place of one of `Qt`'s functions.
 - `MetaObject`'s `methods` and `enums` are `Arc`s, as its properties and
   signals are: a type shares those it inherits with its base.
+- In a `.qml` file any object gives the types in scope by their names, as on
+  Qt: `item.Text`, `item["Panel"]`, `const { Theme } = item`, the `Qt` of the
+  file, and what an import is named (`item.C.Button`). They were `undefined`,
+  except a type of the runtime's that attaches. A component of the project's
+  is found where a script or a string of the file writes its name, and not by
+  a name put together as the program runs. A file of Ljós's API reads a type
+  by its own name, as before.
 - A name in a file is only ever a type of what the file imports. A native
   singleton, or a type that attaches, of a module the file does not import
   was found by its bare name when the imported module had none registered in

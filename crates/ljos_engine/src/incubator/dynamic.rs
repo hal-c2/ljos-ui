@@ -403,6 +403,7 @@ impl Engine {
             invocable: ljos_ir::List::new(),
             scripts: ljos_ir::List::new(),
             stripped: None,
+            named: ljos_ir::List::new(),
             docs: ljos_ir::Docs::default(),
         };
         let file = Rc::new(LoadedFile::new(&key, String::new(), Arc::new(ir), None));

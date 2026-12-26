@@ -380,6 +380,7 @@ mod tests {
                 invocable: Default::default(),
                 scripts: Default::default(),
                 stripped: None,
+                named: Default::default(),
                 docs: Docs::default(),
             };
             file.js.source = "return (a.b);\n".repeat(sources).as_str().into();
