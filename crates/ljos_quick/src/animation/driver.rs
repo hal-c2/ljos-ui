@@ -360,6 +360,7 @@ pub(crate) fn start(engine: &Engine, anim: ObjectId) {
             obj,
             prop,
             to: None,
+            place: None,
             aimed: None,
         });
     begin(engine, &d, anim, defaults.as_ref(), false, None);
@@ -427,6 +428,31 @@ pub(crate) fn forget_driven(engine: &Engine, anim: ObjectId) -> bool {
         }
         _ => false,
     }
+}
+
+/// The driven run under `key` moves `prop` of `obj` no more, and goes on
+/// with the rest ([`Timed::let_go`]). False when it has nothing else to
+/// move, there is no such run, or it is in the middle of a step.
+pub(crate) fn let_go(engine: &Engine, key: ObjectId, obj: ObjectId, prop: PropIndex) -> bool {
+    let d = driver(engine);
+    let Some(run) = d.find(key).filter(|run| run.driven) else {
+        return false;
+    };
+    // A resting run keeps what it moves on read.
+    if run.resting.get() {
+        bring_quietly(engine, &d, &run);
+        wake(engine, &d, &run);
+    }
+    let Ok(mut timeline) = run.timeline.try_borrow_mut() else {
+        return false;
+    };
+    let Some(timeline) = timeline.as_mut() else {
+        return false;
+    };
+    timeline.let_go(engine, obj, prop);
+    let mut left = Vec::new();
+    timeline.moved(&mut left);
+    !left.is_empty()
 }
 
 /// One run as it was when it was asked for: what started it can end it

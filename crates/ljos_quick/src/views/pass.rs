@@ -27,7 +27,7 @@ use ljos_engine::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::fetch::{self, Reads as _};
-use super::state::{Extra, Geo, Sent, Slot, Steady, ViewState, average, position_target};
+use super::state::{Extra, Geo, OnWay, Sent, Slot, Steady, ViewState, average, position_target};
 use super::{
     GridView, ItemView, ListView, Part, ViewAttached, attached_of, changes, current, enrol,
     grid_flow, orientation, put, section_criteria, stack, state_of, strike,
@@ -1031,16 +1031,32 @@ pub(crate) fn moved_to(
     if at == g.in_content(pos, size)
         // Anchors along the view say where a row is, not something else.
         || crate::anchors::places(e, o, g.main)
-        || settling(st, o)
+        || settling(e, st, o)
     {
         return None;
     }
     Some(g.in_logical(at, size))
 }
 
-/// Whether a transition of the view moves the delegate `o` to its place.
-pub(crate) fn settling(st: &ViewState, o: ObjectId) -> bool {
-    st.vt_places.borrow().contains_key(&o) || st.running.borrow().iter().any(|r| r.1 == o)
+/// Whether a transition of the view runs on the delegate `o`.
+pub(crate) fn settling(e: &Engine, st: &ViewState, o: ObjectId) -> bool {
+    st.vt_places.borrow().contains_key(&o) || crate::animation::transition::is_passing(e, o)
+}
+
+/// What a view shows of its rows when it starts at the logical place `v0`.
+fn shown_from(g: &Geo, v0: f64) -> (f64, f64) {
+    (v0 - g.margin_begin, v0 + g.view_main + g.margin_end)
+}
+
+/// What a view shows of its rows with its content at `position`.
+pub(crate) fn shown(g: &Geo, position: f64) -> (f64, f64) {
+    shown_from(g, g.viewport(position))
+}
+
+/// Whether anything of a row at `pos`, `size` long, is in `span`; one
+/// with no length yet counts where it is.
+pub(crate) fn in_span((from, to): (f64, f64), pos: f64, size: f64) -> bool {
+    pos < to && (pos + size > from || (size <= 0.0 && pos >= from))
 }
 
 /// Where `row` is, logically, if it has a delegate: where the view put it,
@@ -1483,7 +1499,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         None if to_begin => st.anchor.get().1 - head - margin,
         None => g.viewport(position),
     };
-    let zone = (v0 - g.margin_begin, v0 + g.view_main + g.margin_end);
+    let zone = shown_from(&g, v0);
     let window = if d.rows_show_themselves() {
         // Rows that are items of their own are all there already: each
         // has its place, however far from what is shown, so that none is
@@ -1762,32 +1778,15 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
             rd(e, o, pos_p) != g.in_content(pos, size) && crate::anchors::places(e, o, g.main);
         puts
     };
+    let rows_changed = st.pending.borrow().is_some();
     let mut vt_start: Vec<(ObjectId, ObjectId, i32, [f64; 2])> = Vec::new();
     if over.is_none()
         && let Some(op) = st.pending.borrow_mut().take()
     {
-        let removal = op.kind == super::state::OpKind::Remove;
-        let mut targets = if removal {
-            super::changes::removal_targets(&op)
-        } else {
-            super::state::Targets {
-                indexes: op.target_indexes.clone(),
-                items: items
-                    .iter()
-                    .filter(|(row, ..)| d.key_at(*row).is_some_and(|k| op.target_keys.contains(&k)))
-                    .map(|(_, o, ..)| *o)
-                    .collect(),
-            }
-        };
-        // Rows added are told from the first row down, whatever order they
-        // came in, as qml6 tells them.
-        if op.kind == super::state::OpKind::Add {
-            targets.indexes.sort_unstable();
-        }
-        let targets = std::rc::Rc::new(targets);
-        if removal {
-            super::changes::told_removal(st, &op, &targets);
-        }
+        // A transition is for the rows it takes into view, out of it or
+        // from place to place in it, and is told of those the change was
+        // about.
+        let mut about: Vec<(usize, ObjectId)> = Vec::new();
         for &(row, o, pos, size) in &items {
             let Some(key) = d.key_at(row) else { continue };
             let was = st
@@ -1796,38 +1795,43 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
                 .get(&key)
                 .filter(|(of, _)| *of == o)
                 .map(|(_, at)| *at);
-            let Some(was) = was else { continue };
-            let dest = dest_of(row, o, pos, size);
-            if dest == was {
+            let was_seen =
+                was.is_some_and(|was| in_span(zone, g.in_logical(was[g.main], size), size));
+            if !was_seen && !in_span(zone, pos, size) {
                 continue;
             }
             let target = op.target_keys.contains(&key);
-            if let Some(t) = super::view_transition::transition_for(e, view, op.kind, target) {
+            if target {
+                about.push((row, o));
+            }
+            let dest = dest_of(row, o, pos, size);
+            if was.is_some_and(|was| was != dest)
+                && let Some(t) = super::view_transition::transition_for(e, view, op.kind, target)
+            {
                 vt_start.push((t, o, row as i32, dest));
             }
         }
-        if !vt_start.is_empty() {
-            // Kept for the writes below: which items are not to be put.
-            st.vt_places.borrow_mut().extend(
-                vt_start
-                    .iter()
-                    .map(|(_, o, _, dest)| (*o, [Some(dest[X]), Some(dest[Y])])),
-            );
-            // The same targets for every run the change starts.
-            for (t, o, index, dest) in &vt_start {
-                super::view_transition::start(
-                    e,
-                    view,
-                    Some(*t),
-                    *o,
-                    *index,
-                    *dest,
-                    targets.clone(),
-                );
+        let targets = if op.kind == super::state::OpKind::Remove {
+            super::changes::removal_targets(&op)
+        } else {
+            // From the first row down, whatever order they came in, as
+            // qml6 tells them.
+            about.sort_unstable_by_key(|r| r.0);
+            super::state::Targets {
+                indexes: about.iter().map(|r| r.0 as i32).collect(),
+                items: about.iter().map(|r| r.1).collect(),
             }
+        };
+        // The same targets for every run the change starts.
+        let targets = std::rc::Rc::new(targets);
+        if op.kind == super::state::OpKind::Remove {
+            super::changes::told_removal(st, &op, &targets);
+        }
+        for (t, o, index, dest) in &vt_start {
+            super::view_transition::start(e, view, Some(*t), *o, *index, *dest, targets.clone());
         }
     }
-    let running_to: FxHashMap<ObjectId, [Option<f64>; 2]> = st.vt_places.borrow().clone();
+    let running_to: FxHashMap<ObjectId, OnWay> = st.vt_places.borrow().clone();
     e.batch(|| {
         for (i, &(row, o, pos, size)) in items.iter().enumerate() {
             let puts = puts(i, row, o, pos, size);
@@ -1839,13 +1843,13 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
                 continue;
             }
             let dest = dest_of(row, o, pos, size);
+            let left = on_way.is_some_and(|way| {
+                super::view_transition::stays(e, view, st, o, *way, dest, rows_changed)
+            });
             let holds = |axis: usize| match on_way {
-                Some(to) => to[axis].is_some_and(|to| to == dest[axis]),
+                Some(way) => left && way.to[axis].is_some(),
                 None => !puts[axis],
             };
-            if on_way.is_some() && ![X, Y].iter().any(|a| holds(*a)) {
-                super::view_transition::forget(e, view, o);
-            }
             if !holds(g.main) {
                 let at = Value::Real(dest[g.main]);
                 warn(e, "place", write_placed(e, o, pos_p, at));
@@ -2068,7 +2072,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         ItemView::EFFECTIVE_LAYOUT_DIRECTION.index,
         Value::Int(i32::from(effective_rtl(e, view))),
     );
-    announce(e, view, st, &d, &items);
+    announce(e, view, st, &d, &items, zone);
     let keeps = keeps
         && st.positioned.get()
         && st.at_edge.get().is_none()
@@ -2204,6 +2208,17 @@ fn keep_rows(e: &Engine, view: ObjectId, st: &ViewState) -> bool {
     true
 }
 
+/// Of `items`, the rows in `span` and their delegates, from the first
+/// down.
+fn rows_in(span: (f64, f64), items: &[(usize, ObjectId, f64, f64)]) -> Vec<(usize, ObjectId)> {
+    let mut rows: Vec<_> = (items.iter())
+        .filter(|(_, _, pos, size)| in_span(span, *pos, *size))
+        .map(|&(row, o, ..)| (row, o))
+        .collect();
+    rows.sort_unstable_by_key(|r| r.0);
+    rows
+}
+
 /// Tells the rows that arrived, and shows the first rows of a model the
 /// way `populate` says.
 fn announce(
@@ -2212,6 +2227,7 @@ fn announce(
     st: &ViewState,
     d: &ViewDelegates,
     items: &[(usize, ObjectId, f64, f64)],
+    zone: (f64, f64),
 ) {
     if st.populate.get() && d.count() == 0 {
         // A model that starts with no rows has shown all it started
@@ -2225,11 +2241,8 @@ fn announce(
     if st.populate.replace(false) {
         // The rows a model starts with did not arrive.
         st.added.borrow_mut().clear();
-        if let Some(t) = e.get(view, ItemView::POPULATE).ok().flatten() {
-            for &(_, o, ..) in items {
-                changes::animate(e, view, Some(t), o, |_| {});
-            }
-        }
+        let transition = e.get(view, ItemView::POPULATE).ok().flatten();
+        changes::show_in(e, view, transition, &rows_in(zone, items));
         return;
     }
     if st.added.borrow().is_empty() {
@@ -2237,14 +2250,17 @@ fn announce(
     }
     let added = std::mem::take(&mut *st.added.borrow_mut());
     let transition = e.get(view, ItemView::ADD).ok().flatten();
-    for &(row, o, ..) in items {
-        if d.key_at(row).is_some_and(|k| added.contains(&k)) {
-            if let Some(att) = attached_of(e, view, o) {
-                warn(e, "add", e.emit_by_name(att, "add", &[]));
-            }
-            changes::animate(e, view, transition, o, |_| {});
+    let arrived: Vec<_> = (items.iter())
+        .filter(|(row, ..)| d.key_at(*row).is_some_and(|k| added.contains(&k)))
+        .copied()
+        .collect();
+    // Every row is told before the first transition runs, as in qml6.
+    for &(_, o, ..) in &arrived {
+        if let Some(att) = attached_of(e, view, o) {
+            warn(e, "add", e.emit_by_name(att, "add", &[]));
         }
     }
+    changes::show_in(e, view, transition, &rows_in(zone, &arrived));
     // A row whose delegate is still being made is told when it is there.
     let waiting: FxHashSet<RowKey> = d
         .pending()

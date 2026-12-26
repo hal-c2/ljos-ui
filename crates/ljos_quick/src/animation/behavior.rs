@@ -181,6 +181,7 @@ pub(crate) fn follow(
                 obj: m.proxy,
                 prop: MemberValue::VALUE.index,
                 to: Some(Value::Real(to)),
+                place: None,
                 aimed: None,
             };
             (defaults, held, Some((m.proxy, from)))
@@ -190,6 +191,7 @@ pub(crate) fn follow(
                 obj: target,
                 prop,
                 to: Some(after.clone()),
+                place: None,
                 aimed: None,
             };
             (defaults, before.clone(), None)
@@ -438,6 +440,7 @@ fn intercept_member(
         obj: proxy,
         prop: MemberValue::VALUE.index,
         to: Some(Value::Real(to)),
+        place: None,
         aimed: None,
     };
     let through = match anim {
@@ -597,6 +600,7 @@ fn intercept(
         obj: target,
         prop,
         to: Some(to.clone()),
+        place: None,
         aimed: None,
     };
     let through = match anim {

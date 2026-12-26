@@ -570,15 +570,17 @@ ListView {
     assert_eq!(warnings(&e), Vec::<String>::new());
 }
 
-/// A `Transition` runs on one row at a time: of the rows that leave in one
-/// change the first is shown out, and the others go at the layout.
+/// Of the rows that leave in one change, each that is shown out stays for its
+/// transition; the others go at the layout, and are told as leaving.
 #[test]
-fn of_rows_that_leave_together_only_the_one_shown_out_is_not_leaving() {
-    for (enabled, leaving) in [(true, [false, true, true]), (false, [true; 3])] {
+fn of_rows_that_leave_together_those_shown_out_are_not_leaving() {
+    // The view shows the first two alone, and the rest have nobody to be
+    // shown out to.
+    for (enabled, leaving) in [(true, [false, false, true]), (false, [true; 3])] {
         let e = engine();
         let qml = r##"import QtQuick
 ListView {
-  width: 200; height: 300
+  width: 200; height: 40
   model: lm
   function drop() { lm.remove(0, 3) }
   ListModel { id: lm
