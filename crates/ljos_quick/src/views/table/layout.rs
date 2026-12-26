@@ -5,9 +5,10 @@
 //! each of its cells in sight and is as tall as its tallest (or as the
 //! `rowHeightProvider` says); a row out of sight that was never measured
 //! counts as tall as the average of those that were, so `contentHeight`
-//! of a long table is a guess that gets better as it moves. Across, only
-//! the columns in sight get delegates, and the same goes for
-//! `contentWidth`. A column is as wide as its widest delegate in sight,
+//! of a long table is a guess that gets better as it moves. A row given a
+//! height of 0 is hidden: it has no delegates and does not count in the
+//! average. Across, only the columns in sight get delegates, and the same
+//! goes for `contentWidth`. A column is as wide as its widest delegate in sight,
 //! or as the `columnWidthProvider` or `setColumnWidth` says. Delegates of cells that leave go
 //! to the pool with `reuseItems`, hidden there, and so do those of rows
 //! that left the model.
@@ -30,8 +31,8 @@ use crate::flickable::Flickable;
 use crate::item::{Item, write_computed, write_placed};
 use crate::views::{fetch, put, warn};
 
-/// Rows that get delegates in one pass at most: rows that are 0 tall
-/// would never fill the view.
+/// Rows that get delegates in one pass at most: rows of next to no height
+/// would hardly fill the view.
 const MAX_LOADED_ROWS: usize = 1024;
 
 impl fetch::Reads for TableState {
@@ -171,10 +172,18 @@ fn sync_of(e: &Engine, view: ObjectId) -> Option<Sync> {
         let gap = n(TableView::ROW_SPACING.index).max(0.0);
         let content = n(Flickable::CONTENT_HEIGHT.index);
         let ys = other.row_y.borrow();
+        let own = other.heights.borrow();
         let heights = ys
             .iter()
             .enumerate()
-            .map(|(r, y)| ys.get(r + 1).map_or(content, |next| next - gap) - y)
+            .map(|(r, y)| {
+                // Hidden there, hidden here: a view whose rows all are has
+                // a content height that is no row's.
+                if own.get(r) == Some(&0.0) {
+                    return 0.0;
+                }
+                ys.get(r + 1).map_or(content, |next| next - gap) - y
+            })
             .collect();
         (heights, gap, content)
     });
@@ -319,12 +328,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
             *h = synced;
         }
     }
-    let known: Vec<f64> = heights.iter().copied().filter(|x| !x.is_nan()).collect();
-    let mut average = if known.is_empty() {
-        0.0
-    } else {
-        known.iter().sum::<f64>() / known.len() as f64
-    };
+    let mut average = typical_height(&heights);
 
     let mut widths = std::mem::take(&mut *st.widths.borrow_mut());
     widths.resize(cols, f64::NAN);
@@ -369,55 +373,88 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     let mut shown: Option<Vec<usize>> = None;
     let mut wanted: HashSet<usize> = HashSet::new();
     let mut loaded_rows: Vec<usize> = Vec::new();
+    // How many rows delegates were asked for, and the last row that was
+    // reached, a hidden one too.
+    let mut asked = 0;
+    let mut last = None;
     let mut row_y = Vec::with_capacity(rows);
     let mut y = 0.0;
     for row in 0..rows {
         row_y.push(y);
         let mut tall = heights[row];
-        let guess = if tall.is_nan() { average } else { tall };
+        let guess = if tall.is_nan() {
+            average.unwrap_or(0.0)
+        } else {
+            tall
+        };
         // A row that ends where the content in sight begins is not in
         // sight (qml6); one of no known height may be.
         let reaches = if guess > 0.0 { y + guess > cy } else { y >= cy };
-        // Until one row is measured there is nothing to guess the others by,
-        // and a view that starts further down (`contentY: 400`) would have
-        // no row there. The first ones are measured for that, as in qml6.
-        let gauge = !reaches && average == 0.0 && row < MAX_LOADED_ROWS;
-        let in_sight = cols > 0
-            && (reaches || gauge)
-            && y <= cy + h.max(0.0)
-            && loaded_rows.len() < MAX_LOADED_ROWS;
+        // Until a row that is not hidden is measured there is nothing to
+        // guess the others by, and a view that starts further down
+        // (`contentY: 400`) would have no row there. The first ones are
+        // measured for that, as in qml6.
+        let gauge = !reaches && average.is_none() && tall.is_nan();
+        let in_sight =
+            cols > 0 && (reaches || gauge) && y <= cy + h.max(0.0) && asked < MAX_LOADED_ROWS;
         if in_sight {
-            if shown.is_none() {
-                let found = columns_in_sight(e, st, &d, row, &given, &mut widths, sight, col_gap);
-                shown = Some(found);
-            }
-            let mut tallest: Option<f64> = None;
-            for &c in shown.as_deref().unwrap_or_default() {
-                let i = row * cols + c;
-                wanted.insert(i);
-                if let Some(o) = load(e, st, &d, i) {
-                    let t = implicit(e, o, Item::IMPLICIT_HEIGHT.index);
-                    tallest = Some(tallest.map_or(t, |m: f64| m.max(t)));
+            let fixed = || {
+                synced_height(row)
+                    .or_else(|| provided(e, view, &row_provider, row))
+                    .or_else(|| super::resize::own(st, super::resize::ROWS, row))
+            };
+            let before = tall;
+            // A row not known to have a height is asked for one before it
+            // has delegates, so that a hidden one gets none, and again when
+            // it has them, as a provider may go by those (qml6).
+            let mut hidden = (tall.is_nan() || tall == 0.0) && fixed() == Some(0.0);
+            if hidden {
+                tall = 0.0;
+            } else {
+                asked += 1;
+                if shown.is_none() {
+                    let found =
+                        columns_in_sight(e, st, &d, row, &given, &mut widths, sight, col_gap);
+                    shown = Some(found);
                 }
+                let mut tallest: Option<f64> = None;
+                for &c in shown.as_deref().unwrap_or_default() {
+                    let i = row * cols + c;
+                    wanted.insert(i);
+                    if let Some(o) = load(e, st, &d, i) {
+                        let t = implicit(e, o, Item::IMPLICIT_HEIGHT.index);
+                        tallest = Some(tallest.map_or(t, |m: f64| m.max(t)));
+                    }
+                }
+                // A row with no column in sight is not measured; one that
+                // was hidden has no height known to go by.
+                tall = match fixed().or(tallest) {
+                    Some(t) => t,
+                    None if tall == 0.0 => f64::NAN,
+                    None => tall,
+                };
+                hidden = tall == 0.0;
             }
-            // A row with no column in sight is not measured.
-            let fixed = synced_height(row)
-                .or_else(|| provided(e, view, &row_provider, row))
-                .or_else(|| super::resize::own(st, super::resize::ROWS, row));
-            if let Some(t) = fixed.or(tallest) {
-                tall = t;
-                heights[row] = tall;
-            }
-            if gauge && (tall.is_nan() || y + tall <= cy) {
+            heights[row] = tall;
+            let above = gauge && (tall.is_nan() || y + tall <= cy);
+            if hidden || above {
                 wanted.retain(|i| i / cols != row);
             } else {
                 loaded_rows.push(row);
             }
-            let measured = heights.iter().filter(|x| !x.is_nan());
-            let count = measured.clone().count();
-            average = measured.sum::<f64>() / count.max(1) as f64;
+            if !above {
+                last = Some(row);
+            }
+            // A row that was hidden before too changes no average.
+            if !hidden || before > 0.0 {
+                average = typical_height(&heights);
+            }
         }
-        let tall = if tall.is_nan() { average } else { tall };
+        let tall = if tall.is_nan() {
+            average.unwrap_or(0.0)
+        } else {
+            tall
+        };
         y += tall + row_gap;
     }
     let content_h = match down {
@@ -480,8 +517,12 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     // A view with cells of which none was ever in sight (it has no room)
     // is as large as qml6 says one is then: what lets a view sized by its
     // content, a vertical header, find room for its first cells.
-    let never = |sizes: &[f64]| sizes.iter().all(|x| x.is_nan());
-    let unlaid = rows > 0 && cols > 0 && shown.is_empty() && never(&widths) && never(&heights);
+    // One whose rows are all hidden is too.
+    let unlaid = rows > 0
+        && cols > 0
+        && shown.is_empty()
+        && widths.iter().all(|x| x.is_nan())
+        && average.is_none();
     let content_w = if unlaid && across.is_none() {
         UNSIZED
     } else {
@@ -541,7 +582,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     } else {
         (first(loaded_rows.first()), first(loaded_rows.last()))
     };
-    let at_end = rows == 0 || loaded_rows.last() == Some(&(rows - 1));
+    let at_end = rows == 0 || last == Some(rows - 1);
     fetch::laid_out(e, view, st, at_end);
     put(e, view, TableView::TOP_ROW.index, Value::Int(top));
     put(e, view, TableView::BOTTOM_ROW.index, Value::Int(bottom));
@@ -623,6 +664,13 @@ fn load(e: &Engine, st: &TableState, d: &CellDelegates, i: usize) -> Option<Obje
         revive(e, st, o);
     }
     Some(o)
+}
+
+/// The average height of the rows that were measured and are not hidden;
+/// `None` while there is no such row.
+fn typical_height(heights: &[f64]) -> Option<f64> {
+    let known: Vec<f64> = heights.iter().copied().filter(|x| *x > 0.0).collect();
+    (!known.is_empty()).then(|| known.iter().sum::<f64>() / known.len() as f64)
 }
 
 /// The average of the widths that were measured.
