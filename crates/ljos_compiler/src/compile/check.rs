@@ -494,6 +494,9 @@ struct FnCtx {
     /// it, that adds `undefined` beside a value returned, and a function
     /// that returns none returns `void`.
     bare: bool,
+    /// Whether a `return` of any kind can be come to: its end may then give
+    /// the `undefined` its return type has.
+    returned: bool,
     /// How a literal it returns is read: with its own strings where a
     /// generic call reads its type parameters from them (`Keep::Infer`).
     keep: Keep,
@@ -2530,6 +2533,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         fresh: Vec::new(),
                         next_typed: false,
                         bare: false,
+                        returned: false,
                         keep: Keep::No,
                         uncovered: false,
                     });
@@ -2598,6 +2602,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         fresh: Vec::new(),
                         next_typed: false,
                         bare: false,
+                        returned: false,
                         keep: Keep::No,
                         uncovered: false,
                     });

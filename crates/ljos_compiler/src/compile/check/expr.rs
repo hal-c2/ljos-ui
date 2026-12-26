@@ -744,6 +744,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     || called_wanted
                     || wanted.is_some_and(|ret| ret != Ty::ERROR),
                 bare: false,
+                returned: false,
                 keep,
                 uncovered: false,
             });
@@ -1124,8 +1125,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if ctx.is_some_and(|ctx| ctx.uncovered)
             || declared == Ty::ERROR
             || parts.contains(&Ty::VOID)
+            || declared == Ty::UNDEFINED
+            // Any `return`, one with no value too, says the end was meant.
             || (parts.contains(&Ty::UNDEFINED) || declared == Ty::UNKNOWN)
-                && (parts.len() == 1 || ctx.is_some_and(|ctx| !ctx.returns.is_empty()))
+                && ctx.is_some_and(|ctx| ctx.returned)
         {
             return;
         }
@@ -10944,7 +10947,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         ctx.fresh.extend(fresh);
                     }
                 }
+                let live = self.dead == 0;
                 if let Some(ctx) = self.fns.last_mut() {
+                    ctx.returned |= live;
                     if recurs {
                         ctx.recurs = true;
                     } else if statement.argument.is_none() {
