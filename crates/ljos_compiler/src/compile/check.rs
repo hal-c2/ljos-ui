@@ -418,6 +418,9 @@ struct Reads {
     key: bool,
     past: bool,
     optional: Vec<Box<str>>,
+    /// The member or the element is declared to hold undefined itself
+    /// (`(number | undefined)[]`), which a write by the key may give it.
+    holds: bool,
 }
 
 impl Reads {

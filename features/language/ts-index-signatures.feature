@@ -346,6 +346,43 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 5 errors
       """
 
+  # TypeScript: TS2322 twice at 9, 11 and 12, and at 10, 13 and 14; 2 to 8 are accepted. A read may
+  # find nothing at the key, which is no reason to write undefined there.
+  Scenario: A write through `x[key]` takes undefined only where each member it may be is declared to hold it
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Gaps = { [name: string]: number | undefined }
+      export function list(xs: (number | undefined)[]): void { xs[0] = undefined; [xs[1]] = [undefined] }
+      export function each(xs: (number | undefined)[]): void { for (xs[0] of [undefined, 1]) xs.length }
+      export function map(m: Gaps, k: string): void { m[k] = undefined; [m[k]] = [undefined]; [m.x] = [undefined] }
+      export function key(o: { a?: number | undefined }, k: "a"): void { o[k] = undefined; [o[k]] = [undefined] }
+      export function place(t: [number, (number | undefined)?]): void { t[1] = undefined; [t[1]] = [undefined] }
+      export function some(xs: (number | undefined)[] | number[]): void { xs[0] = undefined }
+      export function both(o: { a?: number | undefined } & { c: 1 }, k: "a"): void { o[k] = undefined }
+      export function plain(xs: number[]): void { xs[0] = undefined; [xs[0]] = [undefined] }
+      export function counted(m: { [name: string]: number }, k: string): void { m[k] = undefined }
+      export function part(o: { a?: number }, k: "a"): void { o[k] = undefined; [o[k]] = [undefined] }
+      export function pair(t: [number, number?]): void { t[1] = undefined; [t[1]] = [undefined] }
+      export function either(o: { a: number; b: number | undefined }, k: "a" | "b"): void { o[k] = undefined }
+      export function joined(o: { a?: number } & { c: 1 }, k: "a"): void { o[k] = undefined }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:9:45: error: `xs[0]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:9:65: error: `xs[0]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:10:75: error: `m[k]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:11:57: error: `o[k]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:11:76: error: `o[k]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:12:52: error: `t[1]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:12:71: error: `t[1]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:13:87: error: `o[k]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:14:70: error: `o[k]` is a number; this gives it undefined [ts-assign-type]
+      2 files, 9 errors, 0 warnings
+      ljos: 9 errors
+      """
+
   # TypeScript: TS2542 at 4, 8 and 10; 3, 6 and 7 are accepted. A key reads as readonly only where
   # every index signature it reads through is: a symbol key through the symbol one, a template key
   # through each whose keys hold its own, else the string one.
