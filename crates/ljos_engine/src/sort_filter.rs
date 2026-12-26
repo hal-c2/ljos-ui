@@ -35,6 +35,8 @@ use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
+use crate::item_model::{Items, row_to_map};
+use crate::item_selection::{invalid_index, make_index};
 use crate::list::LjosList;
 use crate::model::{
     ItemModel, ModelChange, ModelListener, ModelListeners, Reader, RowKey, RowsGuard, same_model,
@@ -780,6 +782,13 @@ impl ItemModel for ProxyState {
         }
     }
 
+    fn set_converted(&self, engine: &Engine, row: usize, role: &str, value: &Value) -> bool {
+        match (self.model(), self.source_at(row)) {
+            (Some(m), Some(at)) => m.set_converted(engine, at, role, value),
+            _ => false,
+        }
+    }
+
     fn rows_from(&self) -> Option<Rc<dyn ItemModel>> {
         self.model()
     }
@@ -962,6 +971,20 @@ impl ProxyState {
     fn source_at(&self, row: usize) -> Option<usize> {
         let key = self.order.borrow().get(row).copied()?;
         self.source_row.borrow().get(&key).copied()
+    }
+
+    /// The row here of the source's row `at`, unless it is filtered out.
+    fn row_of_source(&self, at: usize) -> Option<usize> {
+        let source = self.model()?;
+        if at >= source.row_count() {
+            return None;
+        }
+        let key = source.row_key(at);
+        self.order.borrow().iter().position(|k| *k == key)
+    }
+
+    fn source_object(&self) -> Option<ObjectId> {
+        self.source_value.borrow().as_object()
     }
 }
 
@@ -1164,6 +1187,12 @@ const SORTER_PROPS: &[&str] = &[
 ];
 const FILTER_PROPS: &[&str] = &["enabled", "inverted", "column", "roleName", "value"];
 
+/// What the functions of every item model work on.
+fn items<'e>(cx: &Cx<'e>) -> Items<'e> {
+    let state = state_of(cx.engine, cx.this).unwrap_or_else(ProxyState::new);
+    Items::of(cx, state, true)
+}
+
 #[ljos_impl]
 impl SortFilterProxyModel {
     #[ljos(signal, name = "primarySorterChanged")]
@@ -1195,10 +1224,104 @@ impl SortFilterProxyModel {
         Self::emit_primary_sorter_changed(cx)
     }
 
-    /// How many rows the proxy has, as on Qt's item models.
+    /// The source's index of the item `index` names here.
+    #[ljos(invokable, name = "mapToSource")]
+    fn map_to_source(cx: &Cx, index: Value) -> Result<Value, EngineError> {
+        let (e, me) = (cx.engine, cx.this);
+        let row = row_to_map(e, &index, Some(me), "mapToSource")?;
+        let there = state_of(e, me).and_then(|s| Some((s.source_object()?, s.source_at(row?)?)));
+        Ok(match there {
+            Some((source, row)) => make_index(e, Some(source), &[(row as i32, 0)]),
+            None => invalid_index(e),
+        })
+    }
+
+    /// The index here of the item `index` names in the source; the invalid
+    /// index for one that is filtered out.
+    #[ljos(invokable, name = "mapFromSource")]
+    fn map_from_source(cx: &Cx, index: Value) -> Result<Value, EngineError> {
+        let (e, me) = (cx.engine, cx.this);
+        let Some(state) = state_of(e, me) else {
+            return Ok(invalid_index(e));
+        };
+        let row = row_to_map(e, &index, state.source_object(), "mapFromSource")?;
+        Ok(match row.and_then(|r| state.row_of_source(r)) {
+            Some(row) => make_index(e, Some(me), &[(row as i32, 0)]),
+            None => invalid_index(e),
+        })
+    }
+
+    /// The model index of the row: what a selection model or a view is
+    /// handed; the invalid index out of range.
+    #[ljos(invokable)]
+    fn index(cx: &Cx, row: Value, column: Value, parent: Value) -> Result<Value, EngineError> {
+        items(cx).index(&row, &column, &parent)
+    }
+
+    #[ljos(invokable, name = "hasIndex")]
+    fn has_index(cx: &Cx, row: Value, column: Value, parent: Value) -> Result<bool, EngineError> {
+        items(cx).has_index(&row, &column, &parent)
+    }
+
+    #[ljos(invokable)]
+    fn parent(cx: &Cx, index: Value) -> Result<Value, EngineError> {
+        items(cx).parent(&index)
+    }
+
+    #[ljos(invokable)]
+    fn sibling(cx: &Cx, row: Value, column: Value, index: Value) -> Result<Value, EngineError> {
+        items(cx).sibling(&row, &column, &index)
+    }
+
+    /// How many rows there are; none under a row.
     #[ljos(invokable, name = "rowCount")]
-    fn row_count(cx: &Cx) -> i32 {
-        state_of(cx.engine, cx.this).map_or(0, |s| s.row_count() as i32)
+    fn row_count(cx: &Cx, parent: Value) -> Result<i32, EngineError> {
+        items(cx).row_count(&parent)
+    }
+
+    #[ljos(invokable, name = "columnCount")]
+    fn column_count(cx: &Cx, parent: Value) -> Result<i32, EngineError> {
+        items(cx).column_count(&parent)
+    }
+
+    #[ljos(invokable, name = "hasChildren")]
+    fn has_children(cx: &Cx, parent: Value) -> Result<bool, EngineError> {
+        items(cx).has_children(&parent)
+    }
+
+    /// The value of a role of the row `index` names. A role is its name or
+    /// its number; the first one when left out.
+    #[ljos(invokable)]
+    fn data(cx: &Cx, index: Value, role: Value) -> Result<Value, EngineError> {
+        items(cx).data(&index, &role)
+    }
+
+    /// Gives a role of the row `index` names a value; false when it was
+    /// not taken.
+    #[ljos(invokable, name = "setData")]
+    fn set_data(cx: &Cx, index: Value, value: Value, role: Value) -> Result<bool, EngineError> {
+        items(cx).set_data(&index, &value, &role)
+    }
+
+    /// The `Qt.ItemFlags` of the row `index` names.
+    #[ljos(invokable)]
+    fn flags(cx: &Cx, index: Value) -> Result<i32, EngineError> {
+        items(cx).flags(&index)
+    }
+
+    /// The indexes of the rows from `start` on whose `role` has `value`,
+    /// compared the way `flags` (`Qt.MatchFlags`) says: one, or `hits` of
+    /// them, -1 for all.
+    #[ljos(invokable, name = "match")]
+    fn find(
+        cx: &Cx,
+        start: Value,
+        role: Value,
+        value: Value,
+        hits: Value,
+        flags: Value,
+    ) -> Result<Value, EngineError> {
+        items(cx).find(&start, &role, &value, &hits, &flags)
     }
 
     /// From completion on the object is a model, and it follows its

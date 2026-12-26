@@ -176,12 +176,7 @@ pub(crate) fn grab_to_image(
     let target = match &target_size {
         Value::Undefined | Value::Null => None,
         Value::Size(s) => Some((s.width, s.height)),
-        _ => {
-            return Err(EngineError::Js(
-                "TypeError: Passing incompatible arguments to C++ functions from JavaScript is not allowed."
-                    .into(),
-            ));
-        }
+        _ => return Err(EngineError::IncompatibleArguments),
     };
     match ask(engine, item, target, Done::Script(callback)) {
         Ok(()) => Ok(true),

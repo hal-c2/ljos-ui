@@ -834,7 +834,9 @@ impl EngineHost {
 
 fn host_err(e: EngineError) -> HostError {
     match e {
-        EngineError::FixedList(_) => HostError::type_error(e.to_string()),
+        EngineError::FixedList(_) | EngineError::IncompatibleArguments => {
+            HostError::type_error(e.to_string())
+        }
         EngineError::ListLength => HostError::Range(e.to_string()),
         e => HostError::msg(e.to_string()),
     }

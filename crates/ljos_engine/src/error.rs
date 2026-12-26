@@ -118,6 +118,10 @@ pub enum EngineError {
     /// make would see that tree half torn down.
     #[error("QQmlComponent: Cannot create a component in an invalid context")]
     InvalidContext,
+    /// A script gave a native function a value it does not take where it
+    /// needs one of its own kind. A script catches it as a `TypeError`.
+    #[error("Passing incompatible arguments to C++ functions from JavaScript is not allowed.")]
+    IncompatibleArguments,
     /// A JS exception or fault.
     #[error("{0}")]
     Js(String),

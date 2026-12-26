@@ -53,7 +53,8 @@ impl Engine {
         }
     }
 
-    fn value_text(&self, v: &Value) -> Atom {
+    /// The text of a role's value; empty for one that has none.
+    pub(crate) fn value_text(&self, v: &Value) -> Atom {
         match v {
             Value::Undefined
             | Value::Null

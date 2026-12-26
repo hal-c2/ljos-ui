@@ -17,6 +17,7 @@ You can inspect and change rows at runtime with `count`, `get(i)`, `index(row, c
 - `get(i)` returns the row as a live object: writing one of its roles changes the row in the model. Reading a row that is not there gives `undefined`.
 - `append` takes either one object or an array of objects.
 - `set(i, object)` replaces only the roles the object names. Calling `set` at the end of the model appends a row.
+- It also has the functions of an item model, which read and write by model index: `rowCount()`, `columnCount()`, `hasIndex(row, column)`, `sibling(row, column, index)`, `data(index, role)`, `setData(index, value, role)`, `flags(index)`, and `match(start, role, value, hits, flags)`, which returns the indexes of the rows where a role has a value. You can name a role, as in `fruit.data(fruit.index(0, 0), "name")`; its number works too.
 - A `ListModel` emits a signal for each change: `setProperty` emits `dataChanged` with the role, `append` and `insert` signal that rows are about to be inserted and then emit `rowsInserted`, `remove` and `clear` emit `rowsRemoved`, `move` emits `rowsMoved`, and row count changes emit `countChanged`.
 
 ```ljos

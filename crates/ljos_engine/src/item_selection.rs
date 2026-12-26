@@ -1235,16 +1235,3 @@ fn range(engine: &Engine, model: Option<ObjectId>, r: &Range) -> Value {
     ];
     engine.call_js(&range, &args).unwrap_or(Value::Undefined)
 }
-
-/// `index(row, column)` of a model of one level: the index of the item,
-/// or the invalid index when the model has no such item.
-pub(crate) fn list_index(engine: &Engine, model: ObjectId, row: &Value, column: &Value) -> Value {
-    let rows = engine.object_model(model).map_or(0, |m| m.row_count());
-    let (row, column) = (row.to_number(), column.to_number());
-    let inside = row >= 0.0 && (row as usize) < rows && column == 0.0;
-    if inside {
-        make_index(engine, Some(model), &[(row as i32, 0)])
-    } else {
-        invalid_index(engine)
-    }
-}

@@ -38,6 +38,7 @@ use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
+use crate::item_model::Items;
 use crate::meta::MetaRef;
 use crate::model::{
     ItemModel, ModelChange, ModelListener, ModelListeners, ModelRow, RowKey, RowKind, RowShape,
@@ -796,6 +797,27 @@ impl ItemModel for ListState {
             )
     }
 
+    fn set_converted(&self, engine: &Engine, row: usize, role: &str, value: &Value) -> bool {
+        if row >= self.len() || self.role_index(role).is_none() {
+            return false;
+        }
+        let value = match value {
+            Value::Undefined => Value::Null,
+            v => v.clone(),
+        };
+        let Some((i, value)) = self.resolve(engine, role, value, Source::Property) else {
+            return false;
+        };
+        // Qt says a number or a bool that stays is no change, and a text
+        // that does is one.
+        if matches!(value, Value::Real(_) | Value::Bool(_))
+            && value.strict_equals(&self.value(row, i))
+        {
+            return false;
+        }
+        self.set_fields(engine, row, [(role, value)], Source::Write)
+    }
+
     fn row_key(&self, row: usize) -> RowKey {
         self.rows.borrow().get(row).map_or(RowKey::MAX, |r| r.key)
     }
@@ -925,6 +947,12 @@ pub(crate) fn nested_model<K: Deref<Target = str>, E: IntoIterator<Item = (K, Va
     }
 }
 
+/// What the functions of every item model work on.
+fn items<'e>(cx: &Cx<'e>) -> Items<'e> {
+    let state = ListState::of(cx.engine, cx.this).unwrap_or_else(ListState::new);
+    Items::of(cx, state, false)
+}
+
 #[ljos_impl]
 impl ListModel {
     #[ljos(signal, name = "dataChanged")]
@@ -1008,8 +1036,74 @@ impl ListModel {
     /// The model index of the row: what a selection model or a view is
     /// handed; the invalid index out of range.
     #[ljos(invokable)]
-    fn index(cx: &Cx, row: Value, column: Value) -> Value {
-        crate::item_selection::list_index(cx.engine, cx.this, &row, &column)
+    fn index(cx: &Cx, row: Value, column: Value, parent: Value) -> Result<Value, EngineError> {
+        items(cx).index(&row, &column, &parent)
+    }
+
+    #[ljos(invokable, reads_only, name = "hasIndex")]
+    fn has_index(cx: &Cx, row: Value, column: Value, parent: Value) -> Result<bool, EngineError> {
+        items(cx).has_index(&row, &column, &parent)
+    }
+
+    #[ljos(invokable)]
+    fn parent(cx: &Cx, index: Value) -> Result<Value, EngineError> {
+        items(cx).parent(&index)
+    }
+
+    #[ljos(invokable)]
+    fn sibling(cx: &Cx, row: Value, column: Value, index: Value) -> Result<Value, EngineError> {
+        items(cx).sibling(&row, &column, &index)
+    }
+
+    /// How many rows there are; none under a row.
+    #[ljos(invokable, reads_only, name = "rowCount")]
+    fn row_count(cx: &Cx, parent: Value) -> Result<i32, EngineError> {
+        items(cx).row_count(&parent)
+    }
+
+    #[ljos(invokable, reads_only, name = "columnCount")]
+    fn column_count(cx: &Cx, parent: Value) -> Result<i32, EngineError> {
+        items(cx).column_count(&parent)
+    }
+
+    #[ljos(invokable, reads_only, name = "hasChildren")]
+    fn has_children(cx: &Cx, parent: Value) -> Result<bool, EngineError> {
+        items(cx).has_children(&parent)
+    }
+
+    /// The value of a role of the row `index` names. A role is its name or
+    /// its number; the first one when left out.
+    #[ljos(invokable, reads_only)]
+    fn data(cx: &Cx, index: Value, role: Value) -> Result<Value, EngineError> {
+        items(cx).data(&index, &role)
+    }
+
+    /// Gives a role of the row `index` names a value; false when it was
+    /// not taken.
+    #[ljos(invokable, name = "setData")]
+    fn set_data(cx: &Cx, index: Value, value: Value, role: Value) -> Result<bool, EngineError> {
+        items(cx).set_data(&index, &value, &role)
+    }
+
+    /// The `Qt.ItemFlags` of the row `index` names.
+    #[ljos(invokable, reads_only)]
+    fn flags(cx: &Cx, index: Value) -> Result<i32, EngineError> {
+        items(cx).flags(&index)
+    }
+
+    /// The indexes of the rows from `start` on whose `role` has `value`,
+    /// compared the way `flags` (`Qt.MatchFlags`) says: one, or `hits` of
+    /// them, -1 for all.
+    #[ljos(invokable, name = "match")]
+    fn find(
+        cx: &Cx,
+        start: Value,
+        role: Value,
+        value: Value,
+        hits: Value,
+        flags: Value,
+    ) -> Result<Value, EngineError> {
+        items(cx).find(&start, &role, &value, &hits, &flags)
     }
 
     /// The row at `index` as a live object; `undefined` out of range.
