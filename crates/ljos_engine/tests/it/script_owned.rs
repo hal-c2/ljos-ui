@@ -287,6 +287,34 @@ fn a_value_a_handler_only_read_goes_at_the_next_collection() {
 }
 
 #[test]
+fn a_value_an_object_took_as_its_own_goes_with_that_object() {
+    for signal in ["handed", "shown"] {
+        let h = engine();
+        let root = h.load(HANDED);
+        let holder = h.engine.create_native(Rectangle::default(), None).unwrap();
+        let index = h.engine.signal_index(root, signal).unwrap();
+        h.engine
+            .connect(root, index, move |e, args| {
+                e.adopt(args[0].as_object().unwrap(), holder).unwrap();
+            })
+            .unwrap();
+        let thing = hand(&h, root, signal);
+        h.engine.process_deferred_deletes();
+        collect(&h);
+        assert!(h.engine.is_alive(thing), "{signal}: it is the holder's");
+        if signal == "handed" {
+            assert_eq!(text(&h, root, "tell"), "7");
+        }
+        h.engine.invoke_by_name(root, "drop", &[]).unwrap();
+        collect(&h);
+        assert!(h.engine.is_alive(thing), "{signal}: no script had it");
+        h.engine.destroy(holder);
+        h.engine.process_deferred_deletes();
+        assert!(!h.engine.is_alive(thing));
+    }
+}
+
+#[test]
 fn a_value_no_script_was_handed_goes_at_the_end_of_its_turn() {
     let h = engine();
     let root = h.load("import QtQuick\nItem { signal handed(var thing) }\n");
