@@ -82,7 +82,6 @@ fn host_put(
                 Some(a) => drop(e.list_insert(ci, Item::DATA.index, child, a)?),
                 None => e.list_append(ci, Item::DATA.index, child)?,
             }
-            ljos_quick::controller::adopt(e, child, ci)?;
         }
         // Now, for a script that reads the lists right after it pushed.
         return mirror_content(e, cx.this, host);
@@ -93,12 +92,10 @@ fn host_put(
     };
     if !is_item(e, child) {
         if host.owns {
-            e.adopt(child, cx.this)?;
+            ljos_quick::own_resource(e, cx.this, child)?;
             // One that is there already is not listed again.
-            if complete
-                && e.untrack(|| declared_others(e, cx.this, host))
-                    .contains(&child)
-            {
+            let listed = e.untrack(|| e.read(cx.this, host.content_data));
+            if matches!(&listed, Value::List(l) if l.iter().any(|v| v.as_object() == Some(child))) {
                 return Ok(());
             }
         }
@@ -235,8 +232,9 @@ fn holder(engine: &Engine, host: ObjectId, content_item: ObjectId) -> ObjectId {
 
 /// Gives the Controllers declared in a host that is not an item (a
 /// popup) the item its content goes into as their host, as a gesture
-/// declared in an item acts on that item. One declared in an item has
-/// that item already, and is left as it is.
+/// declared in an item acts on that item. One declared in a host that is
+/// one has that item already, and is left as it is, unlike one that was
+/// complete before it was given to the host.
 fn adopt_controllers(
     engine: &Engine,
     obj: ObjectId,

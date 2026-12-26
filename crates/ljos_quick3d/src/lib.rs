@@ -171,7 +171,9 @@ pub fn register(engine: &Engine) {
         Object3D::STATES.index,
         Object3D::TRANSITIONS.index,
     );
-    ljos::item::placed_by_parent(engine, |e, o| e.is::<Object3D>(o));
+    ljos::item::placed_by_parent(engine, |e, item, o| {
+        e.is::<Object3D>(o) && e.is::<View3D>(item)
+    });
     engine.register_singleton::<quaternion::Quaternion>(
         "QtQuick3D",
         ljos::prelude::Version::new(6, 0),
