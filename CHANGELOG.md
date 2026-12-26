@@ -283,6 +283,9 @@ The rest is in `git log`.
   `textRole` shows the one field of an object that has one.
 - A `TableView` starts where its `contentY` says. It started at its first row
   whenever that place was below it.
+- A `TableView` or `TreeView` without a delegate follows its model: `rows` and
+  `columns` change with it, also for a view synced to it. They stayed as they
+  were when the view was made.
 - A `TableView` hides a row whose height is given as 0, by its
   `rowHeightProvider`, `setRowHeight` or the view it is synced to, as on Qt:
   the row gets no delegates and does not count in the average that stands
