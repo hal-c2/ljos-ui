@@ -27,6 +27,7 @@ use ljos_reactive::{NodeId, OverrideId};
 use super::{Creation, Instance, ValueFields, dotted, whole_binding};
 use crate::Provenance;
 use crate::atom::Atom;
+use crate::collections::FxHashMap;
 use crate::engine::{Engine, Tracking};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex, PropKey};
@@ -53,20 +54,6 @@ impl AliasWay {
     }
 }
 
-/// What a state, a `Binding` or an agent holds through the aliases of an
-/// object that go by a way, and where: the way may lead elsewhere by the
-/// time it lets go, and what it changed is what it has to restore. The
-/// object keeps it, not the alias, which a reload may wire to a fixed
-/// place or to another way meanwhile.
-#[derive(Default)]
-pub(crate) struct HeldLayers(Vec<(OverrideId, ObjectId, PropIndex)>);
-
-impl HeldLayers {
-    pub(crate) fn bytes(&self) -> usize {
-        size_of::<Self>() + self.0.capacity() * size_of::<(OverrideId, ObjectId, PropIndex)>()
-    }
-}
-
 /// The ways of an engine's aliases.
 #[derive(Default)]
 pub(crate) struct Ways {
@@ -77,6 +64,29 @@ pub(crate) struct Ways {
     walked: RefCell<Vec<*const AliasWay>>,
     /// How many are being read, one inside another.
     reads: Cell<u32>,
+    /// What a state, a `Binding` or an agent holds through the aliases of
+    /// an object that go by a way, and where: the way may lead elsewhere by
+    /// the time it lets go, and what it changed is what it has to restore.
+    /// By the object and not the alias, which a reload may wire to a fixed
+    /// place or to another way meanwhile; and here, as hardly any object
+    /// has some.
+    held: RefCell<FxHashMap<ObjectId, Vec<HeldLayer>>>,
+}
+
+/// A layer held through an alias, and the property it is on.
+type HeldLayer = (OverrideId, ObjectId, PropIndex);
+
+impl Ways {
+    /// Forgets what is held through the aliases of objects destroyed.
+    pub(crate) fn forget(&self, gone: &[ObjectId]) {
+        let mut held = self.held.borrow_mut();
+        if held.is_empty() {
+            return;
+        }
+        for obj in gone {
+            held.remove(obj);
+        }
+    }
 }
 
 /// How many aliases may lead to one another before a read gives up, as
@@ -539,10 +549,8 @@ impl Engine {
         if self.alias_way(obj, prop).is_none() {
             return;
         }
-        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
-            let held = h.ext_mut().held.get_or_insert_with(Box::default);
-            held.0.push((id, on.0, on.1));
-        }
+        let mut held = self.inner.ways.held.borrow_mut();
+        held.entry(obj).or_default().push((id, on.0, on.1));
     }
 
     /// The property the layer `id`, put on `prop` of `obj`, is on. It is
@@ -560,13 +568,16 @@ impl Engine {
     /// Where the layer `id` is, if it is held through an alias of `obj`
     /// that went by a way then; it is held no more.
     fn take_layer(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
-        if !self.inner.ways.any.get() {
+        let mut held = self.inner.ways.held.borrow_mut();
+        if held.is_empty() {
             return None;
         }
-        let mut store = self.inner.store.borrow_mut();
-        let held = &mut store.objects.get_mut(obj)?.ext.as_mut()?.held.as_mut()?.0;
-        let at = held.iter().position(|l| l.0 == id)?;
-        let (_, on, prop) = held.swap_remove(at);
+        let layers = held.get_mut(&obj)?;
+        let at = layers.iter().position(|l| l.0 == id)?;
+        let (_, on, prop) = layers.swap_remove(at);
+        if layers.is_empty() {
+            held.remove(&obj);
+        }
         Some((on, prop))
     }
 
