@@ -2630,10 +2630,11 @@ impl Probes for LjosBackend {
                 t.saturating_since(now).as_millis()
             ));
         }
-        let pending = ljos_platform::Platform::of(&live.engine).pending();
-        if pending > 0 {
-            what.push(format!("{pending} answers from the platform"));
-        }
+        let platform = ljos_platform::Platform::of(&live.engine);
+        what.extend(platform.promises().iter().map(|p| {
+            let busy = if p.busy { ", still busy" } else { "" };
+            format!("an answer from the platform ({}{busy})", p.what)
+        }));
         Ok(what)
     }
 
