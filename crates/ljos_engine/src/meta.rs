@@ -386,7 +386,9 @@ pub struct EnumInfo {
 pub struct SignalInfo {
     pub name: Atom,
     pub params: Vec<(Atom, TypeTag)>,
-    /// For a synthesised change signal, the property it reports.
+    /// For a synthesised change signal, the property it reports, of the type
+    /// that declares the signal. That is another one than the object's where
+    /// a group's member has it.
     pub notify_of: Option<PropIndex>,
 }
 
@@ -2276,5 +2278,38 @@ mod tests {
         assert_eq!(*last.shadowed(), ["n", "p", "q"]);
         let types = [&base, &derived, &last];
         assert!(types.iter().all(|m| m.lookup.get().is_none()));
+    }
+
+    #[derive(Debug, Default, crate::LjosObject)]
+    #[ljos(name = "EdgeGroup", uncreatable)]
+    struct Edge {
+        #[ljos(notify)]
+        wide: f64,
+    }
+
+    #[derive(Debug, Default, crate::LjosObject)]
+    #[ljos(module = "Test", name = "Edged")]
+    struct Edged {
+        #[ljos(notify)]
+        first: f64,
+        #[ljos(notify)]
+        second: f64,
+        #[ljos(group)]
+        edge: Edge,
+    }
+
+    /// The signal is found in the group's type, which numbers its
+    /// properties from the start: the object has another at that place.
+    #[test]
+    fn a_groups_signal_notifies_the_member_the_object_has() {
+        let meta = <Edged as crate::LjosType>::static_meta();
+        let signal = meta.signal_index("edge.wideChanged").unwrap();
+        let member = meta.property_index("edge.wide");
+        assert!(member.is_some());
+        assert_eq!(meta.notifies(signal), member);
+        assert_ne!(meta.signal(signal).unwrap().notify_of, member);
+
+        let own = meta.signal_index("secondChanged").unwrap();
+        assert_eq!(meta.notifies(own), meta.property_index("second"));
     }
 }

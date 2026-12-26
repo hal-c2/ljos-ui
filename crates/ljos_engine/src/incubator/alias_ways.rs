@@ -695,7 +695,7 @@ impl Engine {
             };
             let changes = self.handled_signal(inst, at, signal).ok().and_then(|s| {
                 let meta = self.meta_of(at)?;
-                meta.signal(s)?.notify_of
+                meta.notifies(s)
             });
             changes.is_some_and(|p| self.alias_way(at, p).is_some())
         };
