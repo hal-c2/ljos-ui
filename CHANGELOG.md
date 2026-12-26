@@ -466,6 +466,10 @@ The rest is in `git log`.
   NaN, one whose `value` is null leaves an `int` as it is, and a `url` leaves a
   `bool` or a `real`, as on Qt; a member (`font.bold`) converts as a whole
   property does.
+- Of several `Binding`s and states that hold one property, the one that wrote
+  last counts, as on Qt, and not the one that took hold last. A value the
+  property refuses ends the binding of the `Binding` that gave it, and no
+  other's.
 - A value a state gives that the property cannot take (`PropertyChanges {
   target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
   became NaN. An object of a script's given to a point, a size, a rectangle

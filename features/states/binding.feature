@@ -1514,3 +1514,190 @@ Feature: The Binding element
       When the property "on" of "root" is set to false
       Then the property "is" of "root" is "3 3 #ff0000 3 3 #ff0000"
       And the log has no warnings
+
+  # https://github.com/hal-c2/ljos-ui/issues/2055
+  Rule: Of several holders of a property the one that wrote last counts, and a refused value ends its own binding
+
+    Scenario Outline: Two Bindings on <property> take turns
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int a: 10
+          property int b: 20
+          property bool second: true
+          property string is
+          Text { id: t; width: 5; font.pixelSize: 5 }
+          Binding { target: t; property: "<property>"; value: root.a }
+          Binding { target: t; property: "<property>"; value: root.b; when: root.second }
+          function look() { is += t.<property> + " " }
+          function run() {
+            look(); a = 11; look(); b = 21; look(); a = 12; look(); second = false; look(); a = 13; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "10 11 21 12 12 13 "
+
+      Examples:
+        | property       |
+        | width          |
+        | font.pixelSize |
+
+    Scenario Outline: A Binding on <property> writes over what a state gives it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int a: 10
+          property int b: 20
+          property string is
+          Text { id: t; width: 5; font.pixelSize: 5 }
+          Binding { target: t; property: "<property>"; value: root.a }
+          states: State { name: "on"; PropertyChanges { t.<property>: root.b } }
+          function look() { is += t.<property> + " " }
+          function run() {
+            look(); state = "on"; look(); a = 11; look(); b = 21; look(); state = ""; look(); a = 13; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "10 20 11 11 10 13 "
+
+      Examples:
+        | property       |
+        | width          |
+        | font.pixelSize |
+
+    Scenario Outline: A Binding on <property> that wrote over a later one takes its value with it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int own: 5
+          property int a: 10
+          property int b: 20
+          property bool first: true
+          property bool second: false
+          property string is
+          Text { id: t; width: root.own; font.pixelSize: root.own }
+          Binding { target: t; property: "<property>"; value: root.a; when: root.first }
+          Binding { target: t; property: "<property>"; value: root.b; when: root.second }
+          function look() { is += t.<property> + " " }
+          function run() {
+            second = true; look(); a = 12; look()
+            first = false; look(); own = 6; look(); b = 22; look(); second = false; look(); own = 7; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "20 12 5 6 22 10 10 "
+
+      Examples:
+        | property       |
+        | width          |
+        | font.pixelSize |
+
+    Scenario Outline: A Binding on <property> whose value a state took back lets go of nothing
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int own: 5
+          property int a: 10
+          property bool held: true
+          property string is
+          Text { id: t; width: root.own; font.pixelSize: root.own }
+          Binding { target: t; property: "<property>"; value: root.a; when: root.held }
+          states: State { name: "on"; PropertyChanges { t.<property>: 20 } }
+          function look() { is += t.<property> + " " }
+          function run() {
+            state = "on"; look(); a = 12; look(); state = ""; look(); held = false; look(); own = 6; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "20 12 10 10 10 "
+
+      Examples:
+        | property       |
+        | width          |
+        | font.pixelSize |
+
+    Scenario Outline: A Binding that gives <property> <given>, which it refuses, ends its own binding
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property bool on: false
+          property int i: n * 10
+          property real r: n * 10
+          property point p: Qt.point(n, 0)
+          property color c: n == 1 ? "red" : "blue"
+          property url l: "x:" + n
+          property var v: n
+          property font f: Qt.font({ pixelSize: n * 10, bold: n == 1 })
+          property string is
+          Binding { target: root; property: "<property>"; value: <given>; when: root.on }
+          function look() { is += <read> + " " }
+          function run() {
+            look(); on = true; look(); n = 2; look(); on = false; look(); n = 3; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "<is> "
+
+      Examples:
+        | property    | given     | read                          | is                                    |
+        | i           | "text"    | i                             | 10 10 10 10 10                        |
+        | i           | undefined | i                             | 10 10 10 10 10                        |
+        | r           | "text"    | r                             | 10 NaN NaN NaN NaN                    |
+        | p           | 5         | p.x                           | 1 1 1 1 1                             |
+        | p.x         | undefined | p.x                           | 1 NaN NaN NaN NaN                     |
+        | c           | undefined | c                             | #ff0000 #ff0000 #ff0000 #ff0000 #ff0000 |
+        | l           | undefined | l                             | x:1 x:1 x:1 x:1 x:1                   |
+        | v           | NaN       | v                             | 1 NaN NaN NaN NaN                     |
+        | f.pixelSize | "text"    | [f.pixelSize, f.bold].join()  | 10,true 10,true 10,true 10,true 10,true |
+
+    Scenario Outline: A Binding that gives <property> <given>, which it takes, gives its own binding back
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property bool on: false
+          property real r: n * 10
+          property bool b: n == 1
+          property var v: n
+          property point p: Qt.point(n, 0)
+          property string is
+          Binding { target: root; property: "<property>"; value: <given>; when: root.on }
+          function look() { is += <property> + " " }
+          function run() {
+            look(); on = true; look(); n = 2; look(); on = false; look(); n = 3; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "<is> "
+
+      Examples:
+        | property | given     | is                            |
+        | r        | null      | 10 0 0 20 30                  |
+        | p.x      | null      | 1 0 0 2 3                     |
+        | b        | undefined | true false false false false  |
+        | v        | undefined | 1 undefined undefined 2 3     |
