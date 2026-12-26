@@ -951,6 +951,10 @@ pub fn set_retiring_grace(engine: &Engine, grace: Duration) {
         .set(Some(grace));
 }
 
+/// The most real time a harness gives the workers at once: further than
+/// anyone waits, and near enough for the clock to count to.
+const LONGEST_BUDGET: Duration = Duration::from_secs(24 * 60 * 60);
+
 /// Lets the engine's workers run for up to `budget` of real time, delivering
 /// what they say as it arrives, held answers or not, and returns as soon
 /// as every worker has answered everything it was sent and its answers
@@ -961,20 +965,31 @@ pub fn set_retiring_grace(engine: &Engine, grace: Duration) {
 /// given to the workers too, and no more than they need. An engine without
 /// workers returns at once.
 pub fn let_workers_run(engine: &Engine, budget: Duration) -> bool {
-    if !has_workers(engine) {
+    let_workers_run_until(engine, budget, &mut |_| false)
+}
+
+/// [`let_workers_run`], stopping also once `done` holds, which is asked
+/// after each delivery: for a harness that waits for one thing a worker
+/// says while the worker may go on for as long as it likes. It is not
+/// asked while every worker is at rest: nothing they said is new then.
+/// False only when `budget` ran out first.
+pub fn let_workers_run_until(
+    engine: &Engine,
+    budget: Duration,
+    done: &mut dyn FnMut(&Engine) -> bool,
+) -> bool {
+    let platform = Platform::of(engine);
+    let at_rest = |e: &Engine| {
+        let workers = e.extension::<Workers>();
+        let owners = workers.owners.borrow();
+        owners.values().all(Owner::at_rest) && platform.is_drained()
+    };
+    if !has_workers(engine) || at_rest(engine) {
         return true;
     }
-    let platform = Platform::of(engine);
-    let deadline = Instant::now() + budget;
-    platform.deliver_until(engine, deadline, &mut |e| {
-        let at_rest = e
-            .extension::<Workers>()
-            .owners
-            .borrow()
-            .values()
-            .all(Owner::at_rest);
-        at_rest && platform.is_drained()
-    })
+    // A test may wait for as long as a number can say.
+    let deadline = Instant::now() + budget.min(LONGEST_BUDGET);
+    platform.deliver_until(engine, deadline, &mut |e| done(e) || at_rest(e))
 }
 
 #[cfg(test)]

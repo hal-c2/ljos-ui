@@ -6,9 +6,9 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use ljos_drive::{Advance, DriveError, DriveState, Settling};
+use ljos_drive::{Advance, DriveError, DriveState, Settling, WorkerTime};
 use ljos_engine::{Engine, EngineError, LogEntry, LogLevel, ObjectId, Value};
 use ljos_quick::{DOUBLE_CLICK_INTERVAL, QuickScene};
 use ljos_runtime::{Clock as _, Time, VirtualClock};
@@ -94,6 +94,9 @@ pub(crate) struct State {
     /// The tag of the row the running function was given.
     pub(crate) tag: Option<String>,
     pub(crate) expect: Option<Expect>,
+    /// How long the last wait was, in milliseconds, if a Worker was still
+    /// at work when it ran out: a check that fails after it says so.
+    pub(crate) outrun: Option<u64>,
     /// What `ignoreWarning` said is coming and has not come yet.
     pub(crate) ignored: Vec<WarningPattern>,
     /// What `failOnWarning` said must not come.
@@ -239,6 +242,11 @@ impl Host {
 
     /// The scene driver's advance ([`ljos_drive::Driver::advance`]), one
     /// stop at a time with the scene let go of in between.
+    ///
+    /// A Worker's thread runs on the machine's time, not the
+    /// application's. So the clock stands still while one has something to
+    /// answer, for as long as the whole wait at most, and before every
+    /// stop: a timer may have sent it something at the last one.
     fn advance_while(
         &self,
         engine: &Engine,
@@ -247,9 +255,21 @@ impl Host {
     ) -> Result<bool, EngineError> {
         let clock = self.clock()?;
         let mut advance = Advance::new(&*clock, ms).map_err(drive_error)?;
+        let (started, most) = (Instant::now(), Duration::from_millis(ms));
+        self.state.borrow_mut().outrun = None;
         self.settle(engine)?;
         self.finish_promised(engine)?;
         loop {
+            let wake = self.with_rig(|rig| rig.drive.wake)?;
+            if advance.next(engine, wake, None).is_some() {
+                let left = most.saturating_sub(started.elapsed());
+                let ran = self.let_workers_run(engine, left, done)?;
+                self.state.borrow_mut().outrun = (ran == WorkerTime::StillAtWork).then_some(ms);
+                if ran == WorkerTime::Done {
+                    return Ok(true);
+                }
+            }
+            // An answer may have started an animation.
             let wake = self.with_rig(|rig| rig.drive.wake)?;
             let stop = advance
                 .stop(engine, &*clock, wake, None)
@@ -270,6 +290,20 @@ impl Host {
     /// not the machine's.
     fn finish_promised(&self, engine: &Engine) -> Result<(), EngineError> {
         ljos_drive::finish_promised(engine, None, || self.settle(engine))
+    }
+
+    /// Gives the Workers up to `budget` of real time, until each has
+    /// answered or `done` holds with what they said shown.
+    fn let_workers_run(
+        &self,
+        engine: &Engine,
+        budget: Duration,
+        done: &mut dyn FnMut() -> Result<bool, EngineError>,
+    ) -> Result<WorkerTime, EngineError> {
+        ljos_drive::let_workers_run(engine, budget, || {
+            self.settle(engine)?;
+            done()
+        })
     }
 
     // ----------------------------------------------------------- report
@@ -303,11 +337,18 @@ impl Host {
         unexpected: impl FnOnce() -> String,
     ) -> Result<(), EngineError> {
         let place = self.place(engine);
-        let expect = self.state.borrow_mut().expect.take();
+        let (expect, outrun) = {
+            let mut state = self.state.borrow_mut();
+            (state.expect.take(), state.outrun.take())
+        };
         match (expect, ok) {
             (None, true) => Ok(()),
             (None, false) => {
                 self.say(engine, failure().at(place));
+                if let Some(ms) = outrun {
+                    let said = format!("A Worker was still at work after the {ms} ms waited");
+                    self.say(engine, Message::new(MessageKind::Note, said));
+                }
                 Err(EngineError::from(FAIL_MARKER))
             }
             (Some(expect), false) => {
@@ -582,16 +623,25 @@ impl Host {
     }
 
     /// Lets the application's time pass up to the next thing that is due:
-    /// a timer, a frame of an animation. `false` when nothing is.
-    pub(crate) fn advance_to_next(&self, engine: &Engine) -> Result<bool, EngineError> {
+    /// a timer, a frame of an animation. The Workers are given the real
+    /// time until then first, `most` when nothing is due, and `done` may
+    /// come to hold with what they say. `false` when nothing is due and it
+    /// does not.
+    pub(crate) fn advance_to_next(
+        &self,
+        engine: &Engine,
+        most: Duration,
+        done: &mut dyn FnMut() -> Result<bool, EngineError>,
+    ) -> Result<bool, EngineError> {
         let clock = self.clock()?;
         self.finish_promised(engine)?;
-        let wake = self.with_rig(|rig| rig.drive.wake)?;
-        let next = [engine.next_timer_deadline(), wake]
-            .into_iter()
-            .flatten()
-            .min();
-        let Some(next) = next else {
+        let budget = self
+            .next_due(engine)?
+            .map_or(most, |due| due.saturating_since(clock.now()).min(most));
+        if self.let_workers_run(engine, budget, done)? == WorkerTime::Done {
+            return Ok(true);
+        }
+        let Some(next) = self.next_due(engine)? else {
             return Ok(false);
         };
         clock.set(next);
@@ -599,6 +649,12 @@ impl Host {
         self.settle(engine)?;
         self.finish_promised(engine)?;
         Ok(true)
+    }
+
+    /// When the next timer fires or the scene wants its next frame.
+    fn next_due(&self, engine: &Engine) -> Result<Option<Time>, EngineError> {
+        let wake = self.with_rig(|rig| rig.drive.wake)?;
+        Ok(engine.next_timer_deadline().into_iter().chain(wake).min())
     }
 
     // -------------------------------------------------------- temporaries

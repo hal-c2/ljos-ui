@@ -279,7 +279,15 @@ impl Session {
                     .iter()
                     .any(|c| !engine.get(*c, TestCase::OPTIONAL).unwrap_or(false));
                 let waited = clock.now() - waiting_since;
-                if !required || waited >= WHEN_TIMEOUT || !host.advance_to_next(engine)? {
+                if !required || waited >= WHEN_TIMEOUT {
+                    break;
+                }
+                let mut one_is_ready = || {
+                    Ok(pending
+                        .iter()
+                        .any(|c| engine.get(*c, TestCase::WHEN).unwrap_or(false)))
+                };
+                if !host.advance_to_next(engine, WHEN_TIMEOUT - waited, &mut one_is_ready)? {
                     break;
                 }
                 continue;
@@ -400,6 +408,7 @@ impl Run<'_> {
         let mut state = self.host.state.borrow_mut();
         state.tag = tag.map(str::to_owned);
         state.expect = None;
+        state.outrun = None;
         drop(state);
         self.host.forget_warnings();
         self.session

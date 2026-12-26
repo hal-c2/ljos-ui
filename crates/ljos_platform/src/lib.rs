@@ -151,11 +151,12 @@ pub const WORKERS: bool = cfg!(feature = "worker");
 pub use worker::Worker;
 #[cfg(feature = "worker")]
 pub use worker_script::{
-    WorkerInfo, WorkerScript, has_workers, let_workers_run, panic_worker, recorded_workers,
-    running_workers, set_retiring_grace, set_worker_time_limit, set_workers_profiled, workers,
+    WorkerInfo, WorkerScript, has_workers, let_workers_run, let_workers_run_until, panic_worker,
+    recorded_workers, running_workers, set_retiring_grace, set_worker_time_limit,
+    set_workers_profiled, workers,
 };
 #[cfg(not(feature = "worker"))]
-pub use workers_left_out::{has_workers, let_workers_run, running_workers};
+pub use workers_left_out::{has_workers, let_workers_run, let_workers_run_until, running_workers};
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
 /// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Ljos.Core`'s `Worker`, `Qt.platform`,

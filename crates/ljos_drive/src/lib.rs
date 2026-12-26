@@ -88,7 +88,8 @@ pub use aim::{Refusal, aim, aim_at_point};
 pub use clock::{RealClock, SETTLE_WALL, SceneClock};
 pub use keys::{Chord, MODIFIER_KEYS, parse_modifiers};
 pub use steps::{
-    Advance, MAX_ANSWER_ROUNDS, MAX_SETTLE_FRAMES, MAX_TIMER_STEPS, Settling, finish_promised,
+    Advance, MAX_ANSWER_ROUNDS, MAX_SETTLE_FRAMES, MAX_TIMER_STEPS, Settling, WorkerTime,
+    finish_promised, let_workers_run,
 };
 
 /// The distance between the points of a drag or a swipe, in logical
