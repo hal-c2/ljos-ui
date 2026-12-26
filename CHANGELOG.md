@@ -24,7 +24,10 @@ The rest is in `git log`.
   pixel is not drawn. Set it to false for the width as given.
   `ljos_quick::RectanglePaint::paint` takes the scale of the display.
 - `Object.keys(Qt)` and `for (… in Qt)` list the members of `Qt` and not its
-  constants, as on Qt. A write to a constant does nothing.
+  constants, as on Qt. A write to a constant does nothing. A script may still
+  put a member of its own in the place of one of `Qt`'s functions.
+- `MetaObject`'s `methods` and `enums` are `Arc`s, as its properties and
+  signals are: a type shares those it inherits with its base.
 - A name in a file is only ever a type of what the file imports. A native
   singleton, or a type that attaches, of a module the file does not import
   was found by its bare name when the imported module had none registered in
