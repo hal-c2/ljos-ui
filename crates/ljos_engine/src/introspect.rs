@@ -282,10 +282,9 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// Where the JS that is running right now was written: the innermost
-    /// frame that is in a QML file. `None` when no JS is running. A log
-    /// handler calls this to learn where a `console.log` was written.
-    pub fn js_origin(&self) -> Option<SourcePlace> {
+    /// The stack of the JS that is running right now, as QuickJS writes
+    /// it. `None` when none is.
+    pub(crate) fn js_stack(&self) -> Option<String> {
         let js = self.inner.js.borrow().clone()?;
         // Only inside a run: entering the host from outside one would start
         // a run of its own, with the pending jobs that brings.
@@ -293,10 +292,18 @@ impl Engine {
             return None;
         }
         let slice = js.host.config().slice;
-        let stack: String = js
-            .host
+        js.host
             .enter("origin", slice, |s| s.ctx().eval("new Error().stack"))
-            .ok()?;
+            .ok()
+    }
+
+    #[cfg(feature = "js")]
+    /// Where the JS that is running right now was written: the innermost
+    /// frame that is in a QML file. `None` when no JS is running. A log
+    /// handler calls this to learn where a `console.log` was written.
+    pub fn js_origin(&self) -> Option<SourcePlace> {
+        let js = self.inner.js.borrow().clone()?;
+        let stack = self.js_stack()?;
         let lines = js.lines.borrow();
         stack.lines().find_map(|frame| {
             let (module, line) = frame_place(frame)?;

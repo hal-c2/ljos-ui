@@ -237,7 +237,7 @@ pub use incubator::singletons::{
     LjosSingleton, ScopedEvent, ScopedSingleton, SingletonScope, WindowScope,
 };
 pub use incubator::tier1::{Tier1Stats, lowered};
-pub use incubator::{CreationHandle, CreationJob, Initial, SharedCreation};
+pub use incubator::{Caller, CreationHandle, CreationJob, Initial, SharedCreation};
 pub use instantiator::Instantiator;
 pub use introspect::{BindingTier, ObjectReport, PropertyReport, SourcePlace};
 pub use item_selection::{ItemSelectionModel, invalid_model_index, model_index};

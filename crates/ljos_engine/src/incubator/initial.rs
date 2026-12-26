@@ -15,13 +15,12 @@ use crate::float::FloatExt as _;
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::rc::Rc;
 use alloc::string::String;
 use alloc::vec::Vec;
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
 
-use super::{Initial, LoadedFile};
+use super::{Caller, Imports, Initial};
 use crate::WriteKind;
 use crate::atom::Atom;
 use crate::engine::{Engine, Free};
@@ -30,7 +29,7 @@ use crate::ids::{ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
 #[cfg(feature = "js")]
 use crate::js::obj_to_u64;
-use crate::meta::PropertyFlags;
+use crate::meta::{MetaRef, PropertyFlags};
 use crate::types::TypeTag;
 use crate::value::{Color, Value};
 
@@ -40,9 +39,9 @@ pub(crate) enum Mode<'a> {
     /// [`Initial::Native`].
     Native,
     /// [`Initial::Created`].
-    Created(Option<&'a SourcePlace>),
+    Created(Option<&'a Caller>),
     /// [`Initial::Incubated`].
-    Incubated(Option<&'a SourcePlace>),
+    Incubated(Option<&'a Caller>),
     /// A view's object, given the values named like its required
     /// properties (`section` of a section heading): each is written as a
     /// model's role is, and what cannot be is passed over.
@@ -54,7 +53,7 @@ impl<'a> From<&'a Initial> for Mode<'a> {
         match how {
             Initial::Native => Mode::Native,
             Initial::Created(p) => Mode::Created(p.as_deref()),
-            Initial::Incubated(p) => Mode::Incubated(p.as_ref()),
+            Initial::Incubated(p) => Mode::Incubated(p.as_deref()),
         }
     }
 }
@@ -496,7 +495,7 @@ impl Engine {
         told: Told,
     ) {
         let (at, caller) = match mode {
-            Mode::Incubated(Some(p)) => (Some(At::Call(p)), At::File(&p.file)),
+            Mode::Incubated(Some(p)) => (Some(At::Call(&p.at)), At::File(&p.at.file)),
             Mode::Incubated(None) => (Some(At::File(url)), At::File(url)),
             _ => (None, At::File(url)),
         };
@@ -508,7 +507,7 @@ impl Engine {
                 // the script running now (Qt 6.11 and 6.12 both tell it),
                 // or, in a reload, the one its call had.
                 let given = match mode {
-                    Mode::Created(Some(p)) => Some(At::Call(p)),
+                    Mode::Created(Some(p)) => Some(At::Call(&p.at)),
                     _ => at,
                 };
                 let here = given.is_none().then(|| self.js_origin()).flatten();
@@ -563,20 +562,36 @@ impl Engine {
         }
     }
 
-    /// The file whose script asks for an object: where the call was, or for
-    /// `createObject`, which makes it within the call, the script running.
-    fn asking_file(&self, mode: Mode<'_>) -> Option<Rc<LoadedFile>> {
-        let (place, running) = match mode {
-            Mode::Created(place) => (place, true),
-            Mode::Incubated(place) => (place, false),
-            Mode::Native | Mode::Required => return None,
+    /// The type an attached name begins with, and the rest of the name: a
+    /// type of what the script that asks for the object imports, or for
+    /// `createObject` of what the component's file does.
+    fn initial_attacher<'p>(
+        &self,
+        root: ObjectId,
+        name: &'p str,
+        mode: Mode<'_>,
+    ) -> Option<(MetaRef, &'p str)> {
+        let (caller, created) = match mode {
+            Mode::Created(caller) => (caller, true),
+            Mode::Incubated(caller) => (caller, false),
+            Mode::Native | Mode::Required => (None, false),
         };
-        place.and_then(|p| self.file_at(&p.file)).or_else(|| {
-            running
-                .then(|| self.calling_context())
-                .flatten()
-                .and_then(|ctx| self.file_of_context(ctx))
-        })
+        // Compiled code has no frame on the script's stack: what it runs
+        // for is all that is known of it.
+        let running = || {
+            let file = self.file_of_context(self.calling_context()?)?;
+            self.imported_path(Imports::of(&file.ir), name)
+        };
+        // Qt 6.11: createObject asks the component's file too, and
+        // incubateObject and Loader.setSource only the caller's. Where
+        // native code made the call, the component's is the only one there
+        // is to ask.
+        let own = created || caller.is_none();
+        match caller {
+            Some(caller) => self.path_from(caller, name),
+            None => created.then(running).flatten(),
+        }
+        .or_else(|| own.then(|| self.type_of_path(root, name)).flatten())
     }
 
     /// Where the name of an initial property leads, as it would in the
@@ -602,15 +617,8 @@ impl Engine {
         let mut rest = name;
         let attached = name.starts_with(|c: char| c.is_ascii_uppercase());
         if attached {
-            let caller = self.asking_file(mode);
-            // Qt 6.11: createObject asks the component's file too, and
-            // incubateObject and Loader.setSource only the caller's.
-            // Where no file is known to be the caller's (native code made the
-            // call), the component's is the only one there is to ask.
-            let own = caller.is_none() || matches!(mode, Mode::Created(_));
-            let (ty, after) = caller
-                .and_then(|file| self.imported_path(&file.ir, name))
-                .or_else(|| own.then(|| self.type_of_path(root, name)).flatten())
+            let (ty, after) = self
+                .initial_attacher(root, name, mode)
                 .ok_or(Missing::Start)?;
             obj = self.attached_by_type(root, &ty).ok_or(Missing::Start)?;
             rest = after;
@@ -775,12 +783,12 @@ impl Engine {
 mod tests {
     use super::*;
 
-    fn place() -> SourcePlace {
-        SourcePlace {
+    fn caller() -> Caller {
+        Caller::at(SourcePlace {
             file: "Main.qml".into(),
             line: 4,
             column: 0,
-        }
+        })
     }
 
     fn int() -> Facts {
@@ -852,7 +860,7 @@ mod tests {
 
     #[test]
     fn incubate_object_converts_as_a_script_does_and_tells_what_it_cannot() {
-        let p = place();
+        let p = caller();
         let mode = Mode::Incubated(Some(&p));
         assert_eq!(
             decide(mode, Ok(&int()), &real(2.5)),

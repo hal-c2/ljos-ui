@@ -855,7 +855,7 @@ Feature: The Binding element
         """qml
         import QtQuick
         import QtQuick.Layouts
-        RowLayout { Item { objectName: "cell"; Layout.preferredHeight: 5 } }
+        RowLayout { Item { objectName: "cell"; property real got: Layout.preferredWidth } }
         """
       And the QML:
         """qml
@@ -865,8 +865,36 @@ Feature: The Binding element
           Binding { target: row.children[0]; property: "Layout.preferredWidth"; value: 40 }
         }
         """
-      Then the property "Layout.preferredWidth" of "cell" is -1
+      Then the property "got" of "cell" is -1
       And the log has a warning matching "Property 'Layout.preferredWidth' does not exist"
+
+    # Verified on Qt 6.11.2 and 6.12.1.
+    @api-QtQml.Binding.property
+    Scenario: A Binding in a text asks the text, whatever file has the url it was given
+      Given the file "Plain.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          Plain { }
+          function make() {
+            Qt.createQmlObject(`
+              import QtQuick
+              import QtQuick.Layouts
+              Item {
+                Item { id: cell; objectName: "cell"; property real got: Layout.preferredWidth }
+                Binding { target: cell; property: "Layout.preferredWidth"; value: 44 }
+              }`, root, Qt.resolvedUrl("Plain.qml"))
+          }
+        }
+        """
+      When the method "make" of "root" is called
+      Then the property "got" of "cell" is 44
 
     @api-QtQml.Binding.property
     Scenario: A type of a module imported under a name is written with the name
@@ -875,12 +903,12 @@ Feature: The Binding element
         import QtQuick
         import QtQuick.Layouts as L
         L.RowLayout {
-          Item { id: named; objectName: "named" }
-          Item { id: bare; objectName: "bare" }
+          Item { id: named; objectName: "named"; property real got: L.Layout.preferredWidth }
+          Item { id: bare; objectName: "bare"; property real got: L.Layout.preferredWidth }
           Binding { target: named; property: "L.Layout.preferredWidth"; value: 40 }
           Binding { target: bare; property: "Layout.preferredWidth"; value: 40 }
         }
         """
-      Then the property "Layout.preferredWidth" of "named" is 40
-      And the property "Layout.preferredWidth" of "bare" is -1
+      Then the property "got" of "named" is 40
+      And the property "got" of "bare" is -1
       And the log has a warning matching "Property 'Layout.preferredWidth' does not exist"

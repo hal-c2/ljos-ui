@@ -19,13 +19,19 @@ The rest is in `git log`.
   was found by its bare name when the imported module had none registered in
   Rust: an application's own `Theme` took the place of the `Theme` of
   `Ljos.Controls`. Of two imported modules with the name, the one imported
-  last has it. A file that relied on it needs the import. A singleton of a
-  module the build did not know is found through an import's name too
-  (`import App as A`, `A.Theme`), and was `undefined`. The same holds for a
-  `Binding`'s `property: "Layout.fillWidth"`, looked up in the Binding's
-  own file, and for a name given to `createObject`, looked up in the file of
-  the script and then in the component's, or to `incubateObject` and
-  `Loader.setSource`, looked up in the file of the script alone.
+  last has it; a `.qml` file asks `QtQuick.Controls` after all the others,
+  wherever its import is. A file that relied on it needs the import. A
+  singleton of a module the build did not know is found through an import's
+  name too (`import App as A`, `A.Theme`), and was `undefined`. The same
+  holds for a `Binding`'s `property: "Layout.fillWidth"`, looked up in the
+  Binding's own file, and for a name given to `createObject`, looked up in
+  the file of the script and then in the component's, or to
+  `incubateObject` and `Loader.setSource`, looked up in the file of the
+  script alone. The file of the script is the one the running function is
+  written in, also when `Qt.callLater`, a promise or another file calls it.
+  A `.js` file has the imports of the file that imports it; one with
+  `.import` lines has those alone, and a `.pragma library` or an `.mjs`
+  none.
   `Engine::singleton_by_name` gives `None` for a module that neither has the
   singleton nor brings a module that does (`Engine::register_import`).
 - A `var` given a list of objects (`property var l: root.children`) holds

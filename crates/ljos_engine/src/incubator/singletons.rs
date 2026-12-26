@@ -782,10 +782,14 @@ impl Engine {
                     .chain(file.ir.scripts.iter().flat_map(|script| &script.names))
                     .any(|p| match singleton_read(&p.arg) {
                         Some(Read::Type(t)) => self.singleton_windowed(t, seen),
-                        Some(Read::Behind(types)) => types.iter().any(|t| {
-                            t.kind == ljos_ir::NamedTypeKind::Singleton
-                                && self.singleton_windowed(&t.ty, seen)
-                        }),
+                        // The types the compiler knew behind the name, and
+                        // the program's own, which it does not.
+                        Some(Read::Behind(alias, types)) => {
+                            types.iter().any(|t| {
+                                t.kind == ljos_ir::NamedTypeKind::Singleton
+                                    && self.singleton_windowed(&t.ty, seen)
+                            }) || self.windowed_through(&file.ir, alias)
+                        }
                         // A name the compiler left to the run time
                         // ([`Engine::singleton_named`]).
                         Some(Read::Named(name)) => self
@@ -1570,8 +1574,8 @@ impl Engine {
 /// What may be a singleton in what a script is given.
 enum Read<'a> {
     Type(&'a TypeRef),
-    /// One of the types behind the name of an import.
-    Behind(&'a [ljos_ir::NamedType]),
+    /// One of the types behind the name of an import, by its alias.
+    Behind(&'a str, &'a [ljos_ir::NamedType]),
     Named(&'a str),
     /// A name of an import, by its alias, that the compiler did not know.
     Through(&'a str),
@@ -1582,7 +1586,7 @@ enum Read<'a> {
 fn singleton_read(arg: &ljos_ir::Arg) -> Option<Read<'_>> {
     match arg {
         ljos_ir::Arg::Singleton(t) => Some(Read::Type(t)),
-        ljos_ir::Arg::Types { types, .. } => Some(Read::Behind(types)),
+        ljos_ir::Arg::Types { alias, types, .. } => Some(Read::Behind(alias, types)),
         ljos_ir::Arg::Dynamic(name) => Some(Read::Named(name)),
         ljos_ir::Arg::Namespace {
             alias,

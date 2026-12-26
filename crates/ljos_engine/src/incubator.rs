@@ -46,7 +46,6 @@ use crate::error::EngineError;
 use crate::foreign::{ForeignMember, ForeignValue};
 use crate::hooks::Placement;
 use crate::ids::{ContextId, ObjectId, PropIndex};
-use crate::introspect::SourcePlace;
 use crate::list::ListKept;
 use crate::loader::LoadedFile;
 use crate::meta::{
@@ -59,10 +58,12 @@ use crate::types::{TypeTag, Url};
 use crate::value::{Color, Value};
 use crate::{Provenance, WriteKind};
 use alias_ways::{DeclaredWay, Later, Pick};
+pub use caller::Caller;
 use request::{Allocated, By, Request, Source};
 
 pub(crate) mod alias_ways;
 pub(crate) mod aot;
+mod caller;
 #[cfg(feature = "js")]
 pub(crate) mod direct_methods;
 pub(crate) mod dynamic;
@@ -171,6 +172,23 @@ struct CompletionNode {
     children: Vec<ObjectId>,
 }
 
+/// The imports a name is looked up in, and the dialect that says in which
+/// order.
+#[derive(Clone, Copy)]
+struct Imports<'a> {
+    list: &'a [ljos_ir::Import],
+    dialect: ljos_ir::Dialect,
+}
+
+impl<'a> Imports<'a> {
+    fn of(ir: &'a ljos_ir::CompiledFile) -> Self {
+        Self {
+            list: &ir.imports,
+            dialect: ir.dialect,
+        }
+    }
+}
+
 /// Who gives the initial properties of an object being made, which
 /// decides how they are set.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -184,16 +202,27 @@ pub enum Initial {
     /// name an object on a path lacks is told at the place of the call:
     /// the one given, or that of the script running now. A reload, which
     /// runs no script, makes the object again with the place its call had.
-    Created(Option<Box<SourcePlace>>),
+    /// A type that attaches (`Layout.fillWidth`) is one the script that
+    /// calls has by its name, or else the component's file.
+    Created(Option<Box<Caller>>),
     /// `incubateObject`, and `Loader.setSource`, which Qt sets the same
     /// way: as `createObject`, except that such a member follows its
     /// binding, and what cannot be set is an error of the script that
     /// called, told at the place of the call (`file:line`), or by its file
     /// alone for a path that leads nowhere.
-    Incubated(Option<SourcePlace>),
+    Incubated(Option<Box<Caller>>),
 }
 
 impl Initial {
+    /// [`Initial::Created`] by the script running now. Its stack is taken
+    /// only for a name that may begin with a type.
+    pub(crate) fn created_here(engine: &Engine, props: &[(String, Value)]) -> Self {
+        let named = props
+            .iter()
+            .any(|(n, _)| n.starts_with(|c: char| c.is_ascii_uppercase()) && n.contains('.'));
+        Self::Created(if named { engine.caller() } else { None }.map(Box::new))
+    }
+
     /// [`Initial::Incubated`] at the place of the script running now,
     /// which an asynchronous creation is past by the time it sets `props`.
     /// Nothing to set, nothing to tell: no stack is taken.
@@ -201,9 +230,9 @@ impl Initial {
         let at = if props.is_empty() {
             None
         } else {
-            engine.js_origin()
+            engine.caller()
         };
-        Self::Incubated(at)
+        Self::Incubated(at.map(Box::new))
     }
 }
 
@@ -1280,15 +1309,17 @@ impl Engine {
         alias: Option<&str>,
         bare: &str,
     ) -> Option<MetaRef> {
-        self.import_with(ir, alias, |module| self.lookup_type(module, bare))
+        self.import_with(Imports::of(ir), alias, |module| {
+            self.lookup_type(module, bare)
+        })
     }
 
-    /// What `found` says of the first module that has it, of those `ir`
-    /// imports as `alias`, in the order [`Engine::selected_native`] asks
+    /// What `found` says of the first module that has it, of those
+    /// imported as `alias`, in the order [`Engine::selected_native`] asks
     /// them.
     fn import_with<T>(
         &self,
-        ir: &ljos_ir::CompiledFile,
+        imports: Imports<'_>,
         alias: Option<&str>,
         found: impl Fn(&str) -> Option<T>,
     ) -> Option<T> {
@@ -1298,11 +1329,12 @@ impl Engine {
             _ => None,
         };
         let gives_way = |i: &&ljos_ir::Import| {
-            ir.dialect != ljos_ir::Dialect::Ljos
+            imports.dialect != ljos_ir::Dialect::Ljos
                 && matches!(&i.source, ljos_ir::ImportSource::Module(m) if m == "QtQuick.Controls")
         };
         let written = || {
-            ir.imports
+            imports
+                .list
                 .iter()
                 .rev()
                 .filter(named)
@@ -1313,7 +1345,8 @@ impl Engine {
             .find_map(module)
             .or_else(|| written().filter(gives_way).find_map(module))
             .or_else(|| {
-                ir.imports
+                imports
+                    .list
                     .iter()
                     .filter(named)
                     .filter(|i| i.implicit)
@@ -1331,11 +1364,16 @@ impl Engine {
         ir: &ljos_ir::CompiledFile,
         written: &str,
     ) -> Option<(String, String)> {
+        self.type_by(Imports::of(ir), written)
+    }
+
+    /// [`Engine::imported_type`] by `imports`.
+    fn type_by(&self, imports: Imports<'_>, written: &str) -> Option<(String, String)> {
         let (alias, bare) = match written.split_once('.') {
             Some((alias, bare)) => (Some(alias), bare),
             None => (None, written),
         };
-        let module = self.import_with(ir, alias, |module| {
+        let module = self.import_with(imports, alias, |module| {
             self.brought(module, &mut |m| {
                 self.lookup_type(m, bare).map(|_| m.to_owned())
             })
@@ -1348,9 +1386,20 @@ impl Engine {
     /// `"L.Layout.fillWidth"` after `import QtQuick.Layouts as L`), and the
     /// rest of the path. An object native code made has no file and so no
     /// imports: a type of any module is found for it.
+    ///
+    /// The file is the one the object was made from, not the one loaded
+    /// from its address: a text made into an object may be given the
+    /// address of another.
     pub fn type_of_path<'p>(&self, at: ObjectId, path: &'p str) -> Option<(MetaRef, &'p str)> {
-        match self.document_url(at).and_then(|url| self.file_at(&url)) {
-            Some(file) => self.imported_path(&file.ir, path),
+        let file = self.document_url(at).and_then(|url| {
+            self.context_of(at)
+                .and_then(|ctx| self.context_instance(ctx))
+                .map(|inst| inst.file.clone())
+                .filter(|file| file.url == url)
+                .or_else(|| self.file_at(&url))
+        });
+        match file {
+            Some(file) => self.imported_path(Imports::of(&file.ir), path),
             None => {
                 let (ty, rest) = path.split_once('.')?;
                 Some((self.lookup_type_any(ty)?, rest))
@@ -1358,20 +1407,20 @@ impl Engine {
         }
     }
 
-    /// [`Engine::type_of_path`] in `ir`.
-    pub(crate) fn imported_path<'p>(
-        &self,
-        ir: &ljos_ir::CompiledFile,
-        path: &'p str,
-    ) -> Option<(MetaRef, &'p str)> {
+    /// [`Engine::type_of_path`] by `imports`.
+    fn imported_path<'p>(&self, imports: Imports<'_>, path: &'p str) -> Option<(MetaRef, &'p str)> {
         let (first, mut rest) = path.split_once('.')?;
         let mut written = first;
-        if ir.imports.iter().any(|i| i.alias.as_deref() == Some(first)) {
+        if imports
+            .list
+            .iter()
+            .any(|i| i.alias.as_deref() == Some(first))
+        {
             let (ty, after) = rest.split_once('.')?;
             written = &path[..first.len() + 1 + ty.len()];
             rest = after;
         }
-        let (module, ty) = self.imported_type(ir, written)?;
+        let (module, ty) = self.type_by(imports, written)?;
         Some((self.lookup_type(&module, &ty)?, rest))
     }
 

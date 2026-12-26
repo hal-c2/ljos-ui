@@ -158,6 +158,11 @@ impl Engine {
         None
     }
 
+    /// No script asks for an object.
+    pub(crate) fn caller(&self) -> Option<crate::Caller> {
+        None
+    }
+
     /// None: only a JS object has entries.
     pub fn js_object_entries(&self, _v: &Value) -> Vec<(String, Value)> {
         Vec::new()

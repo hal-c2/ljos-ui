@@ -1266,7 +1266,7 @@ impl LoadedFile {
         // touch does anyway.
         let reusable = self.text.get() == 0 && self.bytecode.is_none();
         if reusable && let Some((name, fns)) = js.loaded_module(&self.key, &self.ir.js.source) {
-            js.lines.borrow_mut().add(&name, &self.url, &self.ir);
+            js.lines.borrow_mut().add(&name, &self.url, &self.ir, false);
             return Ok(fns);
         }
         // Module names must be unique per host; the key is.
@@ -1284,7 +1284,9 @@ impl LoadedFile {
             engine.report_js_fault(&e, None);
             EngineError::js(e)
         })?;
-        js.lines.borrow_mut().add(&handle.name, &self.url, &self.ir);
+        js.lines
+            .borrow_mut()
+            .add(&handle.name, &self.url, &self.ir, self.text.get() != 0);
         // A module that names `Qt` has its own, which reads a relative
         // address from this file (incubator/dynamic.rs).
         if let Some(at) = handle.function(crate::incubator::dynamic::AT_EXPORT) {

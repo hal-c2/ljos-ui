@@ -383,3 +383,43 @@ Item {
     assert_eq!(text(&h, b, "title"), "B,B,undefined");
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
+
+/// The compiler cannot tell which name of the import a key is, so a
+/// singleton that reads by one is each window's if any of them may be.
+#[test]
+fn a_window_s_object_is_read_by_a_key_of_the_name_of_an_import() {
+    let h = with_types();
+    h.files(&[
+        (
+            "Theme",
+            r#"pragma Singleton
+import QtQuick
+import Repro as R
+QtObject {
+    property string key: "Document"
+    readonly property string title: R[key].title
+}
+"#,
+        ),
+        (
+            "Main",
+            r#"import QtQuick
+import Repro as R
+Item {
+    property string title: Theme.title
+    function name(t) { R.Document.title = t }
+}
+"#,
+        ),
+    ]);
+    let a = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    let b = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    for (root, name) in [(a, "A"), (b, "B")] {
+        h.engine
+            .invoke_by_name(root, "name", &[Value::from(name)])
+            .unwrap();
+    }
+    assert_eq!(text(&h, a, "title"), "A");
+    assert_eq!(text(&h, b, "title"), "B");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}

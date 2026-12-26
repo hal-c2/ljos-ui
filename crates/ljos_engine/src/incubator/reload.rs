@@ -1384,7 +1384,7 @@ impl Engine {
         if matches!(req.how, Initial::Created(None))
             && req.props.iter().any(|(n, _)| n.contains('.'))
         {
-            req.how = Initial::Created(self.js_origin().map(Box::new));
+            req.how = Initial::Created(self.caller().map(Box::new));
         }
         let mut record = req.copy();
         // What the component makes now; the job asking makes what it
