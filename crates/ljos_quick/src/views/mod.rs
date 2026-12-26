@@ -32,7 +32,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, Migrate, NodeId,
+    Atom, Cx, Engine, EngineError, Fresh, LjosObject, LjosType, LogLevel, MetaRef, Migrate, NodeId,
     ObjectId, QtObject, Value, Version, ViewDelegates, WriteKind, ljos_impl,
 };
 use rustc_hash::FxHashMap;
@@ -748,8 +748,10 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
         let generation = e.track_model(&model);
         e.untrack(|| {
             let rest = models::rest(delegate, generation, [Value::from(key.as_str())]);
-            if !seen.fresh(e, &model, rest) {
-                return;
+            match seen.fresh(e, &model, rest) {
+                Fresh::Same => return,
+                Fresh::Remade => {}
+                Fresh::Model => source.new_model.set(true),
             }
             let model = match keyed.model(e, &key, &model, delegate, Some(me), false) {
                 ljos_engine::Keyed::Updated => return,

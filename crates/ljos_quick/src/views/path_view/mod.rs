@@ -21,8 +21,8 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, LjosType, MetaBuilder, MetaRef, NodeId, ObjectId,
-    PropertyFlags, QtObject, TypeTag, Value, Version, ViewDelegates, ljos_impl,
+    Atom, Cx, Engine, EngineError, Fresh, LjosObject, LjosType, MetaBuilder, MetaRef, NodeId,
+    ObjectId, PropertyFlags, QtObject, TypeTag, Value, Version, ViewDelegates, ljos_impl,
 };
 
 use super::state::position_mode;
@@ -301,6 +301,9 @@ pub(crate) struct State {
     /// The view's first model was given: a later one starts from the first
     /// row.
     pub sourced: Cell<bool>,
+    /// Another model was given: the next pass tells `count` as part of the
+    /// change of `model`.
+    pub new_model: Cell<bool>,
     pub press: RefCell<Option<drag::Press>>,
     /// The press ([`crate::flickable::drag::press_serial`]) the view last
     /// watched on behalf of an item inside it.
@@ -479,8 +482,10 @@ fn start(cx: &Cx) -> Result<(), EngineError> {
         let delegate = e.get(me, PathView::DELEGATE).ok().flatten();
         let generation = e.track_model(&model);
         e.untrack(|| {
-            if !seen.fresh(e, &model, models::rest(delegate, generation, [])) {
-                return;
+            match seen.fresh(e, &model, models::rest(delegate, generation, [])) {
+                Fresh::Same => return,
+                Fresh::Remade => {}
+                Fresh::Model => source.new_model.set(true),
             }
             let model =
                 models::model_of(e, &model).unwrap_or_else(|| e.model_from_value(&model, Some(me)));

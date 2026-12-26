@@ -16,8 +16,9 @@ use std::ops::Range;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Cx, DelegateRows, Difference, Engine, EngineError, ItemModel, LjosList, LjosObject,
-    LjosType, MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, RowsEdit, Value, ljos_impl,
+    Atom, Cx, DelegateRows, Difference, Engine, EngineError, Fresh, ItemModel, LjosList,
+    LjosObject, LjosType, MetaRef, ModelChange, ObjectId, ObjectRows, QtObject, RowsEdit, Value,
+    ljos_impl,
 };
 
 use super::delegate_groups::{self, GroupState, count_of, index_of, strings_of};
@@ -723,9 +724,13 @@ impl DelegateModel {
                 _ => model.clone(),
             };
             let generation = e.track_model(&read);
-            let same = shown
-                .as_ref()
-                .is_some_and(|(s, g)| s.change_equals(&model) && *g == generation);
+            // A model in place of another; with a new generation it is the
+            // same one, made meanwhile.
+            let fresh = match &shown {
+                Some((s, _)) if !s.change_equals(&model) => Fresh::Model,
+                Some((_, g)) if *g == generation => Fresh::Same,
+                _ => Fresh::Remade,
+            };
             shown = Some((model.clone(), generation));
             if shown_filter != filter {
                 shown_filter.clone_from(&filter);
@@ -771,8 +776,10 @@ impl DelegateModel {
                     );
                 }
                 rows.set_component(e, delegate);
-                if !same {
-                    state.set_underlying(e, Some(e.model_from_value(&read, Some(me))));
+                if fresh != Fresh::Same {
+                    fresh.remake(e, me, DelegateModel::MODEL.index, || {
+                        state.set_underlying(e, Some(e.model_from_value(&read, Some(me))));
+                    });
                 }
             });
         })?;

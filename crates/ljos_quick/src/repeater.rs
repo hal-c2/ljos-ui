@@ -22,7 +22,7 @@ use std::collections::HashSet;
 use std::rc::Rc;
 
 use ljos_engine::{
-    DelegateHost, Delegates, Engine, EngineError, Keyed, KeyedSource, LjosObject, LogLevel,
+    DelegateHost, Delegates, Engine, EngineError, Fresh, Keyed, KeyedSource, LjosObject, LogLevel,
     ObjectId, PropIndex, RemovalOrder, Value, WriteKind, ljos_impl,
 };
 
@@ -331,10 +331,10 @@ impl Repeater {
             ];
             let fresh = e.untrack(|| seen.fresh(e, &model, rest));
             let remake = moved && !carried;
-            if !fresh && !remake {
+            if fresh == Fresh::Same && !remake {
                 return;
             }
-            e.untrack(|| {
+            let make = || {
                 let model = match keyed.model(e, &key, &model, delegate, Some(me), remake) {
                     Keyed::Updated => return,
                     Keyed::New(rows) => rows,
@@ -343,7 +343,8 @@ impl Repeater {
                 host.populating.set(true);
                 delegates.set_source(e, Some(model), delegate);
                 host.populating.set(false);
-            });
+            };
+            e.untrack(|| fresh.remake(e, me, Repeater::MODEL.index, make));
         })?;
         Ok(())
     }
