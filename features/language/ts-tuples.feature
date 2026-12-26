@@ -125,6 +125,40 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 2 errors
         """
 
+    # TypeScript: TS2322 at 17; 5 and 11 are accepted. What a target is known to be after the
+    # pattern is what the pattern gives it, whatever a default beside it writes there or to what
+    # the pattern is given.
+    Scenario: A default that writes another name leaves what the pattern gives its targets
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function late(): number {
+          let x: number | string
+          let unused: string;
+          [x, unused = (x = "s")] = [1, undefined]
+          return x
+        }
+        export function before(source: number | string): string {
+          let scratch: string
+          let result: number | string;
+          [scratch = (source = "changed"), result] = [undefined, source]
+          return result
+        }
+        export function first(): string {
+          let x: number | string
+          let u: string;
+          [u = (x = "s"), x] = [undefined, 1]
+          return x
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:17:3: error: this function returns a string; this gives it a number [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # TypeScript: TS2322 at 5, 6, 7, 8, 9, 11, 13 and 14, TS7015 at 10 and 12, TS2493 at 15.
     Scenario: An array, a tuple or a string read by a string key reads the member of that name
       Given the file "objects.ts" without its indentation:
