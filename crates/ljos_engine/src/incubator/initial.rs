@@ -605,6 +605,8 @@ impl Engine {
             let caller = self.asking_file(mode);
             // Qt 6.11: createObject asks the component's file too, and
             // incubateObject and Loader.setSource only the caller's.
+            // Where no file is known to be the caller's (native code made the
+            // call), the component's is the only one there is to ask.
             let own = caller.is_none() || matches!(mode, Mode::Created(_));
             let (ty, after) = caller
                 .and_then(|file| self.imported_path(&file.ir, name))
