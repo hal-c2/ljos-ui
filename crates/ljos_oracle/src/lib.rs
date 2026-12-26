@@ -876,8 +876,8 @@ impl TypeOracle for EngineOracle {
             || self.is_loadable(uri)
     }
 
-    fn built_in(&self, uri: &str, name: &str) -> Option<&str> {
-        QtTypeOracle.built_in(uri, name)
+    fn has_below(&self, uri: &str, name: &str) -> Option<&str> {
+        QtTypeOracle.has_below(uri, name)
     }
 
     fn is_built(&self, ty: EngineType) -> bool {

@@ -134,6 +134,14 @@ pub(crate) fn register(engine: &Engine) {
         AnchorAnimation, ParentAnimation, SpringAnimation, Animator, OpacityAnimator, XAnimator,
         YAnimator, ScaleAnimator, RotationAnimator, UniformAnimator, Vector3dAnimation,
     ]));
+    // Qt has the curves' names in its builtins, so a file that imports
+    // `QtQml` alone has them too.
+    engine.register_type_as(
+        "QtQml",
+        ljos_engine::Version::new(2, 0),
+        "Easing",
+        ljos_engine::MetaRef::Static(Easing::static_meta()),
+    );
     // A transition's animations are made when it first runs, in Qt: what
     // they are given is not worked out before then.
     engine.register_deferred_contents(Transition::static_meta());

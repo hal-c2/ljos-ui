@@ -415,3 +415,19 @@ Feature: A member of a type is the same however it is named
         """
       When the method "look" of "root" is called
       Then the property "after" of "root" is [4, 4, 4, 5, 5, 5]
+
+  Rule: Easing is of QtQml as well as of QtQuick
+
+    Scenario: A file that imports QtQml alone has its keys
+      Given the QML:
+        """qml
+        import QtQml
+        import QtQml as M
+        QtObject {
+          objectName: "root"
+          property string key: "OutCubic"
+          property var keys: [Easing.OutCubic, Easing[key], M.Easing.OutCubic, M["Easing"][key]]
+        }
+        """
+      Then the property "keys" of "root" is [6, 6, 6, 6]
+      And the log has no warnings

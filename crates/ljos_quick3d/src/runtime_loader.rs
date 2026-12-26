@@ -25,7 +25,7 @@ use crate::space::to_value;
 /// its `.mtl` files and their pictures), as children of this node.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(
-    module = "QtQuick3D",
+    module = "QtQuick3D.AssetUtils",
     name = "RuntimeLoader",
     extends = Node,
     enums = loader_enums

@@ -67,6 +67,24 @@ Feature: Checking files on a machine that has no Qt
         1 files, 0 errors, 0 warnings
         """
 
+    # Qt has `Easing` in QtQml, which QtQuick brings.
+    Scenario: An easing curve in a file that imports QtQml alone has nothing to report
+      Given the file "Main.qml":
+        """qml
+        import QtQml
+        import QtQml as M
+        QtObject {
+          property int dotted: Easing.OutCubic
+          property int named: M.Easing.OutCubic
+          property int read: M["Easing"]["OutCubic"]
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
     Scenario: A model with its rows and a handler of another object's signal have nothing to report
       Given the file "Main.qml":
         """qml
@@ -405,6 +423,35 @@ Feature: Checking files on a machine that has no Qt
       Then the check reports:
         """
         1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: Such a type is not one of the module above, and the error names the import that has it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          RuntimeLoader { }
+          Node { }
+        }
+        """
+      And the file "Behind.qml":
+        """qml
+        import QtQuick
+        import QtQuick3D as Q
+        Q.View3D {
+          Q.RuntimeLoader { }
+          RuntimeLoader { }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Behind.qml:4:11: error: `Q.RuntimeLoader` is not a type of anything the file imports; `import QtQuick3D.AssetUtils` has it [unknown-type]
+        Behind.qml:5:11: error: `RuntimeLoader` is not a type of anything the file imports [unknown-type]
+        Main.qml:4:11: error: `RuntimeLoader` is not a type of anything the file imports; `import QtQuick3D.AssetUtils` has it [unknown-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
         """
 
     Scenario: A type of such a module that stands in is told once, where it is first written

@@ -26,6 +26,7 @@ Feature: Picking a model a RuntimeLoader loaded
       """qml
       import QtQuick
       import QtQuick3D
+      import QtQuick3D.AssetUtils
       Rectangle {
         objectName: "root"; width: 200; height: 200; color: "black"
         property string hit: ""

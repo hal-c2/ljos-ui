@@ -223,7 +223,6 @@ pub fn register(engine: &Engine) {
         Repeater3D,
         Loader3D,
         ResourceLoader,
-        RuntimeLoader,
         Instancing,
         InstanceList,
         InstanceListEntry,
@@ -233,9 +232,12 @@ pub fn register(engine: &Engine) {
         Joint,
         item::QuaternionAnimation,
     ]);
-    // Ljós's name holds the very list Qt's does, so the two cannot drift apart.
-    let ljos_names = ljos::ljos_engine::ModuleDef::new("Ljos.Scene3D", "1.0", qt.types.clone());
+    let assets = ljos::module!("QtQuick3D.AssetUtils" 6.0 => [RuntimeLoader]);
+    // Ljós's name holds the very lists Qt's two do, so they cannot drift apart.
+    let types = [qt.types.as_slice(), &assets.types].concat();
+    let ljos_names = ljos::ljos_engine::ModuleDef::new("Ljos.Scene3D", "1.0", types);
     engine.register_module(qt);
+    engine.register_module(assets);
     engine.register_module(ljos_names);
     helpers::register(engine);
     debug::register(engine);

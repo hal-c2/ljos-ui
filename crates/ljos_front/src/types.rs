@@ -312,10 +312,9 @@ impl<'p, O: TypeOracle> Types<'p, O> {
 
     /// Every type the file has behind the import name `alias` (`import
     /// QtQuick as Q`, `import "kit" as Kit`, `import * as Kit from
-    /// "./Kit.ljos"`), by its name and in the names' order: what
-    /// [`find`](Self::find) gives for `alias.Name`, of every `Name` there
-    /// is. A name of a module that only stands in is not known to be one
-    /// of its types, so it is left out.
+    /// "./Kit.ljos"`), sorted by name: what [`find`](Self::find) gives for
+    /// `alias.Name`, of every `Name` there is. A name of a module that only
+    /// stands in is not known to be one of its types, so it is left out.
     pub fn types_behind(&self, alias: &str) -> Vec<(String, Found<O::Type>)> {
         let Some(summary) = self.project.summary(self.file) else {
             return Vec::new();
@@ -379,17 +378,11 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         match source {
             Source::Module(uri) if self.oracle.stands_in(uri) && !self.project.has_module(uri) => {
                 // Of a module the runtime has only part of, what it has is
-                // itself, here or in the module it builds it in.
+                // itself.
                 let built = self
                     .oracle
                     .module_type(uri, name)
-                    .filter(|ty| self.oracle.is_built(*ty))
-                    .or_else(|| {
-                        let home = self.oracle.built_in(uri, name)?;
-                        self.oracle
-                            .module_type(home, name)
-                            .filter(|ty| self.oracle.is_built(*ty))
-                    });
+                    .filter(|ty| self.oracle.is_built(*ty));
                 if built.is_none() {
                     stand_in.get_or_insert(uri);
                 }
@@ -586,7 +579,29 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 imports::listed(&imports::exports(self.project, &file))
             );
         }
-        crate::oracle::unknown_type(self.oracle, &written)
+        let unknown = crate::oracle::unknown_type(self.oracle, &written);
+        match self.module_to_import(parts) {
+            Some(uri) => format!("{unknown}; `import {uri}` has it"),
+            None => unknown,
+        }
+    }
+
+    /// Where Qt has the unknown type `parts` when it is in a module of its
+    /// own below the one the file imports it from: `QtQuick3D.AssetUtils`
+    /// for the `RuntimeLoader` of a file that imports `QtQuick3D`.
+    fn module_to_import(&self, parts: &[&str]) -> Option<&str> {
+        let (name, alias) = match parts {
+            [name] => (name, None),
+            [alias, name] => (name, Some(*alias)),
+            _ => return None,
+        };
+        let imports = self.project.summary(self.file)?.imports.iter();
+        imports
+            .filter(|import| import.alias.as_deref() == alias)
+            .find_map(|import| match &import.source {
+                Source::Module(uri) => self.oracle.has_below(uri, name),
+                Source::Path(_) => None,
+            })
     }
 
     /// The warning for an object of the type `parts` that is a file beside

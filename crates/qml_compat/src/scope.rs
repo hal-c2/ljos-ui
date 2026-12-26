@@ -73,11 +73,10 @@ impl Place {
         Place { own: true, line }
     }
 
-    /// That of `name` in the import `line` of the module `module`; one
-    /// nothing describes brings nothing the pass knows of.
-    fn of(module: Option<&qt_types::Module>, name: &str, line: usize) -> Place {
+    /// That of `name` in the import `line` of the module `module`.
+    fn of(module: &qt_types::Module, name: &str, line: usize) -> Place {
         Place {
-            own: module.is_none_or(|module| !module.only_brings(name)),
+            own: !module.only_brings(name),
             line,
         }
     }
@@ -791,7 +790,7 @@ impl<'s> Scope<'s> {
         self.imports.iter().enumerate().any(|(line, import)| {
             let (place, described) = match import {
                 Import::Unread(Some(module)) if module.type_named(name).is_some() => {
-                    (Place::of(Some(module), name, line), true)
+                    (Place::of(module, name, line), true)
                 }
                 Import::Unread(None) => (Place::own(line), false),
                 _ => return false,
@@ -820,7 +819,7 @@ impl<'s> Scope<'s> {
             .filter_map(|(line, import)| match import {
                 Import::AsWritten(module) => module
                     .type_named(name)
-                    .map(|ty| (Place::of(Some(module), name, line), *module, ty)),
+                    .map(|ty| (Place::of(module, name, line), *module, ty)),
                 _ => None,
             })
             .max_by_key(|(place, _, _)| *place)
@@ -845,7 +844,7 @@ impl<'s> Scope<'s> {
             .enumerate()
             .filter_map(|(line, under)| match under {
                 Under::AsWritten(module) => module.type_named(name).map(|ty| {
-                    let place = Place::of(Some(module), name, line);
+                    let place = Place::of(module, name, line);
                     (place, Ty::AsWritten(ty))
                 }),
                 Under::Native(uri) => self
@@ -1093,7 +1092,7 @@ impl<'s> Scope<'s> {
                 Qt::Window => Some(Place { own: false, line }),
                 Qt::Quick | Qt::Qml | Qt::Models => {
                     let module = qt_types::module(row.uri)?;
-                    module.has(ty).then(|| Place::of(Some(module), name, line))
+                    module.has(ty).then(|| Place::of(module, name, line))
                 }
                 _ => None,
             });
@@ -1103,12 +1102,7 @@ impl<'s> Scope<'s> {
             .filter(|(_, row)| group.contains(&row.qt))
             .filter_map(|(line, row)| {
                 let ty = self.modules.qt(row.qt)?.type_named(name)?;
-                let module = qt_types::module(row.uri);
-                // Described by the module Ljós builds it in: only what it
-                // builds there is the module's.
-                if module.is_none() && qt_types::built_in(row.uri, name).is_none() {
-                    return None;
-                }
+                let module = qt_types::module(row.uri)?;
                 Some((row.qt, ty, Some(Place::of(module, name, line))))
             })
             .max_by_key(|(_, _, place)| *place)

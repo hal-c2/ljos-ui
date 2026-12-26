@@ -65,9 +65,7 @@ pub fn derive(module: &str, type_name: &str, member: Option<&str>) -> Option<Led
         scenarios: Vec::new(),
     };
     let own = own();
-    // Of a module Ljós builds part of, the type may be in another of its own.
-    let home = qt_types::built_in(module, type_name).unwrap_or(module);
-    let ours = own.type_named(home, type_name);
+    let ours = own.type_named(module, type_name);
     let not_built = |kind| {
         let why = is_not_built(module).then(|| not_built_reason(module))?;
         Some(row(kind, ApiStatus::Unsupported, &why))
@@ -833,9 +831,8 @@ mod tests {
         assert!(derive("QtQuick", "Drag", Some("hotSpot.nowhere")).is_none());
     }
 
-    /// Its row is of the module that was asked for.
     #[test]
-    fn a_type_ljos_builds_in_another_module_is_supported() {
+    fn a_runtime_loader_is_supported_in_the_module_qt_has_it_in() {
         for member in [None, Some("source")] {
             let row = derive("QtQuick3D.AssetUtils", "RuntimeLoader", member).unwrap();
             assert_eq!(
