@@ -14,7 +14,6 @@
 //!   told next.
 
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// A setting that holds while something runs, and goes back however that
@@ -64,9 +63,11 @@ pub trait Page<Id, V> {
     fn told(&self, id: Id, told: Told<V>);
 }
 
-type Batch<Id, T> = VecDeque<(Id, T)>;
+type Batch<Id, T> = Vec<(Id, T)>;
 
-/// What waits, and what is being told of it, by the flushes under way.
+/// What waits, and what is being told of it, by the flushes under way. Those
+/// batches are kept last first, to hand out from the end: every module links
+/// this, and a `VecDeque` is more code than one `reverse`.
 #[derive(Debug)]
 struct Queue<Id, T> {
     waiting: RefCell<Batch<Id, T>>,
@@ -85,7 +86,12 @@ struct Going<'a, Id, T> {
 impl<Id, T> Drop for Going<'_, Id, T> {
     fn drop(&mut self) {
         let left = self.queue.going.borrow_mut().pop();
-        if let Some(left) = left.filter(|left| !left.is_empty()) {
+        // Where a panic ends the program, as on the web, nothing is ever
+        // left, and no module links what puts it back.
+        if cfg!(panic = "unwind")
+            && let Some(mut left) = left.filter(|left| !left.is_empty())
+        {
+            left.reverse();
             (self.before)(left, &mut self.queue.waiting.borrow_mut());
         }
     }
@@ -94,7 +100,7 @@ impl<Id, T> Drop for Going<'_, Id, T> {
 impl<Id, T> Queue<Id, T> {
     const fn new() -> Self {
         Self {
-            waiting: RefCell::new(VecDeque::new()),
+            waiting: RefCell::new(Vec::new()),
             going: RefCell::new(Vec::new()),
         }
     }
@@ -106,7 +112,8 @@ impl<Id, T> Queue<Id, T> {
     /// Hands out what waits now. Nothing is borrowed meanwhile, so `tell`
     /// may add to it, drop from it, and hand out what it added itself.
     fn each(&self, before: fn(Batch<Id, T>, &mut Batch<Id, T>), mut tell: impl FnMut(Id, T)) {
-        let batch = self.waiting.take();
+        let mut batch = self.waiting.take();
+        batch.reverse();
         self.going.borrow_mut().push(batch);
         let going = Going {
             queue: self,
@@ -114,7 +121,7 @@ impl<Id, T> Queue<Id, T> {
             before,
         };
         loop {
-            let next = self.going.borrow_mut()[going.level].pop_front();
+            let next = self.going.borrow_mut()[going.level].pop();
             let Some((id, what)) = next else { break };
             tell(id, what);
         }
@@ -202,7 +209,7 @@ impl<Id: Copy + PartialEq, V> Tells<Id, V> {
     /// Gives `what` back when it is to be done now, as no effect runs.
     pub fn later(&self, id: Id, what: Later<V>) -> Option<Later<V>> {
         if self.reading.get() {
-            self.later.waiting.borrow_mut().push_back((id, what));
+            self.later.waiting.borrow_mut().push((id, what));
             return None;
         }
         if let Later::Set(name, _) = &what {
@@ -220,7 +227,7 @@ impl<Id: Copy + PartialEq, V> Tells<Id, V> {
                 properties: Vec::new(),
                 signals: Vec::new(),
             };
-            pending.push_back((id, told));
+            pending.push((id, told));
             pending.len() - 1
         });
         f(&mut pending[at].1);
@@ -279,7 +286,7 @@ impl<Id: Copy + PartialEq, V> Tells<Id, V> {
                     told.properties.extend(newer.properties);
                     told.signals.extend(newer.signals);
                 }
-                None => left.push_back((id, newer)),
+                None => left.push((id, newer)),
             }
         }
         *waiting = left;
