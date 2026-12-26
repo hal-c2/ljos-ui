@@ -252,3 +252,34 @@ Feature: A member of a type is the same however it is named, in everything Ljós
         1 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
+
+    Scenario: A key an enum does not have is refused, however it is read
+      Given the file "Badge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          enum Tone { Quiet, Loud }
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Ui as Ui
+        Item {
+          function had(): int { return ListView.PositionMode.Contain + Ui.ListView["PositionMode"]["Contain"] + Badge.Tone.Loud }
+          function dotted() { console.log(ListView.PositionMode.Nowhere) }
+          function named() { console.log(ListView["PositionMode"]["Nowhere"]) }
+          function behind() { console.log(Ui.ListView.PositionMode.Nowhere) }
+          function own() { console.log(Badge.Tone.Nowhere) }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:5:65: error: `Nowhere` has no type: the enum ListView.PositionMode has no key of that name [ts-no-any]
+        Gauge.ljos:6:67: error: `Nowhere` has no type: the enum ListView.PositionMode has no key of that name [ts-no-any]
+        Gauge.ljos:7:68: error: `Nowhere` has no type: the enum ListView.PositionMode has no key of that name [ts-no-any]
+        Gauge.ljos:8:51: error: `Nowhere` has no type: the enum Badge.Tone has no key of that name [ts-no-any]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
