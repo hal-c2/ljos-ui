@@ -988,8 +988,9 @@ impl Engine {
             });
             if f.given.is_empty() {
                 self.set_context_slots(f.ctx, &inst);
+            } else {
+                self.set_context_instance(f.ctx, &inst);
             }
-            self.set_context_file(f.ctx, &inst.file.url);
             if let Some(&root) = inst.objects.first() {
                 self.set_context_root(f.ctx, root);
                 self.note_library_root(root, &inst.file.url);
@@ -2291,21 +2292,6 @@ impl Engine {
         if let Some(prop) = self.find_property(obj, &dotted) {
             return Ok(Target { obj, prop });
         }
-        // `frame.color` where `frame` is an alias of `box.border`: the
-        // member is the group's, on the object the alias leads to.
-        if let Some((target, held, group)) = self.aliased_property(from, obj, &path[0]) {
-            // By its name another property may be found there than the one
-            // the alias leads to.
-            if self.has_shadowed(target)
-                && let Some(held) = self.untrack(|| self.read(target, held)).as_object()
-            {
-                return self.member_target(from, held, &path[1..], name);
-            }
-            let mut through = vec![ljos_ir::Text::from(&*group)];
-            through.extend_from_slice(&path[1..]);
-            return self.member_target(from, target, &through, name);
-        }
-        self.make_when_reached(obj, path);
         let unknown = |cur: ObjectId| EngineError::UnknownProperty {
             ty: self
                 .meta_of(cur)
@@ -2313,6 +2299,28 @@ impl Engine {
                 .unwrap_or_default(),
             name: dotted.clone(),
         };
+        // `frame.color` where `frame` is an alias of `box.border`: the
+        // member is the group's, on the object the alias leads to.
+        if let Some((target, held, group)) = self.aliased_property(from, obj, &path[0]) {
+            let mut through = vec![ljos_ir::Text::from(&*group)];
+            // By its name another property may be found there than the one
+            // the alias leads to, so an object is gone through by what that
+            // one holds, and where it holds none there is nothing to give a
+            // value to.
+            if self.has_shadowed(target)
+                && !self
+                    .property_flags(target, held)
+                    .contains(PropertyFlags::GROUP)
+            {
+                self.make_when_reached(target, &through);
+                let held = (self.untrack(|| self.read(target, held)).as_object())
+                    .ok_or_else(|| unknown(target))?;
+                return self.member_target(from, held, &path[1..], name);
+            }
+            through.extend_from_slice(&path[1..]);
+            return self.member_target(from, target, &through, name);
+        }
+        self.make_when_reached(obj, path);
         let mut cur = obj;
         // The segments read so far that name no object yet: a group of
         // `cur`'s own, whose members are written dotted (`up.indicator` of

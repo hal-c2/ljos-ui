@@ -2312,7 +2312,7 @@ impl Engine {
                     // file gives it a value in its place.
                     if t.obj == id
                         && old.is_some_and(|old| self.reload_meant_another(&inst, old, id, t.prop))
-                        && !in_place::gives(given, &written)
+                        && !in_place::covers(given, &written)
                     {
                         continue;
                     }

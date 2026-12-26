@@ -323,6 +323,9 @@ impl InterruptState {
     }
 }
 
+/// A method of an object by its number, as scripts have it.
+type KeptMethod = (u32, Persistent<Function<'static>>);
+
 pub(crate) struct HostState {
     fns: RefCell<SlotMap<FnId, FnEntry>>,
     /// Prototype per registered type, indexed by [`HostTypeId`]; None
@@ -334,6 +337,12 @@ pub(crate) struct HostState {
     /// Engine-owned wrappers. Kept strongly so identity is stable and so the
     /// Engine decides when a wrapper may die ([`JsHost::drop_wrapper`]).
     wrappers: RefCell<FxHashMap<u64, Kept>>,
+    /// The methods read off each object by a name that is a property to
+    /// some file ([`TypeDef::shadowed`]), by their number: no wrapper can
+    /// keep them ([`keep_method`]), and each is one function to whoever
+    /// reads it. They hold numbers only ([`make_method`]), so none keeps
+    /// its object.
+    methods: RefCell<FxHashMap<u64, Vec<KeptMethod>>>,
     host: RefCell<Option<Rc<dyn HostObjects>>>,
     released: Rc<RefCell<Vec<u64>>>,
     /// The objects scripts own ([`JsHost::give_to_script`]), each with
@@ -1258,9 +1267,35 @@ impl<'js> Scope<'js> {
         self.instantiate_as(obj, ty, release_queue, named)
     }
 
+    /// The method `method` of `obj`, the same function each time
+    /// ([`HostState::methods`]).
+    fn method_of(
+        &self,
+        obj: u64,
+        method: u32,
+        copied: u32,
+        name: &str,
+    ) -> rquickjs::Result<Function<'js>> {
+        let kept = {
+            let methods = self.state.methods.borrow();
+            let of = methods.get(&obj).into_iter().flatten();
+            let mut found = of.filter(|(m, _)| *m == method);
+            found.next().map(|(_, f)| f.clone())
+        };
+        if let Some(f) = kept {
+            return f.restore(&self.ctx);
+        }
+        let f = make_method(&self.ctx, obj, method, copied, name)?;
+        let kept = Persistent::save(&self.ctx, f.clone());
+        let mut methods = self.state.methods.borrow_mut();
+        methods.entry(obj).or_default().push((method, kept));
+        Ok(f)
+    }
+
     /// `obj` with the entries of the type `ty` in place of those of its
-    /// own: for the script it is handed to, and not the wrapper `obj` is
-    /// everywhere else (`===` tells the two apart).
+    /// own, for code to read bare names on. It is no value for a script to
+    /// have: `===` would tell it from the wrapper `obj` is everywhere else,
+    /// which is what a function called on it has as its `this`.
     pub fn wrap_as(&self, obj: u64, ty: HostTypeId) -> rquickjs::Result<JsValue> {
         let o = self.instantiate_as(obj, ty, None, None)?;
         Ok(JsValue::Handle(self.keep(o.into_value())))
@@ -1938,6 +1973,7 @@ impl Drop for JsHost {
         self.state.types.borrow_mut().clear();
         self.state.listings.borrow_mut().clear();
         self.state.wrappers.borrow_mut().clear();
+        self.state.methods.borrow_mut().clear();
         self.state.handles.borrow_mut().clear();
         self.state.by_object.borrow_mut().clear();
         self.state.color.borrow_mut().take();
@@ -2109,6 +2145,7 @@ impl JsHost {
                 rquickjs::qjs::JS_GetRuntime(raw.as_ptr()),
                 &answer::EXOTIC,
                 answer::own_flags,
+                answer::as_this,
             )
         }
         .ok_or(rquickjs::Error::Allocation)?;
@@ -2127,6 +2164,7 @@ impl JsHost {
             types: RefCell::default(),
             listings: RefCell::default(),
             wrappers: RefCell::default(),
+            methods: RefCell::default(),
             host: RefCell::default(),
             released: Rc::default(),
             owned: RefCell::default(),
@@ -2767,7 +2805,7 @@ impl JsHost {
                 unsafe {
                     let atom =
                         rquickjs::qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
-                    listing.shadowed.push(atom);
+                    listing.shadowed.push((atom, name.as_str().into()));
                     rquickjs::qjs::JS_FreeAtom(raw, atom);
                 }
             }
@@ -2865,7 +2903,8 @@ impl JsHost {
     pub fn drop_wrapper(&self, obj: u64) -> bool {
         self.state.owned.borrow_mut().remove(&obj);
         let dropped = self.state.wrappers.borrow_mut().remove(&obj).is_some();
-        if dropped {
+        let methods = self.state.methods.borrow_mut().remove(&obj).is_some();
+        if dropped || methods {
             self.state.let_go.set(true);
         }
         dropped
@@ -3816,21 +3855,21 @@ const ASKED_THROUGH: i32 = 64;
 
 /// The property `name` is, on the wrapper `this` of the object `id`, to
 /// the script that is running, where that is not what the type has by the
-/// name ([`HostObjects::seen`]).
+/// name ([`HostObjects::seen`]). An error is pending when there is no room
+/// for the name of a script: which property it is is then not known.
 ///
 /// # Safety
-/// A live context, `this` a wrapper and `name` an atom of the runtime.
+/// A live context and `this` a wrapper.
 pub(crate) unsafe fn prop_seen(
     raw: *mut rquickjs::qjs::JSContext,
     this: rquickjs::qjs::JSValue,
     id: u64,
-    name: rquickjs::qjs::JSAtom,
-) -> Option<Slot> {
+    name: &str,
+) -> Result<Option<Slot>, ()> {
     use rquickjs::qjs;
     // SAFETY: as the caller's.
-    unsafe {
+    let seen = unsafe {
         raw_plain(raw, this, Some(id), |_, host, id| {
-            let name = atom_text(raw, name)?;
             for level in 0..ASKED_THROUGH {
                 // None for a native function, and past the last call.
                 let at = qjs::JS_GetScriptOrModuleName(raw, level);
@@ -3839,25 +3878,29 @@ pub(crate) unsafe fn prop_seen(
                 }
                 let module = atom_text(raw, at);
                 qjs::JS_FreeAtom(raw, at);
-                match host.seen(id, &name, &module?) {
+                let Some(module) = module else {
+                    return Some(Err(()));
+                };
+                match host.seen(id, name, &module) {
                     Seen::Elsewhere => {}
                     Seen::AsEveryone => return None,
                     Seen::Property { id: prop, writable } => {
-                        return Some(Slot::Prop {
+                        return Some(Ok(Slot::Prop {
                             prop,
                             writable,
                             part: false,
-                        });
+                        }));
                     }
                 }
             }
             None
         })
-    }
+    };
+    seen.transpose()
 }
 
-/// The text of `atom`. None when the heap has no room for it, which is not
-/// left pending: the read that follows meets it itself.
+/// The text of `atom`. None when the heap has no room for it, with
+/// QuickJS's exception left pending.
 ///
 /// # Safety
 /// A live context and an atom of its runtime.
@@ -3871,7 +3914,6 @@ unsafe fn atom_text(
         let mut len = std::mem::MaybeUninit::uninit();
         let text = qjs::JS_AtomToCStringLen(raw, len.as_mut_ptr(), atom);
         if text.is_null() {
-            qjs::JS_FreeValue(raw, qjs::JS_GetException(raw));
             return None;
         }
         let bytes = std::slice::from_raw_parts(text.cast::<u8>(), len.assume_init() as usize);
@@ -4136,7 +4178,10 @@ unsafe extern "C" fn raw_global(
 /// A method reads as a function bound to its object, as QML methods are:
 /// `Qt.callLater(obj.method)` and `sig.connect(obj.method)` keep the
 /// object. The bound function is made on first read and kept on the
-/// wrapper, so reads compare equal (`disconnect(obj.method)` works).
+/// wrapper, so reads compare equal (`disconnect(obj.method)` works). A view
+/// of the object ([`HostWrapper::is_view`]) gives what the wrapper has, and
+/// a name no wrapper can keep is kept by the host for both
+/// ([`HostState::methods`]).
 fn install_method<'js>(
     proto: &Object<'js>,
     state: Weak<HostState>,
@@ -4148,6 +4193,19 @@ fn install_method<'js>(
         move |ctx: Ctx<'js>, This(this): This<Value<'js>>| -> rquickjs::Result<Value<'js>> {
             let id = this_id(&ctx, &this)?;
             let (scope, host) = callback_scope(&ctx, &state)?;
+            let view = is_view(scope.state.wrapper_class, &this);
+            let own = if view {
+                scope.wrapper(id)?.into_value()
+            } else {
+                this.clone()
+            };
+            if is_shadowed(&ctx, scope.state.wrapper_class, &own, &key)? {
+                let kept = scope.method_of(id, method, copied, &key)?;
+                return Ok(kept.into_value());
+            }
+            if view {
+                return own.get::<Object<'js>>()?.get(key.as_str());
+            }
             // What the getter gives is the object's from now on, unless the
             // host says it may give another later.
             let (f, keep) = match host.method_face(&scope, id, method) {
@@ -4164,8 +4222,9 @@ fn install_method<'js>(
 
 /// Keeps the method `f` on the wrapper `this` for its next read, as the
 /// property its type's slot says it is (`Slot::own_flags`). An object the
-/// script made inextensible keeps none and is asked each time, and so is
-/// one whose name is a property to another file ([`TypeDef::shadowed`]).
+/// script made inextensible keeps none and is asked each time. A name that
+/// is a property to another file ([`TypeDef::shadowed`]) is not for here:
+/// what a wrapper keeps is found before its type is asked.
 fn keep_method<'js>(
     ctx: &Ctx<'js>,
     this: &Value<'js>,
@@ -4183,14 +4242,6 @@ fn keep_method<'js>(
         if atom == qjs::JS_ATOM_NULL {
             return Err(rquickjs::Error::Exception);
         }
-        // What a wrapper keeps is found before its type is asked, by the
-        // file to which the name is a property too.
-        if raw_state(raw)
-            .is_some_and(|st| answer::is_shadowed(st.wrapper_class, this.as_raw(), atom))
-        {
-            qjs::JS_FreeAtom(raw, atom);
-            return Ok(());
-        }
         let kept = qjs::JS_DefinePropertyValue(
             raw,
             this.as_raw(),
@@ -4205,6 +4256,41 @@ fn keep_method<'js>(
         return Err(rquickjs::Error::Exception);
     }
     Ok(())
+}
+
+/// Whether `v` is a wrapper of `class` that is a view of its object.
+fn is_view(class: rquickjs::qjs::JSClassID, v: &Value<'_>) -> bool {
+    // SAFETY: the value is live; the opaque of the class is a live
+    // `HostWrapper`, or null.
+    unsafe {
+        rquickjs::qjs::JS_GetOpaque(v.as_raw(), class)
+            .cast::<HostWrapper>()
+            .as_ref()
+            .is_some_and(HostWrapper::is_view)
+    }
+}
+
+/// Whether `name` is not one member of the wrapper `v` to every script
+/// ([`TypeDef::shadowed`]).
+fn is_shadowed(
+    ctx: &Ctx<'_>,
+    class: rquickjs::qjs::JSClassID,
+    v: &Value<'_>,
+    name: &str,
+) -> rquickjs::Result<bool> {
+    use rquickjs::qjs;
+    let raw = ctx.as_raw().as_ptr();
+    // SAFETY: the context is alive and entered, and the class its
+    // runtime's; the atom is freed after its use.
+    unsafe {
+        let atom = qjs::JS_NewAtomLen(raw, name.as_ptr().cast(), name.len() as _);
+        if atom == qjs::JS_ATOM_NULL {
+            return Err(rquickjs::Error::Exception);
+        }
+        let shadowed = answer::is_shadowed(class, v.as_raw(), atom);
+        qjs::JS_FreeAtom(raw, atom);
+        Ok(shadowed)
+    }
 }
 
 /// A method bound to the object `id`: plain C, as a global host function
@@ -5092,14 +5178,20 @@ pub(crate) struct Listing {
     engine_owned: bool,
     /// [`HostWrapper::named`], in the list of a wrapper that has one.
     pub(crate) named: Option<u32>,
-    /// [`TypeDef::shadowed`], as the atoms the prototype's entries keep.
-    pub(crate) shadowed: Vec<rquickjs::qjs::JSAtom>,
+    /// [`TypeDef::shadowed`], by the atoms the prototype's entries keep.
+    pub(crate) shadowed: Vec<(rquickjs::qjs::JSAtom, Box<str>)>,
 }
 
 impl Listing {
     /// Whether the type or one it extends has a member `name`.
     fn names(&self, name: &str) -> bool {
         self.props.iter().chain(&self.members).any(|n| n == name)
+    }
+
+    /// The name `atom` is, when that is one of [`Listing::shadowed`].
+    pub(crate) fn shadowed_name(&self, atom: rquickjs::qjs::JSAtom) -> Option<&str> {
+        let found = self.shadowed.iter().find(|(a, _)| *a == atom);
+        found.map(|(_, name)| &**name)
     }
 
     /// Fills `order` from the names and what their slots say of them. A

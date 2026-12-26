@@ -42,7 +42,7 @@ PanelForm {
 }
 ```
 
-A file built on another one can declare a property under a name the other file already uses. The object then has both properties. Code in the first file keeps reading and writing its own; the second file, and everything that uses it, gets the new one. A function or a signal the second file declares again is different: it replaces the first file's, for both files.
+A file built on another one can declare a property under a name the other file already uses. The object then has both properties. Code in the first file keeps reading and writing its own; the second file, and everything that uses it, gets the new one. That holds for a name the first file uses for a property. A function or a signal of the first file is replaced instead: whatever the second file declares under its name, a property too, is what both files find.
 
 ## Inline components
 

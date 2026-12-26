@@ -23,7 +23,7 @@ use super::Instance;
 use crate::atom::Atom;
 #[cfg(feature = "js")]
 use crate::collections::HashSet;
-use crate::context::Context;
+use crate::context::{Context, IdSlots, MadeFor};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId, PropIndex, SignalIndex};
@@ -51,7 +51,7 @@ pub(crate) fn inline(def: &ComponentDef) -> Option<Option<&str>> {
 impl Instance {
     /// The inline component this is an instance of, or `None` for its file;
     /// nothing for a template, which is no type of its own.
-    fn inline(&self) -> Option<Option<&str>> {
+    pub(crate) fn inline(&self) -> Option<Option<&str>> {
         inline(self.file.ir.component(self.comp))
     }
 
@@ -86,11 +86,10 @@ impl Instance {
 /// The type that the file `ctx` is made for sees its root `obj`, an object
 /// of the type `meta`, as.
 fn root_level<'m>(ctx: &Context, obj: ObjectId, meta: &'m MetaObject) -> Option<&'m MetaObject> {
-    match (&ctx.slots, &ctx.file) {
-        (Some(s), _) => s.0.level(obj, meta),
-        // Its ids were written down one by one.
-        (None, Some(url)) => meta.only_level(url),
-        (None, None) => None,
+    match &ctx.made {
+        MadeFor::Slots(IdSlots(inst)) => inst.level(obj, meta),
+        MadeFor::Noted(noted) => meta.level(&noted.file, noted.inline.as_ref()?.as_deref()),
+        MadeFor::NoInstance => None,
     }
 }
 

@@ -106,7 +106,7 @@ fn s0_f0(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                 let l4 = {
                     let l2 = s0_c0(f)?;
                     let l3 = rt::Value::Real(1.0_f64);
-                    f.index(&l2, &l3)?
+                    f.script().index(&l2, &l3)?
                 };
                 if rt::make::nullish(&l4) {
                     rt::Value::Real(150.0_f64)
@@ -131,7 +131,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
             let l4 = {
                 let l2 = l1.clone();
                 let l3 = rt::Value::Real(1.0_f64);
-                f.call(&l2, "toFixed", &[l3], true)?
+                f.script().call(&l2, "toFixed", &[l3], true)?
             };
             let l5 = rt::make::text(" ");
             f.bin(rt::BinaryOp::Add, &l4, &l5)?
@@ -183,7 +183,7 @@ fn s0_f4(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
         let l5 = {
             let l2 = l1.clone();
             let l3 = rt::Value::Real(0.0_f64);
-            f.index(&l2, &l3)?
+            f.script().index(&l2, &l3)?
         };
         if rt::make::nullish(&l5) {
             {

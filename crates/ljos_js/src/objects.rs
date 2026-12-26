@@ -431,6 +431,8 @@ pub(crate) struct HostWrapper {
     pub(crate) id: u64,
     /// Where its collection is told. The cache keeps an Engine-owned
     /// wrapper alive, so it is collected only once the cache dropped it.
+    /// None for a second wrapper of the object, one made for a name or a
+    /// view ([`HostWrapper::is_view`]).
     pub(crate) release_queue: Option<Rc<RefCell<Vec<u64>>>>,
     /// Its type's names, which it answers for (host/answer.rs).
     pub(crate) listing: Option<Rc<crate::host::Listing>>,
@@ -442,6 +444,13 @@ impl HostWrapper {
     /// own wrapper asks the host ([`HostObjects::named_type`]).
     pub(crate) fn named(&self) -> Option<u32> {
         self.listing.as_ref()?.named
+    }
+
+    /// Whether it is a view of the object, made with
+    /// [`Scope::wrap_as`](crate::Scope::wrap_as): what a script reads bare
+    /// names on, and never a value it gets.
+    pub(crate) fn is_view(&self) -> bool {
+        self.release_queue.is_none() && self.named().is_none()
     }
 }
 
@@ -459,10 +468,15 @@ impl Drop for HostWrapper {
 pub(crate) type OwnFlags =
     unsafe extern "C" fn(*mut qjs::JSContext, qjs::JSValue, qjs::JSAtom) -> std::ffi::c_int;
 
-// Ljós's patch to the vendored quickjs.c (vendor/QUICKJS.md).
+/// What an object is as the `this` of a script's function: a reference of
+/// its own, or an exception.
+pub(crate) type AsThis = unsafe extern "C" fn(*mut qjs::JSContext, qjs::JSValue) -> qjs::JSValue;
+
+// Ljós's patches to the vendored quickjs.c (vendor/QUICKJS.md).
 unsafe extern "C" {
     fn JS_SetClassOwnFlags(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, own_flags: OwnFlags);
     pub(crate) fn JS_GetAtomStart(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> std::ffi::c_int;
+    fn JS_SetClassThis(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, as_this: AsThis);
 }
 
 /// Registers the wrappers' class in `rt` and gives its id.
@@ -473,7 +487,7 @@ unsafe extern "C" {
 ///
 /// `exotic` answers for the wrappers' properties; QuickJS keeps the
 /// pointer and never writes through it. `own_flags` says which are an
-/// object's own.
+/// object's own, `as_this` what a function called on one has as `this`.
 ///
 /// # Safety
 /// `rt` is a live runtime.
@@ -481,6 +495,7 @@ pub(crate) unsafe fn register_wrapper_class(
     rt: *mut qjs::JSRuntime,
     exotic: &'static qjs::JSClassExoticMethods,
     own_flags: OwnFlags,
+    as_this: AsThis,
 ) -> Option<qjs::JSClassID> {
     let mut id: qjs::JSClassID = 0;
     let def = qjs::JSClassDef {
@@ -497,6 +512,7 @@ pub(crate) unsafe fn register_wrapper_class(
             return None;
         }
         JS_SetClassOwnFlags(rt, id, own_flags);
+        JS_SetClassThis(rt, id, as_this);
         Some(id)
     }
 }

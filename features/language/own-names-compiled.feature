@@ -92,6 +92,7 @@ Feature: A file's own names mean the same however its code runs
         """js
         .pragma library
         function read(o) { return o.p }
+        function keyed(o, key) { return o[key] }
         """
       And the file "Asks.qml":
         """qml
@@ -100,7 +101,7 @@ Feature: A file's own names mean the same however its code runs
         Item {
           id: b
           property int p: 1
-          property string handed: Names.read(b) + " " + p
+          property string handed: Names.read(b) + " " + Names.keyed(b, "p") + " " + b["p"] + " " + p
         }
         """
       And the file "Told.qml":
@@ -112,7 +113,7 @@ Feature: A file's own names mean the same however its code runs
         }
         """
       When "Told.qml" is loaded
-      Then the property "handed" of "told" is "5 1"
+      Then the property "handed" of "told" is "5 5 1 1"
       And the log has no warning matching "tier 1 and tier 2 differ"
 
     Scenario: A var is given the base's list of objects itself
@@ -298,3 +299,90 @@ Feature: A file's own names mean the same however its code runs
       And the method "act" of "root" is called
       Then the property "got" of "root" is "1 1 1 1 1, 2 2 2 2 2, 3 3 3"
       And the log has no warning matching "compiled code and the dynamic tiers differ"
+
+    Scenario Outline: A script finds the property everyone does <how>
+      Given <given>
+      And the file "names.ts":
+        """ts
+        export interface Held { p: number }
+        export function read(o: Held): number { return o.p }
+        export function keyed(o: Held, key: keyof Held): number { return o[key] }
+        """
+      And the file "Asks.qml":
+        """qml
+        import QtQuick
+        import "names.ts" as Names
+        Item {
+          id: b
+          property int p: 1
+          property string handed: Names.read(b) + " " + Names.keyed(b, "p") + " " + b["p"] + " " + p
+        }
+        """
+      And the file "Told.qml":
+        """qml
+        import QtQuick
+        Asks {
+          objectName: "told"
+          property int p: 5
+        }
+        """
+      When "Told.qml" is loaded
+      Then the property "handed" of "told" is "5 5 1 1"
+      And the log has no warning matching "compiled code and the dynamic tiers differ"
+
+      Examples:
+        | how                          | given                                              |
+        | under the cross-check        | the compiled code cross-check is on                |
+        | without a JavaScript engine  | the program is built without the JavaScript engine |
+
+    # `tint` keeps a `Map`, so it stays a script, and what it gives is not
+    # known until it is called. Putting a colour in a text is then the
+    # script's to do: it takes over from compiled code half way.
+    Scenario: The script that takes over from compiled code finds the same properties
+      Given the compiled code cross-check is off
+      And the file "Base.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: b
+          property real p: 1
+          property int calls: 0
+          property string said
+          property string shown: "is " + b.tint(p) + " " + p + " " + b.p
+          function tint(red: real): color {
+            const tints = new Map()
+            tints.set("it", Qt.rgba(red, 0, 0, 1))
+            return tints.get("it") ?? "blue"
+          }
+          function counted(red: real): color {
+            p -= 1
+            b.calls++
+            return b.tint(red)
+          }
+          function say() { said = "is " + b.counted(p) + " " + p + " " + b.p }
+        }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base { property real p: 0.2 }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          Derived { id: used }
+          property string shown: used.shown
+          property string said: used.said + ", " + used.calls
+          property real outside: used.p
+          function say() { used.say() }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the property "shown" of "root" is "is #ff0000 1 1"
+      When the method "say" of "root" is called
+      Then the property "said" of "root" is "is #ff0000 0 0, 1"
+      And the property "shown" of "root" is "is #000000 0 0"
+      And the property "outside" of "root" is 0.2
+      And the log has no warning matching "compiled code stopped"
