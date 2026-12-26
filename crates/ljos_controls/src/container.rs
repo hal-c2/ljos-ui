@@ -1,5 +1,6 @@
 //! `Container` (QtQuick.Templates): a control that keeps a list of items
-//! and has a current one. `TabBar` and `SwipeView` are containers.
+//! and has a current one. `TabBar`, `SwipeView` and `DialogButtonBox`
+//! are containers.
 //!
 //! The items are the rows of `contentModel`, an `ObjectModel` the
 //! container keeps in step with them. A content item that is a view (the
@@ -24,7 +25,8 @@ use ljos_quick::{
     object_model_rows, set_parent_item,
 };
 
-use crate::containers::own_size;
+use crate::button::AbstractButton;
+use crate::containers::{Host, adopt_controllers, make_content_item, own_size};
 use crate::control::Control;
 use crate::popup::is_inside;
 use crate::rows;
@@ -106,7 +108,19 @@ impl Default for Container {
     }
 }
 
-/// `contentWidth = undefined`: back to what the content asks for.
+/// Where a container has its content.
+pub(crate) const HOST: Host = Host {
+    content_item: Control::CONTENT_ITEM.index,
+    content_data: Container::CONTENT_DATA.index,
+    content_children: Container::CONTENT_CHILDREN.index,
+    follows: false,
+    owns: false,
+};
+
+/// `contentWidth = undefined`: back to what the content asks for. Qt's box
+/// keeps the size it was given until its buttons next change; here it
+/// follows at once
+/// (`features/bindings/property-reset-content-size-at-once.feature`).
 const CONTENT_ASKED: ljos_engine::Reset = ljos_engine::Reset::Follow(content_asked);
 
 fn content_asked(engine: &Engine, obj: ObjectId, size: PropIndex) -> Value {
@@ -118,9 +132,12 @@ fn content_asked(engine: &Engine, obj: ObjectId, size: PropIndex) -> Value {
 }
 
 /// How big the content wants to be along one axis (tracked): what a tab
-/// bar's buttons ask for together, what the current page of a swipe view
-/// asks for, or else what the content item asks.
+/// bar's or a box's buttons ask for together, what the current page of a
+/// swipe view asks for, or else what the content item asks.
 fn content_size(engine: &Engine, obj: ObjectId, horizontal: bool) -> f64 {
+    if let Some(size) = crate::dialog::asked_size(engine, obj, horizontal) {
+        return size;
+    }
     if let Some(size) = crate::tab_bar::content_size(engine, obj, horizontal) {
         return size;
     }
@@ -137,7 +154,7 @@ fn content_size(engine: &Engine, obj: ObjectId, horizontal: bool) -> f64 {
 
 /// What `implicitContentWidth` and `implicitContentHeight` read (tracked):
 /// the content size, but for a swipe view, whose page says it whatever
-/// `contentWidth` was given.
+/// `contentWidth` was given, and a button box, whose buttons do.
 fn implicit_content(engine: &Engine, obj: ObjectId, horizontal: bool) -> Value {
     let (size, implicit) = if horizontal {
         (Container::CONTENT_WIDTH, Item::IMPLICIT_WIDTH)
@@ -146,12 +163,17 @@ fn implicit_content(engine: &Engine, obj: ObjectId, horizontal: bool) -> Value {
     };
     Value::Real(
         crate::swipe_view::page_size(engine, obj, implicit.index)
+            .or_else(|| crate::dialog::asked_size(engine, obj, horizontal))
             .unwrap_or_else(|| num(engine, obj, size.index)),
     )
 }
 
 fn container_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let (e, me) = (cx.engine, cx.this);
+    if crate::dialog::is_making(e, me) {
+        // The box takes the button in when it has its role.
+        return Ok(());
+    }
     let complete = e
         .flags(me)
         .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
@@ -213,7 +235,8 @@ impl Container {
 
     #[ljos(invokable, name = "insertItem")]
     fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
-        let at = index_arg(&index).map(|i| usize::try_from(i).unwrap_or(0));
+        // Before the first is after the last (qml6).
+        let at = index_arg(&index).and_then(|i| usize::try_from(i).ok());
         insert(cx.engine, cx.this, item, at)
     }
 
@@ -349,6 +372,9 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         st.model.set(Some(model));
     }
     set_computed(e, me, Container::CONTENT_MODEL.index, Value::Object(model))?;
+    if makes_its_content_item(e, me) {
+        make_content_item(e, me, HOST)?;
+    }
     let declared: Vec<ObjectId> = match e.untrack(|| e.read(me, Container::CONTENT_DATA.index)) {
         Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
         _ => Vec::new(),
@@ -358,6 +384,7 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             e.warn_if_inside(child, take_in(e, me, child, None))?;
         }
     }
+    crate::dialog::make_standard(e, me)?;
     bind_default(e, me, Container::CONTENT_WIDTH.index, move |e| {
         Value::Real(content_size(e, me, true))
     })?;
@@ -377,9 +404,21 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         check(e, "currentIndex", current_changed(e, me));
     })?;
     rehome(e, me)?;
-    changed(e, me, Change::Added)?;
+    changed(e, me, Change::Declared)?;
     taking::accept(e, me, "container", take_child);
     Ok(())
+}
+
+/// Whether the container makes a content item when its style gives it none.
+/// The others have none then (qml6).
+fn makes_its_content_item(e: &Engine, me: ObjectId) -> bool {
+    crate::dialog::is_box(e, me)
+}
+
+/// Whether the container holds an item of the kind of `item`: a button box
+/// holds buttons alone.
+fn holds(e: &Engine, me: ObjectId, item: ObjectId) -> bool {
+    !crate::dialog::is_box(e, me) || is_a::<AbstractButton>(e, item)
 }
 
 /// An item that becomes a child of the container is its last item. A tab
@@ -398,6 +437,10 @@ fn take_child(e: &Engine, me: ObjectId, child: ObjectId) -> Result<(), EngineErr
         || st.repeaters.borrow().contains(&child)
         || !crate::tab_bar::takes(e, me, child)
     {
+        return Ok(());
+    }
+    if crate::dialog::is_box(e, me) && !is_a::<Repeater>(e, child) {
+        crate::dialog::take_child(e, me, child);
         return Ok(());
     }
     take_in(e, me, child, None)?;
@@ -419,13 +462,25 @@ fn admit(e: &Engine, me: ObjectId, obj: ObjectId) -> Result<(), EngineError> {
 }
 
 /// Makes `obj` an item, the `at`-th or the last. A repeater's items are
-/// items where the repeater stands; anything else is only kept.
-fn take_in(e: &Engine, me: ObjectId, obj: ObjectId, at: Option<usize>) -> Result<(), EngineError> {
+/// items where the repeater stands; anything else is only kept, but for an
+/// item of a kind the container does not hold, which it lets go of (qml6).
+/// [`changed`] is to be called after it.
+pub(crate) fn take_in(
+    e: &Engine,
+    me: ObjectId,
+    obj: ObjectId,
+    at: Option<usize>,
+) -> Result<(), EngineError> {
     if is_a::<Repeater>(e, obj) {
         return take_in_repeater(e, me, obj);
     }
     if !is_item(e, obj) {
         return keep(e, me, obj);
+    }
+    if !holds(e, me, obj) {
+        return e
+            .list_remove(me, Container::CONTENT_DATA.index, obj)
+            .map(drop);
     }
     let Some(st) = state_of(e, me) else {
         return Ok(());
@@ -445,6 +500,7 @@ fn take_in(e: &Engine, me: ObjectId, obj: ObjectId, at: Option<usize>) -> Result
             None => Ok(()),
         }
     })?;
+    crate::dialog::join(e, me, obj)?;
     let mut list = st.items.borrow_mut();
     if let Some(from) = list.iter().position(|i| *i == obj) {
         // Already an item: it moves.
@@ -522,7 +578,7 @@ fn repeated_place(e: &Engine, me: ObjectId, repeater: ObjectId, index: usize) ->
     last.ok().flatten().map_or(items.len(), |at| at + 1)
 }
 
-fn insert(
+pub(crate) fn insert(
     e: &Engine,
     me: ObjectId,
     item: Option<ObjectId>,
@@ -542,12 +598,17 @@ fn insert(
     changed(e, me, Change::Added)
 }
 
+/// Past the last place is the last (qml6).
 fn move_rows(e: &Engine, me: ObjectId, from: i64, to: i64) -> Result<(), EngineError> {
     let Some(st) = state_of(e, me) else {
         return Ok(());
     };
     let n = count(e, me) as i64;
-    if from < 0 || to < 0 || from >= n || to >= n || from == to {
+    if from < 0 || to < 0 || from >= n {
+        return Ok(());
+    }
+    let to = to.min(n - 1);
+    if from == to {
         return Ok(());
     }
     {
@@ -576,7 +637,7 @@ fn move_rows(e: &Engine, me: ObjectId, from: i64, to: i64) -> Result<(), EngineE
 
 /// Takes the `at`-th item out: it is no child of the content item any
 /// more. None if there is no such item.
-fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectId>, EngineError> {
+pub(crate) fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectId>, EngineError> {
     let Some(st) = state_of(e, me) else {
         return Ok(None);
     };
@@ -592,6 +653,7 @@ fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectId>, EngineE
     let left = count(e, me);
     let cur = current_index(e, me);
     e.list_remove(me, Container::CONTENT_DATA.index, item)?;
+    crate::dialog::left(e, me, item)?;
     // While the item is alive: a view lets go of its row.
     sync(e, me)?;
     crate::swipe_view::left(e, me, item);
@@ -621,25 +683,57 @@ fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectId>, EngineE
 
 /// What happened to the items.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Change {
+pub(crate) enum Change {
+    /// What was declared in the container is in it.
+    Declared,
     Added,
     Moved,
     Removed,
+    /// A button box has another order for the same buttons.
+    Sorted,
 }
 
 /// The items changed: their number or their order.
-fn changed(e: &Engine, me: ObjectId, change: Change) -> Result<(), EngineError> {
+pub(crate) fn changed(e: &Engine, me: ObjectId, change: Change) -> Result<(), EngineError> {
+    // Moving a button by hand puts it out of order, and it stays there
+    // until the next one comes; taking one out moves none (qml6).
+    let now = match change {
+        Change::Added | Change::Sorted => arrange(e, me),
+        // An index that was declared is one of the row as it is shown.
+        Change::Declared => {
+            arrange(e, me);
+            None
+        }
+        Change::Moved | Change::Removed => None,
+    };
     sync(e, me)?;
-    if change == Change::Moved {
+    if change == Change::Moved && !crate::dialog::is_box(e, me) {
         restack(e, me)?;
     }
     let was_empty = state_of(e, me).is_some_and(|st| st.was_empty.get());
     // The first item of an empty container is current (qml6).
-    if change == Change::Added && was_empty && current_index(e, me) < 0 && count(e, me) > 0 {
+    let added = matches!(change, Change::Added | Change::Declared);
+    if added && was_empty && current_index(e, me) < 0 && count(e, me) > 0 {
         set_current(e, me, 0);
         return Ok(());
     }
+    if let Some(now) = now.filter(|now| *now != current_index(e, me)) {
+        set_current(e, me, now);
+        return Ok(());
+    }
     current_changed(e, me)
+}
+
+/// Puts the buttons of a button box in the order of its platform. Where the
+/// one at the current index is then: it stays the current one (qml6).
+fn arrange(e: &Engine, me: ObjectId) -> Option<i32> {
+    let row = crate::dialog::in_order(e, me)?;
+    let current = usize::try_from(current_index(e, me))
+        .ok()
+        .and_then(|i| each(e, me).nth(i));
+    let now = current.and_then(|c| row.iter().position(|i| *i == c));
+    state_of(e, me)?.items.replace(row);
+    now.map(|i| i as i32)
 }
 
 /// Brings `count`, `contentChildren` and the rows of `contentModel` in step
@@ -743,6 +837,9 @@ fn rehome(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         return Ok(());
     };
     let home = rows::home(e, ci);
+    if makes_its_content_item(e, me) {
+        adopt_controllers(e, me, HOST, home)?;
+    }
     for repeater in st.repeaters.borrow().clone() {
         if e.is_alive(repeater) {
             e.warn_if_inside(repeater, set_parent_item(e, repeater, Some(home)))?;
@@ -772,7 +869,7 @@ fn rehome(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         })?;
         st.view.set(Some((ci, conn)));
     }
-    Ok(())
+    crate::dialog::rehomed(e, me)
 }
 
 /// Registers the templates of this wave's navigation controls. A
