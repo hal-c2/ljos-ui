@@ -421,11 +421,13 @@ fn init(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         list::adopt_model(&LIST, e, obj);
         list::model_adopted(&LIST, e, obj);
     };
-    adopt(engine);
+    // Heard before the first one is taken: a `suggestionModel` that reads
+    // `suggestionCount` changes as that is told.
     engine.watch(obj, SearchField::SUGGESTION_MODEL.index, move |e, _| {
         adopt(e)
     })?;
     on_model_made(engine, obj, SearchField::SUGGESTION_MODEL.index, adopt)?;
+    adopt(engine);
     engine.watch(obj, SearchField::TEXT_ROLE.index, move |e, _| {
         list::notify_rows(&LIST, e, obj)
     })?;
