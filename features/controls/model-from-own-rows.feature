@@ -190,6 +190,7 @@ Feature: A control whose model has its rows from the control
       And 100 milliseconds pass
       And the method "look" of "root" is called
       Then the property "seen" of "root" is "1"
+      And the log has no warnings
 
     # Qt 6.11.2 ends with a segmentation fault at all of these but the DelegateModel over the
     # rows of the ComboBox, which is above.

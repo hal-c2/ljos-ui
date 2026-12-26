@@ -111,10 +111,13 @@ pub(crate) struct ListState {
     /// The views inside that content item, itself no view, that show
     /// `delegateModel` ([`look_for_lists`]).
     inner_lists: RefCell<Vec<ObjectId>>,
-    /// Written when a view is given `delegateModel` or has it no more:
-    /// what follows the views reads it. Made at the first opening.
-    views: Cell<Option<NodeId>>,
-    views_moved: Cell<i32>,
+    /// Told when a view is given `delegateModel` or has it no more: what
+    /// follows the views reads it. Made at the first opening.
+    views: News,
+    /// Told when rows come, go, move or change. `delegateModel` stays the
+    /// object it is then, and is told only of another model, as on Qt.
+    /// Made when a binding first asks about a row.
+    rows_news: News,
     /// The last of those lists went, and the next turn sees whether another
     /// came.
     lists_went: Cell<bool>,
@@ -124,6 +127,38 @@ pub(crate) struct ListState {
     /// Every delegate of `delegateModel` there is, whoever made it, or
     /// every item the model brings, and where it put itself.
     own_places: RefCell<HashMap<ObjectId, OwnPlace>>,
+}
+
+/// Something a list has to tell that is no property: what has read it runs
+/// again each time.
+#[derive(Default)]
+struct News {
+    node: Cell<Option<NodeId>>,
+    told: Cell<i32>,
+}
+
+impl News {
+    /// Makes what is read, unless it is there.
+    fn node(&self, engine: &Engine, owner: ObjectId) -> Result<Option<NodeId>, EngineError> {
+        if let Some(node) = self.node.get() {
+            return Ok(Some(node));
+        }
+        let Some(scope) = engine.object_scope(owner) else {
+            return Ok(None);
+        };
+        let node = engine.graph().property(scope, Value::Int(0))?;
+        self.node.set(Some(node));
+        Ok(Some(node))
+    }
+
+    /// Runs what has read it again.
+    fn tell(&self, engine: &Engine) {
+        if let Some(node) = self.node.get() {
+            self.told.set(self.told.get().wrapping_add(1));
+            let n = Value::Int(self.told.get());
+            let _ = engine.graph().write(node, n, WriteKind::Initial);
+        }
+    }
 }
 
 /// Where a delegate put itself, as `x` and `y`: read when it was made,
@@ -255,11 +290,7 @@ impl ListState {
 
     /// Runs what follows the views again.
     fn look_again(&self, engine: &Engine) {
-        if let Some(node) = self.views.get() {
-            self.views_moved.set(self.views_moved.get() + 1);
-            let n = Value::Int(self.views_moved.get());
-            let _ = engine.graph().write(node, n, WriteKind::Initial);
-        }
+        self.views.tell(engine);
     }
 }
 
@@ -296,7 +327,15 @@ pub(crate) fn emit(engine: &Engine, owner: ObjectId, signal: &str, index: i32) {
 /// roles change: a delegate's `text: control.textAt(index)` follows a row
 /// that is renamed.
 pub(crate) fn depend_on_rows(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    if !engine.graph().is_tracking() {
+        return;
+    }
     let _ = engine.read(owner, k.delegate_model);
+    if let Some(st) = (k.state)(engine, owner)
+        && let Ok(Some(node)) = st.rows_news.node(engine, owner)
+    {
+        engine.graph().get(node);
+    }
     let _ = engine.read(owner, k.text_role.index);
     for p in k.other_roles {
         let _ = engine.read(owner, *p);
@@ -305,8 +344,9 @@ pub(crate) fn depend_on_rows(k: &ListKind, engine: &Engine, owner: ObjectId) {
 
 /// Runs what depends on the rows again ([`depend_on_rows`]).
 pub(crate) fn notify_rows(k: &ListKind, engine: &Engine, owner: ObjectId) {
-    let r = engine.notify(owner, k.delegate_model);
-    check(engine, "delegateModel", r);
+    if let Some(st) = (k.state)(engine, owner) {
+        st.rows_news.tell(engine);
+    }
 }
 
 /// The text of a row: its text role, or the row itself where a row is
@@ -431,12 +471,19 @@ fn take_rows(k: &'static ListKind, engine: &Engine, owner: ObjectId, st: &ListSt
     });
 }
 
-/// What follows the rows once the type has taken them: bindings on the
-/// rows, and the delegates.
+/// What follows the rows once the type has taken them: the delegates, and
+/// bindings on the rows.
 pub(crate) fn model_adopted(k: &'static ListKind, engine: &Engine, owner: ObjectId) {
-    notify_rows(k, engine, owner);
     if let Some(st) = (k.state)(engine, owner) {
+        let named = || engine.untrack(|| engine.read(owner, k.delegate_model));
+        let before = named();
         resource(k, engine, owner, &st);
+        // Another model is news of `delegateModel`, though the control's
+        // own one stays the same object. It is told once.
+        if named().change_equals(&before) {
+            let r = engine.notify(owner, k.delegate_model);
+            check(engine, "delegateModel", r);
+        }
         // `delegateModel` may be another model now, with other views.
         st.look_again(engine);
     }
@@ -813,11 +860,9 @@ fn follow_views(
     owner: ObjectId,
     st: &Rc<ListState>,
 ) -> Result<(), EngineError> {
-    let Some(scope) = engine.object_scope(owner) else {
+    let Some(node) = st.views.node(engine, owner)? else {
         return Ok(());
     };
-    let node = engine.graph().property(scope, Value::Int(0))?;
-    st.views.set(Some(node));
     let st = Rc::downgrade(st);
     engine.effect_in(owner, move |e| {
         e.graph().get(node);
@@ -1311,7 +1356,7 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
     }
     depend_on_rows(k, engine, owner);
     // Another list may show the row.
-    if let Some(n) = (k.state)(engine, owner).and_then(|s| s.views.get()) {
+    if let Some(n) = (k.state)(engine, owner).and_then(|s| s.views.node.get()) {
         engine.graph().get(n);
     }
     let of = engine.read(owner, k.count).to_number() as usize;
