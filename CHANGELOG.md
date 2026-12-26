@@ -81,6 +81,9 @@ The rest is in `git log`.
   on Qt: it is destroyed with it. Put it in `resources` to list it only. A
   3D node put in a `View3D` keeps its owner. A `Controller`, a gesture and a
   pointer handler act on the item they were last put in the `data` of.
+- A `Flickable` or a view scrolls when its `contentItem` is moved, from the
+  file, a script, an animation or a `Binding`: `contentX` is then `-x`, past
+  the bounds too. Such a write moved the item and left `contentX` as it was.
 - `visibility: Window.AutomaticVisibility` no longer shows a hidden
   `Window`: it leaves that to `visible`, as on Qt. A hidden window told
   `Window.Hidden` stays hidden when its `visible` is set to true; give it

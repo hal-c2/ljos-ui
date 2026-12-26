@@ -1425,7 +1425,11 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     // Where the view starts.
     let margin = rd(e, view, if g.reversed { dir.trail } else { dir.lead });
     let position = rd(e, view, dir.position);
-    if first_pass && !is_unset(e, view, dir.position) && position != -margin {
+    // A view with a header, and one whose rows run the other way, starts at
+    // its beginning all the same when it was the content item that got a
+    // place, as on Qt.
+    let by_item = (head > 0.0 || g.reversed) && flickable::placed_by_item(e, view, g.main);
+    if first_pass && !is_unset(e, view, dir.position) && position != -margin && !by_item {
         // A place that was declared is where the view starts.
         st.positioned.set(true);
     }
