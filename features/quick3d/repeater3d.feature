@@ -70,6 +70,20 @@ Feature: Repeater3D
       And the object "m0" does not exist
       And the pixel at 50, 50 of the window is within 2 of "#000000"
 
+    # Qt 6.12.1 ends the loop with the same two nodes.
+    Scenario: A model that asks for one node more than there are is a loop
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick3D
+        View3D {
+          width: 100; height: 100
+          Repeater3D { objectName: "loop"; model: count + 1; delegate: Node {} }
+        }
+        """
+      Then the property "count" of "loop" is 2
+      And the log has 1 warnings matching "QML Repeater3D: Binding loop detected for property .model."
+
   Rule: The nodes are drawn, and move with the Repeater3D
 
     Scenario: Each node is drawn

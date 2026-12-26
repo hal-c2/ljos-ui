@@ -124,6 +124,33 @@ Feature: Binding loops through what a type makes of the value
       And the log has a warning matching "Binding loop detected for property .model."
 
     @qt-parity
+    Scenario: The model of a Tumbler asks for one row more than there are
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          Tumbler { objectName: "v"; width: 60; height: 100; model: count + 1 }
+        }
+        """
+      Then the property "count" of "v" is 2
+      And the log has 1 warnings matching "QML Tumbler: Binding loop detected for property .model."
+
+    # Qt reports the loop, and then the program crashes.
+    @qt-diverges
+    Scenario: The suggestions of a SearchField ask for one more than there are
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          SearchField { objectName: "v"; suggestionModel: suggestionCount + 1 }
+        }
+        """
+      Then the property "suggestionCount" of "v" is 2
+      And the log has 1 warnings matching "QML SearchField: Binding loop detected for property .suggestionModel."
+
+    @qt-parity
     Scenario: The model of a Repeater counts its parent's children
       Given the QML:
         """qml
