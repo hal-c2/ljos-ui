@@ -11,8 +11,9 @@ The rest is in `git log`.
 - `ljos check` refuses, in a file of Ljós's API, a key an enum does not have
   (`Text.HAlignment.AlignRigth`).
 - A type's name read as a value prints as on Qt (`QtQuick/Text`), and
-  `Object.keys(Text)` is empty: a type's keys are read by their names.
-  `item[key]` gives what the type of that name attaches.
+  `Object.keys(Text)` is empty: a type's keys are read by their names. Only
+  `Easing` and `Calendar` list theirs, as on Qt. `item[key]` gives what the type
+  of that name attaches.
 - A `var` given a list of objects (`property var l: root.children`) holds
   that list, as on Qt, and no longer a copy of it: what is pushed to either
   is in both. The same goes for a signal's argument, a property given to
