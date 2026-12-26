@@ -79,3 +79,26 @@ Feature: Types written in a .ui.qml file
       }
       """
     Then the property "printed" of "root" is "PanelForm.ui"
+
+  # https://github.com/hal-c2/ljos-ui/issues/2067
+  Scenario: The keys and the type of a form are read through a namespace
+    Given the file "parts/KindForm.ui.qml":
+      """qml
+      import QtQuick
+      Item { enum Kind { Calm, Loud = 5 } }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import "parts" as P
+      Item {
+        objectName: "root"
+        property string key: "Loud"
+        property var keys: [P.KindForm.Loud, P.KindForm.Kind.Loud, P.KindForm[key]]
+        property bool made: form instanceof P.KindForm
+        P.KindForm { id: form }
+      }
+      """
+    Then the property "keys" of "root" is [5, 5, 5]
+    And the property "made" of "root" is true
+    And the log has no warnings
