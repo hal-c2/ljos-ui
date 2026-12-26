@@ -780,7 +780,8 @@ fn navigate_as(e: &Engine, me: ObjectId, url: &str, kind: i32) {
 }
 
 /// Makes the view's browser, which begins with `target`: `url` as the
-/// browser names it. Whether it was made; if not, the load of `url` failed.
+/// browser names it. Whether it was made; if not, the load of `url` failed,
+/// unless it is a script, which is no load.
 fn begin(e: &Engine, me: ObjectId, url: &str, target: &str) -> bool {
     let start = start_of(e, me, target);
     match backend::start(e, me, start) {
@@ -791,7 +792,10 @@ fn begin(e: &Engine, me: ObjectId, url: &str, target: &str) -> bool {
             true
         }
         Err(why) => {
-            refuse(e, me, url, &why);
+            say_refused(e, me, url, &why);
+            if !is_script(url) {
+                fail(e, me, url);
+            }
             false
         }
     }
@@ -1029,8 +1033,8 @@ fn stay(e: &Engine, me: ObjectId, url: &str) {
     }
 }
 
-/// A view that cannot show pages fails every load, and says why once.
-fn refuse(e: &Engine, me: ObjectId, url: &str, why: &str) {
+/// A view that cannot show pages says why once.
+fn say_refused(e: &Engine, me: ObjectId, url: &str, why: &str) {
     let first = e
         .with_mut::<WebEngineView, _>(me, |v| !std::mem::replace(&mut v.run.refused, true))
         .unwrap_or(false);
@@ -1041,6 +1045,10 @@ fn refuse(e: &Engine, me: ObjectId, url: &str, why: &str) {
             format!("WebEngineView cannot show {url}: {why}"),
         );
     }
+}
+
+/// The load of `url`, which there is no browser for, fails.
+fn fail(e: &Engine, me: ObjectId, url: &str) {
     apply(
         e,
         me,
@@ -2463,6 +2471,28 @@ mod tests {
         go(&e, view, B);
         assert_eq!(went(&e, &told), [C]);
         assert_eq!(url_of(&e, view), C);
+    }
+
+    /// This build has no browser to start: a page's load fails, and a script
+    /// is no load that could.
+    #[cfg(not(any(web_cef, web_system)))]
+    #[test]
+    fn a_script_is_no_load_where_no_browser_starts() {
+        let e = Engine::new();
+        let view = e.create_native(WebEngineView::default(), None).unwrap();
+        let loads = loads_of(&e, view);
+        e.set_internal(view, WebEngineView::TITLE, "as it was".into())
+            .unwrap();
+        let script = "javascript:void 0";
+        navigate(&e, view, script);
+        assert_eq!(*loads.borrow(), Vec::<String>::new());
+        assert!(!e.get(view, WebEngineView::LOADING).unwrap());
+        assert_eq!(&*e.get(view, WebEngineView::TITLE).unwrap(), "as it was");
+        navigate(&e, view, A);
+        let said = loads.borrow();
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert!(said[0].starts_with("0 a loading=true"), "{said:?}");
+        assert!(said[1].starts_with("3 a loading=false"), "{said:?}");
     }
 
     /// A question's way through the view reads apart from a question the
