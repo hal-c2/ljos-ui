@@ -692,7 +692,8 @@ struct Inner<V> {
     dropped_diagnostics: usize,
     handler: Option<DiagnosticHandler>,
     /// `Some` while the graph keeps its changes ([`Graph::set_journaled`]).
-    journal: Option<Journal<V>>,
+    /// Boxed: few programs ask for it, and each has the room it takes here.
+    journal: Option<Box<Journal<V>>>,
     /// `Some` in a flush that is near the re-run cap ([`Trace`]).
     trace: Option<Box<Trace>>,
 }
@@ -3859,9 +3860,11 @@ impl<V: Clone + 'static> Graph<V> {
     /// pays one look at an option.
     pub fn set_journaled(&self, on: bool) {
         let mut i = self.inner.borrow_mut();
-        i.journal = on.then(|| Journal {
-            changes: Vec::new(),
-            dropped: 0,
+        i.journal = on.then(|| {
+            Box::new(Journal {
+                changes: Vec::new(),
+                dropped: 0,
+            })
         });
     }
 
