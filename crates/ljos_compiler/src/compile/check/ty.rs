@@ -2863,7 +2863,14 @@ impl Arena {
             for field in members.fields {
                 match fields.get(&field.name, field.symbol) {
                     Some(Member { field: was, .. }) => {
-                        was.ty = self.meet([was.ty, field.ty]);
+                        // One type makes it optional, so what the other has
+                        // it as meets the `undefined` its absence reads as.
+                        let (one, other) = match (was.optional, field.optional) {
+                            (true, false) => (self.or(was.ty, Ty::UNDEFINED), field.ty),
+                            (false, true) => (was.ty, self.or(field.ty, Ty::UNDEFINED)),
+                            _ => (was.ty, field.ty),
+                        };
+                        was.ty = self.meet([one, other]);
                         was.optional &= field.optional;
                         was.readonly &= field.readonly;
                     }
@@ -2920,6 +2927,53 @@ impl Arena {
             }),
             (a, b) => a.or(b),
         }
+    }
+
+    /// The type of `field`, a member of the object type `object`, without
+    /// the `undefined` that only its absence reads as, where it takes no
+    /// `undefined` written: an optional one's, and in an intersection one's
+    /// that a type of it makes optional (`{ k?: 5 } & { k: number |
+    /// undefined }` reads `5 | undefined` and takes `5`).
+    pub(crate) fn exact(&mut self, object: Ty, field: &Field) -> Option<Ty> {
+        if field.optional {
+            return Some(field.ty);
+        }
+        let unset = self.has_undefined(field.ty)
+            && self
+                .met_parts(object)?
+                .iter()
+                .any(|part| self.is_unset(*part, field));
+        unset.then(|| self.without_undefined(field.ty))
+    }
+
+    /// Whether the object type `part` has `field`'s key as optional and
+    /// takes no `undefined` written for it.
+    fn is_unset(&self, part: Ty, field: &Field) -> bool {
+        self.same_field(part, field)
+            .is_some_and(|own| own.optional && !self.has_undefined(own.ty))
+    }
+
+    /// Whether `source` has `undefined` for a member that one of `parts`,
+    /// the object types the intersection `target` is of, makes optional and
+    /// takes none for, and that another makes required: `target`'s own
+    /// member says `undefined` of its absence, and not that it takes it.
+    pub(crate) fn sets_unset(&self, target: Ty, parts: &[Ty], source: Ty) -> bool {
+        let of = self
+            .met_parts(source)
+            .unwrap_or(std::slice::from_ref(&source));
+        parts
+            .iter()
+            .filter(|part| !of.contains(part))
+            .filter_map(|part| self.kind(*part).shape())
+            .flat_map(|(fields, ..)| fields)
+            .filter(|field| field.optional && !self.has_undefined(field.ty))
+            .any(|field| {
+                self.same_field(target, field)
+                    .is_some_and(|joined| !joined.optional && self.has_undefined(joined.ty))
+                    && self
+                        .same_field(source, field)
+                        .is_some_and(|given| self.has_undefined(given.ty))
+            })
     }
 
     /// The types the intersection `ty` is of, in the order written: none of

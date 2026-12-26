@@ -2679,6 +2679,42 @@ objects.ts:14:68: error: this function returns never; this gives it `Uint8Array 
 ljos: 6 errors
         """
 
+    # TypeScript: TS2322 at 2, 3, 10 and the second of 15, TS2375 at 12 and 13, and TS2412 at the
+    # first of 15; the rest is accepted.
+    Scenario: A member that only one type of an intersection makes optional may be left unset
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type M = { k?: 5 } & { k: number | undefined }
+        export const wide = (x: symbol & { description?: 5 }): never => x
+        export const both = (x: { k?: "a" } & { k: 5 | undefined }): never => x
+        export const symbol = (x: symbol & { description: 5 }): never => x
+        export const plain = (x: { k?: "a" } & { k: 5 }): never => x
+        export const text = (x: string & { length?: "a" }): never => x
+        export const list = (x: number[] & { length?: "a" | undefined }): never => x
+        export const said = (x: symbol & { description?: 5 }): undefined => x.description
+        export const none = (x: { k?: 5 } & { k: string | undefined }): undefined => x.k
+        export const some = (x: { k?: 5 } & { k: unknown }): number => x.k
+        export const given = (v: { k: 5 }): M => v
+        export const gone = (v: { k: undefined }): M => v
+        export const made: M = { k: undefined }
+        export const kept: M = { k: 5 }
+        export function set(m: M): void { m.k = 5; m.k = undefined; m["k"] = undefined }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:2:65: error: this function returns never; this gives it `symbol & { description?: 5 }` [ts-assign-type]
+objects.ts:3:71: error: this function returns never; this gives it `{ k?: "a" } & { k: 5 | undefined }` [ts-assign-type]
+objects.ts:10:64: error: this function returns a number; this gives it a number or undefined [ts-assign-type]
+objects.ts:12:49: error: this function returns `{ k?: 5 } & { k: number | undefined }`; this gives it `{ k: undefined }`, whose `k` is `undefined`, not `5` [ts-assign-type]
+objects.ts:13:14: error: `made.k` is `5`; this gives it `undefined` [ts-assign-type]
+objects.ts:15:44: error: `k` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+objects.ts:15:61: error: `m["k"]` is `5`; this gives it `undefined` [ts-assign-type]
+2 files, 7 errors, 0 warnings
+ljos: 7 errors
+        """
+
     # TypeScript: TS2339 at each line but 13 to 15 and 18, which is TS18048.
     Scenario: A never has no member to read or to write
       Given the file "objects.ts" without its indentation:
