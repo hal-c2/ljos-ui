@@ -2784,18 +2784,29 @@ impl Arena {
             let met = self.meet(bounds);
             return self.is_never(met);
         }
+        let mut names: Vec<Box<str>> = parts
+            .iter()
+            .filter_map(|part| self.kind(*part).shape())
+            .flat_map(|(fields, _, _)| fields)
+            .filter(|field| !field.symbol)
+            .map(|field| field.name.clone())
+            .collect();
+        names.sort_unstable();
+        names.dedup();
         let mut shapes: Vec<Ty> = Vec::with_capacity(parts.len());
         for part in parts {
-            shapes.extend(self.told_by(*part));
+            shapes.extend(self.told_by(*part, &names));
         }
         shapes.len() > 1 && self.joined(&shapes).1
     }
 
     /// The object type of the members of `ty` that a literal type may tell
     /// it by: all of an object type's, and of a string's, an array's, a
-    /// tuple's and a `Map`'s those that are no methods. tsc makes no
-    /// `never` of a method beside a literal, nor of what a function has.
-    fn told_by(&mut self, ty: Ty) -> Option<Ty> {
+    /// tuple's, a symbol's and a library value's those that are no methods,
+    /// of a library value's only those among `names`, which the types beside
+    /// it have. tsc makes no `never` of a method beside a literal, nor of
+    /// what a function has.
+    fn told_by(&mut self, ty: Ty, names: &[Box<str>]) -> Option<Ty> {
         let field = |name: &str, ty: Ty, optional: bool| Field {
             name: name.into(),
             ty,
@@ -2818,7 +2829,18 @@ impl Arena {
                 }
                 fields
             }
-            Kind::Map { .. } => vec![field("size", Ty::NUMBER, false)],
+            Kind::Symbol => {
+                let description = self.or(Ty::STRING, Ty::UNDEFINED);
+                vec![field("description", description, false)]
+            }
+            Kind::Map { .. } | Kind::Promise(_) | Kind::Web(_) | Kind::Global(_) => names
+                .iter()
+                .filter_map(|name| {
+                    let value = super::builtins::library_member_value(self, ty, name)?;
+                    let method = matches!(self.kind(value), Kind::Function(_));
+                    (!method).then(|| field(name, value, false))
+                })
+                .collect(),
             _ => return None,
         };
         Some(self.object(Indexed {
@@ -2975,6 +2997,9 @@ impl Arena {
         let Kind::Meet(parts) = self.kind(ty) else {
             return ty;
         };
+        if self.is_never(ty) {
+            return ty;
+        }
         let mut functions = parts
             .iter()
             .filter(|part| matches!(self.kind(**part), Kind::Function(_) | Kind::Method(..)));

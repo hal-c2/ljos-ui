@@ -296,6 +296,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// What spreading `given` gives, of each type it may be: none where one
     /// of them is no object, which TypeScript does not spread (TS2698).
     fn spreads(&mut self, given: Ty) -> Option<Vec<Spread>> {
+        if self.arena.is_never(given) {
+            return None;
+        }
         let mut parts = Vec::new();
         self.spread_parts(given, &mut parts);
         // What is never an object where it is not falsy gives nothing.
