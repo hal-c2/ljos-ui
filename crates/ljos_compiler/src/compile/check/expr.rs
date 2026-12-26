@@ -3223,7 +3223,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let callee = self.optional(callee, call.optional, short);
         let callee = self.defined(callee, call.callee.span());
-        let callee = self.written_arguments(callee, call.type_arguments.as_deref());
+        let callee = self.written_arguments(callee, call.type_arguments.as_deref(), call.span);
         if let Some((object, name)) = receiver {
             self.task_call(object, name, call);
         }
@@ -3350,7 +3350,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut f = f;
         let mut read = None;
         if !self.arena.generics(f).is_empty() {
-            let (instantiated, types) = self.read_generic(f, arguments);
+            let (instantiated, types) = self.read_generic(f, arguments, span);
             f = instantiated;
             read = Some(types);
             self.generic_call = Some((self.module, span, f));
@@ -3484,7 +3484,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// function written in place is read first, as it is written; such a
     /// function is then told its parameters as those arguments, and the
     /// functions before it, made them.
-    fn read_generic(&mut self, f: Ty, arguments: &[Argument<'a>]) -> (Ty, Vec<Ty>) {
+    fn read_generic(&mut self, f: Ty, arguments: &[Argument<'a>], call: Span) -> (Ty, Vec<Ty>) {
         let written_function = |argument: &Argument<'a>| {
             matches!(
                 argument
@@ -3625,7 +3625,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
             });
         }
-        let f = self.instantiate_with(f, &types, false);
+        let f = self.put(call, |checker| checker.instantiate_with(f, &types, false));
         // Such an array is then what it is written for, as any array
         // literal is: `["a", "b"]` goes into the `("a" | "b" | "c")[]` the
         // call makes of `T[]`, and is read quietly, as it has been read.
@@ -3727,7 +3727,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             callee => self.expr(callee, None),
         };
-        let mut callee = self.written_arguments(callee, call.type_arguments.as_deref());
+        let mut callee = self.written_arguments(callee, call.type_arguments.as_deref(), call.span);
         // What a guard of a type parameter narrows to is what the
         // arguments make of it, read as the call reads them: `given(maybe)`
         // of `value is T`. Where the call was read, as it was then; an
@@ -3736,7 +3736,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if !self.arena.generics(callee).is_empty() {
             callee = match self.generic_call {
                 Some((module, span, made)) if module == self.module && span == call.span => made,
-                _ => self.read_generic(callee, &call.arguments).0,
+                _ => self.read_generic(callee, &call.arguments, call.span).0,
             };
         }
         self.quiet -= 1;
@@ -3758,6 +3758,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         &mut self,
         f: Ty,
         written: Option<&TSTypeParameterInstantiation<'a>>,
+        call: Span,
     ) -> Ty {
         let f = self.arena.called(f);
         let Some(written) = written else {
@@ -3797,7 +3798,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 );
             }
         }
-        self.arena.specialize(f, &with)
+        self.put(call, |checker| checker.arena.specialize(f, &with))
     }
 
     /// What the type parameter `param` `extends`, with those of `generics`
@@ -6313,11 +6314,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         // A key after a dot is a string literal key, and
                         // goes into each index signature of it, as in
                         // brackets.
-                        // One `Object` has is that member after a dot.
-                        if self.arena.object_given(name).is_none() {
-                            let literal = self.arena.str(name);
-                            also = self.index_writes(object, literal);
-                        }
+                        let literal = self.arena.str(name);
+                        also = self.index_writes(object, literal);
                         let key = self
                             .root_local(&m.object)
                             .map(|local| (self.text(m.span), local));
@@ -6336,24 +6334,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             return self.expr(&assignment.right, None);
                         }
                         also = self.index_writes(object, index);
-                        // Written in brackets, a name `Object` has is the
-                        // index signature's.
-                        let signed = match self.arena.kind(index).clone() {
-                            Kind::Str(name) if self.arena.object_given(&name).is_some() => {
-                                let shaped = self.arena.kind(object).shape();
-                                shaped
-                                    .is_some_and(|(fields, ..)| {
-                                        !fields.iter().any(|field| field.named(&name))
-                                    })
-                                    .then(|| self.index_read(object, &name))
-                                    .flatten()
-                            }
-                            _ => None,
-                        };
-                        let ty = match signed {
-                            Some(index) => index.value,
-                            None => self.index(object, index, m.span, key, &mut Reads::default()),
-                        };
+                        let ty = self.index(object, index, m.span, key, &mut Reads::default());
                         let ty = self.arena.without_undefined(ty);
                         // Named by what is written, so the value given is
                         // checked against what the key holds, as tsc does.
@@ -8161,14 +8142,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// at `span`: whether it is a readonly array or a string, which is
     /// reported.
     fn write_index(&mut self, object: Ty, index: Ty, span: Span) -> bool {
-        // A name writes a member, which is held to the member it is.
-        let named = |key: Ty| {
-            self.key_name(key)
-                .is_some_and(|name| !is_number_name(&name))
-        };
-        if self.arena.members(index).into_iter().any(named) {
+        // A name writes a member, which is held to the member it is; what
+        // else the key may be writes an element.
+        let elements: Vec<Ty> = self
+            .arena
+            .members(index)
+            .into_iter()
+            .filter(|key| self.key_name(*key).is_none_or(|name| is_number_name(&name)))
+            .collect();
+        if elements.is_empty() {
             return false;
         }
+        let index = self.arena.union(elements);
         let text = self.arena.members(object).into_iter().any(|part| {
             matches!(
                 self.arena.kind(self.arena.base(part)),
@@ -8213,7 +8198,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 continue;
             };
             for key in self.arena.members(index) {
-                let named = |name: &str| fields.iter().any(|field| field.named(name));
+                // A name `Object` has is that member, as where it is read.
+                let named = |name: &str| {
+                    fields.iter().any(|field| field.named(name))
+                        || self.arena.object_given(name).is_some()
+                };
                 let indexes = match self.arena.kind(key) {
                     Kind::Str(name) if !named(name) => keyed.indexes_of(name),
                     Kind::Num(bits) => {
@@ -11376,7 +11365,32 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
             return Ty::ERROR;
         }
-        self.arena.instantiate(ty, arguments)
+        self.put(at, |checker| checker.arena.instantiate(ty, arguments))
+    }
+
+    /// What `make` gives, which puts types in the place of type parameters:
+    /// a template that makes too many types of them is said at `at`, as
+    /// `templated` says one written with its holes.
+    fn put(&mut self, at: Span, make: impl FnOnce(&mut Self) -> Ty) -> Ty {
+        let before = self.arena.overflow.take();
+        let ty = make(self);
+        if let Some(made) = std::mem::replace(&mut self.arena.overflow, before) {
+            self.too_many(made, at);
+        }
+        ty
+    }
+
+    /// A template that makes `made` types, more than `MOST_PATTERNS`, said
+    /// at `span`, as tsc's TS2590.
+    fn too_many(&mut self, made: usize, span: Span) {
+        self.report(
+            Code::TsForbidden,
+            format!(
+                "this template makes {made} types, more than the {MOST_PATTERNS} \
+                 TypeScript makes a union of: write `string`, or a template of fewer holes"
+            ),
+            span,
+        );
     }
 
     fn named_type(&mut self, name: &str, arguments: &[TSType<'a>], span: Span) -> Ty {
@@ -12836,14 +12850,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Ok(ty) => ty,
             Err(_) if lenient => Ty::STRING,
             Err(made) => {
-                self.report(
-                    Code::TsForbidden,
-                    format!(
-                        "this template makes {made} types, more than the {MOST_PATTERNS} \
-                         TypeScript makes a union of: write `string`, or a template of fewer holes"
-                    ),
-                    span,
-                );
+                self.too_many(made, span);
                 Ty::ERROR
             }
         }

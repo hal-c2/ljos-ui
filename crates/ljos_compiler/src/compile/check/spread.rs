@@ -6,6 +6,7 @@
 //! members written on each side of one stay beside it, as TypeScript's
 //! `{ c: number } & T & { b: number }` of `{ c: 1, ...value, b: 1 }`.
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::TypeOracle;
@@ -539,9 +540,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             fields.extend(self.shared_fields(part));
                         }
                     }
-                    let mut seen = HashSet::new();
-                    fields.retain(|field| seen.insert((field.name.clone(), field.symbol)));
-                    fields
+                    self.joined_fields(fields)
                 }
                 _ => self
                     .arena
@@ -569,6 +568,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             });
         }
         shared.unwrap_or_default()
+    }
+
+    /// The members of an intersection whose parts have `fields`: one that
+    /// several parts have holds what each says of it, and is there wherever
+    /// one of them requires it.
+    fn joined_fields(&mut self, fields: Vec<Field>) -> Vec<Field> {
+        let mut at: HashMap<(Box<str>, bool), usize> = HashMap::new();
+        let mut joined: Vec<Field> = Vec::new();
+        for field in fields {
+            match at.entry((field.name.clone(), field.symbol)) {
+                Entry::Vacant(entry) => {
+                    entry.insert(joined.len());
+                    joined.push(field);
+                }
+                Entry::Occupied(entry) => {
+                    let before = &mut joined[*entry.get()];
+                    if before.ty != field.ty {
+                        before.ty = self.arena.meet([before.ty, field.ty]);
+                    }
+                    before.optional &= field.optional;
+                    before.readonly &= field.readonly;
+                }
+            }
+        }
+        joined
     }
 
     /// Says each member written before a spread that always writes it again,
