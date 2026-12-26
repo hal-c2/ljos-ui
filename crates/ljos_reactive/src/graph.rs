@@ -488,13 +488,84 @@ struct Node<V> {
     marked_by: Change,
     /// Nested noted property hooks holding this observer back.
     note_holds: u16,
-    /// A binding whose last change came back as a loop: it keeps what it
-    /// gave until something it read changes. What it read going away is no
-    /// such change: that is mostly what the loop itself gave back, as the
-    /// item of a Loader whose `active` reads `item`, deleted once the turn
-    /// ends, and running for it would start the loop over. The sixteen
-    /// [`Flags`] are taken; this byte was free.
-    looped: bool,
+    /// How often its result changed in this flush, and whether it looped
+    /// ([`Turns`]).
+    turns: Turns,
+}
+
+/// What loops ask of a binding, in the last byte a node has to spare: the
+/// sixteen [`Flags`] are taken.
+///
+/// It counts the results of a binding that were changes, in the flush its
+/// `run_epoch` is of: modulo [`Turns::ROUND`], for only how the counts of a
+/// loop's members differ, by one at most, and which are odd is asked
+/// ([`entered`]). A flush goes round a loop that no mark follows up to
+/// [`Options::max_reruns_per_flush`] times, and the binding the change came in
+/// at is then one ahead of those behind it.
+#[derive(Clone, Copy, Default)]
+struct Turns(u8);
+
+impl Turns {
+    /// Put on in a batch, as a document's bindings are, and not run yet. The
+    /// first result is then where the flush starts from and no change that
+    /// goes round: nothing answers it before the batch ends.
+    const FIRST: u8 = 1 << 7;
+    /// Its last change came back as a loop: it keeps what it gave until
+    /// something it read changes. What it read going away is no such
+    /// change: that is mostly what the loop itself gave back, as the item
+    /// of a Loader whose `active` reads `item`, deleted once the turn ends,
+    /// and running for it would start the loop over.
+    const LOOPED: u8 = 1 << 6;
+    const ROUND: u8 = 1 << 6;
+
+    /// Starts at none, for another flush.
+    fn restart(&mut self) {
+        self.0 &= !(Self::ROUND - 1);
+    }
+
+    fn put_on(&mut self, in_batch: bool) {
+        self.0 &= Self::LOOPED;
+        if in_batch {
+            self.0 |= Self::FIRST;
+        }
+    }
+
+    fn looped(self) -> bool {
+        self.0 & Self::LOOPED != 0
+    }
+
+    fn set_looped(&mut self, looped: bool) {
+        self.0 &= !Self::LOOPED;
+        if looped {
+            self.0 |= Self::LOOPED;
+        }
+    }
+
+    fn first(self) -> bool {
+        self.0 & Self::FIRST != 0
+    }
+
+    /// Its result is a change.
+    fn turn(&mut self) {
+        if !self.first() {
+            self.0 = (self.0 & !(Self::ROUND - 1)) | self.with(true);
+        }
+    }
+
+    /// It has run.
+    fn ran(&mut self) {
+        self.0 &= !Self::FIRST;
+    }
+
+    /// The count, with the turn of a run still to come.
+    fn with(self, to_come: bool) -> u8 {
+        (self.0 % Self::ROUND + u8::from(to_come && !self.first())) % Self::ROUND
+    }
+
+    /// Whether the count `a` is ahead of `b`.
+    fn ahead(a: u8, b: u8) -> bool {
+        (1..Self::ROUND / 2).contains(&(a.wrapping_sub(b) % Self::ROUND))
+    }
 }
 
 /// Whether the reads that `node` (`n`) made in `run`, a [`Reader`]'s stamp,
@@ -4446,7 +4517,7 @@ impl<V: Clone + 'static> Graph<V> {
                 return Ran::Nothing;
             };
             node.state = NodeState::Computing;
-            node.looped = false;
+            node.turns.set_looped(false);
             node.flags.set(Flags::PENDING, false);
             node.flags.set(Flags::RECHECK, false);
             node.flags.set(Flags::HELD, false);
@@ -4463,6 +4534,7 @@ impl<V: Clone + 'static> Graph<V> {
             if node.run_epoch != i.flush_epoch {
                 node.run_epoch = i.flush_epoch;
                 node.runs = 0;
+                node.turns.restart();
             }
             i.tick += 1;
             let reads = i.read_pool.pop().unwrap_or_default();
@@ -4669,7 +4741,7 @@ impl<V: Clone + 'static> Graph<V> {
         if let Some(node) = i.nodes.get_mut(n)
             && node.flags.take(Flags::CAME_BACK)
         {
-            node.looped = true;
+            node.turns.set_looped(true);
             i.emit(Diagnostic::BindingLoop { node: n, cycle });
         }
     }
@@ -4690,7 +4762,7 @@ impl<V: Clone + 'static> Graph<V> {
             if let Some(node) = i.nodes.get_mut(n) {
                 node.flags.set(Flags::SETTLING, false);
                 if node.flags.take(Flags::CAME_BACK) {
-                    node.looped = true;
+                    node.turns.set_looped(true);
                     i.emit(Diagnostic::BindingLoop { node: n, cycle });
                 }
             }
@@ -4812,6 +4884,7 @@ impl<V: Clone + 'static> Graph<V> {
                         i.wave_origin = Some(n);
                         let changed = i.set_value(n, v);
                         i.wave_origin = None;
+                        i.nodes[n].turns.ran();
                         // A self-read leaves no edge, so no mark returns;
                         // a change of what it read is its change coming
                         // back.
@@ -4874,6 +4947,54 @@ impl<V: Clone + 'static> Graph<V> {
 /// Mark stamp meaning "the sender is gone or unknown": a computing receiver
 /// must assume it read stale data.
 const ALWAYS_STALE: u64 = u64::MAX;
+
+/// Where in `cycle` ([`Trace::round`]: each follows the next) the change that
+/// goes round came in, among the bindings that may end it (`ends`), and
+/// whether held now that one keeps what the change gave it. `n` is the node
+/// about to run.
+///
+/// Qt stops at the binding the change came in at, as soon as it is back
+/// there: that binding is still in its update, keeps what it gave, and the
+/// rest follow it. Here the change goes round many times before the loop is
+/// known to be one, so what came first is found by who is ahead: the bindings
+/// from the one it came in at to where the change is now have turned once
+/// more than the ones it has yet to come to, and when all are as far on, it
+/// comes to that one next. A loop mostly goes back and forth between two
+/// values, for what its first gives makes it give the other; held after an
+/// odd turn, it keeps the first.
+fn entered<V>(
+    nodes: &Slots<NodeId, Node<V>>,
+    cycle: &[NodeId],
+    n: NodeId,
+    ends: impl Fn(NodeId) -> bool,
+) -> (usize, bool) {
+    let len = cycle.len();
+    // The way the change goes on from `at`, which comes last.
+    let after = |at: usize| (0..len).map(move |k| (at + len - 1 - k) % len);
+    let dirty = |at: &usize| {
+        nodes
+            .get(cycle[*at])
+            .is_some_and(|node| node.state == NodeState::Dirty)
+    };
+    // A dirty one turns as it runs. One that only waits on it has no turn
+    // yet, for it may give what it gave.
+    let turns = |at: usize| {
+        nodes
+            .get(cycle[at])
+            .map_or(0, |node| node.turns.with(dirty(&at)))
+    };
+    let runs = cycle.iter().position(|m| *m == n).unwrap_or(0);
+    let now = after(runs).filter(dirty).last().unwrap_or(runs);
+    let mut first: Option<(usize, u8)> = None;
+    for at in after(now).filter(|at| ends(cycle[*at])) {
+        let turns = turns(at);
+        if first.is_none_or(|(_, most)| Turns::ahead(turns, most)) {
+            first = Some((at, turns));
+        }
+    }
+    // Held, it takes no more marks, but one that is dirty still runs.
+    first.map_or((0, false), |(at, turns)| (at, turns % 2 == 1))
+}
 
 /// [`Inner::record_read`] of a node already in hand.
 fn record_read_of<V>(
@@ -5274,7 +5395,7 @@ impl<V: Clone + 'static> Inner<V> {
             binding_gen: 0,
             marked_by: 0,
             note_holds: 0,
-            looped: false,
+            turns: Turns::default(),
         });
         room::push(&mut self.scopes[scope].nodes, n);
         Ok(n)
@@ -5360,6 +5481,7 @@ impl<V: Clone + 'static> Inner<V> {
             if node.run_epoch != self.flush_epoch {
                 node.run_epoch = self.flush_epoch;
                 node.runs = 0;
+                node.turns.restart();
             }
             node.runs = node.runs.saturating_add(1);
             let runs = node.runs;
@@ -5412,14 +5534,25 @@ impl<V: Clone + 'static> Inner<V> {
     }
 
     /// Ends the loop that keeps running `n`, when an author's binding is on
-    /// its way round: the nearest behind `n` is held until the flush is
-    /// done, as one that settles is, and the rest of the loop has some runs
-    /// more to follow the value it keeps. Whether there is one.
+    /// its way round: the one the change came in at ([`Inner::entered`]) is
+    /// held until the flush is done, as one that settles is, and the rest of
+    /// the loop has some runs more to follow the value it keeps. Whether
+    /// there is one; it may take another run or two until it is held.
     fn end_loop(&mut self, n: NodeId) -> bool {
         let Some(trace) = self.trace.as_mut() else {
             return false;
         };
         let nodes = &self.nodes;
+        let ends = |m: NodeId| {
+            nodes.get(m).is_some_and(|node| {
+                node.state != NodeState::Computing
+                    && !node.flags.has(Flags::SETTLING)
+                    && matches!(
+                        &node.kind,
+                        Kind::Property(p) if p.is_bound() && !p.placed && !p.top().following
+                    )
+            })
+        };
         let cycle = trace.round(
             n,
             |m| {
@@ -5427,20 +5560,16 @@ impl<V: Clone + 'static> Inner<V> {
                     node.sources.iter().map(|e| e.node).collect()
                 })
             },
-            |m| {
-                nodes.get(m).is_some_and(|node| {
-                    node.state != NodeState::Computing
-                        && !node.flags.has(Flags::SETTLING)
-                        && matches!(
-                            &node.kind,
-                            Kind::Property(p) if p.is_bound() && !p.placed && !p.top().following
-                        )
-                })
-            },
+            ends,
         );
         let Some(mut cycle) = cycle else {
             return false;
         };
+        let (at, first_kept) = entered(nodes, &cycle, n, ends);
+        if !first_kept && trace.wait() {
+            return true;
+        }
+        cycle.rotate_left(at);
         // A member that runs now has this flush within its run, which goes
         // round again after it: the binding is held until all of them end.
         let depth = if cycle.iter().any(|m| {
@@ -5591,8 +5720,12 @@ impl<V: Clone + 'static> Inner<V> {
     /// The active layer is now a (new) binding: re-run it, observers check.
     fn make_bound_dirty(&mut self, n: NodeId) {
         let all = self.options.eager;
+        let in_batch = self.batch_depth + self.lifted > 0;
         let node = &mut self.nodes[n];
         node.binding_gen = node.binding_gen.wrapping_add(1);
+        // One set aside in a batch is put on with the batch's others.
+        node.turns
+            .put_on(in_batch || node.flags.has(Flags::HELD) && node.turns.first());
         node.flags.set(Flags::HELD, false);
         node.state = NodeState::Dirty;
         node.flags.set(Flags::PENDING, false);
@@ -5928,6 +6061,8 @@ impl<V: Clone + 'static> Inner<V> {
                 // A binding's own result was noted by the mark that made
                 // it dirty, as a told effect is.
                 note(&mut self.noted, n, node);
+            } else {
+                node.turns.turn();
             }
         }
         if let Some(node) = self.nodes.get(n) {
@@ -6017,7 +6152,7 @@ impl<V: Clone + 'static> Inner<V> {
                     node.flags.set(Flags::MISSED, true);
                     break 'node false;
                 }
-                if node.looped && from_stamp == ALWAYS_STALE {
+                if node.turns.looped() && from_stamp == ALWAYS_STALE {
                     break 'node false;
                 }
                 if node.state == NodeState::Computing {

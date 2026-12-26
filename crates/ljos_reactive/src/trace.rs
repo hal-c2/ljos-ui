@@ -34,6 +34,9 @@ pub(crate) struct Trace {
     /// How many runs past the cap the nodes have, for the rest of a loop to
     /// settle in once the binding it went through is held.
     pub(crate) more: u32,
+    /// Runs a loop was given for its first binding to come to the value it
+    /// is to keep.
+    waits: u32,
     pub(crate) held: Vec<Held>,
 }
 
@@ -49,9 +52,18 @@ impl Trace {
         }
     }
 
+    /// Whether a loop that is to end goes on for a run more. A round takes a
+    /// run of each effect it goes through, two for a control that shows its
+    /// text; one that is never where it is waited for ends all the same.
+    pub(crate) fn wait(&mut self) -> bool {
+        self.waits += 1;
+        self.waits <= 8
+    }
+
     /// Forgets the rounds so far: a loop they show is ended.
     pub(crate) fn forget(&mut self) {
         self.wrote.clear();
+        self.waits = 0;
     }
 
     /// The binding held last of those that are to be let go at the end of a

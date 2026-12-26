@@ -657,9 +657,9 @@ fn a_loop_through_an_effect_ends_at_its_binding() {
 }
 
 #[test]
-fn a_loop_through_an_effect_names_the_binding_behind_another() {
-    // The pass reads `step`, which only hands on what `wide` gives: it is
-    // nearest to the pass, so it is the one held.
+fn a_loop_through_an_effect_names_the_binding_its_change_comes_to_first() {
+    // The pass reads `step`, which only hands on what `wide` gives; what the
+    // pass writes is read by `wide`.
     let g = graph(false);
     let [wide, step, size] = props(&g);
     g.batch(|| {
@@ -667,10 +667,156 @@ fn a_loop_through_an_effect_names_the_binding_behind_another() {
         g.bind(step, move |g| g.get(wide) * 2).unwrap();
         pass(&g, step, size, |s| s + 3);
     });
-    assert_eq!(cycles(&g), [(step, vec![step, wide, size])]);
-    let [_, s, z] = settled(&g, [wide, step, size]);
-    assert_eq!(z, s + 3);
+    assert_eq!(cycles(&g), [(wide, vec![wide, size, step])]);
+    let [w, s, z] = settled(&g, [wide, step, size]);
+    assert_eq!([s, z], [w * 2, w * 2 + 3]);
     assert_eq!(cycles(&g), []);
+}
+
+/// `a`, then `b`, then `passes` effects one behind another, the last of which
+/// writes the size `a` reads: a text wide enough for `a` to give the short
+/// one, which makes it narrow again, and so on for ever.
+struct Swing {
+    g: Graph<i64>,
+    a: NodeId,
+    b: NodeId,
+    size: NodeId,
+    /// Makes `a` ask for less, or `b` give more: either starts the swing.
+    asks: NodeId,
+    gives: NodeId,
+}
+
+impl Swing {
+    fn new(eager: bool, passes: usize) -> Self {
+        let g = graph(eager);
+        let [a, b, size, asks, gives] = props(&g);
+        let mut from = b;
+        for left in (0..passes).rev() {
+            let [to] = if left == 0 { [size] } else { props(&g) };
+            pass(&g, from, to, move |v| if left == 0 { v * 10 } else { v });
+            from = to;
+        }
+        Swing {
+            g,
+            a,
+            b,
+            size,
+            asks,
+            gives,
+        }
+    }
+
+    fn a(&self, most: i64) -> impl Fn(&Graph<i64>) -> i64 + 'static {
+        let (size, asks) = (self.size, self.asks);
+        move |g| {
+            if g.get(size) > most - g.get(asks) {
+                1
+            } else {
+                2
+            }
+        }
+    }
+
+    fn b(&self, more: i64) -> impl Fn(&Graph<i64>) -> i64 + 'static {
+        let (a, gives) = (self.a, self.gives);
+        move |g| g.get(a) + more + g.get(gives)
+    }
+
+    /// The binding the loop is reported at, then `a`, `b` and the size.
+    fn end(&self) -> (Vec<NodeId>, [i64; 3]) {
+        let end = settled(&self.g, [self.a, self.b, self.size]);
+        (cycles(&self.g).into_iter().map(|c| c.0).collect(), end)
+    }
+}
+
+/// Runs `f` for a loop through one effect and more, lazily and eagerly: how
+/// many runs a round takes must not decide which value stays.
+fn swings(f: impl Fn(Swing, &str)) {
+    for eager in [false, true] {
+        for passes in 1..=4 {
+            f(
+                Swing::new(eager, passes),
+                &format!("{passes} passes, eager {eager}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_loop_through_effects_keeps_what_its_first_binding_gave_first() {
+    swings(|s, at| {
+        let g = &s.g;
+        g.batch(|| {
+            g.bind(s.a, s.a(30)).unwrap();
+            g.bind(s.b, s.b(0)).unwrap();
+        });
+        assert_eq!(s.end(), (vec![], [2, 2, 20]), "{at}");
+        // `a` hears first, and gives 1.
+        g.set(s.asks, 15);
+        assert_eq!(s.end(), (vec![s.a], [1, 1, 10]), "{at}");
+        g.set(s.asks, 0);
+        assert_eq!(s.end(), (vec![], [2, 2, 20]), "{at}");
+        // `b` does, and gives 4, for which `a` gives 1.
+        g.set(s.gives, 2);
+        assert_eq!(s.end(), (vec![s.b], [1, 4, 40]), "{at}");
+    });
+}
+
+#[test]
+fn a_loop_through_effects_put_on_at_run_time_ends_at_the_new_binding() {
+    swings(|s, at| {
+        let g = &s.g;
+        g.set(s.a, 2);
+        g.bind(s.b, s.b(0)).unwrap();
+        assert_eq!(s.end(), (vec![], [2, 2, 20]), "{at}");
+        g.bind(s.a, s.a(15)).unwrap();
+        assert_eq!(s.end(), (vec![s.a], [1, 1, 10]), "{at}");
+    });
+    swings(|s, at| {
+        let g = &s.g;
+        g.set(s.b, 2);
+        g.bind(s.a, s.a(30)).unwrap();
+        assert_eq!(s.end(), (vec![], [2, 2, 20]), "{at}");
+        g.bind(s.b, s.b(2)).unwrap();
+        assert_eq!(s.end(), (vec![s.b], [1, 4, 40]), "{at}");
+    });
+}
+
+#[test]
+fn a_loop_through_effects_made_with_its_bindings_ends_where_the_first_answer_comes() {
+    // Whichever is put on first. What they first give is what the effects
+    // start from: `a` gives 2, and 1 for the size that has.
+    for b_first in [false, true] {
+        swings(|s, at| {
+            let g = &s.g;
+            g.batch(|| {
+                if b_first {
+                    g.bind(s.b, s.b(0)).unwrap();
+                }
+                g.bind(s.a, s.a(15)).unwrap();
+                if !b_first {
+                    g.bind(s.b, s.b(0)).unwrap();
+                }
+            });
+            assert_eq!(s.end(), (vec![s.a], [1, 1, 10]), "{at}, {b_first}");
+        });
+    }
+}
+
+#[test]
+fn a_loop_through_effects_that_comes_to_rest_does_so_at_its_resting_value() {
+    // Up to a size of 90, for which `a` gives what it gave.
+    swings(|s, at| {
+        let (g, size, asks) = (&s.g, s.size, s.asks);
+        g.batch(|| {
+            g.bind(s.a, move |g| (g.get(size) / 10 + g.get(asks)).min(9))
+                .unwrap();
+            g.bind(s.b, s.b(0)).unwrap();
+        });
+        assert_eq!(s.end(), (vec![], [0, 0, 0]), "{at}");
+        g.set(s.asks, 1);
+        assert_eq!(s.end(), (vec![], [9, 9, 90]), "{at}");
+    });
 }
 
 #[test]

@@ -91,8 +91,8 @@
 //! binding: what they write is what the binding reads, and what they read
 //! follows from it. No mark can follow such a loop, since a write in an
 //! effect is no edge, so who writes what is kept for the last rounds before
-//! the cap, and the binding found there is held for the rest of the flush
-//! and reported as a loop. Who writes from an effect of its own what a
+//! the cap, and the binding the change came to first is held for the rest of
+//! the flush and reported as a loop. Who writes from an effect of its own what a
 //! binding may read, and wants the loop ended at the first round as Qt ends
 //! it, does so in [`Graph::as_change_of`].
 //!

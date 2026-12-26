@@ -202,8 +202,9 @@ pub enum Diagnostic {
     /// property followed before.
     ///
     /// Or an effect the binding's value reaches writes what the binding
-    /// reads, round after round up to that cap: the binding keeps the value
-    /// it has then.
+    /// reads, round after round up to that cap: of the bindings on the way
+    /// round, the one the change came to first is reported. It keeps the
+    /// value the change gave it, when the round swings between two.
     #[error("binding loop detected for {node:?} (cycle: {cycle:?})")]
     BindingLoop {
         /// The binding whose change came back to it. Of a cycle's members
