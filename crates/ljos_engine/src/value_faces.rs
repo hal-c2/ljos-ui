@@ -43,11 +43,12 @@ const VECTOR3D: ValueKind = ValueKind::nth(4);
 const VECTOR4D: ValueKind = ValueKind::nth(5);
 const QUATERNION: ValueKind = ValueKind::nth(6);
 const FONT: ValueKind = ValueKind::nth(7);
-/// The wheel's whole-number point: last, so the kinds before it keep
-/// their numbers.
+/// The wheel's whole-number point and an image's whole-number size: last,
+/// so the kinds before them keep their numbers.
 const INT_POINT: ValueKind = ValueKind::nth(8);
+const INT_SIZE: ValueKind = ValueKind::nth(9);
 
-const ORDER: [(&str, ValueKind); 9] = [
+const ORDER: [(&str, ValueKind); 10] = [
     ("point", POINT),
     ("size", SIZE),
     ("rect", RECT),
@@ -57,11 +58,13 @@ const ORDER: [(&str, ValueKind); 9] = [
     ("quaternion", QUATERNION),
     ("font", FONT),
     ("intPoint", INT_POINT),
+    ("intSize", INT_SIZE),
 ];
 
 /// Evaluates [`FACES`] and tells the host about each kind. Runs before the
 /// prelude, which puts the constructors on `Qt`.
 pub(crate) fn define(host: &JsHost) -> Result<(), JsFault> {
+    host.set_compared_as_first("__ljos_comparesAsFirst")?;
     host.eval_script("value-types", FACES)?;
     for (name, kind) in ORDER {
         let got = host.define_value_kind(&format!("__ljos_faces.{name}"))?;
@@ -111,6 +114,7 @@ pub(crate) fn to_js(v: &Value) -> Option<JsValue> {
         Value::Point(p) => numbers(POINT, &[p.x, p.y]),
         Value::IntPoint(p) => ints(INT_POINT, &[p.x, p.y]),
         Value::Size(s) => numbers(SIZE, &[s.width, s.height]),
+        Value::IntSize(s) => ints(INT_SIZE, &[s.width, s.height]),
         Value::Rect(r) => numbers(RECT, &[r.x, r.y, r.width, r.height]),
         Value::Vector2d(p) => numbers(VECTOR2D, &[f(p.x), f(p.y)]),
         Value::Vector3d(p) => numbers(VECTOR3D, &[f(p.x), f(p.y), f(p.z)]),
@@ -164,6 +168,7 @@ pub(crate) fn from_js(kind: ValueKind, fields: &[JsValue]) -> Value {
         POINT => Value::point(n(0), n(1)),
         INT_POINT => Value::int_point(n(0) as i32, n(1) as i32),
         SIZE => Value::size(n(0), n(1)),
+        INT_SIZE => Value::int_size(n(0) as i32, n(1) as i32),
         RECT => Value::rect(n(0), n(1), n(2), n(3)),
         VECTOR2D => Value::Vector2d(Vector2d { x: s(0), y: s(1) }),
         VECTOR3D => Value::Vector3d(Vector3d {
@@ -360,12 +365,46 @@ pub(crate) const FACES: &str = r##"
   const numeric = (name, fields, read) =>
     kind(fields, fields.map(() => read), plain(fields), named(name, fields));
 
+  // A script's write of a whole member reads it as Qt reads a value for an
+  // int, which rounds and refuses what is no number; `Qt.font` cuts what it
+  // is given instead.
+  const scriptInt = (v) => {
+    if (v === undefined) return 0;
+    if (v === null) throw new Error("Cannot assign std::nullptr_t to int");
+    if (typeof v === "string") {
+      const n = /^\s*[+-]?\d+\s*$/.test(v) ? Number(v) : NaN;
+      if (!(n >= -2147483648 && n <= 2147483647)) throw new Error("Cannot assign QString to int");
+      return n;
+    }
+    if (typeof v === "object" || typeof v === "function") throw new Error("Cannot assign QJSValue to int");
+    v = Number(v);
+    if (v !== v) throw new Error("Cannot assign double to int");
+    return (v < 0 ? -Math.round(-v) : Math.round(v)) | 0;
+  };
+
   const point = numeric("QPointF", ["x", "y"], double);
-  // A wheel delta: whole numbers, written in full, not `%g`.
-  const int32 = (v) => { v = Math.trunc(Number(v)); return v !== v ? 0 : v + 0; };
-  const intPoint = kind(["x", "y"], [int32, int32], plain(["x", "y"]),
-    (o) => "QPoint(" + o.x + ", " + o.y + ")");
   const size = numeric("QSizeF", ["width", "height"], double);
+  // A wheel delta and an image's `sourceSize`: whole numbers, written in
+  // full, not `%g`. Each prints as itself and is an object of its own for
+  // that, but Qt takes it and the `point` or `size` of the same numbers for
+  // equal, so it keeps that one, first, and compares as it.
+  const int32 = (v) => { v = Math.trunc(Number(v)); return v !== v ? 0 : v + 0; };
+  const wholeNumbers = (name, as) => {
+    const members = plain(as.fields);
+    const face = kind(as.fields, as.fields.map(() => int32), (o, vals) => {
+      hide(o, "__ljos_as", as.of(vals));
+      g.__ljos_comparesAsFirst(o);
+      members(o, vals);
+    }, (o) => name + "(" + as.fields.map((f) => o[f]).join(", ") + ")");
+    const change = face.proto.__ljos_with;
+    hide(face.proto, "__ljos_with", function (member, value, script) {
+      const known = as.fields.includes(member);
+      return change.call(this, member, script && known ? scriptInt(value) : value);
+    });
+    return face;
+  };
+  const intPoint = wholeNumbers("QPoint", point);
+  const intSize = wholeNumbers("QSize", size);
 
   const rectFields = ["x", "y", "width", "height"];
   const rect = kind(rectFields, rectFields.map(() => double), (o, [x, y, width, height]) => {
@@ -626,22 +665,6 @@ pub(crate) const FACES: &str = r##"
       0, 1, "", 0, 0].join(",") + ")");
   {
     const change = font.proto.__ljos_with;
-    // A script's write of a whole member reads it as Qt reads a value
-    // for an int, which rounds and refuses what is no number;
-    // `Qt.font` cuts what it is given instead.
-    const scriptInt = (v) => {
-      if (v === undefined) return 0;
-      if (v === null) throw new Error("Cannot assign std::nullptr_t to int");
-      if (typeof v === "string") {
-        const n = /^\s*[+-]?\d+\s*$/.test(v) ? Number(v) : NaN;
-        if (!(n >= -2147483648 && n <= 2147483647)) throw new Error("Cannot assign QString to int");
-        return n;
-      }
-      if (typeof v === "object" || typeof v === "function") throw new Error("Cannot assign QJSValue to int");
-      v = Number(v);
-      if (v !== v) throw new Error("Cannot assign double to int");
-      return (v < 0 ? -Math.round(-v) : Math.round(v)) | 0;
-    };
     // `FamilyList` (family_list.rs) as a font's two fields: the first
     // family, and the names after it as a JSON array when the font lists
     // more than its first or one empty name, or "" when the first is the
@@ -743,7 +766,7 @@ pub(crate) const FACES: &str = r##"
   };
 
   g.__ljos_faces = {
-    point, size, rect, vector2d, vector3d, vector4d, quaternion, font, intPoint, custom,
+    point, size, rect, vector2d, vector3d, vector4d, quaternion, font, intPoint, intSize, custom,
     qt: {
       point: exactly(point), size: exactly(size), rect: exactly(rect),
       vector2d: exactly(vector2d), vector3d: exactly(vector3d), vector4d: exactly(vector4d),

@@ -142,6 +142,7 @@ impl MediaMetaData {
             Value::Int(i) => MetaValue::Number(f64::from(*i)),
             Value::Real(r) => MetaValue::Number(*r),
             Value::Size(s) => MetaValue::Size(s.width as u32, s.height as u32),
+            Value::IntSize(s) => MetaValue::Size(s.width as u32, s.height as u32),
             other => MetaValue::Text(other.to_js_string().to_string()),
         };
         match self.entries.iter_mut().find(|e| e.key == key) {

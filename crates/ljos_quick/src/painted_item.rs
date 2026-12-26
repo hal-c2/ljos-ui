@@ -22,7 +22,9 @@
 
 use std::rc::Rc;
 
-use ljos_engine::{Color, Cx, Engine, LjosObject, ObjectId, Size, Value, ljos_impl};
+use ljos_engine::{
+    Color, Engine, IntSize, LjosObject, ObjectId, Size, Value, ljos_impl, whole_size,
+};
 use ljos_render::{DisplayListBuilder, kurbo};
 use ljos_text::TextEngine;
 
@@ -73,8 +75,8 @@ pub struct PaintedItem {
     pub item: Item,
     /// How much is painted beyond the item, before `contentsScale`, in
     /// whole pixels.
-    #[ljos(notify, write = whole_size)]
-    pub contents_size: Size,
+    #[ljos(notify, write = whole_size::<PaintedItem>)]
+    pub contents_size: IntSize,
     /// What the painted area is filled with, behind what is painted.
     #[ljos(notify)]
     pub fill_color: Color,
@@ -85,16 +87,16 @@ pub struct PaintedItem {
     #[ljos(notify, enumeration = "RenderTarget")]
     pub render_target: i32,
     /// The picture's size in pixels, in whole pixels. Kept and not applied.
-    #[ljos(notify, write = whole_size)]
-    pub texture_size: Size,
+    #[ljos(notify, write = whole_size::<PaintedItem>)]
+    pub texture_size: IntSize,
 }
 
 impl Default for PaintedItem {
     fn default() -> Self {
         // Qt's defaults, read on qml6.
-        let unset = Size {
-            width: -1.0,
-            height: -1.0,
+        let unset = IntSize {
+            width: -1,
+            height: -1,
         };
         Self {
             item: Item::default(),
@@ -109,15 +111,6 @@ impl Default for PaintedItem {
 
 #[ljos_impl]
 impl PaintedItem {}
-
-/// Qt's sizes here are whole pixels: what is written is rounded, as Qt
-/// rounds a `size` it is given.
-fn whole_size(_: &Cx, s: Size) -> Option<Size> {
-    Some(Size {
-        width: s.width.round(),
-        height: s.height.round(),
-    })
-}
 
 /// What a painted item paints: the type's own painting, scaled, over the
 /// fill, cut off at the painted area.
@@ -141,10 +134,10 @@ pub(crate) fn read(e: &Engine, obj: ObjectId, inner: Rc<dyn ItemPaint>) -> Rc<dy
         Value::Color(c) => c,
         _ => Color::TRANSPARENT,
     };
-    let contents = match e.read(obj, PaintedItem::CONTENTS_SIZE.index) {
-        Value::Size(s) => *s,
-        _ => Size::default(),
-    };
+    let contents = e
+        .read(obj, PaintedItem::CONTENTS_SIZE.index)
+        .as_size()
+        .unwrap_or_default();
     Rc::new(Painted {
         inner,
         scale,

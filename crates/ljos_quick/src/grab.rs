@@ -176,6 +176,7 @@ pub(crate) fn grab_to_image(
     let target = match &target_size {
         Value::Undefined | Value::Null => None,
         Value::Size(s) => Some((s.width, s.height)),
+        Value::IntSize(s) => Some((f64::from(s.width), f64::from(s.height))),
         _ => return Err(EngineError::IncompatibleArguments),
     };
     match ask(engine, item, target, Done::Script(callback)) {

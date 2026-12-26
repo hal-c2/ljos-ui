@@ -117,7 +117,7 @@ impl TextureData {
 impl TextureData {
     #[ljos(invokable, name = "setSize")]
     fn set_size_in_qml(cx: &Cx, size: Value) {
-        let Value::Size(size) = size else {
+        let Some(size) = size.as_size() else {
             return cx
                 .engine
                 .warn("QtQuick3D TextureData: setSize takes a size".to_owned());

@@ -1278,6 +1278,7 @@ impl Live {
             LjosValue::Point(p) => json!({"x": num(p.x), "y": num(p.y)}),
             LjosValue::IntPoint(p) => json!({"x": p.x, "y": p.y}),
             LjosValue::Size(s) => json!({"width": num(s.width), "height": num(s.height)}),
+            LjosValue::IntSize(s) => json!({"width": s.width, "height": s.height}),
             LjosValue::Rect(r) => json!({
                 "x": num(r.x), "y": num(r.y), "width": num(r.width), "height": num(r.height)
             }),

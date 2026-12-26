@@ -496,6 +496,7 @@ unsafe extern "C" {
     );
     pub(crate) fn JS_GetAtomStart(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> std::ffi::c_int;
     pub(crate) fn JS_KeepsProperty(obj: qjs::JSValue, prop: qjs::JSAtom) -> std::ffi::c_int;
+    pub(crate) fn JS_SetComparedAsFirst(obj: qjs::JSValue) -> bool;
     fn JS_SetClassThis(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, as_this: AsThis);
 }
 

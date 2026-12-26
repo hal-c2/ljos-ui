@@ -64,6 +64,7 @@ impl Engine {
             | Value::Point(_)
             | Value::IntPoint(_)
             | Value::Size(_)
+            | Value::IntSize(_)
             | Value::Rect(_)
             | Value::Vector2d(_)
             | Value::Vector3d(_)

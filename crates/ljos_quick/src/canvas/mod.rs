@@ -31,7 +31,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Rect, Size, Value, ljos_impl,
+    Cx, Engine, EngineError, IntSize, LjosObject, LogLevel, ObjectId, Rect, Size, Value, ljos_impl,
+    whole_size,
 };
 use ljos_reactive::NodeId;
 use ljos_render::kurbo;
@@ -164,8 +165,8 @@ pub struct Canvas {
     #[ljos(notify)]
     pub canvas_window: Rect,
     /// Kept; the canvas is one tile.
-    #[ljos(notify)]
-    pub tile_size: Size,
+    #[ljos(notify, write = whole_size::<Canvas>)]
+    pub tile_size: IntSize,
     /// The context `getContext` made, or the one `contextType: "2d"` asks
     /// for once the canvas is available; `undefined` until then.
     #[ljos(notify, readonly)]
@@ -189,7 +190,7 @@ impl Default for Canvas {
             available: false,
             canvas_size: Size::default(),
             canvas_window: Rect::default(),
-            tile_size: Size::default(),
+            tile_size: IntSize::default(),
             context: Value::Undefined,
             context_type: String::new(),
             render_target: render_target::IMAGE,
@@ -631,10 +632,10 @@ pub(crate) fn polish(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
             e.call_js(&f, std::slice::from_ref(&at));
         }
     }
-    let size = match e.untrack(|| e.read(me, Canvas::CANVAS_SIZE.index)) {
-        Value::Size(s) => *s,
-        _ => Size::default(),
-    };
+    let size = e
+        .untrack(|| e.read(me, Canvas::CANVAS_SIZE.index))
+        .as_size()
+        .unwrap_or_default();
     let (w, h) = (pixels(size.width), pixels(size.height));
     {
         let mut r = run.borrow_mut();

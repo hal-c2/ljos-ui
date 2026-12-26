@@ -882,10 +882,10 @@ fn build(engine: &Engine, path: ObjectId) -> PathGeometry {
     }
     let closed = !elements.is_empty() && laid.builder.cur == start;
     let mut outline = laid.builder.finish();
-    let scale = match engine.read(path, Path::SCALE.index) {
-        Value::Size(s) => (s.width, s.height),
-        _ => (1.0, 1.0),
-    };
+    let scale = engine
+        .read(path, Path::SCALE.index)
+        .as_size()
+        .map_or((1.0, 1.0), |s| (s.width, s.height));
     if scale != (1.0, 1.0) && scale.0.is_finite() && scale.1.is_finite() {
         outline.apply_affine(Affine::scale_non_uniform(scale.0, scale.1));
     }

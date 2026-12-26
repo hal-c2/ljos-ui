@@ -26,7 +26,7 @@ use ljos_reactive::NodeId;
 use ljos_render::Cull;
 use ljos_shader::Program;
 
-use super::{Host, SourcePaint, Texture, mesh_resolution, prepare, status};
+use super::{Host, SourcePaint, Texture, mesh_resolution, picture_size, prepare, status};
 use crate::item::{Item, write_computed};
 
 const COMPILING: &str = "compiling";
@@ -292,12 +292,7 @@ pub(super) fn read_capture(e: &Engine, obj: ObjectId) -> SourcePaint {
         Value::Rect(r) if r.width > 0.0 && r.height > 0.0 => Some(*r),
         _ => None,
     };
-    let texture_size = match e.read(obj, Capture::SIZE.index) {
-        Value::Size(s) if s.width >= 1.0 && s.height >= 1.0 => {
-            Some((s.width.round() as u32, s.height.round() as u32))
-        }
-        _ => None,
-    };
+    let texture_size = picture_size(&e.read(obj, Capture::SIZE.index));
     let update = e
         .with::<Capture, _>(obj, |s| s.update_node)
         .ok()

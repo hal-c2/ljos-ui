@@ -27,8 +27,8 @@ use std::sync::Arc;
 
 use crate::off_thread::off_thread;
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Rect, Size, Url, Value,
-    ljos_impl,
+    Atom, Cx, Engine, EngineError, IntSize, LjosObject, LogLevel, ObjectId, Rect, Size, Url, Value,
+    ljos_impl, whole_size,
 };
 use ljos_platform::{Platform, Reply, url_path};
 use ljos_reactive::NodeId;
@@ -223,8 +223,8 @@ pub struct ShaderEffectSource {
     pub samples: i32,
     #[ljos(notify)]
     pub source_rect: Rect,
-    #[ljos(notify)]
-    pub texture_size: Size,
+    #[ljos(notify, write = whole_size::<ShaderEffectSource>)]
+    pub texture_size: IntSize,
     /// Changed by `scheduleUpdate()`, so a picture that is not live is
     /// taken again.
     #[ljos(skip)]
@@ -245,7 +245,7 @@ impl Default for ShaderEffectSource {
             texture_mirroring: 2,
             samples: 0,
             source_rect: Rect::default(),
-            texture_size: Size::default(),
+            texture_size: IntSize::default(),
             update_node: None,
         }
     }
@@ -741,14 +741,11 @@ impl ShaderEffectPaint {
 fn mesh_resolution(e: &Engine, mesh: &Value) -> (u32, u32) {
     let size = match mesh {
         Value::Object(m) if is_a::<GridMesh>(e, *m) => {
-            match e.read(*m, GridMesh::RESOLUTION.index) {
-                Value::Size(s) => (s.width, s.height),
-                _ => (1.0, 1.0),
-            }
+            e.read(*m, GridMesh::RESOLUTION.index).as_size()
         }
-        Value::Size(s) => (s.width, s.height),
-        _ => (1.0, 1.0),
-    };
+        other => other.as_size(),
+    }
+    .map_or((1.0, 1.0), |s| (s.width, s.height));
     let cells = |n: f64| {
         if n.is_finite() {
             n.clamp(1.0, 4096.0) as u32
@@ -757,6 +754,15 @@ fn mesh_resolution(e: &Engine, mesh: &Value) -> (u32, u32) {
         }
     };
     (cells(size.0), cells(size.1))
+}
+
+/// The pixels a picture is asked to be taken at: none for a size without a
+/// whole pixel each way.
+fn picture_size(asked: &Value) -> Option<(u32, u32)> {
+    asked
+        .as_size()
+        .filter(|s| s.width >= 1.0 && s.height >= 1.0)
+        .map(|s| (s.width.round() as u32, s.height.round() as u32))
 }
 
 /// A QML value as the numbers of a uniform of type `ty`. A colour is
@@ -777,6 +783,7 @@ fn numbers(v: &Value, ty: Type) -> Vec<f64> {
         Value::Point(p) => vec![p.x, p.y],
         Value::IntPoint(p) => vec![f64::from(p.x), f64::from(p.y)],
         Value::Size(s) => vec![s.width, s.height],
+        Value::IntSize(s) => vec![f64::from(s.width), f64::from(s.height)],
         Value::Rect(r) => vec![r.x, r.y, r.width, r.height],
         Value::Vector2d(p) => vec![g(p.x), g(p.y)],
         Value::Vector3d(p) => vec![g(p.x), g(p.y), g(p.z)],
@@ -850,12 +857,7 @@ impl SourcePaint {
             Value::Rect(r) if r.width > 0.0 && r.height > 0.0 => Some(*r),
             _ => None,
         };
-        let texture_size = match e.read(obj, ShaderEffectSource::TEXTURE_SIZE.index) {
-            Value::Size(s) if s.width >= 1.0 && s.height >= 1.0 => {
-                Some((s.width.round() as u32, s.height.round() as u32))
-            }
-            _ => None,
-        };
+        let texture_size = picture_size(&e.read(obj, ShaderEffectSource::TEXTURE_SIZE.index));
         let update = e
             .with::<ShaderEffectSource, _>(obj, |s| s.update_node)
             .ok()
@@ -897,12 +899,7 @@ impl SourcePaint {
             Value::Rect(r) if r.width > 0.0 && r.height > 0.0 => Some(*r),
             _ => None,
         };
-        let texture_size = match read("textureSize") {
-            Value::Size(s) if s.width >= 1.0 && s.height >= 1.0 => {
-                Some((s.width.round() as u32, s.height.round() as u32))
-            }
-            _ => None,
-        };
+        let texture_size = picture_size(&read("textureSize"));
         let wrap = read("wrapMode").to_number() as i32;
         let mirror = read("textureMirroring").to_number() as i32;
         Self {

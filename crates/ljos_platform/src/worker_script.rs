@@ -737,7 +737,7 @@ fn value_with(v: &Value, kind: Kind, script: &mut Script<'_>) -> WorkerValue {
         // gives it `{}`.
         Value::String(s) | Value::Url(s) => WorkerValue::String(s.to_string()),
         Value::Point(_) | Value::IntPoint(_) => members(&["x", "y"], script),
-        Value::Size(_) => members(&["width", "height"], script),
+        Value::Size(_) | Value::IntSize(_) => members(&["width", "height"], script),
         Value::Rect(_) => members(
             &[
                 "x", "y", "width", "height", "left", "right", "top", "bottom",

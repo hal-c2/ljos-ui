@@ -101,7 +101,7 @@ fn implicit(e: &Engine, o: ObjectId) -> (f64, f64) {
 
 fn source_size(e: &Engine, o: ObjectId) -> (f64, f64) {
     match get(e, o, "sourceSize") {
-        Value::Size(s) => (s.width, s.height),
+        Value::IntSize(s) => (f64::from(s.width), f64::from(s.height)),
         other => panic!("sourceSize is {other:?}"),
     }
 }

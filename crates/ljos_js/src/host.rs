@@ -30,7 +30,10 @@ use crate::{
     MethodFace, PlainValue, PropDef, Seen, SignalDef, Slice, SourceMapper, SourceText, TypeDef,
     ValueKind,
     heap::{Counted, HeapCount, MallocOwners, MallocPeak, ObjectDigest, is_oom_error},
-    objects::{HostWrapper, new_wrapper, register_wrapper_class, wrapper_id, wrapper_named},
+    objects::{
+        HostWrapper, JS_SetComparedAsFirst, new_wrapper, register_wrapper_class, wrapper_id,
+        wrapper_named,
+    },
     value::{Pending, WeakRef},
 };
 
@@ -2693,6 +2696,22 @@ impl JsHost {
             let f = Function::new(scope.ctx.clone(), move |v: Value<'_>| {
                 // SAFETY: the class is the runtime's.
                 unsafe { answer::is_object(class, v.as_raw()) }
+            })?;
+            scope.ctx.globals().set(name, f)
+        })
+    }
+
+    /// Gives scripts the function `name`, which makes an object compare as
+    /// the one its first property holds: `===`, `switch`, `indexOf` and the
+    /// keys of a `Map` take the two for one value, though each prints as
+    /// itself. It says whether the object has such a property, and changes
+    /// nothing where it has none.
+    pub fn set_compared_as_first(&self, name: &str) -> Result<(), JsFault> {
+        self.enter("set_compared_as_first", self.cfg.load_slice, |scope| {
+            let f = Function::new(scope.ctx.clone(), move |v: Value<'_>| {
+                // SAFETY: the value is alive for the call, and the function
+                // takes one that is no object.
+                unsafe { JS_SetComparedAsFirst(v.as_raw()) }
             })?;
             scope.ctx.globals().set(name, f)
         })

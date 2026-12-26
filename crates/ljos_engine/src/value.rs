@@ -41,7 +41,9 @@ use crate::family_list::FamilyList;
 use crate::ids::ObjectId;
 use crate::number::{number_to_string, string_to_number};
 use crate::types::{TypeTag, string_to_int, variant_to_int};
-use crate::value_types::{IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, font_text, named};
+use crate::value_types::{
+    IntPoint, IntSize, Quaternion, Vector2d, Vector3d, Vector4d, font_text, named,
+};
 
 /// A colour with 16 bits per channel, **not premultiplied**.
 ///
@@ -1122,6 +1124,9 @@ pub enum Value {
     /// `wheel.angleDelta === Qt.point(0, 120)`, but prints as `QPoint`.
     IntPoint(IntPoint),
     Size(Arc<Size>),
+    /// A size of whole numbers: an image's `sourceSize`. It compares equal
+    /// to the `Size` with the same numbers, but prints as `QSize`.
+    IntSize(IntSize),
     Rect(Arc<Rect>),
     Font(Arc<Font>),
     Vector2d(Vector2d),
@@ -1287,10 +1292,7 @@ impl Value {
                 Some(Value::Point(Arc::new(p)))
             }
             TypeTag::Size => {
-                let mut z = match self {
-                    Value::Size(z) => **z,
-                    _ => Size::default(),
-                };
+                let mut z = self.as_size().unwrap_or_default();
                 match name {
                     "width" => z.width = real(v)?,
                     "height" => z.height = real(v)?,
@@ -1420,6 +1422,19 @@ impl Value {
         Value::Size(Arc::new(Size { width, height }))
     }
 
+    pub fn int_size(width: i32, height: i32) -> Self {
+        Value::IntSize(IntSize { width, height })
+    }
+
+    /// The size, if this is one, of whole numbers or not.
+    pub fn as_size(&self) -> Option<Size> {
+        match self {
+            Value::Size(z) => Some(**z),
+            Value::IntSize(z) => Some((*z).into()),
+            _ => None,
+        }
+    }
+
     pub fn rect(x: f64, y: f64, width: f64, height: f64) -> Self {
         Value::Rect(Arc::new(Rect {
             x,
@@ -1541,6 +1556,7 @@ impl Value {
             | Value::Point(_)
             | Value::IntPoint(_)
             | Value::Size(_)
+            | Value::IntSize(_)
             | Value::Rect(_)
             | Value::Font(_)
             | Value::Vector2d(_)
@@ -1586,6 +1602,7 @@ impl Value {
             | Value::List(_)
             | Value::Map(_)
             | Value::IntPoint(_)
+            | Value::IntSize(_)
             | Value::Custom(_)
             | Value::Js(_) => true,
         }
@@ -1619,6 +1636,7 @@ impl Value {
             | Value::Object(_)
             | Value::Map(_)
             | Value::IntPoint(_)
+            | Value::IntSize(_)
             | Value::Custom(_)
             | Value::Js(_) => f64::NAN,
         }
@@ -1646,6 +1664,7 @@ impl Value {
             Value::Point(p) => Atom::from(named("QPointF", &[p.x, p.y])),
             Value::IntPoint(p) => Atom::from(format!("QPoint({}, {})", p.x, p.y)),
             Value::Size(s) => Atom::from(named("QSizeF", &[s.width, s.height])),
+            Value::IntSize(s) => Atom::from(format!("QSize({}, {})", s.width, s.height)),
             Value::Rect(r) => Atom::from(named("QRectF", &[r.x, r.y, r.width, r.height])),
             Value::Font(f) => Atom::from(font_text(f)),
             Value::Vector2d(v) => Atom::from(named("QVector2D", &[v.x.into(), v.y.into()])),
@@ -1737,6 +1756,11 @@ impl Value {
                 f64::from(a.x) == b.x && f64::from(a.y) == b.y
             }
             (Value::Size(a), Value::Size(b)) => Arc::ptr_eq(a, b) || a == b,
+            (Value::IntSize(a), Value::IntSize(b)) => a == b,
+            // Qt 6.11: `image.sourceSize == Qt.size(3, 4)` is true.
+            (Value::IntSize(a), Value::Size(b)) | (Value::Size(b), Value::IntSize(a)) => {
+                Size::from(*a) == **b
+            }
             (Value::Rect(a), Value::Rect(b)) => Arc::ptr_eq(a, b) || a == b,
             (Value::Font(a), Value::Font(b)) => Arc::ptr_eq(a, b) || a == b,
             (Value::Vector2d(a), Value::Vector2d(b)) => a == b,
@@ -1774,6 +1798,7 @@ impl fmt::Debug for Value {
             Value::Point(p) => write!(f, "{p:?}"),
             Value::IntPoint(p) => write!(f, "{p:?}"),
             Value::Size(s) => write!(f, "{s:?}"),
+            Value::IntSize(s) => write!(f, "{s:?}"),
             Value::Rect(r) => write!(f, "{r:?}"),
             Value::Font(x) => write!(f, "{x:?}"),
             Value::Vector2d(v) => write!(f, "{v:?}"),

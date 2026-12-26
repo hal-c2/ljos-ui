@@ -644,6 +644,7 @@ impl Engine {
             Value::Point(_) => "QPointF",
             Value::IntPoint(_) => "QPoint",
             Value::Size(_) => "QSizeF",
+            Value::IntSize(_) => "QSize",
             Value::Rect(_) => "QRectF",
             Value::Font(_) => "QFont",
             Value::Vector2d(_) => "QVector2D",

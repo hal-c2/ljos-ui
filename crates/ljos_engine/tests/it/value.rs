@@ -95,6 +95,9 @@ fn to_string() {
     // A wheel delta is whole, and prints as qml6 prints it, in full.
     assert_eq!(s(Value::int_point(0, 120)), "QPoint(0, 120)");
     assert_eq!(s(Value::int_point(-1_234_567, 8)), "QPoint(-1234567, 8)");
+    // So is a size that counts pixels.
+    assert_eq!(s(Value::size(3.0, 2.5)), "QSizeF(3, 2.5)");
+    assert_eq!(s(Value::int_size(1_234_567, -1)), "QSize(1234567, -1)");
 }
 
 #[test]
@@ -112,6 +115,11 @@ fn strict_equality() {
     // qml6: `wheel.angleDelta === Qt.point(0, 120)` is true.
     assert!(Value::int_point(0, 120).strict_equals(&Value::point(0.0, 120.0)));
     assert!(!Value::int_point(0, 120).strict_equals(&Value::point(0.5, 120.0)));
+    // qml6: `image.sourceSize === Qt.size(3, 4)` is true, either way round.
+    assert!(Value::int_size(3, 4).strict_equals(&Value::size(3.0, 4.0)));
+    assert!(Value::size(3.0, 4.0).strict_equals(&Value::int_size(3, 4)));
+    assert!(!Value::int_size(3, 4).strict_equals(&Value::size(3.5, 4.0)));
+    assert!(!Value::int_size(3, 4).strict_equals(&Value::int_point(3, 4)));
     // Arrays compare by reference.
     let l = Value::list(vec![Value::Int(1)]);
     assert!(l.strict_equals(&l.clone()));

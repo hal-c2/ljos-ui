@@ -319,7 +319,8 @@ pub use value::{
     Color, EnumValue, Font, GivenMembers, JsHandle, Point, Rect, Size, Unwritten, Value,
 };
 pub use value_types::{
-    IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, general as number_to_general,
+    IntPoint, IntSize, Quaternion, Vector2d, Vector3d, Vector4d, general as number_to_general,
+    whole_size,
 };
 
 pub use ljos_macros::{LjosObject, ljos_impl, ljos_singleton};

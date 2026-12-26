@@ -487,6 +487,9 @@ fn uniform(v: &Value, kind: UniformKind) -> UniformValue {
         (UniformKind::Vec2, Value::Size(s)) => {
             UniformValue::Vec2([s.width as f32, s.height as f32])
         }
+        (UniformKind::Vec2, Value::IntSize(s)) => {
+            UniformValue::Vec2([s.width as f32, s.height as f32])
+        }
         (UniformKind::Vec3, Value::Vector3d(p)) => UniformValue::Vec3([p.x, p.y, p.z]),
         (UniformKind::Vec4, Value::Color(c)) => UniformValue::color(color(*c)),
         (UniformKind::Vec4, Value::Vector4d(p)) => UniformValue::Vec4([p.x, p.y, p.z, p.w]),

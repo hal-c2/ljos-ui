@@ -39,8 +39,8 @@ pub use tint::{ImageTint, register_image_tint};
 pub use vector::{VectorImage, vector_fill_mode};
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, PropIndex, Rect, Size, Url, Value,
-    ljos_impl,
+    Cx, Engine, EngineError, IntSize, LjosObject, LogLevel, ObjectId, PropIndex, Rect, Url, Value,
+    ljos_impl, whole_size,
 };
 use ljos_reactive::NodeId;
 use ljos_render::{
@@ -156,9 +156,9 @@ pub struct ImageBase {
     #[ljos(notify)]
     pub cache: bool,
     /// What the author asked for, or the size of the loaded picture when
-    /// nothing was asked. In whole pixels, as Qt's integer size holds it.
-    #[ljos(notify, reset, write = Self::whole_pixels)]
-    pub source_size: Size,
+    /// nothing was asked.
+    #[ljos(notify, reset, write = whole_size::<ImageBase>)]
+    pub source_size: IntSize,
     #[ljos(notify)]
     pub mirror: bool,
     /// Whether the picture shown stays until the next `source` is ready.
@@ -177,7 +177,7 @@ impl Default for ImageBase {
             progress: 0.0,
             asynchronous: false,
             cache: true,
-            source_size: Size::default(),
+            source_size: IntSize::default(),
             mirror: false,
             retain_while_loading: false,
             run: Run::default(),
@@ -205,7 +205,7 @@ struct Run {
     authored: bool,
     /// The `sourceSize` this item wrote itself, to tell its own report
     /// from the author's request when the property changes.
-    reported: Option<Size>,
+    reported: Option<IntSize>,
     /// Pixels the item keeps itself: for good with `cache: false`
     /// (`pinned`), or from a reload until the next paint takes them.
     held: Option<ImageHandle>,
@@ -239,16 +239,6 @@ struct Run {
     pages: u32,
 }
 
-impl ImageBase {
-    /// Each side rounded, a half away from zero.
-    fn whole_pixels(&self, size: Size) -> Option<Size> {
-        Some(Size {
-            width: size.width.round(),
-            height: size.height.round(),
-        })
-    }
-}
-
 #[ljos_impl]
 impl ImageBase {
     #[ljos(on_complete)]
@@ -256,8 +246,8 @@ impl ImageBase {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, ImageBase::SOURCE.index, move |e, _| reload(e, me))?;
         e.watch(me, ImageBase::SOURCE_SIZE.index, move |e, v| {
-            let Value::Size(size) = v else { return };
-            let ours = with_run(e, me, |r| r.reported == Some(**size)) == Some(true);
+            let Value::IntSize(size) = v else { return };
+            let ours = with_run(e, me, |r| r.reported == Some(*size)) == Some(true);
             if ours {
                 return;
             }
@@ -278,7 +268,7 @@ impl ImageBase {
         };
         let bound = e.is_bound(me, ImageBase::SOURCE_SIZE.index);
         let (asked, set) = match e.untrack(|| e.read(me, ImageBase::SOURCE_SIZE.index)) {
-            Value::Size(size) => (asks(&size), bound || authored(&size)),
+            Value::IntSize(size) => (asks(&size), bound || authored(&size)),
             _ => (None, bound),
         };
         with_run(e, me, |r| {
@@ -384,14 +374,14 @@ fn with_run<R>(e: &Engine, me: ObjectId, f: impl FnOnce(&mut Run) -> R) -> Optio
 }
 
 /// Whether a `sourceSize` is one the author set: anything but none.
-fn authored(size: &Size) -> bool {
-    size.width != 0.0 || size.height != 0.0
+fn authored(size: &IntSize) -> bool {
+    size.width != 0 || size.height != 0
 }
 
 /// Whether a `sourceSize` asks for anything: a side that is not positive
 /// is not asked for.
-fn asks(size: &Size) -> Option<(f64, f64)> {
-    (size.width > 0.0 || size.height > 0.0).then_some((size.width, size.height))
+fn asks(size: &IntSize) -> Option<(f64, f64)> {
+    (size.width > 0 || size.height > 0).then_some((f64::from(size.width), f64::from(size.height)))
 }
 
 /// Writes one of the item's own properties; a change runs its handlers.
@@ -933,13 +923,9 @@ fn unload(e: &Engine, me: ObjectId, status: i32) {
 /// Makes `sourceSize` read the size of the loaded picture, as it does in
 /// Qt when the author asked for none.
 fn report_size(e: &Engine, me: ObjectId, width: f64, height: f64) {
-    with_run(e, me, |r| r.reported = Some(Size { width, height }));
-    set(
-        e,
-        me,
-        ImageBase::SOURCE_SIZE.index,
-        Value::size(width, height),
-    );
+    let size = IntSize::rounded(width, height);
+    with_run(e, me, |r| r.reported = Some(size));
+    set(e, me, ImageBase::SOURCE_SIZE.index, Value::IntSize(size));
 }
 
 /// A background decode came back for `waiter`.

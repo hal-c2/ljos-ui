@@ -1186,6 +1186,7 @@ struct JSObject {
     uint8_t is_uncatchable_error : 1; /* if true, error is not catchable */
     uint8_t tmp_mark : 1; /* used in JS_WriteObjectRec() */
     uint8_t is_HTMLDDA : 1; /* specific annex B IsHtmlDDA behavior */
+    uint8_t compared_as_first : 1; /* Ljós: see JS_SetComparedAsFirst() */
     uint16_t class_id; /* see JS_CLASS_x */
     /* byte offsets: 16/24 */
     JSShape *shape; /* prototype and property names + flag */
@@ -6542,6 +6543,7 @@ static JSValue JS_NewObjectFromShape(JSContext *ctx, JSShape *sh, JSClassID clas
     p->is_uncatchable_error = 0;
     p->tmp_mark = 0;
     p->is_HTMLDDA = 0;
+    p->compared_as_first = 0;
     p->is_prototype = 0;
     p->first_weak_ref = NULL;
     p->u.opaque = NULL;
@@ -12852,6 +12854,39 @@ static inline bool JS_IsHTMLDDA(JSContext *ctx, JSValueConst obj)
     return p->is_HTMLDDA;
 }
 
+/* Ljós: from now on `obj` compares as the object its first own property
+   holds: `===`, `==`, `indexOf`, `switch` and a Map's keys take the two
+   for one. A value of Qt's that is equal to one of another type (a QSize
+   and the QSizeF of the same numbers) is an object of its own, since it
+   prints differently, and compares as the other. Returns false, and changes
+   nothing, where the first property holds no object. Declared by ljos_js
+   itself (crates/ljos_js/src/objects.rs). */
+bool JS_SetComparedAsFirst(JSValueConst obj)
+{
+    JSObject *p;
+    if (JS_VALUE_GET_TAG(obj) != JS_TAG_OBJECT)
+        return false;
+    p = JS_VALUE_GET_OBJ(obj);
+    if (p->shape->prop_count < 1 ||
+        (get_shape_prop(p->shape)->flags & JS_PROP_TMASK) != JS_PROP_NORMAL ||
+        JS_VALUE_GET_TAG(p->prop[0].u.value) != JS_TAG_OBJECT)
+        return false;
+    p->compared_as_first = true;
+    return true;
+}
+
+/* Ljós: the object `p` is compared as, `p` itself but for those above. The
+   property is looked at again, as a script can change one that is not
+   frozen. */
+static inline JSObject *js_compared_as(JSObject *p)
+{
+    if (unlikely(p->compared_as_first) && p->shape->prop_count > 0 &&
+        (get_shape_prop(p->shape)->flags & JS_PROP_TMASK) == JS_PROP_NORMAL &&
+        JS_VALUE_GET_TAG(p->prop[0].u.value) == JS_TAG_OBJECT)
+        return JS_VALUE_GET_OBJ(p->prop[0].u.value);
+    return p;
+}
+
 static int JS_ToBoolFree(JSContext *ctx, JSValue val)
 {
     uint32_t tag = JS_VALUE_GET_TAG(val);
@@ -16907,7 +16942,9 @@ static bool js_strict_eq2(JSContext *ctx, JSValueConst op1, JSValueConst op2,
         if (tag1 != tag2)
             res = false;
         else
-            res = JS_VALUE_GET_OBJ(op1) == JS_VALUE_GET_OBJ(op2);
+            res = JS_VALUE_GET_OBJ(op1) == JS_VALUE_GET_OBJ(op2) ||
+                js_compared_as(JS_VALUE_GET_OBJ(op1)) ==
+                js_compared_as(JS_VALUE_GET_OBJ(op2));
         break;
     case JS_TAG_INT:
         d1 = JS_VALUE_GET_INT(op1);
@@ -54044,6 +54081,9 @@ static uint32_t map_hash_key(JSContext *ctx, JSValueConst key)
         h = hash_string_rope(key, 0);
         break;
     case JS_TAG_OBJECT:
+        /* Ljós: two that compare as one are one key */
+        h = (uintptr_t)js_compared_as(JS_VALUE_GET_OBJ(key)) * 3163;
+        break;
     case JS_TAG_SYMBOL:
         h = (uintptr_t)JS_VALUE_GET_PTR(key) * 3163;
         break;

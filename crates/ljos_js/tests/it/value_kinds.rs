@@ -113,6 +113,44 @@ fn a_kind_that_keeps_one_object_per_value_compares_by_value() {
 }
 
 #[test]
+fn an_object_compares_as_the_one_it_stands_beside() {
+    let (host, _, _) = host();
+    host.set_compared_as_first("comparesAsFirst").unwrap();
+    let m = module(
+        &host,
+        "const real = Object.freeze({ toString: () => 'real' });
+         const whole = { as: real, toString: () => 'whole' };
+         export const flagged = () => comparesAsFirst(whole);
+         export const refused = () => [comparesAsFirst({}), comparesAsFirst(3)].join();
+         export const before = () => whole === real;
+         export function after() {
+           const by = (v) => { switch (v) { case real: return 'hit'; default: return 'miss'; } };
+           const other = Object.freeze({});
+           return [
+             whole === real, real === whole, whole == real, whole !== real,
+             whole === whole, whole === other, whole == 'whole', real == 'whole',
+             Object.is(whole, real), by(whole),
+             [real].indexOf(whole), [whole].indexOf(real), [other].indexOf(whole),
+             [real].includes(whole), new Map([[real, 'found']]).get(whole),
+             new Set([real, whole]).size, '' + whole,
+           ].join();
+         }",
+    );
+    assert_eq!(call(&host, &m, "before", &[]), JsValue::Bool(false));
+    assert_eq!(call(&host, &m, "flagged", &[]), JsValue::Bool(true));
+    assert_eq!(
+        call(&host, &m, "refused", &[]),
+        JsValue::String("false,false".into())
+    );
+    assert_eq!(
+        call(&host, &m, "after", &[]),
+        JsValue::String(
+            "true,true,true,false,true,false,true,false,true,hit,0,0,-1,true,found,1,whole".into()
+        )
+    );
+}
+
+#[test]
 fn an_object_that_only_looks_like_one_stays_an_object() {
     let (host, _, _) = host();
     let m = module(

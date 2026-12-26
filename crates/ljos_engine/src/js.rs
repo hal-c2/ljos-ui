@@ -2181,6 +2181,7 @@ impl Engine {
             Value::Point(_)
             | Value::IntPoint(_)
             | Value::Size(_)
+            | Value::IntSize(_)
             | Value::Rect(_)
             | Value::Font(_)
             | Value::Vector2d(_)

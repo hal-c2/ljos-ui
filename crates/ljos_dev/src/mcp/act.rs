@@ -212,6 +212,8 @@ pub(crate) fn to_json(engine: &Engine, v: &LjosValue, depth: u8) -> Value {
         LjosValue::Size(s) => {
             json!({ "width": number(engine, s.width), "height": number(engine, s.height) })
         }
+        LjosValue::IntPoint(p) => json!({ "x": p.x, "y": p.y }),
+        LjosValue::IntSize(s) => json!({ "width": s.width, "height": s.height }),
         LjosValue::Rect(r) => json!({
             "x": number(engine, r.x), "y": number(engine, r.y),
             "width": number(engine, r.width), "height": number(engine, r.height)

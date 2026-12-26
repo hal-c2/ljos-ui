@@ -237,6 +237,7 @@ fn type_of(v: &Value) -> Option<&'static str> {
         | Value::Color(_)
         | Value::Point(_)
         | Value::IntPoint(_)
+        | Value::IntSize(_)
         | Value::Size(_)
         | Value::Rect(_)
         | Value::Font(_)
@@ -279,6 +280,7 @@ fn kind(v: &Value) -> Kind<'_> {
         Value::Color(_)
         | Value::Point(_)
         | Value::IntPoint(_)
+        | Value::IntSize(_)
         | Value::Size(_)
         | Value::Rect(_)
         | Value::Font(_)
@@ -352,6 +354,11 @@ fn typed_equal(a: &Value, b: &Value) -> bool {
             d(f64::from(x.x), y.x) && d(f64::from(x.y), y.y)
         }
         (Value::Size(x), Value::Size(y)) => d(x.width, y.width) && d(x.height, y.height),
+        (Value::IntSize(x), Value::IntSize(y)) => x == y,
+        // The same for an image's `sourceSize` and a `Qt.size`.
+        (Value::IntSize(x), Value::Size(y)) | (Value::Size(y), Value::IntSize(x)) => {
+            d(f64::from(x.width), y.width) && d(f64::from(x.height), y.height)
+        }
         (Value::Rect(x), Value::Rect(y)) => {
             d(x.x, y.x) && d(x.y, y.y) && d(x.width, y.width) && d(x.height, y.height)
         }

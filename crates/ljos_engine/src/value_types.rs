@@ -10,7 +10,7 @@
 
 #[cfg(not(feature = "std"))]
 crate::float::float_methods!();
-use crate::value::Font;
+use crate::value::{Font, Size};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -33,6 +33,44 @@ impl IntPoint {
         Self {
             x: x.round() as i32,
             y: y.round() as i32,
+        }
+    }
+}
+
+/// A size of whole numbers (`QSize` in Qt, where a `size` is `QSizeF`):
+/// what counts pixels, as `Image.sourceSize` does. It prints
+/// `QSize(3, 4)` where `Qt.size` prints `QSizeF(3, 4)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct IntSize {
+    pub width: i32,
+    pub height: i32,
+}
+
+impl IntSize {
+    /// The whole size nearest to `width` by `height`, a half away from
+    /// zero, as Qt makes a `QSize` of a `QSizeF`. Out-of-range values stop
+    /// at the ends of `i32`.
+    pub fn rounded(width: f64, height: f64) -> Self {
+        Self {
+            width: width.round() as i32,
+            height: height.round() as i32,
+        }
+    }
+}
+
+/// The setter of a field that is an [`IntSize`]: the property keeps the
+/// rounded size, where it would keep a `Qt.size` as it was written.
+///
+/// `#[ljos(write = whole_size::<Picture>)] pub source_size: IntSize`
+pub fn whole_size<S>(_: &S, size: IntSize) -> Option<IntSize> {
+    Some(size)
+}
+
+impl From<IntSize> for Size {
+    fn from(z: IntSize) -> Self {
+        Size {
+            width: f64::from(z.width),
+            height: f64::from(z.height),
         }
     }
 }

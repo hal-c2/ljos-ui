@@ -5,9 +5,9 @@ use std::rc::{Rc, Weak};
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, LjosList, LjosObject, LjosType,
-    LjosValue, LogLevel, ObjectFlags, ObjectId, Point, Prop, PropIndex, QtObject, Rect, Reset,
-    TypeTag, Value, WriteKind, ljos_impl,
+    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, IntSize, LjosList, LjosObject,
+    LjosType, LjosValue, LogLevel, ObjectFlags, ObjectId, Point, Prop, PropIndex, QtObject, Rect,
+    Reset, TypeTag, Value, WriteKind, ljos_impl, whole_size,
 };
 use ljos_render::kurbo::{self, Affine};
 
@@ -280,8 +280,8 @@ pub struct ItemLayer {
     pub live: bool,
     #[ljos(notify)]
     pub effect: Option<ObjectId>,
-    #[ljos(notify = "sizeChanged")]
-    pub texture_size: ljos_engine::Size,
+    #[ljos(notify = "sizeChanged", write = whole_size::<ItemLayer>)]
+    pub texture_size: IntSize,
     #[ljos(notify)]
     pub source_rect: Rect,
 }
@@ -304,9 +304,9 @@ impl Default for ItemLayer {
             samples: 0,
             live: true,
             effect: None,
-            texture_size: ljos_engine::Size {
-                width: -1.0,
-                height: -1.0,
+            texture_size: IntSize {
+                width: -1,
+                height: -1,
             },
             source_rect: Rect::default(),
         }

@@ -48,7 +48,9 @@ use crate::atom::Atom;
 use crate::ids::ObjectId;
 use crate::number::to_int32;
 use crate::value::{Color, EnumValue, Font, Point, Rect, Size, Value};
-use crate::value_types::{IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, area, extent, list};
+use crate::value_types::{
+    IntPoint, IntSize, Quaternion, Vector2d, Vector3d, Vector4d, area, extent, list,
+};
 
 /// The declared type of a property, signal parameter or method return.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -403,6 +405,7 @@ impl TypeTag {
                 Value::Point(_)
                 | Value::IntPoint(_)
                 | Value::Size(_)
+                | Value::IntSize(_)
                 | Value::Rect(_)
                 | Value::Vector2d(_)
                 | Value::Vector3d(_)
@@ -451,6 +454,7 @@ impl TypeTag {
             },
             TypeTag::Size => match v {
                 Value::Size(_) => v.clone(),
+                Value::IntSize(s) => Value::Size(Arc::new((*s).into())),
                 Value::Rect(r) => Value::size(r.width, r.height),
                 Value::String(s) => match extent(s) {
                     Some([w, h]) => Value::size(w, h),
@@ -462,6 +466,7 @@ impl TypeTag {
             TypeTag::Rect => match v {
                 Value::Rect(_) => v.clone(),
                 Value::Size(s) => Value::rect(0.0, 0.0, s.width, s.height),
+                Value::IntSize(s) => Value::rect(0.0, 0.0, s.width.into(), s.height.into()),
                 Value::String(s) => match area(s) {
                     Some([x, y, w, h]) => Value::rect(x, y, w, h),
                     None => return fail(),
@@ -633,6 +638,7 @@ pub(crate) fn describe(v: &Value) -> String {
         Value::Point(_) => "QPointF".into(),
         Value::IntPoint(_) => "QPoint".into(),
         Value::Size(_) => "QSizeF".into(),
+        Value::IntSize(_) => "QSize".into(),
         Value::Rect(_) => "QRectF".into(),
         Value::Font(_) => "QFont".into(),
         Value::Vector2d(_) => "QVector2D".into(),
@@ -784,6 +790,7 @@ fn describe_data(v: &Value) -> String {
         Value::Point(_)
         | Value::IntPoint(_)
         | Value::Size(_)
+        | Value::IntSize(_)
         | Value::Rect(_)
         | Value::Font(_)
         | Value::Vector2d(_)
@@ -919,6 +926,27 @@ impl LjosValue for IntPoint {
     }
 }
 qml_value!(Size, TypeTag::Size, |s| Value::Size(Arc::new(*s)), Value::Size(p) => *p);
+
+/// What counts pixels (`Image.sourceSize`): declared as `size`, held
+/// whole. A size of fractions given to it is rounded, as Qt makes a
+/// `QSize` of a `QSizeF`.
+impl LjosValue for IntSize {
+    fn type_tag() -> TypeTag {
+        TypeTag::Size
+    }
+    fn to_value(&self) -> Value {
+        Value::IntSize(*self)
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        if let Value::IntSize(z) = *v {
+            return Ok(z);
+        }
+        match Self::type_tag().coerce(v)? {
+            Value::Size(z) => Ok(IntSize::rounded(z.width, z.height)),
+            _ => unreachable!("coerce returns the tag's own variant"),
+        }
+    }
+}
 qml_value!(Rect, TypeTag::Rect, |s| Value::Rect(Arc::new(*s)), Value::Rect(p) => *p);
 qml_value!(Font, TypeTag::Font, |s| Value::Font(Arc::new(s.clone())), Value::Font(f) => (*f).clone());
 qml_value!(Vector2d, TypeTag::Vector2d, |s| Value::Vector2d(*s), Value::Vector2d(v) => v);

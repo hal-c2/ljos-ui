@@ -34,6 +34,7 @@ pub(crate) const TYPES: &str = r##"
     const kinds = new Map(Object.entries({ point, size, rect, vector2d, vector3d, vector4d, quaternion, font })
       .map(([name, face]) => [face.proto, name]));
     kinds.set(faces.intPoint.proto, "point");
+    kinds.set(faces.intSize.proto, "size");
     kinds.set(Object.getPrototypeOf(color(0, 0, 0, 0)), "color");
     // Quick brings matrices, and may do so after this.
     let matrices;

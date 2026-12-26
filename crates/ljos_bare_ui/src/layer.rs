@@ -411,12 +411,11 @@ impl How {
             }
             _ => None,
         };
-        let size = match engine.read(item, props.texture_size) {
-            Value::Size(s) if s.width >= 1.0 && s.height >= 1.0 => {
-                Some((libm::round(s.width) as u32, libm::round(s.height) as u32))
-            }
-            _ => None,
-        };
+        let size = engine
+            .read(item, props.texture_size)
+            .as_size()
+            .filter(|s| s.width >= 1.0 && s.height >= 1.0)
+            .map(|s| (libm::round(s.width) as u32, libm::round(s.height) as u32));
         let wrap = engine.read(item, props.wrap_mode).to_number() as i32;
         let mirror = engine.read(item, props.texture_mirroring).to_number() as i32;
         Self {

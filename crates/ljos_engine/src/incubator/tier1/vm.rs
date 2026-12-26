@@ -871,6 +871,11 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
             "height" => d(z.height),
             _ => None,
         },
+        Value::IntSize(z) => match name {
+            "width" => i(z.width),
+            "height" => i(z.height),
+            _ => None,
+        },
         Value::Rect(q) => {
             let (x, y, width, height) = (q.x + 0.0, q.y + 0.0, q.width + 0.0, q.height + 0.0);
             match name {

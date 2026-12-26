@@ -31,8 +31,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Cx, Engine, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point, QtObject,
-    Reset, Size, Strings, Timer, Url, Value, WriteKind, ljos_impl,
+    Cx, Engine, IntSize, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point,
+    QtObject, Reset, Strings, Timer, Url, Value, WriteKind, ljos_impl, whole_size,
 };
 use ljos_render::kurbo;
 
@@ -158,8 +158,8 @@ pub struct DragAttached {
     pub hot_spot: Point,
     #[ljos(notify)]
     pub image_source: Url,
-    #[ljos(notify)]
-    pub image_source_size: Size,
+    #[ljos(notify, write = whole_size::<DragAttached>)]
+    pub image_source_size: IntSize,
     /// An area with keys takes the drag only when one of them is here.
     #[ljos(notify)]
     pub keys: Strings,
@@ -185,7 +185,11 @@ impl Default for DragAttached {
             target: None,
             hot_spot: Point::default(),
             image_source: Url::default(),
-            image_source_size: Size::default(),
+            // Qt's, read on qml6.
+            image_source_size: IntSize {
+                width: -1,
+                height: -1,
+            },
             keys: Strings::default(),
             mime_data: Value::Undefined,
             supported_actions: drop_area::COPY_ACTION

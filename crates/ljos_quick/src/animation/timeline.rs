@@ -444,7 +444,12 @@ impl Lerp {
             (Kind::Number, _) | (Kind::Any, TypeTag::Int | TypeTag::Real) => numbers(),
             (Kind::Any, _) => match (from, to) {
                 (Value::Point(a), Value::Point(b)) => Lerp::Point { from: **a, to: **b },
-                (Value::Size(a), Value::Size(b)) => Lerp::Size { from: **a, to: **b },
+                // A property of whole pixels rounds each step it is given,
+                // as Qt's does.
+                (Value::Size(_) | Value::IntSize(_), _) => match (from.as_size(), to.as_size()) {
+                    (Some(from), Some(to)) => Lerp::Size { from, to },
+                    _ => Lerp::Jump { to: to.clone() },
+                },
                 (Value::Rect(a), Value::Rect(b)) => Lerp::Rect { from: **a, to: **b },
                 (Value::Quaternion(_), Value::Quaternion(_)) => quaternions(from, to, false),
                 (Value::Vector2d(_) | Value::Vector3d(_) | Value::Vector4d(_), _) => {

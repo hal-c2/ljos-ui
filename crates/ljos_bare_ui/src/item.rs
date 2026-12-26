@@ -9,9 +9,9 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec;
 
 use ljos_engine::{
-    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, LjosList, LjosObject, LjosType,
-    LjosValue, LogLevel, ObjectFlags, ObjectId, PropIndex, QtObject, Rect, Reset, Size, TypeTag,
-    Value, WriteKind, ljos_impl,
+    Atom, ConvertError, Cx, Engine, EngineError, EnumValue, IntSize, LjosList, LjosObject,
+    LjosType, LjosValue, LogLevel, ObjectFlags, ObjectId, PropIndex, QtObject, Rect, Reset,
+    TypeTag, Value, WriteKind, ljos_impl, whole_size,
 };
 use ljos_runtime::sync::OnceLock;
 
@@ -240,8 +240,8 @@ pub struct ItemLayer {
     pub live: bool,
     #[ljos(notify)]
     pub effect: Option<ObjectId>,
-    #[ljos(notify = "sizeChanged")]
-    pub texture_size: Size,
+    #[ljos(notify = "sizeChanged", write = whole_size::<ItemLayer>)]
+    pub texture_size: IntSize,
     #[ljos(notify)]
     pub source_rect: Rect,
 }
@@ -260,9 +260,9 @@ impl Default for ItemLayer {
             samples: 0,
             live: true,
             effect: None,
-            texture_size: Size {
-                width: -1.0,
-                height: -1.0,
+            texture_size: IntSize {
+                width: -1,
+                height: -1,
             },
             source_rect: Rect::default(),
         }

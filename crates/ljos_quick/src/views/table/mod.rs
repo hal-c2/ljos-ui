@@ -716,6 +716,7 @@ fn cell_of(e: &Engine, v: &Value) -> Option<(i64, i64)> {
         Value::Point(p) => Some((p.x as i64, p.y as i64)),
         Value::IntPoint(p) => Some((i64::from(p.x), i64::from(p.y))),
         Value::Size(s) => Some((s.width as i64, s.height as i64)),
+        Value::IntSize(s) => Some((i64::from(s.width), i64::from(s.height))),
         other => Some((
             other.get("x")?.to_number() as i64,
             other.get("y")?.to_number() as i64,
