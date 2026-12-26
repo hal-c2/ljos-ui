@@ -2051,6 +2051,12 @@ impl Engine {
             .property_index(name)
     }
 
+    /// [`Engine::find_property`] for a name a script wrote alone, with
+    /// `obj` in its scope.
+    fn property_in_scope(&self, obj: ObjectId, name: &str) -> Option<PropIndex> {
+        (self.inner.store.borrow().objects.get(obj)?.meta).property_in_scope(name)
+    }
+
     /// What a script finds by `name` on `obj` ([`MetaObject::member`]):
     /// the property, signal or method that hides any other of the name.
     pub fn find_member(&self, obj: ObjectId, name: &str) -> Option<MemberIndex> {
@@ -4757,7 +4763,7 @@ impl Engine {
     fn context_object_property(&self, ctx: ContextId, obj: ObjectId, name: &str) -> Option<Value> {
         let own = (self.has_shadowed(obj).then(|| self.meta_of(obj)).flatten())
             .and_then(|m| m.property_kept(self.context_level(ctx, obj, &m), name));
-        let p = own.or_else(|| self.find_property(obj, name))?;
+        let p = own.or_else(|| self.property_in_scope(obj, name))?;
         self.try_read(obj, p).ok()
     }
 
@@ -4841,7 +4847,7 @@ impl Engine {
             if let Some(o) = objects
                 .into_iter()
                 .flatten()
-                .find(|o| self.property_index(*o, name).is_ok())
+                .find(|o| self.property_in_scope(*o, name).is_some())
             {
                 return Some(Ok(o));
             }
@@ -4877,9 +4883,9 @@ impl Engine {
             let has = |o: ObjectId| {
                 let store = self.inner.store.borrow();
                 store.objects.get(o).is_some_and(|h| {
-                    h.meta.property_index(name).is_some()
+                    h.meta.property_in_scope(name).is_some()
                         || h.meta.method_index(name).is_some()
-                        || h.meta.signal_index(name).is_some()
+                        || h.meta.signal_in_scope(name).is_some()
                 })
             };
             if let Some(o) = objects.into_iter().flatten().find(|o| has(*o)) {
@@ -5015,6 +5021,9 @@ pub(crate) fn read_access(
         },
         PropertyAccess::GroupRoot => Value::Undefined,
         PropertyAccess::Dynamic { slot } => dynamic.get(slot as usize).cloned().unwrap_or_default(),
+        PropertyAccess::Reading { slot, read } => {
+            dynamic.get(slot as usize).map(read).unwrap_or_default()
+        }
     }
 }
 
@@ -5147,7 +5156,7 @@ fn write_access(
             ),
             None => Ok(()),
         },
-        PropertyAccess::GroupRoot => Ok(()),
+        PropertyAccess::GroupRoot | PropertyAccess::Reading { .. } => Ok(()),
         PropertyAccess::Dynamic { slot } => {
             if let Some(s) = dynamic.get_mut(slot as usize) {
                 *s = v.clone();

@@ -116,6 +116,39 @@ Feature: The views of Ljós's API and the models of Ljos.Models
       Then the property "read" of "s0" is 1
       And the property "read" of "s1" is 9
 
+    # Qt gives a required row its place in the model, also where the row has a member of the name
+    # (models/delegate-context.feature).
+    @ljos-only
+    Scenario Outline: In Ljós's API, a required row is the row's own where it has one: <rows>
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          Object { id: queen; property int row: 7; property int column: 3 }
+          Repeater {
+            model: <model>
+            Item {
+              required property int index
+              required property int row
+              required property int column
+              objectName: "d" + index
+              property string shown: row + " " + column
+            }
+          }
+        }
+        """
+      When "Main.ljos" is loaded
+      Then the property "shown" of "d0" is "<first>"
+      And the property "shown" of "d1" is "<second>"
+      And the log has no warnings
+
+      Examples:
+        | rows               | model                                      | first | second |
+        | JavaScript objects | [{row: 7, column: 3}, {row: 2, column: 1}] | 7 3   | 2 1    |
+        | objects            | [queen, queen]                             | 7 3   | 7 3    |
+        | texts              | ["p", "q"]                                 | 0 0   | 1 0    |
+
   Rule: Views and models are Ljós's API as they are Qt's
 
     @qt-parity

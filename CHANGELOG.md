@@ -429,6 +429,11 @@ The rest is in `git log`.
   (`[a-c]`) in a wildcard pattern.
 - A `SortFilterProxyModel` sorts and filters rows that are values: an array
   of objects, of texts or of numbers.
+- A delegate outside a table has `model.row` and `model.column`, as in Qt,
+  and may require `row` and `column`. A role of the name goes first. In a
+  file of Qt's API a member of the name of a row that is an object does
+  not: read it through `modelData`. Writing `index`, `model.index` or
+  `model.model` throws, as in Qt, where it did nothing.
 - A ComboBox whose `valueRole` is `modelData` gives the one field of a row
   that has one, as its `textRole` does.
 - `Text.fontInfo` tells the font a text is shown in, and `ljos check` types

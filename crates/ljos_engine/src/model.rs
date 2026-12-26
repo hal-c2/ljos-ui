@@ -1825,8 +1825,10 @@ pub(crate) struct RowShape {
     pub(crate) index: Option<PropIndex>,
     pub(crate) model: Option<PropIndex>,
     pub(crate) model_data: Option<PropIndex>,
+    /// `row` and `column`, which read `index`; none that is a role's.
+    pub(crate) place: [Option<PropIndex>; 2],
     /// One property per role, in role order. A role named like one of
-    /// the three above has none.
+    /// `index`, `model` and `modelData` has none.
     pub(crate) roles: Vec<(Atom, PropIndex)>,
     /// One property per member of a row that is a JS object, for a
     /// delegate that requires `model`: `model.label` reads the row's
@@ -1853,6 +1855,10 @@ impl RowShape {
             index: own("index"),
             model: own("model"),
             model_data: own("modelData"),
+            place: PLACE.map(|n| {
+                let every = row_meta(kind, &[]).property_index(n);
+                every.filter(|p| meta.property_index(n) == Some(*p))
+            }),
             roles: roles
                 .iter()
                 .filter(|r| kind == RowKind::Element || !RESERVED.contains(&r.as_str()))
@@ -1902,6 +1908,24 @@ pub(crate) enum RowKind {
 /// The names a delegate's row object has whatever the model.
 const RESERVED: [&str; 3] = ["index", "model", "modelData"];
 
+/// Where the row is in the model, as `model.row` and `model.column`. A role
+/// of the name takes its place; a member of a row that is an object does
+/// not (Qt 6.11.2, found by running qml6).
+const PLACE: [&str; 2] = ["row", "column"];
+
+/// Whether a row that is an object or a JS object shows no member of its
+/// own by `name`.
+fn is_rows_own(name: &Atom) -> bool {
+    RESERVED.contains(&name.as_str()) || PLACE.contains(&name.as_str())
+}
+
+/// The column of a row shown by a view that is no table, whose index is
+/// `index`: the first, and none once the row has left the model.
+pub(crate) fn column_of(index: &Value) -> Value {
+    let gone = index.as_number().is_some_and(|i| i < 0.0);
+    Value::Int(if gone { -1 } else { 0 })
+}
+
 ljos_runtime::local! {
     /// Row types by role list. A type derives from the one for the list
     /// without its last role, so when a model gains a role the row
@@ -1928,7 +1952,20 @@ fn row_meta(kind: RowKind, roles: &[Atom]) -> MetaRef {
             let b = MetaBuilder::new("ModelRow")
                 .base(MetaRef::Static(<ModelRow as LjosType>::static_meta()));
             match kind {
-                RowKind::Delegate => RESERVED.iter().fold(b, |b, n| var(b, n)).build_shared(),
+                RowKind::Delegate => {
+                    let fixed = PropertyFlags::READONLY;
+                    let b = b.property("index", TypeTag::Var, fixed, true).property(
+                        "model",
+                        TypeTag::Var,
+                        fixed,
+                        true,
+                    );
+                    let member = PropertyFlags::MEMBER_ONLY;
+                    var(b, "modelData")
+                        .reading("row", TypeTag::Int, member, "index", Value::clone)
+                        .reading("column", TypeTag::Int, member, "index", column_of)
+                        .build_shared()
+                }
                 RowKind::Element => b.build_shared(),
             }
         }
@@ -1936,7 +1973,7 @@ fn row_meta(kind: RowKind, roles: &[Atom]) -> MetaRef {
             let base = row_meta(kind, rest);
             let b = MetaBuilder::new("ModelRow").base(base.clone());
             let taken = kind == RowKind::Delegate && RESERVED.contains(&last.as_str());
-            if taken || base.property_index(last).is_some() {
+            if taken || base.property_in_scope(last).is_some() {
                 b.build_shared()
             } else {
                 var(b, last).build_shared()
@@ -1955,14 +1992,14 @@ pub(crate) fn row_shape(kind: RowKind, roles: &[Atom]) -> Arc<RowShape> {
 }
 
 /// The row type for a row of a model without roles that is a JS object
-/// with `members`: the three delegate names and one property per member.
+/// with `members`: the names every row has and one property per member.
 pub(crate) fn member_row_shape(members: &[Atom]) -> Arc<RowShape> {
     if let Some(s) = MEMBER_ROW_SHAPES.with(|c| c.borrow().get(members).cloned()) {
         return s;
     }
     let names: Vec<Atom> = members
         .iter()
-        .filter(|n| !RESERVED.contains(&n.as_str()))
+        .filter(|n| !is_rows_own(n))
         .cloned()
         .collect();
     let meta = row_meta(RowKind::Delegate, &names);
@@ -1979,8 +2016,8 @@ pub(crate) fn member_row_shape(members: &[Atom]) -> Arc<RowShape> {
     shape
 }
 
-/// The row type for a row that is an object of type `source`: the three
-/// delegate names, and an alias for each of the object's properties.
+/// The row type for a row that is an object of type `source`: the names
+/// every row has, and an alias for each of the object's properties.
 fn object_row_shape(source: &MetaRef) -> Arc<RowShape> {
     let key = core::ptr::from_ref::<crate::meta::MetaObject>(source) as usize;
     if let Some(s) = OBJECT_ROW_METAS.with(|c| c.borrow().get(&key).map(|(_, s)| s.clone())) {
@@ -1990,7 +2027,7 @@ fn object_row_shape(source: &MetaRef) -> Arc<RowShape> {
         .properties
         .iter()
         .map(|p| p.name.clone())
-        .filter(|n| !RESERVED.contains(&n.as_str()))
+        .filter(|n| !is_rows_own(n))
         .collect();
     let mut b = MetaBuilder::new("ModelRow").base(row_meta(RowKind::Delegate, &[]));
     for n in &names {
@@ -2507,6 +2544,27 @@ impl Engine {
 }
 
 impl Engine {
+    /// The row object `row` shows row `i` of its model from now on, or none
+    /// any more (-1).
+    pub(crate) fn set_row_index(&self, row: &RowObject, i: i32) {
+        let Some(index) = row.shape.index else {
+            return;
+        };
+        let was = self.untrack(|| self.try_read(row.id, index).ok());
+        let was = was.and_then(|v| v.as_number()).unwrap_or(-1.0);
+        // Told together, so that what reads two of them runs once.
+        self.batch(|| {
+            let _ = self.write_internal(row.id, index, Value::Int(i), WriteKind::Imperative);
+            let [at, column] = row.shape.place;
+            if let Some(at) = at.filter(|_| was != f64::from(i)) {
+                let _ = self.notify(row.id, at);
+            }
+            if let Some(column) = column.filter(|_| (was < 0.0) != (i < 0)) {
+                let _ = self.notify(row.id, column);
+            }
+        });
+    }
+
     /// Writes the members of row `row` of `model` on the row object
     /// `data` of type `shape`. A member the row lacks reads `undefined`.
     pub(crate) fn set_members(
@@ -2874,10 +2932,6 @@ pub(crate) fn row_hook(
     data: ObjectId,
 ) -> WriteHook {
     Rc::new(move |e: &Engine, prop: PropIndex, v: &Value| {
-        if Some(prop) == shape.index || Some(prop) == shape.model {
-            // Not the delegate's to change.
-            return true;
-        }
         let row = shape
             .index
             .and_then(|p| e.untrack(|| e.try_read(data, p)).ok())

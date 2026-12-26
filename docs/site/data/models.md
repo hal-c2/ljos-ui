@@ -74,6 +74,8 @@ You do not always need a `ListModel`. You can pass simpler values directly as a 
 - A list of `Object` items is a model whose rows are those objects; each property of an item is a role of its row, and changing the property updates the delegate.
 - An array of plain JavaScript objects gives each delegate `modelData` (so `modelData.n` reads a member, whilst `model.n` is `undefined`), or you can declare `required property` members matching the object keys.
 
+Whatever the model, a delegate knows where its row is: `index`, and `model.row` and `model.column`, which are `index` and `0` outside a table. All three are read-only and follow the row when others are inserted, moved or removed. `row` and `column` can be `required` too. A role with one of these names takes its place, and so does an object's own member when you declare it `required`.
+
 ```ljos
 import Ljos.Ui
 import Ljos.Core

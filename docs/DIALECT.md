@@ -1346,18 +1346,20 @@ as its type's default (`""`, `0`, `false`; checked on Qt 6.11), not
 list whose every field is set, the missing ones to that default, and no
 field is optional.
 
-DECISION: a delegate's `modelData` is its row. Of an array or a count it
-is the element, of a model of one role that role's value, and of a model
-of several roles the row object itself, and a role written through it
+DECISION: a delegate's `modelData` is its row. Of an array or a count it is
+the element, of a model of one role that role's value, and of a model of
+several roles the row object itself, and a role written through it
 (`modelData.shift = 1`) is written to the model. A delegate written in
 Ljós's API reads it so whether or not it declares it `required`; Qt gives
-the row only to a required `modelData`, leaves the context's undefined
-and refuses writes to it, and a delegate of a Qt file keeps that. The
-pass writes `modelData.<role>` only where `modelData` is that row: a
-`ListModel` of several roles written in the file, given inline or by id.
-A ListModel of one role with an id is not known to stay one, since a
-script may `append` rows of other roles, so `model.<role>` of it keeps
-the file.
+the row only to a required `modelData`, leaves the context's undefined and
+refuses writes to it, and a delegate of a Qt file keeps that. A required
+`row` or `column` is likewise the member of that name where the row is an
+object that has one (a cell that says where it is on its board), and the
+row's place in the model where it has none; in Qt it is the place always.
+The pass writes `modelData.<role>` only where `modelData` is that row: a
+`ListModel` of several roles written in the file, given inline or by id. A
+ListModel of one role with an id is not known to stay one, since a script
+may `append` rows of other roles, so `model.<role>` of it keeps the file.
 
 DECISION: outside a delegate the file shows, nothing of a row is
 guessed. A file that reads `model.index` or `model.modelData` with no view

@@ -50,7 +50,7 @@ use crate::log::LogLevel;
 use crate::meta::{MetaObject, MetaRef, PropertyFlags};
 use crate::model::{
     DelegateSource, ItemModel, LetGo, ModelChange, ModelRow, RowKey, RowKind, RowObject, RowShape,
-    TookFreed, member_row_shape, row_hook, row_shape,
+    TookFreed, column_of, member_row_shape, row_hook, row_shape,
 };
 use crate::value::Value;
 use crate::{NodeId, Provenance, WriteKind};
@@ -1356,25 +1356,38 @@ struct Required {
     /// The same name on the row type.
     from: Option<PropIndex>,
     feed: Option<Feed>,
+    /// Whether a row that has a member of the name gives that one.
+    member_first: bool,
 }
 
 #[derive(Clone, Copy)]
 enum Feed {
     Index,
+    /// `column` of a view that is no table.
+    Column,
     ModelData,
     Role(usize),
 }
 
 impl RowPlan {
-    fn new(root: MetaRef, model: &Rc<dyn ItemModel>, roles_in_context: bool) -> Self {
-        let shape = row_shape(RowKind::Delegate, &model.role_names());
+    fn new(root: MetaRef, model: &Rc<dyn ItemModel>, roles_in_context: bool, ljos: bool) -> Self {
+        let roles = model.role_names();
+        let shape = row_shape(RowKind::Delegate, &roles);
         let required: Box<[Required]> = required_properties(&root)
             .map(|(prop, name)| {
                 let from = shape.meta.property_index(&name);
+                let place = shape.place.map(|p| p.is_some() && p == from);
+                // A cell of a board says itself where it is: in Ljós's API
+                // its `row` is not hidden by the place in the array, as it
+                // is in Qt.
+                let member_first = ljos && roles.is_empty() && place.contains(&true);
                 let feed = match name.as_str() {
                     "index" => shape.index.map(|_| Feed::Index),
                     "modelData" => shape.model_data.map(|_| Feed::ModelData),
                     "model" => None,
+                    _ if member_first => None,
+                    _ if place[0] => Some(Feed::Index),
+                    _ if place[1] => Some(Feed::Column),
                     _ => shape
                         .roles
                         .iter()
@@ -1386,6 +1399,7 @@ impl RowPlan {
                     name,
                     from,
                     feed,
+                    member_first,
                 }
             })
             .collect();
@@ -1409,6 +1423,7 @@ impl RowPlan {
     fn value(&self, engine: &Engine, model: &Rc<dyn ItemModel>, i: usize, feed: Feed) -> Value {
         match feed {
             Feed::Index => Value::Int(i as i32),
+            Feed::Column => column_of(&Value::Int(i as i32)),
             Feed::ModelData => model.model_data(engine, i).unwrap_or_default(),
             Feed::Role(k) => model.data(engine, i, &self.shape.roles[k].0),
         }
@@ -1420,7 +1435,13 @@ impl RowPlan {
 struct RowPlans(RefCell<Vec<Rc<RowPlan>>>);
 
 impl RowPlans {
-    fn get(&self, root: MetaRef, model: &Rc<dyn ItemModel>, roles_in_context: bool) -> Rc<RowPlan> {
+    fn get(
+        &self,
+        root: MetaRef,
+        model: &Rc<dyn ItemModel>,
+        roles_in_context: bool,
+        ljos: bool,
+    ) -> Rc<RowPlan> {
         let found = self
             .0
             .borrow()
@@ -1428,7 +1449,7 @@ impl RowPlans {
             .find(|p| core::ptr::eq::<MetaObject>(&*p.root, &*root))
             .cloned();
         found.unwrap_or_else(|| {
-            let plan = Rc::new(RowPlan::new(root, model, roles_in_context));
+            let plan = Rc::new(RowPlan::new(root, model, roles_in_context, ljos));
             self.0.borrow_mut().push(plan.clone());
             plan
         })
@@ -1476,18 +1497,18 @@ impl Given {
 
     fn set_index(&self, engine: &Engine, i: i32) {
         match self {
-            Given::Row(d) => {
-                if let Some(p) = d.shape.index {
-                    let _ = engine.write_internal(d.id, p, Value::Int(i), WriteKind::Imperative);
-                }
-            }
-            Given::Fed(root, plan) => {
+            Given::Row(d) => engine.set_row_index(d, i),
+            // Told together, so that what reads two of them runs once.
+            Given::Fed(root, plan) => engine.batch(|| {
                 for r in &plan.required {
-                    if matches!(r.feed, Some(Feed::Index)) {
-                        feed(engine, *root, r.prop, Value::Int(i));
-                    }
+                    let v = match r.feed {
+                        Some(Feed::Index) => Value::Int(i),
+                        Some(Feed::Column) => column_of(&Value::Int(i)),
+                        _ => continue,
+                    };
+                    feed(engine, *root, r.prop, v);
                 }
-            }
+            }),
         }
     }
 
@@ -1551,7 +1572,9 @@ fn feed(engine: &Engine, root: ObjectId, p: PropIndex, v: Value) {
 /// `index` of `model`: its required properties, or a row object as its
 /// context object or for them to bind to. A delegate written in Ljós's API
 /// (`ljos`) reads a row with no value of its own as its `modelData`
-/// (docs/DIALECT.md §4.8); in Qt only a required `modelData` does.
+/// (docs/DIALECT.md §4.8); in Qt only a required `modelData` does. There
+/// a required `row` or `column` is also a member of the row before it is
+/// the row's place.
 #[allow(clippy::too_many_arguments)]
 fn give_row(
     engine: &Engine,
@@ -1564,7 +1587,7 @@ fn give_row(
     ljos: bool,
 ) -> Option<Given> {
     engine.reload_note_row(root, index);
-    let plan = plans.get(engine.meta_of(root)?, model, roles_in_context);
+    let plan = plans.get(engine.meta_of(root)?, model, roles_in_context, ljos);
     // A row with no `modelData` of its own is given as its row object,
     // which only the row object path makes.
     let row_is_model_data = plan.feeds_model_data && model.model_data(engine, index).is_none();
@@ -1622,7 +1645,19 @@ fn give_row(
             let row = data.id;
             // A required property named like a member takes the member's
             // value below, or its own default where the row lacks it.
-            let from = if same {
+            let from = if r.member_first {
+                if let Some(o) = model.row_object(index) {
+                    if let Some(own) = engine.find_property(o, &name) {
+                        let _ = engine.bind(root, p, move |e| e.read(o, own));
+                        continue;
+                    }
+                    r.from
+                } else {
+                    let members =
+                        members.get_or_insert_with(|| object_members(engine, model, index));
+                    r.from.filter(|_| !members.contains(&name))
+                }
+            } else if same {
                 r.from
             } else if data.shape.members.iter().any(|(n, _)| n.as_str() == name) {
                 None
