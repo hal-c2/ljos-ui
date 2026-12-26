@@ -75,6 +75,7 @@ const STYLES_ELSEWHERE: &[&str] = &[
 /// the modules `QtQml` imports.
 const QML_BRINGS: &[&str] = &[
     "Component",
+    "Easing",
     "Qt",
     "QtObject",
     "WorkerScript",
@@ -113,7 +114,6 @@ impl Module {
         }
         let listed_elsewhere = match uri {
             "QtQml" => QML_BRINGS.contains(&name),
-            "QtQuick" => name == "Easing",
             _ if STYLES_ELSEWHERE.contains(&uri) => NO_STYLE_WRITES.contains(&name),
             _ => false,
         };

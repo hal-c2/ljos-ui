@@ -409,16 +409,11 @@ fn resolve(
 
 /// The module `ty` is imported from where the file writes `parts`: the import
 /// that gives the name, not the module the table happens to file the type in
-/// (Controls' `Button` is described under `QtQuick.Controls.Basic`) nor the
-/// one Ljós builds it in (`RuntimeLoader` of `QtQuick3D.AssetUtils`).
+/// (Controls' `Button` is described under `QtQuick.Controls.Basic`).
 fn module_of(types: &Types<'_, QtTypeOracle>, parts: &[&str], ty: QtType) -> String {
     let oracle = types.oracle;
     imported_from(types, parts, |uri, name| {
-        let gives = oracle.module_type(uri, name) == Some(ty)
-            || oracle
-                .built_in(uri, name)
-                .is_some_and(|home| oracle.module_type(home, name) == Some(ty));
-        gives.then_some(())
+        (oracle.module_type(uri, name) == Some(ty)).then_some(())
     })
     .map_or_else(|| ty.0.module.to_owned(), |((), uri)| uri)
 }

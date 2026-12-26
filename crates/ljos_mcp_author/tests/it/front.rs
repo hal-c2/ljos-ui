@@ -1035,9 +1035,9 @@ fn a_member_a_component_declares_is_a_use_of_nothing() {
     );
 }
 
-/// Ljós's `RuntimeLoader` is of `QtQuick3D`; the file named another module.
+/// Its type and its members are of the module below `QtQuick3D`.
 #[test]
-fn a_type_built_in_another_module_is_a_use_of_the_one_imported() {
+fn a_runtime_loader_is_a_use_of_the_module_it_is_imported_from() {
     let main =
         "import QtQuick3D.AssetUtils as Assets\nAssets.RuntimeLoader { source: \"a.glb\" }\n";
     assert_eq!(

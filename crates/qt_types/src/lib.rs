@@ -235,40 +235,14 @@ pub fn standing_in_module(name: &str) -> Option<&str> {
 }
 
 /// Of those modules, the ones Ljós builds part of: what a file uses of one
-/// may be all built (`RuntimeLoader` of `QtQuick3D.AssetUtils` is built in
-/// `QtQuick3D`), so the import says nothing of it, and only a type of it
-/// that stands in is told, where it is written.
+/// may be all built (`RuntimeLoader` of `QtQuick3D.AssetUtils`), so the
+/// import says nothing of it, and only a type of it that stands in is told,
+/// where it is written.
 pub const PARTLY_BUILT: &[&str] = &["QtQuick3D.AssetUtils", "QtQuick3D.Helpers"];
 
 /// Whether `uri`, a module that [`stands_in`], is one Ljós builds part of.
 pub fn builds_part_of(uri: &str) -> bool {
     PARTLY_BUILT.contains(&uri)
-}
-
-/// Types of those modules that Ljós builds under another module of its
-/// own, with that module: `Assets.RuntimeLoader` through
-/// `import QtQuick3D.AssetUtils as Assets` is Ljós's `RuntimeLoader` of
-/// `QtQuick3D`.
-const BUILT_ELSEWHERE: &[(&str, &str, &str)] =
-    &[("QtQuick3D.AssetUtils", "RuntimeLoader", "QtQuick3D")];
-
-/// Of a module Ljós builds part of, the module Ljós builds its type `name`
-/// in, when that is another.
-pub fn built_in(uri: &str, name: &str) -> Option<&'static str> {
-    BUILT_ELSEWHERE
-        .iter()
-        .find(|(module, ty, _)| *module == uri && *ty == name)
-        .map(|(_, _, home)| *home)
-}
-
-/// Of a module Ljós builds part of, the module of its own Ljós builds
-/// those types in, when it builds them in another: where Qt's table does
-/// not describe `uri`, that one's description has them.
-pub fn builds_elsewhere(uri: &str) -> Option<&'static str> {
-    BUILT_ELSEWHERE
-        .iter()
-        .find(|(module, _, _)| *module == uri)
-        .map(|(_, _, home)| *home)
 }
 
 /// The types of those modules that are Items in Qt, placed in a window as
@@ -1209,8 +1183,6 @@ impl Table {
     fn built_names(&self, uri: &str) -> std::collections::BTreeSet<&'static str> {
         let mut names = std::collections::BTreeSet::new();
         self.names_listed(uri, &mut names, &mut Vec::new());
-        let elsewhere = BUILT_ELSEWHERE.iter().filter(|(of, _, _)| *of == uri);
-        names.extend(elsewhere.map(|(_, name, _)| *name));
         names
     }
 
@@ -1227,15 +1199,9 @@ impl Table {
             return;
         }
         seen.push(module.uri);
-        // What Ljós builds here for another module is that one's.
-        let is_here = |name: &&str| {
-            !BUILT_ELSEWHERE
-                .iter()
-                .any(|(_, ty, home)| *home == uri && ty == name)
-        };
         match &module.listed {
-            Some(listed) => names.extend(listed.names.iter().copied().filter(is_here)),
-            None if module.is_own => names.extend(module.exports.keys().copied().filter(is_here)),
+            Some(listed) => names.extend(&listed.names),
+            None if module.is_own => names.extend(module.exports.keys()),
             None => {}
         }
         for import in module.followed_here() {
@@ -1359,14 +1325,6 @@ fn read(qt: &'static str, own: &'static str) -> Table {
             (1, name) if passed_over => {
                 let class = word();
                 listed(&mut table, module).names.push(name);
-                // A type Ljós builds here for a module Qt's table describes
-                // (`RuntimeLoader` of `QtQuick3D.AssetUtils`) is that
-                // module's, as in Qt: kept here too, it would be a second
-                // type of the name beside Qt's.
-                if let Some(of) = built_for(&table, module, name) {
-                    over.exports.push((of, name, class));
-                    continue;
-                }
                 if table.type_named(module, name, &mut Vec::new()).is_none() {
                     kept.insert(class);
                     exports.push((module, name, class));
@@ -1657,16 +1615,12 @@ fn export(
         // what the name means in a file that imports that module, as a
         // `named` type is, which beside Qt's table is Qt's `QQuickItem`.
         let index = table.classes.get(class).copied().or_else(|| {
-            let (of, name) = class.rsplit_once('.')?;
+            let (of, _) = class.rsplit_once('.')?;
             let own = table.modules.get(module).is_some_and(|m| m.is_own);
             if !(own && passed_over.contains(&of)) {
                 return None;
             }
-            // Passed over, a type built for another module is that one's.
-            match built_for(table, of, name) {
-                Some(qt) => table.type_named(qt, name, &mut Vec::new()),
-                None => table.type_meant(class),
-            }
+            table.type_meant(class)
         });
         if let Some(index) = index {
             table
@@ -1677,17 +1631,6 @@ fn export(
                 .insert(name, index);
         }
     }
-}
-
-/// The module of Qt's table that the type `name`, which Ljós builds in its
-/// own `module`, is Qt's in, when the table describes that one.
-fn built_for(table: &Table, module: &str, name: &str) -> Option<&'static str> {
-    BUILT_ELSEWHERE
-        .iter()
-        .find(|(of, ty, home)| {
-            *home == module && *ty == name && table.modules.get(of).is_some_and(|m| !m.is_own)
-        })
-        .map(|(of, _, _)| *of)
 }
 
 /// The class of what the property `name` of the type at `index` holds, as

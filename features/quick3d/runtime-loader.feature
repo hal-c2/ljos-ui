@@ -68,6 +68,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader" }
@@ -84,6 +85,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -108,6 +110,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -133,6 +136,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -159,6 +163,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -180,6 +185,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -203,6 +209,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader"; source: "cube.glb"; x: 500 }
@@ -220,6 +227,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader" }
@@ -235,6 +243,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -259,6 +268,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -292,6 +302,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           objectName: "view"; width: 100; height: 100
           property bool says: loader.errorString.indexOf("<named>") >= 0
@@ -317,6 +328,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader"; source: "broken.gltf" }
@@ -345,6 +357,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -367,6 +380,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader"; source: "unshared.gltf" }
@@ -383,6 +397,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -406,6 +421,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -428,6 +444,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader"; source: "many-pictures.gltf" }
@@ -442,6 +459,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           RuntimeLoader { objectName: "loader"; source: "placed.gltf" }
@@ -458,6 +476,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
@@ -486,6 +505,7 @@ Feature: A glTF model loaded while the application runs
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           width: 100; height: 100
           OrthographicCamera { z: 300 }

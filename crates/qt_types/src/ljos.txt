@@ -4875,7 +4875,7 @@ module Ljos.Scene3D
 	RenderStats QtQuick3D.RenderStats
 	Repeater3D QtQuick3D.Repeater3D
 	ResourceLoader QtQuick3D.ResourceLoader
-	RuntimeLoader QtQuick3D.RuntimeLoader
+	RuntimeLoader QtQuick3D.AssetUtils.RuntimeLoader
 	SceneEnvironment QtQuick3D.SceneEnvironment
 	SetUniformValue QtQuick3D.SetUniformValue
 	Shader QtQuick3D.Shader
@@ -7057,6 +7057,7 @@ module QtQml
 	Binding QtQml.Binding
 	Component QtQml.Component
 	Connections QtQml.Connections
+	Easing QtQuick.Easing
 	Locale QtQml.Locale
 	Qt QtQml.Qt
 	QtObject QtQml.QtObject
@@ -7633,7 +7634,6 @@ module QtQuick
 	DragEvent QtQuick.DragEvent
 	DragHandler QtQuick.DragHandler
 	DropArea QtQuick.DropArea
-	Easing QtQuick.Easing
 	Flickable QtQuick.Flickable
 	Flipable QtQuick.Flipable
 	Flow QtQuick.Flow
@@ -17109,7 +17109,6 @@ module QtQuick3D
 	RenderStats QtQuick3D.RenderStats
 	Repeater3D QtQuick3D.Repeater3D
 	ResourceLoader QtQuick3D.ResourceLoader
-	RuntimeLoader QtQuick3D.RuntimeLoader
 	SceneEnvironment QtQuick3D.SceneEnvironment
 	SetUniformValue QtQuick3D.SetUniformValue
 	Shader QtQuick3D.Shader
@@ -17868,19 +17867,6 @@ module QtQuick3D
 		signal texturesChanged
 		signal geometriesChanged
 		signal meshSourcesChanged
-	type QtQuick3D.RuntimeLoader RuntimeLoader
-		prototype QtQuick3D.Node named
-		enum Status Empty=0 Success=1 Error=2
-		prop source QtQml.url named
-		prop status QtQml.int named readonly
-		prop errorString QtQml.string named readonly
-		prop bounds QtQml.var named readonly
-		prop instancing QtQuick3D.Instancing named pointer
-		signal sourceChanged
-		signal statusChanged
-		signal errorStringChanged
-		signal boundsChanged
-		signal instancingChanged
 	type QtQuick3D.SceneEnvironment SceneEnvironment
 		prototype QtQuick3D.Object3D named
 		enum BackgroundMode Transparent=0 Color=2 SkyBox=3 SkyBoxCubeMap=4 SkyMaterial=5
@@ -18219,6 +18205,22 @@ module QtQuick3D
 		method rayPickAll
 		method mapFrom3DScene
 		method mapTo3DScene
+
+module QtQuick3D.AssetUtils
+	RuntimeLoader QtQuick3D.AssetUtils.RuntimeLoader
+	type QtQuick3D.AssetUtils.RuntimeLoader RuntimeLoader
+		prototype QtQuick3D.Node named
+		enum Status Empty=0 Success=1 Error=2
+		prop source QtQml.url named
+		prop status QtQml.int named readonly
+		prop errorString QtQml.string named readonly
+		prop bounds QtQml.var named readonly
+		prop instancing QtQuick3D.Instancing named pointer
+		signal sourceChanged
+		signal statusChanged
+		signal errorStringChanged
+		signal boundsChanged
+		signal instancingChanged
 
 module QtQuick3D.Effects
 	ColorMaster QtQuick3D/Effects/ColorMaster.qml

@@ -418,7 +418,7 @@ Feature: Checking a project whose types are described by its ljostypes.json
       And the command's output mentions "BorderImageMesh"
       And the command's output mentions "1 types or members Ljós lacks"
 
-    Scenario: A type Ljós builds in another module is not missing from the one it is imported from
+    Scenario: A type of a module below another is not missing from the one it is imported from
       Given the file "Main.qml":
         """qml
         import QtQuick3D.AssetUtils as Assets

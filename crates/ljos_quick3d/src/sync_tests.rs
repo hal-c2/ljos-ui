@@ -287,7 +287,8 @@ fn a_texture_that_arrives_reaches_the_kept_scene() {
 #[test]
 fn a_runtime_loader_that_finishes_reaches_the_kept_scene() {
     let (e, mut w, root) = show(&format!(
-        r##"View3D {{ width: 40; height: 40
+        r##"import QtQuick3D.AssetUtils
+               View3D {{ width: 40; height: 40
                OrthographicCamera {{ z: 300 }}
                RuntimeLoader {{ source: "{}" }} }}"##,
         model_path("square.gltf")

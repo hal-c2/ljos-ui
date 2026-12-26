@@ -23,6 +23,7 @@ Feature: A glTF file's nodes are checked in one pass however deep they go
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         View3D {
           objectName: "view"; width: 100; height: 100
           property bool says: loader.errorString.indexOf("node <named> is its own ancestor") >= 0

@@ -1470,8 +1470,8 @@ const NOT_YET: &[(&str, &str)] = &[
         "a string here; Qt's pointingDeviceUniqueId value type is not a Ljós value yet",
     ),
     (
-        "QtQml: Easing",
-        "registered in QtQuick alone; Qt has it in QtQml as well",
+        "QtQml.Easing",
+        "a singleton to Qt; here a type that only holds the enum, which is all a file reads of it",
     ),
     (
         "QtQuick.Easing",
@@ -1718,10 +1718,6 @@ const NOT_YET: &[(&str, &str)] = &[
     (
         "QtQuick3D.Helpers: RenderStatistics",
         "Ljós's own, what its DebugView shows the renderer's numbers from; Qt 6.12's QtQuick3D.Helpers has no such type",
-    ),
-    (
-        "QtQuick3D: RuntimeLoader",
-        "Qt's is in QtQuick3D.AssetUtils, which stands in here; Ljós builds it in QtQuick3D",
     ),
     (
         "QtQuick.Effects: BackdropEffect",

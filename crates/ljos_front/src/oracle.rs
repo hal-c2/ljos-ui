@@ -254,9 +254,10 @@ pub trait TypeOracle {
         false
     }
 
-    /// Of such a module, the module the runtime builds its type `name` in
-    /// when that is another: the type is that one's, as itself.
-    fn built_in(&self, _uri: &str, _name: &str) -> Option<&str> {
+    /// Of the modules the runtime [`builds_part_of`](Self::builds_part_of),
+    /// the one below `uri` that has a type `name` the runtime builds:
+    /// `QtQuick3D.AssetUtils` for `RuntimeLoader` and `QtQuick3D`.
+    fn has_below(&self, _uri: &str, _name: &str) -> Option<&str> {
         None
     }
 
@@ -688,8 +689,15 @@ impl TypeOracle for QtTypeOracle {
         qt_types::builds_part_of(uri)
     }
 
-    fn built_in(&self, uri: &str, name: &str) -> Option<&str> {
-        qt_types::built_in(uri, name)
+    fn has_below(&self, uri: &str, name: &str) -> Option<&str> {
+        qt_types::PARTLY_BUILT.iter().copied().find(|below| {
+            below
+                .strip_prefix(uri)
+                .is_some_and(|rest| rest.starts_with('.'))
+                && self
+                    .module_type(below, name)
+                    .is_some_and(|ty| self.is_built(ty))
+        })
     }
 
     fn is_built(&self, ty: QtType) -> bool {

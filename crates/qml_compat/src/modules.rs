@@ -1006,13 +1006,8 @@ impl Modules {
                 }
             }
             Described::WithLjos => {
-                // A module Ljós builds in another of its own
-                // (`QtQuick3D.AssetUtils`'s `RuntimeLoader`, `QtQuick3D`'s)
-                // is described by that one where Qt's table is not read;
-                // only the types built so are looked up in it.
                 let (Some(described), Some(ljos)) = (
-                    qt_types::module(row.uri)
-                        .or_else(|| qt_types::module(qt_types::builds_elsewhere(row.uri)?)),
+                    qt_types::module(row.uri),
                     qt_types::module(row.lowers_to.uri()),
                 ) else {
                     return Err(Cause::NoPairedDescription {

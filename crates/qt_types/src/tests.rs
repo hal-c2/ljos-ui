@@ -173,6 +173,8 @@ fn a_module_only_brings_what_comes_with_it() {
         ("QtQml", "Timer", false),
         ("QtQml", "ListModel", true),
         ("QtQml", "QtObject", true),
+        ("QtQml", "Easing", true),
+        ("QtQuick", "Easing", true),
         ("QtQuick.Window", "Window", true),
         ("QtQuick.Templates", "Button", false),
         ("QtQuick.Controls", "Button", true),
@@ -1087,24 +1089,24 @@ module QtQuick3D.AssetUtils
 \ttype QQuick3DRuntimeLoader RuntimeLoader
 ";
 
-/// Ljós builds `RuntimeLoader` in its own `QtQuick3D`; beside Qt's table it
-/// is Qt's type of `QtQuick3D.AssetUtils`, built, and the one
-/// `Ljos.Scene3D` has: no second type of the name in `QtQuick3D`.
+/// `RuntimeLoader` is `QtQuick3D.AssetUtils`' and `Ljos.Scene3D`'s, and not
+/// `QtQuick3D`'s, with either table (#1916).
 #[test]
-fn a_type_built_for_another_module_is_that_one_s_beside_qt_s_table() {
+fn a_runtime_loader_is_of_the_module_qt_has_it_in() {
     let beside: &'static Table = Box::leak(Box::new(read(QT_3D, OWN)));
-    let find = |uri: &str| beside.type_named(uri, "RuntimeLoader", &mut Vec::new());
-    assert_eq!(find("QtQuick3D"), None);
-    let loader = find("QtQuick3D.AssetUtils").expect("Qt's RuntimeLoader");
-    assert_eq!(beside.types[loader].class, "QQuick3DRuntimeLoader");
-    assert!(beside.types[loader].is_built);
-    assert_eq!(find("Ljos.Scene3D"), Some(loader));
-    // Ljós's own table alone has it where Ljós builds it.
-    assert!(
-        own()
-            .type_named("QtQuick3D", "RuntimeLoader", &mut Vec::new())
-            .is_some()
-    );
+    for table in [own(), beside] {
+        let find = |uri: &str| table.type_named(uri, "RuntimeLoader", &mut Vec::new());
+        assert_eq!(find("QtQuick3D"), None);
+        let loader = find("QtQuick3D.AssetUtils").expect("a RuntimeLoader");
+        assert!(table.types[loader].is_built);
+        assert_eq!(find("Ljos.Scene3D"), Some(loader));
+        assert!(!table.built_names("QtQuick3D").contains("RuntimeLoader"));
+        for uri in ["QtQuick3D.AssetUtils", "Ljos.Scene3D"] {
+            assert!(table.built_names(uri).contains("RuntimeLoader"), "{uri}");
+        }
+    }
+    let loader = beside.type_named("Ljos.Scene3D", "RuntimeLoader", &mut Vec::new());
+    assert_eq!(beside.types[loader.unwrap()].class, "QQuick3DRuntimeLoader");
 }
 
 /// What a file has behind the name of an import of `uri`, as its IR says it:
@@ -1116,13 +1118,7 @@ fn behind(table: &'static Table, uri: &str) -> Vec<String> {
     let names = names.filter(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
     names
         .map(|name| {
-            let found = |uri: &str| table.type_named(uri, name, &mut Vec::new());
-            let home = || {
-                BUILT_ELSEWHERE
-                    .iter()
-                    .find(|of| (of.0, of.1) == (uri, name))
-            };
-            let Some(index) = found(uri).or_else(|| found(home()?.2)) else {
+            let Some(index) = table.type_named(uri, name, &mut Vec::new()) else {
                 return format!("{name}: no type");
             };
             let ty = &table.types[index];
@@ -1311,8 +1307,10 @@ fn what_is_behind_an_import_is_ljos_s_to_say_beside_qt_s_table() {
     is("QtQuick", "Row", "Row: QtQuick.Row T built true");
     let positioner = "Positioner: QtQuick.Positioner A built true";
     is("QtQuick", "Positioner", positioner);
-    is("QtQuick", "Easing", "Easing: QtQuick.Easing T built true");
-    assert_eq!(line("QtQml", "Easing"), None);
+    // Qt has it in its builtins, so a file that imports either has it.
+    for uri in ["QtQuick", "QtQml"] {
+        is(uri, "Easing", "Easing: QtQuick.Easing T built true");
+    }
     for uri in ["QtQml", "QtQuick", "QtQuick.Controls.Universal"] {
         assert_eq!(beside.built_names(uri), own().built_names(uri), "{uri}");
     }
@@ -1326,16 +1324,6 @@ fn what_is_behind_an_import_is_ljos_s_to_say_beside_qt_s_table() {
     let busy = named("QtQuick.Controls.Universal", "BusyIndicator");
     assert_eq!(busy.class, "QtQuick/Controls/Universal/BusyIndicator.qml");
     assert!(busy.is_built && !busy.is_unlisted);
-
-    // Ljós builds `RuntimeLoader` in another module than Qt has it in; it is
-    // behind the import Qt has it behind.
-    let scene: &'static Table = Box::leak(Box::new(read(QT_3D, OWN)));
-    for table in [own(), scene] {
-        assert!(!table.built_names("QtQuick3D").contains("RuntimeLoader"));
-        let assets = table.built_names("QtQuick3D.AssetUtils");
-        assert!(assets.contains("RuntimeLoader"));
-        assert!(table.built_names("Ljos.Scene3D").contains("RuntimeLoader"));
-    }
 }
 
 #[test]

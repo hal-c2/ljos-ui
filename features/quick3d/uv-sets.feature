@@ -73,6 +73,7 @@ Feature: A texture read through the second UV set
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {

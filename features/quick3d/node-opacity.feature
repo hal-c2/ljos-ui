@@ -103,6 +103,7 @@ Feature: A node's opacity is drawn
         """qml
         import QtQuick
         import QtQuick3D
+        import QtQuick3D.AssetUtils
         Rectangle {
           width: 200; height: 200; color: "black"
           View3D {
