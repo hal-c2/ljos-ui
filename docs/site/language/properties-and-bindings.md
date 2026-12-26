@@ -117,6 +117,8 @@ While a component is being constructed, a binding might read a property that is 
 
 If two bindings read each other and do not settle to the same value, Ljós stops the cycle and logs a `Binding loop detected for property ...` warning at the line and column of the property name. If a cyclic dependency settles to the value the property already holds (for example through `Math.max` and `Math.min`), no loop warning is reported.
 
+A binding can also loop through what a type makes of its value. `Repeater { model: count + 1 }` asks for one row more each time its rows are made, and a `Loader` whose `active` reads its own `item` turns itself off. Ljós reports these the same way, and the property keeps the value it has. To add rows from a handler, change a `ListModel` instead of the property the `model` is bound to.
+
 ## Property aliases
 
 An `alias` property forwards reads, writes, and bindings to another object, a property of an object, a grouped property, or a single member of a value-type property:
