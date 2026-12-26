@@ -607,3 +607,212 @@ fn a_held_handler_writing_into_one_dirty_region_walks_it_once() {
         "{steps} steps for {WRITES} writes into {WIDE} dirty bindings"
     );
 }
+
+/// What a layout pass is to the graph: an effect that reads `from` and
+/// writes what it works out to `to`.
+fn pass(g: &Graph<i64>, from: NodeId, to: NodeId, f: impl Fn(i64) -> i64 + 'static) {
+    g.effect(g.root(), move |g| g.set(to, f(g.get(from))))
+        .unwrap();
+}
+
+/// The loops reported, each with its way round.
+fn cycles(g: &Graph<i64>) -> Vec<(NodeId, Vec<NodeId>)> {
+    g.take_diagnostics()
+        .into_iter()
+        .map(|d| match d {
+            Diagnostic::BindingLoop { node, cycle } => (node, cycle),
+            other => panic!("unexpected {other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn a_loop_through_an_effect_ends_at_its_binding() {
+    // `spacing: contentHeight > 200 ? 0 : contentHeight` of a view: no edge
+    // leads from the spacing to the height its pass writes.
+    for eager in [false, true] {
+        let g = graph(eager);
+        let [spacing, height, outside] = props(&g);
+        g.batch(|| {
+            g.bind(spacing, move |g| {
+                let h = g.get(height) + g.get(outside);
+                if h > 200 { 0 } else { h }
+            })
+            .unwrap();
+            pass(&g, spacing, height, |s| s + 10);
+        });
+        assert_eq!(
+            cycles(&g),
+            [(spacing, vec![spacing, height])],
+            "eager {eager}"
+        );
+        let [s, h, _] = settled(&g, [spacing, height, outside]);
+        assert_eq!(h, s + 10, "the pass followed the value kept, eager {eager}");
+        assert_eq!(cycles(&g), [], "eager {eager}");
+        // The binding is held for that flush only.
+        g.set(outside, 300);
+        assert_eq!(settled(&g, [spacing, height]), [0, 10], "eager {eager}");
+        assert_eq!(cycles(&g), [], "eager {eager}");
+    }
+}
+
+#[test]
+fn a_loop_through_an_effect_names_the_binding_behind_another() {
+    // The pass reads `step`, which only hands on what `wide` gives: it is
+    // nearest to the pass, so it is the one held.
+    let g = graph(false);
+    let [wide, step, size] = props(&g);
+    g.batch(|| {
+        g.bind(wide, move |g| (g.get(size) + 1) % 7).unwrap();
+        g.bind(step, move |g| g.get(wide) * 2).unwrap();
+        pass(&g, step, size, |s| s + 3);
+    });
+    assert_eq!(cycles(&g), [(step, vec![step, wide, size])]);
+    let [_, s, z] = settled(&g, [wide, step, size]);
+    assert_eq!(z, s + 3);
+    assert_eq!(cycles(&g), []);
+}
+
+#[test]
+fn two_loops_through_effects_in_one_flush_are_each_reported() {
+    let g = graph(false);
+    let [a, b, x, y, start] = props(&g);
+    g.batch(|| {
+        g.bind(a, move |g| (g.get(b) + g.get(start)) % 1000)
+            .unwrap();
+        g.bind(x, move |g| (g.get(y) + g.get(start)) % 1000)
+            .unwrap();
+        pass(&g, a, b, |v| v);
+        pass(&g, x, y, |v| v);
+    });
+    assert_eq!(cycles(&g), []);
+    g.set(start, 1);
+    let mut found = cycles(&g);
+    found.sort();
+    assert_eq!(found, [(a, vec![a, b]), (x, vec![x, y])]);
+    assert_eq!(g.get(a), g.get(b));
+    assert_eq!(g.get(x), g.get(y));
+}
+
+#[test]
+fn effects_that_settle_before_the_cap_are_no_loop() {
+    // 98 rounds of 100: near enough to the cap to be traced.
+    let g = graph(false);
+    let [bound, follows, start] = props(&g);
+    g.batch(|| {
+        g.bind(bound, move |g| (g.get(follows) + g.get(start)).min(97))
+            .unwrap();
+        pass(&g, bound, follows, |v| v);
+    });
+    g.set(start, 1);
+    assert_eq!(settled(&g, [bound, follows]), [97, 97]);
+    assert_eq!(cycles(&g), []);
+}
+
+#[test]
+fn effects_no_binding_ties_together_are_dropped_at_the_cap() {
+    // `beside` is read by the effect that is dropped and takes no part.
+    let g = graph(false);
+    let [a, b, beside] = props(&g);
+    g.bind(beside, |_| 5).unwrap();
+    g.batch(|| {
+        g.effect(g.root(), move |g| {
+            let v = g.get(beside) + g.get(a);
+            if v > 5 {
+                g.set(b, v);
+            }
+        })
+        .unwrap();
+        g.effect(g.root(), move |g| {
+            let v = g.get(b);
+            if v > 0 {
+                g.set(a, v);
+            }
+        })
+        .unwrap();
+    });
+    assert!(g.take_diagnostics().is_empty());
+    g.set(a, 1);
+    let found = g.take_diagnostics();
+    let [
+        Diagnostic::RerunLimit {
+            runs: 100, changed, ..
+        },
+    ] = &found[..]
+    else {
+        panic!("{found:?}");
+    };
+    assert!(*changed == [a] || *changed == [b], "{changed:?}");
+}
+
+#[test]
+fn a_panic_while_a_loop_is_held_leaves_its_binding_free() {
+    let g = graph(false);
+    let [spacing, height, start] = props(&g);
+    let rounds = Rc::new(Cell::new(0));
+    let r = rounds.clone();
+    g.batch(|| {
+        g.bind(spacing, move |g| (g.get(height) + g.get(start)) % 1000)
+            .unwrap();
+        g.effect(g.root(), move |g| {
+            let v = g.get(spacing);
+            r.set(r.get() + 1);
+            // Past the cap, where the binding is held already.
+            assert_ne!(r.get(), 102, "a pass that fails");
+            g.set(height, v);
+        })
+        .unwrap();
+    });
+    let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| g.set(start, 1)));
+    assert!(failed.is_err(), "{} rounds", rounds.get());
+    g.take_diagnostics();
+    g.set(start, 0);
+    g.set(height, 7);
+    assert_eq!(g.get(spacing), 7);
+}
+
+#[test]
+fn what_a_looping_binding_read_going_away_does_not_start_the_loop_over() {
+    // A Loader's `active: item === null`: the binding reads the item, and
+    // turning off gives it back, which is the loop. That the item is then
+    // deleted, at the end of the turn, is no change of what the binding
+    // reads: Qt leaves `active` false and warns once.
+    for eager in [false, true] {
+        let g = graph(eager);
+        let [go, held, thing, active] = props(&g);
+        let runs = Rc::new(Cell::new(0));
+        let ran = runs.clone();
+        g.bind(active, move |g| {
+            ran.set(ran.get() + 1);
+            let off = g.get(go) != 0 && g.get(held) != 0;
+            if off {
+                // Gone, it reads as nothing.
+                let _ = g.try_get(thing);
+            }
+            i64::from(!off)
+        })
+        .unwrap();
+        assert_eq!(g.get(active), 1, "{eager}");
+        g.watch(g.root(), active, move |g, on| {
+            g.set(held, *on);
+        })
+        .unwrap();
+        g.set(held, 1);
+        assert_eq!(loops(&g), [], "{eager}");
+
+        g.set(go, 1);
+        assert_eq!(g.get(active), 0, "{eager}");
+        assert_eq!(loops(&g), [active], "{eager}");
+
+        let before = runs.get();
+        g.dispose(thing).unwrap();
+        assert_eq!(g.get(active), 0, "{eager}");
+        assert_eq!(runs.get(), before, "{eager}");
+        assert_eq!(loops(&g), [], "{eager}");
+
+        // A change of what it reads runs it, as ever.
+        g.set(go, 0);
+        assert_eq!(g.get(active), 1, "{eager}");
+        assert!(runs.get() > before, "{eager}");
+    }
+}

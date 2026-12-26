@@ -136,12 +136,15 @@ impl Instantiator {
                     Value::Bool(active),
                     Value::Bool(asynchronous),
                 ];
-                if !seen.fresh(e, &model, rest) {
+                let fresh = seen.fresh(e, &model, rest);
+                if fresh == crate::Fresh::Same {
                     return;
                 }
                 delegates.set_asynchronous(asynchronous);
-                let model = active.then(|| e.model_from_value(&model, Some(me)));
-                delegates.set_source(e, model, delegate);
+                fresh.remake(e, me, Instantiator::MODEL.index, || {
+                    let model = active.then(|| e.model_from_value(&model, Some(me)));
+                    delegates.set_source(e, model, delegate);
+                });
             });
         })?;
         Ok(())

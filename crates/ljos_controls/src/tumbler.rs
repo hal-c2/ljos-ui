@@ -259,9 +259,11 @@ impl Tumbler {
         ] {
             bind_default(e, me, p, move |e| f(e, me, p))?;
         }
-        adopt_model(e, me);
+        // Heard before the first one is taken: a `model` that reads `count`
+        // changes as that is told.
         e.watch(me, Tumbler::MODEL.index, move |e, _| adopt_model(e, me))?;
         on_model_made(e, me, Tumbler::MODEL.index, move |e| adopt_model(e, me))?;
+        adopt_model(e, me);
         e.watch(me, Tumbler::CURRENT_INDEX.index, move |e, _| {
             index_set(e, me)
         })?;

@@ -557,18 +557,20 @@ impl Engine {
         };
         let key = self.inner.store.borrow().node_keys.get(node).copied();
         // A handler is an effect with no property of its own: it is named
-        // by the property whose change runs it.
-        let watched = || {
+        // by the property whose change kept running it, or else by one it
+        // reads.
+        let watched = |changed: &[NodeId]| {
             let store = self.inner.store.borrow();
             let sources = self.inner.graph.sources(node);
-            sources
+            changed
                 .iter()
+                .chain(&sources)
                 .find_map(|s| store.node_keys.get(*s).copied())
         };
         let what = match (d, key) {
             (_, Some(k)) => Some(self.describe(k.object, k.prop)),
-            (Diagnostic::RerunLimit { .. }, None) => {
-                watched().map(|k| self.describe(k.object, k.prop))
+            (Diagnostic::RerunLimit { changed, .. }, None) => {
+                watched(changed).map(|k| self.describe(k.object, k.prop))
             }
             (Diagnostic::BindingLoop { .. }, None) => None,
         };

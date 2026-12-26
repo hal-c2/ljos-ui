@@ -200,23 +200,32 @@ pub enum Diagnostic {
     /// [`Options::max_reruns_per_flush`] in one read: the property keeps the
     /// value it had, and the last one runs at the next change of what the
     /// property followed before.
+    ///
+    /// Or an effect the binding's value reaches writes what the binding
+    /// reads, round after round up to that cap: the binding keeps the value
+    /// it has then.
     #[error("binding loop detected for {node:?} (cycle: {cycle:?})")]
     BindingLoop {
         /// The binding whose change came back to it. Of a cycle's members
         /// it is the one that was evaluated first.
         node: NodeId,
         /// One cycle through `node`: each entry reads the next, and the
-        /// last reads `node`.
+        /// last reads `node`. Effects on the way are left out: an entry
+        /// before one was written by an effect that reads the next.
         cycle: Vec<NodeId>,
     },
     /// An effect or eager binding was re-dirtied too often in one flush
-    /// (handler ping-pong). Further runs in this flush were dropped.
+    /// (handler ping-pong), with no binding on the way round to end it at.
+    /// Further runs in this flush were dropped.
     #[error("{node:?} re-ran {runs} times in one flush; further runs dropped")]
     RerunLimit {
         /// The node that hit the cap.
         node: NodeId,
         /// The cap that was hit.
         runs: u32,
+        /// Those of its sources that changed in the rounds before the cap:
+        /// what kept running it, of all it reads.
+        changed: Vec<NodeId>,
     },
 }
 

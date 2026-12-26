@@ -12,6 +12,7 @@ use core::fmt;
 use smallvec::SmallVec;
 
 use crate::sparse::Sparse;
+use crate::trace::{Held, Trace};
 use ljos_runtime::room;
 use ljos_runtime::slots::{Slots, Table};
 
@@ -487,6 +488,13 @@ struct Node<V> {
     marked_by: Change,
     /// Nested noted property hooks holding this observer back.
     note_holds: u16,
+    /// A binding whose last change came back as a loop: it keeps what it
+    /// gave until something it read changes. What it read going away is no
+    /// such change: that is mostly what the loop itself gave back, as the
+    /// item of a Loader whose `active` reads `item`, deleted once the turn
+    /// ends, and running for it would start the loop over. The sixteen
+    /// [`Flags`] are taken; this byte was free.
+    looped: bool,
 }
 
 /// Whether the reads that `node` (`n`) made in `run`, a [`Reader`]'s stamp,
@@ -684,7 +692,10 @@ struct Inner<V> {
     dropped_diagnostics: usize,
     handler: Option<DiagnosticHandler>,
     /// `Some` while the graph keeps its changes ([`Graph::set_journaled`]).
-    journal: Option<Journal<V>>,
+    /// Boxed: few programs ask for it, and each has the room it takes here.
+    journal: Option<Box<Journal<V>>>,
+    /// `Some` in a flush that is near the re-run cap ([`Trace`]).
+    trace: Option<Box<Trace>>,
 }
 
 /// The changes kept while journaled.
@@ -957,6 +968,16 @@ impl<V: Clone + 'static> Drop for FlushGuard<'_, V> {
         let idle = {
             let mut i = self.0.inner.borrow_mut();
             i.flush_depth -= 1;
+            if i.flush_depth == 0
+                && let Some(trace) = i.trace.take()
+            {
+                // Held still only when the flush unwinds.
+                for held in trace.held {
+                    if let Some(node) = i.nodes.get_mut(held.node) {
+                        node.flags.set(Flags::SETTLING, false);
+                    }
+                }
+            }
             i.flush_depth == 0 && i.batch_depth == 0 && i.lifted == 0
         };
         if idle && !crate::panicking() {
@@ -1147,6 +1168,7 @@ impl<V: Clone + 'static> Graph<V> {
                 dropped_diagnostics: 0,
                 handler: None,
                 journal: None,
+                trace: None,
             }),
         }
     }
@@ -3838,9 +3860,11 @@ impl<V: Clone + 'static> Graph<V> {
     /// pays one look at an option.
     pub fn set_journaled(&self, on: bool) {
         let mut i = self.inner.borrow_mut();
-        i.journal = on.then(|| Journal {
-            changes: Vec::new(),
-            dropped: 0,
+        i.journal = on.then(|| {
+            Box::new(Journal {
+                changes: Vec::new(),
+                dropped: 0,
+            })
         });
     }
 
@@ -3962,6 +3986,8 @@ impl<V: Clone + 'static> Graph<V> {
                         self.update(n);
                         continue;
                     }
+                    // What that works out may have more to run.
+                    None if self.end_held() => continue,
                     None => break,
                 }
             };
@@ -4322,6 +4348,7 @@ impl<V: Clone + 'static> Graph<V> {
                 return Ran::Nothing;
             };
             node.state = NodeState::Computing;
+            node.looped = false;
             node.flags.set(Flags::PENDING, false);
             node.flags.set(Flags::RECHECK, false);
             node.flags.set(Flags::HELD, false);
@@ -4522,6 +4549,7 @@ impl<V: Clone + 'static> Graph<V> {
         if let Some(node) = i.nodes.get_mut(n)
             && node.flags.take(Flags::CAME_BACK)
         {
+            node.looped = true;
             i.emit(Diagnostic::BindingLoop { node: n, cycle });
         }
     }
@@ -4542,10 +4570,40 @@ impl<V: Clone + 'static> Graph<V> {
             if let Some(node) = i.nodes.get_mut(n) {
                 node.flags.set(Flags::SETTLING, false);
                 if node.flags.take(Flags::CAME_BACK) {
+                    node.looped = true;
                     i.emit(Diagnostic::BindingLoop { node: n, cycle });
                 }
             }
         }
+    }
+
+    /// Hands a binding this flush holds ([`Inner::end_loop`]) to the walk
+    /// the flush is, which ends its settling and reports the loop if its
+    /// change came back. Whether there was one.
+    fn end_held(&self) -> bool {
+        let (n, cycle, sources) = {
+            let mut g = self.inner.borrow_mut();
+            let i = &mut *g;
+            let depth = i.flush_depth;
+            let Some(held) = i.trace.as_mut().and_then(|t| t.let_go(depth)) else {
+                return false;
+            };
+            let sources: SmallVec<[NodeId; 4]> = match i.nodes.get_mut(held.node) {
+                // What only may have changed is worked out while the
+                // binding still holds, as when a handler's hold ends.
+                Some(node) => {
+                    if node.flags.take(Flags::MISSED) {
+                        node.sources.iter().map(|e| e.node).collect()
+                    } else {
+                        SmallVec::new()
+                    }
+                }
+                None => return true,
+            };
+            (held.node, held.cycle, sources)
+        };
+        self.settle_members(n, sources, cycle);
+        true
     }
 
     /// Ends a run of `n`, which returned if `ok` and else unwinds. Whether
@@ -5096,6 +5154,7 @@ impl<V: Clone + 'static> Inner<V> {
             binding_gen: 0,
             marked_by: 0,
             note_holds: 0,
+            looped: false,
         });
         room::push(&mut self.scopes[scope].nodes, n);
         Ok(n)
@@ -5135,19 +5194,116 @@ impl<V: Clone + 'static> Inner<V> {
                 node.run_epoch = self.flush_epoch;
                 node.runs = 0;
             }
-            node.runs += 1;
+            node.runs = node.runs.saturating_add(1);
+            let runs = node.runs;
             let cap = self.options.max_reruns_per_flush;
-            if node.runs > cap {
-                // Leave it clean so later changes can still wake it.
-                node.state = NodeState::Clean;
-                if node.runs == cap + 1 {
-                    self.emit(Diagnostic::RerunLimit { node: n, runs: cap });
-                }
+            if runs > cap - Trace::rounds(cap) && !self.may_rerun(n, runs) {
                 continue;
             }
             return Some(n);
         }
         None
+    }
+
+    /// Whether `n`, near the re-run cap or past it with this its `runs`th
+    /// run in the flush, still runs. From here on the flush keeps who
+    /// writes what, and at the cap a loop through a binding ends there.
+    #[cold]
+    fn may_rerun(&mut self, n: NodeId, runs: u32) -> bool {
+        let cap = self.options.max_reruns_per_flush;
+        let more = self.trace.get_or_insert_default().more;
+        let most = cap.saturating_add(more);
+        // A second cap's worth at most: each binding held ends one loop,
+        // and one of a nested flush may hold it only until its own end.
+        if runs <= most || (runs != u32::MAX && more < cap && self.end_loop(n)) {
+            return true;
+        }
+        let node = &mut self.nodes[n];
+        // Leave it clean so later changes can still wake it.
+        node.state = NodeState::Clean;
+        // Out for the rest of the flush, also when another loop's end gives
+        // the others more runs: it is reported once.
+        node.runs = u32::MAX;
+        if runs == u32::MAX {
+            return false;
+        }
+        let changed = match &self.trace {
+            Some(trace) => node
+                .sources
+                .iter()
+                .map(|e| e.node)
+                .filter(|s| trace.has_changed(*s))
+                .collect(),
+            None => Vec::new(),
+        };
+        self.emit(Diagnostic::RerunLimit {
+            node: n,
+            runs: most,
+            changed,
+        });
+        false
+    }
+
+    /// Ends the loop that keeps running `n`, when an author's binding is on
+    /// its way round: the nearest behind `n` is held until the flush is
+    /// done, as one that settles is, and the rest of the loop has some runs
+    /// more to follow the value it keeps. Whether there is one.
+    fn end_loop(&mut self, n: NodeId) -> bool {
+        let Some(trace) = self.trace.as_mut() else {
+            return false;
+        };
+        let nodes = &self.nodes;
+        let cycle = trace.round(
+            n,
+            |m| {
+                nodes.get(m).map_or_else(Vec::new, |node| {
+                    node.sources.iter().map(|e| e.node).collect()
+                })
+            },
+            |m| {
+                nodes.get(m).is_some_and(|node| {
+                    node.state != NodeState::Computing
+                        && !node.flags.has(Flags::SETTLING)
+                        && matches!(
+                            &node.kind,
+                            Kind::Property(p) if p.is_bound() && !p.placed && !p.top().following
+                        )
+                })
+            },
+        );
+        let Some(mut cycle) = cycle else {
+            return false;
+        };
+        // A member that runs now has this flush within its run, which goes
+        // round again after it: the binding is held until all of them end.
+        let depth = if cycle.iter().any(|m| {
+            nodes
+                .get(*m)
+                .is_some_and(|node| node.state == NodeState::Computing)
+        }) {
+            1
+        } else {
+            self.flush_depth
+        };
+        cycle.retain(|m| {
+            matches!(
+                nodes.get(*m).map(|node| &node.kind),
+                Some(Kind::Property(_))
+            )
+        });
+        let held = cycle[0];
+        trace.forget();
+        trace.more += Trace::rounds(self.options.max_reruns_per_flush);
+        trace.held.push(Held {
+            depth,
+            node: held,
+            cycle,
+        });
+        let node = &mut self.nodes[held];
+        node.flags.set(Flags::SETTLING, true);
+        node.flags.set(Flags::CAME_BACK, false);
+        node.flags.set(Flags::MISSED, false);
+        true
     }
 
     fn emit(&mut self, d: Diagnostic) {
@@ -5570,6 +5726,15 @@ impl<V: Clone + 'static> Inner<V> {
             Some(node) if result => Some(node.marked_by),
             _ => None,
         };
+        if first == NodeState::Dirty
+            && let Some(trace) = self.trace.as_mut()
+        {
+            let by = match self.eval_stack.last() {
+                Some(by) if !result => *by,
+                _ => n,
+            };
+            trace.changed(n, by);
+        }
         let reach = self.begin_change(of);
         let mut stack = core::mem::take(&mut self.mark_stack);
         if let Some(node) = self.nodes.get_mut(n) {
@@ -5683,6 +5848,9 @@ impl<V: Clone + 'static> Inner<V> {
                         node.flags.set(Flags::CAME_BACK, true);
                     }
                     node.flags.set(Flags::MISSED, true);
+                    break 'node false;
+                }
+                if node.looped && from_stamp == ALWAYS_STALE {
                     break 'node false;
                 }
                 if node.state == NodeState::Computing {
