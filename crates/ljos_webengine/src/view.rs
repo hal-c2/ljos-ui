@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, NodeId, ObjectId,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, NodeId, ObjectId, Prop,
     PropIndex, Url, Value, ljos_impl,
 };
 use ljos_platform::{Platform, Reply};
@@ -29,7 +29,7 @@ use crate::backend::{self, Browser, Event, LoadStatus, Navigation};
 use crate::types::{
     IGNORE_REQUEST, WebEngine, WebEngineDesktopMediaRequest, WebEngineLoadingInfo,
     WebEngineNavigationRequest, WebEngineNewWindowRequest, WebEnginePermission, WebEngineProfile,
-    WebEngineScriptCollection, WebEngineSettings, permission_state,
+    WebEngineScriptCollection, WebEngineSettings, permission_state, tell,
 };
 
 fn view_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -117,6 +117,13 @@ const ZOOM_MAX: f64 = 5.0;
 pub struct WebEngineView {
     #[ljos(base)]
     pub item: Item,
+    /// The address of the page, and where the view is told to go.
+    ///
+    /// Check an address that comes from outside the program before giving
+    /// it to `url`: one that begins with `javascript:` is a script, and it
+    /// runs in the page shown, with all that page may do. As on Qt it is no
+    /// navigation, so `navigationRequested` is not asked for it and cannot
+    /// refuse it.
     #[ljos(notify, write = Self::take_url, given = Self::url_given)]
     pub url: Url,
     #[ljos(notify, readonly)]
@@ -279,37 +286,41 @@ impl WebEngineView {
         Some(resolved)
     }
 
-    /// Whoever listens has heard of the URL written.
+    /// A URL was written, and whoever listens has heard of it, or hears of
+    /// it when the batch it was written in ends. One that a binding gives
+    /// is not told here: [`go_next`] waits for its listeners.
     fn url_given(cx: &Cx<'_>, _url: PropIndex) {
-        let _ = cx.with_mut(|v: &mut Self| v.run.writing = false);
+        let (e, me) = (cx.engine, cx.this);
+        if e.graph().batching() {
+            e.after_heard(move |e| url_heard(e, me));
+        } else {
+            url_heard(e, me);
+        }
     }
 
     fn take_dev_tools_view(cx: &Cx, tools: Option<ObjectId>) -> Option<Option<ObjectId>> {
         let (e, page) = (cx.engine, cx.this);
-        let old = cx.with(|v: &Self| v.dev_tools_view).ok().flatten();
-        if old == tools || LINKING.get() {
+        let old = linked_tools(e, page);
+        if LINKING.take() || old == tools {
             return Some(tools);
         }
         // The other side of each link changes with this one, as Qt's
         // does: what reads it next sees both.
-        LINKING.set(true);
-        let old = old.filter(|o| e.is_alive(*o));
         if let Some(old) = old
-            && inspected_view(e, old) == Some(page)
+            && linked_page(e, old) == Some(page)
         {
-            let _ = e.set_internal(old, WebEngineView::INSPECTED_VIEW, None);
+            link(e, old, WebEngineView::INSPECTED_VIEW, None);
         }
         let mut before = None;
         if let Some(tools) = tools.filter(|t| e.is_alive(*t)) {
-            before = inspected_view(e, tools).filter(|b| *b != page && e.is_alive(*b));
+            before = linked_page(e, tools).filter(|b| *b != page && e.is_alive(*b));
             if let Some(before) = before
-                && dev_tools_view(e, before) == Some(tools)
+                && linked_tools(e, before) == Some(tools)
             {
-                let _ = e.set_internal(before, WebEngineView::DEV_TOOLS_VIEW, None);
+                link(e, before, WebEngineView::DEV_TOOLS_VIEW, None);
             }
-            let _ = e.set_internal(tools, WebEngineView::INSPECTED_VIEW, Some(page));
+            link(e, tools, WebEngineView::INSPECTED_VIEW, Some(page));
         }
-        LINKING.set(false);
         // The browsers follow once the write is in.
         e.call_at(e.now(), move |e| {
             retool(e, page);
@@ -320,27 +331,25 @@ impl WebEngineView {
 
     fn take_inspected_view(cx: &Cx, page: Option<ObjectId>) -> Option<Option<ObjectId>> {
         let (e, tools) = (cx.engine, cx.this);
-        let old = cx.with(|v: &Self| v.inspected_view).ok().flatten();
-        if old == page || LINKING.get() {
+        let old = linked_page(e, tools);
+        if LINKING.take() || old == page {
             return Some(page);
         }
-        LINKING.set(true);
         let old = old.filter(|o| e.is_alive(*o));
         if let Some(old) = old
-            && dev_tools_view(e, old) == Some(tools)
+            && linked_tools(e, old) == Some(tools)
         {
-            let _ = e.set_internal(old, WebEngineView::DEV_TOOLS_VIEW, None);
+            link(e, old, WebEngineView::DEV_TOOLS_VIEW, None);
         }
         if let Some(page) = page.filter(|p| e.is_alive(*p)) {
-            let before = dev_tools_view(e, page).filter(|b| *b != tools && e.is_alive(*b));
+            let before = linked_tools(e, page).filter(|b| *b != tools && e.is_alive(*b));
             if let Some(before) = before
-                && inspected_view(e, before) == Some(page)
+                && linked_page(e, before) == Some(page)
             {
-                let _ = e.set_internal(before, WebEngineView::INSPECTED_VIEW, None);
+                link(e, before, WebEngineView::INSPECTED_VIEW, None);
             }
-            let _ = e.set_internal(page, WebEngineView::DEV_TOOLS_VIEW, Some(tools));
+            link(e, page, WebEngineView::DEV_TOOLS_VIEW, Some(tools));
         }
-        LINKING.set(false);
         e.call_at(e.now(), move |e| {
             old.into_iter().for_each(|o| retool(e, o));
             page.into_iter().for_each(|p| retool(e, p));
@@ -514,7 +523,7 @@ fn view_completed(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     )?;
     e.set_internal(me, WebEngineView::USER_SCRIPTS, Some(scripts))?;
     if e.get(me, WebEngineView::PROFILE)?.is_none() {
-        e.set_internal(me, WebEngineView::PROFILE, WebEngine::default_profile(e))?;
+        tell(e, me, WebEngineView::PROFILE, WebEngine::default_profile(e));
     }
     let scope = e.object_scope(me).unwrap_or_else(|| e.graph().root());
     let serial = e.graph().property(scope, Value::Int(0)).ok();
@@ -575,9 +584,12 @@ fn go_next(e: &Engine, me: ObjectId, url: String) {
         v.run.asks
     });
     let Ok(ask) = ask else { return };
+    if e.graph().binding_evaluating() {
+        e.after_heard(move |e| url_heard(e, me));
+    }
     e.call_at(e.now(), move |e| {
+        url_heard(e, me);
         let goes = e.with_mut::<WebEngineView, _>(me, |v| {
-            v.run.writing = false;
             let goes = ask > v.run.ran;
             v.run.ran = v.run.ran.max(ask);
             goes
@@ -586,6 +598,12 @@ fn go_next(e: &Engine, me: ObjectId, url: String) {
             navigate(e, me, &url);
         }
     });
+}
+
+/// Whoever listens has heard of the URL written: a `stop()` from here on
+/// is meant for it.
+fn url_heard(e: &Engine, me: ObjectId) {
+    let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.writing = false);
 }
 
 /// A URL written and not gone to yet is dropped: the view is where it was.
@@ -725,6 +743,16 @@ fn navigate_as(e: &Engine, me: ObjectId, url: &str, kind: i32) {
     if !e.is_alive(me) {
         return;
     }
+    // Qt 6.11: nobody is asked about a script, and it is no load; a view
+    // with no page yet runs it in an empty one, which has no address.
+    if is_script(url) {
+        if let Some(b) = browser(e, me) {
+            b.navigate(url);
+        } else if begin(e, me, url, url) {
+            arrived_at(e, me, "");
+        }
+        return;
+    }
     let target = to_browser_url(e, url);
     // Qt 6.11: nobody is asked about an address within the page shown.
     if let Some(b) = browser(e, me).filter(|b| b.within(&target)) {
@@ -748,14 +776,24 @@ fn navigate_as(e: &Engine, me: ObjectId, url: &str, kind: i32) {
         b.navigate(&target);
         return;
     }
-    let start = start_of(e, me, &target);
+    begin(e, me, url, &target);
+}
+
+/// Makes the view's browser, which begins with `target`: `url` as the
+/// browser names it. Whether it was made; if not, the load of `url` failed.
+fn begin(e: &Engine, me: ObjectId, url: &str, target: &str) -> bool {
+    let start = start_of(e, me, target);
     match backend::start(e, me, start) {
         Ok(b) => {
             let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.browser = Some(b));
             // A view given its DevTools view before it had a page.
             retool(e, me);
+            true
         }
-        Err(why) => refuse(e, me, url, &why),
+        Err(why) => {
+            refuse(e, me, url, &why);
+            false
+        }
     }
 }
 
@@ -798,10 +836,34 @@ fn inspected_view(e: &Engine, tools: ObjectId) -> Option<ObjectId> {
     e.get(tools, WebEngineView::INSPECTED_VIEW).ok().flatten()
 }
 
+/// The DevTools view `page` is linked to now. Unlike [`dev_tools_view`] it
+/// runs no binding, which might be the one that is making a link.
+fn linked_tools(e: &Engine, page: ObjectId) -> Option<ObjectId> {
+    e.with(page, |v: &WebEngineView| v.dev_tools_view)
+        .ok()
+        .flatten()
+}
+
+/// The page whose DevTools `tools` is linked to now, as [`linked_tools`].
+fn linked_page(e: &Engine, tools: ObjectId) -> Option<ObjectId> {
+    e.with(tools, |v: &WebEngineView| v.inspected_view)
+        .ok()
+        .flatten()
+}
+
 thread_local! {
-    /// A link between a view and its DevTools view is being made: the
-    /// writes to the other side are the link's, not new ones.
+    /// The next write of a side of a link between a view and its DevTools
+    /// view is the link's own, not a new link. The setter takes it back, so
+    /// that what a binding gives within that write is a link to make.
     static LINKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Writes the other side of a link.
+fn link(e: &Engine, view: ObjectId, side: Prop<Option<ObjectId>>, to: Option<ObjectId>) {
+    LINKING.set(true);
+    tell(e, view, side, to);
+    // A write that was refused reached no setter.
+    LINKING.set(false);
 }
 
 /// `page`'s DevTools show in its `devToolsView`, and only there: the
@@ -829,7 +891,8 @@ fn retool(e: &Engine, page: ObjectId) {
     let shown = want.and_then(|tools| match b.dev_tools_url() {
         Some(url) => {
             // The front end is a page like any other, loaded as one.
-            let _ = e.set_internal(tools, WebEngineView::URL, Url(Atom::from(url.as_str())));
+            tell(e, tools, WebEngineView::URL, Url(Atom::from(url.as_str())));
+            url_heard(e, tools);
             Some(tools)
         }
         None => {
@@ -935,7 +998,7 @@ fn asked_to_go(e: &Engine, me: ObjectId, nav: Navigation) -> bool {
 }
 
 /// Whether `url` is a script for the page shown, not a page to load.
-fn is_script(url: &str) -> bool {
+pub(crate) fn is_script(url: &str) -> bool {
     url.trim_start()
         .get(.."javascript:".len())
         .is_some_and(|scheme| scheme.eq_ignore_ascii_case("javascript:"))
@@ -1062,7 +1125,8 @@ pub(crate) fn open_request(e: &Engine, view: ObjectId, url: &str) {
     if e.with::<WebEngineView, _>(view, |_| ()).is_err() {
         return;
     }
-    let _ = e.set(view, WebEngineView::URL, Url(Atom::from(url)));
+    tell(e, view, WebEngineView::URL, Url(Atom::from(url)));
+    url_heard(e, view);
 }
 
 /// What `event` says, applied to `me` on the Engine thread.
@@ -1572,7 +1636,7 @@ fn arrived_at(e: &Engine, me: ObjectId, url: &str) {
     if !news {
         return;
     }
-    let _ = e.set_internal(me, WebEngineView::URL, Url(Atom::from(url)));
+    tell(e, me, WebEngineView::URL, Url(Atom::from(url)));
     // A URL the view shows already is not written.
     let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.reporting = false);
 }
@@ -1837,6 +1901,7 @@ mod tests {
     const A: &str = "http://127.0.0.1:8000/a";
     const B: &str = "http://127.0.0.1:8000/b";
     const C: &str = "http://127.0.0.1:8000/c";
+    const TOOLS: &str = "devtools://devtools/bundled/inspector.html";
 
     /// A browser that keeps where it was told to go. An address with `#` is
     /// within the page it shows.
@@ -1889,7 +1954,7 @@ mod tests {
         fn forget_permission(&self, _: &str, _: i32) {}
         fn redraw(&self) {}
         fn dev_tools_url(&self) -> Option<String> {
-            None
+            Some(TOOLS.to_owned())
         }
         fn close_dev_tools(&self) {}
         fn close(&self) {}
@@ -2013,6 +2078,217 @@ mod tests {
         .unwrap();
         go(&e, view, B);
         assert_eq!(went(&e, &told), ["stop", B]);
+    }
+
+    /// Binds the view's `url` to what is written to the node it gives. The
+    /// view went to [`A`], which it was given first.
+    fn bound_url(e: &Engine, view: ObjectId, told: &Told) -> ljos_engine::NodeId {
+        let from = e.graph().root();
+        let from = e.graph().property(from, Value::from(A)).unwrap();
+        e.bind(view, WebEngineView::URL.index, move |e| e.graph().get(from))
+            .unwrap();
+        assert_eq!(went(e, told), [A]);
+        from
+    }
+
+    /// A URL a binding gives is dropped as one written is.
+    #[test]
+    fn a_bound_url_that_changed_is_dropped_by_what_drops_a_written_one() {
+        for (method, heard) in [("stop", "stop"), ("reload", "reload"), ("goBack", "back")] {
+            let e = Engine::new();
+            let (view, told) = view_at_a(&e);
+            let from = bound_url(&e, view, &told);
+            let back = Event::Navigation {
+                back: true,
+                forward: false,
+            };
+            apply(&e, view, back);
+            e.graph().set(from, Value::from(B));
+            assert_eq!(url_of(&e, view), B);
+            e.invoke_by_name(view, method, &[]).unwrap();
+            assert_eq!(url_of(&e, view), A, "{method}");
+            assert_eq!(went(&e, &told), [heard]);
+            // What the binding gives after that is gone to.
+            e.graph().set(from, Value::from(C));
+            assert_eq!(went(&e, &told), [C], "{method}");
+        }
+    }
+
+    /// Where the page is goes over what the binding gave and leaves the
+    /// binding, whether the view knew of the way there or not.
+    #[test]
+    fn a_bound_url_is_followed_after_the_page_went_elsewhere() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let from = bound_url(&e, view, &told);
+        apply(&e, view, Event::LoadStarted { url: C.to_owned() });
+        apply(&e, view, Event::Url(C.to_owned()));
+        assert_eq!(url_of(&e, view), C);
+        assert_eq!(went(&e, &told), Vec::<String>::new());
+        e.graph().set(from, Value::from(B));
+        assert_eq!(url_of(&e, view), B);
+        assert_eq!(went(&e, &told), [B]);
+    }
+
+    #[test]
+    fn a_bound_url_is_followed_after_a_page_was_opened_in_the_view() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let from = bound_url(&e, view, &told);
+        open_request(&e, view, C);
+        assert_eq!(url_of(&e, view), C);
+        assert_eq!(went(&e, &told), [C]);
+        // Heard once it is written, as one a program writes.
+        open_request(&e, view, B);
+        stop(&e, view);
+        assert_eq!(url_of(&e, view), A);
+        assert_eq!(went(&e, &told), ["stop"]);
+        e.graph().set(from, Value::from(B));
+        assert_eq!(url_of(&e, view), B);
+        assert_eq!(went(&e, &told), [B]);
+    }
+
+    /// Two pages bound to swap the views their DevTools show in: the link
+    /// one of them takes from the other is not the other's last word.
+    #[test]
+    fn bound_dev_tools_views_that_swap_are_both_followed() {
+        let e = Engine::new();
+        let [one, two, left, right] =
+            [(); 4].map(|()| e.create_native(WebEngineView::default(), None).unwrap());
+        let turned = e.graph().property(e.graph().root(), false.into()).unwrap();
+        for (page, usual, other) in [(one, left, right), (two, right, left)] {
+            e.bind(page, WebEngineView::DEV_TOOLS_VIEW.index, move |e| {
+                let on = e.graph().get(turned).to_boolean();
+                Value::Object(if on { other } else { usual })
+            })
+            .unwrap();
+        }
+        let links = || [left, right].map(|t| inspected_view(&e, t));
+        assert_eq!(links(), [Some(one), Some(two)]);
+        for _ in 0..2 {
+            e.graph().set(turned, true.into());
+            assert_eq!(links(), [Some(two), Some(one)]);
+            e.graph().set(turned, false.into());
+            assert_eq!(links(), [Some(one), Some(two)]);
+        }
+    }
+
+    /// Measured on Qt 6.11: what a view that shows DevTools is given as its
+    /// `url` takes it away from them, written or bound. The link stays, and
+    /// making it again changes nothing; let go of and made anew, it has the
+    /// DevTools show again.
+    #[test]
+    fn a_dev_tools_view_goes_where_its_url_says_and_keeps_its_link() {
+        let e = Engine::new();
+        let (page, page_told) = view_at_a(&e);
+        let (tools, told) = view_at_a(&e);
+        let from = bound_url(&e, tools, &told);
+        let link_to = |to: Option<ObjectId>| {
+            e.set(page, WebEngineView::DEV_TOOLS_VIEW, to).unwrap();
+            went(&e, &page_told);
+            url_of(&e, tools)
+        };
+        assert_eq!(link_to(Some(tools)), TOOLS);
+        for (bound, to) in [(true, B), (false, C)] {
+            if bound {
+                e.graph().set(from, Value::from(to));
+            } else {
+                go(&e, tools, to);
+            }
+            assert_eq!(url_of(&e, tools), to);
+            assert_eq!(dev_tools_view(&e, page), Some(tools));
+            assert_eq!(inspected_view(&e, tools), Some(page));
+            assert_eq!(link_to(Some(tools)), to, "linked as it was");
+            assert_eq!(link_to(None), to, "let go of");
+            assert_eq!(link_to(Some(tools)), TOOLS, "linked anew");
+        }
+    }
+
+    #[test]
+    fn a_bound_collection_of_scripts_is_followed_after_it_was_cleared() {
+        let e = Engine::new();
+        let view = e.create_native(WebEngineView::default(), None).unwrap();
+        let scripts = e.get(view, WebEngineView::USER_SCRIPTS).unwrap().unwrap();
+        let named = |name: &str| {
+            let name = Value::from(name);
+            Value::List(Arc::new(vec![Value::Map(Arc::new(vec![(
+                Atom::from("name"),
+                name,
+            )]))]))
+        };
+        let from = e.graph().property(e.graph().root(), named("a")).unwrap();
+        e.bind(
+            scripts,
+            WebEngineScriptCollection::COLLECTION.index,
+            move |e| e.graph().get(from),
+        )
+        .unwrap();
+        let names = || {
+            let scripts = WebEngineScriptCollection::scripts_of(&e, scripts);
+            scripts.into_iter().map(|s| s.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(), ["a"]);
+        e.invoke_by_name(scripts, "clear", &[]).unwrap();
+        assert_eq!(names(), Vec::<String>::new());
+        e.graph().set(from, named("b"));
+        assert_eq!(names(), ["b"]);
+    }
+
+    #[test]
+    fn a_bound_url_stopped_as_its_own_change_is_heard_is_gone_to() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let from = bound_url(&e, view, &told);
+        e.connect_by_name(view, "urlChanged", move |e, _| {
+            e.invoke_by_name(view, "stop", &[]).unwrap();
+        })
+        .unwrap();
+        e.graph().set(from, Value::from(B));
+        assert_eq!(went(&e, &told), ["stop", B]);
+    }
+
+    /// The binding runs as it is read, by a script or by another binding,
+    /// and its listeners wait for the end of the batch, as those of a URL
+    /// written do.
+    #[test]
+    fn a_url_stopped_as_its_change_in_a_batch_is_heard_is_gone_to() {
+        let ways = ["written", "read", "read by a binding"];
+        let all = ways.map(|how| {
+            let e = Engine::new();
+            let (view, told) = view_at_a(&e);
+            let from = bound_url(&e, view, &told);
+            let (other, _) = view_at_a(&e);
+            e.bind(other, WebEngineView::URL.index, move |e| {
+                Value::from(url_of(e, view).as_str())
+            })
+            .unwrap();
+            let stops = Rc::new(Cell::new(true));
+            let on = Rc::clone(&stops);
+            e.connect_by_name(view, "urlChanged", move |e, _| {
+                if on.get() {
+                    e.invoke_by_name(view, "stop", &[]).unwrap();
+                }
+            })
+            .unwrap();
+            e.batch(|| match how {
+                "written" => go(&e, view, B),
+                "read" => {
+                    e.graph().set(from, Value::from(B));
+                    assert_eq!(url_of(&e, view), B);
+                }
+                _ => {
+                    e.graph().set(from, Value::from(B));
+                    assert_eq!(url_of(&e, other), B);
+                }
+            });
+            let heard = went(&e, &told).join(" ");
+            // The batch is over: a stop drops what it gave.
+            stops.set(false);
+            e.batch(|| go(&e, view, C));
+            e.invoke_by_name(view, "stop", &[]).unwrap();
+            format!("{how}: {heard}, {}", went(&e, &told).join(" "))
+        });
+        assert_eq!(all, ways.map(|how| format!("{how}: stop {B}, stop")));
     }
 
     #[test]
@@ -2142,6 +2418,31 @@ mod tests {
         assert_eq!(went(&e, &told), Vec::<String>::new());
         assert!(!is_script("https://a.is/?javascript:"));
         assert!(!is_script("þjóð"));
+    }
+
+    #[test]
+    fn a_script_written_as_the_url_is_no_load_and_nobody_is_asked() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let asked = Rc::new(Cell::new(0));
+        let count = Rc::clone(&asked);
+        e.connect_by_name(view, "navigationRequested", move |_, _| {
+            count.set(count.get() + 1);
+        })
+        .unwrap();
+        let loads = loads_of(&e, view);
+        // As within a page: `#` in a script does not make it an address.
+        for script in ["javascript:void 0", "javascript:void '#'"] {
+            go(&e, view, script);
+            assert_eq!(went(&e, &told), [script]);
+        }
+        assert_eq!(asked.get(), 0);
+        assert_eq!(*loads.borrow(), Vec::<String>::new());
+        assert!(!e.get(view, WebEngineView::LOADING).unwrap());
+        // A page is asked about as before.
+        go(&e, view, B);
+        assert_eq!(went(&e, &told), [B]);
+        assert_eq!(asked.get(), 1);
     }
 
     #[test]

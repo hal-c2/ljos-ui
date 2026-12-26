@@ -5,9 +5,18 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, ObjectId, Rect, Url, Value, ljos_impl,
-    ljos_singleton,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosValue, ObjectId, Prop, Rect, Url, Value,
+    WriteKind, ljos_impl, ljos_singleton,
 };
+
+/// Writes what the web engine has to say of a property the program may have
+/// bound: a view's `url` once its page is elsewhere, the profile of one that
+/// was given none. As in Qt, the binding stays, and what it gives next is the
+/// property's again.
+pub(crate) fn tell<T: LjosValue>(e: &Engine, obj: ObjectId, p: Prop<T>, v: T) {
+    // A binding due to run still comes after, and wins.
+    let _ = e.write_internal(obj, p.index, v.to_value(), WriteKind::Layout);
+}
 
 /// The user agent a profile says it is, unless it is given another:
 /// Chromium's own, with Ljós's name where Qt puts its own.
@@ -183,7 +192,7 @@ impl WebEngineScriptCollection {
         }) else {
             return;
         };
-        let _ = e.set_internal(me, Self::COLLECTION, list_value(&scripts));
+        tell(e, me, Self::COLLECTION, list_value(&scripts));
         if let Some(view) = e.with::<Self, _>(me, |c| c.view).ok().flatten() {
             crate::view::scripts_changed(e, view);
         }
@@ -510,7 +519,8 @@ impl WebEngineProfile {
 
     fn take_policy(cx: &Cx, asked: i32) -> Option<i32> {
         cx.with(|p: &Self| {
-            if p.following.get() {
+            // Taken back: what a binding gives within that write is asked for.
+            if p.following.take() {
                 return asked;
             }
             p.asked_policy.set(asked);
@@ -529,9 +539,12 @@ impl WebEngineProfile {
         };
         if now != kept {
             let _ = cx.with(|p: &Self| p.following.set(true));
-            let _ = cx
-                .engine
-                .set_internal(cx.this, Self::PERSISTENT_PERMISSIONS_POLICY, kept);
+            tell(
+                cx.engine,
+                cx.this,
+                Self::PERSISTENT_PERMISSIONS_POLICY,
+                kept,
+            );
             let _ = cx.with(|p: &Self| p.following.set(false));
         }
     }

@@ -637,13 +637,33 @@ fn leave(e: &Engine, view: ObjectId, st: &ViewState, object: ObjectId, index: i3
         // In the layout pass, once for every row that left with it, as
         // qml6 runs it ([`run_removals`]).
         None => {
-            let shown_out = e.untrack(|| e.get(view, ItemView::REMOVE)).ok().flatten();
-            if shown_out.is_none() {
+            if !shows_out(e, view, st) {
                 e.extension::<Leaving>().0.borrow_mut().insert(object);
             }
             st.removing.borrow_mut().push((object, index));
         }
     }
+}
+
+/// Whether the next row that leaves is shown out by the view's `remove`
+/// transition, which runs on one of them at a time: the first that waits
+/// has it, and the others go at once.
+fn shows_out(e: &Engine, view: ObjectId, st: &ViewState) -> bool {
+    if !st.removing.borrow().is_empty() || st.removed.borrow().is_some() {
+        return false;
+    }
+    let remove = e.untrack(|| e.get(view, ItemView::REMOVE)).ok().flatten();
+    idle_transition(e, st, remove).is_some_and(|t| {
+        e.untrack(|| e.read(t, Transition::ENABLED.index))
+            .to_boolean()
+    })
+}
+
+/// `transition`, if it is one that can be run on an item of the view now.
+fn idle_transition(e: &Engine, st: &ViewState, transition: Option<ObjectId>) -> Option<ObjectId> {
+    transition
+        .filter(|t| e.is_alive(*t) && is_a::<Transition>(e, *t))
+        .filter(|t| !st.running.borrow().iter().any(|r| r.0 == *t))
 }
 
 /// The pass has taken the removal `op`, told as `targets`: each delegate
@@ -711,12 +731,9 @@ fn finish(
         };
         leaving.swap_remove(i);
     }
-    // It stays leaving to the end of its transition: until `discard` it is
-    // neither destroyed nor held for the end of the turn.
     let transition = e.untrack(|| e.get(view, ItemView::REMOVE)).ok().flatten();
     let animated = animate_at(e, view, transition, object, index, targets, move |e| {
         discard(e, view, object, to_owner);
-        done_leaving(e, object);
         // At the next polish, not now: a transition that ends at once
         // ends while the model is still telling the view of its rows,
         // and the rows that go together are one change to the pass.
@@ -726,8 +743,10 @@ fn finish(
     });
     if !animated {
         discard(e, view, object, to_owner);
-        done_leaving(e, object);
     }
+    // Gone, or there for as long as its transition runs: the one it was to
+    // go without can have come free since it left.
+    done_leaving(e, object);
 }
 
 fn discard(e: &Engine, view: ObjectId, object: ObjectId, to_owner: bool) {
@@ -770,15 +789,12 @@ fn animate_at(
     targets: Option<SharedTargets>,
     done: impl Fn(&Engine) + 'static,
 ) -> bool {
-    let Some(t) = transition.filter(|t| e.is_alive(*t) && is_a::<Transition>(e, *t)) else {
-        return false;
-    };
     let Some(st) = state_of(e, view) else {
         return false;
     };
-    if st.running.borrow().iter().any(|r| r.0 == t) {
+    let Some(t) = idle_transition(e, &st, transition) else {
         return false;
-    }
+    };
     // This run, too, is a view transition: it is told the item and the
     // place the view has put it in, so that a transition may read its
     // `ViewTransition`, with the rows of the change it runs for.

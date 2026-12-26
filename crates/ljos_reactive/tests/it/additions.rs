@@ -599,6 +599,206 @@ fn work_put_off_runs_when_the_computing_node_has_its_value() {
 }
 
 #[test]
+fn work_put_off_until_a_change_is_heard_runs_after_its_effects() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let r = g.root();
+    let input = g.property(r, 1).unwrap();
+    let log = Rc::new(RefCell::new(Vec::new()));
+
+    // No change is spreading: it runs where it is asked for.
+    let l = log.clone();
+    g.after_flush(move || l.borrow_mut().push("now".to_string()));
+    assert_eq!(*log.borrow(), ["now"]);
+
+    // Put off by the binding, for whoever listens to it.
+    let (l, weak) = (log.clone(), Rc::downgrade(&g));
+    let bound = g
+        .binding(r, 0, move |g| {
+            let v = g.get(input);
+            let l = l.clone();
+            let put_off = move || l.borrow_mut().push(format!("{v} is heard"));
+            weak.upgrade().unwrap().after_flush(put_off);
+            v
+        })
+        .unwrap();
+    let l = log.clone();
+    g.effect(r, move |g| {
+        l.borrow_mut().push(format!("first hears {}", g.get(bound)));
+    })
+    .unwrap();
+    // The last listener changes the input itself, once: that change is
+    // heard before the one it was made in is over.
+    let (l, weak) = (log.clone(), Rc::downgrade(&g));
+    g.effect(r, move |g| {
+        let v = g.get(bound);
+        l.borrow_mut().push(format!("last hears {v}"));
+        if v == 2 {
+            weak.upgrade().unwrap().set(input, 3);
+            l.borrow_mut().push("last is done".to_string());
+        }
+    })
+    .unwrap();
+    log.borrow_mut().clear();
+
+    g.set(input, 2);
+    let log = log.borrow();
+    let at = |what: &str| {
+        let mut all = log.iter().enumerate().filter(|(_, l)| *l == what);
+        let (i, _) = all.next().unwrap_or_else(|| panic!("no {what}: {log:?}"));
+        assert!(all.next().is_none(), "{what} twice: {log:?}");
+        i
+    };
+    assert!(at("first hears 3") < at("3 is heard"), "{log:?}");
+    // The one that made it hears once its own run is over.
+    assert!(at("last hears 3") < at("2 is heard"), "{log:?}");
+    assert!(at("first hears 2") < at("2 is heard"), "{log:?}");
+    assert!(at("last is done") < at("2 is heard"), "{log:?}");
+    assert_eq!(log.last().map(String::as_str), Some("2 is heard"));
+    g.check_invariants().unwrap();
+}
+
+type Log = Rc<RefCell<Vec<String>>>;
+
+/// A binding that follows `input` and says when its value has been heard.
+fn says_when_heard(g: &Rc<Graph<i64>>, input: NodeId, log: &Log) -> NodeId {
+    let (l, weak) = (log.clone(), Rc::downgrade(g));
+    g.binding(g.root(), 0, move |g| {
+        let v = g.get(input);
+        let l = l.clone();
+        let put_off = move || l.borrow_mut().push(format!("{v} is heard"));
+        weak.upgrade().unwrap().after_flush(put_off);
+        v
+    })
+    .unwrap()
+}
+
+fn listens(g: &Graph<i64>, to: NodeId, name: &'static str, log: &Log) {
+    let l = log.clone();
+    g.watch(g.root(), to, move |_, v| {
+        l.borrow_mut().push(format!("{name} hears {v}"));
+    })
+    .unwrap();
+}
+
+/// A read in a batch evaluates a binding whose listeners the batch holds
+/// back.
+#[test]
+fn work_put_off_by_a_binding_read_in_a_batch_waits_for_the_batch() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let input = g.property(g.root(), 1).unwrap();
+    let log = Log::default();
+    let bound = says_when_heard(&g, input, &log);
+    // Read by the evaluation of another.
+    let through = g.binding(g.root(), 0, move |g| g.get(bound)).unwrap();
+    listens(&g, bound, "listener", &log);
+    for (read, v) in [(bound, 2), (through, 3)] {
+        log.take();
+        g.batch(|| {
+            g.batch(|| {
+                g.set(input, v);
+                assert_eq!(g.get(read), v);
+            });
+            assert!(log.borrow().is_empty(), "{log:?}");
+        });
+        let said = [format!("listener hears {v}"), format!("{v} is heard")];
+        assert_eq!(*log.borrow(), said);
+    }
+    g.check_invariants().unwrap();
+}
+
+/// With no one to hear, no flush runs as the batch ends.
+#[test]
+fn work_put_off_in_a_batch_nobody_listens_to_runs_as_it_ends() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let input = g.property(g.root(), 1).unwrap();
+    let log = Log::default();
+    let bound = says_when_heard(&g, input, &log);
+    assert_eq!(g.get(bound), 1);
+    assert_eq!(log.take(), ["1 is heard"]);
+    g.batch(|| {
+        g.set(input, 2);
+        assert_eq!(g.get(bound), 2);
+        assert!(log.borrow().is_empty(), "{log:?}");
+    });
+    assert_eq!(log.take(), ["2 is heard"]);
+    // One that no binding asks for waits for the batch as well.
+    let l = log.clone();
+    g.batch(|| {
+        g.after_flush(move || l.borrow_mut().push("over".to_owned()));
+        assert!(log.borrow().is_empty(), "{log:?}");
+    });
+    assert_eq!(log.take(), ["over"]);
+}
+
+/// A handler's own change runs what waits behind the handler too, until
+/// flushes nest so deep that it runs only what it queued itself: the
+/// listener is heard after it then.
+#[test]
+fn work_put_off_by_a_binding_read_in_a_handlers_change_waits_for_its_listeners() {
+    for (changes, batched) in [(1, false), (1, true), (12, false), (12, true)] {
+        let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+        let r = g.root();
+        let steps: Vec<NodeId> = (0..=changes).map(|_| g.property(r, 0).unwrap()).collect();
+        let log = Log::default();
+        let bound = says_when_heard(&g, steps[0], &log);
+        for (at, step) in steps.windows(2).enumerate() {
+            let (from, to) = (step[0], step[1]);
+            let last = at + 1 == changes;
+            g.watch(r, from, move |g, v| {
+                let change = || {
+                    g.set(to, *v);
+                    if batched && last {
+                        g.get(bound);
+                    }
+                };
+                if batched { g.batch(change) } else { change() }
+            })
+            .unwrap();
+        }
+        g.watch(r, steps[changes], move |g, _| {
+            g.get(bound);
+        })
+        .unwrap();
+        listens(&g, bound, "listener", &log);
+        log.take();
+        g.set(steps[0], 2);
+        let said = ["listener hears 2", "2 is heard"];
+        assert_eq!(*log.borrow(), said, "{changes} changes, batched {batched}");
+        g.check_invariants().unwrap();
+    }
+}
+
+/// A listener that lifted batches hold back hears with what runs over them
+/// once the read has reached it, and never after the work put off.
+#[test]
+fn work_put_off_over_lifted_batches_waits_for_listeners_they_hold_back() {
+    let g: Rc<Graph<i64>> = Rc::new(Graph::new());
+    let [input, own] = [1, 1].map(|v| g.property(g.root(), v).unwrap());
+    let log = Log::default();
+    let [bound, bound_own] = [input, own].map(|p| says_when_heard(&g, p, &log));
+    listens(&g, bound, "listener", &log);
+    listens(&g, bound_own, "own", &log);
+    log.take();
+    g.batch(|| {
+        g.set(input, 2);
+        let queue = g.own_queue(g.changes_so_far());
+        let _lift = g.lift_batches(&queue);
+        assert_eq!(g.get(bound), 2);
+        assert!(log.borrow().is_empty(), "{log:?}");
+        g.set(own, 3);
+        let said = ["listener hears 2", "own hears 3", "3 is heard"];
+        assert_eq!(log.take(), said);
+        g.batch(|| {
+            g.set(own, 4);
+            g.get(bound_own);
+        });
+        assert_eq!(log.take(), ["own hears 4", "4 is heard"]);
+    });
+    assert_eq!(log.take(), ["2 is heard"]);
+    g.check_invariants().unwrap();
+}
+
+#[test]
 fn asking_whether_a_property_is_set_is_a_tracked_read() {
     let g: Graph<i64> = Graph::new();
     let r = g.root();

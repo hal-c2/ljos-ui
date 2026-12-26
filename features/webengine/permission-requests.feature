@@ -99,6 +99,8 @@ Feature: A view answers what a page asks permission for
   # A page from a web server asks the view to read the clipboard after a
   # click. The off-screen Qt oracle never shows this page: its title stays
   # the host and nothing is asked, so it cannot say what the page read.
+  # A page that is refused says which call was, and whether it had the
+  # focus as it was clicked and as it was refused (#1836).
   # With a display (the desktop sandbox, LJOS_WEBENGINE_CHROMIUM_FLAGS set
   # empty) Chromium reads the clipboard through its connection to the
   # display, a glib source the pump dispatches. Undispatched, the read
@@ -108,10 +110,15 @@ Feature: A view answers what a page asks permission for
     Given the web server serves the text file "paste.html":
       """
       <!doctype html>
-      <html><head><title>waiting</title></head>
+      <html><head><title>waiting</title><script>
+      let focusAtClick
+      const refused = call => error => { throw `${call} (focus ${focusAtClick}, then ${document.hasFocus()}): ${error}` }
+      </script></head>
       <body style="margin:0"><div style="height:100px; background:#00ff00" onclick="
-        navigator.clipboard.writeText('copied').then(() => navigator.clipboard.readText())
-          .then(text => document.title = 'read ' + text, error => document.title = error.name)"></div>
+        focusAtClick = document.hasFocus()
+        navigator.clipboard.writeText('copied').catch(refused('write'))
+          .then(() => navigator.clipboard.readText().catch(refused('read')))
+          .then(text => document.title = 'read ' + text, error => document.title = error)"></div>
       </body></html>
       """
     And the QML:
@@ -123,6 +130,7 @@ Feature: A view answers what a page asks permission for
         width: 200; height: 100
         focus: true
         property int asked: -1
+        property string heard: asked + ", " + title
         url: "$SERVER/paste.html"
         onPermissionRequested: permission => { asked = permission.permissionType; permission.grant() }
       }
@@ -131,8 +139,7 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "title" of "view" becomes "read copied" within 10000 milliseconds
-    And the property "asked" of "view" is 9
+    Then the property "heard" of "view" becomes "9, read copied" within 10000 milliseconds
 
   # Asking takes the focus away from the page, as a question the view
   # shows does when the user answers it. The page had the focus when it
@@ -142,10 +149,15 @@ Feature: A view answers what a page asks permission for
     Given the web server serves the text file "paste.html":
       """
       <!doctype html>
-      <html><head><title>waiting</title></head>
+      <html><head><title>waiting</title><script>
+      let focusAtClick
+      const refused = call => error => { throw `${call} (focus ${focusAtClick}, then ${document.hasFocus()}): ${error}` }
+      </script></head>
       <body style="margin:0"><div style="height:100px; background:#00ff00" onclick="
-        navigator.clipboard.writeText('copied').then(() => navigator.clipboard.readText())
-          .then(text => document.title = 'read ' + text, error => document.title = error.name)"></div>
+        focusAtClick = document.hasFocus()
+        navigator.clipboard.writeText('copied').catch(refused('write'))
+          .then(() => navigator.clipboard.readText().catch(refused('read')))
+          .then(text => document.title = 'read ' + text, error => document.title = error)"></div>
       </body></html>
       """
     And the QML:
@@ -159,6 +171,7 @@ Feature: A view answers what a page asks permission for
           width: 200; height: 100
           focus: true
           property int asked: -1
+          property string heard: asked + ", " + title
           property var kept: null
           url: "$SERVER/paste.html"
           onPermissionRequested: permission => {
@@ -176,8 +189,7 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "title" of "view" becomes "read copied" within 10000 milliseconds
-    And the property "asked" of "view" is 9
+    Then the property "heard" of "view" becomes "9, read copied" within 10000 milliseconds
     And the property "activeFocus" of "answer" is true
 
   # Focus emulation is one switch for the page: a read that has its
@@ -187,11 +199,16 @@ Feature: A view answers what a page asks permission for
     Given the web server serves the text file "paste.html":
       """
       <!doctype html>
-      <html><head><title>waiting</title></head>
+      <html><head><title>waiting</title><script>
+      let focusAtClick
+      const refused = call => error => { throw `${call} (focus ${focusAtClick}, then ${document.hasFocus()}): ${error}` }
+      </script></head>
       <body style="margin:0"><div style="height:100px; background:#00ff00" onclick="
-        navigator.clipboard.writeText('copied')
-          .then(() => Promise.all([navigator.clipboard.readText(), navigator.clipboard.readText()]))
-          .then(texts => document.title = 'read ' + texts.join(' '), error => document.title = error.name)"></div>
+        focusAtClick = document.hasFocus()
+        navigator.clipboard.writeText('copied').catch(refused('write'))
+          .then(() => Promise.all([navigator.clipboard.readText(), navigator.clipboard.readText()])
+            .catch(refused('read')))
+          .then(texts => document.title = 'read ' + texts.join(' '), error => document.title = error)"></div>
       </body></html>
       """
     And the QML:
@@ -205,6 +222,7 @@ Feature: A view answers what a page asks permission for
           width: 200; height: 100
           focus: true
           property int asked: 0
+          property string heard: asked + ", " + title
           property var kept: []
           url: "$SERVER/paste.html"
           onPermissionRequested: permission => {
@@ -222,8 +240,7 @@ Feature: A view answers what a page asks permission for
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     And 2 seconds pass
-    Then the property "title" of "view" becomes "read copied copied" within 10000 milliseconds
-    And the property "asked" of "view" is 2
+    Then the property "heard" of "view" becomes "2, read copied copied" within 10000 milliseconds
     And the property "activeFocus" of "answer" is true
 
   @api-QtWebEngine.WebEngineView.permissionRequested @api-QtWebEngine.WebEnginePermission.grant
@@ -345,7 +362,8 @@ Feature: A view answers what a page asks permission for
   # A view that goes leaves its question unanswered, not refused: the
   # next view of the same page is asked again, however many went before.
   # Each view goes once it is asked (a moment later, not while it says
-  # so), so how long a page takes to ask is not what is counted.
+  # so), so how long a page takes to ask is not what is counted. One that
+  # is never asked says how far it came (#1835).
   @api-QtWebEngine.WebEngineView.permissionRequested
   Scenario: A page whose views went without answering is asked by the next one
     Given the web server serves the text file "where.html":
@@ -366,6 +384,7 @@ Feature: A view answers what a page asks permission for
         property int asked: 0
         property int views: 1
         property string last: ""
+        property string heard: `${asked} of ${views} asked, the last ${last}, loading ${loader.item?.loading}`
         Component {
           id: page
           WebEngineView {
@@ -382,9 +401,7 @@ Feature: A view answers what a page asks permission for
         }
       }
       """
-    When 10 seconds pass
-    Then the property "asked" of "root" is 5
-    And the property "last" of "root" is "waiting"
+    Then the property "heard" of "root" becomes "5 of 5 asked, the last waiting, loading false" within 30000 milliseconds
 
   # Seen once hearing "denied" (#542). A title read that fails prints the
   # log's last lines: on Ljós they say whether the view was asked (debug,
@@ -642,9 +659,38 @@ Feature: A view answers what a page asks permission for
     Then the property "title" of "view" becomes "denied" within 10000 milliseconds
     And the property "origin" of "view" is "file:///"
 
+  # Chromium lets a page of its own accord wait to hear it was refused
+  # until the page has been seen for a while; what the view answered is
+  # heard at once.
+  @api-QtWebEngine.WebEnginePermission.deny
+  Scenario: A page from a file nobody sees hears that it was refused
+    Given the text file "local.html":
+      """
+      <!doctype html>
+      <html><head><title>waiting</title></head><body><script>
+      Notification.requestPermission().then(answer => document.title = answer)
+      </script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property int asked: 0
+        url: Qt.resolvedUrl("local.html")
+        onPermissionRequested: permission => { asked++; visible = false; permission.deny() }
+      }
+      """
+    Then the property "title" of "view" becomes "denied" within 10000 milliseconds
+    And the property "asked" of "view" is 1
+    And the property "visible" of "view" is false
+
   # Qt lets a page from a file show notifications once the view grants
   # them. Chromium as CEF builds it never lets a file's page show them, so
-  # such a page hears that it was refused whatever the view answers.
+  # such a page hears that it was refused whatever the view answers, seen
+  # or not.
   @qt-diverges @api-QtWebEngine.WebEnginePermission.grant
   Scenario: A page from a file granted notifications still hears it was refused
     Given the text file "local.html":
@@ -667,5 +713,31 @@ Feature: A view answers what a page asks permission for
       }
       """
     When 2 seconds pass
+    Then the property "title" of "view" becomes "denied" within 10000 milliseconds
+    And the property "asked" of "view" is 1
+
+  # As above: Qt lets a file's page show them, and Chromium as CEF builds it
+  # does not.
+  @qt-diverges @api-QtWebEngine.WebEnginePermission.grant
+  Scenario: A page from a file nobody sees, granted notifications, still hears it was refused
+    Given the text file "local.html":
+      """
+      <!doctype html>
+      <html><head><title>waiting</title></head><body><script>
+      Notification.requestPermission().then(answer => document.title = answer)
+      </script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property int asked: 0
+        url: Qt.resolvedUrl("local.html")
+        onPermissionRequested: permission => { asked++; visible = false; permission.grant() }
+      }
+      """
     Then the property "title" of "view" becomes "denied" within 10000 milliseconds
     And the property "asked" of "view" is 1

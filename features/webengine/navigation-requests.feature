@@ -171,7 +171,7 @@ Feature: A view is asked before its page goes somewhere
       }
       """
     Then the property "seen" of "view" becomes "0 asked 2" within 10000 milliseconds
-    And the property "title" of "view" is "Goes"
+    And the property "title" of "view" becomes "Goes" within 10000 milliseconds
     And the property "loading" of "view" becomes false within 10000 milliseconds
 
   @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.url
@@ -384,7 +384,7 @@ Feature: A view is asked before its page goes somewhere
     When the property "may" of "view" is set to true
     And the method "reload" of "view" is called
     Then the property "seen" of "view" becomes "ask:1 0 1 ask:4 0 2" within 10000 milliseconds
-    And the property "title" of "view" is "A"
+    And the property "title" of "view" becomes "A" within 10000 milliseconds
     When the method "look" of "view" is called
     Then the property "at" of "view" is "a"
 
@@ -425,6 +425,90 @@ Feature: A view is asked before its page goes somewhere
     Then the property "at" of "view" is "a"
     And the property "title" of "view" is "A"
     And the property "loading" of "view" is false
+
+  # A script given as the URL runs in the page the view shows. It is no
+  # navigation: a handler that rejects what it does not know is not asked,
+  # and there is no load to hear of.
+  @api-QtWebEngine.WebEngineView.navigationRequested @api-QtWebEngine.WebEngineView.loadingChanged @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: A script given as the URL <what> runs, and nobody is asked
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property bool loaded: false
+        property string seen: ""
+        url: Qt.resolvedUrl("page.html")
+        onNavigationRequested: request => { if (loaded) { seen += " asked"; request.reject() } }
+        onLoadingChanged: info => {
+          if (loaded) seen += " " + info.status
+          else if (info.status === WebEngineView.LoadSucceededStatus) { loaded = true; go.start() }
+        }
+        Timer { id: go; interval: 1; onTriggered: view.url = "javascript:<script>" }
+      }
+      """
+    Then the property "title" of "view" becomes "Ran" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is ""
+    And the property "loading" of "view" is false
+
+    Examples:
+      | what                    | script                       |
+      | that changes the page   | void(document.title = 'Ran') |
+      | that gives another page | '<title>Ran</title>'         |
+
+  @api-QtWebEngine.WebEngineView.url @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A first URL that is a script runs in an empty page
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        url: "javascript:void(document.title = 'Ran')"
+        onNavigationRequested: request => { seen += " asked"; request.reject() }
+        onLoadingChanged: info => seen += " " + info.status
+      }
+      """
+    Then the property "title" of "view" becomes "Ran" within 10000 milliseconds
+    When 1 second passes
+    Then the property "seen" of "view" is ""
+    And the property "url" of "view" is ""
+
+  @api-QtWebEngine.WebEngineView.url @api-QtWebEngine.WebEngineView.loadingChanged
+  Scenario: A script given as the URL while a page is on its way lets it come
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property bool loaded: false
+        property string seen: ""
+        property string said: ""
+        url: Qt.resolvedUrl("page.html")
+        onLoadingChanged: info => {
+          if (loaded) seen += " " + info.status + " " + info.url.toString().split("/").pop()
+          else if (info.status === WebEngineView.LoadSucceededStatus) { loaded = true; go.start() }
+        }
+        onJavaScriptConsoleMessage: (level, message) => said += message
+        Timer {
+          id: go; interval: 1
+          onTriggered: {
+            view.url = Qt.resolvedUrl("second.html")
+            view.url = "javascript:console.log('ran')"
+          }
+        }
+      }
+      """
+    Then the property "seen" of "view" becomes " 0 second.html 2 second.html" within 10000 milliseconds
+    And the property "title" of "view" becomes "Second Page" within 10000 milliseconds
+    And the property "said" of "view" is "ran"
 
   @api-QtWebEngine.WebEngineNavigationRequest.action @api-QtWebEngine.WebEngineNavigationRequest.accept
   Scenario: A request nobody answers is accepted
