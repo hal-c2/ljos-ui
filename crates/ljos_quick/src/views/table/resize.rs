@@ -96,6 +96,9 @@ pub(crate) fn set(e: &Engine, view: ObjectId, axis: usize, i: usize, size: f64) 
     let Some(st) = state_of(e, owner(e, view, axis)) else {
         return;
     };
+    if axis == ROWS {
+        st.said_hidden.borrow_mut().remove(&i);
+    }
     {
         let i = logical(&st, axis, i);
         let mut sizes = st.resize.explicit[axis].borrow_mut();
@@ -127,6 +130,9 @@ pub(crate) fn clear(e: &Engine, view: ObjectId, axis: usize) {
         return;
     };
     st.resize.explicit[axis].borrow_mut().clear();
+    if axis == ROWS {
+        layout::ask_hidden_rows(&st);
+    }
     layout::bump(e, &st);
 }
 
