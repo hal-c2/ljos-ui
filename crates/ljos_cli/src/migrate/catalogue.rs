@@ -39,8 +39,9 @@ pub(super) struct Catalogue {
     path: PathBuf,
     ts: TsFile,
     language: String,
-    /// What `xx.po` holds already.
+    /// What `xx.po` holds already, and its text, where it is there.
     po: PoFile,
+    po_text: Option<String>,
 }
 
 /// A translation as a `.ts` file has it: its forms, or none.
@@ -77,9 +78,12 @@ impl Catalogue {
             return Err(format!("`{language}` is not a language"));
         }
         let po_path = path.with_file_name(format!("{language}.po"));
-        let po = match std::fs::read_to_string(&po_path) {
-            Ok(text) => PoFile::parse(&text).map_err(|e| format!("{}: {e}", po_path.display()))?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => PoFile::default(),
+        let (po, po_text) = match std::fs::read_to_string(&po_path) {
+            Ok(text) => {
+                let po = PoFile::parse(&text).map_err(|e| format!("{}: {e}", po_path.display()))?;
+                (po, Some(text))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (PoFile::default(), None),
             Err(e) => return Err(format!("{}: {e}", po_path.display())),
         };
         Ok(Self {
@@ -87,12 +91,18 @@ impl Catalogue {
             ts,
             language,
             po,
+            po_text,
         })
     }
 
     /// The `.po` file written beside the catalogue: `xx.po`.
     pub(super) fn po_path(&self) -> PathBuf {
         self.path.with_file_name(format!("{}.po", self.language))
+    }
+
+    /// What it held when it was read, where it was there.
+    pub(super) fn po_text(&self) -> Option<&str> {
+        self.po_text.as_deref()
     }
 
     /// Settles `lowering` again as the catalogue says: with the texts files

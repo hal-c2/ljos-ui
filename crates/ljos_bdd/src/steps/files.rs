@@ -29,6 +29,31 @@ fn the_file(w: &mut LjosWorld, name: String, step: &Step) -> StepResult {
     Ok(())
 }
 
+// As many files as work takes that a scenario catches half way.
+#[given(regex = r#"^the files "([^"]*[^"\d])(\d+)(\.[^"]+)" to "([^"]+)", each:$"#)]
+fn the_files(
+    w: &mut LjosWorld,
+    before: String,
+    first: String,
+    after: String,
+    last: String,
+    step: &Step,
+) -> StepResult {
+    let digits = first.len();
+    let number = |text: &str| text.parse::<usize>().ok();
+    let upto = (last.strip_prefix(&before))
+        .and_then(|last| last.strip_suffix(&after))
+        .and_then(number);
+    let (Some(first), Some(upto)) = (number(&first), upto) else {
+        return Err(format!("{last:?} is not a later file of the same name"));
+    };
+    let source = docstring(step)?;
+    for n in first..=upto {
+        w.stage(&format!("{before}{n:0digits$}{after}"), &source);
+    }
+    Ok(())
+}
+
 // A file as it is written outside a scenario, from its first column: a doc
 // string keeps the spaces it is indented by, so a file given the plain way
 // never starts with its first word (`import`), as nearly every file does.

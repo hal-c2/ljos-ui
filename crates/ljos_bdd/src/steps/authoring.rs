@@ -7,7 +7,7 @@
 use cucumber::{given, then, when};
 use gherkin::Step;
 
-use crate::author::{Errors, Given, Log, Packing, Signing};
+use crate::author::{End, Errors, Given, Log, Packing, Signing};
 use crate::value;
 use crate::world::LjosWorld;
 
@@ -173,6 +173,54 @@ fn author_bus_sent_only(
 fn author_runs(w: &mut LjosWorld, line: String) -> StepResult {
     let (author, files) = w.author_acts();
     author.run(files, &line)
+}
+
+// A command caught half way through what it does to the project's files
+// (features/tooling/migrate-interrupted.feature).
+#[when(
+    regex = r#"^the author runs "([^"]+)" and saves the file "([^"]+)" as soon as "([^"]+)" is there:$"#
+)]
+fn author_runs_and_saves(
+    w: &mut LjosWorld,
+    line: String,
+    name: String,
+    once: String,
+    step: &Step,
+) -> StepResult {
+    let source = docstring(step)?;
+    let (author, files) = w.author_acts();
+    author.run_and_save(files, &line, &once, (&name, &source))?;
+    w.stage(&name, &source);
+    Ok(())
+}
+
+#[when(
+    regex = r#"^the author runs "([^"]+)" and ends it with (SIGINT|SIGKILL) as soon as the file "([^"]+)" has changed$"#
+)]
+fn author_runs_and_ends(
+    w: &mut LjosWorld,
+    line: String,
+    signal: String,
+    name: String,
+) -> StepResult {
+    let end = match signal.as_str() {
+        "SIGINT" => End::Interrupt,
+        _ => End::Kill,
+    };
+    let (author, files) = w.author_acts();
+    author.run_and_end(files, &line, &name, end)
+}
+
+#[then("the project holds the files as they were given, and no others")]
+fn project_holds_what_was_given(w: &mut LjosWorld) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.holds_what_was_given(files)
+}
+
+#[then(regex = r#"^the project has no file whose name ends in "([^"]+)"$"#)]
+fn project_has_none_ending(w: &mut LjosWorld, end: String) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.has_none_ending(files, &end)
 }
 
 // A task of the repository's `mise-tasks/`, run on the scenario's project

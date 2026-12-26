@@ -195,6 +195,7 @@ Objects are named by `objectName`; `a/b` finds `b` below `a`. Properties may be 
 |---|---|
 | `Given the QML:` + doc string | write the source as `Scenario.qml` and create it; a doc string labelled `ljos` is written as `Scenario.ljos`, Ljós's API |
 | `Given the file "X.qml":` + doc string | make `X.qml` available; nothing is created yet. The name may be a path (`kit/Badge.qml`), and a file named `qmldir` (`kit/qmldir`) describes the module of its directory |
+| `Given the files "Part000.qml" to "Part099.qml", each:` + doc string | a hundred files of the same text, for work long enough to be caught half way |
 | `Given the file "X" with bytes that are not text` | the file is there and cannot be read: a byte of it is in no UTF-8 text |
 | `Given the files of the module Ljos.Design` | make the files `ljos design export` writes available in `Ljos/Design`, so that `import Ljos.Design` finds the module in the scenario's directory on either backend |
 | `Given the files of the module Ljos.Design with Spacing.unit edited to 5` | as `Given the files of the module Ljos.Design`, with the `unit` of `Spacing.qml` edited to that number, as an application that owns the files may do; below `edited/`, so a scenario imports them by their directory (`import "edited/Ljos/Design"`) and not the built-in module |
@@ -576,6 +577,8 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `When the agent asks for the prompt "name"` / `When the agent asks for the prompt "name" with:` + doc string | an MCP prompt, with the arguments in the doc string (labelled `json`) |
 | `When the author runs "ljos fmt --check ."` / `Given the author has run "…"` | the command line, run in the project's directory; it starts with `ljos` (or `ljos-fuzz`, the differential fuzzer), or with a task of this repository's `mise-tasks/`, which runs on the project as a checkout of its own: git finds no repository above it, and what it writes on its output is kept apart from its errors. It is the author's and not the suite's: the variables mise sets for the task that runs the suite (`MISE_ORIGINAL_CWD`, `MISE_CONFIG_ROOT`, `MISE_PROJECT_ROOT`, every `MISE_TASK_*` and `usage_*`) are not given to it, unless the scenario sets one (`tooling/authored-commands.feature`) |
 | `When the author runs "mise-tasks/mcp" in "wt"` | a task of `mise-tasks/`, run in a directory of the project |
+| `When the author runs "…" and saves the file "X" as soon as "Y" is there:` + doc string | someone saves X while the command runs: it is held still (`SIGSTOP`) once there is a file Y, X is written, and it goes on. The step fails where the command was over by then or had written X, so give it enough files to work on |
+| `When the author runs "…" and ends it with SIGINT as soon as the file "X" has changed` / `with SIGKILL` | the command is stopped half way; its status is the one a shell gives (130, 137). The step fails where it was over by then |
 | `Given the author's environment has "NAME" set to "value"` / `has no "NAME"` | a variable of the commands the author runs from then on, or one taken away; `{project}` in a value is the project's directory with no link in it, `{PATH}` the runner's own `PATH` |
 | `Given the scenarios are run by the mise task "features:changed", started in "elsewhere"` | the suite's environment has what `mise run` sets for that task of the repository, started in a directory of the project, however the suite was really started; `And that task was given "x" for its argument "name"` adds its `usage_name` |
 | `Given the project is a git checkout with the linked worktree "wt"` | the project made a git repository with its files committed, and `git worktree add` of a worktree inside it (excluded from the repository) on a branch of its own; the files given before it are in both, those given after it only in the main checkout, outside git |
@@ -596,6 +599,8 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the file "X" is:` + doc string | the whole text of a file of the project, as it is now |
 | `Then the file "X" mentions "text"` | the text is somewhere in a file of the project, as it is now (a report a command wrote) |
 | `Then the project has no "X"` | no file, directory or link at that path of the project |
+| `Then the project has no file whose name ends in "X"` | none in any directory of the project |
+| `Then the project holds the files as they were given, and no others` | every file the scenario gave or saved, byte for byte, and nothing beside them |
 | `Then the JSON file "X" has "/pointer" equal to V` | a value of a JSON file of the project, written as JSON (`null`, `true`, `"text"`, a number) |
 | `Then the picture "X.png" is W by H pixels` | the size of a PNG of the project, as a command wrote it |
 | `Then the pixel at X, Y of the picture "X.png" is "#rrggbb"` / `is transparent` | one pixel of a PNG of the project, as a command wrote it: an opaque colour, or alpha 0 |

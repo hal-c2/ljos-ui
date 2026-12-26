@@ -25,11 +25,13 @@ use serde_json::{Value, json};
 
 mod bundled;
 mod desktop;
+mod midway;
 mod packed;
 pub(crate) mod rate;
 mod set;
 mod suite_task;
 pub use desktop::Setting;
+pub use midway::End;
 pub use packed::{Errors, Given, Log, Packing, Signing};
 pub use set::{Dynamic, Mapped, Program, Set, static_program_stands_alone};
 
@@ -954,21 +956,8 @@ impl Rig {
             return Ok(());
         }
         let (command, _desktop) = self.command(line, None)?;
-        // One pipe for the output and the errors keeps them in the order
-        // they were written, which is what a terminal shows.
-        let mut sh = Command::new("sh");
-        sh.args(["-c", r#"exec "$0" "$@" 2>&1"#])
-            .arg(command.get_program())
-            .args(command.get_args())
-            .current_dir(self.dir.path())
-            .stdin(Stdio::null());
-        for (key, value) in command.get_envs() {
-            match value {
-                Some(value) => sh.env(key, value),
-                None => sh.env_remove(key),
-            };
-        }
-        let out = sh
+        let out = self
+            .in_a_shell(&command)
             .output()
             .map_err(|e| format!("cannot start `{line}`: {e}"))?;
         let status = out
@@ -981,6 +970,25 @@ impl Rig {
             stdout: None,
         });
         Ok(())
+    }
+
+    /// `command`, run in the project with its errors on its output: one pipe
+    /// for both keeps them in the order they were written, which is what a
+    /// terminal shows.
+    fn in_a_shell(&self, command: &Command) -> Command {
+        let mut sh = Command::new("sh");
+        sh.args(["-c", r#"exec "$0" "$@" 2>&1"#])
+            .arg(command.get_program())
+            .args(command.get_args())
+            .current_dir(self.dir.path())
+            .stdin(Stdio::null());
+        for (key, value) in command.get_envs() {
+            match value {
+                Some(value) => sh.env(key, value),
+                None => sh.env_remove(key),
+            };
+        }
+        sh
     }
 
     /// Starts `line` and leaves it running, and connects the agent to the
