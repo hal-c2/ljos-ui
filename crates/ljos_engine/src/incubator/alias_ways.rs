@@ -99,6 +99,11 @@ impl Ways {
         for obj in gone {
             held.remove(obj);
         }
+        // What a layer was on may go while the alias's object stays.
+        held.retain(|_, layers| {
+            layers.retain(|(_, on, _)| !gone.contains(on));
+            !layers.is_empty()
+        });
     }
 
     fn take_held(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
@@ -913,4 +918,45 @@ fn push_segment(group: &mut String, seg: &str) {
         group.push('.');
     }
     group.push_str(seg);
+}
+
+#[cfg(test)]
+mod tests {
+    use alloc::vec;
+
+    use ljos_reactive::{Graph, OverrideValue};
+    use slotmap::KeyData;
+
+    use super::*;
+
+    /// A target that goes takes the layers on it off the list of the
+    /// alias's object, which may stay for as long as the program runs.
+    #[test]
+    fn a_layer_is_forgotten_with_the_object_it_is_on() {
+        let object = |i: u64| ObjectId::from(KeyData::from_ffi((1 << 32) | i));
+        let graph: Graph<i32> = Graph::new();
+        let node = graph.property(graph.root(), 0).expect("a property");
+        let layer = |v| {
+            graph
+                .push_override(node, OverrideValue::Value(v))
+                .expect("a layer")
+        };
+        let (alias, first, second) = (object(1), object(2), object(3));
+        let (on_first, on_second) = (layer(1), layer(2));
+        let ways = Ways::default();
+        ways.held.borrow_mut().insert(
+            alias,
+            vec![
+                (on_first, first, PropIndex(0)),
+                (on_second, second, PropIndex(0)),
+            ],
+        );
+
+        ways.forget(&[first]);
+        assert_eq!(ways.held.borrow()[&alias].len(), 1);
+        assert_eq!(ways.take_held(alias, on_first), None);
+
+        ways.forget(&[second]);
+        assert!(ways.held.borrow().is_empty());
+    }
 }
