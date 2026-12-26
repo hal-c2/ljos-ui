@@ -42,7 +42,7 @@ use crate::enums::mouse_button;
 use crate::input::{Modifiers, MouseArea, PointerEvent, PointerSource, TapHandler};
 use crate::item::{Item, is_a, is_item, is_unset, scene_transform};
 use crate::scene::{DRAG_THRESHOLD, item_enabled};
-use crate::tree::resources;
+use crate::tree::resources_in;
 
 /// `PointerHandler.GrabPermission` values.
 pub mod grab_permission {
@@ -818,7 +818,7 @@ pub(crate) fn pressed(engine: &Engine, ev: &PointerEvent) {
 /// the items beneath get it too.
 pub(crate) fn press(engine: &Engine, item: ObjectId, ev: &PointerEvent) -> bool {
     let mut any = false;
-    for h in resources(engine, item) {
+    for h in resources_in(engine, item) {
         if matches!(kind(engine, h), Some(Kind::Drag | Kind::Point))
             && !grabs(engine).passive.borrow().contains(&h)
         {

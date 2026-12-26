@@ -133,8 +133,13 @@ fn scope_from(engine: &Engine, parent: Option<ObjectId>, item: ObjectId) -> Scop
         let mut cur = parent;
         for _ in 0..DEPTH {
             // What is in the layer of a window is in that window: one in
-            // another's tree is a scope there.
-            let Some(p) = cur.or_else(|| crate::layer::nested_host(engine, top)) else {
+            // another's tree is a scope there, and what has focus in it is
+            // in its content.
+            let host = || {
+                let win = crate::layer::nested_host(engine, top)?;
+                Some(crate::window_root::focus_target(engine, win))
+            };
+            let Some(p) = cur.or_else(host) else {
                 break;
             };
             if is_focus_scope(engine, p) {
@@ -618,6 +623,8 @@ fn claim_scopes(engine: &Engine, item: ObjectId, within: Option<ObjectId>, reaso
     if !crate::item::is_item(engine, item) {
         return;
     }
+    // A window has no focus of its own: its content has it.
+    let item = crate::window_root::focus_target(engine, item);
     let t = tree(engine);
     // The item, then the scopes around it, innermost first.
     let mut path = vec![item];
@@ -830,7 +837,10 @@ fn next_step(engine: &Engine, t: &FocusTree) -> Option<Step> {
         // `Window.activeFocusItem` says where focus is going before the
         // items hear of it, so their handlers read the new one.
         let g = engine.graph();
-        let now = target.last().map_or(Value::Null, |o| Value::Object(*o));
+        let last = target.last().copied();
+        // Focus taken from the content of a window is on no item.
+        let last = last.filter(|o| crate::window_root::window_root(engine, *o).is_none());
+        let now = last.map_or(Value::Null, Value::Object);
         if !g.get_untracked(focus_node).strict_equals(&now) {
             g.set(focus_node, now);
         }

@@ -989,6 +989,10 @@ fn parent_written(cx: &Cx<'_>, _: PropIndex) {
     // Read, so a bound `parent` is brought up to date and its next change
     // is told too.
     let p = e.read(obj, Item::PARENT.index).as_object();
+    // The item a window's items are in has none, and stays where it is.
+    if p.is_none() && crate::window_root::window_of_root(e, obj).is_some() {
+        return;
+    }
     if e.visual_parent(obj) != p && crate::layer::layer_host(e, obj).is_none() {
         // Failing to put `parent` back leaves only what it reads.
         let _ = take_parent(e, obj, p);

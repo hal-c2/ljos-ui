@@ -1062,10 +1062,11 @@ Item {
         .read_by_name(moved, "parent")
         .as_object()
         .expect("the item has no parent");
-    // The overlay is the window's, not the top item's.
+    // The overlay is in the window's items, not the top item's.
     let window = find(&e, root, "window");
-    assert_ne!(overlay, window);
-    assert_eq!(e.read_by_name(overlay, "parent").as_object(), Some(window));
+    let content = e.read_by_name(window, "contentItem").as_object();
+    assert!(content.is_some_and(|c| c != overlay));
+    assert_eq!(e.read_by_name(overlay, "parent").as_object(), content);
     assert_eq!(ljos_quick::layer_of(&e, root), None);
     assert_eq!(warnings(&e), Vec::<String>::new(), "while made");
     let _s = window_scene(&e, root);

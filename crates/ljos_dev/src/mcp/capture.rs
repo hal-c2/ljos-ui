@@ -226,6 +226,9 @@ fn capture_untracked(
     // The pointer items below each node, in the order they are drawn.
     let mut extras: HashMap<u64, Vec<ObjectId>> = HashMap::new();
     if let Some(root) = root {
+        // What a gesture in the window itself is declared on: the window's
+        // node stands for it.
+        let content = ljos_quick::window_root(engine, root);
         // (item, nearest exposed ancestor, inside something not shown)
         let mut stack = vec![(root, NodeKey::ROOT, false)];
         let mut seen = 0usize;
@@ -252,7 +255,11 @@ fn capture_untracked(
                 *hidden.entry(above.0).or_default() += 1;
             } else if let Some(key) = scene.accessible_node(obj) {
                 above = key;
-            } else if pointer && obj != root && takes_pointer_here(engine, obj) {
+            } else if pointer
+                && obj != root
+                && Some(obj) != content
+                && takes_pointer_here(engine, obj)
+            {
                 extras.entry(above.0).or_default().push(obj);
                 above = NodeKey(obj.data().as_ffi());
             }

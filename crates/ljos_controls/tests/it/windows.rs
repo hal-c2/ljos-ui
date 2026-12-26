@@ -109,7 +109,10 @@ fn without_a_host_a_window_stays_where_it_was_declared() {
     let main = load(&e, TWO);
     let tool = find(&e, main, "tool");
     assert!(!WindowSystem::of(&e).is_hosted());
-    assert_eq!(e.visual_parent(tool), Some(main));
+    // Among the main window's items.
+    let content = ljos_quick::window_root(&e, main);
+    assert!(content.is_some());
+    assert_eq!(e.visual_parent(tool), content);
     assert_eq!(WindowSystem::of(&e).windows(&e), vec![tool, main]);
 }
 

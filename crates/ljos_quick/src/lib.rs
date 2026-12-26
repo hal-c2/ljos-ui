@@ -109,6 +109,7 @@ mod tree;
 mod views;
 mod wheel;
 mod wheel_handler;
+mod window_root;
 
 pub use accessible::{Accessible, AccessibleAttached};
 pub use accessible::{AccessibleAction, AccessibleItem, register_accessible_item};
@@ -272,6 +273,10 @@ pub use views::{
     view_row_of,
 };
 pub use wheel_handler::WheelHandler;
+pub use window_root::{
+    WindowContentItem, WindowRootHooks, complete_window_root, ensure_window_root,
+    register_window_root, window_of_root, window_root,
+};
 
 /// The text engine's types, for hosts that configure fonts.
 pub use ljos_text::{FaceInfo, TextEngine, TextStyle};
@@ -420,6 +425,7 @@ fn register_scene(engine: &Engine) {
     });
     // After the listener above: focus reads the lists it keeps.
     focus::register(engine);
+    window_root::register(engine);
     keys::register(engine);
 }
 

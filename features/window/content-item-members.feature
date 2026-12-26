@@ -4,9 +4,9 @@
 
 @qt-parity
 Feature: What a file gives through the contentItem of a Window
-  The contentItem of a Window is where its items are. What is given through
-  it is not the window's own: the window keeps its name, its place, its size
-  and how it shows.
+  The contentItem of a Window is an item of its own, where the window's items
+  are. What is given through it is that item's: the window keeps its name,
+  its place, its size and how it shows.
 
   Rule: The window keeps what is its own
 
@@ -22,6 +22,7 @@ Feature: What a file gives through the contentItem of a Window
           contentItem.x: 9
           contentItem.width: 70
           contentItem.enabled: false
+          property string given: [contentItem.objectName, contentItem.opacity, contentItem.x, contentItem.enabled].join(" ")
         }
         """
 
@@ -30,12 +31,9 @@ Feature: What a file gives through the contentItem of a Window
       And the property "opacity" of "win" is 1
       And the property "x" of "win" is 0
 
-    # Until a plain Window has a content item of its own, on which these
-    # would be (https://github.com/hal-c2/ljos-ui/issues/1940).
-    @qt-diverges
-    Scenario: What a Window's contentItem does not take is said
-      Then the log has a warning matching "Cannot assign to non-existent property .contentItem.opacity."
-      And the log has a warning matching "Cannot assign to non-existent property .contentItem.x."
+    Scenario: They are the contentItem's
+      Then the property "given" of "win" is "content 0.5 9 false"
+      And the log has no warnings
 
   Rule: An alias of what the contentItem has is no way round it
 
@@ -54,6 +52,7 @@ Feature: What a file gives through the contentItem of a Window
         import QtQuick
         Faded {
           objectName: "win"
+          property string given: contentItem.opacity + " " + contentItem.x
           function show(to) { fade = to }
           width: 200; height: 100
           fade: 0.5
@@ -67,11 +66,11 @@ Feature: What a file gives through the contentItem of a Window
       When the method "show" of "win" is called with 0.25
       Then the property "opacity" of "win" is 1
 
-    # As above, until the issue it names is done.
-    @qt-diverges
-    Scenario: Such an alias of a Window is said to lead nowhere
-      Then the log has a warning matching "Invalid alias target location: Scenario has no property .contentItem.opacity."
-      And the log has a warning matching "Invalid alias target location: Scenario has no property .contentItem.x."
+    Scenario: Such an alias is the contentItem's
+      Then the property "given" of "win" is "0.5 9"
+      When the method "show" of "win" is called with 0.25
+      Then the property "given" of "win" is "0.25 9"
+      And the log has no warnings
 
   Rule: The items go to the contentItem
 

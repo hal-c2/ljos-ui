@@ -19,7 +19,7 @@ use super::{
 };
 use crate::input::{HandlerPoint, PointerEvent};
 use crate::item::Item;
-use crate::tree::resources;
+use crate::tree::resources_in;
 
 /// Where a pinch is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,7 +188,7 @@ fn state(engine: &Engine, h: ObjectId) -> Option<Rc<PinchState>> {
 /// The topmost usable PinchHandler of the items under `at`.
 fn find(engine: &Engine, hits: &[ObjectId], at: kurbo::Point) -> Option<ObjectId> {
     hits.iter().find_map(|&item| {
-        resources(engine, item).into_iter().find(|&h| {
+        resources_in(engine, item).into_iter().find(|&h| {
             crate::item::is_a::<PinchHandler>(engine, h)
                 && usable(engine, h)
                 && handler_item(engine, h).is_some_and(|i| {

@@ -6,11 +6,12 @@
 //! is still made, before a scene shows it. It is the layer of the window
 //! (`ljos_quick::set_layer`): drawn over the root item, asked first by the
 //! pointer, and not among the root's children, as the root may be a
-//! positioner; its `parent` reads the root, as in Qt. A `Window` that no
-//! host shows, drawn in the tree it was put in, is such a root too: its
-//! overlay is over it and under the windows drawn after it.
-//! Its children are the items of the popups in the
-//! order they were opened, each shade right before the popup it is for.
+//! positioner; its `parent` reads the root, as in Qt, or for a `Window`
+//! the item its content is in. A `Window` that no host shows, drawn in the
+//! tree it was put in, is such a root too: its overlay is over it and
+//! under the windows drawn after it. Its children are the items of the
+//! popups in the order they were opened, each shade right before the popup
+//! it is for.
 //!
 //! Documentation: doc.qt.io/qt-6/qml-qtquick-controls-overlay.html and
 //! the `closePolicy` of doc.qt.io/qt-6/qml-qtquick-controls-popup.html;
@@ -162,7 +163,7 @@ pub(super) fn ensure(engine: &Engine, top: ObjectId) -> Result<ObjectId, EngineE
         engine.write_internal(
             o,
             Item::PARENT.index,
-            Value::Object(top),
+            Value::Object(crate::window::root_of(engine, top)),
             WriteKind::Imperative,
         )?;
         // A popup that is destroyed while open leaves without a word.

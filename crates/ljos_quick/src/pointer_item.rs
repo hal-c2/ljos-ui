@@ -77,7 +77,7 @@ pub fn takes_pointer(engine: &Engine, obj: ObjectId) -> bool {
     use crate::item::is_a;
     takes_press(engine, obj)
         || engine.untrack(|| {
-            crate::tree::resources(engine, obj).into_iter().any(|h| {
+            crate::tree::resources_in(engine, obj).into_iter().any(|h| {
                 is_a::<crate::input::TapHandler>(engine, h)
                     || is_a::<crate::handlers::DragHandler>(engine, h)
                     || is_a::<crate::handlers::PointHandler>(engine, h)
@@ -101,7 +101,7 @@ pub fn takes_press(engine: &Engine, obj: ObjectId) -> bool {
         is_a::<crate::input::MouseArea>(engine, obj)
             || is_a::<crate::flickable::Flickable>(engine, obj)
             || pointer_item(engine, obj).is_some()
-            || crate::tree::resources(engine, obj).into_iter().any(|h| {
+            || crate::tree::resources_in(engine, obj).into_iter().any(|h| {
                 is_a::<TapHandler>(engine, h)
                     && engine.read(h, TapHandler::ENABLED.index).to_boolean()
                     && engine.read(h, TapHandler::GESTURE_POLICY.index).to_number() as i32

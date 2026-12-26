@@ -22,7 +22,7 @@ use crate::item::{
     Item, is_a, is_item, is_unset, local_transform, scene_transform, write_computed,
 };
 use crate::scene::{SCENE_CATEGORY, item_enabled, mouse_area_enabled};
-use crate::tree::resources;
+use crate::tree::resources_in;
 
 /// `Qt.Horizontal`.
 const HORIZONTAL: i32 = 1;
@@ -340,7 +340,7 @@ pub(crate) fn offer(
     ev: &WheelEvent,
     buttons: MouseButtons,
 ) -> Taken {
-    let handlers: Vec<ObjectId> = resources(engine, item)
+    let handlers: Vec<ObjectId> = resources_in(engine, item)
         .into_iter()
         .filter(|h| is_a::<WheelHandler>(engine, *h))
         .rev()

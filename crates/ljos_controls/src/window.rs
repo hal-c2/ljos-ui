@@ -10,9 +10,15 @@
 //! activating happens here, so that an application behaves the same
 //! without a display.
 //!
+//! What is in a window is in an item of its own that fills it
+//! ([`ljos_quick::ensure_window_root`]): the `contentItem` of a `Window`,
+//! and around the bars and the `contentItem` of an `ApplicationWindow`.
+//!
 //! Differences from Qt: a window is an item underneath (it has `anchors`
 //! and the rest, and is a focus scope: what has focus inside it has
-//! active focus while the window is the active one). Documentation:
+//! active focus while the window is the active one). Its content item has
+//! the window's size from the start, not first when the window is shown.
+//! Documentation:
 //! doc.qt.io/qt-6/qml-qtquick-window.html and
 //! doc.qt.io/qt-6/qml-qtquick-controls-applicationwindow.html; pinned by
 //! `features/window/` and `features/controls/application-window.feature`.
@@ -53,6 +59,7 @@ pub use system::{
 
 use crate::containers::{
     Host, bar_height, host_append, host_children_append, host_complete, host_insert, host_remove,
+    make_content_item,
 };
 use crate::inherit::{self, InheritState, Kind};
 use crate::parts::{PartKind, manage_part, settle_parts};
@@ -278,8 +285,8 @@ pub struct Window {
     /// The item the keys go to, while they go to this window.
     #[ljos(notify, readonly)]
     pub active_focus_item: Option<ObjectId>,
-    /// Where the window's children are: the window itself, or for an
-    /// `ApplicationWindow` the item between its header and its footer.
+    /// The item the window's children are in: it fills the window, or for
+    /// an `ApplicationWindow` lies between its header and its footer.
     #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     #[ljos(skip)]
@@ -486,33 +493,29 @@ impl Window {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, obj) = (cx.engine, cx.this);
+        // First: a window that is shown gives its content focus.
+        ljos_quick::complete_window_root(e, obj)?;
         init_window(e, obj)?;
         if is_a::<ApplicationWindow>(e, obj) {
             // Its own hook does the rest, with its own font.
             return Ok(());
         }
-        e.write_internal(
-            obj,
-            Window::CONTENT_ITEM.index,
-            Value::Object(obj),
-            WriteKind::Initial,
-        )?;
         inherit::attach(e, obj, Kind::Window, true)
     }
 }
 
-/// A plain window is its own content item, from when that is asked for or
-/// the window completes, whichever is first.
-pub(crate) fn own_content_item(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
+/// Makes the content item of a window that is asked for before the window
+/// completes. It is no more than a window needs, so that a program with no
+/// control does not carry theirs for it
+/// ([`crate::containers::content_item_reached`] is for those).
+pub(crate) fn content_item_reached(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
     if is_complete(engine, win) {
-        return Ok(());
+        Ok(())
+    } else if is_a::<ApplicationWindow>(engine, win) {
+        make_content_item(engine, win, HOST)
+    } else {
+        ljos_quick::ensure_window_root(engine, win).map(drop)
     }
-    engine.write_internal(
-        win,
-        Window::CONTENT_ITEM.index,
-        Value::Object(win),
-        WriteKind::Initial,
-    )
 }
 
 pub(crate) fn state_of(engine: &Engine, win: ObjectId) -> Option<Rc<WinState>> {
@@ -1406,13 +1409,24 @@ fn window_for(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
     window_above(engine, item).or_else(|| window_of(engine, item))
 }
 
+/// The item all of the window with the top item `top` is in: `top` itself
+/// where a scene shows a plain item.
+pub(crate) fn root_of(engine: &Engine, top: ObjectId) -> ObjectId {
+    if !is_a::<Window>(engine, top) {
+        return top;
+    }
+    // One is refused only while its window goes away.
+    ljos_quick::ensure_window_root(engine, top).unwrap_or(top)
+}
+
 /// Binds what `Window.` tells an item of its window beyond focus, which
 /// `ljos_quick` binds.
 ///
 /// The content item is the item every other item of the window hangs
-/// from, which the overlay names as its parent: the window itself. For an
+/// from, which the overlay names as its parent ([`root_of`]). For an
 /// `ApplicationWindow` that is not its `contentItem`, which lies between
-/// the header and the footer (Qt 6.11.2 reads the same).
+/// the header and the footer (Qt 6.11.2 reads the same); what
+/// `ApplicationWindow.` attaches names that one.
 ///
 /// `item` says which item's window is meant: the item itself, or for a
 /// popup the item it is placed in at the time (tracked).
@@ -1435,8 +1449,23 @@ pub(crate) fn bind_attached(
             Value::Object(shown)
         })
     })?;
+    let of_app = is_a::<ApplicationWindowAttached>(e, att);
     e.bind_initial(att, WindowAttached::CONTENT_ITEM.index, move |e| {
-        window_for(e).map_or(Value::Null, Value::Object)
+        if of_app {
+            // `ApplicationWindow.contentItem` is that window's own.
+            let win = window_for(e).filter(|w| is_a::<ApplicationWindow>(e, *w));
+            return win.map_or(Value::Null, |w| {
+                let reached = e.untrack(|| content_item_reached(e, w));
+                check(e, "ApplicationWindow", reached);
+                e.read(w, Window::CONTENT_ITEM.index)
+            });
+        }
+        // Of an `ApplicationWindow` too it is the item all of it is in, bars
+        // and all, and not the window's `contentItem`.
+        window_for(e).map_or(Value::Null, |w| {
+            let root = e.untrack(|| root_of(e, w));
+            Value::Object(root)
+        })
     })?;
     // These say the same of a plain root as its window would, so that an
     // item asking only them makes none. Once there is one, it says.
@@ -1484,17 +1513,9 @@ pub(crate) fn register_part(engine: &Engine) {
     inherit::register(engine);
     engine.register_made_when_reached(Window::static_meta(), |e, window, name| {
         if name == "contentItem" {
-            check(e, name, own_content_item(e, window));
+            check(e, name, content_item_reached(e, window));
         }
     });
-    // A plain `Window` is its own content item, so what is put on that
-    // item is the window's. Its name, its place or its opacity are not:
-    // they stay refused until a window has a content item apart (#1940).
-    engine.register_holds_itself(
-        Window::static_meta(),
-        "contentItem",
-        &["data", "children", "resources"],
-    );
     engine.on_attached_created_of::<WindowAttached>(|e, item, att| {
         if is_item(e, item) {
             check(e, "Window", bind_attached(e, move |_| Some(item), att));
@@ -1522,6 +1543,33 @@ pub(crate) fn register_part(engine: &Engine) {
     });
     ljos_quick::register_backdrop(engine, MetaRef::Static(Window::static_meta()));
     ljos_quick::register_window_type(engine, MetaRef::Static(Window::static_meta()));
+    ljos_quick::register_window_root(
+        engine,
+        MetaRef::Static(Window::static_meta()),
+        ljos_quick::WindowRootHooks {
+            made: |e, win, root| {
+                let has = object(e, win, Window::CONTENT_ITEM.index).is_some();
+                if has || is_a::<ApplicationWindow>(e, win) {
+                    return Ok(());
+                }
+                e.write_internal(
+                    win,
+                    Window::CONTENT_ITEM.index,
+                    Value::Object(root),
+                    WriteKind::Initial,
+                )
+            },
+            content: |e, win| {
+                e.untrack(|| {
+                    content_item_reached(e, win)?;
+                    match object(e, win, Window::CONTENT_ITEM.index) {
+                        Some(content) => Ok(content),
+                        None => ljos_quick::ensure_window_root(e, win),
+                    }
+                })
+            },
+        },
+    );
     ljos_quick::register_window_contained(engine, |e, w| {
         state_of(e, w).is_some_and(|st| st.container.get().is_some())
     });
@@ -1531,7 +1579,8 @@ pub(crate) fn register_part(engine: &Engine) {
 }
 
 /// What `ApplicationWindow.` attaches to an item: an object of its own
-/// beside the one `Window.` attaches, which says the same.
+/// beside the one `Window.` attaches, which says the same but for the
+/// `contentItem`.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ApplicationWindowAttached")]
 pub struct ApplicationWindowAttached {
