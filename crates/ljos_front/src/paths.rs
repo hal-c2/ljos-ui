@@ -208,7 +208,7 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
     /// nothing.
     fn unattached(&self, path: &[&str]) -> Option<Missing<O::Type>> {
         let (written, member) = self.types.attached_path(path)?;
-        let (first, last) = (member.first()?, member.last()?);
+        let first = member.first()?;
         let found = self.types.find(written)?;
         if matches!(found.origin, Origin::StandIn(_)) || self.types.stands_in(&found.kind).is_some()
         {
@@ -216,7 +216,8 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
         }
         let of = self.types.base(&found.kind)?;
         let oracle = self.types.oracle;
-        if !oracle.attaches_nothing(of) {
+        // One described in part may attach what is not described.
+        if !oracle.attaches_nothing(of) || !oracle.members_known(of) {
             return None;
         }
         let bases = std::iter::successors(oracle.prototype(of), |ty| oracle.prototype(*ty));
@@ -238,7 +239,9 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
             at: written.len(),
             lack: Lack::Attached {
                 of,
-                signal: handled(last),
+                // The name that is not there is the first: `foo`, of
+                // `TreeView.foo.onClicked`, is no handler.
+                signal: handled(first).filter(|_| member.len() == 1),
                 instead,
             },
         })
