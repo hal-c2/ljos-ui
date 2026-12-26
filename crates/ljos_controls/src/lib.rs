@@ -266,8 +266,6 @@ fn register_natives(engine: &Engine) {
             Label::static_meta(),
             Popup::static_meta(),
             ApplicationWindow::static_meta(),
-            // After what derives from it: the first that fits is the one
-            // an object gets.
             Window::static_meta(),
             TextField::static_meta(),
             TextArea::static_meta(),
