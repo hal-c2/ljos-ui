@@ -540,9 +540,12 @@ pub fn asleep_in(pid: u32, tid: u32) -> String {
 /// was woken. The process has to be one this one started: the kernel says
 /// whether a thread sleeps only to who may trace it.
 ///
+/// A thread that has ended is left out, however much of it the kernel still
+/// keeps ([`slept`]).
+///
 /// # Errors
-/// The process is gone, or the kernel does not say whether one of its
-/// threads sleeps.
+/// The process has ended, whether or not its parent has asked how, or the
+/// kernel does not say whether one of its threads sleeps.
 pub fn thread_wakes(pid: u32) -> std::io::Result<BTreeMap<u32, (String, u64)>> {
     let mut threads = BTreeMap::new();
     for task in std::fs::read_dir(format!("/proc/{pid}/task"))? {
@@ -553,6 +556,14 @@ pub fn thread_wakes(pid: u32) -> std::io::Result<BTreeMap<u32, (String, u64)>> {
         if let Some(thread) = woken(&task.path())? {
             threads.insert(tid, thread);
         }
+    }
+    // Said to have no threads, an application that crashed would pass for
+    // one that nothing woke.
+    if !threads.contains_key(&pid) {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            format!("process {pid} has ended: its main thread is gone"),
+        ));
     }
     Ok(threads)
 }
@@ -618,6 +629,12 @@ fn woken_by(
 /// are left out: it was awake already, and how often that is depends on the
 /// machine's load, not on the application (the inspector leaves them out of
 /// its wakeups too; `ljos bench` adds them to its count).
+///
+/// A thread that is ending lets go of its memory before the kernel takes it
+/// off the list, and one nobody has waited for stays there. Its `status` has
+/// no `VmSize` from then on, and Linux up to 7.0 gives its files to root, so
+/// that `syscall` is refused as a live thread's is that we may not trace.
+/// The live one's `status` still says its memory.
 fn slept(task: &Path) -> Option<(String, u64)> {
     let status = std::fs::read_to_string(task.join("status")).ok()?;
     let field = |key: &str| {
@@ -626,6 +643,7 @@ fn slept(task: &Path) -> Option<(String, u64)> {
             .find_map(|l| l.strip_prefix(key))
             .map(str::trim)
     };
+    field("VmSize:")?;
     let sleeps = field("voluntary_ctxt_switches:")?.parse().ok()?;
     Some((field("Name:").unwrap_or("?").to_owned(), sleeps))
 }
@@ -797,6 +815,51 @@ mod tests {
         let pid = child.id();
         child.wait().unwrap();
         assert!(thread_wakes(pid).is_err());
+    }
+
+    /// A process nobody has waited for keeps its main thread as a thread
+    /// that is ending is for a moment: listed, its memory gone.
+    #[test]
+    fn a_thread_that_has_ended_and_is_still_listed_is_not_counted() {
+        let mut child = Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        let task = format!("/proc/{pid}/task/{pid}");
+        until("the process ends", || {
+            let status = std::fs::read_to_string(format!("{task}/status")).unwrap();
+            status.contains("State:\tZ")
+        });
+        let thread = woken(Path::new(&task));
+        let process = thread_wakes(pid);
+        child.wait().unwrap();
+
+        assert_eq!(thread.unwrap(), None);
+        let e = process.unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(
+            e.to_string(),
+            format!("process {pid} has ended: its main thread is gone")
+        );
+    }
+
+    #[test]
+    fn a_live_thread_that_may_not_be_read_is_an_error() {
+        let refused = || Err(std::io::ErrorKind::PermissionDenied.into());
+        // This thread is live, so what it slept is read.
+        let (name, e) = woken_by(|| slept(Path::new("/proc/thread-self")), refused).unwrap_err();
+        assert!(!name.is_empty());
+        assert_eq!(e.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
+    /// It ended between the reading of its sleeps and of its `syscall`.
+    #[test]
+    fn a_thread_that_ends_while_it_is_read_is_not_counted() {
+        let readings = std::cell::Cell::new(0);
+        let slept = || {
+            readings.set(readings.get() + 1);
+            (readings.get() == 1).then(|| ("ending".to_owned(), 3))
+        };
+        let refused = || Err(std::io::ErrorKind::PermissionDenied.into());
+        assert_eq!(woken_by(slept, refused).unwrap(), None);
     }
 
     struct Daemon(std::process::Child, String);
