@@ -6,8 +6,9 @@
 //! with where and why and runs nothing (§19.7). The schemas Ljós writes
 //! from a call's TypeScript types use only `type`, `properties`,
 //! `patternProperties`, `required`, `additionalProperties`, `items`,
-//! `enum`, `const`, `anyOf`, `allOf` and `pattern`; those are what is checked
-//! here.
+//! `enum`, `const`, `anyOf`, `allOf` and `pattern`, and for a type that
+//! refers to itself `$ref` to one of the schema's `$defs`; those are what is
+//! checked here.
 //! Any other keyword is left unchecked, which lets a value through rather
 //! than refusing it: the application still sees it, typed as its code
 //! reads it. A regular expression is read as ECMA-262 reads it with the `u`
@@ -35,7 +36,7 @@ pub struct SchemaError {
 /// Checks `value` against `schema`. The first place it does not fit is the
 /// error.
 pub fn validate(schema: &Map<String, Value>, value: &Value) -> Result<(), SchemaError> {
-    check(schema, value, &mut At::default())
+    check(schema, value, &mut At::new(schema, false))
 }
 
 /// `validate` for what an application's tool gave, which only the
@@ -43,25 +44,24 @@ pub fn validate(schema: &Map<String, Value>, value: &Value) -> Result<(), Schema
 /// none of the value, so a refusal tells the agent nothing the tool would
 /// not have.
 pub fn validate_answer(schema: &Map<String, Value>, value: &Value) -> Result<(), SchemaError> {
-    check(
-        schema,
-        value,
-        &mut At {
-            path: String::new(),
-            quiet: true,
-        },
-    )
+    check(schema, value, &mut At::new(schema, true))
 }
 
 /// Where in the value the check is, as a JSON pointer, and whether its
 /// messages leave the value out.
-#[derive(Clone, Default)]
-struct At {
+#[derive(Clone)]
+struct At<'s> {
     path: String,
     quiet: bool,
+    /// The schema's `$defs`.
+    defs: Option<&'s Map<String, Value>>,
+    /// The `$ref`s the value is being held to, each with the length of the
+    /// path it was met at: one met again at the same value holds nothing
+    /// more, and would without end.
+    refs: Vec<(usize, &'s str)>,
 }
 
-impl std::ops::Deref for At {
+impl std::ops::Deref for At<'_> {
     type Target = String;
 
     fn deref(&self) -> &String {
@@ -69,13 +69,22 @@ impl std::ops::Deref for At {
     }
 }
 
-impl std::ops::DerefMut for At {
+impl std::ops::DerefMut for At<'_> {
     fn deref_mut(&mut self) -> &mut String {
         &mut self.path
     }
 }
 
-impl At {
+impl<'s> At<'s> {
+    fn new(schema: &'s Map<String, Value>, quiet: bool) -> Self {
+        Self {
+            path: String::new(),
+            quiet,
+            defs: defs(schema),
+            refs: Vec::new(),
+        }
+    }
+
     /// A short form of `value` for a message: its kind, and the value
     /// itself when that is short and the check is not quiet.
     fn shown(&self, value: &Value) -> String {
@@ -97,7 +106,28 @@ enum Shape {
     Either,
 }
 
-fn shape(schema: &Map<String, Value>) -> Shape {
+fn shape(schema: &Map<String, Value>, defs: &Map<String, Value>) -> Shape {
+    shape_through(schema, defs, &mut Vec::new())
+}
+
+/// `shape`, reached through the `$ref`s `through`.
+fn shape_through<'s>(
+    schema: &'s Map<String, Value>,
+    defs: &'s Map<String, Value>,
+    through: &mut Vec<&'s str>,
+) -> Shape {
+    if let Some(name) = referred(schema) {
+        let Some(Value::Object(named)) = defs.get(name) else {
+            return Shape::Either;
+        };
+        if through.contains(&name) {
+            return Shape::Either;
+        }
+        through.push(name);
+        let shape = shape_through(named, defs, through);
+        through.pop();
+        return shape;
+    }
     let of_all = |shapes: &mut dyn Iterator<Item = Shape>| {
         let mut seen = None;
         for shape in shapes {
@@ -138,7 +168,7 @@ fn shape(schema: &Map<String, Value>) -> Shape {
     }
     if let Some(Value::Array(options)) = schema.get("anyOf") {
         return of_all(&mut options.iter().map(|option| match option {
-            Value::Object(option) => shape(option),
+            Value::Object(option) => shape_through(option, defs, through),
             _ => Shape::Either,
         }));
     }
@@ -146,13 +176,37 @@ fn shape(schema: &Map<String, Value>) -> Shape {
     // says it of the value.
     if let Some(Value::Array(all)) = schema.get("allOf") {
         for part in all.iter().filter_map(Value::as_object) {
-            match shape(part) {
+            match shape_through(part, defs, through) {
                 Shape::Either => {}
                 known => return known,
             }
         }
     }
     Shape::Either
+}
+
+/// The schemas `schema` names for its `$ref`s.
+fn defs(schema: &Map<String, Value>) -> Option<&Map<String, Value>> {
+    schema.get("$defs").and_then(Value::as_object)
+}
+
+/// The one of the `$defs` that `schema` is, where it is only its `$ref`.
+fn referred(schema: &Map<String, Value>) -> Option<&str> {
+    schema.get("$ref")?.as_str()?.strip_prefix("#/$defs/")
+}
+
+/// What `shaped` makes of `schema`, with its `$defs` at the top, where the
+/// `$ref`s find them.
+fn with_defs(
+    mut schema: Map<String, Value>,
+    shaped: impl FnOnce(Map<String, Value>, &Map<String, Value>) -> Map<String, Value>,
+) -> Map<String, Value> {
+    let Some(Value::Object(defs)) = schema.remove("$defs") else {
+        return shaped(schema, &Map::new());
+    };
+    let mut schema = shaped(schema, &defs);
+    schema.insert("$defs".into(), Value::Object(defs));
+    schema
 }
 
 fn with_object_type(mut schema: Map<String, Value>) -> Map<String, Value> {
@@ -182,7 +236,7 @@ fn as_value(schema: Map<String, Value>) -> Map<String, Value> {
 /// one `{ value }` option, so a union of records is not told as a value
 /// while the answer is the record.
 pub fn structured(schema: Map<String, Value>) -> Map<String, Value> {
-    match shape(&schema) {
+    with_defs(schema, |schema, defs| match shape(&schema, defs) {
         Shape::Object => with_object_type(schema),
         Shape::NotObject => as_value(schema),
         Shape::Either => {
@@ -194,7 +248,7 @@ pub fn structured(schema: Map<String, Value>) -> Map<String, Value> {
                         let Value::Object(option) = option else {
                             continue;
                         };
-                        match shape(option) {
+                        match shape(option, defs) {
                             Shape::Object => objects.push(Value::Object(option.clone())),
                             Shape::NotObject => others.push(Value::Object(option.clone())),
                             Shape::Either => {
@@ -226,7 +280,7 @@ pub fn structured(schema: Map<String, Value>) -> Map<String, Value> {
             either.insert("anyOf".into(), Value::Array(objects));
             either
         }
-    }
+    })
 }
 
 /// The `inputSchema` of a tool whose call takes what `schema` allows.
@@ -235,7 +289,8 @@ pub fn structured(schema: Map<String, Value>) -> Map<String, Value> {
 /// union of records) is kept and says so at its top, and one the types
 /// say nothing of, or that allows other values, takes any object.
 pub fn arguments(schema: Map<String, Value>) -> Map<String, Value> {
-    match shape(&schema) {
+    let none = Map::new();
+    match shape(&schema, defs(&schema).unwrap_or(&none)) {
         Shape::Object => with_object_type(schema),
         Shape::NotObject | Shape::Either => with_object_type(Map::new()),
     }
@@ -284,7 +339,20 @@ fn same(a: &Value, b: &Value) -> bool {
     }
 }
 
-fn check(schema: &Map<String, Value>, value: &Value, at: &mut At) -> Result<(), SchemaError> {
+fn check<'s>(
+    schema: &'s Map<String, Value>,
+    value: &Value,
+    at: &mut At<'s>,
+) -> Result<(), SchemaError> {
+    if let Some(name) = referred(schema)
+        && let Some(named) = at.defs.and_then(|defs| defs.get(name))
+        && !at.refs.contains(&(at.path.len(), name))
+    {
+        at.refs.push((at.path.len(), name));
+        let fits = held(named, value, at);
+        at.refs.pop();
+        fits?;
+    }
     if let Some(ty) = schema.get("type") {
         let types: Vec<&str> = match ty {
             Value::String(ty) => vec![ty.as_str()],
@@ -390,7 +458,7 @@ fn check(schema: &Map<String, Value>, value: &Value, at: &mut At) -> Result<(), 
 
 /// Checks `value` against a subschema, which JSON Schema lets be `true`,
 /// holding any value, or `false`, holding none.
-fn held(schema: &Value, value: &Value, at: &mut At) -> Result<(), SchemaError> {
+fn held<'s>(schema: &'s Value, value: &Value, at: &mut At<'s>) -> Result<(), SchemaError> {
     match schema {
         Value::Object(schema) => check(schema, value, at),
         Value::Bool(false) => fail(
@@ -401,10 +469,10 @@ fn held(schema: &Value, value: &Value, at: &mut At) -> Result<(), SchemaError> {
     }
 }
 
-fn object(
-    schema: &Map<String, Value>,
+fn object<'s>(
+    schema: &'s Map<String, Value>,
     fields: &Map<String, Value>,
-    at: &mut At,
+    at: &mut At<'s>,
 ) -> Result<(), SchemaError> {
     if let Some(Value::Array(required)) = schema.get("required") {
         for name in required.iter().filter_map(Value::as_str) {
@@ -1467,6 +1535,83 @@ mod tests {
             shaped(structured, json!({"type": "string", "enum": ["a", "b"]}))["properties"]["value"],
             json!({"type": "string", "enum": ["a", "b"]})
         );
+    }
+
+    /// A type that refers to itself, as the compiler writes it.
+    fn tree() -> Map<String, Value> {
+        let body = json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string"},
+                "kids": {"type": "array", "items": {"$ref": "#/$defs/Tree"}},
+            },
+            "required": ["name", "kids"],
+            "additionalProperties": false,
+        });
+        let mut schema = schema(body.clone());
+        schema.insert("$defs".into(), json!({ "Tree": body }));
+        schema
+    }
+
+    #[test]
+    fn a_reference_is_held_to_what_it_names_however_deep() {
+        let tree = tree();
+        let leaf = json!({"name": "c", "kids": []});
+        let fits = json!({"name": "a", "kids": [{"name": "b", "kids": [leaf]}]});
+        assert_eq!(validate(&tree, &fits), Ok(()));
+        let wrong =
+            json!({"name": "a", "kids": [{"name": "b", "kids": [{"name": 1, "kids": []}]}]});
+        assert_eq!(
+            validate(&tree, &wrong).unwrap_err().at,
+            "/kids/0/kids/0/name"
+        );
+    }
+
+    #[test]
+    fn a_reference_to_itself_ends() {
+        let endless = schema(json!({
+            "$ref": "#/$defs/A",
+            "$defs": {
+                "A": {"anyOf": [{"$ref": "#/$defs/A"}, {"$ref": "#/$defs/B"}]},
+                "B": {"$ref": "#/$defs/A"},
+            },
+        }));
+        assert_eq!(validate(&endless, &json!(1)), Ok(()));
+        structured(endless.clone());
+        arguments(endless);
+    }
+
+    // The `$ref`s are from the top of the schema, so what they name stays
+    // there when the answer is given as `{ value }`.
+    #[test]
+    fn what_references_name_stays_at_the_top() {
+        let kept = shaped(arguments, Value::Object(tree()));
+        assert_eq!(kept, Value::Object(tree()));
+        assert_eq!(shaped(structured, kept.clone()), kept);
+        let list = json!({
+            "type": "array",
+            "items": {"$ref": "#/$defs/List"},
+            "$defs": {"List": {"type": "array", "items": {"$ref": "#/$defs/List"}}},
+        });
+        let given = structured(schema(list.clone()));
+        assert_eq!(given["$defs"], list["$defs"]);
+        assert_eq!(given["properties"]["value"]["$defs"], Value::Null);
+        assert_eq!(validate(&given, &json!({"value": [[], [[]]]})), Ok(()));
+        assert!(validate(&given, &json!({"value": [[], [1]]})).is_err());
+    }
+
+    #[test]
+    fn a_union_with_a_reference_to_an_object_gives_it_as_it_is() {
+        let mut either = tree();
+        let defs = either.remove("$defs").unwrap();
+        let union = json!({
+            "anyOf": [{"$ref": "#/$defs/Tree"}, {"type": "null"}],
+            "$defs": defs,
+        });
+        let given = structured(schema(union));
+        assert_eq!(validate(&given, &json!({"name": "a", "kids": []})), Ok(()));
+        assert_eq!(validate(&given, &json!({"value": null})), Ok(()));
+        assert!(validate(&given, &json!({"value": {"name": "a", "kids": []}})).is_err());
     }
 
     #[test]
