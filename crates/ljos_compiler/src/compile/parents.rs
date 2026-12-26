@@ -103,25 +103,28 @@ fn is_given_parent<O: TypeOracle>(
     let Some(kind) = tree.objects[index].kind.as_ref() else {
         return false;
     };
-    let Some(held) = types
-        .base(kind)
+    let base = types.base(kind);
+    // Qt 6.11: a ParentChange's `parent` is where it puts its target, and is
+    // null until it is written, whatever item the change is in.
+    let change = oracle.module_type("QtQuick", "ParentChange");
+    if change.is_some_and(|change| ancestry(oracle, base).any(|ty| ty == change)) {
+        return false;
+    }
+    let Some(held) = base
         .and_then(|base| oracle.property(base, "parent"))
         .and_then(|parent| parent.value)
     else {
         return false;
     };
-    let mut at = oracle.module_type("QtQuick", "Item");
-    for _ in 0..64 {
-        let Some(here) = at else {
-            return false;
-        };
-        if here == held {
-            return !types.bound_by_components(kind).contains("parent")
-                && !types.component_properties(kind).contains(&"parent");
-        }
-        at = oracle.prototype(here);
-    }
-    false
+    ancestry(oracle, oracle.module_type("QtQuick", "Item")).any(|ty| ty == held)
+        && !types.bound_by_components(kind).contains("parent")
+        && !types.component_properties(kind).contains(&"parent")
+}
+
+/// `ty` and what it inherits, the nearest first; bounded, as a table may name
+/// a type its own ancestor.
+fn ancestry<O: TypeOracle>(oracle: &O, ty: Option<O::Type>) -> impl Iterator<Item = O::Type> {
+    std::iter::successors(ty, |ty| oracle.prototype(*ty)).take(64)
 }
 
 fn binds_parent(object: &LjosObject<'_>) -> bool {
