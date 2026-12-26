@@ -322,9 +322,40 @@ impl Engine {
         Some((table.file.upgrade()?, table.alias.clone()))
     }
 
-    /// What `file` has under `name` that is no type from what it imports
-    /// as `alias`, for a script at `url`: `Qt`, or a function of
-    /// `Ljos.Core`'s.
+    /// The value type a script of `file`, one of Qt's QML, reads as `name`
+    /// off the import `alias`: `Q[key]` where the key is `point`.
+    fn value_type_behind(
+        &self,
+        s: &Scope<'_>,
+        file: &LoadedFile,
+        alias: &str,
+        name: &str,
+    ) -> Option<JsValue> {
+        // Their names start with a small letter, as hardly a type's does.
+        if file.is_ljos_ui() || !name.starts_with(char::is_lowercase) {
+            return None;
+        }
+        let value_type = s
+            .globals()
+            .get::<_, rquickjs::Function>("__ljos_valueTypeIn")
+            .ok()?;
+        let mut modules = file.ir.imports.iter().filter_map(|i| match &i.source {
+            ImportSource::Module(uri) if i.alias.as_deref() == Some(alias) => Some(uri.as_str()),
+            _ => None,
+        });
+        modules.find_map(|uri| {
+            let found = value_type.call::<_, rquickjs::Value>((uri, name)).ok()?;
+            if found.is_undefined() {
+                return None;
+            }
+            s.from_value(&found).ok()
+        })
+    }
+
+    /// What `file` has under `name` that is no type of objects from what it
+    /// imports as `alias`, for a script at `url`: a value type, `Qt`, or a
+    /// function of `Ljos.Core`'s. A value type is only behind the name of an
+    /// import: `item["point"]` finds none, in Qt either.
     pub(super) fn import_member_js(
         &self,
         s: &Scope<'_>,
@@ -333,6 +364,11 @@ impl Engine {
         alias: Option<&str>,
         name: &str,
     ) -> Option<JsValue> {
+        if let Some(alias) = alias
+            && let Some(found) = self.value_type_behind(s, file, alias, name)
+        {
+            return Some(found);
+        }
         let of = |has: fn(&ImportSource) -> bool| {
             let mut imports = file.ir.imports.iter();
             imports.any(|i| i.alias.as_deref() == alias && has(&i.source))

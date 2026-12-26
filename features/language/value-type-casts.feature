@@ -180,6 +180,103 @@ Feature: A value cast to a value type with as
     And the property "shown" of "root" is "QML/size QtQuick/color QML/double"
     And the property "one" of "root" is true
 
+  # https://github.com/hal-c2/ljos-ui/issues/2056
+  @qt-parity
+  Scenario Outline: A function that evaluates <expression> gets <is>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick as Q
+      Item {
+        objectName: "root"
+        property string is
+        function run() {
+          const key = "int"
+          try { is = String(<expression>) } catch (e) { is = "" + e }
+        }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "is" of "root" is "<is>"
+
+    Examples:
+      | expression                              | is                      |
+      | new Q.point()                           | QPointF(0, 0)           |
+      | new Q.point(undefined)                  | QPointF(0, 0)           |
+      | new Q.point({ x: 3, y: 4 })             | QPointF(3, 4)           |
+      | new Q.point({ x: 3, y: 4 }, 5)          | QPointF(3, 4)           |
+      | new Q.point(Qt.size(3, 4))              | QPointF(0, 0)           |
+      | new Q.point([3, 4])                     | QPointF(0, 0)           |
+      | new Q.size()                            | QSizeF(-1, -1)          |
+      | new Q.rect({ x: 1, width: 2 })          | QRectF(1, 0, 2, 0)      |
+      | new Q.vector2d("text")                  | QVector2D(0, 0)         |
+      | new Q.vector3d("1,2,3")                 | QVector3D(1, 2, 3)      |
+      | new Q.quaternion()                      | QQuaternion(1, 0, 0, 0) |
+      | new Q.color()                           | #000000                 |
+      | new Q.color("red")                      | #ff0000                 |
+      | new Q.color(Qt.rgba(1, 0, 0, 1))        | #ff0000                 |
+      | new Q.color(5)                          | #000000                 |
+      | new Q.font("Arial").family              | Arial                   |
+      | new Q.font({ pixelSize: 33 }).pixelSize | 33                      |
+      | new Q.point() instanceof Q.point        | true                    |
+      | Q[key]                                  | QML/int                 |
+      | Q["po" + "int"] === Q.point             | true                    |
+      | key in Q                                | true                    |
+      | new Q.point(3, 4)                       | TypeError: Passing incompatible arguments to C++ functions from JavaScript is not allowed. |
+      | new Q.size(null)                        | TypeError: Passing incompatible arguments to C++ functions from JavaScript is not allowed. |
+      | new Q.font(5)                           | TypeError: Passing incompatible arguments to C++ functions from JavaScript is not allowed. |
+      | Q.point()                               | TypeError: Function can only be called with \|new\|. |
+
+  @qt-parity
+  Scenario Outline: A script file that evaluates <expression> gets <is>
+    Given the file "names.js":
+      """js
+      .pragma library
+      .import QtQuick as Q
+      function run(key) { return String(<expression>) }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import "names.js" as Names
+      Item {
+        objectName: "root"
+        property string is: Names.run("int")
+      }
+      """
+    Then the property "is" of "root" is "<is>"
+
+    Examples:
+      | expression                  | is             |
+      | new Q.point()               | QPointF(0, 0)  |
+      | new Q.point({ x: 3, y: 4 }) | QPointF(3, 4)  |
+      | new Q.size()                | QSizeF(-1, -1) |
+      | new Q.color("red")          | #ff0000        |
+      | Q[key]                      | QML/int        |
+      | 5.5 instanceof Q.int        | false          |
+
+  @qt-parity
+  Scenario Outline: A binding to <expression> is <is>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick as Q
+      Item {
+        objectName: "root"
+        property string key: "int"
+        property string is: String(<expression>)
+      }
+      """
+    Then the property "is" of "root" is "<is>"
+
+    Examples:
+      | expression                  | is             |
+      | new Q.point()               | QPointF(0, 0)  |
+      | new Q.point({ x: 3, y: 4 }) | QPointF(3, 4)  |
+      | new Q.size()                | QSizeF(-1, -1) |
+      | new Q.color("red")          | #ff0000        |
+      | Q[key]                      | QML/int        |
+
   @qt-parity
   Scenario: A value type's name is the type over a property, and the property where it is written
     Given the QML:

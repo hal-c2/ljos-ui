@@ -351,6 +351,9 @@ The rest is in `git log`.
   `Qt.point(1, 2) as size` make a value of the type or give null, with Qt's
   warning, and `v instanceof point` asks; under `Assertable` nothing is
   converted. They gave the value as it was.
+- `new Q.point({ x: 3, y: 4 })` makes a value, as on Qt, where `Q` is what
+  a file or a script imports `QtQuick` as, and `Q[key]` finds a value type.
+  The first threw and the second was undefined.
 - A file that says a behavior in two pragmas (`pragma ValueTypeBehavior: Copy`,
   then `pragma ValueTypeBehavior: Addressable`) is refused at the second, as on
   Qt; the first counted. Write one: `pragma ValueTypeBehavior: Copy,

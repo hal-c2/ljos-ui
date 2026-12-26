@@ -80,12 +80,12 @@ pub(crate) const TYPES: &str = r##"
     // no value.
     const structure = (face, rest) => {
       const from = members(face, rest);
-      return (type, v) => {
+      return (type, v, say) => {
         if (v === null || (typeof v !== "object" && typeof v !== "function")) {
           unmade(type, v);
           return undefined;
         }
-        coerced(type);
+        say(type);
         return from(v);
       };
     };
@@ -93,46 +93,59 @@ pub(crate) const TYPES: &str = r##"
     // could not be made of it.
     const numbers = (face, rest) => {
       const from = structure(face, rest);
-      return (type, v) => {
-        if (typeof v !== "string") return from(type, v);
-        coerced(type);
+      return (type, v, say) => {
+        if (typeof v !== "string") return from(type, v, say);
+        say(type);
         unmade(type, v);
         const parts = v.split(",").map(Number);
         return face.make(...(parts.length === rest.length && !parts.some(Number.isNaN) ? parts : rest));
       };
     };
-    const fontOf = (type, v) => {
+    const fontOf = (type, v, say) => {
       const text = typeof v === "string" && v !== "";
       if (!text && (v === null || (typeof v !== "object" && typeof v !== "function"))) {
         unmade(type, v);
         return undefined;
       }
-      coerced(type);
+      say(type);
       if (text) return font.base.__ljos_with("family", v);
       return font.keys.reduce((made, key) => {
         const member = v[key];
         return member === undefined ? made : made.__ljos_with(key, member) ?? made;
       }, font.base);
     };
-    const matrixOf = (type, v) => {
+    const matrixOf = (type, v, say) => {
       const plain = typeof v === "number" || typeof v === "boolean";
-      if (!plain) coerced(type);
+      if (!plain) say(type);
       if (v === null || (typeof v !== "object" && typeof v !== "function")) unmade(type, v);
       return plain ? undefined : identity();
     };
-    const colorOf = (type, v) => {
+    const colorOf = (type, v, say) => {
       if (v === undefined) return undefined;
-      coerced(type);
+      say(type);
+      if (kindOf(v) === "color") return v;
       return (typeof v === "string" ? g.__ljos_colorOf(v) : null) ?? color(0, 0, 0, 65535, false);
     };
-    const converted = (convert) => (type, v) => {
-      coerced(type);
+    const converted = (convert) => (type, v, say) => {
+      say(type);
       return convert(v);
     };
 
+    // Qt 6.11: `new Q.point(from)` makes a value as a cast does, and says
+    // nothing of it. Nothing given is the type as it is at first, more than
+    // one thing given is the first, and what a cast makes nothing of throws.
+    // Only a matrix is made whatever is given.
+    const anew = (type, v) => {
+      const made = type.make(type, v === undefined ? {} : v, () => {});
+      if (made !== undefined) return made;
+      if (type.name === "matrix4x4") return identity();
+      throw new TypeError("Passing incompatible arguments to C++ functions from JavaScript is not allowed.");
+    };
+
     // What `is` says is a value of the type; `make` makes one of what is
-    // not. A whole number is an int and a real: a script's numbers do not
-    // say which, and a url is a string here as its text is.
+    // not, and has `say` tell of it. A whole number is an int and a real: a
+    // script's numbers do not say which, and a url is a string here as its
+    // text is.
     const types = {
       int: { text: "QML/int", is: (v) => typeof v === "number" && (v | 0) === v, make: converted((v) => Number(v) | 0) },
       double: { text: "QML/double", is: (v) => typeof v === "number", make: converted(Number) },
@@ -177,7 +190,7 @@ pub(crate) const TYPES: &str = r##"
           if (type.structured) nullFor("from instances of object types to value types");
           return null;
         }
-        return type.make(type, v);
+        return type.make(type, v, coerced);
       },
       asserted: (type) => (v) => (type.is(v, kindOf(v)) ? v
         : isObject(v) && !type.structured && type.name !== "variant" ? null : undefined),
@@ -187,8 +200,11 @@ pub(crate) const TYPES: &str = r##"
     const kept = { set: () => true, defineProperty: () => true };
     const face = (type, cast) => {
       const own = type.structured
-        ? function () {
-          throw new TypeError(type.text + " is a type, and makes no value: use Qt." + type.name + "()");
+        ? function (from) {
+          if (new.target === undefined) {
+            throw new TypeError("Function can only be called with |new|.");
+          }
+          return anew(type, from);
         }
         : {};
       if (type.structured) Object.defineProperty(own, "name", { value: "" });
