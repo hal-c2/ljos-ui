@@ -130,6 +130,8 @@ pub(crate) fn qt_class_in(module: &str, name: &str) -> String {
         format!("QQuick{name}")
     } else if module.starts_with("QtQml") {
         format!("QQml{name}")
+    } else if module == "Qt.labs.platform" {
+        format!("QQuickLabsPlatform{name}")
     } else {
         name.to_owned()
     }

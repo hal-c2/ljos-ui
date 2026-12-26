@@ -265,7 +265,7 @@ pub struct DialogButtonBox {
     pub control: Control,
     #[ljos(notify, list, append = box_append, holds = "QtObject")]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = box_append, remove = box_child_remove, holds = "Item")]
+    #[ljos(notify, list, append = box_append, remove = box_child_remove, holds = "QtQuick.Item")]
     pub content_children: LjosList,
     /// How many buttons the box has.
     #[ljos(notify, readonly)]

@@ -382,7 +382,7 @@ fn a_dump_without_blocks_has_no_block_key() {
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "Example", name = "Toolbar", block)]
 pub struct Toolbar {
-    #[ljos(notify, list, holds = "Contribution")]
+    #[ljos(notify, list, holds = "Ljos.Blocks.Contribution")]
     pub tools: LjosList,
     #[ljos(notify)]
     pub title: Atom,

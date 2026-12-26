@@ -69,9 +69,9 @@
 //! `fn(&Cx, ObjectId) -> Result<(), EngineError>` that takes an item out
 //! when a script shortens the list), `replaces` (with `append`: a script may
 //! put an item in the place of another, which `insert` and `remove` do, or,
-//! without an `insert`, taking out and appending again what is after it,
-//! `PropertyFlags::REPLACES`; a list with no `append` always lets it),
-//! `nulls` (with `list` and no `append`: it keeps a `null` it is given,
+//! without an `insert`, appending it, taking the old one out and putting the
+//! list in order again, `PropertyFlags::REPLACES`; a list with no `append`
+//! always lets it), `nulls` (with `list` and no `append`: it keeps a `null` it is given,
 //! where other lists leave it out, `PropertyFlags::NULLS`), `takes_any`
 //! (with `append`: the hook is given objects of any type and puts those the
 //! list does not hold elsewhere, `PropertyFlags::TAKES_ANY`), `placed` (with `list`: it lists the
@@ -94,8 +94,11 @@
 //! a field that takes any object: the QML type a description of the type
 //! says it holds, where the engine takes other objects too, as a control's
 //! part that a style gives as a `Component` and the control makes; on a
-//! `list`, which every one says it on, the type of its entries: the engine
-//! lets no object of another type in, `holds = "QtObject"` being any) and
+//! `list`, which every one says it on, the type of its entries, as
+//! `"Module.Name"` when it is not of the module of the type that has the
+//! list: the engine lets no object of another type in, one called the same
+//! in another module included, `holds = "QtObject"` being any. A build for
+//! the web does not look, and takes what it is given) and
 //! `write = path` (the field's setter, as in Qt: every write goes through
 //! it before it is stored. It is a `fn(&self, T) -> Option<T>`, `T` the
 //! field's type, or `fn(cx: &Cx, T) -> Option<T>` when it has more to do

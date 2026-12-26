@@ -491,7 +491,7 @@ pub struct Pane {
         insert = pane_insert,
         remove = pane_remove,
         replaces,
-        holds = "Item"
+        holds = "QtQuick.Item"
     )]
     pub content_children: LjosList,
     #[ljos(notify, reset = CONTENT_ASKED)]

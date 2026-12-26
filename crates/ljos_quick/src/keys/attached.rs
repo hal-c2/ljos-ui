@@ -51,7 +51,7 @@ pub struct KeysAttached {
     #[ljos(notify)]
     pub enabled: bool,
     /// Items that get every key before this item's own handlers.
-    #[ljos(notify, list, nulls, holds = "Item")]
+    #[ljos(notify, list, nulls, holds = "QtQuick.Item")]
     pub forward_to: LjosList,
     /// [`priority`].
     #[ljos(notify, enumeration = "Priority")]

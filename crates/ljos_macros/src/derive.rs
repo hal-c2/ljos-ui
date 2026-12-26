@@ -76,7 +76,8 @@ pub(crate) struct FieldAttrs {
     pub(crate) reset: Option<Option<syn::Expr>>,
     /// `object = "Name"`: the QML type of the object the field refers to.
     pub(crate) object: Option<String>,
-    /// `holds = "Name"`: the QML type a description says the field holds.
+    /// `holds = "Name"`: the QML type a description says the field holds,
+    /// `Module.Name` when it is another module's.
     pub(crate) holds: Option<String>,
     /// `write = path`: what every write goes through before it is stored.
     pub(crate) write: Option<syn::Path>,

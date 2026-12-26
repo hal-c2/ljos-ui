@@ -532,7 +532,7 @@ pub struct KeysAttached {
     #[ljos(notify)]
     pub enabled: bool,
     /// Items that get every key before this item's own handlers.
-    #[ljos(notify, list, nulls, holds = "Item")]
+    #[ljos(notify, list, nulls, holds = "Ljos.Ui.Item")]
     pub forward_to: LjosList,
     /// Held: an item of a device handles no keys of its own, so before and
     /// after it are the same.

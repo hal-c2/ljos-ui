@@ -221,7 +221,7 @@ pub struct ParticleSceneShape3D {
     pub scene_extents: Vector3d,
     #[ljos(notify)]
     pub shape_resolution: f64,
-    #[ljos(notify, list, holds = "Node")]
+    #[ljos(notify, list, holds = "QtQuick3D.Node")]
     pub excluded_nodes: LjosList,
     #[ljos(notify, object = "Geometry")]
     pub geometry: Option<ObjectId>,

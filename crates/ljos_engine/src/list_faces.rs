@@ -54,7 +54,7 @@ use crate::ids::{ObjectId, PropIndex};
 #[cfg(feature = "js")]
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
 use crate::log::LogLevel;
-use crate::meta::{PropertyAccess, PropertyFlags};
+use crate::meta::{MetaObject, PropertyAccess, PropertyFlags, PropertyInfo};
 use crate::types::TypeTag;
 use crate::value::Value;
 
@@ -167,25 +167,19 @@ fn object_entry(e: &Engine, ty: &TypeTag, put: &str, v: &Value) -> Value {
     let TypeTag::Object(Some(name)) = ty else {
         return v.clone();
     };
-    of_class(e, name, put, *id, || e.class_named(name))
+    // One that is gone stays as well.
+    if e.meta_of(*id).is_none_or(|meta| meta.inherits_name(name)) {
+        return Value::Object(*id);
+    }
+    warn_of_class(e, put, *id, &e.class_named(name));
+    Value::Null
 }
 
-/// The object `id` in a list of `name`, or `null` with Qt's warning when
-/// it is of another type; `class` is what the warning calls the list's.
-fn of_class(
-    e: &Engine,
-    name: &Atom,
-    put: &str,
-    id: ObjectId,
-    class: impl FnOnce() -> String,
-) -> Value {
-    let meta = {
-        let store = e.inner.store.borrow();
-        match store.objects.get(id) {
-            Some(h) if !h.meta.inherits_name(name) => h.meta.clone(),
-            // One of the type, or one that is gone.
-            _ => return Value::Object(id),
-        }
+/// Qt's warning of the object `id`, which was `put` in a list that holds
+/// objects of the C++ class `class` and is none.
+fn warn_of_class(e: &Engine, put: &str, id: ObjectId, class: &str) {
+    let Some(meta) = e.meta_of(id) else {
+        return;
     };
     let called = match e.untrack(|| e.read_by_name(id, "objectName")) {
         Value::String(called) if !called.is_empty() => format!(", name = \"{called}\""),
@@ -195,14 +189,31 @@ fn of_class(
         LogLevel::Warning,
         "qt.qml.list.incompatible",
         format!(
-            "Cannot {put} {}(0x{:x}{called}) {} a QML list of {}*",
+            "Cannot {put} {}(0x{:x}{called}) {} a QML list of {class}*",
             e.printed_class(&meta),
             id.data().as_ffi(),
             if put == "append" { "to" } else { "into" },
-            class(),
         ),
     );
-    Value::Null
+}
+
+impl PropertyInfo {
+    /// Whether the native list this is lets no object of the type `meta` in.
+    /// The type it holds is known by its module as well: another module's
+    /// may be called the same (`Menu` of Qt.labs.platform and of Controls).
+    fn refuses(&self, meta: &MetaObject) -> bool {
+        self.list_field.is_some()
+            && self.holds.as_ref().is_some_and(|name| {
+                *name != "QtObject" && !meta.is_native_type(self.holds_in.as_ref(), name)
+            })
+    }
+
+    /// The class a warning gives the type this list holds.
+    fn class_held(&self) -> String {
+        let module = self.holds_in.as_ref().map_or("", |m| m.as_str());
+        let name = self.holds.as_ref().map_or("", |n| n.as_str());
+        crate::js_common::qt_class_in(module, name)
+    }
 }
 
 /// An entry as Qt makes it for a list of the type. Nothing is refused, as
@@ -429,7 +440,7 @@ impl Engine {
     /// no object are a `null` in a list that has them
     /// ([`PropertyFlags::NULLS`]) and nowhere in any other.
     fn for_native_list(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
-        let (class, nulls) = {
+        let (refused, class, nulls) = {
             let store = self.inner.store.borrow();
             let Some(p) = store.objects.get(obj).and_then(|h| h.meta.property(prop)) else {
                 return v;
@@ -439,12 +450,10 @@ impl Engine {
             }
             let nulls = p.flags.contains(PropertyFlags::NULLS);
             let any = p.flags.contains(PropertyFlags::TAKES_ANY);
-            let class = p.holds.as_ref().filter(|c| !any && **c != "QtObject");
+            let refuses =
+                |o: ObjectId| !any && store.objects.get(o).is_some_and(|h| p.refuses(&h.meta));
             let fits = |v: &Value| match v {
-                Value::Object(o) => class.is_none_or(|c| {
-                    let given = store.objects.get(*o);
-                    given.is_none_or(|h| h.meta.inherits_name(c))
-                }),
+                Value::Object(o) => !refuses(*o),
                 Value::Null => nulls,
                 _ => false,
             };
@@ -455,8 +464,17 @@ impl Engine {
             } {
                 return v;
             }
-            (class.cloned(), nulls)
+            let given = match &v {
+                Value::List(items) => items.as_slice(),
+                one => core::slice::from_ref(one),
+            };
+            let objects = given.iter().filter_map(Value::as_object);
+            let refused: Vec<ObjectId> = objects.filter(|o| refuses(*o)).collect();
+            (refused, p.class_held(), nulls)
         };
+        for o in &refused {
+            warn_of_class(self, "append", *o, &class);
+        }
         let given = match &v {
             Value::List(items) => items.as_slice(),
             one => core::slice::from_ref(one),
@@ -464,11 +482,8 @@ impl Engine {
         Value::list(
             given
                 .iter()
-                .map(|i| match (i, &class) {
-                    (Value::Object(o), Some(class)) => of_class(self, class, "append", *o, || {
-                        self.class_held(obj, prop, class)
-                    }),
-                    (Value::Object(o), None) => Value::Object(*o),
+                .map(|i| match i {
+                    Value::Object(o) if !refused.contains(o) => Value::Object(*o),
                     _ => Value::Null,
                 })
                 .filter(|i| nulls || matches!(i, Value::Object(_)))
@@ -491,41 +506,20 @@ impl Engine {
         let (class, nulls) = {
             let store = self.inner.store.borrow();
             let p = store.objects.get(obj)?.meta.property(prop)?;
-            let given = item.and_then(|o| store.objects.get(o));
-            let class = p.holds.as_ref().filter(|c| {
-                p.list_field.is_some()
-                    && **c != "QtObject"
-                    && given.is_some_and(|h| !h.meta.inherits_name(c))
-            });
-            match (item, class) {
-                (Some(o), None) => return Some(Value::Object(o)),
-                (_, class) => (
-                    class.cloned(),
-                    p.list_field.is_none() || p.flags.contains(PropertyFlags::NULLS),
-                ),
+            if let Some(o) = item
+                && !store.objects.get(o).is_some_and(|h| p.refuses(&h.meta))
+            {
+                return Some(Value::Object(o));
             }
+            (
+                p.class_held(),
+                p.list_field.is_none() || p.flags.contains(PropertyFlags::NULLS),
+            )
         };
-        if let (Some(o), Some(class)) = (item, class) {
-            of_class(self, &class, put, o, || self.class_held(obj, prop, &class));
+        if let Some(o) = item {
+            warn_of_class(self, put, o, &class);
         }
         nulls.then_some(Value::Null)
-    }
-
-    /// The class a warning gives the type `name` that the native list
-    /// `prop` of `obj` holds. One no document can name (`PathElement`) is
-    /// not registered: it is in the module of the type that has the list.
-    fn class_held(&self, obj: ObjectId, prop: PropIndex, name: &Atom) -> String {
-        if self.lookup_type_any(name).is_some() {
-            return self.class_named(name);
-        }
-        let Some(mut meta) = self.meta_of(obj) else {
-            return name.to_string();
-        };
-        while let Some(base) = meta.base.clone().filter(|b| b.property(prop).is_some()) {
-            meta = base;
-        }
-        let module = meta.module.as_ref().map_or("", |m| m.as_str());
-        crate::js_common::qt_class_in(module, name)
     }
 
     #[cfg(feature = "js")]

@@ -32,6 +32,7 @@ pub struct Object3D {
         notify,
         list,
         append = crate::items::data_append,
+        insert = crate::items::data_insert,
         remove = crate::items::data_remove,
         replaces,
         holds = "QtObject"
@@ -44,11 +45,11 @@ pub struct Object3D {
     pub parent: Option<ObjectId>,
     /// The object's states, as an item's: `State`s whose changes apply to it,
     /// the one it is in and the transitions between them.
-    #[ljos(notify, list, nulls, holds = "State")]
+    #[ljos(notify, list, nulls, holds = "QtQuick.State")]
     pub states: LjosList,
     #[ljos(notify)]
     pub state: Atom,
-    #[ljos(notify, list, holds = "Transition")]
+    #[ljos(notify, list, holds = "QtQuick.Transition")]
     pub transitions: LjosList,
     /// Whose `data` holds it, once it completed or was put in one;
     /// `parent` before it completes is only what was declared.
