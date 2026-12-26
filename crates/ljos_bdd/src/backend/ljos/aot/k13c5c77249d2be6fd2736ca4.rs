@@ -908,9 +908,9 @@ fn s0_f0(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                     let l7 = l1.clone();
                     let l9 = {
                         let l8 = l6.clone();
-                        f.get(&l8, "id")?
+                        f.script().get(&l8, "id")?
                     };
-                    f.call(&l7, "indexOf", &[l9], true)?
+                    f.script().call(&l7, "indexOf", &[l9], true)?
                 };
                 let l11 = rt::Value::Real(0.0_f64);
                 f.bin(rt::BinaryOp::Lt, &l10, &l11)?
@@ -938,7 +938,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
             let l7 = {
                 let l10 = {
                     let l9 = l8.clone();
-                    f.get(&l9, "id")?
+                    f.script().get(&l9, "id")?
                 };
                 let l11 = l1.clone();
                 f.bin(rt::BinaryOp::StrictEq, &l10, &l11)?
@@ -953,7 +953,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
         let l16 = {
             let l14 = l13.clone();
             let l15 = rt::Value::Real(0.0_f64);
-            f.index(&l14, &l15)?
+            f.script().index(&l14, &l15)?
         };
         if rt::make::nullish(&l16) {
             s0_c1(f)?

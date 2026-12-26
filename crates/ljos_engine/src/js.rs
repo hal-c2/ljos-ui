@@ -542,16 +542,19 @@ impl Engine {
         meta: &MetaRef,
         level: Option<&crate::meta::MetaObject>,
     ) -> JsValue {
-        let seen = level
-            .and_then(|level| self.js().ok()?.seen_type(meta, level).ok())
-            .map(|ty| s.wrap_as(obj_to_u64(obj), ty));
-        match seen {
-            Some(Ok(v)) => return v,
-            // No room for it: what follows meets that itself.
-            Some(Err(_)) => drop(s.ctx().catch()),
-            None => {}
-        }
-        self.to_js(&Value::Object(obj))
+        let Some(level) = level else {
+            return self.to_js(&Value::Object(obj));
+        };
+        let ty = self.js().ok().and_then(|js| js.seen_type(meta, level).ok());
+        let Some(ty) = ty else {
+            return JsValue::Undefined;
+        };
+        s.wrap_as(obj_to_u64(obj), ty).unwrap_or_else(|_| {
+            // No room for it. The object as everyone has it would give the
+            // script another property by the name, so it gets none.
+            drop(s.ctx().catch());
+            JsValue::Undefined
+        })
     }
 
     /// The class an object of `meta` prints as ([`JsState::printed`]).

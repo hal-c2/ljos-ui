@@ -703,6 +703,7 @@ impl MetaObject {
 
     /// [`MetaObject::level`] of the file `url`, for code of which no more
     /// is known. Nothing where several of the types are written there.
+    #[cfg(feature = "js")]
     pub(crate) fn only_level(&self, url: &str) -> Option<&MetaObject> {
         let mut there = self
             .chain()

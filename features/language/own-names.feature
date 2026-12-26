@@ -451,6 +451,41 @@ Feature: A file's own names mean the properties that file can see
       When the method "run" of "root" is called
       Then the property "got" of "root" is "1 1, 7 7, 5"
 
+    Scenario: The object a bare name was found on is the object itself
+      Given the file "same.js":
+        """js
+        function same() { return (receiver() === receiver()) + " " + (receiver() === b) }
+        """
+      And the file "Base.qml":
+        """qml
+        import QtQuick
+        import "same.js" as Same
+        Item {
+          id: b
+          property int p: 1
+          property var receiver: function () { return this }
+          function g() { return p }
+          function same() { return Same.same() + ", " + (g === g) + " " + (g === b.g) + " " + g() }
+        }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base { property int p: 5 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got
+          function run() { got = used.same() }
+          Derived { id: used }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "got" of "root" is "true true, true true 1"
+
   Rule: Everyone else has the derived property
 
     Scenario: Another object of the base file's type
@@ -666,12 +701,17 @@ Feature: A file's own names mean the properties that file can see
         """js
         .pragma library
         function read(o) { return o.p }
+        function keyed(o, key) { return o[key] }
         """
       And the file "Base.qml":
         """qml
         import QtQuick
         import "lib.js" as Lib
-        Item { id: base; property int p: 1; function read() { return p + " " + Lib.read(base) } }
+        Item {
+          id: base
+          property int p: 1
+          function read() { return [p, Lib.read(base), Lib.keyed(base, "p"), base["p"]].join(" ") }
+        }
         """
       And the file "Derived.qml":
         """qml
@@ -687,7 +727,7 @@ Feature: A file's own names mean the properties that file can see
           property string got: used.read()
         }
         """
-      Then the property "got" of "root" is "1 5"
+      Then the property "got" of "root" is "1 5 5 1"
 
   Rule: What the derived file declares may be of another kind
 
@@ -743,6 +783,37 @@ Feature: A file's own names mean the properties that file can see
         | what       | declares                     |
         | A function | function f() { return "f" }  |
         | A signal   | signal f(int n)              |
+
+    Scenario: A derived function over a base's property is one function
+      Given the file "Base.qml":
+        """qml
+        import QtQuick
+        Item { id: b; property int f: 7; property int calls: 0; function read() { return f + " " + b.f } }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base { function f() { calls++ } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got
+          property int calls: used.calls
+          function run() {
+            got = used.read() + ", " + (used.f === used.f) + ", " + used.read()
+            Qt.callLater(used.f)
+            Qt.callLater(used.f)
+          }
+          Derived { id: used }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "got" of "root" is "7 7, true, 7 7"
+      When 100 milliseconds pass
+      Then the property "calls" of "root" is 1
 
     Scenario: A derived function is the one the base file calls
       Given the file "Base.qml":
@@ -966,6 +1037,37 @@ Feature: A file's own names mean the properties that file can see
         }
         """
       Then the property "got" of "root" is "3 3 5"
+
+    # Qt makes no Placed at all: a value for a member of an object that is not
+    # there is an error to it, and a warning to Ljós. Neither gives the value
+    # to the derived file's object.
+    @qt-diverges
+    Scenario: An alias of an object the base file has none of leads to none
+      Given the file "Base.qml":
+        """qml
+        import QtQuick
+        Item { id: b; property Rectangle p: null; property alias own: b.p }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base { property Rectangle p: Rectangle { width: 5 } }
+        """
+      And the file "Placed.qml":
+        """qml
+        import QtQuick
+        Derived { own.width: 3 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got: used.own + " " + used.p.width
+          Placed { id: used }
+        }
+        """
+      Then the property "got" of "root" is "null 5"
 
     Scenario Outline: <what> in the derived file
       Given the file "Base.qml":

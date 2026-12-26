@@ -2553,7 +2553,7 @@ fn is_or_under(given: &str, name: &str) -> bool {
 }
 
 /// Whether `od` gives `name` a value or a binding.
-pub(super) fn gives(od: &ObjectDef, name: &str) -> bool {
+fn gives(od: &ObjectDef, name: &str) -> bool {
     held_in(od, name).is_some_and(|(m, leaf)| {
         m.assignments.iter().any(|a| a.name == leaf) || m.bindings.iter().any(|b| b.name == leaf)
     })
@@ -2567,7 +2567,7 @@ fn keeps(od: &ObjectDef, name: &str) -> bool {
 
 /// Whether `od` gives its object all of `name`: `name` itself or what
 /// it is a member of.
-fn covers(od: &ObjectDef, name: &str) -> bool {
+pub(super) fn covers(od: &ObjectDef, name: &str) -> bool {
     given_names(od).any(|g| is_or_under(name, &g))
 }
 

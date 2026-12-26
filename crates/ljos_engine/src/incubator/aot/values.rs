@@ -109,6 +109,16 @@ impl Own<'_, '_> {
         }
     }
 
+    /// [`Frame::index`].
+    pub fn index(self, v: &Value, i: &Value) -> Result<Value, Stop> {
+        if let Value::String(name) = i
+            && !matches!(v, Value::List(_) | Value::String(_))
+        {
+            return self.get(v, name);
+        }
+        self.f.entry(v, i)
+    }
+
     fn declared_list(self, id: ObjectId, name: &str) -> bool {
         let f = self.f;
         (f.member_property(Obj { id, by: self.by }, name))
@@ -411,11 +421,11 @@ impl<'f> Frame<'f> {
 
     /// `v[i]`.
     pub fn index(&self, v: &Value, i: &Value) -> Result<Value, Stop> {
-        if let Value::String(name) = i
-            && !matches!(v, Value::List(_) | Value::String(_))
-        {
-            return self.get(v, name);
-        }
+        self.plain().index(v, i)
+    }
+
+    /// What `v` has at `i`, which is not the name of a member.
+    fn entry(&self, v: &Value, i: &Value) -> Result<Value, Stop> {
         #[cfg(feature = "js")]
         if let (Value::Js(h), Value::Real(n)) = (v, i)
             && h.0.as_list().is_some()

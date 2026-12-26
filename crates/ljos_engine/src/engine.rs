@@ -41,7 +41,7 @@ use slotmap::Key;
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
-use crate::context::Context;
+use crate::context::{Context, IdSlots, MadeFor};
 use crate::cx::Cx;
 use crate::error::EngineError;
 use crate::ids::{ContextId, MethodIndex, ObjectId, PropIndex, PropKey};
@@ -4498,7 +4498,7 @@ impl Engine {
         let contexts = self.inner.contexts.borrow();
         contexts
             .get(ctx)
-            .map(|c| (c.root, c.file.is_some(), c.parent))
+            .map(|c| (c.root, c.file().is_some(), c.parent))
     }
 
     pub(crate) fn destroy_context(&self, ctx: ContextId) {
@@ -4532,7 +4532,15 @@ impl Engine {
     /// their slots.
     pub(crate) fn set_context_slots(&self, ctx: ContextId, inst: &Rc<crate::incubator::Instance>) {
         if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
-            c.slots = Some(crate::context::IdSlots(inst.clone()));
+            c.made = MadeFor::Slots(IdSlots(inst.clone()));
+        }
+    }
+
+    /// Makes `ctx` the context of `inst`, whose ids it has written down one
+    /// by one.
+    pub(crate) fn set_context_instance(&self, ctx: ContextId, inst: &crate::incubator::Instance) {
+        if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
+            c.note_instance(inst);
         }
     }
 
@@ -4597,7 +4605,7 @@ impl Engine {
                     return None;
                 }
                 let c = contexts.get(at)?;
-                if c.file.as_ref().is_some_and(|f| f != file) {
+                if c.file().is_some_and(|f| f != file) {
                     return None;
                 }
                 if let Some(o) = c.id(name) {
@@ -4611,28 +4619,17 @@ impl Engine {
     }
 
     /// See [`Context::file`].
-    pub(crate) fn set_context_file(&self, ctx: ContextId, file: &Atom) {
-        if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
-            c.file = Some(file.clone());
-        }
-    }
-
-    /// See [`Context::file`].
     pub(crate) fn context_file(&self, ctx: ContextId) -> Option<Atom> {
-        self.inner.contexts.borrow().get(ctx)?.file.clone()
+        self.inner.contexts.borrow().get(ctx)?.file().cloned()
     }
 
-    /// The instance `ctx` is made for; see [`Context::slots`].
+    /// The instance `ctx` finds its ids in; see [`Context::slots`].
     pub(crate) fn context_instance(
         &self,
         ctx: ContextId,
     ) -> Option<Rc<crate::incubator::Instance>> {
         let contexts = self.inner.contexts.borrow();
-        contexts
-            .get(ctx)?
-            .slots
-            .as_ref()
-            .map(|slots| slots.0.clone())
+        contexts.get(ctx)?.slots().cloned()
     }
 
     /// See [`Context::root`].
@@ -5367,7 +5364,13 @@ mod tests {
         let engine = Engine::new();
         let file = Atom::intern("file:///Panel.qml");
         let made = engine.create_context(Some(engine.root_context()));
-        engine.set_context_file(made, &file);
+        let noted = crate::context::Noted {
+            file: file.clone(),
+            inline: Some(None),
+        };
+        if let Some(c) = engine.inner.contexts.borrow_mut().get_mut(made) {
+            c.made = MadeFor::Noted(Box::new(noted));
+        }
         let host = engine
             .create_native(crate::QtObject::default(), None)
             .unwrap();

@@ -829,7 +829,12 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                                                     let l57 = {
                                                         let l54 = l31.clone();
                                                         let l55 = rt::Value::Real(1.0_f64);
-                                                        f.call(&l54, "toFixed", &[l55], true)?
+                                                        f.script().call(
+                                                            &l54,
+                                                            "toFixed",
+                                                            &[l55],
+                                                            true,
+                                                        )?
                                                     };
                                                     f.bin(rt::BinaryOp::Add, &l56, &l57)?
                                                 };
@@ -839,7 +844,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                                             let l63 = {
                                                 let l60 = l37.clone();
                                                 let l61 = rt::Value::Real(1.0_f64);
-                                                f.call(&l60, "toFixed", &[l61], true)?
+                                                f.script().call(&l60, "toFixed", &[l61], true)?
                                             };
                                             f.bin(rt::BinaryOp::Add, &l62, &l63)?
                                         };
@@ -849,7 +854,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                                     let l69 = {
                                         let l66 = l45.clone();
                                         let l67 = rt::Value::Real(1.0_f64);
-                                        f.call(&l66, "toFixed", &[l67], true)?
+                                        f.script().call(&l66, "toFixed", &[l67], true)?
                                     };
                                     f.bin(rt::BinaryOp::Add, &l68, &l69)?
                                 };
@@ -859,7 +864,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                             let l75 = {
                                 let l72 = l53.clone();
                                 let l73 = rt::Value::Real(1.0_f64);
-                                f.call(&l72, "toFixed", &[l73], true)?
+                                f.script().call(&l72, "toFixed", &[l73], true)?
                             };
                             f.bin(rt::BinaryOp::Add, &l74, &l75)?
                         };
@@ -1584,7 +1589,7 @@ fn s1_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
         let mut l7 = {
             let l5 = {
                 let l4 = l1.clone();
-                f.get(&l4, "length")?
+                f.script().get(&l4, "length")?
             };
             let l6 = rt::Value::Real(1.0_f64);
             f.bin(rt::BinaryOp::Sub, &l5, &l6)?
@@ -1601,7 +1606,7 @@ fn s1_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                     {
                         let l13 = {
                             let l12 = l3.clone();
-                            f.get(&l12, "length")?
+                            f.script().get(&l12, "length")?
                         };
                         let l14 = l2.clone();
                         f.bin(rt::BinaryOp::Lt, &l13, &l14)?
@@ -1618,7 +1623,7 @@ fn s1_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                         let l18 = {
                             let l16 = l1.clone();
                             let l17 = l7.clone();
-                            f.index(&l16, &l17)?
+                            f.script().index(&l16, &l17)?
                         };
                         if rt::make::nullish(&l18) {
                             rt::Value::Real(0.0_f64)

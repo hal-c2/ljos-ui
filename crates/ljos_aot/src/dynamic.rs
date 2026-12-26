@@ -825,13 +825,16 @@ impl<'p> Dyn<'p> {
             Expr::Member(base, name) => self.member(base, name)?,
             Expr::Index(base, index) => {
                 let Looked { lets, value, check } = self.looked_into(base)?;
+                // A key that is a text is a member's name.
+                let through = self.through(base);
                 let i = self.expr(index, true)?;
                 let (x, y) = (self.local(), self.local());
                 if lets.is_empty() {
-                    format!("{{ let {x} = {value}; let {y} = {i}; f.index(&{x}, &{y})? }}")
+                    format!("{{ let {x} = {value}; let {y} = {i}; {through}.index(&{x}, &{y})? }}")
                 } else {
                     format!(
-                        "{{ {lets}let {y} = {i}; let {x} = f.index(&{value}, &{y})?; {check}{x} }}"
+                        "{{ {lets}let {y} = {i}; let {x} = {through}.index(&{value}, &{y})?; \
+                         {check}{x} }}"
                     )
                 }
             }
