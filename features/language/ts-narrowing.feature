@@ -413,6 +413,45 @@ Feature: What a test or an assignment tells of a value in a TypeScript module
         ljos: 4 errors
         """
 
+    # TypeScript: TS2355 at 2:22, 3:22, 6:22, 9:22, 13:28, 15:25, 16:22 and 17:22; TS2366 at 10:32.
+    Scenario: The end of a function gives `undefined` only where its type is `undefined` or a `return` is come to
+      Given the file "objects.ts" without its indentation:
+        """ts
+        declare function log(n: number): void
+        export function a(): string | undefined {}
+        export function b(): number | undefined { log(1) }
+        export function c(x: boolean): number | undefined { if (x) return 1 }
+        export function d(): undefined {}
+        export function e(): unknown {}
+        export function f(x: boolean): unknown { if (x) return 1 }
+        export function g(): void | number {}
+        export const h = (): string | undefined => { log(1) }
+        export function i(x: boolean): string { if (x) return "a" }
+        export function j(x: boolean): number | undefined { if (x) return; log(1) }
+        export function k(x: boolean): number | undefined { if (x) return k(false) }
+        export async function l(): Promise<unknown> { log(1) }
+        export async function m(x: boolean): Promise<number | undefined> { if (x) return; log(1) }
+        export const n = { o(): unknown { log(1) } }
+        export function p(): unknown { const q = (): number => { return 1 }; log(q()) }
+        export function r(): string | undefined { while (true) { break; return "a" } }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:22: error: this function returns a string or undefined, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:3:22: error: this function returns a number or undefined, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:6:22: error: this function returns an unknown value, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:9:22: error: this function returns a string or undefined, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:10:32: error: this function returns a string, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:13:28: error: this function returns an unknown value, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:15:25: error: this function returns an unknown value, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:16:22: error: this function returns an unknown value, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        objects.ts:17:22: error: this function returns a string or undefined, and its end is come to with no `return`: return a value there too [ts-assign-type]
+        2 files, 9 errors, 0 warnings
+        ljos: 9 errors
+        """
+
     # `match` is Ljós's own. TypeScript gives the `if` chain of the same arms TS18048 at 11:10 alone.
     Scenario: What the arms of a `match` assign holds after it
       Given the file "Use.ljos":
