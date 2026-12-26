@@ -724,6 +724,100 @@ Feature: An application offers its own tools and resources to agents
       Then the agent is refused with "invalid_argument"
       And the refusal mentions "/rows"
 
+    Scenario: A tool that takes a type that refers to itself names it in its schema
+      Given the file "rows.ts":
+        """ts
+        export interface Row { title: string; rows: Row[] }
+        export const count: number = 0;
+        """
+      And the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "./rows.ts" as Rows
+        Item {
+          McpTool {
+            name: "rows"
+            description: "Reads the rows."
+            call: (args: Rows.Row): number => args.rows.length
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      Then the tool "rows" takes:
+        """json
+        {
+          "type": "object",
+          "properties": {
+            "title": {"type": "string"},
+            "rows": {"type": "array", "items": {"$ref": "#/$defs/Row"}}
+          },
+          "required": ["title", "rows"],
+          "additionalProperties": false,
+          "$defs": {
+            "Row": {
+              "type": "object",
+              "properties": {
+                "title": {"type": "string"},
+                "rows": {"type": "array", "items": {"$ref": "#/$defs/Row"}}
+              },
+              "required": ["title", "rows"],
+              "additionalProperties": false
+            }
+          }
+        }
+        """
+
+    Scenario: An argument inside a type that refers to itself is refused where it does not fit
+      Given the file "rows.ts":
+        """ts
+        export interface Row { title: string; rows: Row[] }
+        export const count: number = 0;
+        """
+      And the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "./rows.ts" as Rows
+        Item {
+          McpTool {
+            name: "rows"
+            description: "Reads the rows."
+            call: (args: Rows.Row): number => args.rows.length
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rows" with:
+        """json
+        {"title": "a", "rows": [{"title": "b", "rows": [{"title": 3, "rows": []}]}]}
+        """
+      Then the agent is refused with "invalid_argument"
+      And the refusal mentions "/rows/0/rows/0/title"
+
+    Scenario: A list of a type that refers to itself is given as the tool's value
+      Given the file "rows.ts":
+        """ts
+        export interface Row { title: string; rows: Row[] }
+        export const count: number = 0;
+        """
+      And the QML:
+        """ljos
+        import Ljos.Mcp
+        import Ljos.Ui
+        import "./rows.ts" as Rows
+        Item {
+          McpTool {
+            name: "rows"
+            description: "Reads the rows."
+            call: (args: {}): Rows.Row[] => [{ title: "a", rows: [{ title: "b", rows: [] }] }]
+          }
+        }
+        """
+      And the inspector is connected with the capabilities "app"
+      When the agent calls the tool "rows"
+      Then the answer's "/value/0/rows/0/title" is "b"
+
     # tsc reads a number index only for a key JavaScript writes of a number: "-0", "1e+5", "01"
     # and "12345678901234567890" are none, so the string index alone holds them, and "1" is one.
     Scenario: A key that only looks like a number is held to the string index, not the number one

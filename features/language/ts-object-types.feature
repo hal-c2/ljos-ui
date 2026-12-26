@@ -848,7 +848,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
 
     # TypeScript 7.0.2: TS1117 at 9:27 and 13:31. A spread before a key may have
     # assigned what the key reads; a method's key is read as from inside a function, where an
-    # assignment before the literal says nothing.
+    # assignment before the literal says nothing if another comes after it.
     Scenario: A computed key after a spread, in a literal within and of a method
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1044,6 +1044,185 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 14 errors
         """
 
+    # TypeScript 7.0.2: TS1117 at 3:26, 4:26, 7:26, 8:26, 9:26, 10:27, 11:27, 13:27 and 14:27; TS2300 at
+    # 15:38.
+    Scenario: A key made of a `const` another module exports names the member it is worth
+      Given the file "keys.ts" without its indentation:
+        """ts
+        export const key = "a"
+        export const n = 1
+        export const wide: string = "a"
+        export const made = `a`
+        export const sum = "a" + ""
+        export let moving = "a"
+        export const part = "b"
+        export const frozen = { key: "a" } as const
+        """
+      And the file "objects.ts" without its indentation:
+        """ts
+        import { key, n, wide, sum, made, moving, frozen, part as other } from "./keys.ts"
+        import * as K from "./keys.ts"
+        export const a = { a: 1, [key]: 2 }
+        export const b = { 1: 1, [n]: 2 }
+        export const c = { a: 1, [wide]: 2 }
+        export const d = { a: 1, [moving]: 2 }
+        export const e = { b: 1, [other]: 2 }
+        export const f = { a: 1, [K.key]: 2 }
+        export const g = { a: 1, [K.frozen.key]: 2 }
+        export const h = { ab: 1, [`${key}b`]: 2 }
+        export const i = { ab: 1, [`${K.key}b`]: 2 }
+        export const j = { ab: 1, [`${frozen.key}b`]: 2 }
+        export const k = { ab: 1, [`${sum}b`]: 2 }
+        export const l = { ab: 1, [`${made}b`]: 2 }
+        export const m = { a() { return 1 }, [key]() { return 2 } }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:3:27: error: `key` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:4:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:27: error: `n` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:5:27: error: `wide` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:6:27: error: `moving` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:7:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:7:27: error: `other` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:8:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:8:27: error: `K.key` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:9:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:9:27: error: `K.frozen.key` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:10:27: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:10:28: error: ``${key}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:11:27: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:11:28: error: ``${K.key}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:12:28: error: ``${frozen.key}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:13:27: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:13:28: error: ``${sum}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:14:27: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:14:28: error: ``${made}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:15:38: error: Duplicate identifier '[key]'. [ts-duplicate-member]
+        objects.ts:15:39: error: `key` has no type: write each member of the object as `name: value` [ts-no-any]
+        3 files, 23 errors, 0 warnings
+        ljos: 23 errors
+        """
+
+    # The same, in a file's own script: TypeScript 7.0.2 says TS1117 at each of the three.
+    Scenario: A key made of a `const` a file imports names the member it is worth
+      Given the file "keys.ts" without its indentation:
+        """ts
+        export const key = "a"
+        """
+      And the file "Use.ljos":
+        """ljos
+        import Ljos.Ui
+        import { key } from "./keys.ts"
+        import "keys.ts" as Keys
+        Item {
+          function pairs(): void {
+            const plain = { a: 1, [key]: 2 }
+            const joined = { ab: 1, [`${key}b`]: 2 }
+            const within = { ab: 1, [`${Keys.key}b`]: 2 }
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Use.ljos:6:35: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        Use.ljos:6:36: error: `key` has no type: write each member of the object as `name: value` [ts-no-any]
+        Use.ljos:7:37: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        Use.ljos:7:38: error: ``${key}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        Use.ljos:8:37: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        Use.ljos:8:38: error: ``${Keys.key}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    # TypeScript 7.0.2: TS1117 at 4:26, 5:26, 6:61, 7:61 and 13:53; TS2300 at 9:79 and 10:76.
+    Scenario: A key read from an object, or narrowed by a test, names the member it is there
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const frozen = { key: "a", in: { k: "b" } } as const
+        interface O { k: string }
+        interface U { k: "a" | "b" }
+        export const a = { a: 1, [frozen.key]: 2 }
+        export const b = { b: 1, [frozen.in.k]: 2 }
+        export function c(o: O) { if (o.k === "a") { return { a: 1, [o.k]: 2 }; } return {}; }
+        export function d(o: U) { if (o.k === "a") { return { a: 1, [o.k]: 2 }; } return {}; }
+        export function e(o: U) { if (o.k === "a") { return { a() { return 1 }, [o.k]() { return 2 } }; } return {}; }
+        export function f(k: "a" | "b") { if (k === "a") { return { a() { return 1 }, [k]() { return 2 } }; } return {}; }
+        export function g(k: string) { if (k === "a") { return { a() { return 1 }, [k]() { return 2 } }; } return {}; }
+        export function h(k: "a" | "b") { if (k === "a") { const r = { a() { return 1 }, [k]() { return 2 } }; k = "b"; return r; } return {}; }
+        export function i(o: O) { o.k = "a"; return { a: 1, [o.k]: 2 }; }
+        export function j(o: U) { o.k = "a"; return { a: 1, [o.k]: 2 }; }
+        export function k(o: U) { if (o.k === "a") { return { ab: 1, [`${o.k}b`]: 2 }; } return {}; }
+        export const kept: { key: "a"; in: { k: "b" } } = frozen
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:4:27: error: `frozen.key` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:5:26: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:5:27: error: `frozen.in.k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:6:61: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:6:62: error: `o.k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:7:61: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:7:62: error: `o.k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:8:74: error: `o.k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:9:79: error: Duplicate identifier '[k]'. [ts-duplicate-member]
+        objects.ts:9:80: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:10:76: error: Duplicate identifier '[k]'. [ts-duplicate-member]
+        objects.ts:10:77: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:11:83: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:12:54: error: `o.k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:13:53: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
+        objects.ts:13:54: error: `o.k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:14:63: error: ``${o.k}b`` has no type: write each member of the object as `name: value` [ts-no-any]
+        2 files, 18 errors, 0 warnings
+        ljos: 18 errors
+        """
+
+    # TypeScript 7.0.2: TS2783 at 3:53, 4:53, 5:69, 6:61, 8:60, 10:53 and 10:69.
+    Scenario: A key in brackets that a spread writes again is said by the name it had
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type One = { a: number }
+        const one: One = { a: 1 }
+        export function a(k: "a" | "b") { k = "a"; return { [k]: (k = "b"), [k]: 2, ...one }; }
+        export function b(k: "a" | "b") { k = "a"; return { [k]: 1, ...one }; }
+        export function c(k: "a" | "b") { k = "b"; return { [k]: (k = "a"), [k]: 2, ...one }; }
+        export function d(k: "a" | "b") { if (k === "a") { return { [k]: (k = "b"), [k]: 2, ...one }; } return {}; }
+        export function e(k: "a" | "b") { return { [k]: (k = "b"), [k]: 2, ...one }; }
+        export function f(k: "a" | "b") { return { [k]: (k = "a"), [k]: 2, ...one }; }
+        export function g(k: string) { k = "a"; return { [k]: (k = "b"), [k]: 2, ...one }; }
+        export function h(k: "a" | "b") { k = "a"; return { [k]: (k = "b"), [k]: 2, ...{ a: 1, b: 1 } }; }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:53: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:3:54: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:4:53: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:4:54: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:5:54: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:5:69: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:6:61: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:6:62: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:7:45: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:8:45: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:8:60: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:9:51: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:10:53: error: `a` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        objects.ts:10:54: error: `k` has no type: write each member of the object as `name: value` [ts-no-any]
+        objects.ts:10:69: error: `b` is given again by the spread after it, which always overwrites this one [ts-overwritten]
+        2 files, 15 errors, 0 warnings
+        ljos: 15 errors
+        """
+
     # TypeScript 7.0.2: TS2353 at 4:52, 6:39, 6:58, 7:41, 7:60, 8:41, 10:39, 11:31 and 13:40,
     # TS1117 at 4:41, 5:47, 6:47, 11:56 and 13:48, TS2322 at 13:48, TS2783 at 9:30 and 12:41.
     # A member's own comes before the literal's, and of one a spread always writes only that is said.
@@ -1086,6 +1265,156 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:13:48: error: `other.a` is `{ x: number }`; this gives it a number [ts-assign-type]
         objects.ts:13:48: error: An object literal cannot have multiple properties with the same name. [ts-duplicate-member]
         2 files, 17 errors, 0 warnings
+        ljos: 17 errors
+        """
+
+  Rule: An object type and an interface declare each of their members once
+
+    # TypeScript 7.0.2: TS2300 at each key on 1 to 5, 7 and 8, naming the first as it is written, and TS2374 at
+    # each index signature on 6. At the second key on 1 and on 5 it says TS2717 as well, which is not said here.
+    Scenario: A property declared twice is refused at each of its declarations
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export interface Row { id: string; id: number }
+        export type Named = { "a-b": string; "a-b": string }
+        export type Numbered = { 0x10: string; 16: string; "16": string }
+        export type Bracketed = { ["x"]: string; x: string; [`x`]: string }
+        export type Iterated = { [Symbol.iterator]: string; [Symbol.iterator]: number }
+        export type Keyed = { [k: string]: number; [name: string]: number }
+        export const inner = (row: { deep: { id: string; id: string } }): string => row.deep.id
+        export interface Loose { (): void; id: string; id: string }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:24: error: Duplicate identifier 'id'. [ts-duplicate-member]
+        objects.ts:1:36: error: Duplicate identifier 'id'. [ts-duplicate-member]
+        objects.ts:2:23: error: Duplicate identifier '"a-b"'. [ts-duplicate-member]
+        objects.ts:2:38: error: Duplicate identifier '"a-b"'. [ts-duplicate-member]
+        objects.ts:3:26: error: Duplicate identifier '0x10'. [ts-duplicate-member]
+        objects.ts:3:40: error: Duplicate identifier '0x10'. [ts-duplicate-member]
+        objects.ts:3:52: error: Duplicate identifier '0x10'. [ts-duplicate-member]
+        objects.ts:4:27: error: Duplicate identifier '["x"]'. [ts-duplicate-member]
+        objects.ts:4:42: error: Duplicate identifier '["x"]'. [ts-duplicate-member]
+        objects.ts:4:53: error: Duplicate identifier '["x"]'. [ts-duplicate-member]
+        objects.ts:5:26: error: Duplicate identifier '[Symbol.iterator]'. [ts-duplicate-member]
+        objects.ts:5:53: error: Duplicate identifier '[Symbol.iterator]'. [ts-duplicate-member]
+        objects.ts:6:23: error: Duplicate index signature for type 'string'. [ts-duplicate-member]
+        objects.ts:6:44: error: Duplicate index signature for type 'string'. [ts-duplicate-member]
+        objects.ts:7:38: error: Duplicate identifier 'id'. [ts-duplicate-member]
+        objects.ts:7:50: error: Duplicate identifier 'id'. [ts-duplicate-member]
+        objects.ts:8:36: error: Duplicate identifier 'id'. [ts-duplicate-member]
+        objects.ts:8:48: error: Duplicate identifier 'id'. [ts-duplicate-member]
+        2 files, 18 errors, 0 warnings
+        ljos: 18 errors
+        """
+
+    # TypeScript 7.0.2: TS2300 at each key of 1 to 5.
+    Scenario: A property beside a method or an accessor of its name is refused
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export type Mixed = { size: number; size(): number }
+        export type Method = { size(): number; readonly size?: number }
+        export type Read = { get size(): number; get size(): number }
+        export type Kept = { size: number; get size(): number }
+        export type Called = { get size(): number; size(): number }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:23: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:1:37: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:2:24: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:2:49: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:3:26: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:3:46: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:4:22: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:4:40: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:5:28: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        objects.ts:5:44: error: Duplicate identifier 'size'. [ts-duplicate-member]
+        2 files, 10 errors, 0 warnings
+        ljos: 10 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 6, 9, 11 and 12, and TS2540 at 8. An accessor is a property of the type its
+    # getter gives, and with no setter a readonly one; a method with two signatures goes where either does.
+    Scenario: Overloads of a method are one member, and so are a getter and its setter
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export interface Shape { at(x: number): string; at(name: string): number }
+        export type Sized = { get size(): number; set size(value: number) }
+        export type Beside = { x: string; "X": string; 1: string; "1.0": string }
+        export const size = (of: Sized): number => of.size
+        export const grow = (of: Sized): void => { of.size = of.size + 1 }
+        export const wrong = (of: Sized): string => of.size
+        export const read = (of: { get size(): number }): number => of.size
+        export const kept = (of: { get size(): number }): void => { of.size = 1 }
+        export const taken = (of: { set size(value: number) }): string => of.size
+        export const both = (of: Shape): { at(x: number): string } => of
+        export const other = (of: Shape): { at(x: boolean): string } => of
+        export const made: Sized = { size: "1" }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:6:45: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:8:64: error: `size` is readonly: build a new object with the value it should have [ts-readonly]
+        objects.ts:9:67: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:11:65: error: this function returns `{ at: (x: boolean) => string }`; this gives it `Shape`, whose `at` is `((x: number) => string) & ((name: string) => number)`, not a function [ts-assign-type]
+        objects.ts:12:30: error: `made.size` is a number; this gives it a string [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript 7.0.2: TS2300 at each key on 5 to 10, TS2717 at 12:26, TS2322 at 13 and 14 and TS2339 at 15.
+    Scenario: A constant's key declares the member it names
+      Given the file "keys.ts" without its indentation:
+        """ts
+        export const imported = "there"
+        """
+      And the file "objects.ts" without its indentation:
+        """ts
+        import { imported } from "./keys.ts"
+        const key = "x"
+        const at = 1
+        const names = { own: "own" } as const
+        export type One = { [key]: number; x: string }
+        export type Two = { x: string; [key]: number }
+        export type Three = { [key](): number; [key]: string }
+        export type Four = { [at]: number; 1: string; "1": string }
+        export interface Five { [names.own]: number; own: string }
+        export interface Six { [imported]: number; there: string }
+        export interface Seven { [key]: number }
+        export interface Seven { [key]: string }
+        export const read = (of: Seven): string => of.x
+        export const there = (of: { [imported]: number }): string => of.there
+        export const none = (of: { [key]: number }): number => of.y
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:5:21: error: Duplicate identifier 'x'. [ts-duplicate-member]
+        objects.ts:5:36: error: Duplicate identifier 'x'. [ts-duplicate-member]
+        objects.ts:6:21: error: Duplicate identifier 'x'. [ts-duplicate-member]
+        objects.ts:6:32: error: Duplicate identifier 'x'. [ts-duplicate-member]
+        objects.ts:7:23: error: Duplicate identifier '[key]'. [ts-duplicate-member]
+        objects.ts:7:40: error: Duplicate identifier '[key]'. [ts-duplicate-member]
+        objects.ts:8:22: error: Duplicate identifier '1'. [ts-duplicate-member]
+        objects.ts:8:36: error: Duplicate identifier '1'. [ts-duplicate-member]
+        objects.ts:8:47: error: Duplicate identifier '1'. [ts-duplicate-member]
+        objects.ts:9:25: error: Duplicate identifier 'own'. [ts-duplicate-member]
+        objects.ts:9:46: error: Duplicate identifier 'own'. [ts-duplicate-member]
+        objects.ts:10:24: error: Duplicate identifier 'there'. [ts-duplicate-member]
+        objects.ts:10:44: error: Duplicate identifier 'there'. [ts-duplicate-member]
+        objects.ts:12:26: error: Subsequent property declarations must have the same type. Property '[key]' must be of type 'number', but here has type 'string'. [ts-duplicate-member]
+        objects.ts:13:44: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:14:62: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:15:59: error: `y` has no type: `{ x: number }` has no member of that name [ts-no-any]
+        3 files, 17 errors, 0 warnings
         ljos: 17 errors
         """
 
@@ -2226,8 +2555,7 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 7 errors
         """
 
-    # TypeScript: TS2322 at 3, 6, 9, 12, 15, 21 and 24; 18 is accepted, as no value is of `K1 & K2`. DECISION:
-    # what a type says of itself inside itself is not yet its own to Ljós (#1626), so 21 alone is not said.
+    # TypeScript: TS2322 at 3, 6, 9, 12, 15, 21 and 24; 18 is accepted, as no value is of `K1 & K2`.
     Scenario: An intersection of types that name themselves is worked out to its end
       Given the file "objects.ts" without its indentation:
         """ts
@@ -2265,9 +2593,10 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         objects.ts:9:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
         objects.ts:12:44: error: this function returns a boolean; this gives it a number [ts-assign-type]
         objects.ts:15:44: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:21:63: error: this function returns a boolean; this gives it a string [ts-assign-type]
         objects.ts:24:41: error: this function returns a boolean; this gives it a string [ts-assign-type]
-        2 files, 6 errors, 0 warnings
-        ljos: 6 errors
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
         """
 
     # TypeScript: TS2322 at 4, 5 and 12; 3 and 6 to 11 are accepted. The two orders are two types to it, written
@@ -2676,6 +3005,27 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         """
         2 files, 11 errors, 0 warnings
         ljos: 11 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 3:9 and 5:9.
+    Scenario: The places of a tuple that is spread are keys of text, and one written as a number is a number
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function first(t: [number, string]): void {
+          const o = { ...t, 2: true }
+          const place: Extract<keyof typeof o, 0 | "0"> = 0
+          const name: Extract<keyof typeof o, 0 | "0"> = "0"
+          const own: Extract<keyof typeof o, 2 | "2"> = "2"
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports the lines:
+        """
+        objects.ts:3:9: error: `place` is `"0"`; this gives it `0` [ts-assign-type]
+        objects.ts:5:9: error: `own` is `2`; this gives it `"2"` [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
         """
 
     # TypeScript 7.0.2: TS2783 at 2:66, 3:73, 6:75; TS1117 at 7:79. The other lines are accepted.
@@ -3406,8 +3756,8 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 14 errors
         """
 
-    # TypeScript 7.0.2: TS2322 at 9:14, 10:14, 11:14, 12:14, 13:14, 14:14, 15:14, 16:14, 17:29,
-    # 18:33, 19:38, 20:53. Line 21 is accepted.
+    # TypeScript 7.0.2: TS2322 at 10:14, 11:14, 12:14, 13:14, 14:14, 15:14, 16:14, 17:14, 18:29,
+    # 19:33, 20:38, 21:53, 23:14. Line 22 is accepted.
     Scenario: A string a function returns where a template with a type parameter stands is kept too
       Given the file "objects.ts" without its indentation:
         """ts
