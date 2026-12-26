@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt::{self, Write as _};
+use std::rc::Rc;
 
 use ljos_compiler::reach::{self, Reach, ReachFile};
 use ljos_engine::{Engine, MetaRef, Part};
@@ -89,13 +90,145 @@ pub struct Registration {
     pub left_out: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// Why a build that shakes keeps a part it could have left out: what
+/// outside the part asked for it. A part the build has only because of this
+/// one is not outside it: the styles need the controls, and a program that
+/// has no control has the styles because the controls bring them.
+///
+/// A part is linked whole, so one that a single type brings in costs the
+/// program the code of all its types. That is right for a program that
+/// names a control, and a mistake of the toolkit's when the type is one
+/// other parts read (#2063): [`alone`](Self::alone) tells them apart from a
+/// part that is used.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Link {
+    /// The part's name (`controls::CONTROLS`).
+    pub part: &'static str,
+    /// Its types the program's QML names, or another part's types are built
+    /// on or name in their QML: each once, under the first module that
+    /// asked for it (`QtQuick.Application`).
+    pub types: Vec<String>,
+    /// The parts that need it, that it follows, or that load a file of its.
+    pub parts: Vec<&'static str>,
+    /// Its files a `--keep` pattern names.
+    pub files: Vec<String>,
+    /// How many types it registers, counting one of several modules once.
+    pub registers: usize,
+}
+
+/// A part with fewer types than this is no news when only one of them is
+/// used: the parts are cut that small on purpose.
+const LARGE_PART: usize = 20;
+
+/// How many of a part's reasons a line names before it counts the rest.
+const REASONS_NAMED: usize = 8;
+
+impl Link {
+    /// The one type a large part is kept for, when nothing else asks for
+    /// the part.
+    pub fn alone(&self) -> Option<&str> {
+        match self.types.as_slice() {
+            [only]
+                if self.parts.is_empty()
+                    && self.files.is_empty()
+                    && self.registers >= LARGE_PART =>
+            {
+                Some(only)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// `links controls::CONTROLS for QtQuick.Application alone, of its 90
+/// types`, or `links controls::DESIGN for Ljos.Design.Motion`.
+impl fmt::Display for Link {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "links {} for ", self.part)?;
+        if let Some(only) = self.alone() {
+            return write!(f, "{only} alone, of its {} types", self.registers);
+        }
+        let why: Vec<&str> = self
+            .types
+            .iter()
+            .map(String::as_str)
+            .chain(self.parts.iter().copied())
+            .chain(self.files.iter().map(String::as_str))
+            .collect();
+        f.write_str(&why[..why.len().min(REASONS_NAMED)].join(", "))?;
+        match why.len().saturating_sub(REASONS_NAMED) {
+            0 => Ok(()),
+            more => write!(f, " and {more} more"),
+        }
+    }
+}
+
+/// What asked for a part, as the closure finds it.
+#[derive(Default)]
+struct Asked {
+    /// The types by their own name, each with the first module that named
+    /// it, and by whom: `QtQuick.Window` and `Ljos.Ui.Window` are one type.
+    types: BTreeMap<String, (String, AskedBy)>,
+    parts: BTreeSet<&'static str>,
+    files: BTreeSet<String>,
+}
+
+/// Who asked for a type: the program itself, or parts.
+#[derive(Default)]
+struct AskedBy {
+    program: bool,
+    parts: BTreeSet<&'static str>,
+}
+
+impl AskedBy {
+    fn add(&mut self, from: &[&'static str]) {
+        self.program |= from.is_empty();
+        self.parts.extend(from);
+    }
+
+    fn is_one_of(&self, parts: &HashSet<&'static str>) -> bool {
+        self.program || self.parts.iter().any(|part| parts.contains(part))
+    }
+}
+
+/// The parts of `kept` a build would have without `part`: every program's,
+/// and those the program or another such part asks for.
+fn kept_without(
+    part: &str,
+    kept: &[&'static Part],
+    asked: &HashMap<&'static str, Asked>,
+) -> HashSet<&'static str> {
+    let mut stay: HashSet<&'static str> = HashSet::new();
+    loop {
+        let before = stay.len();
+        for other in kept.iter().filter(|other| other.name != part) {
+            let wanted = asked.get(other.name).is_some_and(|why| {
+                !why.files.is_empty()
+                    || why.parts.iter().any(|by| stay.contains(by))
+                    || why.types.values().any(|(_, by)| by.is_one_of(&stay))
+            });
+            if other.always || wanted {
+                stay.insert(other.name);
+            }
+        }
+        if stay.len() == before {
+            return stay;
+        }
+    }
+}
+
 /// One piece of the closure: a type to keep, a library file to follow,
-/// or a part to keep.
+/// or a part to keep. A type and a file come with the parts whose types or
+/// files asked for it, none of them for the program's own QML.
 enum Work {
-    Type(usize),
-    File(String),
+    Type(usize, Askers),
+    File(String, Askers),
     Part(&'static str),
 }
+
+/// The parts a piece of work comes from.
+type Askers = Rc<[&'static str]>;
 
 /// What a build keeps: the parts its program registers, and the library
 /// files those reach (`QtQuick/Controls/Basic/Button`), of which a shaken
@@ -106,6 +239,9 @@ pub(crate) struct Closure {
     /// Every library file reached, whichever part registers it. Empty
     /// for a build that does not shake: it carries every file.
     pub files: BTreeSet<String>,
+    /// Why each part kept that is not every program's is kept, in the
+    /// parts' order. Empty for a build that does not shake.
+    pub links: Vec<Link>,
 }
 
 /// What `engine`'s parts a build of `reach` keeps when it shakes as
@@ -143,6 +279,7 @@ pub(crate) fn closure<O: TypeOracle>(
                 left_out: BTreeMap::new(),
             },
             files: BTreeSet::new(),
+            links: Vec::new(),
         };
     }
     let types = engine.registered_types();
@@ -154,6 +291,11 @@ pub(crate) fn closure<O: TypeOracle>(
         .map(|(i, ty)| ((ty.module.as_str(), ty.name.as_str()), i))
         .collect();
 
+    let program: Askers = Rc::from([]);
+    // A style's files that its controls' code makes are the controls' and
+    // the styles' own.
+    let controls: Askers = Rc::from([CONTROLS, STYLES]);
+    let mut asked: HashMap<&'static str, Asked> = HashMap::new();
     let mut queue: VecDeque<Work> = VecDeque::new();
     for part in parts.iter().filter(|part| part.always) {
         queue.push_back(Work::Part(part.name));
@@ -165,25 +307,25 @@ pub(crate) fn closure<O: TypeOracle>(
                     .iter()
                     .enumerate()
                     .filter(|(_, ty)| &ty.module == module)
-                    .map(|(i, _)| Work::Type(i)),
+                    .map(|(i, _)| Work::Type(i, program.clone())),
             ),
             _ => queue.extend(
                 names
                     .iter()
                     .filter_map(|name| index.get(&(module.as_str(), name.as_str())))
-                    .map(|&i| Work::Type(i)),
+                    .map(|&i| Work::Type(i, program.clone())),
             ),
         }
     }
     for (i, ty) in types.iter().enumerate() {
         let named = format!("{}.{}", ty.module, ty.name);
         if keep.iter().any(|pattern| reach::matches(pattern, &named)) {
-            queue.push_back(Work::Type(i));
+            queue.push_back(Work::Type(i, program.clone()));
         }
     }
     for key in keys {
         if keep.iter().any(|pattern| reach::matches(pattern, key)) {
-            queue.push_back(Work::File(key.clone()));
+            queue.push_back(Work::File(key.clone(), program.clone()));
         }
     }
 
@@ -202,21 +344,40 @@ pub(crate) fn closure<O: TypeOracle>(
                     if !kept.insert(part.name) {
                         continue;
                     }
-                    queue.extend(part.needs.iter().map(|&need| Work::Part(need)));
+                    let following = follows
+                        .iter()
+                        .filter(|(first, _)| *first == part.name)
+                        .filter_map(|(_, second)| by_name.get(second))
+                        .map(|part| part.name);
+                    for other in part.needs.iter().copied().chain(following) {
+                        asked.entry(other).or_default().parts.insert(part.name);
+                        queue.push_back(Work::Part(other));
+                    }
+                    let from: Askers = Rc::from([part.name]);
                     queue.extend(
-                        follows
+                        part.loads
                             .iter()
-                            .filter(|(first, _)| *first == part.name)
-                            .filter_map(|(_, second)| by_name.get(second))
-                            .map(|part| Work::Part(part.name)),
+                            .map(|&key| Work::File(key.to_owned(), from.clone())),
                     );
-                    queue.extend(part.loads.iter().map(|&key| Work::File(key.to_owned())));
                 }
-                Work::Type(i) => {
+                Work::Type(i, from) => {
+                    let ty = &types[i];
+                    for &owner in ty.owners.iter().filter(|owner| !from.contains(owner)) {
+                        asked
+                            .entry(owner)
+                            .or_default()
+                            .types
+                            .entry(ty.name.clone())
+                            .or_insert_with(|| {
+                                (format!("{}.{}", ty.module, ty.name), AskedBy::default())
+                            })
+                            .1
+                            .add(&from);
+                    }
                     if !wanted.insert(i) {
                         continue;
                     }
-                    let ty = &types[i];
+                    let from: Askers = Rc::from(ty.owners.as_slice());
                     queue.extend(ty.owners.iter().map(|&owner| Work::Part(owner)));
                     if let Some(meta) = &ty.meta {
                         let described = described_with(meta);
@@ -229,14 +390,30 @@ pub(crate) fn closure<O: TypeOracle>(
                                         described.iter().any(|m| MetaRef::ptr_eq(m, other))
                                     })
                                 })
-                                .map(|(j, _)| Work::Type(j)),
+                                .map(|(j, _)| Work::Type(j, from.clone())),
                         );
                     }
                     if let Some(file) = &ty.file {
-                        queue.push_back(Work::File(file.clone()));
+                        queue.push_back(Work::File(file.clone(), from));
                     }
                 }
-                Work::File(key) => {
+                Work::File(key, from) => {
+                    // The types of a module registered from the library
+                    // under this file: a file a part loads by its key is
+                    // kept with the parts that register it.
+                    let owners: BTreeSet<&'static str> = types
+                        .iter()
+                        .filter(|ty| ty.file.as_deref() == Some(key.as_str()))
+                        .flat_map(|ty| ty.owners.iter().copied())
+                        .collect();
+                    for &owner in owners.iter().filter(|owner| !from.contains(owner)) {
+                        let asked = asked.entry(owner).or_default();
+                        if from.is_empty() {
+                            asked.files.insert(key.clone());
+                        } else {
+                            asked.parts.extend(from.iter().copied());
+                        }
+                    }
                     if files.contains(&key) {
                         continue;
                     }
@@ -244,16 +421,14 @@ pub(crate) fn closure<O: TypeOracle>(
                         continue;
                     };
                     files.insert(key.clone());
-                    // The types of a module registered from the library
-                    // under this file: a file a part loads by its key is
-                    // kept with the parts that register it.
-                    queue.extend(
-                        types
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, ty)| ty.file.as_deref() == Some(key.as_str()))
-                            .flat_map(|(_, ty)| ty.owners.iter().map(|&o| Work::Part(o))),
-                    );
+                    queue.extend(owners.iter().map(|&owner| Work::Part(owner)));
+                    // What the file names is asked for by the parts it is a
+                    // file of, whoever asked for the file.
+                    let from = if owners.is_empty() {
+                        from
+                    } else {
+                        owners.into_iter().collect()
+                    };
                     let file = ReachFile {
                         key: &key,
                         compiled: &compiled,
@@ -265,7 +440,7 @@ pub(crate) fn closure<O: TypeOracle>(
                             names
                                 .iter()
                                 .filter_map(|name| index.get(&(module.as_str(), name.as_str())))
-                                .map(|&i| Work::Type(i)),
+                                .map(|&i| Work::Type(i, from.clone())),
                         );
                     }
                     // A file of the library that names another by its key
@@ -276,7 +451,7 @@ pub(crate) fn closure<O: TypeOracle>(
                             names
                                 .iter()
                                 .filter(|name| engine.library_compiled(name).is_some())
-                                .map(|name| Work::File(name.clone())),
+                                .map(|name| Work::File(name.clone(), from.clone())),
                         );
                     }
                 }
@@ -292,7 +467,10 @@ pub(crate) fn closure<O: TypeOracle>(
         if made.is_empty() {
             break;
         }
-        queue.extend(made.into_iter().map(Work::File));
+        queue.extend(
+            made.into_iter()
+                .map(|key| Work::File(key, controls.clone())),
+        );
     }
 
     let style_keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
@@ -314,6 +492,42 @@ pub(crate) fn closure<O: TypeOracle>(
                 .insert(ty.name.clone());
         }
     }
+    let kept_parts: Vec<&'static Part> = parts
+        .iter()
+        .copied()
+        .filter(|part| kept.contains(part.name))
+        .collect();
+    let nobody = Asked::default();
+    let links = kept_parts
+        .iter()
+        .filter(|part| !part.always)
+        .map(|part| {
+            let why = asked.get(part.name).unwrap_or(&nobody);
+            let outside = kept_without(part.name, &kept_parts, &asked);
+            let registered: HashSet<&str> = types
+                .iter()
+                .filter(|ty| ty.owners.contains(&part.name))
+                .map(|ty| ty.name.as_str())
+                .collect();
+            Link {
+                part: part.name,
+                types: why
+                    .types
+                    .values()
+                    .filter(|(_, by)| by.is_one_of(&outside))
+                    .map(|(name, _)| name.clone())
+                    .collect(),
+                parts: why
+                    .parts
+                    .iter()
+                    .copied()
+                    .filter(|by| outside.contains(by))
+                    .collect(),
+                files: why.files.iter().cloned().collect(),
+                registers: registered.len(),
+            }
+        })
+        .collect();
     Closure {
         registration: Registration {
             shake,
@@ -325,6 +539,7 @@ pub(crate) fn closure<O: TypeOracle>(
             left_out,
         },
         files,
+        links,
     }
 }
 
@@ -608,6 +823,92 @@ mod tests {
         assert!(!shaken.parts.contains(&"test::GONE"));
     }
 
+    fn links(engine: &Engine, reach: &Reach, keep: &[&str]) -> Vec<String> {
+        let keep: Vec<String> = keep.iter().map(|k| (*k).to_owned()).collect();
+        let follows = [("test::NEEDS", "test::FOLLOWER")];
+        let oracle = EngineOracle::from_engine(engine);
+        closure(engine, reach, Shake::Types, &keep, &follows, &[], &oracle)
+            .links
+            .iter()
+            .map(Link::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn a_part_kept_says_which_type_or_part_outside_it_asked() {
+        // The program's own QML, a base and an attached type.
+        assert_eq!(
+            links(&engine(), &reaching(&[("Test.Make", "Component")]), &[]),
+            [
+                "links test::MAKE for Test.Make.Component",
+                "links test::BASE for Test.Base.QtObject",
+                "links test::ATTACHED for Test.Attached.ComponentAttached",
+            ]
+        );
+        // What a part needs, and what follows it; what every program has
+        // is nobody's to answer for.
+        static WANTS: Part = Part::new("test::WANTS", other).needs(&["test::NEEDS"]);
+        assert_eq!(
+            links(&engine_with(&WANTS), &reaching(&[]), &["Test.Other.Timer"]),
+            [
+                "links test::WANTS for Test.Other.Timer",
+                "links test::NEEDED for test::NEEDS",
+                "links test::NEEDS for test::WANTS",
+                "links test::FOLLOWER for test::NEEDS",
+            ]
+        );
+    }
+
+    /// The controls and the styles: the one brings the other, which needs
+    /// it back, and is no reason to have it.
+    #[test]
+    fn a_part_that_is_there_for_another_is_no_reason_to_link_it() {
+        static WANTS: Part = Part::new("test::WANTS", other).needs(&["test::NEEDS"]);
+        static BACK: Part = Part::new("test::FOLLOWER", nothing).needs(&["test::WANTS"]);
+        let engine = Engine::new();
+        for part in [&ALWAYS, &WANTS, &NEEDED, &NEEDS, &BACK] {
+            engine.register_part(part);
+        }
+        assert_eq!(
+            links(&engine, &reaching(&[]), &["Test.Other.Timer"]),
+            [
+                "links test::WANTS for Test.Other.Timer",
+                "links test::NEEDED for test::NEEDS",
+                "links test::NEEDS for test::WANTS",
+                "links test::FOLLOWER for test::NEEDS",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_large_part_kept_for_one_type_is_said_to_be() {
+        let link = |types: &[&str], parts: &[&'static str], registers| Link {
+            part: "test::MAKE",
+            types: types.iter().map(|t| (*t).to_owned()).collect(),
+            parts: parts.to_vec(),
+            files: Vec::new(),
+            registers,
+        };
+        let one = link(&["Test.A"], &[], 90);
+        assert_eq!(one.alone(), Some("Test.A"));
+        assert_eq!(
+            one.to_string(),
+            "links test::MAKE for Test.A alone, of its 90 types"
+        );
+        // A second type, a part that needs it, and a small part are the
+        // part being used.
+        assert_eq!(link(&["Test.A", "Test.B"], &[], 90).alone(), None);
+        assert_eq!(link(&["Test.A"], &["test::NEEDS"], 90).alone(), None);
+        assert_eq!(link(&["Test.A"], &[], 3).alone(), None);
+        let names: Vec<String> = (0..11).map(|n| format!("Test.T{n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        assert!(
+            link(&names, &[], 90)
+                .to_string()
+                .ends_with("Test.T6, Test.T7 and 3 more")
+        );
+    }
+
     fn engine_with(part: &'static Part) -> Engine {
         let engine = Engine::new();
         engine.register_part(&ALWAYS);
@@ -837,6 +1138,128 @@ mod tests {
             let plain = kept(&[("QtQuick", "Item")], Shake::Types, &[]);
             assert!(!has(&plain, "controls::CONTROLS"));
             assert!(!has(&plain, "styles::STYLES"));
+        }
+
+        /// The window, the screen and the application are read by programs
+        /// with no control, and by the toolkit's own QML (#2063): none of
+        /// them brings the controls.
+        #[test]
+        fn what_a_program_reads_of_its_window_and_itself_keeps_no_control() {
+            for (module, name) in [
+                ("QtQuick", "Window"),
+                ("QtQuick.Window", "Window"),
+                ("Ljos.Ui", "Window"),
+                ("QtQuick", "WindowContainer"),
+                ("QtQuick", "Screen"),
+                ("Ljos.Ui", "Screen"),
+                ("QtQuick", "Application"),
+                ("Ljos.Ui", "Application"),
+                ("Ljos.Design", "Motion"),
+                ("Ljos.Platform.Menus", "MenuBar"),
+            ] {
+                let shaken = kept(&[(module, name)], Shake::Types, &[]);
+                assert!(!left_out(&shaken, module, name), "{module}.{name}");
+                assert!(
+                    has(&shaken, "controls::WINDOW")
+                        && !has(&shaken, "controls::CONTROLS")
+                        && !has(&shaken, "styles::STYLES"),
+                    "{module}.{name}: {:?}",
+                    shaken.parts
+                );
+            }
+        }
+
+        /// Every type of every module a program names on its own: a type
+        /// that is no control and brings all of them is one to move to a
+        /// part of its own. The list is what is known and meant.
+        #[test]
+        fn no_type_outside_the_controls_brings_them_but_those_that_draw_with_them() {
+            let engine = crate::engine();
+            let oracle = EngineOracle::from_engine(&engine);
+            let keys = crate::build::styles::keys();
+            let mut brought = BTreeSet::new();
+            for ty in engine.registered_types() {
+                if ty.owners.is_empty()
+                    || ty.owners.contains(&CONTROLS)
+                    || ty.owners.contains(&STYLES)
+                {
+                    continue;
+                }
+                let reach = super::reaching(&[(&ty.module, &ty.name)]);
+                let closure = closure(
+                    &engine,
+                    &reach,
+                    Shake::Types,
+                    &[],
+                    crate::registration::FOLLOWS,
+                    &keys,
+                    &oracle,
+                );
+                if has(&closure.registration, CONTROLS) {
+                    brought.insert(format!("{}.{}", ty.module, ty.name));
+                }
+            }
+            let brought: Vec<&str> = brought.iter().map(String::as_str).collect();
+            assert_eq!(brought, BRING_THE_CONTROLS);
+        }
+
+        /// The motions are of a popup's opening and closing, and read
+        /// `Popup.Center`; a dialog the system has none of is drawn with
+        /// the controls.
+        const BRING_THE_CONTROLS: &[&str] = &[
+            "Ljos.Design.EnterTransition",
+            "Ljos.Design.ExitTransition",
+            "QtQuick.Dialogs.ColorDialog",
+            "QtQuick.Dialogs.FileDialog",
+            "QtQuick.Dialogs.FolderDialog",
+            "QtQuick.Dialogs.FontDialog",
+            "QtQuick.Dialogs.MessageDialog",
+        ];
+
+        /// Each part kept that is not every program's says why.
+        #[test]
+        fn a_program_s_links_are_the_parts_it_could_have_left_out() {
+            let shaken = carried(
+                &[("QtQuick.Controls", "Button"), ("Ljos.Design", "Motion")],
+                Shake::Types,
+                &[],
+            );
+            let lines: Vec<String> = shaken.links.iter().map(Link::to_string).collect();
+            for line in [
+                "links controls::DESIGN for Ljos.Design.Motion",
+                "links styles::STYLES for ",
+            ] {
+                assert!(lines.iter().any(|l| l.starts_with(line)), "{lines:#?}");
+            }
+            let controls = shaken.links.iter().find(|l| l.part == CONTROLS);
+            assert_eq!(
+                controls.and_then(Link::alone),
+                Some("QtQuick.Controls.Button"),
+                "{lines:#?}"
+            );
+            let always: Vec<&str> = crate::engine()
+                .registered_parts()
+                .iter()
+                .filter(|part| part.always)
+                .map(|part| part.name)
+                .collect();
+            let said: Vec<&str> = shaken.links.iter().map(|link| link.part).collect();
+            let kept: Vec<&str> = shaken
+                .registration
+                .parts
+                .iter()
+                .copied()
+                .filter(|part| !always.contains(part))
+                .collect();
+            assert_eq!(said, kept);
+            assert!(
+                shaken
+                    .links
+                    .iter()
+                    .all(|l| !l.types.is_empty() || !l.parts.is_empty()),
+                "{lines:#?}"
+            );
+            assert!(carried(&[], Shake::None, &[]).links.is_empty());
         }
 
         #[test]

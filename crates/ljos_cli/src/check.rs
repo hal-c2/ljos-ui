@@ -151,7 +151,9 @@ pub struct Check {
     /// With `--reaches`: how the build shakes (`none`, `modules`, `types`,
     /// as the bundle's `--shake`; `types` when not given). After the
     /// modules it prints the style the QML was compiled for and the style
-    /// files the build carries, or `carries every style` for `none`; then
+    /// files the build carries, or `carries every style` for `none`; the
+    /// parts of the toolkit it links and what asked for each (`links
+    /// controls::DESIGN for Ljos.Design.Motion`), none for `none`; then
     /// the files beside the QML it leaves out (`leaves out img/old.png`),
     /// or `carries every file` for `none`; last the components and
     /// exports it drops (`drops Main.qml Old, logic.lts cube`), or `keeps
