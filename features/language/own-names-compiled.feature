@@ -251,6 +251,66 @@ Feature: A file's own names mean the same however its code runs
         | under the cross-check        | the compiled code cross-check is on                |
         | without a JavaScript engine  | the program is built without the JavaScript engine |
 
+    # Each of these bindings is one name of a type the file declares, which is
+    # the code that asks for the property once, before it runs.
+    Scenario Outline: A bound delegate's typed bindings read the base's properties by their bare names <how>
+      Given <given>
+      And the file "Base.qml":
+        """qml
+        pragma ComponentBehavior: Bound
+        import QtQuick
+        Item {
+          id: b
+          property int p: 1
+          property bool on: true
+          property string named: "base"
+          function write(v: int) { p = v; on = !on; named = "written" }
+          property string row
+          Repeater {
+            model: 1
+            Item {
+              property int bare: p
+              property int byId: b.p
+              property bool off: !on
+              property string called: named
+              property string seen: bare + " " + byId + " " + off + " " + called
+              onSeenChanged: b.row = seen
+            }
+          }
+        }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base {
+          property int p: 5
+          property bool on: false
+          property int named: 7
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          Derived { id: used }
+          property string row: used.row
+          property string outside: used.p + " " + used.on + " " + used.named
+          function write() { used.write(3) }
+        }
+        """
+      When "Main.qml" is loaded
+      Then the property "row" of "root" is "1 5 false base"
+      When the method "write" of "root" is called
+      Then the property "row" of "root" is "3 5 true written"
+      And the property "outside" of "root" is "5 false 7"
+      And the log has no warning matching "compiled code and the dynamic tiers differ"
+
+      Examples:
+        | how                          | given                                              |
+        | under the cross-check        | the compiled code cross-check is on                |
+        | without a JavaScript engine  | the program is built without the JavaScript engine |
+
     Scenario: A var is given the base's list of objects by compiled code
       Given the compiled code cross-check is on
       And the file "Lists.qml":
