@@ -20,6 +20,7 @@ mod facade_only;
 mod font_families;
 mod font_info;
 mod grabbed_image;
+mod imported_names;
 mod inspector;
 mod item_tree;
 mod keep_running;

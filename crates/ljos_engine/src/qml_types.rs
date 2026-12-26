@@ -310,16 +310,6 @@ impl Engine {
         types.get(module)?.get(name).cloned()
     }
 
-    /// As [`Engine::qml_type_key`] for a type the compiler could not place
-    /// in a module.
-    pub(crate) fn qml_type_key_any(&self, name: &str) -> Option<String> {
-        let l = self.inner.loader.borrow();
-        l.qml_types
-            .types
-            .values()
-            .find_map(|m| m.get(name).cloned())
-    }
-
     /// The compiled library file `key`, as the first library that has it
     /// gives it: what a build reads to follow what a type written in QML
     /// reaches.

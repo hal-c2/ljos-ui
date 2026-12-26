@@ -371,11 +371,24 @@ fn a_singleton_asked_for_early_is_not_another_modules_of_its_name() {
     );
 }
 
-/// A name another module's type stood for, by its bare name, while its own
-/// module had none is its own module's type once that is registered.
+/// A module without the type has no other module's of the name.
 #[test]
-fn a_name_read_through_another_modules_type_is_its_own_once_registered() {
+fn a_name_is_never_a_type_of_a_module_that_was_not_named() {
     let h = engine();
+    h.engine
+        .register_singleton::<Settings>("Example", Version::new(1, 0));
+    assert_eq!(
+        h.engine.singleton_by_name("Example.Again", "Settings"),
+        None
+    );
+}
+
+/// A name that a module has from one it brings is the module's own type
+/// once that is registered.
+#[test]
+fn a_name_a_module_brings_is_its_own_once_registered() {
+    let h = engine();
+    h.engine.register_import("Example.Again", "Example");
     h.engine
         .register_singleton::<Settings>("Example", Version::new(1, 0));
     let ours = h.engine.singleton::<Settings>().unwrap();
@@ -398,11 +411,12 @@ fn a_name_read_through_another_modules_type_is_its_own_once_registered() {
 }
 
 /// A name asked for before any module had its type is still its own
-/// module's type once that is registered, after another module's type
-/// stood for it by its bare name.
+/// module's type once that is registered, after the type of a module it
+/// brings stood for it.
 #[test]
 fn a_name_asked_for_before_any_registration_is_its_own_once_registered() {
     let h = engine();
+    h.engine.register_import("Example.Again", "Example");
     assert_eq!(
         h.engine.singleton_by_name("Example.Again", "Settings"),
         None

@@ -293,9 +293,9 @@ impl Engine {
     }
 
     /// Says that a file which imports `uri` has the types of `imported`
-    /// too: `import QtQuick` is also `QtQml`. The engine itself finds a
-    /// native type wherever it is registered; this is for what reads QML
-    /// before the engine does and has to know which names an import gives.
+    /// too: `import QtQuick` is also `QtQml`. What reads QML before the
+    /// engine does asks it which names an import gives, and so does the
+    /// engine for a type its own module does not have.
     pub fn register_import(&self, uri: &str, imported: &str) {
         let imports = self.extension::<Imports>();
         let mut imports = imports.0.borrow_mut();
@@ -328,6 +328,35 @@ impl Engine {
             .filter(|(module, _)| module == uri)
             .map(|(_, imported)| imported.clone())
             .collect()
+    }
+
+    /// What `found` says of the first module that has it: `uri`, then those
+    /// that come with it, however far.
+    pub(crate) fn brought<T>(
+        &self,
+        uri: &str,
+        found: &mut dyn FnMut(&str) -> Option<T>,
+    ) -> Option<T> {
+        // The compiler's name for the types a file has without an import.
+        let uri = if uri == "QML" { "QtQml" } else { uri };
+        if let Some(found) = found(uri) {
+            return Some(found);
+        }
+        let mut asked = vec![uri.to_owned()];
+        let mut next = 0;
+        while let Some(module) = asked.get(next) {
+            for brought in self.imports_of(module) {
+                if asked.contains(&brought) {
+                    continue;
+                }
+                if let Some(found) = found(&brought) {
+                    return Some(found);
+                }
+                asked.push(brought);
+            }
+            next += 1;
+        }
+        None
     }
 
     /// Every value type of this engine with its members: the built-in ones
