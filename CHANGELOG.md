@@ -174,6 +174,23 @@ The rest is in `git log`.
 - A script a `qmldir` lists (`Prices 1.0 prices.js`) is known by that name to
   the files that import the module or the directory, and to those beside the
   `qmldir`. One that is listed and not there is an error where it is read.
+- A `.ljos` file imports such a script by its name
+  (`import { Prices } from "./kit/"`) or reads it through the name of the
+  directory (`Kit.Prices`), and a script's own `.import Shop as S` has
+  `S.Prices`. `ljos check --tsc` knows what the scripts behind the name of an
+  import export, and no longer says `Cannot find name 'S'` of one.
+- Of the lines of a `qmldir` that list one script name for several versions,
+  an import reads the one Qt does: `import Shop 1.4` the newest of 1.x up to
+  1.4, `import Shop` the one with no version, else the highest minor number.
+- A file in another directory than its module's `qmldir` reads the type beside
+  it, or what it imports, before a script of that name its module lists, as in
+  Qt.
+- The `.js` and `.mjs` files among the `QML_FILES` of a CMake module are
+  scripts of the module: by their file name where it starts with a capital,
+  or by their `QT_QML_SOURCE_TYPENAME`.
+- In a `.ljos` file, `ljos check` takes a name imported by name that is also a
+  JavaScript global's (`import { Map } from "./Map.ljos"`) for what the file
+  imports, as the program does.
 - In an application its users change, a user's version of a script a `qmldir`
   lists counts for the files that read the script now, the user's own among
   them. One that does not parse leaves those as built, and no other file.

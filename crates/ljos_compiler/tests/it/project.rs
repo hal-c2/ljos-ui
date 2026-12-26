@@ -282,6 +282,53 @@ fn the_qmldir_says_which_file_a_type_is_over_the_build() {
     assert_eq!(main.file.components[0].objects[1].ty, display);
 }
 
+/// The scripts among a module's `QML_FILES` are listed in the `qmldir` its
+/// build writes, which a project's source has none of.
+#[test]
+fn a_script_a_build_keeps_with_its_module_is_known_by_its_name() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    let root = dir.path();
+    write_tree(
+        root,
+        &[
+            (
+                "shop/CMakeLists.txt",
+                "set_source_files_properties(costs.js PROPERTIES QT_QML_SOURCE_TYPENAME Costs)\n\
+                 qt_add_qml_module(shop URI Shop VERSION 1.0\n    \
+                 QML_FILES Badge.qml Prices.js costs.js helper.js)\n",
+            ),
+            (
+                "shop/Badge.qml",
+                "import QtQuick\nItem { width: Prices.vat(1) }\n",
+            ),
+            ("shop/Prices.js", "function vat(n) { return n / 4 }\n"),
+            ("shop/costs.js", "function rent() { return 9 }\n"),
+            ("shop/helper.js", "function help() { return 1 }\n"),
+            (
+                "Main.qml",
+                "import QtQuick\nimport Shop\nimport Shop as S\n\
+                 Item { width: Prices.vat(1); height: S.Costs.rent(); Badge { } }\n",
+            ),
+            (
+                "Other.qml",
+                "import QtQuick\nimport Shop\nItem { width: helper.help() }\n",
+            ),
+        ],
+    );
+    let mut project = ljos_compiler::Project::open(root, Runtime::new()).expect("readable");
+    project.reach("Main");
+    project.reach("Other");
+    for key in ["Main", "shop/Badge"] {
+        let compiled = ljos_compiler::compile_file(&project, key).expect("compiles");
+        let said = &compiled.diagnostics;
+        assert!(said.is_empty(), "{key}: {said:#?}");
+    }
+    // A name in lower case is none the module gives.
+    let other = ljos_compiler::compile_file(&project, "Other").expect("compiles");
+    let said: Vec<_> = other.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(said, [ljos_compiler::Code::UnresolvedName]);
+}
+
 #[test]
 fn a_file_whose_module_has_an_error_is_refused_with_the_modules_place() {
     let dir = tempfile::tempdir().expect("tempdir");

@@ -17,7 +17,12 @@ use ljos_syntax::{
 use oxc_ast_visit::Visit;
 
 use crate::{
-    Code, Error, imports::PRELUDE, oracle::TypeOracle, scope::unqualified, types::component_name,
+    Code, Error,
+    imports::PRELUDE,
+    listed::{Asked, Script, Version, choose},
+    oracle::TypeOracle,
+    scope::unqualified,
+    types::component_name,
 };
 
 /// The files of a project, by the key each is added under: its path from the
@@ -30,14 +35,13 @@ pub struct Project {
     modules: HashMap<String, HashMap<String, String>>,
     /// The modules each file is a type of.
     memberships: HashMap<String, Vec<String>>,
-    /// The scripts the project's own modules have, by the module and the
-    /// name its `qmldir` lists each under: the key of its file.
-    module_scripts: HashMap<String, BTreeMap<String, String>>,
-    /// The scripts the `qmldir` of a directory lists, by the directory and
-    /// the name: what an import of the directory by its path gives, and
-    /// what the files beside the `qmldir` see, whether or not it names a
-    /// module.
-    directory_scripts: HashMap<String, BTreeMap<String, String>>,
+    /// The scripts the project's own modules have, by the module: the lines
+    /// that list them, in their order.
+    module_scripts: HashMap<String, Vec<Script>>,
+    /// The scripts the `qmldir` of a directory lists, by the directory: what
+    /// an import of the directory by its path gives, and what the files
+    /// beside the `qmldir` see, whether or not it names a module.
+    directory_scripts: HashMap<String, Vec<Script>>,
     /// The files that stand in for a type the program provides natively.
     standins: HashSet<String>,
     /// The files the program keeps inside itself, by what it names each by
@@ -173,6 +177,9 @@ pub struct ImportedName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Import {
     pub source: Source,
+    /// `import Shop 1.4`: which of the scripts a `qmldir` lists by one name
+    /// it gives. Nothing else asks for one.
+    pub version: Option<Version>,
     /// `import QtQuick.Controls as C`: its types are `C.Button`.
     pub alias: Option<String>,
     /// Not written: what one of [`Summary::module_imports`] reads, in QML's
@@ -713,13 +720,8 @@ impl Project {
     /// The scripts the files import by path (`import "lib/x.js" as X`) and
     /// the ones a `qmldir` lists, as the keys they are to be added under.
     pub fn imported_scripts(&self) -> Vec<String> {
-        let listed = self
-            .module_scripts
-            .values()
-            .chain(self.directory_scripts.values());
-        let mut scripts: BTreeSet<String> = listed
-            .flat_map(|scripts| scripts.values().cloned())
-            .collect();
+        let mut scripts: BTreeSet<String> =
+            self.listed().map(|script| script.path.clone()).collect();
         for (file, summary) in &self.files {
             for import in &summary.imports {
                 if let Source::Path(path) = &import.source
@@ -761,23 +763,23 @@ impl Project {
         }
     }
 
-    /// Says the module `uri` has the script `file`, by the name `name`.
-    pub fn add_module_script(&mut self, uri: &str, name: &str, file: &str) {
-        self.module_scripts
-            .entry(uri.to_string())
-            .or_default()
-            .insert(name.to_string(), file.to_string());
+    /// Says the module `uri` has the `scripts`, the lines that list them in
+    /// their order, each with the key of its file. A name listed before, by
+    /// another directory's `qmldir` or by an earlier text of this one, is
+    /// what these say it is.
+    pub fn add_module_scripts(&mut self, uri: &str, scripts: Vec<Script>) {
+        if scripts.is_empty() {
+            return;
+        }
+        let listed = self.module_scripts.entry(uri.to_string()).or_default();
+        listed.retain(|line| !scripts.iter().any(|script| script.name == line.name));
+        listed.extend(scripts);
     }
 
     /// Says which scripts the `qmldir` in the directory `dir` lists, each
-    /// by its name there and the key of its file, in place of what was said
-    /// of the directory before.
-    pub fn set_directory_scripts(
-        &mut self,
-        dir: &str,
-        scripts: impl IntoIterator<Item = (String, String)>,
-    ) {
-        let scripts: BTreeMap<_, _> = scripts.into_iter().collect();
+    /// with the key of its file, in place of what was said of the directory
+    /// before.
+    pub fn set_directory_scripts(&mut self, dir: &str, scripts: Vec<Script>) {
         if scripts.is_empty() {
             self.directory_scripts.remove(dir);
         } else {
@@ -785,43 +787,56 @@ impl Project {
         }
     }
 
-    /// The file of the script the project's module `uri` has by the name
-    /// `name`.
-    pub fn module_script(&self, uri: &str, name: &str) -> Option<&str> {
-        self.module_scripts.get(uri)?.get(name).map(String::as_str)
+    /// The file of the script the project's module `uri` gives what is
+    /// `asked` by the name `name`.
+    pub fn module_script(&self, uri: &str, name: &str, asked: Asked) -> Option<&str> {
+        choose(self.module_scripts.get(uri)?, name, asked)
     }
 
-    /// The file of the script the `qmldir` in `dir` lists by the name
-    /// `name`.
-    pub fn directory_script(&self, dir: &str, name: &str) -> Option<&str> {
-        self.directory_scripts
-            .get(dir)?
-            .get(name)
-            .map(String::as_str)
+    /// The file of the script the `qmldir` in `dir` gives what is `asked` by
+    /// the name `name`.
+    pub fn directory_script(&self, dir: &str, name: &str, asked: Asked) -> Option<&str> {
+        choose(self.directory_scripts.get(directory_key(dir))?, name, asked)
+    }
+
+    /// Whether the project's module `uri` lists a script by the name `name`,
+    /// in any version.
+    pub fn module_lists(&self, uri: &str, name: &str) -> bool {
+        self.module_script(uri, name, Asked::Directive).is_some()
+    }
+
+    /// Whether the `qmldir` in `dir` lists a script by the name `name`, in
+    /// any version.
+    pub fn directory_lists(&self, dir: &str, name: &str) -> bool {
+        self.directory_script(dir, name, Asked::Directive).is_some()
     }
 
     /// Whether a `qmldir` lists the script `file`.
     pub fn lists_script(&self, file: &str) -> bool {
-        self.module_scripts
-            .values()
-            .chain(self.directory_scripts.values())
-            .any(|scripts| scripts.values().any(|script| script == file))
+        self.listed().any(|script| script.path == file)
     }
 
-    /// The names of the scripts of the project's module `uri`.
-    pub(crate) fn module_script_names(&self, uri: &str) -> impl Iterator<Item = &str> {
-        self.module_scripts
-            .get(uri)
-            .into_iter()
-            .flat_map(|scripts| scripts.keys().map(String::as_str))
+    /// Every line that lists a script.
+    fn listed(&self) -> impl Iterator<Item = &Script> {
+        let modules = self.module_scripts.values();
+        modules.chain(self.directory_scripts.values()).flatten()
     }
 
-    /// The names of the scripts the `qmldir` in `dir` lists.
+    /// The names of the scripts of the project's module `uri`, one for each
+    /// line that lists it.
+    pub fn module_script_names(&self, uri: &str) -> impl Iterator<Item = &str> {
+        let lines = self.module_scripts.get(uri).into_iter().flatten();
+        lines.map(|script| script.name.as_str())
+    }
+
+    /// The names of the scripts the `qmldir` in `dir` lists, one for each
+    /// line that lists it.
     pub(crate) fn directory_script_names(&self, dir: &str) -> impl Iterator<Item = &str> {
-        self.directory_scripts
-            .get(dir)
+        let lines = self.directory_scripts.get(directory_key(dir));
+        lines
             .into_iter()
-            .flat_map(|scripts| scripts.keys().map(String::as_str))
+            .flatten()
+            .map(|script| script.name.as_str())
     }
 
     /// Says the module `uri` has a type `name` of which only the name is
@@ -1000,6 +1015,7 @@ pub fn summarize(document: &LjosDocument<'_>, ljos: bool) -> Summary {
                     LjosImportSource::Module(module) => Source::Module(module.to_string()),
                     LjosImportSource::Path(path) => Source::Path((*path).to_string()),
                 },
+                version: import.version.and_then(Version::parse),
                 alias: import.alias.as_ref().map(|alias| alias.name.to_string()),
                 lowered: import.lowered,
             })
@@ -1551,6 +1567,15 @@ pub fn join(directory: &str, path: &str) -> String {
         format!("/{joined}")
     } else {
         joined
+    }
+}
+
+/// The key of the directory `path` leads to: a lowered `import * as Kit from
+/// "./kit/"` keeps its `/`.
+pub(crate) fn directory_key(path: &str) -> &str {
+    match path.strip_suffix('/') {
+        Some(trimmed) if !trimmed.is_empty() => trimmed,
+        _ => path,
     }
 }
 

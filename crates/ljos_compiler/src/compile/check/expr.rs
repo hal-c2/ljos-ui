@@ -1272,7 +1272,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             };
         }
         // A module has no QML scope to have anything of the project's.
-        let shadowed = self.module.is_none() && self.c.types.shadows_global(name);
+        let shadowed = self.module.is_none()
+            && (self.c.types.shadows_global(name) || self.c.types.imports_by_name(name));
         match name {
             "undefined" => return Ty::UNDEFINED,
             "NaN" | "Infinity" => return Ty::NUMBER,
@@ -1301,8 +1302,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         // The globals TYPES.md lists, but where the project's own type or
         // import of the name comes first, as ljos_front resolves it for the
-        // program: never in a file of Ljós's own API, which is told of the
-        // clash (`Code::GlobalShadow`).
+        // program. In a file of Ljós's own API only what the file imports by
+        // that name does, and it is told of any other clash
+        // (`Code::GlobalShadow`).
         if let Some(global) = builtins::global(name)
             && !shadowed
         {

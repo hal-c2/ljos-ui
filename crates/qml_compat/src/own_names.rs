@@ -233,8 +233,13 @@ fn home(
         };
         found = found.or(gives);
     }
-    let beside = from_project(locals.project_name(None, name), "")?;
-    Ok(found.unwrap_or(beside))
+    // Of what the file has with no import, only a script its own directory
+    // lists comes before an import's type.
+    let beside = |from| locals.project_name(from, name);
+    match found {
+        Some(found) if beside(Some(Imported::Dir("."))) != Some(ProjectName::Script) => Ok(found),
+        _ => from_project(beside(None), ""),
+    }
 }
 
 /// What the project's `given` is, of the directory `dir` where it is a file.

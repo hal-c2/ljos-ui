@@ -3014,7 +3014,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             let Some(text) = self.project.script(&key) else {
                 continue;
             };
-            let script = crate::script::lower(path, &key, text);
+            let script = crate::script::lower(path, &key, text, self.project.front());
             if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
                 self.diagnostics.push(Diagnostic::error(
                     Code::ScriptUnavailable,
@@ -3039,7 +3039,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     continue;
                 }
                 if let Some(text) = self.project.script(&key) {
-                    scripts.push(crate::script::lower("", &key, text));
+                    let front = self.project.front();
+                    scripts.push(crate::script::lower("", &key, text, front));
                 }
             }
         }
@@ -3088,7 +3089,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             reads,
             yields,
             spelled,
-        } = crate::script::lower_for(path, &key, text, Some(&*self));
+        } = crate::script::lower_for(path, &key, text, self.project.front(), Some(&*self));
         self.spelled.extend(spelled);
         script.names = self.script_names(&reads);
         for at in yields {
@@ -3213,7 +3214,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     script.key, import.path
                 ));
             };
-            let inner = crate::script::lower("", &import.key, text);
+            let inner = crate::script::lower("", &import.key, text, self.project.front());
             chain.push(import.key.clone());
             let trouble = self.unavailable(&inner, chain);
             chain.pop();

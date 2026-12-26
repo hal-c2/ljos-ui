@@ -325,11 +325,17 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
             .or_else(|| fetch.then_some(Target::Global(Global::Js)))
     }
 
-    /// `name`, as the file imports it by name: a type (a file's component,
-    /// a Controller a script exports), else a value a script exports.
+    /// `name`, as the file imports it by name: a script the `qmldir` of a
+    /// directory lists, a type (a file's component, a Controller a script
+    /// exports), else a value a script exports.
     fn imported(&self, name: &str) -> Option<Target<O::Type>> {
         let summary = self.types.project.summary(self.types.file)?;
         let (import, imported) = summary.named(name)?;
+        // As by the bare name: an expression reads the script of a name
+        // that is a type's too.
+        if self.types.listed_script(None, name).is_some() {
+            return self.types.source_named(name).map(Target::Namespace);
+        }
         if let Some(found) = self.types.named(summary, name) {
             return Some(Target::Type(found));
         }

@@ -3018,15 +3018,20 @@ impl Engine {
     }
 }
 
-/// `__ljos_module(module)`: the types of a module a script imports under a
-/// name, its value types too.
+/// `__ljos_module(module, scripts)`: what a script reads of a module it
+/// imports under a name: its types, its value types too, and before them the
+/// `scripts` its `qmldir` lists, of which the compiler gives those the
+/// script reads.
 const MODULES: &str = r#"
-globalThis.__ljos_module = (module) => {
-  const type = (name) => (typeof name === "string"
-    ? __ljos_valueTypeIn(module, name) ?? __ljos_type(module, name) : undefined);
+globalThis.__ljos_module = (module, scripts) => {
+  const member = (name) => {
+    if (typeof name !== "string") return undefined;
+    if (scripts && Object.hasOwn(scripts, name)) return scripts[name];
+    return __ljos_valueTypeIn(module, name) ?? __ljos_type(module, name);
+  };
   return new Proxy(Object.freeze({}), {
-    get: (none, name) => type(name) ?? none[name],
-    has: (none, name) => type(name) !== undefined || name in none,
+    get: (none, name) => member(name) ?? none[name],
+    has: (none, name) => member(name) !== undefined || name in none,
   });
 };
 "#;

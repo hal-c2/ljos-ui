@@ -2,6 +2,8 @@
 #   https://doc.qt.io/qt-6/qtqml-modules-qmldir.html (Declaring a JavaScript resource)
 #   https://doc.qt.io/qt-6/qtqml-javascript-imports.html
 #   https://github.com/hal-c2/ljos-ui/issues/1892
+#   https://github.com/hal-c2/ljos-ui/issues/2072
+#   https://github.com/hal-c2/ljos-ui/issues/2209
 # Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen).
 
 @qt-parity
@@ -200,6 +202,98 @@ Feature: A script a qmldir lists is known by the name it is listed under
         | with a type annotation | : number | n     |
         | that does not parse    |          | n +   |
 
+    Scenario: A module that lists nothing but scripts is a module
+      Given the file "Costs/qmldir":
+        """
+        module Costs
+        Fees 1.0 ../fees.js
+        """
+      And the file "fees.js":
+        """js
+        function fee() { return 4 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Costs
+        Item {
+          objectName: "root"
+          property int out: Fees.fee()
+        }
+        """
+      Then the property "out" of "root" is 4
+
+  Rule: A script that imports the module reads its scripts too
+
+    Scenario Outline: A script's own import gives it <what>
+      Given the file "shopping.js":
+        """js
+        .import Shop as S
+        function read() { return String(<expression>) }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "shopping.js" as Shopping
+        Item {
+          objectName: "root"
+          property string out: Shopping.read()
+        }
+        """
+      Then the property "out" of "root" is "<out>"
+
+      Examples:
+        | what                                       | expression                                                 | out        |
+        | a listed script                            | S.Prices.label(6)                                          | 6 kr       |
+        | an export, where that is a module          | S.Rates.rate()                                             | 9          |
+        | one by a key written out                   | S["Prices"].label(6)                                       | 6 kr       |
+        | one by a computed key                      | S["Pri" + "ces"].label(6)                                  | 6 kr       |
+        | one taken out of the import                | (() => { const { Prices } = S; return Prices.label(6) })() | 6 kr       |
+        | one off the import handed on to a function | ((shop) => shop.Prices.label(6))(S)                        | 6 kr       |
+        | whether the import has it                  | "Prices" in S                                              | true       |
+        | whether the import has what it does not    | "Nope" in S                                                | false      |
+        | nothing by a name that is not listed       | S.Nope                                                     | undefined  |
+        | one of a lower-case name                   | S.low.f()                                                  | 1          |
+        | the script where a type has the name too   | S.Both.f()                                                 | the script |
+        | no name with nothing before it             | typeof Prices                                              | undefined  |
+
+    Scenario: What a library holds is the same one to a script that imports the module
+      Given the file "shopping.js":
+        """js
+        .pragma library
+        .import Shop as S
+        function raise() { S.Prices.kind += 1 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Shop
+        import "shopping.js" as Shopping
+        Item {
+          objectName: "root"
+          property string out
+          Component.onCompleted: { Shopping.raise(); out = Prices.kind }
+        }
+        """
+      Then the property "out" of "root" is "8"
+
+    Scenario: One of the module's own scripts reads the others, and not itself
+      Given the file "Shop/count.js":
+        """js
+        .import Shop as S
+        function read() { return S.Prices.label(2) + " " + typeof S.Count }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Shop
+        Item {
+          objectName: "root"
+          property string out: Count.read()
+        }
+        """
+      Then the property "out" of "root" is "2 kr undefined"
+
   Rule: The files beside the qmldir read it with no import
 
     Scenario: A file of the module reads it
@@ -342,3 +436,70 @@ Feature: A script a qmldir lists is known by the name it is listed under
         }
         """
       Then the property "out" of "root" is "2 kr"
+
+  # A file sees nothing of a `qmldir` in another directory, its own module's either, unless it
+  # imports it. Ljós does show it the module's scripts, where nothing below has the name:
+  # qmldir-scripts-in-ljos.feature. The scripts below add 0: Qt takes a binding that is a type's
+  # name and a member, and nothing else, for that type's enum before it looks for a script.
+  Rule: A file in another directory than its module's qmldir has the names its imports give
+
+    Background:
+      Given the file "Far/qmldir":
+        """
+        module Far
+        View 1.0 views/View.qml
+        Lone 1.0 alone/Lone.qml
+        Road 1.0 road.js
+        """
+      And the file "Far/road.js":
+        """js
+        var Round = 3
+        """
+      And the file "Far/views/Road.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Flat = 7, Round = 9 } }
+        """
+      And the file "Lane/qmldir":
+        """
+        module Lane
+        Road 1.0 Road.qml
+        """
+      And the file "Lane/Road.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Flat = 7, Round = 11 } }
+        """
+      And the file "Toll/qmldir":
+        """
+        module Toll
+        Road 1.0 road.js
+        """
+      And the file "Toll/road.js":
+        """js
+        var Round = 13
+        """
+
+    Scenario Outline: It reads <what>
+      Given the file "Far/<file>":
+        """qml
+        import QtQuick
+        <import>
+        Item { property int out: Road.Round + 0 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Far
+        <type> { objectName: "far" }
+        """
+      Then the property "out" of "far" is <out>
+
+      Examples:
+        | what                                              | file           | type | import      | out |
+        | the type beside it                                | views/View.qml | View |             | 9   |
+        | a type it imports                                 | alone/Lone.qml | Lone | import Lane | 11  |
+        | a type it imports, not the one beside it          | views/View.qml | View | import Lane | 11  |
+        | a script it imports                               | alone/Lone.qml | Lone | import Toll | 13  |
+        | a script it imports, not the type beside it       | views/View.qml | View | import Toll | 13  |
+        | its module's script, once it imports the module   | views/View.qml | View | import Far  | 3   |

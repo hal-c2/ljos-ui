@@ -14,6 +14,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::{
     imports::{self, PRELUDE, Resolved},
+    listed::Asked,
     oracle::{Property, Special, TypeOracle},
     paths::{Walk, is_plain},
     project::{
@@ -811,44 +812,119 @@ impl<'p, O: TypeOracle> Types<'p, O> {
     /// of `import Shop as S`). What it gives is the key of the script's
     /// file.
     ///
-    /// By the bare name the `qmldir` beside the file comes first, then the
-    /// modules the file is a type of, then the imports in the order they are
-    /// written; of several imports of one name the last comes first. A
-    /// script listed under a name in lower case is reached only through an
-    /// import's name: the bare name is an id or a property.
+    /// What the file imports by name comes first (`import { Prices } from
+    /// "./kit/"`). By the bare name the `qmldir` beside the file comes next,
+    /// then the imports in the order they are written; of several imports of
+    /// one name the last comes first. A script the file only has from a
+    /// module it is a type of comes after all that has the name, types too.
+    /// A script listed under a name in lower case is reached only through an
+    /// import: the bare name is an id or a property.
+    ///
+    /// Of several scripts a `qmldir` lists by the name, the version the
+    /// import asks for says which it is ([`crate::listed`]).
     pub fn listed_script(&self, qualifier: Option<&str>, name: &str) -> Option<&'p str> {
         let summary = self.project.summary(self.file)?;
-        if qualifier.is_none()
-            && (summary.named(name).is_some()
-                || !name.starts_with(|c: char| c.is_ascii_uppercase()))
-        {
+        if qualifier.is_some() {
+            let mut imports = summary.imports.iter().rev();
+            return imports.find_map(|import| self.script_of(import, qualifier, name));
+        }
+        if summary.named(name).is_some() {
+            return self.imported_script(summary, name);
+        }
+        if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
             return None;
         }
-        // Qt 6.12: a bare name is the first import's script, where a type is
-        // the last import's.
-        let given = |import: &'p Import| {
-            if import.alias.as_deref() != qualifier {
-                return None;
-            }
-            match &import.source {
-                Source::Module(uri) => self.project.module_script(uri, name),
-                Source::Path(path) if is_script(path) || is_shader(path) => None,
-                Source::Path(path) => {
-                    let dir = self.project.import_dir(self.file, path);
-                    self.project.directory_script(&dir, name)
-                }
-            }
-        };
-        if qualifier.is_some() {
-            return summary.imports.iter().rev().find_map(given);
-        }
+        // A file beside the `qmldir` asks for no version.
+        let asked = Asked::Bare(None);
         self.project
-            .directory_script(directory(self.file), name)
+            .directory_script(directory(self.file), name, asked)
+            // Qt 6.12: a bare name is the first import's script, where a
+            // type is the last import's.
+            .or_else(|| {
+                let mut imports = summary.imports.iter();
+                imports.find_map(|import| self.script_of(import, None, name))
+            })
+            // Qt 6.11: a file sees nothing of a `qmldir` in another
+            // directory that it does not import. Here it does, where that
+            // takes the name from nothing Qt finds.
             .or_else(|| {
                 let mut modules = self.project.modules_of(self.file).iter();
-                modules.find_map(|uri| self.project.module_script(uri, name))
+                modules
+                    .find_map(|uri| self.project.module_script(uri, name, asked))
+                    .filter(|_| !self.has_type(summary, name))
             })
-            .or_else(|| summary.imports.iter().find_map(given))
+    }
+
+    /// Whether the file itself, an import or the file's directory has a type
+    /// `name`.
+    fn has_type(&self, summary: &'p Summary, name: &str) -> bool {
+        let inline = Key {
+            file: self.file.to_string(),
+            inline: Some(name.to_string()),
+        };
+        let mut bare = summary.imports.iter().filter(|i| i.alias.is_none());
+        self.project.shape(&inline).is_some()
+            || bare.any(|import| {
+                self.imported(&import.source, None, name, &mut None)
+                    .is_some()
+            })
+            || self
+                .file_named(directory(self.file), name)
+                .is_some_and(|file| !self.is_rootless(&file))
+    }
+
+    /// The script `import` gives the file by the name `name`, bare or behind
+    /// `qualifier`.
+    fn script_of(
+        &self,
+        import: &'p Import,
+        qualifier: Option<&str>,
+        name: &str,
+    ) -> Option<&'p str> {
+        if import.alias.as_deref() != qualifier {
+            return None;
+        }
+        let asked = match qualifier {
+            Some(_) => Asked::Qualified(import.version),
+            None => Asked::Bare(import.version),
+        };
+        match &import.source {
+            Source::Module(uri) => self.project.module_script(uri, name, asked),
+            Source::Path(path) if is_script(path) || is_shader(path) => None,
+            Source::Path(path) => {
+                let dir = self.project.import_dir(self.file, path);
+                self.project.directory_script(&dir, name, asked)
+            }
+        }
+    }
+
+    /// The script the file imports by name as `name` from a directory whose
+    /// `qmldir` lists it: `import { Prices } from "./kit/"`, or `import {
+    /// Prices as Costs }`.
+    fn imported_script(&self, summary: &Summary, name: &str) -> Option<&'p str> {
+        let (import, imported) = summary.named(name)?;
+        if imported.type_only {
+            return None;
+        }
+        match imports::resolve(self.project, self.file, &import.specifier) {
+            Resolved::Directory(dir) => {
+                let asked = Asked::Bare(None);
+                self.project
+                    .directory_script(&dir, &imported.imported, asked)
+            }
+            Resolved::Script(_) | Resolved::File(_) => None,
+        }
+    }
+
+    /// Every name the `qmldir` of what `import` imports lists a script by.
+    fn names_listed(&self, import: &Import) -> Vec<&'p str> {
+        match &import.source {
+            Source::Module(uri) => self.project.module_script_names(uri).collect(),
+            Source::Path(path) => {
+                let dir = self.project.import_dir(self.file, path);
+                self.project.directory_script_names(&dir).collect()
+            }
+        }
     }
 
     /// Every script the file has behind the import name `alias`, by the name
@@ -859,63 +935,62 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         let Some(summary) = self.project.summary(self.file) else {
             return Vec::new();
         };
-        let mut names = BTreeSet::new();
-        let imports = summary.imports.iter();
-        for import in imports.filter(|import| import.alias.as_deref() == Some(alias)) {
-            match &import.source {
-                Source::Module(uri) => {
-                    names.extend(self.project.module_script_names(uri).map(str::to_string));
-                }
-                Source::Path(path) => {
-                    let dir = self.project.import_dir(self.file, path);
-                    let listed = self.project.directory_script_names(&dir);
-                    names.extend(listed.map(str::to_string));
-                }
-            }
-        }
+        let names: BTreeSet<&str> = (summary.imports.iter())
+            .filter(|import| import.alias.as_deref() == Some(alias))
+            .flat_map(|import| self.names_listed(import))
+            .collect();
         names
             .into_iter()
             .filter_map(|name| {
-                let script = self.listed_script(Some(alias), &name)?;
-                Some((name, script))
+                let script = self.listed_script(Some(alias), name)?;
+                Some((name.to_string(), script))
             })
             .collect()
     }
 
-    /// Every script a `qmldir` lists that the file sees, by its bare name
-    /// or through the name of an import: the name it is listed under and
-    /// the key of its file, in their order.
-    pub fn listed_scripts(&self) -> Vec<(String, &'p str)> {
+    /// The names the file has imports behind (`S` of `import Shop as S`),
+    /// each once, in their order.
+    pub fn qualifiers(&self) -> Vec<&'p str> {
+        let summary = self.project.summary(self.file);
+        let imports = summary.into_iter().flat_map(|summary| &summary.imports);
+        let names: BTreeSet<&str> = imports
+            .filter_map(|import| import.alias.as_deref())
+            .collect();
+        names.into_iter().collect()
+    }
+
+    /// Every script a `qmldir` lists that the file sees by its bare name:
+    /// the name, and the key of its file, in the names' order.
+    pub fn bare_scripts(&self) -> Vec<(String, &'p str)> {
         let Some(summary) = self.project.summary(self.file) else {
             return Vec::new();
         };
-        let mut uris: Vec<&str> = Vec::new();
-        let mut dirs = vec![directory(self.file).to_string()];
-        for import in &summary.imports {
-            match &import.source {
-                Source::Module(uri) => uris.push(uri),
-                Source::Path(path) => dirs.push(self.project.import_dir(self.file, path)),
-            }
+        let mut names: BTreeSet<&str> = BTreeSet::new();
+        names.extend(self.project.directory_script_names(directory(self.file)));
+        for uri in self.project.modules_of(self.file) {
+            names.extend(self.project.module_script_names(uri));
         }
-        uris.extend(
-            self.project
-                .modules_of(self.file)
-                .iter()
-                .map(String::as_str),
-        );
-        let mut listed: BTreeSet<(String, &'p str)> = BTreeSet::new();
-        for uri in uris {
-            for name in self.project.module_script_names(uri) {
-                let script = self.project.module_script(uri, name);
-                listed.extend(script.map(|script| (name.to_string(), script)));
-            }
+        for import in summary.imports.iter().filter(|i| i.alias.is_none()) {
+            names.extend(self.names_listed(import));
         }
-        for dir in &dirs {
-            for name in self.project.directory_script_names(dir) {
-                let script = self.project.directory_script(dir, name);
-                listed.extend(script.map(|script| (name.to_string(), script)));
-            }
+        for import in &summary.module_imports {
+            names.extend(import.names.iter().map(|name| name.local.as_str()));
         }
+        names
+            .into_iter()
+            .filter_map(|name| Some((name.to_string(), self.listed_script(None, name)?)))
+            .collect()
+    }
+
+    /// Every script a `qmldir` lists that the file sees, by its bare name
+    /// or through the name of an import: the name it is read by there and
+    /// the key of its file, in their order.
+    pub fn listed_scripts(&self) -> Vec<(String, &'p str)> {
+        let behind = self.qualifiers().into_iter();
+        let mut listed: BTreeSet<(String, &'p str)> = behind
+            .flat_map(|alias| self.scripts_behind(alias))
+            .collect();
+        listed.extend(self.bare_scripts());
         listed.into_iter().collect()
     }
 
@@ -960,6 +1035,16 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             .summary(self.file)
             .is_some_and(|summary| !summary.ljos)
             && self.is_projects_own(name)
+    }
+
+    /// Whether the file imports a value or a type to make by the name
+    /// `name`, which is then what an expression reads by it, whatever
+    /// global has the name too.
+    pub fn imports_by_name(&self, name: &str) -> bool {
+        self.project
+            .summary(self.file)
+            .and_then(|summary| summary.named(name))
+            .is_some_and(|(_, imported)| !imported.type_only)
     }
 
     /// What the file imports `as` `name`, if anything.

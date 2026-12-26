@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 28;
+pub const IR_VERSION: u32 = 29;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -213,7 +213,8 @@ pub struct Script {
 impl Script {
     /// Between the name and the module of the declaration `.import Module
     /// as Name` is compiled to. [`Script::imports`] has the scripts a
-    /// script imports alone: a module it imports is in its source only.
+    /// script imports, those it reads through a module too, and no module:
+    /// one it imports is in its source only.
     pub const MODULE_OF: &'static str = " = __ljos_module(\"";
 
     /// Whether the script has the names of a file that imports it by its
