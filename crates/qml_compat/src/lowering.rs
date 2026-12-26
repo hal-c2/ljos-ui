@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ljos_syntax::Allocator;
 
-use crate::{Alone, Cause, Kept, Locals, Outcome, Root, group, group::references_in};
+use crate::{Alone, Cause, Kept, Locals, Outcome, Root, group, group::references_in, own_names};
 
 /// What a [`Lowering`] reads of the project its files are in, keyed as the
 /// lowering's files are.
@@ -126,11 +126,24 @@ pub struct Lowering {
     stale: BTreeSet<String>,
     /// What a catalogue of Qt's says of the project's translated texts.
     translations: crate::Translations,
+    /// Whether what a file is lowered to is to be a `.ljos` file.
+    to_ljos: bool,
 }
 
 impl Lowering {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// [`new`](Self::new) for files whose lowered text becomes a `.ljos`
+    /// file, as `ljos migrate` makes them. There a script's `Map` is
+    /// JavaScript's where the project has a type `Map`, which it is in a
+    /// `.qml` file, so the type is imported under a name of its own.
+    pub fn to_ljos() -> Self {
+        Self {
+            to_ljos: true,
+            ..Self::default()
+        }
     }
 
     /// Holds the file `key` as `text`. It is lowered on the next
@@ -316,7 +329,7 @@ impl Lowering {
             Outcome::Unchanged
         } else {
             let locals = project.locals(key, self);
-            let outcome;
+            let mut outcome;
             (outcome, fills) = crate::lower_parsed(
                 &file.text,
                 &parsed,
@@ -335,7 +348,15 @@ impl Lowering {
                     Some(&mut reasons),
                 );
             }
-            outcome
+            match &mut outcome {
+                Outcome::Lowered(lowered) if self.to_ljos => {
+                    match own_names::in_lowered(&file.text, &parsed.document, lowered, &*locals) {
+                        Ok(()) => outcome,
+                        Err(kept) => Outcome::Kept(kept),
+                    }
+                }
+                _ => outcome,
+            }
         };
         // A script at the rows module's path that the pass did not write,
         // and that is not the module it would write, is the project's, and

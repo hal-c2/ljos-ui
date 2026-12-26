@@ -344,6 +344,25 @@ pub enum Cause {
         name: String,
         new: &'static str,
     },
+    /// A script reads by the name of a global of JavaScript's something of
+    /// the project's that no import can give another name: in the file's
+    /// `.ljos` form the name would be JavaScript's.
+    NamedAsGlobal {
+        name: String,
+        what: OwnGlobal,
+    },
+}
+
+/// What of the project's has the name of a global ([`Cause::NamedAsGlobal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OwnGlobal {
+    /// An inline component of the file.
+    InlineComponent,
+    /// The name the file gives an import.
+    Import,
+    /// A script a `qmldir` lists.
+    Script,
 }
 
 /// What takes a name a member of `Qt` lowers to.
@@ -997,6 +1016,17 @@ impl fmt::Display for Cause {
                 f,
                 "`{name}` is `{new}` in Ljós's API, which a script reads as JavaScript's"
             ),
+            Cause::NamedAsGlobal { name, what } => {
+                let what = match what {
+                    OwnGlobal::InlineComponent => "an inline component",
+                    OwnGlobal::Import => "the name of an import",
+                    OwnGlobal::Script => "a script a `qmldir` lists",
+                };
+                write!(
+                    f,
+                    "a script reads `{name}`, which is {what} here and JavaScript's own in a `.ljos` file; give it another name first"
+                )
+            }
         }
     }
 }

@@ -147,6 +147,11 @@ The rest is in `git log`.
   is accepted, messages say `Meter`, and hot reload compiles the files that
   use a form again when it changes. `Engine::register_file_type` registers a
   library's form without the `.ui`.
+- `ljos migrate` gives a type of the project's that a script reads by the name
+  of a JavaScript global a name of its own in the `.ljos` file
+  (`import { Map as MapItem } from "./Map.ljos"`), where the bare name is the
+  global. A file whose script reads an inline component, an import or a listed
+  script of such a name stays `.qml`: give that another name first.
 - `Item` has `containmentMask`: another item, or an object with a
   `contains(point)` function, that says which points are in the item for
   `contains()`, `childAt()`, the pointer, hover and drops, outside its

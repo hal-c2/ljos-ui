@@ -346,7 +346,7 @@ Feature: A `.ljos` file imports and exports with TC39's module syntax
       Then the application's errors mention "Main.ljos:1:10: Kit.ljos does not export Badge"
       And the property "width" of "badge" is 5
 
-  # `ljos migrate` does not write TC39's imports yet.
+  # `ljos migrate` writes one only for a type whose name is a global's (migrate-global-names.feature).
   Rule: Migrating to `.ljos` writes TC39's imports
 
     @backlog

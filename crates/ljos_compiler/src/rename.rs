@@ -73,16 +73,20 @@ pub fn ljos_syntax(text: &str) -> bool {
                 .any(|uri| qml_compat::ljos_module_for(uri).is_some()))
 }
 
-/// What `ljos migrate` makes of the Qt imports of `text`, a `.qml` file in
+/// What `ljos migrate` makes of the imports of `text`, a `.qml` file in
 /// Ljós's API, before it is a `.ljos` one: such a file imports no Qt module
-/// whose place Ljós's API takes (docs/DIALECT.md §4.23, `ljos-qt-import`).
+/// whose place Ljós's API takes (docs/DIALECT.md §4.23, `ljos-qt-import`),
+/// and its scripts read `Map` as JavaScript's, not the project's (§4.24).
 #[derive(Debug, PartialEq, Eq)]
 pub enum QtImports {
-    /// It imports none of them.
+    /// It imports none of them, and its scripts read no type of the
+    /// project's by the name of a global.
     None,
     /// Each one's types are a Ljós module's under the same names
     /// (`QtQuick.Effects`' `MultiEffect` is `Ljos.Ui`'s), so its import is
-    /// taken out, or is that module's where the file did not import it.
+    /// taken out, or is that module's where the file did not import it. A
+    /// type of the project's read by a global's name is imported under one
+    /// of its own.
     Lowered { text: String, edits: usize },
     /// The import at `at` (where its line starts) is of `uri`, whose types
     /// Ljós's API names otherwise: what the file names of it is a person's
@@ -115,11 +119,35 @@ pub enum QtImports {
     /// that the file names: an import is found before the files beside it,
     /// so the name would be the module's. `why` says which, at `at`.
     FoundFirst { why: String, at: usize },
+    /// A script reads by the name of a global of JavaScript's what no
+    /// import can give another name. `why` says what, at `at`.
+    NamedAsGlobal { why: String, at: usize },
 }
 
 /// [`QtImports`] of `text`, of a project `locals` says the imports of;
 /// [`QtImports::None`] where it does not parse, which its check says.
 pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
+    let imports = without_qt_imports(text, locals);
+    let (now, edits) = match &imports {
+        QtImports::None => (text, 0),
+        QtImports::Lowered { text, edits } => (text.as_str(), *edits),
+        _ => return imports,
+    };
+    match qml_compat::with_own_names(text, now, locals) {
+        Ok(None) => imports,
+        Ok(Some((text, more))) => QtImports::Lowered {
+            text,
+            edits: edits + more,
+        },
+        Err(kept) => QtImports::NamedAsGlobal {
+            why: kept.cause.to_string(),
+            at: kept.at,
+        },
+    }
+}
+
+/// [`qt_imports`] for the imports of Qt's modules alone.
+fn without_qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
     let allocator = Allocator::default();
     let parsed = ljos_syntax::parse(&allocator, text);
     if !parsed.is_ok() {
@@ -136,7 +164,7 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
     if aliased {
         match qml_compat::without_qt_names(text, locals) {
             Some(Ok((unnamed, named))) => {
-                return match qt_imports(&unnamed, locals) {
+                return match without_qt_imports(&unnamed, locals) {
                     QtImports::None => QtImports::Lowered {
                         text: unnamed,
                         edits: named,
@@ -150,7 +178,8 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
                     QtImports::Kept { .. }
                     | QtImports::Lacks { .. }
                     | QtImports::Aliased { .. }
-                    | QtImports::FoundFirst { .. } => {
+                    | QtImports::FoundFirst { .. }
+                    | QtImports::NamedAsGlobal { .. } => {
                         qt_imports_as_written(text, &parsed.document, locals)
                     }
                 };
@@ -167,7 +196,7 @@ pub fn qt_imports(text: &str, locals: &dyn qml_compat::Locals) -> QtImports {
     qt_imports_as_written(text, &parsed.document, locals)
 }
 
-/// [`qt_imports`] of `text` as written, its `imports`, a module under a
+/// [`without_qt_imports`] of `text` as written, its `imports`, a module under a
 /// name among them kept.
 fn qt_imports_as_written(
     text: &str,
@@ -1433,6 +1462,43 @@ mod tests {
                 edits: 1
             }
         );
+    }
+
+    /// The project's `Map.qml` is read by a name of its own in the file's
+    /// `.ljos` form, where `Map` is JavaScript's; the Qt import goes with it.
+    #[test]
+    fn a_type_named_as_a_global_is_imported_under_a_name_of_its_own() {
+        struct Map(qml_compat::ProjectName);
+        impl qml_compat::Locals for Map {
+            fn root(&self, _: &str) -> Option<qml_compat::Root> {
+                None
+            }
+            fn project_name(
+                &self,
+                from: Option<qml_compat::Imported<'_>>,
+                name: &str,
+            ) -> Option<qml_compat::ProjectName> {
+                (from.is_none() && name == "Map").then(|| self.0.clone())
+            }
+        }
+        let text = "import Ljos.Ui\nimport QtMultimedia\nItem { x: Map.N }\n";
+        assert_eq!(
+            qt_imports(
+                text,
+                &Map(qml_compat::ProjectName::File("Map.qml".to_owned()))
+            ),
+            QtImports::Lowered {
+                text: "import Ljos.Ui\nimport Ljos.Media\nimport { Map as MapItem } from \"./Map.qml\"\nItem { x: MapItem.N }\n".to_owned(),
+                edits: 3
+            }
+        );
+        let QtImports::NamedAsGlobal { why, at } =
+            qt_imports(text, &Map(qml_compat::ProjectName::Script))
+        else {
+            panic!("a script is not to be named otherwise");
+        };
+        assert!(why.contains("a script a `qmldir` lists"), "{why}");
+        assert_eq!(at, text.find("Map").unwrap());
     }
 
     /// `Ljos.Media` has no `MediaRecorder`: the import stays `QtMultimedia`'s

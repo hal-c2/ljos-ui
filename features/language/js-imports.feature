@@ -1,7 +1,8 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qtqml-javascript-imports.html
 #   https://doc.qt.io/qt-6/qtqml-javascript-resources.html
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen). They differ in one scenario, which says so:
+# "Imports that share a qualifier are all read through it".
 
 @qt-parity
 Feature: JavaScript files imported by name
@@ -590,6 +591,8 @@ Feature: JavaScript files imported by name
     A script with an `.import` of its own, a library, a module, and a script
     another script imports are given none of what the importer imports.
 
+    # As on Qt 6.12.1. Qt 6.11.2 reads the types of only the first directory: its keys are
+    # "5,5,2,3".
     Scenario: Imports that share a qualifier are all read through it
       Given the file "sub/Kind.qml":
         """qml

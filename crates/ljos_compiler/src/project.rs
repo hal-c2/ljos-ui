@@ -2101,6 +2101,44 @@ impl<'p, O: TypeOracle> Around<'p, O> {
         };
         qml_compat::root(&read_source(&path).ok()?)
     }
+
+    /// The name, with its extension, of the file that is the type `name` of
+    /// the directory `dir`, which the file `key` finds: `Map.qml`, or the
+    /// `Map.ui.qml` Qt Design Studio writes.
+    fn type_file(&self, key: &str, dir: &str, name: &str) -> Option<String> {
+        self.component_file(key, dir, name)
+            .or_else(|| self.component_file(key, dir, &format!("{name}.ui")))
+    }
+
+    /// [`type_file`](Self::type_file) of the file whose name without its
+    /// extension is `name`: as the project has it, else from the disk, as
+    /// [`root_beside`](Self::root_beside) reads.
+    fn component_file(&self, key: &str, dir: &str, name: &str) -> Option<String> {
+        let file = join(dir, name);
+        if self.front.stands_in(&file) {
+            return None;
+        }
+        let named = |path: &Path| Some(path.file_name()?.to_string_lossy().into_owned());
+        if let Some(path) = self.paths.get(&file) {
+            return named(path);
+        }
+        if self.front.has(&file) || self.sources.contains_key(&file) {
+            let ljos = self
+                .front
+                .summary(&file)
+                .is_some_and(|summary| summary.ljos);
+            let dialect = if ljos { Dialect::Ljos } else { Dialect::Qml };
+            return Some(dialect.file_name(name));
+        }
+        let path = match (self.paths.get(key), self.tree) {
+            (Some(path), _) if dir == project::directory(key) => {
+                on_disk(&path.parent()?.join(name))?
+            }
+            (_, Some(tree)) => on_disk(&tree.root.join(&file))?,
+            (_, None) => return None,
+        };
+        path.is_file().then(|| named(&path)).flatten()
+    }
 }
 
 impl<O: TypeOracle> qml_compat::Project for Around<'_, O> {
@@ -2188,6 +2226,39 @@ impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
             qml_compat::Imported::Dir(path) => join(&front.import_dir(self.key, path), name),
         };
         self.around.root_of(&*self.held, &file)
+    }
+
+    fn project_name(
+        &self,
+        from: Option<qml_compat::Imported<'_>>,
+        name: &str,
+    ) -> Option<qml_compat::ProjectName> {
+        use qml_compat::{Imported, ProjectName};
+
+        let front = self.around.front;
+        let of_module = |uri: &str| {
+            if front.module_script(uri, name).is_some() {
+                return Some(ProjectName::Script);
+            }
+            let file = front.module_type(uri, name)?;
+            (!front.stands_in(file)).then(|| ProjectName::Module(uri.to_owned()))
+        };
+        let dir = match from {
+            Some(Imported::Module(uri)) => return of_module(uri),
+            Some(Imported::Dir(path)) => front.import_dir(self.key, path),
+            None => project::directory(self.key).to_owned(),
+        };
+        if front.directory_script(&dir, name).is_some() {
+            return Some(ProjectName::Script);
+        }
+        if let Some(file) = self.around.type_file(self.key, &dir, name) {
+            return Some(ProjectName::File(file));
+        }
+        if from.is_some() {
+            return None;
+        }
+        let modules = front.modules_of(self.key);
+        modules.iter().find_map(|uri| of_module(uri))
     }
 
     fn unlisted(&self, uri: &str, name: &str) -> Option<Option<qml_compat::Root>> {

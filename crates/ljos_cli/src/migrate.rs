@@ -358,7 +358,7 @@ impl Migrate {
         }
         // Every file first: files that name one another are lowered
         // together, as a lowered run lowers them (`qml_compat::Lowering`).
-        let mut lowering = qml_compat::Lowering::new();
+        let mut lowering = qml_compat::Lowering::to_ljos();
         let mut shown = BTreeMap::new();
         // Every file asked for has its entry, one that could not be read
         // too: the report's count of files is of them all.
@@ -605,9 +605,9 @@ impl Migrate {
                             at,
                             also,
                         } => Some((*at, lacks(uri, ljos, name, also))),
-                        QtImports::Aliased { why, at } | QtImports::FoundFirst { why, at } => {
-                            Some((*at, why.clone()))
-                        }
+                        QtImports::Aliased { why, at }
+                        | QtImports::FoundFirst { why, at }
+                        | QtImports::NamedAsGlobal { why, at } => Some((*at, why.clone())),
                     };
                     if let Some((at, why)) = stays {
                         kept += 1;

@@ -242,6 +242,35 @@ fn types_of_a_module_the_project_describes_resolve_through_its_qmldir() {
     );
 }
 
+/// A script a `qmldir` lists is the project's by the name it is listed
+/// under, for a module and for a directory imported by its path: a `.ljos`
+/// file that reads JavaScript's `Map` is told of it.
+#[test]
+fn a_script_a_qmldir_lists_is_known_by_its_name() {
+    let script = "function road() { return 1 }\n";
+    for (qmldir, import) in [
+        ("module Lib\nMap 1.0 map.js\n", "import Lib"),
+        ("Map 1.0 map.js\n", "import \"Lib\""),
+    ] {
+        let main =
+            format!("import Ljos.Ui\n{import}\nItem {{ property bool a: Map.name === \"\" }}\n");
+        let codes = |files: &[(&str, &str)]| {
+            let dir = project(files);
+            let diagnostics = run(dir.path(), &["Main.ljos"], false);
+            with_code(&diagnostics, "global-shadow").len()
+        };
+        let listed = [
+            ("Lib/qmldir", qmldir),
+            ("Lib/map.js", script),
+            ("Main.ljos", main.as_str()),
+        ];
+        assert_eq!(codes(&listed), 1, "{import}");
+        let other = qmldir.replace("Map", "Plan");
+        let unlisted = [("Lib/qmldir", other.as_str()), listed[1], listed[2]];
+        assert_eq!(codes(&unlisted), 0, "{import}");
+    }
+}
+
 #[test]
 fn unreadable_file_is_an_io_diagnostic() {
     let dir = project(&[]);

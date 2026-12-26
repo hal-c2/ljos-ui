@@ -2,7 +2,7 @@
 #   https://doc.qt.io/qt-6/qtqml-modules-qmldir.html (Declaring a JavaScript resource)
 #   https://doc.qt.io/qt-6/qtqml-javascript-imports.html
 #   https://github.com/hal-c2/ljos-ui/issues/1892
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A script a qmldir lists is known by the name it is listed under
