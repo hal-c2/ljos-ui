@@ -142,6 +142,44 @@ pub(super) fn construct(arena: &mut Arena, class: Web) -> Option<Sig> {
     })
 }
 
+/// The methods of a `Uint8Array`, as lib.es2024 gives them.
+const BYTES_METHODS: &[&str] = &[
+    "at",
+    "copyWithin",
+    "entries",
+    "every",
+    "fill",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "forEach",
+    "includes",
+    "indexOf",
+    "join",
+    "keys",
+    "lastIndexOf",
+    "map",
+    "reduce",
+    "reduceRight",
+    "reverse",
+    "set",
+    "slice",
+    "some",
+    "sort",
+    "subarray",
+    "toLocaleString",
+    "toReversed",
+    "toSorted",
+    "toString",
+    "valueOf",
+    "values",
+    "with",
+];
+/// An `ArrayBuffer`'s.
+const BUFFER_METHODS: &[&str] = &["resize", "slice", "transfer", "transferToFixedLength"];
+
 /// What a class has of its own: `AbortSignal.timeout`, `Response.error`.
 pub(super) fn static_member(arena: &mut Arena, class: Web, name: &str) -> Option<Ty> {
     let found = match (class, name) {
@@ -149,6 +187,10 @@ pub(super) fn static_member(arena: &mut Arena, class: Web, name: &str) -> Option
         (Web::AbortSignal, "any") => "any",
         (Web::AbortSignal, "abort") => "abort",
         (Web::Response, "error") => "error",
+        (Web::ArrayBuffer, "isView") => "isView",
+        (Web::Uint8Array, "BYTES_PER_ELEMENT") => return Some(Ty::NUMBER),
+        (Web::Uint8Array, "from") => "from",
+        (Web::Uint8Array, "of") => "of",
         _ => return None,
     };
     Some(arena.intern(Kind::Method(
@@ -171,6 +213,23 @@ pub(super) fn static_sig(arena: &mut Arena, class: Web, name: &str) -> Option<Si
             let reply = web(arena, Web::Response);
             sig(vec![], reply)
         }
+        // DECISION: what it tells of its argument (`arg is ArrayBufferView`)
+        // is not said.
+        (Web::ArrayBuffer, "isView") => sig(vec![param("value", Ty::UNKNOWN)], Ty::BOOLEAN),
+        // DECISION: what it is made from, an array-like or what is gone
+        // over, is let by, and so is what the callback is given of it.
+        (Web::Uint8Array, "from") => {
+            let map = arena.function(sig(
+                vec![param("value", Ty::ERROR), param("index", Ty::NUMBER)],
+                Ty::NUMBER,
+            ));
+            let made = web(arena, class);
+            sig(vec![param("from", Ty::ERROR), optional("map", map)], made)
+        }
+        (Web::Uint8Array, "of") => Sig {
+            rest: Some(Ty::NUMBER),
+            ..sig(vec![], web(arena, class))
+        },
         _ => return None,
     })
 }
@@ -195,7 +254,12 @@ pub(super) fn member(arena: &mut Arena, receiver: Ty, class: Web, name: &str) ->
         (Web::DOMException, "name" | "message") => Some(Ty::STRING),
         (Web::DOMException, "code") => Some(Ty::NUMBER),
         (Web::ArrayBuffer | Web::Uint8Array, "byteLength") => Some(Ty::NUMBER),
-        (Web::Uint8Array, "length") => Some(Ty::NUMBER),
+        (Web::ArrayBuffer, "maxByteLength") => Some(Ty::NUMBER),
+        (Web::ArrayBuffer, "detached" | "resizable") => Some(Ty::BOOLEAN),
+        (Web::Uint8Array, "length" | "byteOffset" | "BYTES_PER_ELEMENT") => Some(Ty::NUMBER),
+        // DECISION: let by, as lib's is an `ArrayBuffer` or a
+        // `SharedArrayBuffer`, by what the array was made from.
+        (Web::Uint8Array, "buffer") => Some(Ty::ERROR),
         (Web::DisposableStack | Web::AsyncDisposableStack, "disposed") => Some(Ty::BOOLEAN),
         _ => None,
     };
@@ -221,6 +285,8 @@ pub(super) fn member(arena: &mut Arena, receiver: Ty, class: Web, name: &str) ->
         (Web::DisposableStack | Web::AsyncDisposableStack, "move") => "move",
         (Web::DisposableStack, "dispose") => "dispose",
         (Web::AsyncDisposableStack, "disposeAsync") => "disposeAsync",
+        (Web::Uint8Array, _) => BYTES_METHODS.iter().find(|known| **known == name)?,
+        (Web::ArrayBuffer, _) => BUFFER_METHODS.iter().find(|known| **known == name)?,
         _ => return None,
     };
     Some(arena.intern(Kind::Method(receiver, Method::Web(class, found))))
@@ -238,8 +304,14 @@ pub(super) fn readonly(class: Web, name: &str) -> bool {
         Web::AbortController => name == "signal",
         Web::AbortSignal => matches!(name, "aborted" | "reason"),
         Web::DOMException => matches!(name, "name" | "message" | "code"),
-        Web::ArrayBuffer => name == "byteLength",
-        Web::Uint8Array => matches!(name, "byteLength" | "length"),
+        Web::ArrayBuffer => matches!(
+            name,
+            "byteLength" | "detached" | "maxByteLength" | "resizable"
+        ),
+        Web::Uint8Array => matches!(
+            name,
+            "BYTES_PER_ELEMENT" | "buffer" | "byteLength" | "byteOffset" | "length"
+        ),
         Web::DisposableStack | Web::AsyncDisposableStack => name == "disposed",
         Web::Headers => false,
     }
@@ -323,6 +395,115 @@ pub(super) fn method_sig(arena: &mut Arena, class: Web, name: &str) -> Option<Si
             let done = promise(arena, Ty::VOID);
             sig(vec![], done)
         }
+        (Web::Uint8Array, _) => return bytes_sig(arena, name),
+        (Web::ArrayBuffer, "slice") => {
+            let made = web(arena, class);
+            sig(
+                vec![optional("start", Ty::NUMBER), optional("end", Ty::NUMBER)],
+                made,
+            )
+        }
+        (Web::ArrayBuffer, "resize") => sig(vec![optional("length", Ty::NUMBER)], Ty::VOID),
+        (Web::ArrayBuffer, "transfer" | "transferToFixedLength") => {
+            let made = web(arena, class);
+            sig(vec![optional("length", Ty::NUMBER)], made)
+        }
+        _ => return None,
+    })
+}
+
+/// `method_sig` of a `Uint8Array`: an array of numbers' own, but that what
+/// it makes is a `Uint8Array` again.
+fn bytes_sig(arena: &mut Arena, name: &str) -> Option<Sig> {
+    let bytes = web(arena, Web::Uint8Array);
+    let maybe = arena.or(Ty::NUMBER, Ty::UNDEFINED);
+    let each = |arena: &mut Arena, ret: Ty| {
+        let given = vec![
+            param("value", Ty::NUMBER),
+            param("index", Ty::NUMBER),
+            param("array", bytes),
+        ];
+        let each = arena.function(sig(given, ret));
+        vec![param("callback", each)]
+    };
+    let from = || optional("start", Ty::NUMBER);
+    let to = || optional("end", Ty::NUMBER);
+    Some(match name {
+        "at" => sig(vec![param("index", Ty::NUMBER)], maybe),
+        "copyWithin" => sig(
+            vec![
+                param("target", Ty::NUMBER),
+                param("start", Ty::NUMBER),
+                to(),
+            ],
+            bytes,
+        ),
+        "entries" => {
+            let entry = arena.pair(Ty::NUMBER, Ty::NUMBER);
+            sig(vec![], arena.iterator("ArrayIterator", entry))
+        }
+        "keys" | "values" => sig(vec![], arena.iterator("ArrayIterator", Ty::NUMBER)),
+        "every" | "some" => sig(each(arena, Ty::UNKNOWN), Ty::BOOLEAN),
+        "filter" => sig(each(arena, Ty::UNKNOWN), bytes),
+        "find" | "findLast" => sig(each(arena, Ty::UNKNOWN), maybe),
+        "findIndex" | "findLastIndex" => sig(each(arena, Ty::UNKNOWN), Ty::NUMBER),
+        "forEach" => sig(each(arena, Ty::VOID), Ty::VOID),
+        "map" => sig(each(arena, Ty::NUMBER), bytes),
+        "fill" => sig(vec![param("value", Ty::NUMBER), from(), to()], bytes),
+        "includes" | "indexOf" | "lastIndexOf" => sig(
+            vec![
+                param("value", Ty::NUMBER),
+                optional("fromIndex", Ty::NUMBER),
+            ],
+            if name == "includes" {
+                Ty::BOOLEAN
+            } else {
+                Ty::NUMBER
+            },
+        ),
+        "join" => sig(vec![optional("separator", Ty::STRING)], Ty::STRING),
+        "reverse" | "toReversed" | "valueOf" => sig(vec![], bytes),
+        "set" => {
+            let numbers = arena.array(Ty::NUMBER, true);
+            let from = arena.or(numbers, bytes);
+            sig(
+                vec![param("from", from), optional("offset", Ty::NUMBER)],
+                Ty::VOID,
+            )
+        }
+        "slice" | "subarray" => sig(vec![from(), to()], bytes),
+        "sort" | "toSorted" => {
+            let given = vec![param("a", Ty::NUMBER), param("b", Ty::NUMBER)];
+            let compare = arena.function(sig(given, Ty::NUMBER));
+            sig(vec![optional("compare", compare)], bytes)
+        }
+        "toLocaleString" => return Some(super::builtins::to_locale(arena)),
+        "toString" => sig(vec![], Ty::STRING),
+        "with" => sig(
+            vec![param("index", Ty::NUMBER), param("value", Ty::NUMBER)],
+            bytes,
+        ),
+        // An array of numbers' `reduce`, as a value: a call of it is typed
+        // by `Checker::reduce`.
+        "reduce" | "reduceRight" => {
+            let u = arena.param("U", 0, Ty::ERROR);
+            let callback = arena.function(sig(
+                vec![
+                    param("previousValue", u),
+                    param("currentValue", Ty::NUMBER),
+                    param("currentIndex", Ty::NUMBER),
+                    param("array", bytes),
+                ],
+                u,
+            ));
+            Sig {
+                generics: Box::new([u]),
+                ..sig(
+                    vec![param("callback", callback), optional("initialValue", u)],
+                    u,
+                )
+            }
+        }
         _ => return None,
     })
 }
@@ -391,6 +572,21 @@ fn held(name: &str, ty: Ty) -> Field {
         optional: false,
         ..field(name, ty)
     }
+}
+
+/// lib.es2015.iterable's `Iterable<T>`, `T` being `each`.
+pub(super) fn iterable(arena: &mut Arena, each: Ty) -> Ty {
+    let ret = arena.intern(Kind::Iterator {
+        yields: each,
+        asynchronous: false,
+        class: None,
+    });
+    let goes = arena.function(sig(vec![], ret));
+    let shape = arena.intern(Kind::Record(Box::new([Field {
+        symbol: true,
+        ..held(super::expr::ITERATOR, goes)
+    }])));
+    arena.interface(shape, "Iterable")
 }
 
 /// lib.es2020.promise's `PromiseFulfilledResult<T>`: a promise

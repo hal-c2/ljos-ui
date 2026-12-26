@@ -1764,10 +1764,14 @@ pub(crate) enum Kind {
         asynchronous: bool,
     },
     /// `Iterator<Y>`, `AsyncIterator<Y>` where `asynchronous`: what goes
-    /// over a value, giving `yields` one by one.
+    /// over a value, giving `yields` one by one. `class` is the one of lib's
+    /// that an array's, a string's or a `Map`'s own method makes
+    /// (`ArrayIterator`), or `IterableIterator`: those are gone over
+    /// themselves, which a plain `Iterator` is not.
     Iterator {
         yields: Ty,
         asynchronous: bool,
+        class: Option<&'static str>,
     },
     /// An object of a class of the web's: a `Response`, a `Headers`.
     Web(Web),
@@ -1883,6 +1887,17 @@ pub(crate) struct Arena {
     primitive_members: HashMap<(Ty, &'static str), Ty>,
     /// The names `primitive_members` has made.
     primitive_wanted: Vec<&'static str>,
+    /// The types of the library's own with no type parameter in them made
+    /// so far, as `arrays` are: a `Map`, a `Promise`, the web's, `Math`.
+    libraries: Vec<Ty>,
+    /// The names object types made so far have fields of.
+    named: Vec<Box<str>>,
+    /// `named`, to look one up in.
+    named_once: HashSet<Box<str>>,
+    /// Each member of `libraries`' that `named` names, as
+    /// `builtins::library_member_value` types it, made as `array_members`
+    /// are and for the same reason.
+    library_members: HashMap<Ty, Vec<(Box<str>, Ty)>>,
     /// `() => string`: any object's `toString`, made with the arena for
     /// `Checker::takes`, which makes no type.
     to_string: Ty,
@@ -1995,6 +2010,10 @@ impl Arena {
             array_members: HashMap::new(),
             primitive_members: HashMap::new(),
             primitive_wanted: Vec::new(),
+            libraries: Vec::new(),
+            named: Vec::new(),
+            named_once: HashSet::new(),
+            library_members: HashMap::new(),
             to_string: Ty::ERROR,
             object_given: Vec::new(),
             values_of: Vec::new(),
@@ -2152,9 +2171,10 @@ impl Arena {
     }
 
     /// Makes the members of `ty`'s that some object type wants, if it is
-    /// an array, or each array's member `ty` is the first object type to
-    /// want, if it is one. Only an array with no type parameter: `map`'s
-    /// `U[]` has a `map` of its own, and so on without end.
+    /// an array or of the library's own, or each one's member `ty` is the
+    /// first object type to want, if it is one. Only of a type with no type
+    /// parameter: `map`'s `U[]` has a `map` of its own, and so on without
+    /// end.
     fn make_array_members(&mut self, ty: Ty, generic: bool) {
         match self.kind(ty) {
             Kind::Array { .. } if !generic => {
@@ -2163,6 +2183,14 @@ impl Arena {
                 let mut at = 0;
                 while let Some(&name) = self.wanted.get(at) {
                     self.make_array_member(ty, name);
+                    at += 1;
+                }
+            }
+            Kind::Map { .. } | Kind::Promise(_) | Kind::Web(_) | Kind::Global(_) if !generic => {
+                self.libraries.push(ty);
+                let mut at = 0;
+                while let Some(name) = self.named.get(at).cloned() {
+                    self.make_library_member(ty, &name);
                     at += 1;
                 }
             }
@@ -2180,6 +2208,22 @@ impl Arena {
                     .filter_map(|field| super::builtins::primitive_method_name(&field.name))
                     .filter(|name| !self.primitive_wanted.contains(name))
                     .collect();
+                let named: Vec<Box<str>> = fields
+                    .iter()
+                    .filter(|field| !field.symbol && !self.named_once.contains(&field.name))
+                    .map(|field| field.name.clone())
+                    .collect();
+                for name in named {
+                    if !self.named_once.insert(name.clone()) {
+                        continue;
+                    }
+                    self.named.push(name.clone());
+                    let mut at = 0;
+                    while let Some(&library) = self.libraries.get(at) {
+                        self.make_library_member(library, &name);
+                        at += 1;
+                    }
+                }
                 for name in primitive {
                     if self.primitive_wanted.contains(&name) {
                         continue;
@@ -2218,6 +2262,29 @@ impl Arena {
                 .or_default()
                 .push((name, member));
         }
+    }
+
+    fn make_library_member(&mut self, library: Ty, name: &str) {
+        if self.member_of_library(library, name).is_some() {
+            return;
+        }
+        if let Some(member) = super::builtins::library_member_value(self, library, name) {
+            self.library_members
+                .entry(library)
+                .or_default()
+                .push((name.into(), member));
+        }
+    }
+
+    /// `library.name`, of a `Map`, a `Promise`, an object of the web's or a
+    /// global with no type parameter in it, a method as the function it is
+    /// as a value, where an object type made so far has a field `name`.
+    pub(crate) fn member_of_library(&self, library: Ty, name: &str) -> Option<Ty> {
+        let members = self.library_members.get(&library)?;
+        members
+            .iter()
+            .find(|(member, _)| **member == *name)
+            .map(|(_, ty)| *ty)
     }
 
     /// The method `name` of the primitive `receiver` (`Ty::STRING`,
@@ -3166,11 +3233,13 @@ impl Arena {
             Kind::Iterator {
                 yields,
                 asynchronous,
+                class,
             } => {
                 let yields = self.substitute_under(yields, with, bound);
                 self.intern(Kind::Iterator {
                     yields,
                     asynchronous,
+                    class,
                 })
             }
             Kind::Function(sig) => {
@@ -3715,6 +3784,24 @@ impl Arena {
 
     pub(crate) fn array(&mut self, elem: Ty, readonly: bool) -> Ty {
         self.intern(Kind::Array { elem, readonly })
+    }
+
+    /// `[first, second]`, as a `Map` gives its keys and values.
+    pub(crate) fn pair(&mut self, first: Ty, second: Ty) -> Ty {
+        let elem = |ty| Elem {
+            ty,
+            place: Place::Required,
+        };
+        self.tuple(vec![elem(first), elem(second)], false)
+    }
+
+    /// The iterator of lib's `class` that gives `yields`.
+    pub(crate) fn iterator(&mut self, class: &'static str, yields: Ty) -> Ty {
+        self.intern(Kind::Iterator {
+            yields,
+            asynchronous: false,
+            class: Some(class),
+        })
     }
 
     /// The tuple of `elems`: an array where it is only a rest element.
@@ -4555,13 +4642,14 @@ impl Arena {
             Kind::Iterator {
                 yields,
                 asynchronous,
+                class,
             } => format!(
                 "{}<{}>",
-                if *asynchronous {
+                class.unwrap_or(if *asynchronous {
                     "AsyncIterator"
                 } else {
                     "Iterator"
-                },
+                }),
                 self.display(*yields, object)
             ),
             Kind::Generator {

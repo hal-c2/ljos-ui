@@ -1,14 +1,14 @@
 //! What a script of a file in Ljós's API may use that is not QML's: the
-//! built-ins TYPES.md lists, and nothing else.
+//! members TypeScript's es2024 library gives the built-ins, with the types
+//! it gives them. A member whose type the checker cannot say yet is let by
+//! (`Ty::ERROR`, or one of the `UNTYPED` lists): "has no member of that
+//! name" is said only of what the library has not.
 //!
-//! DECISION: only the read-only array methods TYPES.md lists, and
-//! `forEach`, exist on a readonly array (`findIndex` and the rest are not in
-//! the API); a mutable one (`T[]`) adds the mutators. What a method makes
-//! from an array (`map`, `filter`, `slice`, `concat`, `splice`) is a new
-//! `T[]`, as TypeScript's lib types it, whatever the array it is made from. The callbacks of `filter`,
-//! `find`, `some` and `every` return a boolean: the subset has no
-//! truthiness. `String.prototype.arg` is Qt's, and takes a string, a
-//! number or a boolean.
+//! A readonly array has the methods that leave it as it is, and a mutable
+//! one (`T[]`) the mutators too. What a method makes from an array (`map`,
+//! `filter`, `slice`, `concat`, `splice`, `toSorted`) is a new `T[]`,
+//! whatever the array it is made from. `String.prototype.arg` is Qt's, and
+//! takes a string, a number or a boolean.
 
 use super::ty::{Arena, Global, Kind, Method, Param, Sig, Ty, Web};
 
@@ -40,9 +40,9 @@ const MATH_CONSTANTS: &[&str] = &[
 ];
 /// `Math`'s functions of one number.
 const MATH_UNARY: &[&str] = &[
-    "abs", "acos", "acosh", "asin", "asinh", "atan", "atanh", "cbrt", "ceil", "cos", "cosh", "exp",
-    "expm1", "floor", "fround", "log", "log10", "log1p", "log2", "round", "sign", "sin", "sinh",
-    "sqrt", "tan", "tanh", "trunc",
+    "abs", "acos", "acosh", "asin", "asinh", "atan", "atanh", "cbrt", "ceil", "clz32", "cos",
+    "cosh", "exp", "expm1", "floor", "fround", "log", "log10", "log1p", "log2", "round", "sign",
+    "sin", "sinh", "sqrt", "tan", "tanh", "trunc",
 ];
 const NUMBER_CONSTANTS: &[&str] = &[
     "EPSILON",
@@ -55,12 +55,38 @@ const NUMBER_CONSTANTS: &[&str] = &[
     "POSITIVE_INFINITY",
 ];
 const CONSOLE: &[&str] = &["log", "warn", "error"];
-/// `Object`'s functions a script of Ljós's API calls. DECISION: those that
-/// read or copy an object's own fields; the ones that reach its prototype
-/// or describe its properties (`create`, `defineProperty`,
-/// `getPrototypeOf`) are JavaScript's, not the subset's, and
-/// `fromEntries` waits for the checker's tuples.
-const OBJECT_STATICS: &[&str] = &["keys", "values", "entries", "freeze", "assign", "is"];
+/// `Object`'s functions the checker types.
+const OBJECT_STATICS: &[&str] = &[
+    "assign",
+    "entries",
+    "freeze",
+    "getOwnPropertyNames",
+    "hasOwn",
+    "is",
+    "isExtensible",
+    "isFrozen",
+    "isSealed",
+    "keys",
+    "values",
+];
+/// The rest of them. DECISION: those that reach an object's prototype or
+/// describe its properties take and give `any` in TypeScript's library,
+/// and what `fromEntries` and `groupBy` make is not typed here yet: they
+/// are let by.
+const OBJECT_STATICS_UNTYPED: &[&str] = &[
+    "create",
+    "defineProperties",
+    "defineProperty",
+    "fromEntries",
+    "getOwnPropertyDescriptor",
+    "getOwnPropertyDescriptors",
+    "getOwnPropertySymbols",
+    "getPrototypeOf",
+    "groupBy",
+    "preventExtensions",
+    "seal",
+    "setPrototypeOf",
+];
 /// `Promise`'s functions, ES2024's: what each takes and gives hangs on its
 /// argument or type argument, so the checker types them at the call
 /// (`Checker::promise_static`).
@@ -80,6 +106,20 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
         arena.intern(Kind::Method(Ty::VOID, Method::Static(global, name)))
     };
     match global {
+        // Its type is not modelled: let by.
+        Global::Number
+        | Global::String
+        | Global::Map
+        | Global::Array
+        | Global::Object
+        | Global::Promise
+        | Global::Class(_)
+            if name == "prototype" =>
+        {
+            Some(Ty::ERROR)
+        }
+        Global::Map if name == "groupBy" => Some(Ty::ERROR),
+        Global::Object if OBJECT_STATICS_UNTYPED.contains(&name) => Some(Ty::ERROR),
         Global::Math if MATH_CONSTANTS.contains(&name) => Some(Ty::NUMBER),
         Global::Math => {
             let found = MATH_UNARY
@@ -102,7 +142,12 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
             .find(|known| *known == name)?;
             Some(method(arena, found))
         }
-        Global::String => (name == "fromCharCode").then(|| method(arena, "fromCharCode")),
+        Global::String => {
+            let found = ["fromCharCode", "fromCodePoint", "raw"]
+                .into_iter()
+                .find(|known| *known == name)?;
+            Some(method(arena, found))
+        }
         Global::Console => {
             let found = CONSOLE.iter().find(|known| **known == name)?;
             Some(method(arena, found))
@@ -142,6 +187,7 @@ pub(super) fn global_constant(global: Global, name: &str) -> bool {
     match global {
         Global::Math => MATH_CONSTANTS.contains(&name),
         Global::Number => NUMBER_CONSTANTS.contains(&name),
+        Global::Class(Web::Uint8Array) => name == "BYTES_PER_ELEMENT",
         _ => false,
     }
 }
@@ -229,16 +275,26 @@ pub(super) enum Primitive {
 }
 
 const STRING_METHODS: &[&str] = &[
+    "anchor",
     "arg",
     "at",
+    "big",
+    "blink",
+    "bold",
     "charAt",
     "charCodeAt",
     "codePointAt",
     "concat",
     "endsWith",
+    "fixed",
+    "fontcolor",
+    "fontsize",
     "includes",
     "indexOf",
+    "isWellFormed",
+    "italics",
     "lastIndexOf",
+    "link",
     "localeCompare",
     "normalize",
     "padEnd",
@@ -246,18 +302,35 @@ const STRING_METHODS: &[&str] = &[
     "repeat",
     "replace",
     "replaceAll",
+    "search",
     "slice",
+    "small",
     "split",
     "startsWith",
+    "strike",
+    "sub",
+    "substr",
     "substring",
+    "sup",
+    "toLocaleLowerCase",
+    "toLocaleUpperCase",
     "toLowerCase",
     "toString",
     "toUpperCase",
+    "toWellFormed",
     "trim",
     "trimEnd",
+    "trimLeft",
+    "trimRight",
     "trimStart",
 ];
-const NUMBER_METHODS: &[&str] = &["toFixed", "toLocaleString", "toPrecision", "toString"];
+const NUMBER_METHODS: &[&str] = &[
+    "toExponential",
+    "toFixed",
+    "toLocaleString",
+    "toPrecision",
+    "toString",
+];
 
 /// What `value.name` is on a string, a number or a boolean.
 pub(super) fn primitive_member(
@@ -319,8 +392,33 @@ pub(super) fn primitive_member_values(arena: &mut Arena, name: &'static str) -> 
 }
 
 pub(super) const ARRAY_READ: &[&str] = &[
-    "concat", "every", "filter", "find", "forEach", "includes", "indexOf", "join", "map", "reduce",
-    "slice", "some",
+    "at",
+    "concat",
+    "entries",
+    "every",
+    "filter",
+    "find",
+    "findIndex",
+    "findLast",
+    "findLastIndex",
+    "flat",
+    "flatMap",
+    "forEach",
+    "includes",
+    "indexOf",
+    "join",
+    "keys",
+    "lastIndexOf",
+    "map",
+    "reduce",
+    "reduceRight",
+    "slice",
+    "some",
+    "toReversed",
+    "toSorted",
+    "toSpliced",
+    "values",
+    "with",
 ];
 /// The string keys lib.es2024 gives every array, a readonly one too, as
 /// tsc 7.0.2's `keyof readonly unknown[]` lists them: `keyof` of an array
@@ -378,60 +476,9 @@ pub(super) const ARRAY_WRITE: &[&str] = &[
 /// rest are typed ([`OBJECT_MEMBERS`]).
 pub(super) const OBJECT_UNTYPED: &[&str] = &["constructor"];
 
-/// [`OBJECT_UNTYPED`], of the members TypeScript's library gives an array.
-pub(super) const ARRAY_UNTYPED: &[&str] = &[
-    "at",
-    "entries",
-    "findIndex",
-    "findLast",
-    "findLastIndex",
-    "flat",
-    "flatMap",
-    "keys",
-    "lastIndexOf",
-    "reduceRight",
-    "toReversed",
-    "toSorted",
-    "toSpliced",
-    "values",
-    "with",
-];
-
-/// Whether `name` is a member every array has that the checker gives no
-/// type: [`ARRAY_UNTYPED`] and [`OBJECT_UNTYPED`].
-pub(super) fn untyped_array_member(name: &str) -> bool {
-    ARRAY_UNTYPED.contains(&name) || OBJECT_UNTYPED.contains(&name)
-}
-
-/// [`OBJECT_UNTYPED`], of a string's.
-pub(super) const STRING_UNTYPED: &[&str] = &[
-    "anchor",
-    "big",
-    "blink",
-    "bold",
-    "fixed",
-    "fontcolor",
-    "fontsize",
-    "isWellFormed",
-    "italics",
-    "link",
-    "match",
-    "matchAll",
-    "search",
-    "small",
-    "strike",
-    "sub",
-    "substr",
-    "sup",
-    "toLocaleLowerCase",
-    "toLocaleUpperCase",
-    "toWellFormed",
-    "trimLeft",
-    "trimRight",
-];
-
-/// [`OBJECT_UNTYPED`], of a number's.
-pub(super) const NUMBER_UNTYPED: &[&str] = &["toExponential"];
+/// [`OBJECT_UNTYPED`], of a string's: what they give is a regular
+/// expression's.
+pub(super) const STRING_UNTYPED: &[&str] = &["match", "matchAll"];
 
 /// [`OBJECT_UNTYPED`], of a function's: the rest are [`function_member`]'s.
 pub(super) const FUNCTION_UNTYPED: &[&str] =
@@ -472,7 +519,7 @@ pub(super) fn array_to_locale(arena: &mut Arena) -> Ty {
 /// `(locales?: string | readonly string[], options?) => string`.
 ///
 /// DECISION: the options are lib's `Intl`, which has no types here.
-fn to_locale(arena: &mut Arena) -> Sig {
+pub(super) fn to_locale(arena: &mut Arena) -> Sig {
     let several = arena.array(Ty::STRING, true);
     let locales = arena.or(Ty::STRING, several);
     sig(
@@ -559,8 +606,24 @@ pub(super) fn array_member_value(
     Some(arena.function(sig))
 }
 
-/// A `Map`'s members the checker gives no type.
-pub(super) const MAP_UNTYPED: &[&str] = &["entries", "forEach", "keys", "values"];
+/// The member `name` of `receiver`, a `Map`, a `Promise`, an object of the
+/// web's or a global, a method as the function it is as a value: what
+/// `Checker::takes` holds it to where an object type is wanted.
+pub(super) fn library_member_value(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
+    let found = match *arena.kind(receiver) {
+        Kind::Map { .. } => map_member(arena, receiver, name),
+        Kind::Promise(_) => super::web::promise_member(arena, receiver, name),
+        Kind::Web(class) => super::web::member(arena, receiver, class, name),
+        Kind::Global(global) => global_member(arena, global, name),
+        _ => None,
+    }?;
+    let Kind::Method(receiver, method) = *arena.kind(found) else {
+        return Some(found);
+    };
+    // One with no signature is let by, as a call of it is.
+    let sig = value_sig(arena, receiver, method);
+    Some(sig.map_or(Ty::ERROR, |sig| arena.function(sig)))
+}
 
 /// A generator's members, none of which the checker gives a type.
 pub(super) const GENERATOR_UNTYPED: &[&str] = &["next", "return", "throw"];
@@ -572,15 +635,13 @@ pub(super) const ITERATOR_UNTYPED: &[&str] = &[
     "toArray",
 ];
 
-const MAP_METHODS: &[&str] = &["clear", "delete", "get", "has", "set"];
+const MAP_METHODS: &[&str] = &[
+    "clear", "delete", "entries", "forEach", "get", "has", "keys", "set", "values",
+];
 
 /// The names of a `Map`'s members.
 pub(super) fn map_names() -> impl Iterator<Item = &'static str> {
-    ["size"]
-        .iter()
-        .chain(MAP_METHODS)
-        .chain(MAP_UNTYPED)
-        .copied()
+    ["size"].iter().chain(MAP_METHODS).copied()
 }
 
 pub(super) fn map_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
@@ -597,7 +658,7 @@ pub(super) fn map_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<
 pub(super) fn typed_at_call(method: Method) -> bool {
     matches!(
         method,
-        Method::Array("map" | "reduce" | "filter")
+        Method::Array("map" | "flatMap" | "reduce" | "reduceRight" | "filter" | "flat")
             | Method::Promise(_)
             | Method::Static(Global::Array, "from" | "of")
             | Method::Static(Global::Object, "values" | "entries" | "freeze" | "assign")
@@ -606,6 +667,7 @@ pub(super) fn typed_at_call(method: Method) -> bool {
                 Web::DisposableStack | Web::AsyncDisposableStack,
                 "use" | "adopt"
             )
+            | Method::Web(Web::Uint8Array, "reduce" | "reduceRight")
     )
 }
 
@@ -655,10 +717,26 @@ pub(super) fn value_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opti
                     let made = arena.array(s, false);
                     generic(vec![s], vec![param("predicate", predicate)], None, made)
                 }
+                // `flatMap<U>(callback: (…) => U | readonly U[]): U[]`
+                "flatMap" => {
+                    let u = arena.param("U", 0, any);
+                    let several = arena.array(u, true);
+                    let either = arena.or(u, several);
+                    let callback = each(arena, param("value", elem), either);
+                    let made = arena.array(u, false);
+                    generic(vec![u], vec![param("callback", callback)], None, made)
+                }
+                // DECISION: what is flat of an array hangs on the depth
+                // (lib's `FlatArray<A, D>`), which a function read as a
+                // value cannot say (`Checker::flat` does at the call).
+                "flat" => {
+                    let made = arena.array(any, false);
+                    sig(vec![optional("depth", Ty::NUMBER)], None, made)
+                }
                 // `reduce<U>(callbackfn: (previousValue: U, currentValue: T,
                 // currentIndex: number, array: T[]) => U, initialValue: U): U`,
                 // and its overloads of `T` with no initial value.
-                "reduce" => {
+                "reduce" | "reduceRight" => {
                     let u = arena.param("U", 0, any);
                     let callback = arena.function(sig(
                         vec![
@@ -680,10 +758,9 @@ pub(super) fn value_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opti
                 _ => return None,
             }
         }
-        // What `Checker::array_from` takes: an array or a string.
+        // What `Checker::array_from` takes is whatever is gone over.
         Method::Static(Global::Array, "from") => {
-            let items = arena.array(any, true);
-            let items = arena.or(items, Ty::STRING);
+            let iterable = super::web::iterable(arena, any);
             let mapfn = arena.function(sig(
                 vec![param("v", any), param("k", Ty::NUMBER)],
                 None,
@@ -691,7 +768,7 @@ pub(super) fn value_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opti
             ));
             let made = arena.array(any, false);
             sig(
-                vec![param("arrayLike", items), optional("mapfn", mapfn)],
+                vec![param("iterable", iterable), optional("mapfn", mapfn)],
                 None,
                 made,
             )
@@ -835,6 +912,12 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
         Method::Static(Global::Number, _) => {
             sig(vec![param("value", Ty::UNKNOWN)], None, Ty::BOOLEAN)
         }
+        // DECISION: the template it is the tag of is let by.
+        Method::Static(Global::String, "raw") => sig(
+            vec![param("template", Ty::ERROR)],
+            Some(Ty::ERROR),
+            Ty::STRING,
+        ),
         Method::Static(Global::String, _) => sig(vec![], Some(Ty::NUMBER), Ty::STRING),
         Method::Static(Global::Console, _) => sig(vec![], Some(Ty::UNKNOWN), Ty::VOID),
         // What it narrows its argument to is the checker's (`facts`).
@@ -857,6 +940,22 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
             None,
             arena.array(Ty::STRING, false),
         ),
+        Method::Static(Global::Object, "getOwnPropertyNames") => sig(
+            vec![param("o", Ty::ERROR)],
+            None,
+            arena.array(Ty::STRING, false),
+        ),
+        Method::Static(Global::Object, "hasOwn") => {
+            let key = arena.union([Ty::STRING, Ty::NUMBER, Ty::SYMBOL]);
+            sig(
+                vec![param("o", Ty::OBJECT), param("v", key)],
+                None,
+                Ty::BOOLEAN,
+            )
+        }
+        Method::Static(Global::Object, "isFrozen" | "isSealed" | "isExtensible") => {
+            sig(vec![param("o", Ty::ERROR)], None, Ty::BOOLEAN)
+        }
         Method::Static(Global::Object, "is") => sig(
             vec![param("a", Ty::UNKNOWN), param("b", Ty::UNKNOWN)],
             None,
@@ -897,7 +996,26 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 "indexOf" | "lastIndexOf" => {
                     sig(vec![string("search"), maybe("position")], None, Ty::NUMBER)
                 }
-                "localeCompare" => sig(vec![string("other")], None, Ty::NUMBER),
+                "localeCompare" => {
+                    let locale = to_locale(arena);
+                    let params = [string("other")].into_iter().chain(locale.params);
+                    sig(params.collect(), None, Ty::NUMBER)
+                }
+                // Lib's `locales` alone: neither takes options.
+                "toLocaleLowerCase" | "toLocaleUpperCase" => {
+                    let locales = to_locale(arena).params.into_iter().take(1);
+                    sig(locales.collect(), None, Ty::STRING)
+                }
+                "search" => sig(vec![string("pattern")], None, Ty::NUMBER),
+                "isWellFormed" => sig(vec![], None, Ty::BOOLEAN),
+                "substr" => sig(vec![number("from"), maybe("length")], None, Ty::STRING),
+                "anchor" => sig(vec![string("name")], None, Ty::STRING),
+                "fontcolor" => sig(vec![string("color")], None, Ty::STRING),
+                "fontsize" => {
+                    let size = arena.or(Ty::NUMBER, Ty::STRING);
+                    sig(vec![param("size", size)], None, Ty::STRING)
+                }
+                "link" => sig(vec![string("url")], None, Ty::STRING),
                 // Unicode's four normalization forms, by the names
                 // ECMA-262 takes; with none it is "NFC".
                 "normalize" => {
@@ -948,9 +1066,28 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
             match name {
                 "every" | "some" => sig(vec![param("predicate", predicate)], None, Ty::BOOLEAN),
                 "filter" => sig(vec![param("predicate", predicate)], None, made),
-                "find" => sig(vec![param("predicate", predicate)], None, maybe_elem),
-                "includes" => sig(vec![param("value", elem)], None, Ty::BOOLEAN),
-                "indexOf" => sig(vec![param("value", elem)], None, Ty::NUMBER),
+                "find" | "findLast" => sig(vec![param("predicate", predicate)], None, maybe_elem),
+                "findIndex" | "findLastIndex" => {
+                    sig(vec![param("predicate", predicate)], None, Ty::NUMBER)
+                }
+                "at" => sig(vec![index], None, maybe_elem),
+                "includes" | "indexOf" | "lastIndexOf" => {
+                    let from = optional("fromIndex", Ty::NUMBER);
+                    let ret = if name == "includes" {
+                        Ty::BOOLEAN
+                    } else {
+                        Ty::NUMBER
+                    };
+                    sig(vec![param("value", elem), from], None, ret)
+                }
+                "entries" => {
+                    let entry = arena.pair(Ty::NUMBER, elem);
+                    sig(vec![], None, arena.iterator("ArrayIterator", entry))
+                }
+                "keys" => sig(vec![], None, arena.iterator("ArrayIterator", Ty::NUMBER)),
+                "values" => sig(vec![], None, arena.iterator("ArrayIterator", elem)),
+                "toReversed" => sig(vec![], None, made),
+                "with" => sig(vec![index, param("value", elem)], None, made),
                 "join" => sig(vec![optional("separator", Ty::STRING)], None, Ty::STRING),
                 "slice" => sig(
                     vec![optional("start", Ty::NUMBER), optional("end", Ty::NUMBER)],
@@ -978,13 +1115,14 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 "push" | "unshift" => sig(vec![], Some(elem), Ty::NUMBER),
                 "pop" | "shift" => sig(vec![], None, maybe_elem),
                 "reverse" => sig(vec![], None, receiver),
-                "sort" => {
+                "sort" | "toSorted" => {
                     let compare = arena.function(sig(
                         vec![param("a", elem), param("b", elem)],
                         None,
                         Ty::NUMBER,
                     ));
-                    sig(vec![optional("compare", compare)], None, receiver)
+                    let ret = if name == "sort" { receiver } else { made };
+                    sig(vec![optional("compare", compare)], None, ret)
                 }
                 "fill" => sig(
                     vec![
@@ -995,7 +1133,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     None,
                     receiver,
                 ),
-                "splice" => sig(
+                "splice" | "toSpliced" => sig(
                     vec![param("start", Ty::NUMBER), optional("count", Ty::NUMBER)],
                     Some(elem),
                     made,
@@ -1026,6 +1164,24 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                 ),
                 "has" | "delete" => sig(vec![param("key", key)], None, Ty::BOOLEAN),
                 "clear" => sig(vec![], None, Ty::VOID),
+                "entries" => {
+                    let entry = arena.pair(key, value);
+                    sig(vec![], None, arena.iterator("MapIterator", entry))
+                }
+                "keys" => sig(vec![], None, arena.iterator("MapIterator", key)),
+                "values" => sig(vec![], None, arena.iterator("MapIterator", value)),
+                "forEach" => {
+                    let each = arena.function(sig(
+                        vec![
+                            param("value", value),
+                            param("key", key),
+                            param("map", receiver),
+                        ],
+                        None,
+                        Ty::VOID,
+                    ));
+                    sig(vec![param("callback", each)], None, Ty::VOID)
+                }
                 _ => return None,
             }
         }

@@ -33,6 +33,7 @@ mod mcp;
 mod members;
 mod messages;
 mod module;
+mod patterns;
 mod shader;
 mod shadow;
 mod signatures;
@@ -2967,14 +2968,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     && self.takes_in(*ty, *sy, strict, loose)
                     && self.takes_in(*tr, *sr, strict, loose)
             }
+            // A plain `Iterator` is not gone over itself, as lib's classes
+            // of them are.
+            (Kind::Iterator { class: Some(_), .. }, Kind::Iterator { class: None, .. }) => false,
             (
                 Kind::Iterator {
                     yields: ty,
                     asynchronous: ta,
+                    ..
                 },
                 Kind::Iterator {
                     yields: sy,
                     asynchronous: sa,
+                    ..
                 }
                 | Kind::Generator {
                     yields: sy,
@@ -3005,18 +3011,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             (Kind::Enum { .. }, Kind::Number | Kind::Enum { .. }) => true,
             (Kind::Object(t), Kind::Object(s)) => self.object_takes(*t, *s),
             (Kind::Record(tf), Kind::Record(_)) => {
-                tf.iter()
-                    .all(|field| match arena.same_field(source, field) {
-                        // A readonly member does not go where it may be
-                        // written: TypeScript lets it, and the write lands
-                        // in what was readonly.
-                        Some(given) => {
-                            (field.optional || !given.optional)
-                                && (field.readonly || !given.readonly || !strict)
-                                && self.takes_in(field.ty, given.ty, strict, loose)
-                        }
-                        None => self.lacking_takes(field, loose),
-                    })
+                !self.shares_none(tf, &[source])
+                    && tf
+                        .iter()
+                        .all(|field| match arena.same_field(source, field) {
+                            // A readonly member does not go where it may be
+                            // written: TypeScript lets it, and the write lands
+                            // in what was readonly.
+                            Some(given) => {
+                                (field.optional || !given.optional)
+                                    && (field.readonly || !given.readonly || !strict)
+                                    && self.takes_in(field.ty, given.ty, strict, loose)
+                            }
+                            None => self.lacking_takes(field, loose),
+                        })
             }
             (target @ (Kind::Record(_) | Kind::Indexed(_)), _) => {
                 self.member_shape_takes(target, source, strict, loose)
@@ -3107,7 +3115,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// asks for none in common where another part is something else, as
     /// tsc asks it only of the whole (`string & { unit?: "px" }` takes a
     /// string). None where the object type `target` is of all its members
-    /// says it: what is given is no object type.
+    /// says it, which asks for one in common with any of its parts.
     fn met_takes(
         &self,
         target: Ty,
@@ -3117,20 +3125,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         loose: &mut Vec<(Ty, Ty)>,
     ) -> Option<bool> {
         let mixed = matches!(self.arena.kind(target), Kind::Meet(_));
-        let object = matches!(
-            self.arena.kind(source),
-            Kind::Record(_) | Kind::Indexed(_) | Kind::Meet(_) | Kind::Param { .. }
-        );
-        if !mixed && !object {
+        if !mixed {
             let objects =
                 !parts.contains(&Ty::OBJECT) || self.takes_in(Ty::OBJECT, source, strict, loose);
             return (!objects).then_some(false);
         }
         Some(parts.iter().all(|&part| {
             self.takes_in(part, source, strict, loose)
-                || (mixed
-                    && matches!(self.arena.kind(part), Kind::Record(fields)
-                        if fields.iter().all(|field| field.optional))
+                || (matches!(self.arena.kind(part), Kind::Record(fields)
+                    if fields.iter().all(|field| field.optional))
                     && self.takes_met(self.arena.kind(part), source, true, strict, loose))
         }))
     }
@@ -3199,6 +3202,23 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         .parts(target)
                         .iter()
                         .any(|&one| self.way_met(self.arena.kind(one), way, false, strict, loose))
+            })
+    }
+
+    /// Whether an object type of `fields` may lack each of them, and what is
+    /// of each of the object types `sources` has members but none of
+    /// theirs: tsc's TS2559, which finds a member misspelled.
+    fn shares_none(&self, fields: &[Field], sources: &[Ty]) -> bool {
+        let shape = |source: &Ty| self.arena.kind(*source).shape();
+        !fields.is_empty()
+            && fields.iter().all(|field| field.optional)
+            && sources
+                .iter()
+                .any(|source| shape(source).is_some_and(|(own, ..)| !own.is_empty()))
+            && !fields.iter().any(|field| {
+                sources
+                    .iter()
+                    .any(|&source| self.arena.same_field(source, field).is_some())
             })
     }
 
@@ -3422,9 +3442,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// `takes_in` of an object type where what the library makes is given: a
     /// `Map`, a `Promise`, a generator, an object of the web's, `Math`.
     //
-    // DECISION: only the members whose type is the same of every such value
-    // are compared here, a symbol's and a `Map`'s `size`; one with a method
-    // is refused, and compared by `meets` where it is given whole.
+    // DECISION: an iterator's `next`, `return` and `throw` are let by, as
+    // what they give (`IteratorResult`) is not modelled, and so are the
+    // methods of a `Map` or a `Promise` of a type parameter, which has none
+    // made (`Arena::member_of_library`).
     fn library_shape_takes(
         &self,
         fields: &[Field],
@@ -3432,13 +3453,28 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
-        let map = matches!(self.arena.kind(source), Kind::Map { .. });
+        let untyped = |name: &str| match self.arena.kind(source) {
+            Kind::Map { .. } => builtins::map_names().any(|known| known == name),
+            Kind::Promise(_) => matches!(name, "then" | "catch" | "finally"),
+            Kind::Generator { .. } | Kind::Iterator { .. } => {
+                builtins::GENERATOR_UNTYPED.contains(&name)
+                    || builtins::ITERATOR_UNTYPED.contains(&name)
+            }
+            _ => false,
+        };
         let mut shared = fields.iter().any(|field| !field.optional);
         for field in fields {
             let fits = if field.symbol {
                 self.symbol_takes(source, field)
-            } else if map && field.named("size") {
+            } else if let Some(member) = self.arena.member_of_library(source, &field.name) {
+                // A method's parameters are compared either way, as
+                // TypeScript compares a method's.
+                let strict = strict && !matches!(self.arena.kind(member), Kind::Function(_));
+                Some(self.takes_in(field.ty, member, strict, loose))
+            } else if field.named("size") && matches!(self.arena.kind(source), Kind::Map { .. }) {
                 Some(self.takes_in(field.ty, Ty::NUMBER, strict, loose))
+            } else if untyped(&field.name) {
+                Some(true)
             } else {
                 None
             };
@@ -3474,6 +3510,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 Kind::Iterator {
                     yields,
                     asynchronous,
+                    ..
                 } => {
                     *asynchronous == (name == ASYNC_ITERATOR)
                         && match given.as_slice() {
@@ -3610,7 +3647,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             Kind::Array { elem, .. } => vec![*elem],
             Kind::Tuple(tuple) => vec![tuple.elem],
             Kind::String | Kind::Str(_) | Kind::Template(_) | Kind::Color => vec![Ty::STRING],
-            Kind::Generator { yields, .. } => vec![*yields],
+            Kind::Generator { yields, .. }
+            | Kind::Iterator {
+                yields,
+                class: Some(_),
+                ..
+            } => vec![*yields],
             Kind::Map { key, value } => vec![*key, *value],
             Kind::Web(ty::Web::Uint8Array) => vec![Ty::NUMBER],
             Kind::Web(ty::Web::Headers) => vec![Ty::STRING, Ty::STRING],
@@ -3685,6 +3727,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             shapes.push((sf, s));
         }
         let interface = sources.iter().any(|&source| self.arena.is_declared(source));
+        if t.keyed_indexes().is_empty() && self.shares_none(tf, sources) {
+            return false;
+        }
         let fields = tf.iter().all(|field| {
             let given: Vec<&Field> = sources
                 .iter()
@@ -4009,7 +4054,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 // optional field is let by, whatever its elements are: tsc
                 // takes a `string[]` for `{ 1?: number; length: number }`.
                 field.optional
-            } else if builtins::untyped_array_member(&field.name) {
+            } else if builtins::OBJECT_UNTYPED.contains(&&*field.name) {
                 // DECISION: let by, as `meets` lets it: the checker cannot
                 // say whether the array's own goes there; tsc may yet
                 // refuse it.
@@ -4094,8 +4139,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         let untyped: &[&str] = match primitive {
             P::String => builtins::STRING_UNTYPED,
-            P::Number => builtins::NUMBER_UNTYPED,
-            P::Boolean => &[],
+            P::Number | P::Boolean => &[],
         };
         let mut shared = !numbers.is_empty();
         for field in fields {

@@ -23,6 +23,7 @@ use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::expr::constant;
 use super::module::listed;
+use super::patterns::Source;
 use super::ty::{Kind, Place as Slot, Ty};
 use super::{Binding, Checker, Reads};
 use crate::Code;
@@ -1531,7 +1532,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         &mut self,
         left: &ForStatementLeft<'a>,
         elem: Ty,
-        right: Span,
+        right: &Expression<'a>,
         body: &Statement<'a>,
         names: &HashSet<&'a str>,
     ) -> bool {
@@ -1564,17 +1565,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 } else {
                     "`for (using …)`"
                 };
-                self.disposable(elem, asynchronous, who, right);
+                self.disposable(elem, asynchronous, who, right.span());
             }
         }
+        let source = Source::of(right).element(None);
         self.looped(names, &mut |checker| {
             let locals = checker.locals.len();
             if let ForStatementLeft::VariableDeclaration(declaration) = left {
                 for declarator in &declaration.declarations {
-                    checker.bind_pattern(&declarator.id, elem, binding, false);
+                    checker.bind_pattern(&declarator.id, elem, binding, &source);
                 }
             } else if let Some(target) = left.as_assignment_target() {
-                checker.pattern_writes(target, elem, None);
+                checker.pattern_writes(target, elem, None, &source);
             }
             let live = checker.statement(body);
             let live = checker.next_lap(live);
@@ -1631,7 +1633,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // The parameter is the block's, as a function's are its body's:
             // a `let` in it of the same name does not load.
             if let Some(param) = &handler.param {
-                self.bind_pattern(&param.pattern, Ty::UNKNOWN, Binding::Param, false);
+                self.bind_pattern(
+                    &param.pattern,
+                    Ty::UNKNOWN,
+                    Binding::Param,
+                    &Source::default(),
+                );
             }
             let params = self.params.replace(locals);
             let caught = self.stmts(&handler.body.body);
