@@ -1466,6 +1466,41 @@ Feature: A web page in a WebEngineView
       | stopped  | view.stop()   | ask:1 0 2 /           |
       | reloaded | view.reload() | ask:1 0 2 / ask:4 0 2 |
 
+  @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: A bound url is still followed after <what>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string page: "page.html"
+        property string arrived: ""
+        property bool rejects: false
+        url: Qt.resolvedUrl(page)
+        onNavigationRequested: request => { if (rejects) request.reject() }
+        onLoadingChanged: info => {
+          if (info.status === WebEngineView.LoadSucceededStatus) arrived = url.toString().split("/").pop()
+        }
+        function leave() { <leave> }
+        function turn() { rejects = false; page = "page.html?last" }
+      }
+      """
+    Then the property "arrived" of "view" becomes "page.html" within 10000 milliseconds
+    When the method "leave" of "view" is called
+    And 2 seconds pass
+    Then the property "arrived" of "view" is "<at>"
+    When the method "turn" of "view" is called
+    Then the property "arrived" of "view" becomes "page.html?last" within 10000 milliseconds
+
+    Examples:
+      | what                       | leave                                             | at          |
+      | the page went elsewhere    | runJavaScript("location.href = 'second.html'")    | second.html |
+      | what it gave was stopped   | page = "second.html"; stop()                      | page.html   |
+      | a reload in place of it    | page = "second.html"; reload()                    | page.html   |
+      | what it gave was rejected  | rejects = true; page = "second.html"              | page.html   |
+
   @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.loadProgress
   Scenario: A load that is stopped is over when the view is back at its page
     Given the web server serves the text file "a.html":
@@ -2323,6 +2358,99 @@ Feature: A web page in a WebEngineView
       """
     When 4 seconds pass
     Then the property "after" of "root" is "false false"
+
+  @api-QtWebEngine.WebEngineView.profile
+  Scenario: A bound profile is still followed after the view was given the default one
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 100
+        property var which: null
+        property string seen: ""
+        function name() {
+          return view.profile === mine ? "mine" : view.profile === other ? "other"
+            : view.profile === WebEngine.defaultProfile ? "default" : "none"
+        }
+        function turn() {
+          const all = [name()]
+          for (const next of [mine, other]) { which = next; all.push(name()) }
+          seen = all.join(" ")
+        }
+        WebEngineProfile { id: mine }
+        WebEngineProfile { id: other }
+        WebEngineView { id: view; width: 200; height: 100; profile: root.which }
+      }
+      """
+    When 1 second passes
+    And the method "turn" of "root" is called
+    Then the property "seen" of "root" is "default mine other"
+
+  @api-QtWebEngine.WebEngineView.devToolsView @api-QtWebEngine.WebEngineView.inspectedView
+  Scenario Outline: A bound <property> is still followed after the other side changed it
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 300
+        property int which: 1
+        property string seen: ""
+        function shown() {
+          return tools.inspectedView === one ? "one" : tools.inspectedView === two ? "two" : "none"
+        }
+        function turn() {
+          seen = shown()
+          <change>
+          seen += " " + shown()
+          for (const next of [2, 1]) { which = next; seen += " " + shown() }
+        }
+        WebEngineView { id: one; width: 200; height: 100; <page> }
+        WebEngineView { id: two; y: 100; width: 200; height: 100; <other> }
+        WebEngineView { id: tools; y: 200; width: 200; height: 100; <tools> }
+      }
+      """
+    When 1 second passes
+    And the method "turn" of "root" is called
+    Then the property "seen" of "root" is "<seen>"
+
+    Examples:
+      | property      | change                     | page                                          | other                                         | tools                                       | seen             |
+      | devToolsView  | tools.inspectedView = null | devToolsView: root.which === 1 ? tools : null | devToolsView: root.which === 2 ? tools : null |                                             | one none two one |
+      | inspectedView | one.devToolsView = null    | url: "about:blank"                            | url: "about:blank"                            | inspectedView: root.which === 1 ? one : two | one none two one |
+
+  @api-QtWebEngine.WebEngineView.devToolsView @api-QtWebEngine.WebEngineView.inspectedView
+  Scenario: Two views bound to swap the views of their DevTools do so each time
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 400
+        property bool swapped: false
+        property string seen: ""
+        function name(view) { return view === one ? "one" : view === two ? "two" : "none" }
+        function turn() {
+          const all = []
+          for (const on of [true, false, true]) {
+            swapped = on
+            all.push(name(left.inspectedView) + " " + name(right.inspectedView))
+          }
+          seen = all.join(", ")
+        }
+        WebEngineView { id: one; width: 200; height: 100; devToolsView: root.swapped ? right : left }
+        WebEngineView { id: two; y: 100; width: 200; height: 100; devToolsView: root.swapped ? left : right }
+        WebEngineView { id: left; y: 200; width: 200; height: 100 }
+        WebEngineView { id: right; y: 300; width: 200; height: 100 }
+      }
+      """
+    When 1 second passes
+    And the method "turn" of "root" is called
+    Then the property "seen" of "root" is "two one, one two, two one"
 
   # A front end stops a page at a `debugger` statement: once it goes,
   # nobody is left to go on from there, so the page goes on by itself.
