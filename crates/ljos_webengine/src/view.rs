@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, NodeId, ObjectId,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, NodeId, ObjectId, Prop,
     PropIndex, Url, Value, ljos_impl,
 };
 use ljos_platform::{Platform, Reply};
@@ -29,7 +29,7 @@ use crate::backend::{self, Browser, Event, LoadStatus, Navigation};
 use crate::types::{
     IGNORE_REQUEST, WebEngine, WebEngineDesktopMediaRequest, WebEngineLoadingInfo,
     WebEngineNavigationRequest, WebEngineNewWindowRequest, WebEnginePermission, WebEngineProfile,
-    WebEngineScriptCollection, WebEngineSettings, permission_state,
+    WebEngineScriptCollection, WebEngineSettings, permission_state, tell,
 };
 
 fn view_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -287,30 +287,27 @@ impl WebEngineView {
 
     fn take_dev_tools_view(cx: &Cx, tools: Option<ObjectId>) -> Option<Option<ObjectId>> {
         let (e, page) = (cx.engine, cx.this);
-        let old = cx.with(|v: &Self| v.dev_tools_view).ok().flatten();
-        if old == tools || LINKING.get() {
+        let old = linked_tools(e, page);
+        if LINKING.take() || old == tools {
             return Some(tools);
         }
         // The other side of each link changes with this one, as Qt's
         // does: what reads it next sees both.
-        LINKING.set(true);
-        let old = old.filter(|o| e.is_alive(*o));
         if let Some(old) = old
-            && inspected_view(e, old) == Some(page)
+            && linked_page(e, old) == Some(page)
         {
-            let _ = e.set_internal(old, WebEngineView::INSPECTED_VIEW, None);
+            link(e, old, WebEngineView::INSPECTED_VIEW, None);
         }
         let mut before = None;
         if let Some(tools) = tools.filter(|t| e.is_alive(*t)) {
-            before = inspected_view(e, tools).filter(|b| *b != page && e.is_alive(*b));
+            before = linked_page(e, tools).filter(|b| *b != page && e.is_alive(*b));
             if let Some(before) = before
-                && dev_tools_view(e, before) == Some(tools)
+                && linked_tools(e, before) == Some(tools)
             {
-                let _ = e.set_internal(before, WebEngineView::DEV_TOOLS_VIEW, None);
+                link(e, before, WebEngineView::DEV_TOOLS_VIEW, None);
             }
-            let _ = e.set_internal(tools, WebEngineView::INSPECTED_VIEW, Some(page));
+            link(e, tools, WebEngineView::INSPECTED_VIEW, Some(page));
         }
-        LINKING.set(false);
         // The browsers follow once the write is in.
         e.call_at(e.now(), move |e| {
             retool(e, page);
@@ -321,27 +318,25 @@ impl WebEngineView {
 
     fn take_inspected_view(cx: &Cx, page: Option<ObjectId>) -> Option<Option<ObjectId>> {
         let (e, tools) = (cx.engine, cx.this);
-        let old = cx.with(|v: &Self| v.inspected_view).ok().flatten();
-        if old == page || LINKING.get() {
+        let old = linked_page(e, tools);
+        if LINKING.take() || old == page {
             return Some(page);
         }
-        LINKING.set(true);
         let old = old.filter(|o| e.is_alive(*o));
         if let Some(old) = old
-            && dev_tools_view(e, old) == Some(tools)
+            && linked_tools(e, old) == Some(tools)
         {
-            let _ = e.set_internal(old, WebEngineView::DEV_TOOLS_VIEW, None);
+            link(e, old, WebEngineView::DEV_TOOLS_VIEW, None);
         }
         if let Some(page) = page.filter(|p| e.is_alive(*p)) {
-            let before = dev_tools_view(e, page).filter(|b| *b != tools && e.is_alive(*b));
+            let before = linked_tools(e, page).filter(|b| *b != tools && e.is_alive(*b));
             if let Some(before) = before
-                && inspected_view(e, before) == Some(page)
+                && linked_page(e, before) == Some(page)
             {
-                let _ = e.set_internal(before, WebEngineView::INSPECTED_VIEW, None);
+                link(e, before, WebEngineView::INSPECTED_VIEW, None);
             }
-            let _ = e.set_internal(page, WebEngineView::DEV_TOOLS_VIEW, Some(tools));
+            link(e, page, WebEngineView::DEV_TOOLS_VIEW, Some(tools));
         }
-        LINKING.set(false);
         e.call_at(e.now(), move |e| {
             old.into_iter().for_each(|o| retool(e, o));
             page.into_iter().for_each(|p| retool(e, p));
@@ -515,7 +510,7 @@ fn view_completed(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     )?;
     e.set_internal(me, WebEngineView::USER_SCRIPTS, Some(scripts))?;
     if e.get(me, WebEngineView::PROFILE)?.is_none() {
-        e.set_internal(me, WebEngineView::PROFILE, WebEngine::default_profile(e))?;
+        tell(e, me, WebEngineView::PROFILE, WebEngine::default_profile(e));
     }
     let scope = e.object_scope(me).unwrap_or_else(|| e.graph().root());
     let serial = e.graph().property(scope, Value::Int(0)).ok();
@@ -828,10 +823,34 @@ fn inspected_view(e: &Engine, tools: ObjectId) -> Option<ObjectId> {
     e.get(tools, WebEngineView::INSPECTED_VIEW).ok().flatten()
 }
 
+/// The DevTools view `page` is linked to now. Unlike [`dev_tools_view`] it
+/// runs no binding, which might be the one that is making a link.
+fn linked_tools(e: &Engine, page: ObjectId) -> Option<ObjectId> {
+    e.with(page, |v: &WebEngineView| v.dev_tools_view)
+        .ok()
+        .flatten()
+}
+
+/// The page whose DevTools `tools` is linked to now, as [`linked_tools`].
+fn linked_page(e: &Engine, tools: ObjectId) -> Option<ObjectId> {
+    e.with(tools, |v: &WebEngineView| v.inspected_view)
+        .ok()
+        .flatten()
+}
+
 thread_local! {
-    /// A link between a view and its DevTools view is being made: the
-    /// writes to the other side are the link's, not new ones.
+    /// The next write of a side of a link between a view and its DevTools
+    /// view is the link's own, not a new link. The setter takes it back, so
+    /// that what a binding gives within that write is a link to make.
     static LINKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Writes the other side of a link.
+fn link(e: &Engine, view: ObjectId, side: Prop<Option<ObjectId>>, to: Option<ObjectId>) {
+    LINKING.set(true);
+    tell(e, view, side, to);
+    // A write that was refused reached no setter.
+    LINKING.set(false);
 }
 
 /// `page`'s DevTools show in its `devToolsView`, and only there: the
@@ -859,7 +878,8 @@ fn retool(e: &Engine, page: ObjectId) {
     let shown = want.and_then(|tools| match b.dev_tools_url() {
         Some(url) => {
             // The front end is a page like any other, loaded as one.
-            let _ = e.set_internal(tools, WebEngineView::URL, Url(Atom::from(url.as_str())));
+            tell(e, tools, WebEngineView::URL, Url(Atom::from(url.as_str())));
+            url_heard(e, tools);
             Some(tools)
         }
         None => {
@@ -1092,7 +1112,8 @@ pub(crate) fn open_request(e: &Engine, view: ObjectId, url: &str) {
     if e.with::<WebEngineView, _>(view, |_| ()).is_err() {
         return;
     }
-    let _ = e.set(view, WebEngineView::URL, Url(Atom::from(url)));
+    tell(e, view, WebEngineView::URL, Url(Atom::from(url)));
+    url_heard(e, view);
 }
 
 /// What `event` says, applied to `me` on the Engine thread.
@@ -1602,7 +1623,7 @@ fn arrived_at(e: &Engine, me: ObjectId, url: &str) {
     if !news {
         return;
     }
-    let _ = e.set_internal(me, WebEngineView::URL, Url(Atom::from(url)));
+    tell(e, me, WebEngineView::URL, Url(Atom::from(url)));
     // A URL the view shows already is not written.
     let _ = e.with_mut::<WebEngineView, _>(me, |v| v.run.reporting = false);
 }
@@ -2077,6 +2098,95 @@ mod tests {
             e.graph().set(from, Value::from(C));
             assert_eq!(went(&e, &told), [C], "{method}");
         }
+    }
+
+    /// Where the page is goes over what the binding gave and leaves the
+    /// binding, whether the view knew of the way there or not.
+    #[test]
+    fn a_bound_url_is_followed_after_the_page_went_elsewhere() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let from = bound_url(&e, view, &told);
+        apply(&e, view, Event::LoadStarted { url: C.to_owned() });
+        apply(&e, view, Event::Url(C.to_owned()));
+        assert_eq!(url_of(&e, view), C);
+        assert_eq!(went(&e, &told), Vec::<String>::new());
+        e.graph().set(from, Value::from(B));
+        assert_eq!(url_of(&e, view), B);
+        assert_eq!(went(&e, &told), [B]);
+    }
+
+    #[test]
+    fn a_bound_url_is_followed_after_a_page_was_opened_in_the_view() {
+        let e = Engine::new();
+        let (view, told) = view_at_a(&e);
+        let from = bound_url(&e, view, &told);
+        open_request(&e, view, C);
+        assert_eq!(url_of(&e, view), C);
+        assert_eq!(went(&e, &told), [C]);
+        // Heard once it is written, as one a program writes.
+        open_request(&e, view, B);
+        stop(&e, view);
+        assert_eq!(url_of(&e, view), A);
+        assert_eq!(went(&e, &told), ["stop"]);
+        e.graph().set(from, Value::from(B));
+        assert_eq!(url_of(&e, view), B);
+        assert_eq!(went(&e, &told), [B]);
+    }
+
+    /// Two pages bound to swap the views their DevTools show in: the link
+    /// one of them takes from the other is not the other's last word.
+    #[test]
+    fn bound_dev_tools_views_that_swap_are_both_followed() {
+        let e = Engine::new();
+        let [one, two, left, right] =
+            [(); 4].map(|()| e.create_native(WebEngineView::default(), None).unwrap());
+        let turned = e.graph().property(e.graph().root(), false.into()).unwrap();
+        for (page, usual, other) in [(one, left, right), (two, right, left)] {
+            e.bind(page, WebEngineView::DEV_TOOLS_VIEW.index, move |e| {
+                let on = e.graph().get(turned).to_boolean();
+                Value::Object(if on { other } else { usual })
+            })
+            .unwrap();
+        }
+        let links = || [left, right].map(|t| inspected_view(&e, t));
+        assert_eq!(links(), [Some(one), Some(two)]);
+        for _ in 0..2 {
+            e.graph().set(turned, true.into());
+            assert_eq!(links(), [Some(two), Some(one)]);
+            e.graph().set(turned, false.into());
+            assert_eq!(links(), [Some(one), Some(two)]);
+        }
+    }
+
+    #[test]
+    fn a_bound_collection_of_scripts_is_followed_after_it_was_cleared() {
+        let e = Engine::new();
+        let view = e.create_native(WebEngineView::default(), None).unwrap();
+        let scripts = e.get(view, WebEngineView::USER_SCRIPTS).unwrap().unwrap();
+        let named = |name: &str| {
+            let name = Value::from(name);
+            Value::List(Arc::new(vec![Value::Map(Arc::new(vec![(
+                Atom::from("name"),
+                name,
+            )]))]))
+        };
+        let from = e.graph().property(e.graph().root(), named("a")).unwrap();
+        e.bind(
+            scripts,
+            WebEngineScriptCollection::COLLECTION.index,
+            move |e| e.graph().get(from),
+        )
+        .unwrap();
+        let names = || {
+            let scripts = WebEngineScriptCollection::scripts_of(&e, scripts);
+            scripts.into_iter().map(|s| s.name).collect::<Vec<_>>()
+        };
+        assert_eq!(names(), ["a"]);
+        e.invoke_by_name(scripts, "clear", &[]).unwrap();
+        assert_eq!(names(), Vec::<String>::new());
+        e.graph().set(from, named("b"));
+        assert_eq!(names(), ["b"]);
     }
 
     #[test]
