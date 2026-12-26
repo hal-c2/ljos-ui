@@ -279,7 +279,7 @@ pub struct ToolTipAttached {
     #[ljos(notify)]
     pub visible: bool,
     /// The tool tip the items of the window share.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "ToolTip")]
     pub tool_tip: Option<ObjectId>,
 }
 

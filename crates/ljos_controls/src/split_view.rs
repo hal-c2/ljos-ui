@@ -158,7 +158,7 @@ impl Default for SplitView {
 pub struct SplitViewAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "SplitView")]
     pub view: Option<ObjectId>,
     #[ljos(notify, reset)]
     pub minimum_width: f64,

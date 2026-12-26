@@ -1023,9 +1023,11 @@ Feature: Checking the scripts of a file written in Ljós's API
           Controls.Button { id: button }
           Controls.TabBar { id: bar; Controls.TabButton { id: tab } }
           Controls.SwipeView { id: pages }
+          Controls.DialogButtonBox { id: box }
+          Controls.MenuBar { id: menus }
           property list<Controls.AbstractButton> buttons: [button, tab]
-          property list<Controls.Container> holders: [bar, pages]
-          property list<Item> items: [button, tab, bar, pages]
+          property list<Controls.Container> holders: [bar, pages, box, menus]
+          property list<Item> items: [button, tab, bar, pages, box, menus]
         }
         """
       When the files are checked
@@ -1392,6 +1394,41 @@ Feature: Checking the scripts of a file written in Ljós's API
         """
         Main.ljos:20:36: error: `label` has no type: an Item has no member of that name [ts-no-any]
         Main.ljos:21:41: error: `label` has no type: an AbstractButton has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: A menu, an action or a transition that a control names has the members of one
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          id: root
+          property string seen: ""
+          property bool on: false
+          MenuBar { id: bar; MenuBarItem { id: first } }
+          Button { id: button }
+          ActionGroup { id: actions }
+          Popup { id: popup }
+          function read(): void {
+            seen = first.menu?.title ?? "none"
+            seen = button.action?.text ?? "none"
+            seen = actions.checkedAction?.text ?? "none"
+            on = popup.enter?.running ?? false
+            on = first.menuBar?.menuAt(0) === first.menu
+          }
+          function wrong(): void {
+            seen = first.menu?.label ?? "none"
+            seen = button.action?.label ?? "none"
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:19:32: error: `label` has no type: a Menu has no member of that name [ts-no-any]
+        Main.ljos:20:35: error: `label` has no type: an Action has no member of that name [ts-no-any]
         1 files, 2 errors, 0 warnings
         ljos: 2 errors
         """

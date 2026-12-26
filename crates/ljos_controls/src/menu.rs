@@ -62,10 +62,10 @@ pub struct MenuItem {
     #[ljos(notify, holds = "Item")]
     pub arrow: Option<ObjectId>,
     /// The menu the item is in.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Menu")]
     pub menu: Option<ObjectId>,
     /// The menu the item opens.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Menu")]
     pub sub_menu: Option<ObjectId>,
     /// Stored: a style may use it to line up the texts of a menu.
     #[ljos(notify)]

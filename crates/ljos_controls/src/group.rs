@@ -68,7 +68,7 @@ impl Default for ButtonGroup {
 pub struct ButtonGroupAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "ButtonGroup")]
     pub group: Option<ObjectId>,
 }
 

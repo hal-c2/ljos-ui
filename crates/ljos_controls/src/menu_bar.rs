@@ -52,10 +52,10 @@ pub struct MenuBarItem {
     #[ljos(base)]
     pub button: AbstractButton,
     /// The bar the item is in.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "MenuBar")]
     pub menu_bar: Option<ObjectId>,
     /// The menu the item opens.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Menu")]
     pub menu: Option<ObjectId>,
     /// The item is the bar's current one.
     #[ljos(notify)]

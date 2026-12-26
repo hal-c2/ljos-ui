@@ -38,7 +38,7 @@ pub struct ActionGroup {
     pub object: QtObject,
     #[ljos(notify, list, append = group_append, remove = group_remove, replaces, holds = "Action")]
     pub actions: LjosList,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Action")]
     pub checked_action: Option<ObjectId>,
     #[ljos(notify)]
     pub exclusive: bool,
@@ -69,7 +69,7 @@ impl Default for ActionGroup {
 pub struct ActionGroupAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "ActionGroup")]
     pub group: Option<ObjectId>,
 }
 

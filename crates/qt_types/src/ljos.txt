@@ -10071,7 +10071,7 @@ module QtQuick
 		prototype QtQuick.Item named
 		prop implicitWidth QtQml.real named readonly
 		prop implicitHeight QtQml.real named readonly
-		prop window QtQml.QtObject named pointer
+		prop window QtQuick.Window named pointer
 		signal windowChanged
 		signal containedWindowChanged window:QtObject
 	type QtQuick.XAnimator XAnimator
@@ -15506,7 +15506,7 @@ module QtQuick.Templates
 		prop autoRepeatInterval QtQml.int named
 		prop indicator QtQuick.Item named pointer
 		prop icon QtQuick.Templates.ButtonIcon pointer readonly
-		prop action QtQml.QtObject named pointer
+		prop action QtQuick.Templates.Action named pointer
 		prop pressX QtQml.real named readonly
 		prop pressY QtQml.real named readonly
 		prop implicitIndicatorWidth QtQml.real named readonly
@@ -15592,7 +15592,7 @@ module QtQuick.Templates
 		attached QtQuick.Templates.ActionGroupAttached
 		default actions
 		prop actions QtQuick.Templates.Action named list pointer
-		prop checkedAction QtQml.QtObject named pointer
+		prop checkedAction QtQuick.Templates.Action named pointer
 		prop exclusive QtQml.bool named
 		prop enabled QtQml.bool named
 		signal actionsChanged
@@ -15890,33 +15890,23 @@ module QtQuick.Templates
 		method done
 		method standardButton
 	type QtQuick.Templates.DialogButtonBox DialogButtonBox
-		prototype QtQuick.Templates.Control named
+		prototype QtQuick.Templates.Container named
 		attached QtQuick.Templates.DialogButtonBoxAttached
 		default contentData
 		enum Position Header=0 Footer=1
 		enum ButtonLayout WinLayout=0 MacLayout=1 KdeLayout=2 GnomeLayout=3 AndroidLayout=4
 		enum ButtonRole InvalidRole=-1 AcceptRole=0 RejectRole=1 DestructiveRole=2 ActionRole=3 HelpRole=4 YesRole=5 NoRole=6 ResetRole=7 ApplyRole=8
 		flags StandardButton NoButton=0 Ok=1024 Save=2048 SaveAll=4096 Open=8192 Yes=16384 YesToAll=32768 No=65536 NoToAll=131072 Abort=262144 Retry=524288 Ignore=1048576 Close=2097152 Cancel=4194304 Discard=8388608 Help=16777216 Apply=33554432 Reset=67108864 RestoreDefaults=134217728
-		prop contentData QtQml.QtObject named list pointer
-		prop contentChildren QtQuick.Item named list pointer
-		prop count QtQml.int named readonly
 		prop alignment Qt::Alignment
 		prop buttonLayout ButtonLayout
 		prop delegate QtQml.Component named pointer
 		prop position Position
 		prop standardButtons StandardButton
-		prop contentWidth QtQml.real named reset
-		prop contentHeight QtQml.real named reset
-		signal contentDataChanged
-		signal contentChildrenChanged
-		signal countChanged
 		signal alignmentChanged
 		signal buttonLayoutChanged
 		signal delegateChanged
 		signal positionChanged
 		signal standardButtonsChanged
-		signal contentWidthChanged
-		signal contentHeightChanged
 		signal clicked button:AbstractButton
 		signal accepted
 		signal rejected
@@ -15924,11 +15914,6 @@ module QtQuick.Templates
 		signal discarded
 		signal helpRequested
 		signal reset
-		method itemAt returns:Item
-		method addItem
-		method insertItem
-		method removeItem
-		method takeItem returns:Item
 		method standardButton
 	type QtQuick.Templates.DoubleSpinBox DoubleSpinBox
 		prototype QtQuick.Templates.Control named
@@ -16055,29 +16040,14 @@ module QtQuick.Templates
 		method popup
 		method dismiss
 	type QtQuick.Templates.MenuBar MenuBar
-		prototype QtQuick.Templates.Control named
+		prototype QtQuick.Templates.Container named
 		default contentData
-		prop contentData QtQml.QtObject named list pointer
-		prop contentChildren QtQuick.Item named list pointer
-		prop count QtQml.int named readonly
 		prop delegate QtQml.Component named pointer
 		prop menus QtQuick.Templates.Menu named list pointer
-		prop contentWidth QtQml.real named reset
-		prop contentHeight QtQml.real named reset
 		prop menubarKeys QtQml.bool named
-		signal contentDataChanged
-		signal contentChildrenChanged
-		signal countChanged
 		signal delegateChanged
 		signal menusChanged
-		signal contentWidthChanged
-		signal contentHeightChanged
 		signal menubarKeysChanged
-		method itemAt returns:Item
-		method addItem
-		method insertItem
-		method removeItem
-		method takeItem returns:Item
 		method menuAt
 		method addMenu
 		method insertMenu
@@ -16085,8 +16055,8 @@ module QtQuick.Templates
 		method takeMenu
 	type QtQuick.Templates.MenuBarItem MenuBarItem
 		prototype QtQuick.Templates.AbstractButton named
-		prop menuBar QtQml.QtObject named pointer readonly
-		prop menu QtQml.QtObject named pointer
+		prop menuBar QtQuick.Templates.MenuBar named pointer readonly
+		prop menu QtQuick.Templates.Menu named pointer
 		prop highlighted QtQml.bool named
 		signal menuBarChanged
 		signal menuChanged
@@ -16096,8 +16066,8 @@ module QtQuick.Templates
 		prototype QtQuick.Templates.AbstractButton named
 		prop highlighted QtQml.bool named
 		prop arrow QtQuick.Item named pointer
-		prop menu QtQml.QtObject named pointer readonly
-		prop subMenu QtQml.QtObject named pointer readonly
+		prop menu QtQuick.Templates.Menu named pointer readonly
+		prop subMenu QtQuick.Templates.Menu named pointer readonly
 		prop textPadding QtQml.real named
 		prop implicitTextPadding QtQml.real named readonly
 		signal highlightedChanged
@@ -16205,8 +16175,8 @@ module QtQuick.Templates
 		prop transformOrigin TransformOrigin
 		prop closePolicy ClosePolicy reset
 		prop popupType PopupType
-		prop enter QtQml.QtObject named pointer
-		prop exit QtQml.QtObject named pointer
+		prop enter QtQuick.Transition named pointer
+		prop exit QtQuick.Transition named pointer
 		prop font QtQuick.font named reset
 		prop palette QtQuick.Palette named pointer reset
 		prop locale QtQml.var named reset
@@ -16535,12 +16505,12 @@ module QtQuick.Templates
 		prop depth QtQml.int named readonly
 		prop empty QtQml.bool named readonly
 		prop initialItem QtQml.var named
-		prop pushEnter QtQml.QtObject named pointer
-		prop pushExit QtQml.QtObject named pointer
-		prop popEnter QtQml.QtObject named pointer
-		prop popExit QtQml.QtObject named pointer
-		prop replaceEnter QtQml.QtObject named pointer
-		prop replaceExit QtQml.QtObject named pointer
+		prop pushEnter QtQuick.Transition named pointer
+		prop pushExit QtQuick.Transition named pointer
+		prop popEnter QtQuick.Transition named pointer
+		prop popExit QtQuick.Transition named pointer
+		prop replaceEnter QtQuick.Transition named pointer
+		prop replaceExit QtQuick.Transition named pointer
 		signal busyChanged
 		signal currentItemChanged
 		signal depthChanged
@@ -16798,7 +16768,7 @@ module QtQuick.Templates
 	type QtQuick.Templates.ActionGroupAttached ActionGroupAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop group QtQml.QtObject named pointer
+		prop group QtQuick.Templates.ActionGroup named pointer
 		signal groupChanged
 	type QtQuick.Templates.ApplicationWindowAttached ApplicationWindowAttached
 		prototype QtQuick.Templates.WindowAttached
@@ -16806,7 +16776,7 @@ module QtQuick.Templates
 	type QtQuick.Templates.ButtonGroupAttached ButtonGroupAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop group QtQml.QtObject named pointer
+		prop group QtQuick.Templates.ButtonGroup named pointer
 		signal groupChanged
 	type QtQuick.Templates.DialogButtonBoxAttached DialogButtonBoxAttached
 		prototype QtQml.QtObject named
@@ -16815,7 +16785,7 @@ module QtQuick.Templates
 		enum ButtonLayout WinLayout=0 MacLayout=1 KdeLayout=2 GnomeLayout=3 AndroidLayout=4
 		enum ButtonRole InvalidRole=-1 AcceptRole=0 RejectRole=1 DestructiveRole=2 ActionRole=3 HelpRole=4 YesRole=5 NoRole=6 ResetRole=7 ApplyRole=8
 		enum StandardButton NoButton=0 Ok=1024 Save=2048 SaveAll=4096 Open=8192 Yes=16384 YesToAll=32768 No=65536 NoToAll=131072 Abort=262144 Retry=524288 Ignore=1048576 Close=2097152 Cancel=4194304 Discard=8388608 Help=16777216 Apply=33554432 Reset=67108864 RestoreDefaults=134217728
-		prop buttonBox QtQml.QtObject named pointer readonly
+		prop buttonBox QtQuick.Templates.DialogButtonBox named pointer readonly
 		prop buttonRole ButtonRole
 		signal buttonBoxChanged
 		signal buttonRoleChanged
@@ -16908,7 +16878,7 @@ module QtQuick.Templates
 	type QtQuick.Templates.SplitViewAttached SplitViewAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop view QtQml.QtObject named pointer readonly
+		prop view QtQuick.Templates.SplitView named pointer readonly
 		prop minimumWidth QtQml.real named reset
 		prop minimumHeight QtQml.real named reset
 		prop preferredWidth QtQml.real named reset
@@ -16933,7 +16903,7 @@ module QtQuick.Templates
 		enum LoadBehavior DontLoad=0 ForceLoad=1
 		enum Operation Transition=-1 Immediate=0 PushTransition=1 ReplaceTransition=2 PopTransition=3
 		prop index QtQml.int named readonly
-		prop view QtQml.QtObject named pointer readonly
+		prop view QtQuick.Templates.StackView named pointer readonly
 		prop status Status readonly
 		prop visible QtQml.bool named reset
 		signal indexChanged
@@ -16958,7 +16928,7 @@ module QtQuick.Templates
 		prop isCurrentItem QtQml.bool named readonly
 		prop isNextItem QtQml.bool named readonly
 		prop isPreviousItem QtQml.bool named readonly
-		prop view QtQml.QtObject named pointer readonly
+		prop view QtQuick.Templates.SwipeView named pointer readonly
 		signal indexChanged
 		signal isCurrentItemChanged
 		signal isNextItemChanged
@@ -16969,7 +16939,7 @@ module QtQuick.Templates
 		is uncreatable
 		enum Position Header=0 Footer=1
 		prop index QtQml.int named readonly
-		prop tabBar QtQml.QtObject named pointer readonly
+		prop tabBar QtQuick.Templates.TabBar named pointer readonly
 		prop position Position readonly
 		signal indexChanged
 		signal tabBarChanged
@@ -16986,7 +16956,7 @@ module QtQuick.Templates
 		prop delay QtQml.int named
 		prop timeout QtQml.int named
 		prop visible QtQml.bool named
-		prop toolTip QtQml.QtObject named pointer readonly
+		prop toolTip QtQuick.Templates.ToolTip named pointer readonly
 		signal textChanged
 		signal delayChanged
 		signal timeoutChanged
@@ -16997,7 +16967,7 @@ module QtQuick.Templates
 	type QtQuick.Templates.TumblerAttached TumblerAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop tumbler QtQml.QtObject named pointer readonly
+		prop tumbler QtQuick.Templates.Tumbler named pointer readonly
 		prop displacement QtQml.real named readonly
 		signal tumblerChanged
 		signal displacementChanged

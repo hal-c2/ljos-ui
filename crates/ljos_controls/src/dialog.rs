@@ -300,7 +300,7 @@ pub struct DialogButtonBoxAttached {
     #[ljos(base)]
     pub object: QtObject,
     /// The box the button is in.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "DialogButtonBox")]
     pub button_box: Option<ObjectId>,
     #[ljos(notify, enumeration = "ButtonRole")]
     pub button_role: i32,
@@ -539,7 +539,7 @@ pub(crate) fn rehomed(e: &Engine, bx: ObjectId) -> Result<(), EngineError> {
 
 /// The buttons of a box in the order of the platform: by role, and among
 /// the buttons of one role as they stand. A role that changes later moves
-/// nothing until the next button comes, as in Qt. None for a container
+/// nothing until a button comes or goes, as in Qt. None for a container
 /// that is no box.
 pub(crate) fn in_order(e: &Engine, bx: ObjectId) -> Option<Vec<ObjectId>> {
     if !is_box(e, bx) {

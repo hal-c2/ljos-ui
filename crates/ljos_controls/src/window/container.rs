@@ -51,7 +51,7 @@ pub struct WindowContainer {
     #[ljos(base)]
     pub item: Item,
     /// The window shown in the container.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Window")]
     pub window: Option<ObjectId>,
     /// The window the container took, to give back when it is another.
     #[ljos(skip)]

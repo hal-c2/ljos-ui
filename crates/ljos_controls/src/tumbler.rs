@@ -180,7 +180,7 @@ impl Default for Tumbler {
 pub struct TumblerAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Tumbler")]
     pub tumbler: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub displacement: f64,
