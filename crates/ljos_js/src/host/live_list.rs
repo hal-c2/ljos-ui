@@ -64,7 +64,7 @@ static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
 ///
 /// The functions of `Array.prototype` that put entries in work on it where
 /// an assignment does what they need: on a list whose entries are replaced
-/// `reverse`, `fill` and `copyWithin` do. The ones here differ from them:
+/// `fill` and `copyWithin` do. The ones here differ from them:
 ///
 /// - `push` looks at all it is given first, as on Qt, and puts none when one
 ///   is neither an object nor `null`. A list may refuse an item, so each goes
@@ -74,14 +74,17 @@ static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
 ///   by a list whose entries are not replaced. The first makes the list
 ///   longer with `null`s and moves the entries one by one, so what a list
 ///   without `null`s has no room for is lost, as on Qt.
-/// - `sort` moves no entry past another in the list: one that holds an
-///   object once would lose those that are in it twice on the way.
+/// - `sort` and `reverse` give the list its new order in one go, and `splice`
+///   its new entries where the host has a way to: a list that holds an object
+///   once would lose those that are in it twice on the way, and one that does
+///   something with its entries (a group and its checked button) would do it
+///   again.
 ///
 /// Each is the one of `Array.prototype` for anything but a list.
 const PROTO: &str = r#"
-(function (kind, put, grow, short) {
+(function (kind, put, grow, short, arrange) {
   const base = Array.prototype, call = Reflect.apply;
-  const { push, splice, shift, unshift, sort } = base;
+  const { push, splice, shift, unshift, sort, reverse } = base;
   const p = Object.create(base);
   Object.defineProperty(p, Symbol.toStringTag, { value: "QML List" });
   const own = (name, value) =>
@@ -115,13 +118,17 @@ const PROTO: &str = r#"
     const gone = arguments.length === 0 ? 0
       : arguments.length === 1 ? was - at
       : Math.min(Math.max(whole(deleteCount), 0), was - at);
-    const taken = [];
-    for (let i = 0; i < gone; i++) taken[i] = this[at + i];
+    const all = Array.from(this), given = [at, gone];
+    for (let i = 0; i < n; i++) given[i + 2] = arguments[i + 2];
+    const taken = call(splice, all, given);
+    if (arrange(this, all)) return taken;
+    // A list may lose more than one entry to a step: what was behind them is
+    // nothing by the time it is moved.
     if (n > gone) {
       grow(this, was + n - gone);
-      for (let k = was - gone - 1; k >= at; k--) this[k + n] = this[k + gone];
+      for (let k = was - gone - 1; k >= at; k--) this[k + n] = this[k + gone] ?? null;
     } else if (n < gone) {
-      for (let k = at; k < was - gone; k++) this[k + n] = this[k + gone];
+      for (let k = at; k < was - gone; k++) this[k + n] = this[k + gone] ?? null;
     }
     for (let i = 0; i < n; i++) this[at + i] = arguments[i + 2];
     if (n < gone) this.length = Math.max(this.length + n - gone, 0);
@@ -148,15 +155,15 @@ const PROTO: &str = r#"
   });
   own("sort", function sort_(by) {
     if (replaced(this) === undefined) return call(sort, this, arguments);
-    const was = Array.from(this), now = call(sort, was.slice(), arguments);
-    const from = now.findIndex((v, i) => v !== was[i]);
-    if (from >= 0) {
-      this.length = from;
-      for (let i = from; i < now.length; i++) put(this, now[i]);
-    }
+    arrange(this, call(sort, Array.from(this), arguments));
     return this;
   });
-  for (const name of ["push", "splice", "shift", "unshift", "sort"])
+  own("reverse", function reverse_() {
+    if (kind(this) !== true) return call(reverse, this, []);
+    arrange(this, call(reverse, Array.from(this), []));
+    return this;
+  });
+  for (const name of ["push", "splice", "shift", "unshift", "sort", "reverse"])
     Object.defineProperty(p[name], "name", { value: name, configurable: true });
   return [p, Object.create(p)];
 })
@@ -185,6 +192,7 @@ impl<'js> Scope<'js> {
                     self.list_helper(PUT)?,
                     self.list_helper(GROW)?,
                     self.list_helper(SHORT)?,
+                    self.list_helper(ARRANGE)?,
                 ))?;
                 let (p, keeper): (Object<'js>, Object<'js>) = (made.get(0)?, made.get(1)?);
                 *self.state.list_proto.borrow_mut() = Some((
@@ -208,7 +216,7 @@ impl<'js> Scope<'js> {
     }
 
     /// One of the functions the prototype's ask: [`KIND`], [`PUT`],
-    /// [`GROW`] or [`SHORT`].
+    /// [`GROW`], [`SHORT`] or [`ARRANGE`].
     fn list_helper(&self, which: c_int) -> rquickjs::Result<Value<'js>> {
         let raw = self.ctx.as_raw().as_ptr();
         // SAFETY: the context is entered, and the Value owns the function.
@@ -245,6 +253,9 @@ const PUT: c_int = 1;
 const GROW: c_int = 2;
 /// The list did not take everything it was given.
 const SHORT: c_int = 3;
+/// Makes the entries of the list those of the array that is the second
+/// argument; whether the list has a way to.
+const ARRANGE: c_int = 4;
 
 unsafe extern "C" fn list_help(
     ctx: *mut qjs::JSContext,
@@ -272,6 +283,15 @@ unsafe extern "C" fn list_help(
             let host = scope.state.host()?;
             let out = match which {
                 KIND => return Ok(bool(host.list_replaces(obj, prop))),
+                ARRANGE => {
+                    let mut wanted = Vec::new();
+                    for v in own(second).as_array().into_iter().flat_map(|a| a.iter()) {
+                        let v: Value<'_> = v?;
+                        wanted.push(scope.object_of(&scope.script_value(&v)?));
+                    }
+                    let out = host.list_arrange(scope, obj, prop, &wanted);
+                    return Ok(bool(scope.back(out.map_err(|e| e.into_js(&scope.ctx)))?));
+                }
                 PUT => {
                     let item = scope.script_value(&own(second))?;
                     host.list_append(scope, obj, prop, item)

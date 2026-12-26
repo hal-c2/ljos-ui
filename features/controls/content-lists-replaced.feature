@@ -77,6 +77,71 @@ Feature: A script puts an item in the place of another in the content of a contr
         | Popup    | contentData     | l.splice(0, 1)    | none none none true true |
         | Popup    | contentData     | l[l.length] = c   | ab ab ab false false     |
 
+    Scenario Outline: <edit> on the <list> of a pane with three
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property string seen
+          Pane {
+            id: box
+            Item { objectName: "a" }
+            Item { objectName: "b" }
+            Item { objectName: "c" }
+          }
+          Item { id: i; objectName: "i" }
+          function names(list) { return Array.from(list).map(o => o.objectName).join("") || "none" }
+          function edit() {
+            const l = box.<list>
+            <edit>
+            seen = names(l) + " " + names(box.contentItem.children)
+          }
+        }
+        """
+      When the method "edit" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples: The entries that stay are replaced one after the other here as well
+        | list            | edit              | seen      |
+        | contentChildren | l.splice(0, 1)    | none none |
+        | contentChildren | l.splice(0, 2)    | none none |
+        | contentChildren | l.splice(1, 1)    | a a       |
+        | contentChildren | l.splice(0, 0, i) | i i       |
+        | contentChildren | l.splice(0, 1, i) | ibc ibc   |
+        | contentChildren | l.shift()         | none none |
+        | contentData     | l.splice(0, 1)    | none none |
+        | contentData     | l.splice(1, 1)    | a a       |
+        | contentData     | l.splice(0, 0, i) | i i       |
+        | contentData     | l.splice(0, 1, i) | ibc ibc   |
+
+    Scenario Outline: A <control> put in its own <list> leaves it as it is
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property string seen
+          <control> { id: box; Item { objectName: "a" } Item { objectName: "b" } }
+          function names(list) { return Array.from(list).map(o => o.objectName).join("") || "none" }
+          function edit() {
+            box.<list>[0] = box
+            seen = names(box.<list>) + " " + names(box.contentItem.children)
+          }
+        }
+        """
+      When the method "edit" of "root" is called
+      Then the property "seen" of "root" is "ab ab"
+
+      # Qt takes the old entry out before it finds that the new one has no place.
+      @qt-diverges
+      Examples:
+        | control | list            |
+        | Pane    | contentChildren |
+        | Pane    | contentData     |
+
   Rule: An ApplicationWindow
 
     @api-QtQuick.Controls.ApplicationWindow.contentData

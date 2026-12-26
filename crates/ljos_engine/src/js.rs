@@ -671,6 +671,7 @@ impl EngineHost {
 fn host_err(e: EngineError) -> HostError {
     match e {
         EngineError::FixedList(_) => HostError::type_error(e.to_string()),
+        EngineError::ListLength => HostError::Range(e.to_string()),
         e => HostError::msg(e.to_string()),
     }
 }
@@ -1124,6 +1125,24 @@ impl HostObjects for EngineHost {
             engine.reload_note_assigned(id, p);
         }
         Ok(replaced)
+    }
+
+    fn list_arrange<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        obj: u64,
+        prop: u32,
+        wanted: &[Option<u64>],
+    ) -> Result<bool, HostError> {
+        let engine = self.engine()?;
+        let (id, p) = (u64_to_obj(obj), PropIndex(prop));
+        let wanted: Vec<_> = wanted.iter().map(|o| o.map(u64_to_obj)).collect();
+        engine.note_written(id);
+        let arranged = engine.list_arrange(id, p, &wanted).map_err(host_err)?;
+        if arranged && engine.inner.reload.tracking.get() {
+            engine.reload_note_assigned(id, p);
+        }
+        Ok(arranged)
     }
 
     fn call<'js>(

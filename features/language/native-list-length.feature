@@ -98,6 +98,34 @@ Feature: The list of a native type made longer, and put in another order
         | ButtonGroup | buttons     | Button     | l.length = -1         | RangeError: Invalid list length.: ab |
         | ButtonGroup | buttons     | Button     | l.length = 1.5        | RangeError: Invalid list length.: ab |
 
+    # Qt has no limit: it fills the list until the memory is gone, and the application with it.
+    # Ljós fills a list up to 16777216 entries.
+    @qt-diverges
+    Scenario Outline: A length that would take all memory: <act>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          states: [State { name: "a" }, State { name: "b" }]
+          function act() {
+            const l = states
+            let got
+            try { <act>; got = "ok" } catch (e) { got = String(e) }
+            seen = got + ": " + l.length + " " + l[0].name + l[1].name
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "RangeError: Invalid list length.: 2 ab"
+
+      Examples:
+        | act                   |
+        | l.length = 16777217   |
+        | l.length = 4294967295 |
+
     # Qt 6.11.2 lets a write past the end of `states` go without a word, as it does for every
     # native list. 6.12.1 crashes there. Ljós does what 6.11.2 does.
     @qt-diverges
@@ -202,11 +230,11 @@ Feature: The list of a native type made longer, and put in another order
         | Transition        | animations      | NumberAnimation | l.unshift(i, i)   | 5 iiabc                                         |
         | Transition        | animations      | NumberAnimation | l.splice(0, 0, i) | none iabc                                       |
 
-    # Qt sorts `buttons` and `contentChildren` by replacing one entry after the other. An entry
-    # that is in the list already is not put in again, so sorting three leaves two, or one. Ljós
-    # keeps all of them.
+    # Qt moves the entries of `buttons` and `contentChildren` by replacing one after the other. An
+    # entry that is in the list already is not put in again, so sorting three leaves two, or one.
+    # Ljós keeps all of them.
     @qt-diverges
-    Scenario Outline: <type>.<list> sorted keeps every entry
+    Scenario Outline: <type>.<list> keeps every entry through <act>
       Given the QML:
         """qml
         import QtQuick
@@ -220,7 +248,8 @@ Feature: The list of a native type made longer, and put in another order
           function act() {
             const l = host.<list>
             for (const n of ["a", "b", "c"]) l.push(one.createObject(root, { objectName: n }))
-            l.sort((x, y) => x.objectName < y.objectName ? 1 : -1)
+            const by = (x, y) => x.objectName < y.objectName ? 1 : -1
+            <act>
             seen = Array.from(l, o => o.objectName).join("")
           }
         }
@@ -229,10 +258,60 @@ Feature: The list of a native type made longer, and put in another order
       Then the property "seen" of "root" is "cba"
 
       Examples:
-        | type        | list      | entry    |
-        | ButtonGroup | buttons   | Button   |
-        | ActionGroup | actions   | Action   |
-        | Item        | transform | Rotation |
+        | type        | list            | entry    | act         |
+        | ButtonGroup | buttons         | Button   | l.sort(by)  |
+        | ButtonGroup | buttons         | Button   | l.reverse() |
+        | ActionGroup | actions         | Action   | l.sort(by)  |
+        | ActionGroup | actions         | Action   | l.reverse() |
+        | Item        | transform       | Rotation | l.sort(by)  |
+        | Pane        | contentChildren | Item     | l.sort(by)  |
+        | Pane        | contentChildren | Item     | l.reverse() |
+
+    # In Qt a member that is taken out on the way leaves its group: the group has no checked
+    # button then, also when the button is put in again, and loses the entries that are in the
+    # list twice meanwhile. Ljós moves the entries, and a member leaves when it is out at the end.
+    @qt-diverges
+    Scenario Outline: The checked member of a <group> after <act>
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property string seen: ""
+          <member> { id: a; objectName: "a"; checkable: true }
+          <member> { id: b; objectName: "b"; checkable: true }
+          <member> { id: c; objectName: "c"; checkable: true }
+          <member> { id: i; objectName: "i"; checkable: true }
+          <group> { id: group; <list>: [a, b, c] }
+          function act() {
+            b.checked = true
+            const l = group.<list>, by = (x, y) => x.objectName < y.objectName ? 1 : -1
+            <act>
+            const now = group.<checked>
+            seen = Array.from(l, o => o.objectName).join("") + " " + (now ? now.objectName : "none")
+              + " " + b.checked
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | group       | member | list    | checked       | act                         | seen       |
+        | ButtonGroup | Button | buttons | checkedButton | l.sort(by)                  | cba b true |
+        | ButtonGroup | Button | buttons | checkedButton | l.sort((x, y) => -by(x, y)) | abc b true |
+        | ButtonGroup | Button | buttons | checkedButton | l.reverse()                 | cba b true |
+        | ButtonGroup | Button | buttons | checkedButton | l.splice(0, 1)              | bc b true  |
+        | ButtonGroup | Button | buttons | checkedButton | l.splice(0, 1, i)           | ibc b true |
+        | ButtonGroup | Button | buttons | checkedButton | l.shift()                   | bc b true  |
+        | ButtonGroup | Button | buttons | checkedButton | l[0] = i                    | ibc b true |
+        | ButtonGroup | Button | buttons | checkedButton | l[0] = b                    | bc b true  |
+        | ButtonGroup | Button | buttons | checkedButton | l[1] = b                    | abc b true |
+        | ActionGroup | Action | actions | checkedAction | l.sort(by)                  | cba b true |
+        | ActionGroup | Action | actions | checkedAction | l.reverse()                 | cba b true |
+        | ActionGroup | Action | actions | checkedAction | l.splice(0, 1)              | bc b true  |
+        | ActionGroup | Action | actions | checkedAction | l[0] = b                    | bc b true  |
 
     Scenario: A button taken out leaves the group
       Given the QML:

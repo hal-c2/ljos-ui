@@ -230,7 +230,40 @@ pub(crate) enum ListKept {
     Fixed,
 }
 
+/// How many times each entry is in `items`.
+fn counted(items: &[Value]) -> HashMap<Option<ObjectId>, usize> {
+    let mut n = HashMap::default();
+    for v in items {
+        *n.entry(v.as_object()).or_insert(0) += 1;
+    }
+    n
+}
+
+/// Takes one `v` out of what was [`counted`], if there is one left.
+fn take_one(left: &mut HashMap<Option<ObjectId>, usize>, v: &Value) -> bool {
+    match left.get_mut(&v.as_object()) {
+        Some(n) if *n > 0 => {
+            *n -= 1;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The entries of `items` that `other` does not have as often.
+fn beyond(items: &[Value], other: &[Value]) -> Vec<Value> {
+    let mut left = counted(other);
+    let over = items.iter().filter(|v| !take_one(&mut left, v));
+    over.cloned().collect()
+}
+
 impl Engine {
+    /// The most entries a list is made to have by filling it with `null`s
+    /// ([`Engine::list_grow`]), which is what a script asks for with one
+    /// number: these take 256 MiB, outside the script heap and its budget.
+    /// What is appended is not counted against it.
+    pub const LIST_FILL_LIMIT: usize = 1 << 24;
+
     /// Appends `item` to the list property `prop` of `obj`, through the
     /// property's append hook if it has one. An object of another type than
     /// a native list holds is warned about and left out, or a `null` in a
@@ -374,7 +407,8 @@ impl Engine {
     /// as a script does by setting its length: with `null`s, in a list that
     /// holds them ([`PropertyFlags::NULLS`](crate::PropertyFlags::NULLS)).
     /// `false`, and nothing done, in any other, which has nothing to fill it
-    /// with.
+    /// with. A length over [`Engine::LIST_FILL_LIMIT`] is
+    /// [`EngineError::ListLength`].
     pub fn list_grow(
         &self,
         obj: ObjectId,
@@ -397,6 +431,11 @@ impl Engine {
             }
         }
         if self.untrack(|| self.list_count(obj, prop)) < len {
+            // Qt has no limit, and a script ends the application with one
+            // assignment there.
+            if len > Self::LIST_FILL_LIMIT {
+                return Err(EngineError::ListLength);
+            }
             self.list_edit(obj, prop, &|items| {
                 if items.len() < len {
                     items.resize(len, Value::Null);
@@ -430,10 +469,12 @@ impl Engine {
     /// that has them; any other then only loses the old entry.
     ///
     /// In a list with an append hook the insert hook puts `item` before the
-    /// old entry and the remove hook takes that one out; without both, the
-    /// entries from `index` on are taken out, and `item` and those after
-    /// the old one appended again. An item that would go inside itself is
-    /// warned about, and the list left as it is.
+    /// old entry and the remove hook takes that one out. Without both, `item`
+    /// is appended, the old one taken out and the list put in order again
+    /// where it is, so the hooks hear of no other entry: one that is taken
+    /// out and appended again may lose what it is to `obj` (a group's checked
+    /// button). `item` goes in first either way, and one that would go inside
+    /// itself is warned about, and the list left as it is.
     ///
     /// `false`, and nothing done, when there is no such entry or the list
     /// does not have its entries replaced ([`Engine::list_replaces`]).
@@ -479,13 +520,22 @@ impl Engine {
         let item = entry.as_ref().and_then(Value::as_object);
         self.batch(|| {
             let (Some((insert, remove)), Some(old)) = (placers, old.as_object()) else {
-                self.list_truncate(obj, prop, index)?;
-                let after = held[index + 1..].iter().filter_map(Value::as_object);
-                for o in item.into_iter().chain(after) {
-                    if self.is_alive(o) {
-                        self.list_give(obj, prop, o)?;
+                if let Some(item) = item {
+                    match self.list_append(obj, prop, item) {
+                        Err(err @ EngineError::InsideItself) => {
+                            self.warn_if_inside(item, Err(err))?;
+                            return Ok(true);
+                        }
+                        r => r?,
                     }
                 }
+                self.list_take_entry(obj, prop, index, old)?;
+                let mut wanted = held.clone();
+                match &entry {
+                    Some(v) => wanted[index] = v.clone(),
+                    None => drop(wanted.remove(index)),
+                }
+                self.list_order(obj, prop, &wanted)?;
                 return Ok(true);
             };
             let cx = Cx::new(self, obj);
@@ -503,6 +553,129 @@ impl Engine {
                 }
             }
             remove(&cx, old)?;
+            Ok(true)
+        })
+    }
+
+    /// Takes entry `index` of the list property `prop` of `obj`, which is
+    /// `old`, out of it, through the remove hook if there is one. Where the
+    /// list was changed meanwhile it is looked for.
+    fn list_take_entry(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        index: usize,
+        old: &Value,
+    ) -> Result<(), EngineError> {
+        let hook = {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(obj);
+            h.and_then(|h| h.meta.property(prop))
+                .and_then(|p| p.list_remove)
+        };
+        if let (Some(remove), Some(old)) = (hook, old.as_object()) {
+            return remove(&Cx::new(self, obj), old);
+        }
+        self.list_edit(obj, prop, &|items| {
+            let at = if items.get(index) == Some(old) {
+                Some(index)
+            } else {
+                items.iter().position(|v| v == old)
+            };
+            if let Some(at) = at {
+                items.remove(at);
+            }
+        })
+    }
+
+    /// Puts the entries the list property `prop` of `obj` has in the order
+    /// `wanted` has them, and those it does not have after them. No hook
+    /// runs.
+    fn list_order(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        wanted: &[Value],
+    ) -> Result<(), EngineError> {
+        let held = self.list_items(obj, prop);
+        let mut left = counted(&held);
+        let mut order: Vec<Value> = Vec::with_capacity(held.len());
+        for v in wanted.iter().chain(&held) {
+            if take_one(&mut left, v) {
+                order.push(v.clone());
+            }
+        }
+        if order == held {
+            return Ok(());
+        }
+        self.list_edit(obj, prop, &|items| items.clone_from(&order))
+    }
+
+    /// Makes the entries of the list property `prop` of `obj` those of
+    /// `wanted` (`None` is a `null`), in that order, as a script's `sort`,
+    /// `reverse` and `splice` do. An entry that stays is not taken out on the
+    /// way, so it keeps what it is to `obj` (a group's checked button); in a
+    /// list with an insert hook, whose entries have an order of their own
+    /// somewhere else, those from the first that moves are given again.
+    ///
+    /// `false`, and nothing done, when the list does not have its entries
+    /// replaced ([`Engine::list_replaces`]), or when `wanted` is more than
+    /// another order and the list has no append hook or has an insert hook
+    /// beside it: there one entry is replaced after the other
+    /// ([`Engine::list_replace`]).
+    pub fn list_arrange(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        wanted: &[Option<ObjectId>],
+    ) -> Result<bool, EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        if !self.list_replaces(obj, prop) {
+            return Ok(false);
+        }
+        let (hooked, placed) = {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(obj);
+            h.and_then(|h| h.meta.property(prop))
+                .map_or((false, false), |p| {
+                    (p.list_append.is_some(), p.list_insert.is_some())
+                })
+        };
+        let held = self.list_items(obj, prop);
+        let wanted: Vec<Value> = wanted
+            .iter()
+            .map(|o| o.map_or(Value::Null, Value::Object))
+            .collect();
+        if held == wanted {
+            return Ok(true);
+        }
+        let (gone, fresh) = (beyond(&held, &wanted), beyond(&wanted, &held));
+        if !(gone.is_empty() && fresh.is_empty()) && (!hooked || placed) {
+            return Ok(false);
+        }
+        self.batch(|| {
+            if placed {
+                let same = held.iter().zip(&wanted).take_while(|(a, b)| a == b);
+                let from = same.count();
+                self.list_truncate(obj, prop, from)?;
+                for o in wanted[from..].iter().filter_map(Value::as_object) {
+                    if self.is_alive(o) {
+                        self.list_give(obj, prop, o)?;
+                    }
+                }
+                return Ok(true);
+            }
+            for v in &fresh {
+                match v.as_object() {
+                    Some(o) => self.list_give(obj, prop, o)?,
+                    None => self.list_append_null(obj, prop)?,
+                }
+            }
+            for v in &gone {
+                let at = held.iter().position(|h| h == v).unwrap_or(0);
+                self.list_take_entry(obj, prop, at, v)?;
+            }
+            self.list_order(obj, prop, &wanted)?;
             Ok(true)
         })
     }
