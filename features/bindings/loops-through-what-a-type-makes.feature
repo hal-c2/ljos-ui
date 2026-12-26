@@ -475,7 +475,7 @@ Feature: Binding loops through what a type makes of the value
       And the property "b" of "root" is "w"
       And the property "text" of "t" is "w"
       And the log has a warning matching "Binding loop detected for property .a."
-      # The first frame lays the text out and starts nothing again.
+      # The text is on screen by then, which starts nothing again.
       When 50 milliseconds pass
       Then the property "a" of "root" is "w"
       And the property "text" of "t" is "w"

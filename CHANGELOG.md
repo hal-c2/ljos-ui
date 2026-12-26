@@ -343,12 +343,13 @@ The rest is in `git log`.
   it gives the timer an interval, or starts a single-shot one again from
   its handler.
 - A `model` that follows its own rows (`Repeater { model: count + 1 }`), or
-  is changed by a handler that runs while they are made (`onCountChanged`,
-  `onItemAdded`, a delegate's `Component.onCompleted`), is a binding loop,
-  as on Qt: it is reported and the model keeps its value. So is a Loader's
-  `active` that follows its `item`. Before, the rows grew until the
-  program hung, or to where the handler stopped. A handler that adds rows
-  adds them to a `ListModel`, or later (`Qt.callLater`).
+  that is bound to a property which a handler changes while they are made
+  (`onCountChanged`, `onItemAdded`, a delegate's `Component.onCompleted`),
+  is a binding loop, as on Qt: it is reported and the model keeps its
+  value. So is a Loader that its own item turns off
+  (`active: item === null`). Before, the rows grew until the program hung,
+  or to where the handler stopped. A handler that adds rows adds them to a
+  `ListModel`, or later (`Qt.callLater`).
 - `ljos_engine`: `ModelSeen::fresh` gives a `Fresh`, which says whether the
   model is another one, and no longer a `bool`. A view makes the delegates
   in `Fresh::remake`. `ljos_reactive`: `Diagnostic::RerunLimit` has
