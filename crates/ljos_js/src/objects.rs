@@ -480,6 +480,7 @@ unsafe extern "C" {
         own_flags: OwnFlags,
     );
     pub(crate) fn JS_GetAtomStart(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> std::ffi::c_int;
+    pub(crate) fn JS_KeepsProperty(obj: qjs::JSValue, prop: qjs::JSAtom) -> std::ffi::c_int;
     fn JS_SetClassThis(rt: *mut qjs::JSRuntime, class: qjs::JSClassID, as_this: AsThis);
 }
 

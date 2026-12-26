@@ -510,6 +510,65 @@ Feature: An object's members are its own
       When the method "put" of "root" is called
       Then the property "got" of "root" is "2 1 true 32 false"
 
+    # Qt refuses to assign to any member of `Qt`. Ljós lets a script put its
+    # own function in the place of one, and that is then as any property of
+    # any object. A file that finds one beside it has a `Qt` of its own, over
+    # the one the others share, whose members are back when its own go.
+    @ljos-only
+    Scenario Outline: A script's own member of Qt is an ordinary property, <where>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          <beside>
+          property string got: "nothing"
+          function put() {
+            const at = []
+            let heard = 0
+            Object.defineProperty(Qt, "hsla", { get() { return "kept" }, set(v) { heard = v }, configurable: true })
+            Qt.hsla = 9
+            at.push(heard, Qt.hsla)
+            Qt.tint = () => "mine"
+            at.push(Qt.tint(), delete Qt.tint, typeof Qt.tint)
+            Qt.rgb = () => "mine"
+            at.push(Qt.rgb(), Object.keys(Qt).includes("rgb"), delete Qt.rgb, typeof Qt.rgb)
+            got = at.join(" ")
+          }
+        }
+        """
+      When the method "put" of "root" is called
+      Then the property "got" of "root" is "9 kept mine true <after> mine false true <after>"
+
+      Examples:
+        | where                          | beside                                        | after     |
+        | in a file that only reads it   |                                               | undefined |
+        | in a file that finds one by it | property url at: Qt.resolvedUrl("Beside.qml") | function  |
+
+    @ljos-only
+    Scenario Outline: Object.freeze(Qt) keeps what Qt has, <where>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          <beside>
+          property string got: "nothing"
+          function put() {
+            Object.freeze(Qt)
+            const threw = ["tint", "mine"].map(n => { try { Qt[n] = 5; return false } catch (e) { return true } })
+            got = [Object.isFrozen(Qt), threw, typeof Qt.tint, typeof Qt.mine, Qt.AlignRight].join(" ")
+          }
+        }
+        """
+      When the method "put" of "root" is called
+      Then the property "got" of "root" is "true true,true function undefined 2"
+
+      Examples:
+        | where                          | beside                                        |
+        | in a file that only reads it   |                                               |
+        | in a file that finds one by it | property url at: Qt.resolvedUrl("Beside.qml") |
+
   Rule: A group's change signals are heard as an object's are
 
     Scenario: A script connects to a group's change signal
