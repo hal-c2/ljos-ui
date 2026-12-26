@@ -234,6 +234,7 @@ fn register_natives(engine: &Engine) {
     tooltip::register(engine);
     context_menu::register(engine);
     combobox::register(engine);
+    popup_list::register(engine);
     menu_bar::register(engine);
     taking::register(engine);
     system_menu::register(engine);

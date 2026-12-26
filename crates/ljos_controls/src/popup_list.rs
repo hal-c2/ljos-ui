@@ -31,8 +31,9 @@ use ljos_engine::{
     RemovalOrder, Value, WriteKind,
 };
 use ljos_quick::{
-    DelegateModel, Item, ItemView, drive_delegate_model, follow_data, is_item, set_parent_item,
-    set_parent_item_before, unfollow_data, view_row_of,
+    DelegateModel, DelegateModelAttached, Item, ItemView, drive_delegate_model, follow_data,
+    is_item, set_parent_item, set_parent_item_before, tell_driven_place, unfollow_data,
+    view_row_of,
 };
 
 use crate::button::AbstractButton;
@@ -1355,10 +1356,7 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
         return None;
     }
     depend_on_rows(k, engine, owner);
-    // Another list may show the row.
-    if let Some(n) = (k.state)(engine, owner).and_then(|s| s.views.node.get()) {
-        engine.graph().get(n);
-    }
+    depend_on_views(k, engine, owner);
     let of = engine.read(owner, k.count).to_number() as usize;
     let current = engine.read(owner, k.current_index).to_number() as i32;
     let row = row_of(k, engine, owner, delegate)?;
@@ -1367,6 +1365,45 @@ pub(crate) fn place_of_row(engine: &Engine, delegate: ObjectId) -> Option<RowPla
         of,
         picked: row == current,
     })
+}
+
+/// Another list may show a row.
+fn depend_on_views(k: &ListKind, engine: &Engine, owner: ObjectId) {
+    if let Some(n) = (k.state)(engine, owner).and_then(|s| s.views.node.get()) {
+        engine.graph().get(n);
+    }
+}
+
+/// A delegate of a control's own `delegateModel` that reads `DelegateModel.`
+/// is told its row at once, and follows it after. The model has no entries
+/// to tell it from: the control says what its rows are.
+pub(crate) fn register(engine: &Engine) {
+    engine.on_attached_created_of::<DelegateModelAttached>(|e, item, att| {
+        let own = e.extension::<RowOwners>().of.borrow().get(&item).copied();
+        let Some((owner, k)) = own else {
+            return true;
+        };
+        let told = e.effect_in(att, move |e| {
+            if !e.is_alive(owner) || !e.is_alive(item) {
+                return;
+            }
+            let Some(st) = (k.state)(e, owner) else {
+                return;
+            };
+            let Some(dm) = st.own_model.get() else {
+                return;
+            };
+            depend_on_views(k, e, owner);
+            // Those of a content item that is no view.
+            if let Some(delegates) = st.delegates() {
+                delegates.track(e);
+            }
+            let row = row_of(k, e, owner, item);
+            tell_driven_place(e, att, dm, row.map(|r| r as usize));
+        });
+        check(e, "DelegateModel", told.map(drop));
+        true
+    });
 }
 
 /// The control whose popup shows `delegate`, one of a model's own objects:

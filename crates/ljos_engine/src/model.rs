@@ -171,6 +171,28 @@ pub trait ItemModel {
         row as RowKey
     }
 
+    /// What `index` is in the delegate of row `row`: the row, unless the
+    /// model says of its rows where they are in another's, as a
+    /// `DelegateModel` does. Negative for a row that is in none. A model
+    /// whose answer changes while the row stays where it is tells
+    /// [`ModelChange::DataChanged`] with `index` among the roles.
+    fn shown_index(&self, row: usize) -> i32 {
+        row as i32
+    }
+
+    /// The row whose [`ItemModel::shown_index`] is `index`, for what a
+    /// delegate writes on its row. `delegate` is the one that writes,
+    /// where it is known. `None`: the write goes nowhere.
+    fn row_of_index(
+        &self,
+        engine: &Engine,
+        index: i32,
+        delegate: Option<ObjectId>,
+    ) -> Option<usize> {
+        let _ = (engine, delegate);
+        usize::try_from(index).ok()
+    }
+
     /// What `modelData` is in the row's delegate, for a model that has it.
     fn model_data(&self, engine: &Engine, row: usize) -> Option<Value> {
         let _ = (engine, row);
@@ -1630,6 +1652,19 @@ impl ItemModel for DelegateRows {
         self.model().map_or(row as RowKey, |m| m.row_key(row))
     }
 
+    fn shown_index(&self, row: usize) -> i32 {
+        self.model().map_or(row as i32, |m| m.shown_index(row))
+    }
+
+    fn row_of_index(
+        &self,
+        engine: &Engine,
+        index: i32,
+        delegate: Option<ObjectId>,
+    ) -> Option<usize> {
+        self.model()?.row_of_index(engine, index, delegate)
+    }
+
     fn model_data(&self, engine: &Engine, row: usize) -> Option<Value> {
         self.model()?.model_data(engine, row)
     }
@@ -2506,7 +2541,7 @@ impl Engine {
                 let _ = self.write_internal(data, p, v, WriteKind::Initial);
             }
         };
-        set(shape.index, Value::Int(row as i32));
+        set(shape.index, Value::Int(model.shown_index(row)));
         set(shape.model, Value::Object(data));
         // A row with no value of its own, as a row of a model of several
         // roles, is its own `modelData` where `row_is_model_data`:
@@ -2544,8 +2579,8 @@ impl Engine {
 }
 
 impl Engine {
-    /// The row object `row` shows row `i` of its model from now on, or none
-    /// any more (-1).
+    /// `index` is `i` from now on in the delegate that sees its row through
+    /// `row`: -1 when it has none any more.
     pub(crate) fn set_row_index(&self, row: &RowObject, i: i32) {
         let Some(index) = row.shape.index else {
             return;
@@ -2932,11 +2967,13 @@ pub(crate) fn row_hook(
     data: ObjectId,
 ) -> WriteHook {
     Rc::new(move |e: &Engine, prop: PropIndex, v: &Value| {
+        // Where the row is now: it moves, and the row object is told.
         let row = shape
             .index
             .and_then(|p| e.untrack(|| e.try_read(data, p)).ok())
-            .and_then(|v| v.as_number());
-        let Some(row) = row.filter(|r| *r >= 0.0).map(|r| r as usize) else {
+            .and_then(|v| v.as_number())
+            .and_then(|i| model.row_of_index(e, i as i32, e.owner(data)));
+        let Some(row) = row else {
             return true;
         };
         if Some(prop) == shape.model_data {

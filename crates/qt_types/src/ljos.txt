@@ -7404,6 +7404,7 @@ module QtQml.Models
 		signal includeByDefaultChanged
 		signal changed removed:var inserted:var
 		signal defaultIncludeChanged
+		method get
 		method addGroups
 		method removeGroups
 		method setGroups
