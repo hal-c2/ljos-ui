@@ -550,7 +550,9 @@ pub(crate) fn default_parent(engine: &Engine, popup: ObjectId) -> Option<ObjectI
             return object(engine, o, Popup::CONTENT_ITEM.index);
         }
         if is_a::<Window>(engine, o) {
-            return object(engine, o, Window::CONTENT_ITEM.index).or(Some(o));
+            return object(engine, o, Window::CONTENT_ITEM.index)
+                .or_else(|| ljos_quick::window_root(engine, o))
+                .or(Some(o));
         }
         if is_item(engine, o) {
             return Some(o);

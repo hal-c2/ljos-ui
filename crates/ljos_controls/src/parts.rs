@@ -228,7 +228,8 @@ fn release(engine: &Engine, old: Adopted) -> Result<(), EngineError> {
 /// still has it ([`release`]): for whoever hears first and moves the rows of
 /// a list in it.
 pub(crate) fn replaced(engine: &Engine, control: ObjectId, part: ObjectId) {
-    if engine.untrack(|| engine.visual_parent(part)) == Some(control) {
+    let holder = ljos_quick::window_root(engine, control).unwrap_or(control);
+    if engine.untrack(|| engine.visual_parent(part)) == Some(holder) {
         engine.put_out_of_use(part, OutOfUse::UntilPlaced);
     }
 }

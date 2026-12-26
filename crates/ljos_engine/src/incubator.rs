@@ -2462,10 +2462,6 @@ impl Engine {
                 self.make_when_reached(target, &through);
                 let held = (self.untrack(|| self.read(target, held)).as_object())
                     .ok_or_else(|| unknown(target))?;
-                let member = (path.len() == 1).then_some(name);
-                if held == target && self.refuses_through_itself(target, &group, member) {
-                    return Err(unknown(target));
-                }
                 return self.member_target(from, held, &path[1..], name);
             }
             through.extend_from_slice(&path[1..]);
@@ -2488,15 +2484,10 @@ impl Engine {
             if is_group {
                 continue;
             }
-            let held = found
+            cur = found
                 .map_or(Value::Undefined, |p| self.untrack(|| self.read(cur, p)))
                 .as_object()
                 .ok_or_else(|| unknown(cur))?;
-            let member = (i + 1 == path.len()).then_some(name);
-            if held == cur && self.refuses_through_itself(cur, &group, member) {
-                return Err(unknown(cur));
-            }
-            cur = held;
             group.clear();
             self.make_when_reached(cur, &path[i + 1..]);
         }
@@ -2584,9 +2575,7 @@ impl Engine {
                 continue;
             }
             let held = self.untrack(|| self.read(cur, p)).as_object()?;
-            if !self.is_alive(held)
-                || (held == cur && self.refuses_through_itself(cur, &name, None))
-            {
+            if !self.is_alive(held) {
                 return None;
             }
             cur = held;

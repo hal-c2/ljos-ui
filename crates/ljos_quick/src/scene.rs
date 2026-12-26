@@ -80,7 +80,7 @@ use crate::loader::{Loader, shown_children};
 use crate::positioners::{self, Column, Row, Which};
 use crate::rectangle::{Rectangle, RectanglePaint};
 use crate::text::{self, SharedTextEngine, Text, TextInputs};
-use crate::tree::resources;
+use crate::tree::resources_in;
 
 /// Log category for polish warnings.
 pub const POLISH_CATEGORY: &str = "qt.quick.polish";
@@ -4573,7 +4573,7 @@ impl QuickScene {
             // Drag and point handlers grab passively, and see it first.
             *handled |= crate::handlers::press(engine, obj, ev);
             // An item's pointer handlers see the event before the item.
-            for h in resources(engine, obj) {
+            for h in resources_in(engine, obj) {
                 if !is_a::<TapHandler>(engine, h)
                     || !engine.read(h, TapHandler::ENABLED.index).to_boolean()
                     || num(engine, h, TapHandler::ACCEPTED_BUTTONS.index) as i32

@@ -14,6 +14,7 @@ use std::rc::Rc;
 use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex, Value, WriteKind};
 
 use crate::item::{Item, is_item};
+use crate::window_root::{owner_for, place_in};
 
 /// The `Item.data` append hook: an `Item` becomes a visual child, anything
 /// else a resource that is this item's own from now on. One put in
@@ -26,7 +27,7 @@ pub(crate) fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineErr
     } else {
         own_resource(e, cx.this, child)?;
         keep_resource(e, cx.this, child)?;
-        crate::controller::adopt(e, child, cx.this)
+        crate::controller::adopt(e, child, place_in(e, cx.this)?)
     }
 }
 
@@ -45,7 +46,7 @@ pub(crate) fn item_data_insert(
     } else {
         own_resource(e, cx.this, child)?;
         item_resources_insert(cx, child, anchor)?;
-        crate::controller::adopt(e, child, cx.this)
+        crate::controller::adopt(e, child, place_in(e, cx.this)?)
     }
 }
 
@@ -61,6 +62,7 @@ pub(crate) fn item_data_remove(cx: &Cx, child: ObjectId) -> Result<(), EngineErr
 /// is in `data` twice, and is no child first, as children are the last of
 /// Qt's `data`. For a host whose own list is its content item's.
 pub fn take_from_data(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
+    let item = place_in(engine, item)?;
     if is_child_of(engine, child, item)
         || (is_item(engine, child) && !is_resource(engine, item, child))
     {
@@ -96,6 +98,8 @@ pub fn placed_by_parent(engine: &Engine, placed: Placed) {
 /// The one place that says so: a host that keeps what it is given in an
 /// item of its own (a pane, a window) asks here too.
 pub fn own_resource(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
+    // A window has what is put in the item of its content.
+    let item = owner_for(engine, item);
     // What is declared in the item is its own already.
     if engine.owner(child) == Some(item) {
         return Ok(());
@@ -178,6 +182,7 @@ pub(crate) fn append_child(
     child: ObjectId,
     parent: ObjectId,
 ) -> Result<(), EngineError> {
+    let parent = place_in(engine, parent)?;
     if is_child_of(engine, child, parent) {
         set_parent_item(engine, child, None)?;
         if !engine.is_alive(child) || !engine.is_alive(parent) {
@@ -220,13 +225,14 @@ pub(crate) fn item_resources_insert(
     anchor: ObjectId,
 ) -> Result<(), EngineError> {
     let e = cx.engine;
-    if is_resource(e, cx.this, child) {
+    let item = place_in(e, cx.this)?;
+    if is_resource(e, item, child) {
         return Ok(());
     }
-    e.note_listed(child, cx.this);
+    e.note_listed(child, item);
     e.batch(|| {
-        list_put_before(e, cx.this, Item::RESOURCES.index, child, anchor)?;
-        list_put_before(e, cx.this, Item::DATA.index, child, anchor)
+        list_put_before(e, item, Item::RESOURCES.index, child, anchor)?;
+        list_put_before(e, item, Item::DATA.index, child, anchor)
     })
 }
 
@@ -259,12 +265,15 @@ pub fn add_data(engine: &Engine, parent: ObjectId, child: ObjectId) -> Result<()
 }
 
 /// Sets the visual parent (`Item.parent`): `child` moves to the end of
-/// `parent`'s children. Ownership does not change.
+/// `parent`'s children, or of those of a window's content item when it is a
+/// window. Ownership does not change.
 pub fn set_parent_item(
     engine: &Engine,
     child: ObjectId,
     parent: Option<ObjectId>,
 ) -> Result<(), EngineError> {
+    crate::window_root::may_move(engine, child, parent)?;
+    let parent = parent.map(|p| place_in(engine, p)).transpose()?;
     engine.batch(|| {
         // Refuses a parent inside the item's own subtree, as Qt does.
         engine.set_visual_parent(child, parent)?;
@@ -286,6 +295,8 @@ pub fn set_parent_item_before(
     parent: ObjectId,
     anchor: ObjectId,
 ) -> Result<bool, EngineError> {
+    crate::window_root::may_move(engine, child, Some(parent))?;
+    let parent = place_in(engine, parent)?;
     let old = engine.with(child, |i: &Item| i.synced_parent)?;
     if old == Some(parent) {
         return Ok(false);
@@ -370,6 +381,14 @@ pub fn sync_parent(
     {
         return Ok(());
     }
+    if let Some(win) = parent.filter(|p| crate::window_root::has_root(engine, *p)) {
+        // The item with a window's items is in none of its lists, and reads
+        // no `parent`. Any other that was put in the window goes in there.
+        return match crate::window_root::window_of_root(engine, child) {
+            Some(_) => read_as_parent(engine, child, None),
+            None => set_parent_item(engine, child, Some(win)),
+        };
+    }
     let old = engine.with_mut(child, |i: &mut Item| {
         std::mem::replace(&mut i.synced_parent, parent)
     })?;
@@ -388,26 +407,34 @@ pub fn sync_parent(
                 engine.list_push(p, Item::DATA.index, child)?;
             }
         }
-        let cur = engine.untrack(|| engine.read(child, Item::PARENT.index));
-        if cur.as_object() == parent {
-            return Ok(());
-        }
-        let now = parent.map_or(Value::Null, Value::Object);
-        if !engine.is_bound(child, Item::PARENT.index) {
-            let how = WriteKind::Imperative;
-            return engine.write_internal(child, Item::PARENT.index, now, how);
-        }
-        // Moved some other way than by its `parent:` binding, it reads the
-        // parent it has, and the next one the binding gives moves it again,
-        // as in Qt. What a binding gives before completion is taken then
-        // (`init_item`), and a layer's `parent` is not the item it is in.
-        if crate::item::initialised(engine, child)
-            && crate::layer::layer_host(engine, child).is_none()
-        {
-            engine.write_derived(child, Item::PARENT.index, now)?;
-        }
-        Ok(())
+        read_as_parent(engine, child, parent)
     })
+}
+
+/// Has `child.parent` read `parent`.
+fn read_as_parent(
+    engine: &Engine,
+    child: ObjectId,
+    parent: Option<ObjectId>,
+) -> Result<(), EngineError> {
+    let cur = engine.untrack(|| engine.read(child, Item::PARENT.index));
+    if cur.as_object() == parent {
+        return Ok(());
+    }
+    let now = parent.map_or(Value::Null, Value::Object);
+    if !engine.is_bound(child, Item::PARENT.index) {
+        let how = WriteKind::Imperative;
+        return engine.write_internal(child, Item::PARENT.index, now, how);
+    }
+    // Moved some other way than by its `parent:` binding, it reads the
+    // parent it has, and the next one the binding gives moves it again,
+    // as in Qt. What a binding gives before completion is taken then
+    // (`init_item`), and a layer's `parent` is not the item it is in.
+    if crate::item::initialised(engine, child) && crate::layer::layer_host(engine, child).is_none()
+    {
+        engine.write_derived(child, Item::PARENT.index, now)?;
+    }
+    Ok(())
 }
 
 /// Whether `obj` is an item listed in the `children` of `parent`. Read from
@@ -429,6 +456,7 @@ pub(crate) fn keep_resource(
     parent: ObjectId,
     child: ObjectId,
 ) -> Result<(), EngineError> {
+    let parent = place_in(engine, parent)?;
     if is_resource(engine, parent, child) {
         return Ok(());
     }
@@ -446,6 +474,7 @@ pub(crate) fn forget_resource(
     parent: ObjectId,
     child: ObjectId,
 ) -> Result<(), EngineError> {
+    let parent = place_in(engine, parent)?;
     engine.batch(|| {
         if engine.list_remove(parent, Item::RESOURCES.index, child)? {
             engine.list_remove(parent, Item::DATA.index, child)?;
@@ -485,6 +514,16 @@ pub(crate) fn children_up_to_date(engine: &Engine, obj: ObjectId) -> Result<(), 
 /// The non-visual children (`TapHandler`, `Timer` …).
 pub fn resources(engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
     list(engine, obj, Item::RESOURCES.index)
+}
+
+/// The `resources` that are in `obj` itself, for whoever goes from item to
+/// item: a window reads those of the item its content is in, which is an
+/// item on the way too, and a handler there would be met twice.
+pub(crate) fn resources_in(engine: &Engine, obj: ObjectId) -> Vec<ObjectId> {
+    if crate::window_root::window_root(engine, obj).is_some() {
+        return Vec::new();
+    }
+    resources(engine, obj)
 }
 
 /// Reads an object list property; tracked inside bindings and effects.

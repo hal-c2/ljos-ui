@@ -10,7 +10,7 @@ use ljos_render::kurbo;
 
 use super::{PointValues, PointerHandler, flag, handler_item, num, put, put_point, reaches};
 use crate::input::{HandlerPoint, PointerEvent};
-use crate::tree::resources;
+use crate::tree::resources_in;
 
 /// `HoverHandler` (QtQuick).
 #[derive(Debug, LjosObject)]
@@ -80,7 +80,7 @@ pub(super) fn update(
         if blocked {
             break;
         }
-        for h in resources(engine, item) {
+        for h in resources_in(engine, item) {
             if !crate::item::is_a::<HoverHandler>(engine, h) || !super::usable(engine, h) {
                 continue;
             }

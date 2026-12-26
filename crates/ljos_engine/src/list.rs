@@ -20,7 +20,7 @@ use ljos_reactive::{NodeId, RestoreMode, WriteKind};
 use ljos_runtime::room;
 
 use crate::cx::Cx;
-use crate::engine::{Engine, OverrideContent, Store};
+use crate::engine::{Engine, Free, OverrideContent, Store};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::meta::{PropertyAccess, PropertyFlags};
@@ -701,6 +701,26 @@ impl Engine {
         } else {
             None
         }
+    }
+
+    /// Binds the list property `prop` of `obj` to the list `f` gives, as it
+    /// is: its hooks hear of no entry, where any other binding of one with
+    /// an append hook gives each entry to that. For a list that shows what
+    /// another object's holds (a window's children, which its content item
+    /// has): given to the hook they would be put there again on each read.
+    pub fn bind_list_whole(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        f: impl FnMut(&Engine) -> Value + 'static,
+    ) -> Result<(), EngineError> {
+        let mut f = f;
+        let (obj, prop) = self.redirect(obj, prop);
+        let (n, ty, last) = self.binding_target(obj, prop, true)?;
+        let f = move |e: &Engine| Some(f(e));
+        let wrapper = self.binding_wrapper(obj, prop, ty, last, f, Free::First);
+        self.inner.graph.bind(n, wrapper)?;
+        self.binding_installed(n, obj, prop)
     }
 
     /// Keeps `obj`'s list property `prop` given what `given` gives, run by

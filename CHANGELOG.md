@@ -233,6 +233,14 @@ The rest is in `git log`.
   `contentItem.z: 1` in a `Flickable`, `ListView`, `GridView`, `ScrollView`,
   `ApplicationWindow`, `Pane` or `Popup` and the types made from them. They
   were refused with a warning.
+- `Window.contentItem` is an item in the window and no longer the window
+  itself, as on Qt: a name, an opacity or a place given to it is not the
+  window's, and it has the active focus while no other item of the window
+  does. The window's items have it for their `parent`, and an item cannot
+  anchor to the window: write `anchors.fill: parent`. An `ApplicationWindow`
+  has such an item around its bars and its `contentItem`, which is what
+  the attached `Window.contentItem` names. In Rust,
+  `ljos_quick::window_root` gives it for a window.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.

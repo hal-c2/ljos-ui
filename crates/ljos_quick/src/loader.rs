@@ -407,6 +407,10 @@ fn set<K: Loads>(e: &Engine, me: ObjectId, p: PropIndex, v: Value) {
 /// item, or one `Component.incubateObject` makes, while it is still being
 /// made.
 pub(crate) fn shown_children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
+    // A window shows the item its items are in, which is in no list.
+    if let Some(root) = crate::window_root::window_root(e, obj) {
+        return vec![root];
+    }
     let mut kids = tree::child_items(e, obj);
     if is_a::<Loader>(e, obj)
         && let Ok(Some(hidden)) = e.with(obj, |l: &Loader| l.run.incubating)

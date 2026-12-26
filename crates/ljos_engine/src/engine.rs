@@ -3469,7 +3469,7 @@ impl Engine {
 
     /// The node a binding of `prop` goes on, the type it gives and what it
     /// keeps when it fails.
-    fn binding_target(
+    pub(crate) fn binding_target(
         &self,
         obj: ObjectId,
         prop: PropIndex,
@@ -3499,7 +3499,7 @@ impl Engine {
         Ok((n, ty, last.unwrap_or_default()))
     }
 
-    fn binding_installed(
+    pub(crate) fn binding_installed(
         &self,
         n: NodeId,
         obj: ObjectId,
@@ -3590,7 +3590,7 @@ impl Engine {
     /// result, keeps the last good value on failure and writes the field
     /// cache. What it keeps between runs is [`Wrapped`], which is not
     /// generic: only the call of `f` is made once per closure type.
-    fn binding_wrapper<F>(
+    pub(crate) fn binding_wrapper<F>(
         &self,
         obj: ObjectId,
         prop: PropIndex,

@@ -91,12 +91,12 @@ impl Controller {
 
 /// The item `obj` acts on: the one it is declared in, through the
 /// Controllers it is declared in. None when what it is declared in is
-/// neither.
+/// neither. In a window that is its content item.
 pub fn host_of(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
     let mut at = e.owner(obj)?;
     loop {
         if is_item(e, at) {
-            return Some(at);
+            return Some(crate::window_root::content_of(e, at));
         }
         if !e.inherits(at, Controller::static_meta()) {
             return None;
@@ -264,13 +264,14 @@ fn share_resource(e: &Engine, host: ObjectId, child: ObjectId) -> Result<(), Eng
 /// once if it has (the Controller was made into a complete host), or
 /// when the host's attached `Component` says it completed.
 fn after_host_completes(e: &Engine, me: ObjectId, host: ObjectId) -> Result<(), EngineError> {
+    let whole = crate::window_root::declared_with(e, host);
     let complete = e
-        .flags(host)
+        .flags(whole)
         .is_some_and(|f| f.contains(ljos_engine::ObjectFlags::COMPLETED));
     if complete {
         return attach(e, me, host);
     }
-    let component = e.attached_object(host, &MetaRef::Static(Component::static_meta()))?;
+    let component = e.attached_object(whole, &MetaRef::Static(Component::static_meta()))?;
     let once = Cell::new(false);
     e.connect_to(
         component,

@@ -21,7 +21,7 @@ use crate::dialog::DialogButtonBox;
 use crate::parts::{PartKind, manage_part};
 use crate::popup::{POPUP, Popup};
 use crate::util::{bind_default, check, flag, is_a, num, object};
-use crate::window::{ApplicationWindow, HOST, Window, own_content_item};
+use crate::window::Window;
 
 /// Where a type that holds content keeps it.
 #[derive(Clone, Copy, Debug)]
@@ -214,8 +214,10 @@ pub(crate) fn host_remove(cx: &Cx, child: ObjectId, host: Host) -> Result<(), En
             object(e, cx.this, host.content_item),
         )
     });
-    // The host itself holds it until the host is complete.
-    if parent.is_some() && (parent == content || parent == Some(cx.this)) {
+    // The host itself holds it until the host is complete, a window in the
+    // item its items are in.
+    let holds = |p| p == cx.this || ljos_quick::window_root(e, cx.this) == Some(p);
+    if parent.is_some_and(|p| parent == content || holds(p)) {
         set_parent_item(e, child, None)?;
     }
     Ok(())
@@ -390,10 +392,8 @@ pub(crate) fn content_item_reached(engine: &Engine, obj: ObjectId) -> Result<(),
         make_content_item(engine, obj, POPUP)
     } else if is_a::<DialogButtonBox>(engine, obj) {
         make_content_item(engine, obj, crate::container::HOST)
-    } else if is_a::<ApplicationWindow>(engine, obj) {
-        make_content_item(engine, obj, HOST)
     } else if is_a::<Window>(engine, obj) {
-        own_content_item(engine, obj)
+        crate::window::content_item_reached(engine, obj)
     } else {
         Ok(())
     }
