@@ -46,6 +46,10 @@ pub enum EngineError {
     /// asked to change: `0` is what Qt says it has no function for.
     #[error("List doesn't define {0} function")]
     FixedList(&'static str),
+    /// A list was to be filled with `null`s up to a length over
+    /// [`Engine::LIST_FILL_LIMIT`](crate::Engine::LIST_FILL_LIMIT).
+    #[error("Invalid list length.")]
+    ListLength,
     /// `border` in `border.width` is not itself assignable.
     #[error("Cannot assign to grouped property \"{0}\"; assign its members")]
     GroupProperty(String),

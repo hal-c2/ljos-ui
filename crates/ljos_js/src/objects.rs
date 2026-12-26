@@ -75,6 +75,9 @@ pub enum HostError {
     /// Becomes a JS `TypeError` with this message.
     #[error("{0}")]
     Type(String),
+    /// Becomes a JS `RangeError` with this message.
+    #[error("{0}")]
+    Range(String),
     /// A JS-side failure (typically `scope.call(..)?`) passed through. The
     /// pending JS exception is kept intact, so the original error and stack
     /// reach the outer `enter`.
@@ -99,6 +102,7 @@ impl HostError {
         match self {
             Self::Message(m) => Exception::throw_message(ctx, &m),
             Self::Type(m) => Exception::throw_type(ctx, &m),
+            Self::Range(m) => Exception::throw_range(ctx, &m),
             Self::Js(e) => e,
             Self::OutOfMemory => {
                 // SAFETY: a live context, entered for the call.
@@ -246,7 +250,7 @@ pub trait HostObjects {
 
     /// A script set that list's length to `len`, which is longer than it.
     /// `false`, and nothing done, when the list holds no `null` to fill it
-    /// with.
+    /// with; a [`HostError::Range`] when it is longer than the host fills one.
     fn list_grow<'js>(
         &self,
         _scope: &Scope<'js>,
@@ -272,6 +276,20 @@ pub trait HostObjects {
         _prop: u32,
         _index: u32,
         _item: JsValue,
+    ) -> Result<bool, HostError> {
+        Ok(false)
+    }
+
+    /// A script made the entries of that list those of `wanted` (`None` is a
+    /// `null`), in that order (`sort`, `reverse`, `splice`). `false`, and
+    /// nothing done, when the list has its entries replaced one after the
+    /// other instead ([`Self::list_replace`]).
+    fn list_arrange<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        _obj: u64,
+        _prop: u32,
+        _wanted: &[Option<u64>],
     ) -> Result<bool, HostError> {
         Ok(false)
     }
