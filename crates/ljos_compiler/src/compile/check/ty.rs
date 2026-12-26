@@ -9,6 +9,10 @@ use ljos_ir::number::number_to_string;
 
 use super::members::{Member, Members};
 
+mod circle;
+
+use circle::Circles;
+
 /// A type, by its place in the [`Arena`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 pub(crate) struct Ty(u32);
@@ -1522,6 +1526,14 @@ pub(crate) fn number_key(value: f64) -> String {
     number_to_string(value)
 }
 
+/// What `put_templates` has found, and is in.
+#[derive(Default)]
+struct PutTemplates {
+    found: bool,
+    /// The types with names around what it reads.
+    within: Vec<Ty>,
+}
+
 #[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Param {
     pub(crate) name: Box<str>,
@@ -1889,6 +1901,8 @@ pub(crate) struct Arena {
     /// The type parameters of each generic interface and generic type
     /// alias, by the type it declares (see `declare_generic`).
     generic_declared: HashMap<Ty, Generic>,
+    /// What each generic alias is an alias of, its parameters in it.
+    aliased: HashMap<Ty, Ty>,
     /// Each interface given type arguments: the generic interface it is
     /// of, and the arguments (see `instantiate`).
     instances: HashMap<Ty, (Ty, Box<[Ty]>)>,
@@ -1920,6 +1934,8 @@ pub(crate) struct Arena {
     /// type parameter's place, where they are more than it may: whoever put
     /// it there takes this and says so at what is written.
     pub(crate) overflow: Option<usize>,
+    /// The types that refer to themselves.
+    circles: Circles,
 }
 
 /// Why a type is no hole of a template.
@@ -1949,6 +1965,7 @@ struct Generic {
 }
 
 /// An intersection of object types.
+#[derive(Clone)]
 struct Met {
     /// In the order written; no union and no intersection among them.
     parts: Box<[Ty]>,
@@ -1984,6 +2001,7 @@ impl Arena {
             interfaces: HashMap::new(),
             declared: HashMap::new(),
             generic_declared: HashMap::new(),
+            aliased: HashMap::new(),
             instances: HashMap::new(),
             by_name: HashMap::new(),
             array_like: None,
@@ -1995,6 +2013,7 @@ impl Arena {
             keyof_of: HashMap::new(),
             bases: HashMap::new(),
             overflow: None,
+            circles: Circles::default(),
         };
         for kind in [
             Kind::Error,
@@ -2054,6 +2073,9 @@ impl Arena {
     }
 
     pub(crate) fn kind(&self, ty: Ty) -> &Kind {
+        if self.has_bare() {
+            self.peek(ty);
+        }
         &self.kinds[ty.0 as usize]
     }
 
@@ -2187,7 +2209,7 @@ impl Arena {
     fn make_array_member(&mut self, array: Ty, name: &'static str) {
         // An array made, or a name wanted, while one of its members is
         // made makes the members it can already.
-        if self.member_of_array(array, name).is_some() {
+        if self.member_of_array(array, name).is_some() || self.array_waits(array) {
             return;
         }
         if let Some(member) = super::builtins::array_member_value(self, array, name) {
@@ -2329,18 +2351,31 @@ impl Arena {
         interface
     }
 
-    /// Says the type alias that declares `ty` is generic in `params`, with
-    /// the `defaults` written for them. One whose type reads none of them
-    /// is that type whatever its arguments, so nothing is kept for it: a
-    /// type it would key is then no generic's own.
-    pub(crate) fn generic_alias(&mut self, ty: Ty, params: Vec<Ty>, defaults: Vec<Option<Ty>>) {
-        if !params.is_empty() && self.is_generic(ty) {
-            self.declare_generic(ty, params, defaults);
+    /// The type alias of `ty` generic in `params`, with the `defaults`
+    /// written for them: a type of its own, which stands for the alias
+    /// until it is `instantiate`d. `ty` may be no generic's own: it need not
+    /// read a parameter (`type Id<T> = number`), and the alias takes as many
+    /// arguments still.
+    pub(crate) fn generic_alias(
+        &mut self,
+        ty: Ty,
+        params: Vec<Ty>,
+        defaults: Vec<Option<Ty>>,
+    ) -> Ty {
+        if params.is_empty() {
+            return ty;
         }
+        let alias = Ty(self.kinds.len() as u32);
+        let kind = self.kind(ty).clone();
+        self.kinds.push(kind);
+        self.alone.push(alias);
+        self.generic.push(self.generic[ty.0 as usize]);
+        self.keep_order(ty, alias);
+        self.declare_generic(alias, params, defaults);
+        self.aliased.insert(alias, ty);
+        alias
     }
 
-    // Each type a generic declares reads type parameters made for it
-    // alone, so no other generic declares it.
     fn declare_generic(&mut self, ty: Ty, params: Vec<Ty>, defaults: Vec<Option<Ty>>) {
         self.generic_declared.insert(
             ty,
@@ -2353,8 +2388,7 @@ impl Arena {
 
     /// How many type arguments the generic interface or type alias `ty`
     /// takes: from as many as come before its last without a default to
-    /// all of them (tsc's TS2314 and TS2707). None where it is no generic
-    /// kept here, as an alias whose type reads none of its parameters.
+    /// all of them (tsc's TS2314 and TS2707). None where it is no generic.
     pub(crate) fn type_arity(&self, ty: Ty) -> Option<(usize, usize)> {
         let generic = self.generic_declared.get(&ty)?;
         let least = generic
@@ -2387,6 +2421,10 @@ impl Arena {
             };
             put.push((param, argument));
         }
+        let arguments: Vec<Ty> = put.iter().map(|(_, ty)| *ty).collect();
+        if let Some(given) = self.circular_given(declared, &arguments) {
+            return given;
+        }
         let name = self.interface_name(declared).map(Box::<str>::from);
         // The members as the type `{ … }`, as `substitute` makes them.
         let members = match name {
@@ -2394,7 +2432,7 @@ impl Arena {
                 let kind = self.kind(declared).clone();
                 self.intern(kind)
             }
-            None => declared,
+            None => self.aliased.get(&declared).copied().unwrap_or(declared),
         };
         let members = self.substitute(members, &|p| {
             put.iter().find(|(q, _)| *q == p).map(|(_, ty)| *ty)
@@ -2404,7 +2442,6 @@ impl Arena {
         };
         // Each default is kept as an argument, as tsc names the type
         // (`Labelled<number, string>` for `Labelled<number>`).
-        let arguments: Vec<Ty> = put.iter().map(|(_, ty)| *ty).collect();
         let interface = self.interface_of(members, &name, &arguments);
         if interface != members {
             self.instances
@@ -2446,7 +2483,14 @@ impl Arena {
         self.instantiate(declared, &[elem])
     }
 
-    /// The name of the interface `ty` is, if it is one.
+    /// Whether `ty` is an interface, which a type alias that refers to
+    /// itself is not, though it is written by its name too.
+    pub(crate) fn is_interface(&self, ty: Ty) -> bool {
+        self.interfaces.contains_key(&ty) && !self.is_circular_alias(ty)
+    }
+
+    /// The name of the interface `ty` is, if it is one, or of the type
+    /// alias that refers to itself.
     pub(crate) fn interface_name(&self, ty: Ty) -> Option<&str> {
         self.interfaces.get(&ty).map(|name| &**name)
     }
@@ -2467,6 +2511,14 @@ impl Arena {
     // error is.
     pub(crate) fn meet(&mut self, types: impl IntoIterator<Item = Ty>) -> Ty {
         let types: Vec<Ty> = types.into_iter().collect();
+        match self.waits(true, &types) {
+            Some(open) => open,
+            None => self.meet_known(types),
+        }
+    }
+
+    /// `meet` of what is known.
+    fn meet_known(&mut self, types: Vec<Ty>) -> Ty {
         if types.contains(&Ty::ERROR) {
             return Ty::ERROR;
         }
@@ -2589,7 +2641,7 @@ impl Arena {
         let empty = |ty: &Ty| {
             *ty == Ty::NON_NULLISH
                 || (matches!(self.kind(*ty), Kind::Record(fields) if fields.is_empty())
-                    && self.interface_name(*ty).is_none())
+                    && !self.is_interface(*ty))
         };
         if known.iter().any(|ty| !empty(ty)) {
             parts.retain(|ty| !empty(ty));
@@ -2622,32 +2674,33 @@ impl Arena {
                 let joint = self.meet_term(objects);
                 self.joint.insert(met, joint);
             }
-            self.met.insert(key, met);
+            // One of an open type is another once that is closed.
+            if !parts.iter().any(|part| self.is_open(*part)) {
+                self.met.insert(key, met);
+            }
             if self.leave_no_value(&parts) {
                 self.valueless.insert(met);
+            } else {
+                self.valueless.remove(&met);
             }
             return met;
         }
-        let (members, never) = self.joined(&objects);
-        let alike = self.object(members);
-        let kind = self.kind(alike).clone();
-        let met = Ty(self.kinds.len() as u32);
-        let generic = parts.iter().any(|ty| self.is_generic(*ty));
-        let interface = parts.iter().any(|ty| self.interface_name(*ty).is_some());
-        self.keep_order(alike, met);
-        self.kinds.push(kind);
-        self.alone.push(met);
-        self.generic.push(generic);
-        self.meets.insert(
-            met,
-            Met {
-                parts: key.clone(),
-                never,
-                interface,
-            },
-        );
-        self.met.insert(key, met);
-        met
+        self.meeting(&key, |arena, met| {
+            let (members, never) = arena.joined(&objects);
+            let alike = arena.object(members);
+            let kind = arena.kind(alike).clone();
+            let interface = parts.iter().any(|ty| arena.is_interface(*ty));
+            arena.keep_order(alike, met);
+            arena.kinds[met.0 as usize] = kind;
+            arena.meets.insert(
+                met,
+                Met {
+                    parts: key.clone(),
+                    never,
+                    interface,
+                },
+            );
+        })
     }
 
     /// Whether no value is of all of `parts`, which are not all object
@@ -2815,7 +2868,7 @@ impl Arena {
     /// Whether `ty` is an interface, or an intersection with one in it: an
     /// object type with no index signature but those written.
     pub(crate) fn is_declared(&self, ty: Ty) -> bool {
-        self.interfaces.contains_key(&ty) || self.meets.get(&ty).is_some_and(|met| met.interface)
+        self.is_interface(ty) || self.meets.get(&ty).is_some_and(|met| met.interface)
     }
 
     /// What `ty` is to what runs it: of an intersection, the part that is
@@ -3515,57 +3568,75 @@ impl Arena {
     /// parameter is in. A union keeps `other` only where it has nothing
     /// else. None where `ty` holds no such template.
     pub(crate) fn with_templates(&mut self, ty: Ty, other: Ty) -> Option<Ty> {
-        let mut found = false;
-        let ty = self.put_templates(ty, other, &mut found);
-        found.then_some(ty)
+        let mut put = PutTemplates::default();
+        let ty = self.put_templates(ty, other, &mut put);
+        put.found.then_some(ty)
     }
 
-    fn put_templates(&mut self, ty: Ty, other: Ty, found: &mut bool) -> Ty {
+    fn put_templates(&mut self, ty: Ty, other: Ty, put: &mut PutTemplates) -> Ty {
         if !self.is_generic(ty) {
             return ty;
         }
         if let Some(base) = self.template_base(ty) {
-            *found = true;
+            put.found = true;
             return base;
         }
+        // Only a type with a name refers to itself, and what it is inside
+        // itself is no more than was found outside.
+        let named = self.interface_name(ty).is_some();
+        if named {
+            if put.within.contains(&ty) {
+                return other;
+            }
+            put.within.push(ty);
+        }
+        let made = self.put_templates_in(ty, other, put);
+        if named {
+            put.within.pop();
+        }
+        made
+    }
+
+    fn put_templates_in(&mut self, ty: Ty, other: Ty, put: &mut PutTemplates) -> Ty {
         match self.kind(ty).clone() {
             Kind::Union(parts) => {
-                let mut put = Vec::new();
+                let mut kept = Vec::new();
                 for part in parts {
-                    let part = self.put_templates(part, other, found);
+                    let part = self.put_templates(part, other, put);
                     if part != other {
-                        put.push(part);
+                        kept.push(part);
                     }
                 }
-                if put.is_empty() {
+                if kept.is_empty() {
                     return other;
                 }
-                self.union(put)
+                self.union(kept)
             }
             Kind::Record(mut fields) => {
                 for field in &mut fields {
-                    field.ty = self.put_templates(field.ty, other, found);
+                    field.ty = self.put_templates(field.ty, other, put);
                 }
                 self.intern(Kind::Record(fields))
             }
             Kind::Indexed(indexed) => self.map_indexed(&indexed, &mut |arena, ty| {
-                arena.put_templates(ty, other, found)
+                arena.put_templates(ty, other, put)
             }),
             Kind::Array { elem, readonly } => {
-                let elem = self.put_templates(elem, other, found);
+                let elem = self.put_templates(elem, other, put);
                 self.array(elem, readonly)
             }
             Kind::Tuple(tuple) => {
                 let mut elems = tuple.elems.into_vec();
                 for elem in &mut elems {
-                    elem.ty = self.put_templates(elem.ty, other, found);
+                    elem.ty = self.put_templates(elem.ty, other, put);
                 }
                 self.tuple(elems, tuple.readonly)
             }
             Kind::Promise(inner) => {
-                let mut held = false;
-                let inner = self.put_templates(inner, other, &mut held);
-                *found |= held;
+                let before = std::mem::replace(&mut put.found, false);
+                let inner = self.put_templates(inner, other, put);
+                let held = put.found;
+                put.found |= before;
                 if held {
                     self.intern(Kind::Promise(inner))
                 } else {
@@ -3575,10 +3646,13 @@ impl Arena {
             // Its parameters say nothing of what the templates are: one a
             // type parameter is in is let by.
             Kind::Function(mut sig) if sig.generics.is_empty() => {
-                let Some(ret) = self.with_templates(sig.ret, Ty::ERROR) else {
+                let before = std::mem::replace(&mut put.found, false);
+                let ret = self.put_templates(sig.ret, Ty::ERROR, put);
+                let held = put.found;
+                put.found |= before;
+                if !held {
                     return other;
-                };
-                *found = true;
+                }
                 sig.ret = ret;
                 for param in &mut sig.params {
                     if self.is_generic(param.ty) {
@@ -3964,6 +4038,15 @@ impl Arena {
     /// `never` is nothing, `true | false` is `boolean`, and a literal goes
     /// into its base type when that is there.
     pub(crate) fn union(&mut self, types: impl IntoIterator<Item = Ty>) -> Ty {
+        let types: Vec<Ty> = types.into_iter().collect();
+        match self.waits(false, &types) {
+            Some(open) => open,
+            None => self.union_known(types),
+        }
+    }
+
+    /// `union` of what is known.
+    fn union_known(&mut self, types: Vec<Ty>) -> Ty {
         let mut flat: Vec<Ty> = Vec::new();
         for ty in types {
             match self.kind(ty) {

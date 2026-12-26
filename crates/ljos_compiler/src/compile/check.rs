@@ -19,13 +19,14 @@
 //! something (a literal of the wrong type for its property, say) is not
 //! said again.
 
-mod breaks;
 mod builtins;
+mod circular;
 mod constants;
 mod controller;
 mod cycle;
 mod duplicates;
 mod expr;
+mod flow;
 mod interface;
 mod javascript;
 mod mcp;
@@ -34,7 +35,9 @@ mod messages;
 mod module;
 mod shader;
 mod shadow;
+mod signatures;
 mod spread;
+mod taken;
 mod task;
 mod ty;
 mod web;
@@ -46,6 +49,7 @@ pub(super) use module::{Module, modules};
 pub(super) use worker::{writes_worker, written_modules};
 
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
@@ -59,12 +63,16 @@ use ljos_ir::files::Dialect;
 use ljos_syntax::{
     GetSpan, Span,
     ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
-    js::Expression,
+    js::{BindingIdentifier, Expression},
 };
+
+use oxc_ast_visit::Visit;
 
 use super::Compiler;
 use crate::{Code, Diagnostic};
 use expr::Given;
+use flow::{Alias as ReadOf, Fact, Frame, Paths, Writes};
+use taken::Taken;
 use ty::{
     Arena, Field, Index, Kind, Param, Pattern, Piece, Sig, Tuple, Ty, article, is_number_name,
     number_key, takes_text,
@@ -366,10 +374,20 @@ enum Binding {
     Dead,
     /// A TypeScript type, `type T = …` or `interface T {}`.
     Type,
+    /// A type parameter while the default of one before it, or its own, is
+    /// read: there it is not declared yet.
+    Later,
     /// A name an `is` binds (`x is { let y }`): the desugar declares it
     /// with `var` before the statement, and it holds a value only where
     /// the `is` was true. Its type is what the `is` gives it.
     IsBound,
+}
+
+impl Binding {
+    /// Whether it is a name of types, which no value is read by.
+    fn is_type(self) -> bool {
+        matches!(self, Binding::Type | Binding::Later)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -378,27 +396,16 @@ struct Local<'a> {
     ty: Ty,
     binding: Binding,
     id: u32,
-}
-
-/// What a condition, or an assignment, says a path is from here on.
-#[derive(Clone, Copy, Debug)]
-struct Fact<'a> {
-    /// The path as written: `next`, `root.level`.
-    key: &'a str,
-    /// The local the path starts at, or None for a name of QML's scope.
-    local: Option<u32>,
-    ty: Ty,
-    /// What the path is declared as, for when the fact no longer holds.
-    base: Ty,
+    /// Where it is declared, for `Writes`; 0 where that is not known.
+    at: u32,
 }
 
 /// Where an optional chain may have ended: at a `?.` that met undefined.
-struct Ended<'a> {
-    /// How many facts and assignments there were at the first.
+struct Ended {
+    /// How many facts there were at the first.
     facts: usize,
-    assigned: usize,
     /// The facts since then at each.
-    ends: Vec<Vec<Fact<'a>>>,
+    ends: Vec<Vec<Fact>>,
 }
 
 /// Why what `x[key]` reads may be undefined.
@@ -451,6 +458,7 @@ impl Reads {
 }
 
 /// The function whose body is being walked.
+#[derive(Clone)]
 struct FnCtx {
     /// What it is declared, or expected, to return.
     ret: Option<Ty>,
@@ -489,6 +497,10 @@ struct FnCtx {
     /// How a literal it returns is read: with its own strings where a
     /// generic call reads its type parameters from them (`Keep::Infer`).
     keep: Keep,
+    /// Whether a `switch` in it was told of a case it leaves out, or is on
+    /// a QML enum, which is not held to name every key: the end it leaves
+    /// open is not told again.
+    uncovered: bool,
 }
 
 /// Whether a literal keeps its own type where a type is wanted of it.
@@ -511,6 +523,8 @@ enum Keep {
 pub(super) struct NextFn {
     /// The local a function declaration is bound to (`FnCtx::own`).
     pub(super) own: Option<u32>,
+    /// Whether it is a declaration, which may be called before it.
+    pub(super) declared: bool,
     /// Whether what it returns needs itself (`cycle`): TypeScript makes it
     /// `any`, as the walk does.
     pub(super) circular: bool,
@@ -525,9 +539,22 @@ pub(super) struct NextFn {
     keep: Keep,
 }
 
+/// When a function's body runs, by where it starts in the text.
+#[derive(Clone, Copy)]
+enum Runs {
+    /// Where it is written, as one called at once does: all that is known
+    /// there holds in it, and what it finds out holds after it.
+    Here,
+    Later(u32),
+    /// At any time, as one declared may be called before what is known
+    /// where it is written.
+    Declared(u32),
+}
+
 /// A function written with no return type, whose one `return` of a
 /// boolean may say what it keeps of a parameter (`v is string`), as
 /// TypeScript 5.5 infers a type predicate.
+#[derive(Clone)]
 struct Refine<'a> {
     /// The length of `fns` while its body is walked.
     depth: usize,
@@ -564,6 +591,10 @@ struct Alias<'a> {
     /// object itself.
     path: String,
 }
+
+/// A call whose type parameters are being inferred: where it puts what it
+/// finds, and the types wanted and given it was asked for.
+type Inferring = (usize, HashSet<(Ty, Ty)>);
 
 pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     c: &'c Compiler<'t, 'a, 'p, O>,
@@ -625,16 +656,39 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// TypeScript narrows by an assertion only through names that have one
     /// (TS2775).
     inferred: Vec<u32>,
-    facts: Vec<Fact<'a>>,
+    paths: Paths<'a>,
+    facts: Vec<Fact>,
     /// The facts below it were found outside the function being walked:
-    /// only those of a `const` hold inside it.
+    /// only those of a name nothing assigns from there on hold inside it.
     floor: usize,
+    /// The facts below it were found outside a function declared, which may
+    /// be called before them: none holds inside it.
+    hoisted: usize,
+    /// Where the function being walked starts in the text.
+    inside: u32,
+    /// What the function, or the module, being walked assigns.
+    writes: Option<Writes<'a>>,
+    /// What a jump may go to the end of, outermost first.
+    frames: Vec<Frame<'a>>,
+    /// The labels of the statement walked next.
+    labels: Vec<&'a str>,
+    /// How many loops are being walked only for what they leave known.
+    laps: u32,
+    /// Above 0 in code that is never come to, whose jumps say nothing.
+    dead: u32,
+    /// Whether the function walked next is called where it is written.
+    inline: bool,
+    /// The objects untyped `const`s were read of, by the `const`'s id.
+    read_of: HashMap<u32, ReadOf<'a>>,
+    /// What an untyped `const` of a condition says where it is true, and
+    /// where it is false.
+    implied: HashMap<u32, (Vec<Fact>, Vec<Fact>)>,
     /// Where the parameters of the function being walked start in
     /// `locals`, until its body's statements are walked: what an `is` in
     /// that block declares may not be one of them.
     params: Option<usize>,
-    /// The facts assignments made, for where branches meet.
-    assigned: Vec<Fact<'a>>,
+    /// The facts assignments made, for what a `try` may have run of them.
+    assigned: Vec<Fact>,
     fns: Vec<FnCtx>,
     /// The functions being walked that may infer a type predicate.
     refines: Vec<Refine<'a>>,
@@ -735,7 +789,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// with no type parameter standing for anything: one taking three of
     /// another, nested, would otherwise be compared three times at each
     /// level (`(a: F, b: F, c: F) => void`).
-    taken: RefCell<HashMap<(Ty, Ty, bool), bool>>,
+    taken: RefCell<Taken>,
+    /// What `infer` was given for each type wanted, for each call under
+    /// way, told by where it puts what it finds.
+    inferring: RefCell<Vec<Inferring>>,
     /// What each `const` given a string or a number is worth, by local.
     constants: HashMap<u32, constants::Constant>,
     /// The members of object literals a spread after them always writes
@@ -747,7 +804,7 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// does not hold one to the names of the type wanted (`excess_object`).
     open: HashSet<(Option<usize>, u32)>,
     /// Where the optional chain being read may have ended.
-    ended: Option<Ended<'a>>,
+    ended: Option<Ended>,
 }
 
 impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
@@ -778,8 +835,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             locals: Vec::new(),
             next_local: 0,
             inferred: Vec::new(),
+            paths: Paths::default(),
             facts: Vec::new(),
             floor: 0,
+            hoisted: 0,
+            inside: 0,
+            writes: None,
+            frames: Vec::new(),
+            labels: Vec::new(),
+            laps: 0,
+            dead: 0,
+            inline: false,
+            read_of: HashMap::new(),
+            implied: HashMap::new(),
             params: None,
             assigned: Vec::new(),
             fns: Vec::new(),
@@ -814,7 +882,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             const_literal: false,
             tuples_read: 0,
             tuples_as_objects: false,
-            taken: RefCell::new(HashMap::new()),
+            taken: RefCell::default(),
+            inferring: RefCell::default(),
             constants: HashMap::new(),
             overwritten: HashSet::new(),
             open: HashSet::new(),
@@ -2445,7 +2514,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             LjosBindingValue::Statement(statement) => {
                 // A block is a function that gives the property its value.
                 let target = target.map(|(ty, word)| (takes(self, ty), (name.to_string(), word)));
-                self.body(|checker| {
+                let runs = Runs::Later(statement.span().start);
+                self.writes = Some(Writes::of(|writes| writes.visit_statement(statement)));
+                self.body(runs, |checker| {
                     checker.fns.push(FnCtx {
                         ret: target.as_ref().map(|(ty, _)| *ty),
                         hint: None,
@@ -2460,10 +2531,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         next_typed: false,
                         bare: false,
                         keep: Keep::No,
+                        uncovered: false,
                     });
-                    checker.statement(statement);
+                    let live = checker.statement(statement);
                     checker.fns.pop();
+                    live
                 });
+                self.writes = None;
             }
             LjosBindingValue::Object(object) => self.object(object),
             LjosBindingValue::Objects(objects) => {
@@ -2490,7 +2564,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 self.expr(expression, sig);
             }
             LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_) => {
-                self.body(|checker| {
+                let (start, writes) = match value {
+                    LjosBindingValue::Statement(statement) => (
+                        statement.span().start,
+                        Writes::of(|writes| writes.visit_statement(statement)),
+                    ),
+                    LjosBindingValue::Expression(expression) => (
+                        expression.span().start,
+                        Writes::of(|writes| writes.visit_expression(expression)),
+                    ),
+                    _ => (0, Writes::default()),
+                };
+                self.writes = Some(writes);
+                self.body(Runs::Later(start), |checker| {
                     // The arguments are in scope by their names. One the
                     // table leaves unnamed (`Tap.tapped`'s button) is in
                     // scope by none: the handler reaches it only by
@@ -2513,18 +2599,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         next_typed: false,
                         bare: false,
                         keep: Keep::No,
+                        uncovered: false,
                     });
-                    match value {
+                    let live = match value {
                         LjosBindingValue::Expression(expression) => {
                             checker.expr(expression, None);
+                            true
                         }
-                        LjosBindingValue::Statement(statement) => {
-                            checker.statement(statement);
-                        }
-                        _ => {}
-                    }
+                        LjosBindingValue::Statement(statement) => checker.statement(statement),
+                        _ => true,
+                    };
                     checker.fns.pop();
+                    live
                 });
+                self.writes = None;
             }
             LjosBindingValue::Object(_) | LjosBindingValue::Objects(_) => {}
         }
@@ -2550,22 +2638,50 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             .map_or("", |(start, end)| &source[start..end])
     }
 
-    /// Walks a function's body in its own scope: names it declares and
-    /// facts it finds end with it, and facts from outside hold in it only
-    /// for a `const`.
-    fn body(&mut self, walk: impl FnOnce(&mut Self)) {
+    /// Walks a function's body in its own scope: the names it declares end
+    /// with it, and `runs` says what holds in it, and after it. `walk` returns
+    /// whether the body's end is come to.
+    fn body(&mut self, runs: Runs, walk: impl FnOnce(&mut Self) -> bool) {
         let locals = self.locals.len();
-        let facts = self.facts.len();
-        let floor = self.floor;
-        let assigned = self.assigned.len();
+        let mark = self.facts.len();
         let params = self.params.replace(locals);
-        self.floor = facts;
+        let (start, declared) = match runs {
+            Runs::Here => {
+                let mut frame = self.frame(Vec::new());
+                frame.returns = true;
+                self.frames.push(frame);
+                let live = walk(self);
+                let mut ends = self.frames.pop().map_or(Vec::new(), |frame| frame.broke);
+                if live {
+                    ends.push(self.facts[mark..].to_vec());
+                }
+                self.join(mark, ends);
+                self.locals.truncate(locals);
+                self.params = params;
+                return;
+            }
+            Runs::Later(start) => (start, false),
+            Runs::Declared(start) => (start, true),
+        };
+        let floor = std::mem::replace(&mut self.floor, mark);
+        let hoisted = if declared { mark } else { self.hoisted };
+        let hoisted = std::mem::replace(&mut self.hoisted, hoisted);
+        let inside = std::mem::replace(&mut self.inside, start);
+        let frames = std::mem::take(&mut self.frames);
+        let labels = std::mem::take(&mut self.labels);
+        let dead = std::mem::take(&mut self.dead);
+        let assigned = self.assigned.len();
         walk(self);
         self.locals.truncate(locals);
-        self.facts.truncate(facts);
+        self.facts.truncate(mark);
         self.assigned.truncate(assigned);
-        self.floor = floor;
         self.params = params;
+        self.floor = floor;
+        self.hoisted = hoisted;
+        self.inside = inside;
+        self.frames = frames;
+        self.labels = labels;
+        self.dead = dead;
     }
 
     // Names.
@@ -2579,9 +2695,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 ty,
                 binding,
                 id,
+                at: 0,
             });
         }
         id
+    }
+
+    /// `bind` of a name a script declares there.
+    fn bind_at(&mut self, id: &BindingIdentifier<'a>, ty: Ty, binding: Binding) {
+        self.bind(id.name.as_str(), ty, binding);
+        if let Some(local) = self.locals.last_mut() {
+            local.at = id.span.start;
+        }
     }
 
     /// What an `is` gives the name it binds, `id`: each `is` that binds
@@ -2597,42 +2722,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.locals
             .iter()
             .rev()
-            .find(|local| local.name == name && local.binding != Binding::Type)
+            .find(|local| local.name == name && !local.binding.is_type())
             .copied()
     }
 
     fn type_local(&self, name: &str) -> Option<Ty> {
+        self.type_bound(name).map(|local| local.ty)
+    }
+
+    fn type_bound(&self, name: &str) -> Option<Local<'a>> {
         self.locals
             .iter()
             .rev()
-            .find(|local| local.name == name && local.binding == Binding::Type)
-            .map(|local| local.ty)
-    }
-
-    /// What a fact says the path `key` is, starting at `local`.
-    fn fact(&self, key: &str, local: Option<u32>) -> Option<Ty> {
-        for (at, fact) in self.facts.iter().enumerate().rev() {
-            if fact.key != key || fact.local != local {
-                continue;
-            }
-            if at < self.floor {
-                // Outside the function, only a `const` stays what it was.
-                let constant = local.is_some_and(|id| {
-                    self.locals.iter().any(|l| {
-                        l.id == id
-                            && matches!(
-                                l.binding,
-                                Binding::Const | Binding::Using | Binding::Import
-                            )
-                    })
-                });
-                if !constant {
-                    return None;
-                }
-            }
-            return Some(fact.ty);
-        }
-        None
+            .find(|local| local.name == name && local.binding.is_type())
+            .copied()
     }
 
     // Assignability.
@@ -2714,23 +2817,29 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if let Kind::NoInfer(param) = *self.arena.kind(source) {
             return self.takes_in(target, param, strict, put);
         }
-        // Only with nothing put: what a type parameter stands for changes
-        // the verdict. One under way is taken as taken, as `meets` takes it.
-        let memo = put.is_empty()
-            && matches!(
-                self.arena.kind(target),
-                Kind::Function(_) | Kind::Record(_) | Kind::Array { .. } | Kind::Tuple(_)
-            );
-        if !memo {
+        if !matches!(
+            self.arena.kind(target),
+            Kind::Function(_)
+                | Kind::Record(_)
+                | Kind::Indexed(_)
+                | Kind::Array { .. }
+                | Kind::Tuple(_)
+                | Kind::Meet(_)
+        ) {
             return self.takes_fresh(target, source, strict, put);
         }
-        let key = (target, source, strict);
-        if let Some(&taken) = self.taken.borrow().get(&key) {
+        // A type may refer to itself, so a pair is met again while it is
+        // compared: it is taken as taken then, as TypeScript has it. What
+        // is found is kept only with nothing put, as what a type parameter
+        // stands for changes it.
+        let pair = (target, source, strict);
+        let kept = put.is_empty();
+        if let Some(taken) = self.taken.borrow_mut().known(pair, kept) {
             return taken;
         }
-        self.taken.borrow_mut().insert(key, true);
+        let begun = self.taken.borrow_mut().begin(pair, kept);
         let taken = self.takes_fresh(target, source, strict, put);
-        self.taken.borrow_mut().insert(key, taken);
+        self.taken.borrow_mut().end(pair, kept, begun, taken);
         taken
     }
 
@@ -3632,24 +3741,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             // tsc's `membersRelatedToIndexer`: each field and index
             // signature of the source within the target's keys, those of
             // one key each one's at once.
-            type Within<'a> = Vec<(Option<&'a Field>, Option<&'a Pattern>, Vec<Ty>)>;
-            fn add<'a>(
-                within: &mut Within<'a>,
-                field: Option<&'a Field>,
-                pattern: Option<&'a Pattern>,
-                ty: Ty,
-            ) {
-                let same = within.iter_mut().find(|(f, p, _)| match (f, field) {
-                    (Some(f), Some(field)) => f.same_key(field),
-                    (None, None) => *p == pattern,
-                    _ => false,
-                });
-                match same {
-                    Some((_, _, types)) => types.push(ty),
-                    None => within.push((field, pattern, vec![ty])),
-                }
-            }
-            let mut within: Within = Vec::new();
+            let mut within: Vec<Vec<Ty>> = Vec::new();
+            let mut members: HashMap<(bool, &str), usize> = HashMap::new();
+            let mut signatures: Vec<(Option<&Pattern>, usize)> = Vec::new();
             for (sf, s) in &shapes {
                 for f in sf.iter().filter(|f| match key {
                     Keys::String => !f.symbol,
@@ -3657,7 +3751,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     Keys::Symbol => f.symbol,
                     Keys::Pattern(pattern) => pattern.holds(f),
                 }) {
-                    add(&mut within, Some(f), None, f.ty);
+                    // One object type names a key once.
+                    if shapes.len() == 1 {
+                        within.push(vec![f.ty]);
+                        continue;
+                    }
+                    match members.entry((f.symbol, &f.name)) {
+                        Entry::Occupied(at) => within[*at.get()].push(f.ty),
+                        Entry::Vacant(at) => {
+                            at.insert(within.len());
+                            within.push(vec![f.ty]);
+                        }
+                    }
                 }
                 // A number index signature is the pattern `${number}`'s,
                 // here none.
@@ -3670,17 +3775,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         (Keys::Pattern(wide), Some(p)) => wide.covers(p),
                         _ => false,
                     };
-                    if inside {
-                        add(&mut within, None, pattern, index.value);
+                    if !inside {
+                        continue;
+                    }
+                    match signatures.iter().find(|(p, _)| *p == pattern) {
+                        Some(&(_, at)) => within[at].push(index.value),
+                        None => {
+                            signatures.push((pattern, within.len()));
+                            within.push(vec![index.value]);
+                        }
                     }
                 }
             }
-            within
-                .into_iter()
-                .all(|(_, _, types)| match types.as_slice() {
-                    [one] => self.takes_in(value, *one, strict, loose),
-                    all => self.all_take(value, all, strict, loose),
-                })
+            within.iter().all(|types| match types.as_slice() {
+                [one] => self.takes_in(value, *one, strict, loose),
+                all => self.all_take(value, all, strict, loose),
+            })
         };
         t.string
             .is_none_or(|index| reads(Keys::String, index.value))
@@ -4178,35 +4288,51 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         settled
     }
 
-    /// The readonly member of `given` that `target` would let be written.
-    fn readonly_given(&self, target: Ty, given: Ty) -> Option<String> {
+    /// The readonly member of `given` that `target` would let be written,
+    /// but in the pairs `seen`: a type may refer to itself.
+    fn readonly_given(
+        &self,
+        target: Ty,
+        given: Ty,
+        seen: &mut HashSet<(Ty, Ty)>,
+    ) -> Option<String> {
         let (Kind::Record(wanted), Kind::Record(_)) =
             (self.arena.kind(target), self.arena.kind(given))
         else {
             return None;
         };
+        if !seen.insert((target, given)) {
+            return None;
+        }
         wanted.iter().find_map(|field| {
             let f = self.arena.same_field(given, field)?;
             if f.readonly && !field.readonly {
                 Some(f.name.to_string())
             } else {
-                self.readonly_given(field.ty, f.ty)
+                self.readonly_given(field.ty, f.ty, seen)
             }
         })
     }
 
     /// Whether what variance alone refuses of `given`, where `target` is
-    /// wanted, is a function's parameter rather than an array's element.
-    fn variance_in_function(&self, target: Ty, given: Ty) -> bool {
+    /// wanted, is a function's parameter rather than an array's element. No
+    /// pair in `seen` is asked again: a type may refer to itself.
+    fn variance_in_function(&self, target: Ty, given: Ty, seen: &mut HashSet<(Ty, Ty)>) -> bool {
         match (self.arena.kind(target), self.arena.kind(given)) {
             (Kind::Function(_), _) => true,
-            (Kind::Record(wanted), Kind::Record(_)) => wanted.iter().any(|field| {
-                self.arena.same_field(given, field).is_some_and(|f| {
-                    !self.takes(field.ty, f.ty) && self.variance_in_function(field.ty, f.ty)
-                })
-            }),
+            (Kind::Record(wanted), Kind::Record(_)) => {
+                seen.insert((target, given))
+                    && wanted.iter().any(|field| {
+                        self.arena.same_field(given, field).is_some_and(|f| {
+                            !self.takes(field.ty, f.ty)
+                                && self.variance_in_function(field.ty, f.ty, seen)
+                        })
+                    })
+            }
             (Kind::Array { elem: te, .. }, Kind::Array { elem: se, .. }) => {
-                self.takes(*te, *se) && self.variance_in_function(*te, *se)
+                seen.insert((target, given))
+                    && self.takes(*te, *se)
+                    && self.variance_in_function(*te, *se, seen)
             }
             _ => false,
         }
@@ -4333,7 +4459,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             } else {
                 (word.to_string(), given_word)
             };
-            if let Some(member) = self.readonly_given(target, given) {
+            if let Some(member) = self.readonly_given(target, given, &mut HashSet::new()) {
                 self.report(
                     Code::TsReadonly,
                     format!(
@@ -4343,7 +4469,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 );
                 return;
             }
-            let why = if self.variance_in_function(target, given) {
+            let why = if self.variance_in_function(target, given, &mut HashSet::new()) {
                 "and a function must take everything its place may be given"
             } else {
                 "and a mutable array holds only its own type: copy it, or make the place readonly"
@@ -4355,7 +4481,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             );
             return;
         }
-        if self.arena.interface_name(given).is_some() {
+        if self.arena.is_interface(given) {
             let interface = self.arena.display(given, &|o| self.obj_name(o));
             let kind = self.arena.kind(given).clone();
             let plain = self.arena.intern(kind);
@@ -4792,6 +4918,55 @@ mod tests {
                 [at(6, "short"), at(7, "b"), at(8, "c")],
                 "{more} more"
             );
+        }
+    }
+
+    /// What each place that asks a wide type for a member by name says is
+    /// what it says of a narrow one: a literal held to an interface as wide,
+    /// `satisfies`, one interface to another, an index signature, a read, a
+    /// write, a pattern, and a list held to a wide union.
+    #[test]
+    fn an_interface_is_asked_for_its_members_however_many_there_are() {
+        for more in [0, 12, 13, 14, 40] {
+            let wants: String = (0..more).map(|at| format!("m{at}: number; ")).collect();
+            let gives: String = (0..more).map(|at| format!("m{at}: {at}, ")).collect();
+            let names: String = (0..more).map(|at| format!("\"m{at}\" | ")).collect();
+            let source = format!(
+                "interface Table {{ {wants}a: number; readonly b: string; c?: number }}\n\
+                 interface Other {{ {wants}a: number; b: number }}\n\
+                 interface Generic<T> {{ {wants}a: T; b: string }}\n\
+                 type Alias<T> = {{ {wants}a: T; b: string }}\n\
+                 type Name = {names}\"a\" | \"b\"\n\
+                 export const right: Table = {{ {gives}a: 1, b: \"b\" }}\n\
+                 export const wrong: Table = {{ {gives}a: 1, b: 2 }}\n\
+                 export const short = {{ {gives}a: 1 }} satisfies Table\n\
+                 export const other = (o: Other): Table => o\n\
+                 const given = {{ {gives}a: 1, b: \"b\" }}\n\
+                 export const index: {{ [key: string]: number }} = given\n\
+                 export const read = (t: Table): string => t.a\n\
+                 export const maybe = (t: Table): number => t.c\n\
+                 export const none = (t: Table): number => t.d\n\
+                 export const write = (t: Table): void => {{ t.a = 1; t.b = \"b\" }}\n\
+                 export const pattern = ({{ a, b }}: Table): number => b\n\
+                 export const list: Name[] = [\"a\", \"b\", \"c\"]\n\
+                 export const made: Generic<string> = {{ {gives}a: 1, b: \"b\" }}\n\
+                 export const named: Alias<string> = {{ {gives}a: 1, b: \"b\" }}\n"
+            );
+            let lines = |code: Code| -> Vec<usize> {
+                let mut lines: Vec<usize> = findings(&source, code)
+                    .into_iter()
+                    .map(|(line, ..)| line)
+                    .collect();
+                lines.dedup();
+                lines
+            };
+            assert_eq!(
+                lines(Code::TsAssignType),
+                [7, 8, 9, 11, 12, 13, 16, 17, 18, 19],
+                "{more} more"
+            );
+            assert_eq!(lines(Code::TsNoAny), [14], "{more} more");
+            assert_eq!(lines(Code::TsReadonly), [15], "{more} more");
         }
     }
 

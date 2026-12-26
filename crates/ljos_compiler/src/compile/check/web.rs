@@ -355,16 +355,34 @@ pub(super) fn promise_member(arena: &mut Arena, receiver: Ty, name: &str) -> Opt
 }
 
 /// What awaiting a value of `ty` gives: a promise's value, or the value.
+///
+/// One that refers to itself (`type Later = number | Promise<Later>`) gives
+/// what else it is.
+// DECISION: one that is only itself (`type Later = Promise<Later>`) has no
+// value, which TypeScript refuses where it is awaited; it is let by.
 pub(super) fn awaited(arena: &mut Arena, ty: Ty) -> Ty {
-    let parts: Vec<Ty> = arena
-        .members(ty)
-        .into_iter()
-        .map(|part| match *arena.kind(part) {
-            Kind::Promise(value) => awaited(arena, value),
-            _ => part,
-        })
-        .collect();
+    let mut seen = Vec::new();
+    let mut parts = Vec::new();
+    settle(arena, ty, &mut seen, &mut parts);
+    if parts.is_empty() && !seen.is_empty() {
+        return Ty::ERROR;
+    }
     arena.union(parts)
+}
+
+/// Puts in `parts` what awaiting a value of `ty` gives, but that of the
+/// promises `seen`.
+fn settle(arena: &Arena, ty: Ty, seen: &mut Vec<Ty>, parts: &mut Vec<Ty>) {
+    for part in arena.members(ty) {
+        match *arena.kind(part) {
+            Kind::Promise(_) if seen.contains(&part) => {}
+            Kind::Promise(value) => {
+                seen.push(part);
+                settle(arena, value, seen, parts);
+            }
+            _ => parts.push(part),
+        }
+    }
 }
 
 /// A field a record always has.

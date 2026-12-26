@@ -14,6 +14,8 @@
 //! uses it, as its other members are: its own file reads and ships the
 //! module, and a file that uses it reads the module for its types alone.
 
+use std::collections::HashSet;
+
 use ljos_front::scope::is_group;
 use ljos_front::{
     TypeOracle,
@@ -40,10 +42,6 @@ const MODULE: &str = "Ljos.Core";
 
 /// The path a fix names, for a message that has no module to name.
 const EXAMPLE: &str = "./work.lts";
-
-/// How deep a message's type is looked into for what is not copied: the
-/// subset's types are not recursive, so this only bounds a mistake.
-const DEPTH: u32 = 16;
 
 /// A type as the module writes it: where, and its text.
 pub(super) type Written<'a> = (Span, &'a str);
@@ -571,7 +569,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// gives (`unknown`), and the file's value is what is copied.
     pub(super) fn worker_sent(&mut self, given: &[Ty], arguments: &[Argument<'a>]) {
         for (ty, argument) in given.iter().zip(arguments) {
-            let Some((name, what)) = self.uncopied(*ty, String::new(), 0) else {
+            let Some((name, what)) = self.uncopied(*ty, String::new(), &mut HashSet::new()) else {
                 continue;
             };
             let span = argument.span();
@@ -753,7 +751,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Some((span, written)) = at else {
             return;
         };
-        let Some(path) = self.uncopied(ty, String::new(), 0) else {
+        let Some(path) = self.uncopied(ty, String::new(), &mut HashSet::new()) else {
             return;
         };
         let (name, what) = path;
@@ -764,9 +762,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// The first part of `ty` that a message does not copy: where it is,
-    /// after the type's name (`.then`), and what it is.
-    fn uncopied(&self, ty: Ty, at: String, depth: u32) -> Option<(String, &'static str)> {
-        if depth > DEPTH {
+    /// after the type's name (`.then`), and what it is. A type in `seen`
+    /// is all copied, as far as it is looked into: one may refer to itself.
+    fn uncopied(
+        &self,
+        ty: Ty,
+        at: String,
+        seen: &mut HashSet<Ty>,
+    ) -> Option<(String, &'static str)> {
+        if !seen.insert(ty) {
             return None;
         }
         match self.arena.kind(ty) {
@@ -782,15 +786,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Web(_) => Some((at, "an object of the page's")),
             Kind::Module(_) | Kind::Namespace(_) | Kind::Script(_) => Some((at, "a module")),
             Kind::Global(_) => Some((at, "a global object")),
-            Kind::Record(fields) => fields.iter().find_map(|field| {
-                self.uncopied(field.ty, format!("{at}.{}", field.name), depth + 1)
-            }),
+            Kind::Record(fields) => fields
+                .iter()
+                .find_map(|field| self.uncopied(field.ty, format!("{at}.{}", field.name), seen)),
             Kind::Indexed(indexed) => indexed
                 .fields
                 .iter()
-                .find_map(|field| {
-                    self.uncopied(field.ty, format!("{at}.{}", field.name), depth + 1)
-                })
+                .find_map(|field| self.uncopied(field.ty, format!("{at}.{}", field.name), seen))
                 .or_else(|| {
                     let keyed = [
                         (indexed.string, "string".to_string()),
@@ -802,13 +804,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .iter()
                         .map(|(pattern, index)| (Some(*index), self.pattern_text(pattern)));
                     keyed.into_iter().chain(patterns).find_map(|(index, key)| {
-                        self.uncopied(index?.value, format!("{at}[{key}]"), depth + 1)
+                        self.uncopied(index?.value, format!("{at}[{key}]"), seen)
                     })
                 }),
-            Kind::Array { elem, .. } => self.uncopied(*elem, format!("{at}[number]"), depth + 1),
+            Kind::Array { elem, .. } => self.uncopied(*elem, format!("{at}[number]"), seen),
             Kind::Union(parts) | Kind::Meet(parts) => parts
                 .iter()
-                .find_map(|part| self.uncopied(*part, at.clone(), depth + 1)),
+                .find_map(|part| self.uncopied(*part, at.clone(), seen)),
             _ => None,
         }
     }

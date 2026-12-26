@@ -29,11 +29,11 @@ use super::expr::{is_const, signed_literal};
 use super::ty::{Kind, number_key};
 use super::{Checker, Code, Keep};
 
-const PLAIN: u8 = 1;
-const METHOD: u8 = 2;
-const GETTER: u8 = 4;
-const SETTER: u8 = 8;
-const ACCESSOR: u8 = GETTER | SETTER;
+pub(super) const PLAIN: u8 = 1;
+pub(super) const METHOD: u8 = 2;
+pub(super) const GETTER: u8 = 4;
+pub(super) const SETTER: u8 = 8;
+pub(super) const ACCESSOR: u8 = GETTER | SETTER;
 
 const TWICE: &str = "An object literal cannot have multiple properties with the same name.";
 const ACCESSOR_TWICE: &str =
@@ -43,7 +43,7 @@ const BESIDE_ACCESSOR: &str =
 
 /// When TypeScript's binder declares a key.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Declared {
+pub(super) enum Declared {
     /// With the literal: a name, a string, a number.
     Early,
     /// Once types are known: a symbol, or a name of a literal type.
@@ -56,7 +56,7 @@ enum Declared {
 /// they are, and the places among the literal's properties of those
 /// declared and of those refused, each in the order written.
 #[derive(Default)]
-struct Group {
+pub(super) struct Group {
     forms: u8,
     declared: Vec<usize>,
     refused: Vec<usize>,
@@ -64,7 +64,7 @@ struct Group {
 
 impl Group {
     /// Declares the member at `at`, or refuses it.
-    fn declare(&mut self, at: usize, form: u8, late: bool) {
+    pub(super) fn declare(&mut self, at: usize, form: u8, late: bool) {
         if self.forms & excluded(form, late) == 0 {
             self.forms |= form;
             self.declared.push(at);
@@ -81,12 +81,73 @@ impl Group {
 
 /// The members of one name so far.
 #[derive(Default)]
-struct Name {
+pub(super) struct Name {
     /// What the first of them is; 0 before it.
     first: u8,
     forms: u8,
     early: Group,
     late: Group,
+}
+
+impl Name {
+    /// The members whose keys are declared when this one is.
+    pub(super) fn group(&mut self, late: bool) -> &mut Group {
+        match late {
+            true => &mut self.late,
+            false => &mut self.early,
+        }
+    }
+
+    /// The members declared first, those a constant's key names only where
+    /// no other does, and, where both are, those declared after them.
+    pub(super) fn declared(&self) -> (Vec<usize>, Option<Vec<usize>>) {
+        let (early, late) = (&self.early.declared, &self.late.declared);
+        match (early.is_empty(), late.is_empty()) {
+            (true, _) => (late.clone(), None),
+            (false, true) => (early.clone(), None),
+            (false, false) => (early.clone(), Some(late.clone())),
+        }
+    }
+
+    /// Whether what is declared late goes with what is declared before it.
+    pub(super) fn goes_together(&self) -> bool {
+        let refused = [PLAIN, METHOD, GETTER, SETTER]
+            .into_iter()
+            .filter(|form| self.late.forms & form != 0)
+            .fold(0, |refused, form| refused | excluded(form, true));
+        self.early.forms & refused == 0
+    }
+
+    /// The members TypeScript says are duplicates, each with the one whose
+    /// key it names there. Of two of one place the first counts.
+    pub(super) fn refused(&self) -> Vec<(usize, usize)> {
+        let Name { early, late, .. } = self;
+        let mut said = Vec::new();
+        // Each declared before one refused is said beside it.
+        if let Some(&last) = early.refused.last() {
+            let before = early.declared.iter().filter(|&&at| at < last);
+            said.extend(before.chain(&early.refused).map(|&at| (at, at)));
+        }
+        // A late one refused names all those before it by its own key, and
+        // those declared early are all before it.
+        if let Some(&first) = late.refused.first() {
+            said.extend(early.declared.iter().map(|&at| (at, first)));
+            let mut refused = late.refused.iter().copied().peekable();
+            for &at in &late.declared {
+                while refused.next_if(|&refused| refused < at).is_some() {}
+                let Some(&next) = refused.peek() else { break };
+                said.push((at, next));
+            }
+            said.extend(late.refused.iter().map(|&at| (at, at)));
+        }
+        if !self.goes_together()
+            && let Some(&shown) = late.declared.first()
+        {
+            let both = early.declared.iter().chain(&late.declared);
+            said.extend(both.map(|&at| (at, shown)));
+        }
+        said
+    }
 }
 
 /// The members an object literal has written so far, by name.
@@ -126,16 +187,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Adds the next of an object literal's properties, whose key is read
     /// here, as it is before its value. Gives where the member it declares
     /// was first declared, which is where TypeScript says a spread
-    /// overwrites it.
+    /// overwrites it, and the member's name, and whether it is a symbol's,
+    /// where a key in brackets has one.
     pub(super) fn key_written(
         &mut self,
         twice: &mut Twice,
         property: &ObjectPropertyKind<'a>,
-    ) -> Span {
+    ) -> (Span, Option<(String, bool)>) {
         let at = twice.keys.len();
         let ObjectPropertyKind::ObjectProperty(property) = property else {
             twice.keys.push(property.span());
-            return property.span();
+            return (property.span(), None);
         };
         let key = self.key_span(property);
         twice.keys.push(key);
@@ -150,8 +212,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             _ => self.key_text_inside(&property.key),
         };
         let Some((name, symbol, declared)) = text else {
-            return key;
+            return (key, None);
         };
+        let bracketed = property.computed.then(|| (name.clone(), symbol));
         let name = twice.named.entry((name, symbol)).or_default();
         if !twice.stopped && name.first != 0 {
             let message = match form {
@@ -179,13 +242,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let group = match declared {
             Declared::Early => &mut name.early,
             Declared::Late => &mut name.late,
-            Declared::Never => return key,
+            Declared::Never => return (key, bracketed),
         };
         group.declare(at, form, declared == Declared::Late);
-        match (group.declared.first(), group.declared.last()) {
+        let first = match (group.declared.first(), group.declared.last()) {
             (Some(&first), Some(&last)) if last == at => twice.keys[first],
             _ => key,
-        }
+        };
+        (first, bracketed)
     }
 
     /// Says each member written twice, once a place: the grammar's sentence
@@ -197,46 +261,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             mut said,
             ..
         } = twice;
-        for Name { early, late, .. } in named.values() {
-            let mut say = |at: usize, shown: usize| {
+        for name in named.values() {
+            for (at, shown) in name.refused() {
                 said.entry(at)
                     .or_insert_with(|| self.duplicate(keys[shown]));
-            };
-            // Each declared before one refused is said beside it.
-            if let Some(&last) = early.refused.last() {
-                for &at in early.declared.iter().filter(|&&at| at < last) {
-                    say(at, at);
-                }
-                for &at in &early.refused {
-                    say(at, at);
-                }
-            }
-            // A late one refused names all those before it by its own key,
-            // and those declared early are all before it.
-            if let Some(&first) = late.refused.first() {
-                for &at in &early.declared {
-                    say(at, first);
-                }
-                let mut refused = late.refused.iter().copied().peekable();
-                for &at in &late.declared {
-                    while refused.next_if(|&refused| refused < at).is_some() {}
-                    let Some(&next) = refused.peek() else { break };
-                    say(at, next);
-                }
-                for &at in &late.refused {
-                    say(at, at);
-                }
-            }
-            let refused = [PLAIN, METHOD, GETTER, SETTER]
-                .into_iter()
-                .filter(|form| late.forms & form != 0)
-                .fold(0, |refused, form| refused | excluded(form, true));
-            if early.forms & refused != 0
-                && let Some(&shown) = late.declared.first()
-            {
-                for &at in early.declared.iter().chain(&late.declared) {
-                    say(at, shown);
-                }
             }
         }
         for (at, message) in said {
@@ -245,7 +273,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// TypeScript's TS2300 of the key at `key`, which it names as written.
-    fn duplicate(&self, key: Span) -> String {
+    pub(super) fn duplicate(&self, key: Span) -> String {
         format!("Duplicate identifier '{}'.", self.as_written(key))
     }
 
@@ -253,24 +281,28 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// TypeScript places what it says of one, and without the `get` or
     /// `async` before it.
     pub(super) fn key_span(&self, property: &oxc_ast::ast::ObjectProperty<'a>) -> Span {
-        let key = property.key.span();
-        if !property.computed {
+        self.bracketed_key(property.key.span(), property.span, property.computed)
+    }
+
+    /// Where the key at `key` of the member at `whole` is, with its brackets
+    /// where it is `computed`.
+    pub(super) fn bracketed_key(&self, key: Span, whole: Span, computed: bool) -> Span {
+        if !computed {
             return key;
         }
-        let before = self.text(Span::new(property.span.start, key.start));
-        let after = self.text(Span::new(key.end, property.span.end));
+        let before = self.text(Span::new(whole.start, key.start));
+        let after = self.text(Span::new(key.end, whole.end));
         match (bracket(before, '['), bracket(after, ']')) {
-            (Some(open), Some(close)) => Span::new(
-                property.span.start + open as u32,
-                key.end + close as u32 + 1,
-            ),
+            (Some(open), Some(close)) => {
+                Span::new(whole.start + open as u32, key.end + close as u32 + 1)
+            }
             _ => key,
         }
     }
 
     /// The text `key` stands for, whether it is a symbol's name, and when
     /// it is declared; None where only running it would tell.
-    fn key_text(&mut self, key: &PropertyKey<'a>) -> Option<(String, bool, Declared)> {
+    pub(super) fn key_text(&mut self, key: &PropertyKey<'a>) -> Option<(String, bool, Declared)> {
         if let PropertyKey::StaticIdentifier(id) = key {
             return Some((id.name.to_string(), false, Declared::Early));
         }
@@ -285,24 +317,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// `key_text` of a method or an accessor, whose key TypeScript reads as
-    /// from inside it: only a `const` is still what a test before the
-    /// literal made it, and no member of an object is.
-    ///
-    /// DECISION: TypeScript keeps a name nothing assigns again narrowed there
-    /// too. It is read here as any other is, so `{ a: 1, [k]() { } }` after
-    /// `if (k === "a")` is let by.
+    /// from inside it: only a name nothing assigns from there on is still
+    /// what a test before the literal made it, and no member of an object
+    /// is.
     fn key_text_inside(&mut self, key: &PropertyKey<'a>) -> Option<(String, bool, Declared)> {
-        if matches!(key, PropertyKey::StaticMemberExpression(_)) {
-            let facts = std::mem::take(&mut self.facts);
-            let floor = std::mem::take(&mut self.floor);
-            let text = self.key_text(key);
-            self.facts = facts;
-            self.floor = floor;
-            return text;
-        }
         let floor = std::mem::replace(&mut self.floor, self.facts.len());
+        let inside = std::mem::replace(&mut self.inside, key.span().start);
         let text = self.key_text(key);
         self.floor = floor;
+        self.inside = inside;
         text
     }
 
