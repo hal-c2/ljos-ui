@@ -57,6 +57,15 @@ The rest is in `git log`.
   told as `left-out`, and a file that imports such a script or shader does
   not compile. A `.ljos` file that is a link keeps its name: the `.qml` file
   beside it is not read for it.
+- A script a `qmldir` lists (`Prices 1.0 prices.js`) is known by that name to
+  the files that import the module or the directory, and to those beside the
+  `qmldir`. One that is listed and not there is an error where it is read.
+- In a `.qml` file, and in the scripts it imports, a type, a listed script or
+  an import of the project's that has the name of a JavaScript global
+  (`Map.qml`) comes before the global, as in Qt. So `new Map()` beside a
+  `Map.qml` is a TypeError: rename the file, or make the map in a script that
+  is a `.pragma library`. A `.ljos` file keeps the global, and
+  `global-shadow` warns of the clash.
 - `Item` has `containmentMask`: another item, or an object with a
   `contains(point)` function, that says which points are in the item for
   `contains()`, `childAt()`, the pointer, hover and drops, outside its

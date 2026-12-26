@@ -326,6 +326,32 @@ fn a_file_that_names_a_changed_file_is_compiled_again() {
 }
 
 #[test]
+fn a_file_that_reads_a_listed_script_is_compiled_again_as_the_script_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write("Shop/qmldir", "module Shop\nPrices 1.0 prices.js\n");
+    write("Shop/prices.js", "function vat() { return 1 }\n");
+    write(
+        "Main.qml",
+        "import QtQuick\nimport Shop\nItem { width: Prices.vat() }\n",
+    );
+    write("Other.qml", "import QtQuick\nItem { }\n");
+    let mut s = ReloadSession::open(dir.path(), QtTypeOracle).unwrap();
+    s.start();
+    assert_eq!(s.failures().count(), 0);
+
+    // `Main` says `Prices`, and nowhere `prices.js`.
+    s.set_file("Shop/prices.js", "function vat() { return 2 }\n");
+    let p = s.build().unwrap().expect("a change");
+    let files: Vec<&str> = p.files.iter().map(|f| f.file.file.as_str()).collect();
+    assert_eq!(files, ["Main"]);
+}
+
+#[test]
 fn nothing_changed_is_no_patch() {
     let source = "import QtQuick\nItem { width: 10 }\n";
     let mut s = session(&[("Main", source)]);

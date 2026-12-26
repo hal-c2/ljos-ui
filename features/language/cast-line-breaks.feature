@@ -409,6 +409,28 @@ Feature: A line of a script may start with the `as` of a cast
         ljos: 1 errors
         """
 
+    Scenario: And so is one a qmldir lists, for a file that reads it
+      Given the file "Shop/qmldir":
+        """
+        module Shop
+        Typed 1.0 typed.js
+        """
+      And the file "Shop/typed.js":
+        """
+        function text(item: Text) { return item.text }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Shop
+        Text { text: Typed.text("a") }
+        """
+      When the files are checked
+      Then the check reports the lines:
+        """
+        Shop/typed.js:2:19: error: the script does not parse as JavaScript: Expected `,` or `)` but found `:` [script-syntax]
+        """
+
   # Hot reload and `ljos i18n` are Ljós's own too.
   @ljos-only
   Rule: What reads a JavaScript file after it has run takes the cast as what runs it does

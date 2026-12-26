@@ -3521,13 +3521,14 @@ impl Engine {
             // a script reads off the namespace itself is a name the
             // compiler did not know there: looked up as it is read.
             Arg::Namespace { alias, .. } => {
-                self.types_behind(s, inst, alias, inst.objects.first().copied(), &[])
+                self.types_behind(s, inst, alias, inst.objects.first().copied(), &[], &[])
             }
             Arg::Types {
                 alias,
                 object,
                 types,
-            } => self.types_behind(s, inst, alias, inst.resolve(*object), types),
+                scripts,
+            } => self.types_behind(s, inst, alias, inst.resolve(*object), types, scripts),
             Arg::Context {
                 component,
                 name,

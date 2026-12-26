@@ -13,8 +13,8 @@ use ljos_syntax::Span;
 
 use super::{
     Compiler, HELD, PLACE, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, block, held,
-    import_source, is_key_name, is_script_source, or_throw, read_or_throw, the_type, type_name,
-    value_in,
+    import_source, is_key_name, is_script_source, or_throw, read_or_throw, scripts_given, the_type,
+    type_name, value_in,
 };
 use crate::{
     Code, Diagnostic,
@@ -251,6 +251,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             if let Some(param) = &plan.param
                 && !params.iter().any(|p| p.name == param.name)
             {
+                for path in scripts_given(&param.arg) {
+                    if !self.listed.iter().any(|(known, _)| known == path) {
+                        let at = Span::new(offset, offset + free.name.len() as u32);
+                        self.listed.push((path.to_owned(), at));
+                    }
+                }
                 params.push(param.clone());
             }
             let r = Ref {
@@ -705,6 +711,24 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             let span = Span::new(offset, first_ends.unwrap_or(offset + name.len() as u32));
             self.stood_in_at(&[name, ty.as_str()], &uri, span);
         }
+        // DECISION: in a file of Ljós's own API `Map` is JavaScript's,
+        // whatever the project names a file: what `new Map()` means is not
+        // to change with a file put beside this one. In a `.qml` file the
+        // project's comes first, as in Qt.
+        if let Some(Target::Global(_)) = &resolution.target
+            && self.types.is_projects_own(name)
+            && self.warned.insert(format!("global:{name}"))
+        {
+            let span = self.span(Span::new(offset, offset + name.len() as u32));
+            self.diagnostics.push(Diagnostic::warning(
+                Code::GlobalShadow,
+                format!(
+                    "`{name}` is the global `{name}` here, not the project's: rename the \
+                     project's, or read it through the name of an import"
+                ),
+                span,
+            ));
+        }
         // A role of the delegate's model was the only guess left for a name
         // nothing in sight has. Where a component of the project has the name
         // the running program may find it where the component is made (an
@@ -885,6 +909,26 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         replace: Some(("Qt".to_string(), 1)),
                     };
                 }
+                // `S.Prices.label(5)`: a script the module's `qmldir` lists
+                // is one object, as an import of its file would name it.
+                if let Some(member) = chain.first()
+                    && let Some(path) = self.listed_script(name, member)
+                {
+                    let through = format!("$l_{name}_{member}");
+                    let source = ImportSource::Path(path);
+                    return Plan {
+                        resolved: Resolved::ImportNs(source.clone()),
+                        param: Some(Param {
+                            name: through.clone(),
+                            arg: Arg::Namespace {
+                                alias: format!("{name}.{member}"),
+                                source,
+                            },
+                        }),
+                        rewrite: None,
+                        replace: Some((through, 1)),
+                    };
+                }
                 // `S.Theme.accent`: the script reads a type of the module,
                 // which is what the reference is, through the namespace.
                 let through = chain
@@ -913,6 +957,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                                 alias: name.to_string(),
                                 object: self.place[scope],
                                 types: self.named_types(name),
+                                scripts: self.named_scripts(name),
                             },
                         }),
                         rewrite: None,
@@ -1001,6 +1046,25 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     ty: self.type_ref(&found, Some(alias)),
                     kind,
                 }
+            })
+            .collect()
+    }
+
+    /// The way from the file to the script a `qmldir` lists as `name`
+    /// behind the import name `alias`.
+    pub(super) fn listed_script(&self, alias: &str, name: &str) -> Option<String> {
+        let key = self.types.listed_script(Some(alias), name)?;
+        Some(ljos_front::project::relative(self.key, key))
+    }
+
+    /// The scripts the file has behind the import name `alias`, each by the
+    /// name its `qmldir` lists it under.
+    pub(super) fn named_scripts(&self, alias: &str) -> Vec<NamedScript> {
+        let behind = self.types.scripts_behind(alias).into_iter();
+        behind
+            .map(|(name, key)| NamedScript {
+                name,
+                path: ljos_front::project::relative(self.key, key),
             })
             .collect()
     }

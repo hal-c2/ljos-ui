@@ -7,7 +7,7 @@
 //! parameters are what its free names resolve to (tier 0, then tier 2 of
 //! ARCHITECTURE.md §5.4).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use ljos_front::{
     Special, TypeOracle,
@@ -627,6 +627,10 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// with the module and where each is written, beside the objects
     /// the tree has of them: a property's type, a type that attaches.
     stood_in: Vec<(String, StoodIn)>,
+    /// The scripts the file's own expressions read by the names a `qmldir`
+    /// lists them under, by the way to each from the file, and where the
+    /// first read is.
+    listed: Vec<(String, Span)>,
 }
 
 impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
@@ -700,6 +704,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             ljos_ui: false,
             modules: Vec::new(),
             stood_in: Vec::new(),
+            listed: Vec::new(),
         }
     }
 
@@ -2796,6 +2801,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             Target::Namespace(source) if first_is_key && is_script_source(&source) => return None,
             Target::Namespace(_) => {
                 let (ty, rest) = members.split_first()?;
+                if self.types.listed_script(Some(name), ty).is_some() {
+                    return None;
+                }
                 (self.types.find(&[name, ty])?, Some(name), rest)
             }
             // A file of Ljós's API has no `Qt`: the script is compiled, and
@@ -2941,70 +2949,41 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .collect()
     }
 
-    /// The scripts the file imports by path, then those they import, each
-    /// once. A script that leads to one that is not there, or back to
-    /// itself, does not load, nor does the file: Qt says the script is
-    /// unavailable.
+    /// The scripts the file imports by path and those a `qmldir` lists that
+    /// it reads, then those they import, each once. A script that leads to
+    /// one that is not there, or back to itself, does not load, nor does the
+    /// file: Qt says the script is unavailable.
     fn scripts(&mut self, document: &LjosDocument<'a>) -> Vec<Script> {
         let mut scripts: Vec<Script> = Vec::new();
-        for import in &document.imports {
-            let LjosImportSource::Path(path) = &import.source else {
-                continue;
-            };
-            if !ljos_front::project::is_script(path) {
-                continue;
-            }
-            let key = self.project.front().import_dir(self.key, path);
-            // `import * as L` and `import { a }` of one script lower to two
-            // of QML's imports of it; it is still one script. Written two
-            // ways (`./logic.ts`, `./sub/../logic.ts`), it is one script
-            // the engine finds by either: by key it is made once.
-            if let Some(same) = scripts.iter().find(|script| script.key == key) {
-                if !scripts.iter().any(|script| script.path == *path) {
-                    let spelled = Script {
-                        path: path.to_string(),
-                        ..same.clone()
-                    };
-                    scripts.push(spelled);
+        let imports = document
+            .imports
+            .iter()
+            .filter_map(|import| match &import.source {
+                LjosImportSource::Path(path) if ljos_front::project::is_script(path) => {
+                    Some((path.to_string(), import.span, false))
                 }
+                _ => None,
+            });
+        let mut wanted: VecDeque<(String, Span, bool)> = imports.collect();
+        // DECISION: a script a `qmldir` lists goes with the file only where
+        // the file, or a script it imports, reads it: Qt runs every script
+        // of a module it imports as it loads the file, read or not.
+        let listed = std::mem::take(&mut self.listed);
+        wanted.extend(listed.into_iter().map(|(path, span)| (path, span, true)));
+        let mut tried: HashSet<String> = HashSet::new();
+        while let Some((path, span, listed)) = wanted.pop_front() {
+            if !tried.insert(path.clone()) {
                 continue;
             }
-            let Some(text) = self.project.script(&key) else {
-                // The project's directory is the boundary of what is read:
-                // a script past it is never loaded, so every use of it
-                // would go unchecked and fail only when it runs. So would
-                // one that is there and cannot be read.
-                if let Some(why) = why_not_read(self.project, &key) {
-                    self.diagnostics.push(Diagnostic::error(
-                        Code::ScriptUnavailable,
-                        format!("the script \"{path}\" is unavailable: {why}"),
-                        self.span(import.span),
-                    ));
-                }
-                continue;
-            };
-            let crate::script::Lowered {
-                mut script,
-                reads,
-                yields,
-            } = crate::script::lower_for(path, &key, text, Some(&*self));
-            script.names = self.script_names(&reads);
-            for at in yields {
-                let line = 1 + text[..at as usize].matches('\n').count();
-                self.diagnostics.push(Diagnostic::error(
-                    Code::Semantic,
-                    format!("the script \"{path}\", line {line}: {YIELDS_IN_CHAIN}"),
-                    self.span(import.span),
-                ));
+            let own = scripts.len();
+            self.add_script(&mut scripts, &path, span, listed);
+            for script in &scripts[own..] {
+                let read = script
+                    .names
+                    .iter()
+                    .flat_map(|name| scripts_given(&name.arg));
+                wanted.extend(read.map(|path| (path.to_owned(), span, true)));
             }
-            if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
-                self.diagnostics.push(Diagnostic::error(
-                    Code::ScriptUnavailable,
-                    format!("the script \"{path}\" is unavailable: {trouble}"),
-                    self.span(import.span),
-                ));
-            }
-            scripts.push(script);
         }
         // The modules its `Worker`s run, by the path each writes, which is
         // how the runtime finds one: they run on a thread with no parser,
@@ -3048,6 +3027,67 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
         }
         scripts
+    }
+
+    /// Adds the script at `path`, as the file reaches it, to `scripts`:
+    /// one it imports there, or one a `qmldir` lists that `span` reads.
+    fn add_script(&mut self, scripts: &mut Vec<Script>, path: &str, span: Span, listed: bool) {
+        let key = self.project.front().import_dir(self.key, path);
+        // `import * as L` and `import { a }` of one script lower to two of
+        // QML's imports of it; it is still one script. Written two ways
+        // (`./logic.ts`, `./sub/../logic.ts`), it is one script the engine
+        // finds by either: by key it is made once.
+        if let Some(same) = scripts.iter().find(|script| script.key == key) {
+            if !scripts.iter().any(|script| script.path == path) {
+                let spelled = Script {
+                    path: path.to_owned(),
+                    ..same.clone()
+                };
+                scripts.push(spelled);
+            }
+            return;
+        }
+        let Some(text) = self.project.script(&key) else {
+            // The project's directory is the boundary of what is read: a
+            // script past it is never loaded, so every use of it would go
+            // unchecked and fail only when it runs. So would one that is
+            // there and cannot be read.
+            //
+            // DECISION: one a `qmldir` lists that is not there is an error
+            // where it is read. Qt says so of every file that imports the
+            // module, whether it reads the script or not.
+            let missing = || listed.then(|| "the qmldir lists it, and it is not there".to_owned());
+            if let Some(why) = why_not_read(self.project, &key).or_else(missing) {
+                self.diagnostics.push(Diagnostic::error(
+                    Code::ScriptUnavailable,
+                    format!("the script \"{path}\" is unavailable: {why}"),
+                    self.span(span),
+                ));
+            }
+            return;
+        };
+        let crate::script::Lowered {
+            mut script,
+            reads,
+            yields,
+        } = crate::script::lower_for(path, &key, text, Some(&*self));
+        script.names = self.script_names(&reads);
+        for at in yields {
+            let line = 1 + text[..at as usize].matches('\n').count();
+            self.diagnostics.push(Diagnostic::error(
+                Code::Semantic,
+                format!("the script \"{path}\", line {line}: {YIELDS_IN_CHAIN}"),
+                self.span(span),
+            ));
+        }
+        if let Some(trouble) = self.unavailable(&script, &mut vec![key.clone()]) {
+            self.diagnostics.push(Diagnostic::error(
+                Code::ScriptUnavailable,
+                format!("the script \"{path}\" is unavailable: {trouble}"),
+                self.span(span),
+            ));
+        }
+        scripts.push(script);
     }
 
     /// What `reads`, the names a script reads by this file's imports, are.
@@ -3095,6 +3135,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                             object: ObjIdx(0),
                         },
                         types: self.named_types(name),
+                        scripts: self.named_scripts(name),
                     },
                 );
                 continue;
@@ -3106,12 +3147,25 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     source: import_source(&source),
                 },
             );
-            if let Used::Member(ty) = &read.used
-                && !is_script
-                && is_key_name(ty)
+            let Used::Member(ty) = &read.used else {
+                continue;
+            };
+            if is_script {
+                continue;
+            }
+            let member = format!("{name}.{ty}");
+            if let Some(script) = self.listed_script(name, ty) {
+                give(
+                    member.clone(),
+                    Arg::Namespace {
+                        alias: member,
+                        source: ImportSource::Path(script),
+                    },
+                );
+            } else if is_key_name(ty)
                 && let Some(found) = self.types.find(&[name, ty])
             {
-                give(format!("{name}.{ty}"), of_type(&found, Some(name)));
+                give(member, of_type(&found, Some(name)));
             }
         }
         names
@@ -3678,8 +3732,24 @@ impl<O: TypeOracle> crate::script::Importer for Compiler<'_, '_, '_, O> {
             && (self.types.import_named(name).is_some() || self.types.find(&[name]).is_some())
     }
 
+    fn shadows_global(&self, name: &str) -> bool {
+        self.types.shadows_global(name)
+    }
+
     fn attaching(&self, path: &[&str]) -> Option<(String, String)> {
         self.attaches(path)
+    }
+}
+
+/// The ways from the file to the scripts `arg` hands a script.
+fn scripts_given(arg: &Arg) -> Vec<&str> {
+    match arg {
+        Arg::Namespace {
+            source: ImportSource::Path(path),
+            ..
+        } if ljos_front::project::is_script(path) => vec![path],
+        Arg::Types { scripts, .. } => scripts.iter().map(|script| script.path.as_str()).collect(),
+        _ => Vec::new(),
     }
 }
 

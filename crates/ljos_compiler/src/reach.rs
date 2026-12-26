@@ -1111,10 +1111,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     fn script_name(&self, here: &Here<'r>, name: &Param, w: &mut Walk) {
         match &name.arg {
             Arg::Type(ty) | Arg::Singleton(ty) => self.type_edge(here, ty, w),
-            Arg::Types { types, .. } => {
+            Arg::Types { types, scripts, .. } => {
                 for named in types {
                     self.type_edge(here, &named.ty, w);
                 }
+                self.scripts_behind(here, scripts, w);
             }
             // Another script of the file's: which of its members this one
             // reads is not followed, as for one it imports itself.
@@ -1127,6 +1128,16 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// The scripts behind an import whose name a script keeps, or reads by
+    /// a name it works out: any of them may be read, and any of its names.
+    fn scripts_behind(&self, here: &Here<'r>, scripts: &[ljos_ir::NamedScript], w: &mut Walk) {
+        for named in scripts {
+            if let Some(script) = script_key(here.compiled(), &named.path) {
+                w.read(script, "*");
+            }
         }
     }
 
@@ -2194,7 +2205,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     ) {
         let compiled = here.compiled();
         // Each name a script module is imported under (`Calc`, or the
-        // `$import0` a named import is read through), to the module's key.
+        // `$import0` a named import is read through; `S.Prices` for one a
+        // `qmldir` lists behind an import's name), to the module's key.
         let mut namespaces: HashMap<&str, &str> = HashMap::new();
         for param in &binding.params {
             self.arg(here, &param.arg, compiled, &mut namespaces, w);
@@ -2315,10 +2327,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             // DECISION: which of an import's types a script reads by a name
             // it works out is known only as it runs: each of them is kept,
             // and none is warned of, as nothing is missing then.
-            Arg::Types { types, .. } => {
+            Arg::Types { types, scripts, .. } => {
                 for named in types {
                     self.type_edge(here, &named.ty, w);
                 }
+                self.scripts_behind(here, scripts, w);
             }
             Arg::Context {
                 fallback: Some(fallback),
@@ -2372,7 +2385,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             Resolved::ImportNs(ImportSource::Path(path))
                 if is_script_path(path) && !namespaces.contains_key(name) =>
             {
-                if let Some(script) = script_key(compiled, path) {
+                if let Some(script) = script_key(compiled, path)
+                    && !is_behind(namespaces, name, script)
+                {
                     // DECISION: without the file's text the export a name
                     // stands for is not known, so all of them are read.
                     let export = self
@@ -4312,6 +4327,17 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
     None
 }
 
+/// Whether `script` is one a `qmldir` lists that is read through the import
+/// name `alias`: the text says which of its members are.
+fn is_behind(namespaces: &HashMap<&str, &str>, alias: &str, script: &str) -> bool {
+    namespaces.iter().any(|(name, key)| {
+        *key == script
+            && name
+                .split_once('.')
+                .is_some_and(|(import, _)| import == alias)
+    })
+}
+
 /// What the wrapper of an expression returns: the expression.
 fn returned<'b, 'a>(program: &'b Program<'a>) -> Option<&'b Expression<'a>> {
     let Some(Statement::FunctionDeclaration(function)) = program.body.first() else {
@@ -4344,16 +4370,34 @@ struct Scanner<'n> {
 
 impl Scanner<'_> {
     /// Notes `object.name`, or `object["name"]`, as a read of one of the
-    /// names the text was given, if `object` is one.
+    /// names the text was given, if `object` is one. `S.Prices` alone, one
+    /// of those names itself, is a read of all there is behind it.
     fn namespace_member(&mut self, object: &Expression<'_>, name: &str) -> bool {
-        let Expression::Identifier(object) = object else {
-            return false;
-        };
-        if !self.namespaces.contains_key(object.name.as_str()) {
+        if self.namespaces.is_empty() {
             return false;
         }
-        self.reads
-            .push((object.name.to_string(), Some(name.to_owned())));
+        let (known, member) = match object.get_inner_expression() {
+            Expression::Identifier(object) => {
+                let dotted = format!("{}.{name}", object.name);
+                if self.namespaces.contains_key(dotted.as_str()) {
+                    (dotted, None)
+                } else {
+                    (object.name.to_string(), Some(name.to_owned()))
+                }
+            }
+            Expression::StaticMemberExpression(within) => {
+                let Expression::Identifier(import) = within.object.get_inner_expression() else {
+                    return false;
+                };
+                let dotted = format!("{}.{}", import.name, within.property.name);
+                (dotted, Some(name.to_owned()))
+            }
+            _ => return false,
+        };
+        if !self.namespaces.contains_key(known.as_str()) {
+            return false;
+        }
+        self.reads.push((known, member));
         true
     }
 
