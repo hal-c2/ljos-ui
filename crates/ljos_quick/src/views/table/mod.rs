@@ -24,7 +24,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, ItemModel, ItemSelectionModel,
-    LjosObject, LjosType, LogLevel, MetaRef, ModelChange, NodeId, ObjectId, QtObject,
+    LjosObject, LjosType, LogLevel, MetaRef, ModelChange, NodeId, ObjectId, PropIndex, QtObject,
     SortFilterProxyModel, Value, Version, ViewDelegates, ViewHost, WriteKind, ljos_impl,
 };
 
@@ -141,6 +141,12 @@ pub(crate) struct TableState {
     pub hidden: RefCell<HashSet<ObjectId>>,
     /// How tall each row is, as far as it was measured; `NaN` not yet.
     pub heights: RefCell<Vec<f64>>,
+    /// The rows in sight that said they are hidden, which the passes ask
+    /// no more ([`layout::ask_hidden_rows`]).
+    pub said_hidden: RefCell<HashSet<usize>>,
+    /// Whether a pass is on the way for the rows the last one had not
+    /// asked.
+    pub asks_on: Cell<bool>,
     /// How wide each column's delegates are, as far as they were
     /// measured; `NaN` not yet.
     pub widths: RefCell<Vec<f64>>,
@@ -234,7 +240,7 @@ pub struct TableView {
     pub column_spacing: f64,
     /// A function of the row that gives its height; a negative height or
     /// none: as tall as its tallest delegate.
-    #[ljos(notify)]
+    #[ljos(notify, change = row_heights_changed)]
     pub row_height_provider: Value,
     #[ljos(notify)]
     pub column_width_provider: Value,
@@ -489,6 +495,8 @@ impl ViewHost for Host {
         ) {
             st.heights.borrow_mut().clear();
         }
+        // What gives the heights may go by what the model has.
+        layout::ask_hidden_rows(&st);
         if matches!(change, ModelChange::ModelReset) {
             st.widths.borrow_mut().clear();
         }
@@ -704,6 +712,13 @@ fn in_range(st: &TableState, row: i64, column: i64) -> Option<(usize, usize)> {
     (row < st.cells.line_count() && column < st.cells.columns()).then_some((row, column))
 }
 
+/// The change hook of `rowHeightProvider`.
+fn row_heights_changed(cx: &Cx<'_>, _: PropIndex) {
+    if let Some(st) = state_of(cx.engine, cx.this) {
+        layout::ask_hidden_rows(&st);
+    }
+}
+
 /// The cells are in another order: the delegates of a model that brings
 /// them are not told, as their rows are where they were in it.
 fn relay(e: &Engine, st: &TableState) {
@@ -780,12 +795,15 @@ impl TableView {
     /// `forceLayout()`: lays the cells out once more.
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) {
+        if let Some(st) = state_of(cx.engine, cx.this) {
+            layout::ask_hidden_rows(&st);
+        }
         layout::refresh(cx.engine, cx.this);
     }
 
     /// `itemAtCell(cell)` or `itemAtCell(column, row)`: the delegate of a
     /// cell in sight, `null` for any other.
-    #[ljos(invokable, name = "itemAtCell")]
+    #[ljos(invokable, name = "itemAtCell", object = "Item")]
     fn item_at_cell(cx: &Cx, cell: Value, row: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let (column, row) = if row.is_nullish() {
@@ -800,7 +818,7 @@ impl TableView {
     }
 
     /// `itemAtIndex(index)`: the delegate of the cell of a model index.
-    #[ljos(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {

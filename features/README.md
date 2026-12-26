@@ -92,7 +92,9 @@ nor `@blocked`). A `@backlog-android` scenario still runs headless: it only park
 
 - `@qt-parity`: the expectation was checked against real Qt and the scenario runs on both
   backends. This is the default for `language/` and `bindings/` (decision D14). Any difference needs `@qt-diverges`.
-- `@qt-diverges`: a deliberate difference from Qt, runs on Ljós only. A comment line above it gives the reason.
+- `@qt-diverges`: a deliberate difference from Qt, runs on Ljós only. A comment line right above it gives the reason;
+  one above a `Rule` gives it for the rule's scenarios, and one at the head of the file for a `Feature` with the tag.
+  `features:lint` refuses one without a reason.
 - `@ljos-only`: an extension Qt does not have (hot reload, MCP), or something the Qt oracle cannot observe.
 - `@qt-pixels`: compared with a PNG reference captured from Qt.
 - No oracle tag: "our assumption". `features:lint` reports the share that is verified.
@@ -583,7 +585,7 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `When a name on the author's desktop's bus changes hands` | a well-known name goes from one connection to another, and both leave: the bus says each owner to all who listen (`NameOwnerChanged`) |
 | `Then the bus sent the application nothing since the wakes were counted` | what the desktop's bus sent the application's connections, read by a monitor of the scenario's that watched the bus from before the application connected: each message addressed to them, and each broadcast signal a rule they asked for (`AddMatch`) let through; a failure names each message, its sender, path, leading text arguments and the connection it went to |
 | `Then the bus sent the application only "org.freedesktop.portal.Settings.SettingChanged" for "ns" "key" since the wakes were counted` | the same, and it was one message, that signal for that namespace and key |
-| `Then no thread but the window's woke since they were counted` | after `When the wakes of the application's threads are counted`, of an application the author started or a shell's. A thread woke when something ended its sleep: one still finishing its work when the count began, and asleep only after, did not. A failure names each thread that woke, how many times and what it sleeps in now (its `wchan`: an event loop's poll, a futex, a sleep), and what the session bus sent the application meanwhile, when a monitor of the scenario's watched it |
+| `Then no thread but the window's woke since they were counted` | after `When the wakes of the application's threads are counted`, of an application the author started or a shell's. A thread woke when something ended its sleep: one still finishing its work when the count began, and asleep only after, did not. A failure names each thread that woke, how many times and what it sleeps in now (its `wchan`: an event loop's poll, a futex, a sleep), what the session bus sent the application meanwhile, when a monitor of the scenario's watched it, and the lines received from the application's errors meanwhile (up to ten): a line of its log wakes the thread that writes it, `ljos-stderr` |
 | `Then no thread but the window's and those that hear the session bus woke since they were counted` | the same, and zbus's executor, async-io's reactor and the settings' thread may wake too: the threads a message of the session bus wakes |
 | `Then the session bus answered each call the application made within 500 milliseconds` | each method call the application's connections made on the session bus, read by a monitor of the scenario's, was answered (a return or an error) within the time after it was asked; a failure names each late or unanswered call, whom it asked and how long it waited |
 | `Then the answer's "/pointer" is:` + doc string | a text of the last answer, whole (a diff, a formatted file) |

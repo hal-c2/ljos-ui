@@ -33,6 +33,7 @@ mod messages;
 mod module;
 mod shader;
 mod shadow;
+mod spread;
 mod task;
 mod ty;
 mod web;
@@ -61,7 +62,11 @@ use ljos_syntax::{
 
 use super::Compiler;
 use crate::{Code, Diagnostic};
-use ty::{Arena, Field, Index, Kind, Param, Pattern, Sig, Tuple, Ty, article, is_number_name};
+use expr::Given;
+use ty::{
+    Arena, Field, Index, Kind, Param, Pattern, Piece, Sig, Tuple, Ty, article, is_number_name,
+    number_key, takes_text,
+};
 
 /// The module of Ljós's items. A `.qml` file that imports it is written
 /// for Ljós, which is `qml-ljos-syntax`; the import makes no file one of
@@ -476,6 +481,23 @@ struct FnCtx {
     /// it, that adds `undefined` beside a value returned, and a function
     /// that returns none returns `void`.
     bare: bool,
+    /// How a literal it returns is read: with its own strings where a
+    /// generic call reads its type parameters from them (`Keep::Infer`).
+    keep: Keep,
+}
+
+/// Whether a literal keeps its own type where a type is wanted of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Keep {
+    /// It is what is wanted, where that takes it.
+    #[default]
+    No,
+    /// What `satisfies` is given: its own type, with a literal where one is
+    /// wanted.
+    Satisfies,
+    /// What a generic call reads its type parameters from: that too, with
+    /// the literals where `unknown` stands for a type parameter.
+    Infer,
 }
 
 /// What `callable` is to know of the function it walks next, which only
@@ -493,6 +515,9 @@ pub(super) struct NextFn {
     /// what the call gives: TypeScript reads that as its return type, which
     /// types what a `yield` in it gives.
     pub(super) called_wanted: bool,
+    /// Whether a generic call reads its type parameters from what it
+    /// returns (`FnCtx::keep`).
+    keep: Keep,
 }
 
 /// A function written with no return type, whose one `return` of a
@@ -685,8 +710,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// Set by `satisfies` for the literal it is given, and passed by an
     /// object or array literal to its own values: an empty array there is
     /// its own `never[]`, whatever it is to satisfy, as TypeScript types it.
-    /// `expr_of` takes it, so nothing further down sees it.
-    own_literal: bool,
+    /// `expr_of` takes it, so nothing further down sees it. A literal a
+    /// generic call reads its type parameters from is read so too.
+    own_literal: Keep,
     /// The literal read next is one `as const` keeps as it is written: a
     /// template there is of the strings it can make.
     const_literal: bool,
@@ -711,6 +737,10 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// again, by the module and where the key starts: that is all
     /// TypeScript says of one (`excess_object`).
     overwritten: HashSet<(Option<usize>, u32)>,
+    /// The object literals that spread a type parameter's value in each
+    /// object type they make, by the module and where they start: TypeScript
+    /// does not hold one to the names of the type wanted (`excess_object`).
+    open: HashSet<(Option<usize>, u32)>,
     /// Where the optional chain being read may have ended.
     ended: Option<Ended<'a>>,
 }
@@ -775,13 +805,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             listed: 0,
             kept: HashMap::new(),
             met: HashMap::new(),
-            own_literal: false,
+            own_literal: Keep::No,
             const_literal: false,
             tuples_read: 0,
             tuples_as_objects: false,
             taken: RefCell::new(HashMap::new()),
             constants: HashMap::new(),
             overwritten: HashSet::new(),
+            open: HashSet::new(),
             ended: None,
         }
     }
@@ -2397,6 +2428,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         fresh: Vec::new(),
                         next_typed: false,
                         bare: false,
+                        keep: Keep::No,
                     });
                     checker.statement(statement);
                     checker.fns.pop();
@@ -2449,6 +2481,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         fresh: Vec::new(),
                         next_typed: false,
                         bare: false,
+                        keep: Keep::No,
                     });
                     match value {
                         LjosBindingValue::Expression(expression) => {
@@ -2574,25 +2607,38 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     // Assignability.
 
     /// Whether `a` and `b` are strings written out that share none: a
-    /// `state` of the names declared compared with one that is not.
+    /// `state` of the names declared compared with one that is not. A
+    /// template of a type parameter is of the strings it extends, and of
+    /// none written out where it extends no literals: it is never `"ka"`,
+    /// as tsc says of `` `k${T}` `` where `T extends string`.
     ///
     /// DECISION: only literal strings are said never to be equal, as
-    /// TypeScript says of types with no overlap; the rest is let by.
+    /// TypeScript says of types with no overlap; the rest is let by, two
+    /// templates too.
     fn never_equal(&self, a: Ty, b: Ty) -> bool {
-        let strings = |ty: Ty| {
-            let parts = self.arena.parts(ty);
-            !parts.is_empty()
-                && parts
-                    .iter()
-                    .all(|part| matches!(self.arena.kind(*part), Kind::Str(_)))
+        let literal = |ty: &Ty| matches!(self.arena.kind(*ty), Kind::Str(_));
+        // The strings written out, and whether a template is beside them;
+        // None where anything else is.
+        let strings = |ty: Ty| -> Option<(Vec<Ty>, bool)> {
+            let (mut texts, mut open) = (Vec::new(), false);
+            for part in self.arena.parts(ty) {
+                if literal(part) {
+                    texts.push(*part);
+                    continue;
+                }
+                let base = self.arena.parts(self.arena.template_base(*part)?);
+                if base.iter().all(literal) {
+                    texts.extend(base);
+                } else {
+                    open = true;
+                }
+            }
+            Some((texts, open))
         };
-        strings(a)
-            && strings(b)
-            && !self
-                .arena
-                .parts(a)
-                .iter()
-                .any(|part| self.arena.parts(b).contains(part))
+        let (Some((a, a_open)), Some((b, b_open))) = (strings(a), strings(b)) else {
+            return false;
+        };
+        !(a_open && b_open) && !a.iter().any(|text| b.contains(text))
     }
 
     /// Whether `given` goes into a `state` typed `target`: a name the
@@ -2701,7 +2747,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return parts
                 .iter()
                 .any(|part| self.takes_in(*part, source, strict, loose))
-                || self.ways_go(target, source, strict, loose);
+                || self.ways_go(target, source, strict, loose)
+                || arena
+                    .template_base(source)
+                    .is_some_and(|base| self.takes_in(target, base, strict, loose));
         }
         // An intersection goes where one of its types does, or where they
         // have together what is wanted.
@@ -2717,6 +2766,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 return self.takes_met(arena.kind(target), source, false, strict, loose);
             }
         }
+        // A template of a type parameter goes where what it extends does;
+        // into another template only hole by hole, as tsc has it.
+        if let Some(base) = arena.template_base(source)
+            && !matches!(arena.kind(target), Kind::Template(_))
+        {
+            return self.takes_in(target, base, strict, loose);
+        }
         match (arena.kind(target), arena.kind(source)) {
             (Kind::Number, Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. }) => true,
             (
@@ -2724,7 +2780,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 Kind::String | Kind::Str(_) | Kind::Color | Kind::Template(_),
             ) => true,
             (Kind::Template(pattern), Kind::Str(name)) => pattern.matches(name),
-            (Kind::Template(wide), Kind::Template(narrow)) => wide.covers(narrow),
+            (Kind::Template(wide), Kind::Template(narrow)) => {
+                wide.covers_with(narrow, &mut |hole, given| {
+                    self.hole_takes(hole, given, strict, loose)
+                }) || narrow.is_cased()
+                    && arena
+                        .template_base(source)
+                        .is_some_and(|base| self.takes_in(target, base, strict, loose))
+            }
             (Kind::Boolean, Kind::Bool(_)) => true,
             (
                 Kind::NonPrimitive,
@@ -2807,7 +2870,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 && (field.readonly || !given.readonly || !strict)
                                 && self.takes_in(field.ty, given.ty, strict, loose)
                         }
-                        None => field.optional,
+                        None => self.lacking_takes(field, loose),
                     })
             }
             (target @ (Kind::Record(_) | Kind::Indexed(_)), _) => {
@@ -3154,57 +3217,61 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             Kind::Map { .. }
             | Kind::Promise(_)
             | Kind::Generator { .. }
+            | Kind::Iterator { .. }
             | Kind::Web(_)
             | Kind::Global(_) => match target {
                 Kind::Record(fields) => self.library_shape_takes(fields, source, strict, loose),
+                _ => false,
+            },
+            // Nothing is known of it but what every object has.
+            Kind::NonPrimitive | Kind::NonNullish => match target {
+                Kind::Record(fields) => fields.iter().all(|field| self.lacking_takes(field, loose)),
                 _ => false,
             },
             _ => false,
         }
     }
 
+    /// Whether a value with no member of `field`'s key goes where `field` is:
+    /// by the one JavaScript's `Object` gives every object where that is one,
+    /// a method, whose parameters are compared either way, else where the
+    /// field may be missing.
+    fn lacking_takes(&self, field: &Field, loose: &mut Vec<(Ty, Ty)>) -> bool {
+        if field.symbol {
+            return field.optional;
+        }
+        match self.arena.object_given(&field.name) {
+            Some(member) => self.takes_in(field.ty, member, false, loose),
+            // DECISION: let by, as `meets` lets it.
+            None => field.optional || builtins::OBJECT_UNTYPED.contains(&&*field.name),
+        }
+    }
+
     /// `takes_in` of an object type where a function is given: by the
     /// members `meets` reads of one (`own_member`), `length`, `name` and
-    /// `toString`, where the members the checker gives no type let by.
-    /// Where every field is optional, the function must have one of them
-    /// (tsc's TS2559).
+    /// what every object has, where the members the checker gives no type
+    /// let by. None of them is the function's own, so it goes to no object
+    /// type whose fields are all optional (tsc's TS2559).
     fn function_shape_takes(
         &self,
         fields: &[Field],
         strict: bool,
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
-        let mut shared = false;
-        for field in fields {
-            if field.symbol {
-                match self.function_symbol(field) {
-                    Some(true) => shared = true,
-                    None if field.optional => {}
-                    Some(false) | None => return false,
+        let shared = fields.is_empty() || fields.iter().any(|field| !field.optional);
+        shared
+            && fields.iter().all(|field| {
+                if field.symbol {
+                    return self.function_symbol(field).unwrap_or(field.optional);
                 }
-                continue;
-            }
-            let (member, strict) = match &*field.name {
-                "length" => (Ty::NUMBER, strict),
-                "name" => (Ty::STRING, strict),
-                // A method's parameters either way, as `meets` compares one.
-                "toString" | "toLocaleString" => (self.arena.to_string(), false),
-                name if builtins::FUNCTION_UNTYPED.contains(&name)
-                    || builtins::OBJECT_UNTYPED.contains(&name) =>
-                {
+                match &*field.name {
+                    "length" => self.takes_in(field.ty, Ty::NUMBER, strict, loose),
+                    "name" => self.takes_in(field.ty, Ty::STRING, strict, loose),
                     // DECISION: let by, as `meets` lets it.
-                    shared = true;
-                    continue;
+                    name if builtins::FUNCTION_UNTYPED.contains(&name) => true,
+                    _ => self.lacking_takes(field, loose),
                 }
-                _ if field.optional => continue,
-                _ => return false,
-            };
-            if !self.takes_in(field.ty, member, strict, loose) {
-                return false;
-            }
-            shared = true;
-        }
-        shared || fields.is_empty()
+            })
     }
 
     /// `takes_in` of an object type where what the library makes is given: a
@@ -3221,7 +3288,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         loose: &mut Vec<(Ty, Ty)>,
     ) -> bool {
         let map = matches!(self.arena.kind(source), Kind::Map { .. });
-        let mut shared = false;
+        let mut shared = fields.iter().any(|field| !field.optional);
         for field in fields {
             let fits = if field.symbol {
                 self.symbol_takes(source, field)
@@ -3232,8 +3299,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             };
             match fits {
                 Some(true) => shared = true,
-                None if field.optional => {}
-                Some(false) | None => return false,
+                Some(false) => return false,
+                None if !self.lacking_takes(field, loose) => return false,
+                None => {}
             }
         }
         // `{}` is `NonNullish`'s to take, and what shares nothing with an
@@ -3478,7 +3546,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 .filter_map(|&source| self.arena.same_field(source, field))
                 .collect();
             if given.is_empty() {
-                return field.optional;
+                return self.lacking_takes(field, loose);
             }
             let optional = given.iter().all(|given| given.optional);
             let readonly = given.iter().all(|given| given.readonly);
@@ -3556,7 +3624,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     Keys::String => !f.symbol,
                     Keys::Number => !f.symbol && is_number_name(&f.name),
                     Keys::Symbol => f.symbol,
-                    Keys::Pattern(pattern) => !f.symbol && pattern.matches(&f.name),
+                    Keys::Pattern(pattern) => pattern.holds(f),
                 }) {
                     add(&mut within, Some(f), None, f.ty);
                 }
@@ -3802,7 +3870,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 shared = true;
                 true
             } else {
-                field.optional
+                shared |= !field.optional || matches!(&*field.name, "toString" | "toLocaleString");
+                self.lacking_takes(field, loose)
             };
             if !fits {
                 return false;
@@ -3893,8 +3962,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 // lib's `Symbol`: a readonly `description` that may be
                 // missing, `toString` and a `valueOf` that gives the symbol,
                 // besides any object's `toLocaleString` and the rest.
-                shared |= matches!(name, "description" | "toString" | "toLocaleString")
-                    || builtins::OBJECT_UNTYPED.contains(&name);
+                shared |= !field.optional || matches!(name, "description" | "toString" | "valueOf");
                 match name {
                     // A field that may be missing takes a missing description.
                     "description" => {
@@ -3902,27 +3970,27 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             && (field.optional
                                 || self.takes_in(field.ty, Ty::UNDEFINED, strict, loose))
                     }
-                    "toString" | "toLocaleString" => {
-                        self.takes_in(field.ty, self.arena.to_string(), false, loose)
-                    }
-                    "valueOf" => {
-                        let value_of = self.arena.symbol_value_of();
-                        self.takes_in(field.ty, value_of, false, loose)
-                    }
-                    _ => builtins::OBJECT_UNTYPED.contains(&name) || field.optional,
+                    "valueOf" => self
+                        .arena
+                        .value_of(source)
+                        .is_some_and(|own| self.takes_in(field.ty, own, false, loose)),
+                    _ => self.lacking_takes(field, loose),
                 }
             } else if text && name == "length" {
                 shared = true;
                 self.takes_in(field.ty, Ty::NUMBER, strict, loose)
-            } else if builtins::primitive_method(primitive, name)
-                || matches!(name, "toString" | "toLocaleString")
+            } else if name == "valueOf"
+                && let Some(own) = self.arena.value_of(source)
             {
                 shared = true;
+                self.takes_in(field.ty, own, false, loose)
+            } else if builtins::primitive_method(primitive, name) {
+                // lib's `Boolean` has a `valueOf` alone: its `toString` is
+                // any object's, and no member it shares.
+                shared |= !field.optional || primitive != P::Boolean;
                 // Held to the method's own signature, as tsc holds
                 // `{ toFixed: () => number }` to `toFixed`: its parameters
-                // either way, as `meets` compares a method's. One the arena
-                // has none for (a primitive's `toLocaleString`) is any
-                // object's.
+                // either way, as `meets` compares a method's.
                 let receiver = match primitive {
                     P::String => Ty::STRING,
                     P::Number => Ty::NUMBER,
@@ -3933,12 +4001,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     .member_of_primitive(receiver, name)
                     .unwrap_or_else(|| self.arena.to_string());
                 self.takes_in(field.ty, method, false, loose)
-            } else if untyped.contains(&name) || builtins::OBJECT_UNTYPED.contains(&name) {
+            } else if untyped.contains(&name) {
                 // DECISION: let by, as `meets` lets it.
                 shared = true;
                 true
             } else {
-                field.optional
+                shared |= !field.optional;
+                self.lacking_takes(field, loose)
             };
             if !fits {
                 return false;
@@ -3947,12 +4016,76 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         shared || fields.is_empty()
     }
 
+    /// Whether the hole `given` of a template goes into the hole `hole` of
+    /// another: the same one, any into `${string}`, a type parameter where
+    /// it goes itself, a hole of the same case where what is in it does, and
+    /// a type parameter where all that it extends is of the hole.
+    fn hole_takes(
+        &self,
+        hole: &Piece,
+        given: &Piece,
+        strict: bool,
+        put: &mut Vec<(Ty, Ty)>,
+    ) -> bool {
+        match (hole, given) {
+            (Piece::String, _) => true,
+            _ if hole == given => true,
+            (Piece::Hole(target), Piece::Hole(source)) => {
+                self.takes_in(*target, *source, strict, put)
+            }
+            (Piece::Cased(case, inside), Piece::Cased(given_case, given)) if case == given_case => {
+                self.hole_takes(inside, given, strict, put)
+            }
+            (Piece::Number | Piece::BigInt | Piece::Cased(..), Piece::Hole(source)) => {
+                self.hole_holds(hole, *source)
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether every string of `ty`, what a hole of a type parameter or of
+    /// an intersection is of, is of the `${number}`, `${bigint}` or cased
+    /// hole `hole`. As tsc has it, a template (`` `${number}` ``) is held to
+    /// a cased hole alone.
+    fn hole_holds(&self, hole: &Piece, ty: Ty) -> bool {
+        let ty = self.arena.bound(ty);
+        self.arena
+            .parts(ty)
+            .iter()
+            .all(|part| match self.arena.kind(*part) {
+                Kind::Never => true,
+                Kind::Str(text) => takes_text(hole, text),
+                // `${1}` is the text `1`, which is of `Uppercase<string>`
+                // and is no `${bigint}`, though a string `1` is one.
+                Kind::Num(bits) if matches!(hole, Piece::Cased(..)) => {
+                    takes_text(hole, &number_key(f64::from_bits(*bits)))
+                }
+                Kind::Number | Kind::Num(_) | Kind::Enum { .. } | Kind::Key { .. } => {
+                    *hole == Piece::Number
+                }
+                Kind::Boolean => takes_text(hole, "true") && takes_text(hole, "false"),
+                Kind::Bool(true) => takes_text(hole, "true"),
+                Kind::Bool(false) => takes_text(hole, "false"),
+                Kind::Null => takes_text(hole, "null"),
+                Kind::Undefined => takes_text(hole, "undefined"),
+                Kind::Template(pattern) => {
+                    matches!(hole, Piece::Cased(..))
+                        && Pattern(Box::new([hole.clone()])).covers(pattern)
+                }
+                Kind::Meet(parts) => parts.iter().any(|part| self.hole_holds(hole, *part)),
+                _ => false,
+            })
+    }
+
     /// What each type parameter of the generic function `s` stands for
     /// where the function `t` is wanted: what `t`'s parameters give for
     /// it, else what its return does (not a `void` one, which takes any
     /// return), the one of those that takes the others; what it `extends`
     /// where that does not meet it; the error, which lets by, where they
     /// give nothing or nothing that takes the rest.
+    ///
+    /// DECISION: what a template's hole reads that the checker has no type
+    /// of yet, and none can be made here, is let by too.
     fn settle(&self, t: &Sig, s: &Sig, put: &mut Vec<(Ty, Ty)>) -> Vec<(Ty, Ty)> {
         if s.generics.is_empty() {
             return Vec::new();
@@ -3969,13 +4102,27 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         let mut settled: Vec<(Ty, Ty)> = Vec::with_capacity(s.generics.len());
         for &param in s.generics.iter() {
-            let of = |found: &[(Ty, Ty)]| -> Vec<Ty> {
+            let ty = |given: &Given| match given {
+                Given::Ty(ty) => Some(*ty),
+                Given::Made(kind) => self.arena.known(kind),
+            };
+            let of = |found: &[(Ty, Given)]| -> Vec<Ty> {
                 found
                     .iter()
-                    .filter(|(p, ty)| *p == param && *ty != Ty::ERROR)
-                    .map(|(_, ty)| *ty)
+                    .filter(|(p, _)| *p == param)
+                    .map(|(_, given)| ty(given).unwrap_or(Ty::ERROR))
+                    .filter(|ty| *ty != Ty::ERROR)
                     .collect()
             };
+            let unknown = |found: &[(Ty, Given)]| {
+                found
+                    .iter()
+                    .any(|(p, given)| *p == param && ty(given).is_none())
+            };
+            if unknown(&from_params) || unknown(&from_ret) {
+                settled.push((param, Ty::ERROR));
+                continue;
+            }
             let mut candidates = of(&from_params);
             if candidates.is_empty() {
                 candidates = of(&from_ret);
@@ -4262,9 +4409,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return None;
         };
         for field in want.iter() {
-            match self.arena.same_field(given, field) {
-                Some(g) if !self.takes(field.ty, g.ty) => {
-                    return Some((field.name.clone(), field.ty, Some(g.ty)));
+            let own = self.arena.same_field(given, field).map(|own| own.ty);
+            // One it leaves out is what every object has of the name.
+            let inherited = || match field.symbol {
+                true => None,
+                false => self.arena.object_given(&field.name),
+            };
+            match own.or_else(inherited) {
+                Some(got) if !self.takes(field.ty, got) => {
+                    return Some((field.name.clone(), field.ty, Some(got)));
                 }
                 None if !field.optional => return Some((field.name.clone(), field.ty, None)),
                 _ => {}

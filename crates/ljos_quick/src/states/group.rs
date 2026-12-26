@@ -1288,7 +1288,7 @@ impl Group {
             let written = name;
             // `button.opacity` where `button` holds an object (an alias of
             // a child, say): the change is to that object's property.
-            let named = Named::of(engine, target, &written);
+            let named = Named::of(engine, change, target, &written);
             // What a file may not assign a state does not take over: the
             // target works it out itself (qml6 warns and leaves it).
             if named.is_read_only(engine) {
@@ -1302,11 +1302,11 @@ impl Group {
                 continue;
             }
             let (target, name) = (named.object, named.name);
-            let Ok(prop) = engine.property_index(target, name) else {
+            let Ok(prop) = engine.property_index_for(change, target, name) else {
                 // `font.pixelSize`, `sourceSize.height`: one member of a
                 // value. Members of one value go in together, below.
                 if let Some((head, member)) = name.rsplit_once('.')
-                    && let Ok(whole) = engine.property_index(target, head)
+                    && let Ok(whole) = engine.property_index_for(change, target, head)
                 {
                     let ty = type_of(engine, target, whole);
                     if Value::has_member(&ty, member) {

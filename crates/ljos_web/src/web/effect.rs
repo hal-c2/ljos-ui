@@ -10,7 +10,8 @@
 //! What a run may do, when that is told and how long an effect lives is
 //! `tells.rs`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::thread::LocalKey;
 
 use js_sys::{Function, Reflect};
 use wasm_bindgen::closure::Closure;
@@ -40,38 +41,46 @@ impl Effect {
     }
 }
 
-struct Tools {
-    untrack: Option<Function>,
-    effect: Option<Function>,
-}
+type Tool = OnceCell<Option<Function>>;
 
+// Every type binds and frees, so what those two reach is in every module's
+// wasm. They reach neither the effects nor the lookup of a tool: a module
+// that makes no effect has none of it.
 thread_local! {
-    static TOOLS: RefCell<Tools> = const {
-        RefCell::new(Tools {
-            untrack: None,
-            effect: None,
-        })
-    };
+    static TOOLS: OnceCell<JsValue> = const { OnceCell::new() };
+    static UNTRACK: Tool = const { OnceCell::new() };
+    static EFFECT: Tool = const { OnceCell::new() };
     static EFFECTS: Effects<ObjectId, Effect> = const { Effects::new() };
+    /// What ends the effects of an object: something from the first effect on.
+    static FREE: Cell<Option<fn(ObjectId)>> = const { Cell::new(None) };
 }
 
 /// Every bind of a page gives the same ones, so the first that has them does.
 pub(super) fn install(tools: &JsValue) {
-    if !tools.is_object() || TOOLS.with_borrow(|t| t.effect.is_some()) {
-        return;
-    }
-    let tool = |name| {
-        let f = Reflect::get(tools, &JsValue::from_str(name)).ok()?;
+    TOOLS.with(|known| {
+        if known.get().is_none() && tools.is_object() {
+            let _ = known.set(tools.clone());
+        }
+    });
+}
+
+fn tool(known: &'static LocalKey<Tool>, name: &str) -> Option<Function> {
+    let tools = TOOLS.with(|tools| tools.get().cloned())?;
+    let find = || {
+        let f = Reflect::get(&tools, &JsValue::from_str(name)).ok()?;
         f.dyn_into().ok()
     };
-    TOOLS.set(Tools {
-        untrack: tool("untrack"),
-        effect: tool("effect"),
-    });
+    known.with(|known| known.get_or_init(find).clone())
 }
 
 /// The struct's own go with it: its face may outlive it by a flush.
 pub(super) fn free(owner: ObjectId) {
+    if let Some(free) = FREE.get() {
+        free(owner);
+    }
+}
+
+fn free_effects(owner: ObjectId) {
     for effect in EFFECTS.with(|e| e.free(owner)) {
         effect.end();
     }
@@ -82,7 +91,7 @@ impl Engine {
     /// that gives no `untrack`, a type's own properties are not tracked and
     /// those of its base (`width`) still are.
     pub fn untrack<R>(&self, f: impl FnOnce() -> R) -> R {
-        let Some(through) = TOOLS.with_borrow(|t| t.untrack.clone()) else {
+        let Some(through) = tool(&UNTRACK, "untrack") else {
             return untracked(f);
         };
         let mut f = Some(f);
@@ -116,9 +125,9 @@ impl Engine {
         f: impl FnMut(&Engine) + 'static,
     ) -> Result<NodeId, EngineError> {
         let face = face_of(obj).ok_or(EngineError::DeadObject(obj))?;
-        let make = TOOLS
-            .with_borrow(|t| t.effect.clone())
+        let make = tool(&EFFECT, "effect")
             .ok_or_else(|| EngineError::Invoke("this runtime has no effects".to_owned()))?;
+        FREE.set(Some(free_effects));
         let (node, runs) = EFFECTS.with(|e| e.start(obj));
         let f = RefCell::new(f);
         let run = Closure::<dyn Fn()>::new(move || {

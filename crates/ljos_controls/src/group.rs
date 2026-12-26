@@ -31,7 +31,7 @@ pub struct ButtonGroup {
         holds = "AbstractButton"
     )]
     pub buttons: LjosList,
-    #[ljos(notify)]
+    #[ljos(notify, object = "AbstractButton")]
     pub checked_button: Option<ObjectId>,
     #[ljos(notify)]
     pub exclusive: bool,
@@ -83,7 +83,7 @@ fn group_remove(cx: &Cx, button: ObjectId) -> Result<(), EngineError> {
 #[ljos_impl]
 impl ButtonGroup {
     /// A button of the group was clicked.
-    #[ljos(signal)]
+    #[ljos(signal, object = "AbstractButton")]
     fn clicked(button: Option<ObjectId>);
 
     #[ljos(invokable, name = "addButton")]

@@ -908,7 +908,12 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                                                     let l57 = {
                                                         let l54 = l31.clone();
                                                         let l55 = rt::Value::Real(1.0_f64);
-                                                        f.call(&l54, "toFixed", &[l55], true)?
+                                                        f.script().call(
+                                                            &l54,
+                                                            "toFixed",
+                                                            &[l55],
+                                                            true,
+                                                        )?
                                                     };
                                                     f.bin(rt::BinaryOp::Add, &l56, &l57)?
                                                 };
@@ -918,7 +923,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                                             let l63 = {
                                                 let l60 = l37.clone();
                                                 let l61 = rt::Value::Real(1.0_f64);
-                                                f.call(&l60, "toFixed", &[l61], true)?
+                                                f.script().call(&l60, "toFixed", &[l61], true)?
                                             };
                                             f.bin(rt::BinaryOp::Add, &l62, &l63)?
                                         };
@@ -928,7 +933,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                                     let l69 = {
                                         let l66 = l45.clone();
                                         let l67 = rt::Value::Real(1.0_f64);
-                                        f.call(&l66, "toFixed", &[l67], true)?
+                                        f.script().call(&l66, "toFixed", &[l67], true)?
                                     };
                                     f.bin(rt::BinaryOp::Add, &l68, &l69)?
                                 };
@@ -938,7 +943,7 @@ fn s0_f1(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                             let l75 = {
                                 let l72 = l53.clone();
                                 let l73 = rt::Value::Real(1.0_f64);
-                                f.call(&l72, "toFixed", &[l73], true)?
+                                f.script().call(&l72, "toFixed", &[l73], true)?
                             };
                             f.bin(rt::BinaryOp::Add, &l74, &l75)?
                         };

@@ -17,6 +17,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ContextId, MethodIndex, ObjectId, PropIndex};
+use crate::incubator::alias_ways::AliasWay;
 use crate::meta::{AttachedTypeId, MetaObject, MetaRef};
 use crate::value::Value;
 
@@ -707,7 +708,7 @@ impl ObjectHeader {
     }
 
     /// The target of an alias property.
-    pub(crate) fn alias(&self, prop: PropIndex) -> Option<AliasTarget> {
+    pub(crate) fn alias(&self, prop: PropIndex) -> Option<AliasTo> {
         self.ext
             .as_ref()?
             .aliases
@@ -728,6 +729,16 @@ pub(crate) struct AliasTarget {
     pub(crate) object: ObjectId,
     pub(crate) prop: Option<PropIndex>,
     pub(crate) member: Option<Atom>,
+}
+
+/// What an alias property stands for.
+#[derive(Clone)]
+pub(crate) enum AliasTo {
+    /// The same as long as the alias lives.
+    Place(AliasTarget),
+    /// What is reached through an object that a property holds, which may
+    /// come to hold another (`property alias open: panel.sub.open`).
+    Way(Rc<AliasWay>),
 }
 
 /// The declaration an object was made from: object `obj` of component
@@ -779,6 +790,11 @@ impl Made {
         meta: &'a MetaObject,
     ) -> impl Iterator<Item = (PropIndex, Location)> + 'a {
         let od = self.def();
+        // A file's root is bound by the names the file sees.
+        let level = (self.obj == 0)
+            .then(|| self.file.ir.component(ljos_ir::CompIdx(self.comp)))
+            .and_then(crate::incubator::own_names::inline)
+            .and_then(|inline| meta.level(&self.file.url, inline));
         let groups = core::iter::once((&[][..], &od.members))
             .chain(od.grouped.iter().map(|g| (&g.path[..], &g.members)));
         groups
@@ -787,7 +803,7 @@ impl Made {
             .filter(|(_, k)| self.bound & (1 << k) != 0)
             .filter_map(move |((path, pb), _)| {
                 let prop = if path.is_empty() {
-                    meta.property_index(&pb.name)
+                    meta.property_seen(level, &pb.name)
                 } else {
                     meta.property_index(&format!("{}.{}", path.join("."), pb.name))
                 }?;
@@ -830,7 +846,7 @@ pub(crate) struct BindingLoc {
 /// stays small.
 #[derive(Default)]
 pub(crate) struct ObjectExt {
-    pub(crate) aliases: Vec<(PropIndex, AliasTarget)>,
+    pub(crate) aliases: Vec<(PropIndex, AliasTo)>,
     pub(crate) methods: Vec<(MethodIndex, ScriptMethod)>,
     /// The code of each of `methods` a script may call without the host
     /// in between (incubator/direct_methods.rs).

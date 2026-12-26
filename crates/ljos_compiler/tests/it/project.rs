@@ -952,7 +952,7 @@ fn a_project_names_the_scripts_its_modules_take_types_alone_from() {
                 project.add_script(path, *text);
             }
         }
-        (project.unread_scripts(), project.unread_declarations())
+        project.unread_scripts()
     };
     for text in [
         "import type { Entry } from \"./types.ts\";",

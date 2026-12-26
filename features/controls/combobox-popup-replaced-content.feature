@@ -84,6 +84,7 @@ Feature: The rows of a popup list whose content item was replaced
         }
         """
 
+    # Qt 6.12 makes no rows under a content item that is no view.
     @qt-diverges
     Scenario Outline: A column given to the popup has every row once after <first> and <then>
       When the method "<first>" of "root" is called with "column"
@@ -101,6 +102,7 @@ Feature: The rows of a popup list whose content item was replaced
         | open         | give        |
         | openAndClose | giveAndOpen |
 
+    # Qt 6.12 shows no rows in the column, whatever had them before it.
     @qt-diverges
     Scenario Outline: A column has the rows of the application's own <kind> it replaces
       When the method "giveAndOpen" of "root" is called with "<kind>"
@@ -119,6 +121,7 @@ Feature: The rows of a popup list whose content item was replaced
         | repeated |
         | column   |
 
+    # Qt 6.12 shows no rows in either column.
     @qt-diverges
     Scenario Outline: A column that replaces a column has every row after <first> and <then>
       When the method "<first>" of "root" is called with "column"
@@ -137,6 +140,7 @@ Feature: The rows of a popup list whose content item was replaced
         | giveAndOpen | closeAndGive |
         | give        | giveAndOpen  |
 
+    # Qt 6.12 shows neither the rows there were nor the new one in the column.
     @qt-diverges
     Scenario: A row that comes after a list was replaced is in the column
       When the method "giveAndOpen" of "root" is called with "list"

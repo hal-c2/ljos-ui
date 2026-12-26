@@ -100,6 +100,9 @@ The rest is in `git log`.
   on Qt: it is destroyed with it. Put it in `resources` to list it only. A
   3D node put in a `View3D` keeps its owner. A `Controller`, a gesture and a
   pointer handler act on the item they were last put in the `data` of.
+- A `Flickable` or a view scrolls when its `contentItem` is moved, from the
+  file, a script, an animation or a `Binding`: `contentX` is then `-x`, past
+  the bounds too. Such a write moved the item and left `contentX` as it was.
 - `visibility: Window.AutomaticVisibility` no longer shows a hidden
   `Window`: it leaves that to `visible`, as on Qt. A hidden window told
   `Window.Hidden` stays hidden when its `visible` is set to true; give it
@@ -129,6 +132,10 @@ The rest is in `git log`.
   module), and says `nulls`, `takes_any` or `replaces` where that is so.
 - Changing the `sprites` of a `SpriteSequence` starts it over with the first
   one, as on Qt.
+- A file may give members to the `contentItem` that a type makes for itself:
+  `contentItem.z: 1` in a `Flickable`, `ListView`, `GridView`, `ScrollView`,
+  `ApplicationWindow`, `Pane` or `Popup` and the types made from them. They
+  were refused with a warning.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.
@@ -150,6 +157,13 @@ The rest is in `git log`.
   member it does not know, as Qt may have it. A value type a program
   registers is checked by what its `CustomType` says: `members`, and `with`
   for which of them are written.
+- A type attaches only what it declares itself, as in Qt: `RowLayout` is a
+  `Layout`, and `RowLayout.fillWidth` is undefined where it had `Layout`'s
+  value. So is `TreeView.view`, and `item["RowLayout"]` by a name worked
+  out as the program runs. A file that gives one a value is refused
+  in a build with Qt's type table and warned of in one without, naming the
+  type that attaches it (`Layout.fillWidth`). A type written in QML still
+  attaches what the type it is made from does.
 - A file, a state or an animation that gives a colour its `hsvHue`,
   `hsvSaturation`, `hsvValue`, `hslHue`, `hslSaturation` or `hslLightness`
   keeps the other two, as a script does and as on Qt. One out of range
@@ -202,6 +216,12 @@ The rest is in `git log`.
   `2020-01-02T03:04:05.000`, a `real` takes the shorter of `1e+06` and
   `1000000`, and what is not a number is `nan`. A ComboBox with no
   `textRole` shows the one field of an object that has one.
+- A `TableView` starts where its `contentY` says. It started at its first row
+  whenever that place was below it.
+- A `TableView` hides a row whose height is given as 0, by its
+  `rowHeightProvider`, `setRowHeight` or the view it is synced to, as on Qt:
+  the row gets no delegates and does not count in the average that stands
+  for the rows not measured yet.
 - A `list<Item>` declared in QML holds Items and `null`, as on Qt. A script
   that puts an object of another type into it gets `null` there and a warning
   (`Cannot append QQmlTimer(…) to a QML list of QQuickItem*`), `push`,
@@ -216,6 +236,21 @@ The rest is in `git log`.
   of the component around it by its id (`Binding { label.text: … }`,
   `PropertyChanges { label.text: … }`), as on Qt. What they gave it was
   dropped without a word.
+- An alias may go through an object that a property holds, as on Qt:
+  `property alias open: panel.sub.open`. It reaches the object `sub` holds,
+  whether the file that declares `sub` gives it, the file that uses the
+  component, a binding or a script. It was joined to nothing, with a
+  warning, unless the object was there before the file gave any. A binding
+  that reads the alias follows it to an object that takes the first one's
+  place. While `sub` is null the alias reads `undefined`, and a write to it
+  is an error.
+- A file goes on reading and writing the properties it declares when a file
+  made from it declares one of the same name: `p`, `id.p`, `this.p`,
+  `onPChanged`, and what a state, a Binding or an animation written in the
+  base file names. The derived file and everyone else have the derived one.
+  Before, adding a property to a derived file could change what its base
+  file computed. A native type that takes the name of another object's
+  property asks `Engine::property_index_for`.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.

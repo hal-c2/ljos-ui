@@ -5,7 +5,8 @@ Status: plan and first measurements (2026-12-12). Steps land as their own PRs; e
 The goal is to run `examples/smartwatch` on a microcontroller with no operating system, made from the
 same parts that run it on a desktop. There is no separate build for small devices: the parts gain
 features that a desktop keeps on and a device turns off, the way the tree-shaking plan
-([14](14-tree-shaking.md)) turns off what a program's QML does not reach.
+([14](14-tree-shaking.md)) turns off what a program's QML does not reach. What lies between a device
+and a desktop, and how an author picks a point, is [note 17](17-size-tiers.md).
 
 The first board is an ESP32-S3R8 with a 2.1" round 480×480 IPS panel and capacitive touch: two
 Xtensa LX7 cores at 240 MHz, 512 KB of on-chip SRAM, 8 MB of PSRAM, 16 MB of flash, and a button.
@@ -247,6 +248,8 @@ loader's cache, compiled code's tables and site caches, timers, the painter and 
 watch, the host and its band buffer. The program's start, input and clock run in App scopes, and the
 runtime's work inside them marks itself as the runtime's (`RuntimeWork`), so none of it escapes the
 budget. An object an effect makes (a repeater's delegate) counts as the runtime's, which errs high.
+On a host with threads a scope is that of the thread that opened it: any other thread is the
+runtime's unless it opens an App scope of its own. The gate has one thread.
 
 One run on 2026-12-22 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 

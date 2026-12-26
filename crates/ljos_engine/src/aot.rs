@@ -30,7 +30,7 @@
 pub use crate::LocalTime;
 pub use crate::atom::Atom;
 pub use crate::incubator::aot::make;
-pub use crate::incubator::aot::{AotStats, Frame, Look, Obj, Prop, Sig};
+pub use crate::incubator::aot::{AotStats, Frame, Look, Obj, Own, Prop, Sig};
 pub use crate::value::Value;
 /// The compiled files themselves, as a build writes them into the program
 /// (`ljos_aot::place`, [`crate::MapSource::from_placed`]).

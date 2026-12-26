@@ -34,8 +34,9 @@ use std::time::{Duration, Instant};
 use bytes::Bytes;
 use http::{Request, Response, StatusCode, header};
 use http_body_util::{BodyExt as _, Full, Limited, combinators::BoxBody};
-use hyper::body::{Body as _, Incoming};
+use hyper::body::{Body as _, Frame, Incoming, SizeHint};
 use hyper_util::rt::TokioIo;
+use rmcp::ServerHandler;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::never::NeverSessionManager,
 };
@@ -222,13 +223,29 @@ tokio::task_local! {
     static CONNECTION: ConnectionId;
 }
 
-struct State<S: McpSurface> {
+struct State<H> {
     token: Token,
     port: Option<u16>,
     /// Bound beyond this machine: `Host` may be any address.
     lan: bool,
     rate: Mutex<RateLimit>,
-    service: StreamableHttpService<RmcpServer<S>, NeverSessionManager>,
+    service: StreamableHttpService<H, NeverSessionManager>,
+}
+
+/// Each `POST` answered by the handler that `handler` makes for it.
+fn stateless<H: ServerHandler + Send + 'static>(
+    handler: impl Fn() -> H + Send + Sync + 'static,
+) -> StreamableHttpService<H, NeverSessionManager> {
+    StreamableHttpService::new(
+        move || Ok(handler()),
+        Arc::new(NeverSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            // Each of these would be a timer.
+            .with_sse_keep_alive(None)
+            .with_sse_retry(None)
+            .with_legacy_session_mode(false)
+            .with_json_response(true),
+    )
 }
 
 impl HttpServer {
@@ -342,23 +359,14 @@ impl HttpServer {
                 .spawn(move || {
                     runtime.take().block_on(async move {
                         let caps = config.caps;
-                        let service = StreamableHttpService::new(
-                            // Asked for each `POST`, which is answered on its
-                            // own: the connection is what outlasts one.
-                            move || {
-                                let connection = CONNECTION
-                                    .try_with(|c| *c)
-                                    .unwrap_or_else(|_| ConnectionId::next());
-                                Ok(RmcpServer::on_connection(surface.clone(), caps, connection))
-                            },
-                            Arc::new(NeverSessionManager::default()),
-                            StreamableHttpServerConfig::default()
-                                // Each of these would be a timer.
-                                .with_sse_keep_alive(None)
-                                .with_sse_retry(None)
-                                .with_legacy_session_mode(false)
-                                .with_json_response(true),
-                        );
+                        // Asked for each `POST`, which is answered on its
+                        // own: the connection is what outlasts one.
+                        let service = stateless(move || {
+                            let connection = CONNECTION
+                                .try_with(|c| *c)
+                                .unwrap_or_else(|_| ConnectionId::next());
+                            RmcpServer::on_connection(surface.clone(), caps, connection)
+                        });
                         let state = Arc::new(State {
                             token,
                             port,
@@ -524,9 +532,10 @@ impl AtRest {
 enum Doing {
     /// The head of a request has to be here by then.
     Receiving(tokio::time::Instant),
-    /// The head is here. The body has its own deadline, and the answer none.
+    /// The head is here. The body has its own deadline, and the answer none,
+    /// which may come in parts with any time between them.
     Answering,
-    /// The answer is on its way to the client.
+    /// The last of the answer is on its way to the client.
     Answered,
     AtRest,
 }
@@ -588,11 +597,12 @@ impl Conversation {
         turn.ahead = false;
     }
 
+    /// hyper has the whole answer.
     fn answered(&self) {
         self.turn().doing = Doing::Answered;
     }
 
-    /// Everything there was to write is written.
+    /// Everything there was to write so far is written.
     fn written(&self) {
         let mut turn = self.turn();
         if !matches!(turn.doing, Doing::Answered) {
@@ -629,8 +639,42 @@ impl Drop for Conversation {
     }
 }
 
+/// An answer's body, which tells the conversation when hyper has all of it:
+/// hyper drops a body with its last frame, before it flushes that frame, and
+/// one it sends nothing of at once.
+struct Answer {
+    body: Body,
+    conversation: Arc<Conversation>,
+}
+
+impl hyper::body::Body for Answer {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
+    }
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        self.conversation.answered();
+    }
+}
+
 /// A client's stream as hyper reads and writes it, which tells the
-/// conversation what comes and when everything is written.
+/// conversation what comes and when what there was to write is written.
 struct Told<'c, S> {
     stream: BufReader<S>,
     conversation: &'c Conversation,
@@ -683,7 +727,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Told<'_, S> {
         self.stream.is_write_vectored()
     }
 
-    /// hyper flushes when it has nothing left to write.
+    /// hyper flushes when it has nothing left to write, which between two
+    /// parts of an answer is not its end.
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         ready!(self.as_mut().stream().poll_flush(cx))?;
         self.conversation.written();
@@ -695,9 +740,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncWrite for Told<'_, S> {
     }
 }
 
-async fn accept<S: McpSurface>(
+async fn accept<H: ServerHandler + Send + 'static>(
     listener: Listener,
-    state: Arc<State<S>>,
+    state: Arc<State<H>>,
     max_connections: usize,
     shutdown: Arc<Notify>,
 ) {
@@ -759,14 +804,14 @@ async fn accept<S: McpSurface>(
 /// Answers one connection's requests until its client leaves, a request does
 /// not come in in time (the first has to by `by`), or its place is needed
 /// while it is at rest: then it says who gets the place.
-async fn converse<S: McpSurface>(
+async fn converse<H: ServerHandler + Send + 'static>(
     stream: impl AsyncRead + AsyncWrite + Unpin,
-    state: &State<S>,
+    state: &State<H>,
     at_rest: Arc<AtRest>,
     by: tokio::time::Instant,
 ) -> Option<Heir> {
     let (leave, mut told_to_go) = oneshot::channel();
-    let conversation = Conversation {
+    let conversation = Arc::new(Conversation {
         id: ConnectionId::next(),
         at_rest,
         turn: Mutex::new(Turn {
@@ -775,7 +820,7 @@ async fn converse<S: McpSurface>(
             ahead: false,
             leave: Some(leave),
         }),
-    };
+    });
     let conversation = &conversation;
     let service = hyper::service::service_fn(|req: Request<Incoming>| {
         let length = req.body().size_hint().exact();
@@ -787,8 +832,10 @@ async fn converse<S: McpSurface>(
                 // request has begun would not be known.
                 close_after(&mut response);
             }
-            conversation.answered();
-            Ok::<_, Infallible>(response)
+            Ok::<_, Infallible>(response.map(|body| Answer {
+                body,
+                conversation: conversation.clone(),
+            }))
         })
     });
     let stream = Told {
@@ -862,7 +909,10 @@ fn refuse_body(status: StatusCode, message: &str) -> Response<Body> {
 
 /// One request: is it from this machine, does it have the token, is it
 /// within the rate, and only then what it asks.
-async fn answer<S: McpSurface>(state: &State<S>, request: Request<Incoming>) -> Response<Body> {
+async fn answer<H: ServerHandler + Send + 'static>(
+    state: &State<H>,
+    request: Request<Incoming>,
+) -> Response<Body> {
     let text = |name: header::HeaderName| {
         request
             .headers()
@@ -1035,7 +1085,170 @@ fn within_rate(rate: &Mutex<RateLimit>, now: Instant) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use rmcp::model::{CallToolRequestParams, CallToolResponse, CallToolResult, ErrorData};
+    use rmcp::{RoleServer, service::RequestContext};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpStream;
+
     use super::*;
+
+    const CALL: &str = r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"parts","arguments":{}}}"#;
+    const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+
+    /// Answers a call in two parts, a notification and the result, which
+    /// waits until it is let go. No surface can: it has nothing to send with.
+    #[derive(Clone)]
+    struct InParts(Arc<Notify>);
+
+    impl ServerHandler for InParts {
+        async fn call_tool(
+            &self,
+            _request: CallToolRequestParams,
+            context: RequestContext<RoleServer>,
+        ) -> Result<CallToolResponse, ErrorData> {
+            context.peer.notify_tool_list_changed().await.unwrap();
+            self.0.notified().await;
+            Ok(CallToolResult::success(Vec::new()).into())
+        }
+    }
+
+    /// A server of [`InParts`] on the runtime of the test that asks.
+    struct Parts {
+        addr: SocketAddr,
+        headers: String,
+        rest: Arc<Notify>,
+    }
+
+    impl Parts {
+        async fn serve(max_connections: usize) -> Parts {
+            let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+                .await
+                .unwrap();
+            let addr = listener.local_addr().unwrap();
+            let token = Token::generate().unwrap();
+            let headers = format!(
+                "Host: {addr}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\n\
+                 Accept: application/json, text/event-stream\r\n",
+                token.as_str()
+            );
+            let rest = Arc::new(Notify::new());
+            let handler = InParts(rest.clone());
+            let state = Arc::new(State {
+                token,
+                port: Some(addr.port()),
+                lan: false,
+                rate: Mutex::new(RateLimit::per_second(100)),
+                service: stateless(move || handler.clone()),
+            });
+            let listener = Listener::Tcp(listener);
+            tokio::spawn(accept(
+                listener,
+                state,
+                max_connections,
+                Arc::new(Notify::new()),
+            ));
+            Parts {
+                addr,
+                headers,
+                rest,
+            }
+        }
+
+        async fn connect(&self) -> Client {
+            Client {
+                stream: TcpStream::connect(self.addr).await.unwrap(),
+                came: String::new(),
+            }
+        }
+
+        fn request(&self, body: &str) -> String {
+            let (headers, length) = (&self.headers, body.len());
+            format!("POST /mcp HTTP/1.1\r\n{headers}Content-Length: {length}\r\n\r\n{body}")
+        }
+
+        async fn ping(&self, client: &mut Client) -> bool {
+            client.write(&self.request(PING)).await;
+            client.reads(r#""result":{}}"#).await
+        }
+    }
+
+    struct Client {
+        stream: TcpStream,
+        came: String,
+    }
+
+    impl Client {
+        async fn write(&mut self, text: &str) {
+            self.stream.write_all(text.as_bytes()).await.unwrap();
+        }
+
+        /// Reads up to and with `text`; false when the server closed the
+        /// connection before it.
+        async fn reads(&mut self, text: &str) -> bool {
+            loop {
+                if let Some(at) = self.came.find(text) {
+                    self.came.drain(..at + text.len());
+                    return true;
+                }
+                let mut more = [0; 4096];
+                let read = self.stream.read(&mut more);
+                match tokio::time::timeout(HEADER_READ_TIMEOUT * 2, read).await {
+                    Ok(Ok(0) | Err(_)) => return false,
+                    Ok(Ok(n)) => self.came.push_str(std::str::from_utf8(&more[..n]).unwrap()),
+                    Err(_) => panic!("neither {text:?} nor a close: {:?}", self.came),
+                }
+            }
+        }
+
+        /// The first part of an answer in parts.
+        async fn begins(&mut self) -> bool {
+            self.reads("notifications/tools/list_changed").await
+        }
+
+        /// The other part, and the end of the body.
+        async fn ends(&mut self) -> bool {
+            self.reads(r#""result""#).await && self.reads("\r\n0\r\n\r\n").await
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_between_two_parts_of_its_answer_is_not_at_rest() {
+        let server = Parts::serve(2).await;
+        let mut parts = server.connect().await;
+        parts.write(&server.request(CALL)).await;
+        assert!(parts.begins().await);
+        let mut rests = server.connect().await;
+        assert!(server.ping(&mut rests).await);
+        let mut comes = server.connect().await;
+        assert!(
+            server.ping(&mut comes).await,
+            "the client that came waited for the answer in parts"
+        );
+        assert!(!rests.reads("HTTP").await, "the one at rest was not closed");
+        server.rest.notify_one();
+        assert!(parts.ends().await, "the answer was cut");
+        // Its answer has ended, so it is at rest like any other.
+        assert!(server.ping(&mut comes).await);
+        assert!(server.ping(&mut server.connect().await).await);
+        assert!(!parts.reads("HTTP").await, "it was not closed for another");
+    }
+
+    #[tokio::test]
+    async fn a_request_that_begins_during_an_answer_in_parts_does_not_cut_it() {
+        let server = Parts::serve(1).await;
+        let mut client = server.connect().await;
+        client.write(&server.request(CALL)).await;
+        assert!(client.begins().await);
+        let next = server.request(PING);
+        let (begins, goes_on) = next.split_at(20);
+        client.write(begins).await;
+        // As long as a head may take, were it timed.
+        tokio::time::sleep(HEADER_READ_TIMEOUT + Duration::from_millis(500)).await;
+        server.rest.notify_one();
+        assert!(client.ends().await, "the answer was cut");
+        client.write(goes_on).await;
+        assert!(client.reads(r#""result":{}}"#).await);
+    }
 
     #[test]
     fn a_poisoned_rate_still_limits() {

@@ -229,6 +229,14 @@ impl<'a> Types<'a> {
         self.homes.get(self.by_pointer.get(&pointer(meta))?)
     }
 
+    /// The type that says what `meta` attaches: itself, or of one written in
+    /// QML the first under it that is not.
+    fn attacher<'m>(&self, meta: &'m MetaObject) -> &'m MetaObject {
+        let is_file =
+            |meta: &&MetaObject| matches!(self.by_pointer.get(&pointer(meta)), Some(Id::File(_)));
+        meta.chain().find(|meta| !is_file(meta)).unwrap_or(meta)
+    }
+
     /// The modules that come with `uri`, itself first.
     fn with_imports(&self, uri: &str) -> Vec<String> {
         let mut all = vec![uri.to_owned()];
@@ -929,9 +937,7 @@ fn the_compiler_sees_every_member_the_types_declare() {
                 "the default property of {what}"
             );
             // What the type has from a base Qt's table describes is Qt's
-            // to say, as that base itself is: a style's own `TextArea` has
-            // Qt's `TextArea.flickable`, which Ljós's template does not
-            // attach yet (`NOT_YET`).
+            // to say, as that base itself is.
             let (said, qt_base) = said_by_ljos(&types, &own, meta);
             let qt_base = qt_base.map(|home| {
                 oracle
@@ -944,10 +950,18 @@ fn the_compiler_sees_every_member_the_types_declare() {
                     && qt_base.is_none_or(|base| oracle.members_known(base)),
                 "whether {what} takes only its members"
             );
+            // So a style's own `TextArea` has Qt's `TextArea.flickable`,
+            // which Ljós's template does not attach yet (`NOT_YET`).
+            let attacher = types.attacher(meta);
+            let in_qt = types
+                .home_of(attacher)
+                .filter(|home| !own.contains(&home.module))
+                .and_then(|home| oracle.module_type(&home.module, &home.name));
             assert_eq!(
                 oracle.attached(ty).is_some(),
-                said.iter().any(|meta| meta.attached.is_some())
-                    || qt_base.is_some_and(|base| oracle.attached(base).is_some()),
+                in_qt.map_or(attacher.attached.is_some(), |ty| oracle
+                    .attached(ty)
+                    .is_some()),
                 "what {what} attaches"
             );
             for declared in meta.own_properties() {
@@ -1274,7 +1288,7 @@ fn what_qt_says_of_a_type_ljos_has() {
             let ljos = Facts {
                 creatable: meta.create.is_some() && !singleton,
                 singleton,
-                attaches: meta.chain().any(|meta| meta.attached.is_some()),
+                attaches: types.attacher(meta).attached.is_some(),
                 default_property: meta.default_property().map(ToString::to_string),
             };
             // What a type takes from its base is not known of one whose base
@@ -1477,12 +1491,10 @@ const NOT_YET: &[(&str, &str)] = &[
         "QtQuick.Easing",
         "a singleton to Qt; here a type that only holds the enum, which is all a file reads of it",
     ),
-    // Qt's positioners attach `Positioner`'s properties under their own
-    // names as well; the documented name is the only one here.
-    ("QtQuick.Column", "does not attach under its own name"),
-    ("QtQuick.Flow", "does not attach under its own name"),
-    ("QtQuick.Grid", "does not attach under its own name"),
-    ("QtQuick.Row", "does not attach under its own name"),
+    (
+        "QtQuick.Layouts.StackLayout",
+        "does not attach `index`, `isCurrentItem` and `layout` yet",
+    ),
     // A gesture is a Controller here (DIALECT §4.20), whose default property
     // holds the Controllers that act on it as their host; Qt's handlers
     // have none.

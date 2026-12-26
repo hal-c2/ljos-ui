@@ -904,6 +904,8 @@ Feature: JavaScript files imported by name
       Then the property "hidden" of "root" is true
       And the log has no warnings
 
+    # Qt 6.12.1 cannot read the file ("Expected token `;'"): its engine has no
+    # `await`.
     @qt-diverges
     Scenario: A `.js` file that awaits at its top level is an ECMAScript module
       Given the file "ready.js":

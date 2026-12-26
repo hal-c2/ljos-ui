@@ -64,7 +64,7 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ContextId, ObjectId, PropIndex};
 use crate::loader::{ComponentSource, LoadedFile};
-use crate::meta::{MetaObject, MetaRef, PropertyFlags};
+use crate::meta::{MetaObject, MetaRef, PropName, PropertyFlags};
 use crate::object::LjosType;
 use crate::types::TypeTag;
 use crate::value::Value;
@@ -222,7 +222,7 @@ struct Asked {
 
 #[derive(Clone)]
 struct Carried {
-    name: Atom,
+    name: PropName,
     ty: TypeTag,
     value: Value,
     /// Assigned by a script, which outranks a binding of the new file.
@@ -372,7 +372,7 @@ struct SavedLoader {
 /// no script holds a replaced object, so none is made.
 #[cfg_attr(not(feature = "js"), allow(dead_code))]
 pub(crate) struct OldMembers {
-    pub(crate) props: Vec<Atom>,
+    pub(crate) props: Vec<PropName>,
     pub(crate) methods: Vec<Atom>,
 }
 
@@ -1578,7 +1578,9 @@ impl Engine {
                 .entry(&*meta as *const MetaObject)
                 .or_insert_with(|| {
                     Rc::new(OldMembers {
-                        props: meta.properties.iter().map(|i| i.name.clone()).collect(),
+                        props: (0..meta.properties.len() as u32)
+                            .filter_map(|p| meta.prop_name(PropIndex(p)))
+                            .collect(),
                         methods: meta.methods.iter().map(|m| m.name.clone()).collect(),
                     })
                 });
@@ -1735,7 +1737,10 @@ impl Engine {
             let Some(prop) = meta.property_index(name) else {
                 continue;
             };
-            if values.iter().any(|c| c.name == name.as_str()) {
+            if meta
+                .prop_name(prop)
+                .is_some_and(|n| values.iter().any(|c| c.name == n))
+            {
                 continue;
             }
             if self
@@ -1781,7 +1786,7 @@ impl Engine {
         // is given back (`reload_adopt`).
         let value = self.untrack(|| self.read(obj, prop));
         Some(Carried {
-            name: info.name.clone(),
+            name: meta.prop_name(prop)?,
             ty: info.ty.clone(),
             value,
             script,
@@ -2221,8 +2226,8 @@ impl Engine {
         };
         // The list of the same name: the file may have moved it.
         let list_on = |old: ObjectId, prop: PropIndex, new: ObjectId| {
-            let name = self.meta_of(old)?.property(prop)?.name.clone();
-            let prop = self.meta_of(new)?.property_index(&name)?;
+            let named = self.meta_of(old)?.prop_name(prop)?;
+            let prop = self.meta_of(new)?.prop_named(&named)?;
             self.held_list_value(new, prop)
         };
         translate(v, &|o| self.is_alive(o), &new_for, &list_on)
@@ -2238,8 +2243,9 @@ impl Engine {
         }
         type Work = (ObjectId, Vec<Carried>, Vec<(usize, Box<dyn Any>)>);
         let mut work: Vec<Work> = Vec::new();
-        // (object, the edited properties as written)
-        let mut edited: Vec<(ObjectId, Vec<String>)> = Vec::new();
+        // (the object's place in the instance, the edited properties as
+        // written)
+        let mut edited: Vec<(Rc<Instance>, usize, Vec<String>)> = Vec::new();
         let mut inside_edited: HashSet<ObjectId> = HashSet::default();
         // (old, new) for each kept object
         let mut pairs: Vec<(ObjectId, ObjectId)> = Vec::new();
@@ -2276,13 +2282,16 @@ impl Engine {
                     inside_edited.insert(id);
                 }
                 if let Some(props) = p.changed.get(&key) {
-                    edited.push((id, props.clone()));
+                    edited.push((u.inst.clone(), u.obj, props.clone()));
                 }
             }
         }
         // The file's word for a property it declares differently now.
         let mut skip: HashSet<(ObjectId, PropIndex)> = HashSet::default();
-        for (id, props) in edited {
+        for (inst, at, props) in edited {
+            let id = inst.objects[at];
+            let given = &inst.file.ir.component(inst.comp).objects[at];
+            let old = pairs.iter().find(|(_, new)| *new == id).map(|p| p.0);
             for written in props {
                 let mut path: Vec<ljos_ir::Text> =
                     written.split('.').map(ljos_ir::Text::from).collect();
@@ -2297,7 +2306,16 @@ impl Engine {
                     // not carried at all.
                     continue;
                 }
-                if let Ok(t) = self.untrack(|| self.member_target(id, &path, &name)) {
+                if let Ok(t) = self.untrack(|| self.member_target(Some(&inst), id, &path, &name)) {
+                    // The property the file declared over its base's is
+                    // gone: that says nothing of the base's, unless the
+                    // file gives it a value in its place.
+                    if t.obj == id
+                        && old.is_some_and(|old| self.reload_meant_another(&inst, old, id, t.prop))
+                        && !in_place::covers(given, &written)
+                    {
+                        continue;
+                    }
                     skip.insert(self.redirect(t.obj, t.prop));
                 }
             }
@@ -2356,6 +2374,29 @@ impl Engine {
         }
         kept
     }
+
+    /// Whether the name of `prop`, a property of `new`, was another file's
+    /// property on `old`, which `new` goes on for, to the file `inst` is
+    /// of.
+    fn reload_meant_another(
+        &self,
+        inst: &Instance,
+        old: ObjectId,
+        new: ObjectId,
+        prop: PropIndex,
+    ) -> bool {
+        let (Some(was), Some(is)) = (self.meta_of(old), self.meta_of(new)) else {
+            return false;
+        };
+        let Some(now) = is.prop_name(prop) else {
+            return false;
+        };
+        let root = inst.objects.first() == Some(&new);
+        let level = root.then(|| inst.level_in(&was)).flatten();
+        was.property_seen(level, &now.name)
+            .and_then(|p| was.prop_name(p))
+            .is_some_and(|before| !before.same_place(&now))
+    }
 }
 
 impl Engine {
@@ -2394,7 +2435,7 @@ impl Engine {
                 };
                 c.value = v;
             }
-            let Ok(p) = self.property_index(obj, &c.name) else {
+            let Some(p) = self.meta_of(obj).and_then(|m| m.prop_named(&c.name)) else {
                 continue;
             };
             let (to, tp) = self.redirect(obj, p);

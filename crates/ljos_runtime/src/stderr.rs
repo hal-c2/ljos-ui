@@ -134,10 +134,11 @@ impl Writer {
 fn writer() -> Option<&'static Writer> {
     WRITER
         .get_or_init(|| {
+            // The first line may be written in the app's work.
+            let _work = crate::RuntimeWork::begin();
             std::thread::Builder::new()
                 .name("ljos-stderr".into())
                 .spawn(|| {
-                    crate::runtime_thread();
                     // The writer is in the static once `get_or_init`
                     // returns, before the first line is queued.
                     if let Some(writer) = WRITER.wait() {

@@ -266,6 +266,7 @@ fn register_natives(engine: &Engine) {
             Label::static_meta(),
             Popup::static_meta(),
             ApplicationWindow::static_meta(),
+            Window::static_meta(),
             TextField::static_meta(),
             TextArea::static_meta(),
         ],

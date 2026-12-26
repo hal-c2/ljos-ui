@@ -166,6 +166,101 @@ Feature: TableView shows a model in rows and columns
       | cells but no room     | 0     | 3     | 50 by 50 | false 50 50 -1 -1   |
       | no cells              | 100   | 0     | 0 by 0   | false 0 0 -1 -1     |
 
+  Scenario Outline: A view that starts <where> shows the rows that are there
+    Given the QML:
+      """qml
+      import QtQuick
+      TableView {
+        id: tv; objectName: "tv"; width: 100; height: 100
+        property string out: ""
+        function go() { out = contentY + "," + contentHeight + " " + topRow + " " + itemAtCell(0, topRow).y }
+        model: 50
+        delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+        <given>
+      }
+      """
+    When the method "go" of "tv" is called
+    Then the property "out" of "tv" is "<out>"
+
+    Examples:
+      | where                 | given                                     | out             |
+      | within a row          | contentY: 30                              | 30,1000 1 20    |
+      | many rows down        | contentY: 400                             | 400,1000 20 400 |
+      | at its item's place   | contentItem.y: -400                       | 400,1000 20 400 |
+      | down by given heights | contentY: 400; rowHeightProvider: r => 40 | 400,2000 10 400 |
+      | down past hidden rows | contentY: 400; rowHeightProvider: r => r < 3 ? 0 : 50 | 400,2350 11 400 |
+
+  Scenario Outline: A row given a height of 0 is hidden and gets no cell, <where>
+    Given the QML:
+      """qml
+      import QtQuick
+      TableView {
+        id: tv; objectName: "tv"; width: 100; height: 100
+        property string out: ""
+        function go() {
+          const cells = [0, 1, 2, 3, 4].map(r => itemAtCell(0, r) ? r : "-").join("")
+          out = [topRow, bottomRow, contentHeight, cells].join(" ")
+        }
+        model: 5
+        delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+        <given>
+      }
+      """
+    When 100 milliseconds pass
+    And the method "go" of "tv" is called
+    Then the property "out" of "tv" is "<out>"
+
+    Examples:
+      | where                   | given                                                                  | out            |
+      | between others          | rowHeightProvider: r => r === 1 ? 0 : 40                               | 0 3 160 0-23-  |
+      | where a call gave it    | Timer { running: true; interval: 10; onTriggered: setRowHeight(1, 0) } | 0 4 80 0-234   |
+      | every one of them       | rowHeightProvider: r => 0                                              | -1 -1 50 ----- |
+      | every one, further down | contentY: 400; rowHeightProvider: r => 0                               | -1 -1 50 ----- |
+
+  Scenario: A row is shown however many hidden ones there are before it
+    Given the QML:
+      """qml
+      import QtQuick
+      TableView {
+        id: tv; objectName: "tv"; width: 100; height: 100
+        property string out: ""
+        function go() { out = topRow + " " + (itemAtCell(0, 2500) !== null) }
+        model: 2600
+        delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+        rowHeightProvider: r => r < 2500 ? 0 : 40
+      }
+      """
+    When 500 milliseconds pass
+    And the method "go" of "tv" is called
+    Then the property "out" of "tv" is "2500 true"
+
+  Scenario: A row that is hidden is hidden in a view synced to it as well
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"; width: 200; height: 100
+        property string out: ""
+        function go() {
+          const cells = [0, 1, 2, 3, 4].map(r => side.itemAtCell(0, r) ? r : "-").join("")
+          out = [side.topRow, side.bottomRow, side.contentHeight, cells].join(" ")
+        }
+        TableView {
+          id: tv; width: 100; height: 100
+          model: 5
+          delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+          rowHeightProvider: r => r === 1 ? 0 : 40
+        }
+        TableView {
+          id: side; x: 100; width: 100; height: 100
+          model: 5; syncView: tv; syncDirection: Qt.Vertical
+          delegate: Item { implicitWidth: 100; implicitHeight: 20 }
+        }
+      }
+      """
+    When the method "go" of "root" is called
+    Then the property "out" of "root" is "0 3 160 0-23-"
+
   Scenario Outline: A delegate with no implicit <what> makes a cell 50 <what>
     Given the QML:
       """qml

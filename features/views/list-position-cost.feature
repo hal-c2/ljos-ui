@@ -61,13 +61,14 @@ Feature: What positioning a list costs
     And the property "made" of "root" is at most 8
     And the property "position" of "bar" is within 0.01 of 0.99
 
+  # Qt 6.11 leaves the last row 16 pixels below the view here.
   @qt-diverges
   Scenario: The end is where the last row ends
-    # Qt 6.11 leaves the last row 16 pixels below the view here.
     When the method "positionViewAtEnd" of "list" is called
     And 100 milliseconds pass
     Then the property "atYEnd" of "list" is true
 
+  # Qt leaves the last row below the view here too.
   @qt-diverges
   Scenario: With a scroll bar the end is where the last row ends
     When the property "bar" of "root" is set to true

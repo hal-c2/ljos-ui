@@ -18,7 +18,7 @@ const FORBIDDEN: &[&str] = &["egui", "kittest", "widget", "draw call", "crate"];
 static QT_VERSION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"Qt 6\.\d+").expect("static regex"));
 /// What two uses of one phrasing differ in: a quoted value and a number.
-/// Compiled once: every one of the ledger's steps, over 100,000, is asked.
+/// Compiled once: `shape` asks them of every distinct step text in the ledger.
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"]*""#).expect("static regex"));
 static NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"-?\d+(\.\d+)?").expect("static regex"));
@@ -138,6 +138,60 @@ impl StandInCargo {
     }
 }
 
+/// The `@qt-diverges` tags of a feature file that no comment explains: the
+/// line of each. The reason is a comment on the lines right above what is
+/// tagged, or above the `Rule` it is in, which may give one for all of its
+/// scenarios. A `Feature`'s may also be in the comment the file starts with,
+/// where the sources and the Qt version alone are none. A `#` with nothing
+/// after it is none anywhere.
+fn unexplained_divergences(text: &str) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut in_doc = false;
+    let mut before_feature = true;
+    let mut in_sources = false;
+    let mut rule_explained = false;
+    // The comments and tags right above the line that is read.
+    let mut explained = false;
+    let mut tagged: Option<usize> = None;
+    for (i, line) in text.lines().map(str::trim).enumerate() {
+        if line.starts_with("\"\"\"") {
+            in_doc = !in_doc;
+            continue;
+        }
+        if in_doc {
+            continue;
+        }
+        // The sources are a list set in under `# Sources:`, which ends at the
+        // first line that is not: what is set in elsewhere is text.
+        let after_source = std::mem::take(&mut in_sources);
+        if let Some(comment) = line.strip_prefix('#') {
+            in_sources = before_feature && comment.starts_with(" Sources:")
+                || after_source && comment.starts_with("  ");
+            let version = before_feature && comment.starts_with(" Verified on");
+            explained |= !(comment.is_empty() || in_sources || version);
+        } else if line.starts_with('@') {
+            if line.split_whitespace().any(|t| t == "@qt-diverges") {
+                tagged = Some(i + 1);
+            }
+        } else if !(before_feature && line.is_empty()) {
+            let is_rule = line.starts_with("Rule:");
+            if let Some(tag) = tagged
+                && !explained
+                && (is_rule || !rule_explained)
+            {
+                out.push(tag);
+            }
+            if is_rule {
+                rule_explained = explained;
+            }
+            before_feature = false;
+            explained = false;
+            tagged = None;
+        }
+    }
+    out
+}
+
 /// Lint every `.feature` under `features_dir`.
 #[must_use]
 pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
@@ -174,6 +228,13 @@ pub fn lint(features_dir: &Path, steps_source: &str) -> Report {
             .any(|l| l.split_whitespace().any(|w| w == "@qt-parity"));
         if parity && !QT_VERSION.is_match(&header) {
             err("a @qt-parity file must name the Qt version it was verified on (`# Verified on Qt 6.x.y`)".into());
+        }
+
+        for line in unexplained_divergences(&text) {
+            err(format!(
+                "line {line}: @qt-diverges without a reason; say in a comment right above it, \
+                 or above its Rule, what Qt does and why Ljós differs"
+            ));
         }
 
         let mut in_doc = false;
@@ -424,6 +485,88 @@ mod tests {
         // Reading every argument at once takes the settings with them.
         let whole = stand_in("#!/bin/sh\necho \"cargo $*\" >> built.log\n");
         assert!(whole.is_empty(), "{whole:?}");
+    }
+
+    #[test]
+    fn a_divergence_from_qt_needs_a_comment_that_says_why() {
+        let sources = "# Sources:\n#   https://doc.qt.io/\n#\n# Verified on Qt 6.11.2.\n";
+        let at = |rest: &str| unexplained_divergences(&format!("{sources}{rest}"));
+        let none: [usize; 0] = [];
+
+        // A scenario's own, on either side of its tags.
+        assert_eq!(at("\nFeature: F\n\n  @qt-diverges\n  Scenario: s\n"), [8]);
+        assert_eq!(
+            at("\nFeature: F\n\n  # Qt does not.\n  @api-A.b @qt-diverges\n  Scenario: s\n"),
+            none
+        );
+        assert_eq!(
+            at("\nFeature: F\n\n  @qt-diverges\n  # Qt does not.\n  Scenario: s\n"),
+            none
+        );
+        // One that stands apart, or that the scenario before has, is not it.
+        assert_eq!(
+            at("\nFeature: F\n  # Qt does not.\n\n  @qt-diverges\n  Scenario: s\n"),
+            [9]
+        );
+        assert_eq!(
+            at(
+                "\nFeature: F\n  # Why.\n  @qt-diverges\n  Scenario: s\n    When x\n\n  @qt-diverges\n  Scenario: t\n"
+            ),
+            [12]
+        );
+        // A Rule's is for all of its scenarios, and for no other Rule's.
+        assert_eq!(
+            at(
+                "\nFeature: F\n  # Why.\n  Rule: a\n    @qt-diverges\n    Scenario: s\n\n  Rule: b\n    @qt-diverges\n    Scenario: t\n"
+            ),
+            [13]
+        );
+        // A Feature's may be in the comment the file starts with, blank
+        // lines or not, but the sources say nothing about it.
+        assert_eq!(at("\n@qt-diverges\nFeature: F\n"), [6]);
+        assert_eq!(at("# Qt does not.\n\n@qt-diverges\nFeature: F\n"), none);
+        let header =
+            |text: &str| unexplained_divergences(&format!("{text}@qt-diverges\nFeature: F\n"));
+        assert_eq!(
+            header("# Sources:\n#   https://a/\n#   https://b/\n# Verified on Qt 6.11.2.\n"),
+            [5]
+        );
+        // However far the reason is set in: only what is under `Sources:` is
+        // a source, up to the first line that is not.
+        assert_eq!(header("#  Qt does not.\n"), none);
+        assert_eq!(at("#   Qt does not.\n@qt-diverges\nFeature: F\n"), none);
+        assert_eq!(
+            header("# Sources:\n#   https://a/\n\n#   Qt does not.\n"),
+            none
+        );
+        // A `#` alone says nothing, whatever it is above.
+        assert_eq!(header("#\n"), [2]);
+        assert_eq!(
+            at("\nFeature: F\n\n  #\n  @qt-diverges\n  Scenario: s\n"),
+            [9]
+        );
+        assert_eq!(
+            at("\nFeature: F\n\n  #\n  Rule: a\n    @qt-diverges\n    Scenario: s\n"),
+            [10]
+        );
+        // What a doc string holds is no tag.
+        assert_eq!(
+            at("\nFeature: F\n  Scenario: s\n    \"\"\"\n    @qt-diverges\n    \"\"\"\n"),
+            none
+        );
+
+        let d = tmp("diverges");
+        write(
+            d.path(),
+            "d.feature",
+            "# Sources:\n#   x\nFeature: F\n  @qt-diverges\n  Scenario: s\n    When \"A.qml\" is loaded\n",
+        );
+        let r = lint(d.path(), STEPS).errors;
+        assert_eq!(r.len(), 1, "{r:?}");
+        assert!(
+            r[0].starts_with("d.feature: line 4: @qt-diverges without a reason"),
+            "{r:?}"
+        );
     }
 
     #[test]

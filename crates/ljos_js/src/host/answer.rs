@@ -30,6 +30,10 @@
 //! A script asks objects for names they do not have all the time
 //! (`row.text ?? ""`), so how a name starts says which of these it can be
 //! ([`Start`]), and one that can be none is not looked for further.
+//!
+//! A few types have names that are one property to one file and another to
+//! the next (`TypeDef::shadowed`): the host is asked which it is to the
+//! script that runs.
 
 use std::ffi::c_int;
 use std::mem::MaybeUninit;
@@ -37,8 +41,8 @@ use std::mem::MaybeUninit;
 use rquickjs::{Ctx, Exception, qjs};
 
 use super::{
-    Slot, owned_raw, prop_get, prop_set, raw_accessor, raw_entry, raw_out, raw_plain, read_only,
-    signal_fn,
+    Slot, owned_raw, prop_get, prop_seen, prop_set, raw_accessor, raw_entry, raw_out, raw_plain,
+    read_only, signal_fn,
 };
 use crate::objects::{HostWrapper, JS_GetAtomStart};
 
@@ -52,23 +56,95 @@ pub(super) static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods 
     set_property: Some(set),
 };
 
-/// The slot `obj`'s type has for `atom`, and the id of the object `obj`
-/// wraps: a member is that object's whoever is asked for it, as when `obj`
-/// is the prototype of what `Object.create` made.
+/// The slot `obj`'s type has for `atom`, or the one that is it to the
+/// running script, and the id of the object `obj` wraps: a member is that
+/// object's whoever is asked for it, as when `obj` is the prototype of what
+/// `Object.create` made. An error is pending when there is no room to see
+/// which script asks: the slot of everyone may be another property.
 ///
 /// # Safety
-/// `obj` is a wrapper: QuickJS calls the class's methods only with one.
+/// A live context, and `obj` is a wrapper: QuickJS calls the class's
+/// methods only with one.
 #[inline]
-unsafe fn slot(obj: qjs::JSValue, atom: qjs::JSAtom) -> Option<(Slot, u64)> {
+unsafe fn slot(
+    ctx: *mut qjs::JSContext,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> Result<Option<(Slot, u64)>, ()> {
+    // SAFETY: as the caller's.
+    unsafe {
+        let Some(w) = wrapper(obj) else {
+            return Ok(None);
+        };
+        let Some(listing) = w.listing.as_ref() else {
+            return Ok(None);
+        };
+        if let Some(name) = listing.shadowed_name(atom)
+            && let Some(seen) = prop_seen(ctx, obj, w.id, name)?
+        {
+            return Ok(Some((seen, w.id)));
+        }
+        Ok(listing.slots.get(&atom).map(|slot| (*slot, w.id)))
+    }
+}
+
+/// What the wrapper `obj` holds.
+///
+/// # Safety
+/// `obj` is a wrapper, live for as long as what is given is used.
+unsafe fn wrapper<'a>(obj: qjs::JSValue) -> Option<&'a HostWrapper> {
     let mut class = 0;
     // SAFETY: the opaque of the class is a live `HostWrapper`, or null.
     unsafe {
-        let w = qjs::JS_GetAnyOpaque(obj, &raw mut class).cast::<HostWrapper>();
-        if w.is_null() {
-            return None;
-        }
-        let slot = (*w).listing.as_ref()?.slots.get(&atom).copied()?;
-        Some((slot, (*w).id))
+        qjs::JS_GetAnyOpaque(obj, &raw mut class)
+            .cast::<HostWrapper>()
+            .as_ref()
+    }
+}
+
+/// What a function called on the wrapper `obj` has as its `this`: the
+/// object as every script has it, for a view of it
+/// ([`HostWrapper::is_view`]). So a view is only what bare names are read
+/// on, and never a value that would be another object to `===`.
+pub(super) unsafe extern "C" fn as_this(
+    ctx: *mut qjs::JSContext,
+    obj: qjs::JSValue,
+) -> qjs::JSValue {
+    // SAFETY: QuickJS calls with a live context and a wrapper.
+    unsafe {
+        let Some(id) = wrapper(obj).filter(|w| w.is_view()).map(|w| w.id) else {
+            return qjs::JS_DupValue(ctx, obj);
+        };
+        raw_entry(ctx, |scope| {
+            let ty = scope.state.host()?.type_of(id);
+            if matches!(ty, Ok(None)) {
+                // A destroyed object is still the `this` of what is called
+                // on it, as its own wrapper is.
+                return Ok(qjs::JS_DupValue(ctx, obj));
+            }
+            Ok(owned_raw(scope.wrapper(id)?.into_value()))
+        })
+    }
+}
+
+/// Whether what `atom` names on the wrapper `obj` depends on the script
+/// that asks (`TypeDef::shadowed`).
+///
+/// # Safety
+/// `class` is the wrapper class of `obj`'s runtime.
+pub(super) unsafe fn is_shadowed(
+    class: qjs::JSClassID,
+    obj: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> bool {
+    // SAFETY: the opaque of the class is a live `HostWrapper`, or null.
+    unsafe {
+        let w = qjs::JS_GetOpaque(obj, class).cast::<HostWrapper>();
+        !w.is_null()
+            && (*w)
+                .listing
+                .as_ref()
+                .is_some_and(|l| l.shadowed_name(atom).is_some())
     }
 }
 
@@ -108,26 +184,39 @@ unsafe extern "C" fn get(
 ) -> qjs::JSValue {
     // SAFETY: QuickJS calls with a live context and a wrapper.
     unsafe {
-        match slot(obj, atom) {
-            Some((Slot::Prop { prop, .. }, id)) => prop_get(ctx, obj, Some(id), prop),
-            Some((Slot::Member { .. }, _)) => proto_get(ctx, obj, atom, obj),
-            None => proto_get(ctx, obj, atom, receiver),
+        match slot(ctx, obj, atom) {
+            Ok(Some((Slot::Prop { prop, .. }, id))) => prop_get(ctx, obj, Some(id), prop),
+            Ok(Some((Slot::Member { .. }, _))) => proto_get(ctx, obj, atom, obj),
+            Ok(None) => proto_get(ctx, obj, atom, receiver),
+            Err(()) => qjs::JS_EXCEPTION,
         }
     }
 }
 
 /// The flags of the own property `atom` of the wrapper `obj`, or -1
 /// (`JS_SetClassOwnFlags`): whether the object keeps the method it names or
-/// was never asked for it, it is the same property.
+/// was never asked for it, it is the same property. QuickJS hears of no
+/// failure from it, so one with no room to see which script asks answers as
+/// for everyone: the name is the object's own whoever does.
 pub(super) unsafe extern "C" fn own_flags(
-    _ctx: *mut qjs::JSContext,
+    ctx: *mut qjs::JSContext,
     obj: qjs::JSValue,
     atom: qjs::JSAtom,
 ) -> c_int {
-    // SAFETY: QuickJS calls with a wrapper.
-    unsafe { slot(obj, atom) }
-        .and_then(|(s, _)| s.own_flags())
-        .unwrap_or(-1)
+    // SAFETY: QuickJS calls with a live context and a wrapper; the
+    // exception taken is freed.
+    unsafe {
+        let slot = match slot(ctx, obj, atom) {
+            Ok(found) => found.map(|(slot, _)| slot),
+            Err(()) => {
+                qjs::JS_FreeValue(ctx, qjs::JS_GetException(ctx));
+                wrapper(obj)
+                    .and_then(|w| w.listing.as_ref())
+                    .and_then(|l| l.slots.get(&atom).copied())
+            }
+        };
+        slot.and_then(Slot::own_flags).unwrap_or(-1)
+    }
 }
 
 unsafe extern "C" fn own_property(
@@ -139,8 +228,10 @@ unsafe extern "C" fn own_property(
     // SAFETY: QuickJS calls with a live context and a wrapper; `desc` is
     // null or room for a descriptor, whose value the caller frees.
     unsafe {
-        let flags = own_flags(ctx, obj, atom);
-        if flags < 0 {
+        let Ok(slot) = slot(ctx, obj, atom) else {
+            return -1;
+        };
+        let Some(flags) = slot.and_then(|(slot, _)| slot.own_flags()) else {
             return match unlisted(ctx, obj, atom) {
                 Err(()) => -1,
                 Ok(None) => 0,
@@ -153,7 +244,7 @@ unsafe extern "C" fn own_property(
                     1
                 }
             };
-        }
+        };
         if desc.is_null() {
             return 1;
         }
@@ -273,15 +364,16 @@ unsafe extern "C" fn set(
     // SAFETY: QuickJS calls with a live context and a wrapper; `value` is
     // borrowed, the caller frees it.
     unsafe {
-        match slot(obj, atom) {
-            Some((
+        match slot(ctx, obj, atom) {
+            Err(()) => -1,
+            Ok(Some((
                 Slot::Prop {
                     writable: true,
                     prop,
                     ..
                 },
                 id,
-            )) => {
+            ))) => {
                 if qjs::JS_IsException(prop_set(ctx, obj, Some(id), prop, value)) {
                     -1
                 } else {
@@ -289,9 +381,11 @@ unsafe extern "C" fn set(
                 }
             }
             // What every object is given is no property of its type.
-            Some((Slot::Member { hidden: true }, _)) if closed(obj, receiver) => missing(ctx, atom),
-            Some(_) => refuse(ctx, flags, &read_only(&name(ctx, atom))),
-            None => proto_set(
+            Ok(Some((Slot::Member { hidden: true }, _))) if closed(obj, receiver) => {
+                missing(ctx, atom)
+            }
+            Ok(Some(_)) => refuse(ctx, flags, &read_only(&name(ctx, atom))),
+            Ok(None) => proto_set(
                 ctx,
                 obj,
                 atom,
@@ -558,9 +652,10 @@ unsafe fn handler(
             return Err(());
         }
         // A property of the name is no signal, and is not read to see so.
-        let found = match slot(obj, name) {
-            Some((Slot::Prop { .. }, _)) => Ok(None),
-            _ => find(ctx, obj, name),
+        let found = match slot(ctx, obj, name) {
+            Ok(Some((Slot::Prop { .. }, _))) => Ok(None),
+            Ok(_) => find(ctx, obj, name),
+            Err(()) => Err(()),
         };
         qjs::JS_FreeAtom(ctx, name);
         let Some(d) = found? else {

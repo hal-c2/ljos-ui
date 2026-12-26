@@ -296,6 +296,8 @@ struct Ty {
     prototype: Option<Link>,
     extension: Option<(Link, bool)>,
     attached: Option<Link>,
+    /// Written in QML: it attaches what the type it is written on does.
+    is_file: bool,
     props: Vec<Prop>,
     signals: HashSet<&'static str>,
     methods: HashSet<&'static str>,
@@ -365,7 +367,7 @@ impl Own {
                 }
                 (1, "type") => {
                     class = word();
-                    own.types.entry(class).or_default();
+                    own.types.entry(class).or_default().is_file = class.ends_with(".qml");
                 }
                 (1, name) => {
                     let exported = word();
@@ -589,11 +591,13 @@ impl Own {
         self.member(self.attached(ty)?, name)
     }
 
-    /// What `Name.` is on another object, for a type that attaches.
+    /// What `Name.` is on another object, for a type that attaches, as
+    /// [`qt_types::Type::attached`] says it.
     fn attached(&self, ty: &Ty) -> Option<&Ty> {
-        self.chain(ty)
-            .find_map(|t| t.attached)
-            .and_then(|link| self.resolve(link))
+        let of = self
+            .chain(ty)
+            .find(|ty| ty.attached.is_some() || !ty.is_file)?;
+        self.resolve(of.attached?)
     }
 
     /// A member that may be a path through value types: `font.pixelSize`.
@@ -810,6 +814,24 @@ mod tests {
         assert_eq!(row.status, ApiStatus::Supported);
         let row = derive("QtQuick.Layouts", "Layout", Some("fillWidth")).unwrap();
         assert_eq!(row.status, ApiStatus::Supported);
+    }
+
+    /// None of it is inherited, but by a type written in QML.
+    #[test]
+    fn a_type_built_on_one_that_attaches_does_not_attach() {
+        for (module, ty, member) in [
+            ("QtQuick.Layouts", "RowLayout", "fillWidth"),
+            ("QtQuick", "TreeView", "view"),
+            ("QtQuick", "Row", "isFirstItem"),
+        ] {
+            assert!(derive(module, ty, Some(member)).is_none(), "{ty}.{member}");
+        }
+        for module in ["QtQuick.Controls", "QtQuick.Templates"] {
+            let row = derive(module, "ToolTip", Some("delay")).unwrap();
+            assert_eq!(row.status, ApiStatus::Supported);
+            let row = derive(module, "ScrollBar", Some("horizontal")).unwrap();
+            assert_eq!(row.status, ApiStatus::Supported);
+        }
     }
 
     /// `ScrollBar.vertical` attached is a `ScrollBar`, and a `ScrollBar` has

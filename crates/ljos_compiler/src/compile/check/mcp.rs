@@ -138,6 +138,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let of = |name: &str| Some(Literal::Object(vec![("type".into(), text(name))]));
         match self.arena.kind(ty).clone() {
             Kind::String | Kind::Color => of("string"),
+            Kind::Template(pattern) if pattern.open_holes().next().is_some() => {
+                let written = self.arena.written_template(&pattern);
+                self.schema(written, depth + 1, side)
+            }
             Kind::Template(pattern) => Some(Literal::Object(vec![
                 ("type".into(), text("string")),
                 (
@@ -224,10 +228,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 if let Kind::Indexed(indexed) = &kind {
                     for (pattern, index) in indexed.patterns.iter() {
+                        // No key JSON writes is surely one of
+                        // `` `row-${string & { at: number }}` ``: each is held
+                        // to the string index, and to this one only where
+                        // there is none.
+                        let open = pattern.open_holes().next().is_some();
+                        if open && string_value.is_some() {
+                            continue;
+                        }
                         let value = self
                             .schema(index.value, depth + 1, side)
                             .unwrap_or_else(anything);
-                        patterns.push((pattern.sure_regex(), value));
+                        let keys = if open {
+                            self.arena.written_keys(pattern)
+                        } else {
+                            vec![pattern.sure_regex()]
+                        };
+                        patterns.extend(keys.into_iter().map(|key| (key, value.clone())));
                     }
                 }
                 if !patterns.is_empty() {

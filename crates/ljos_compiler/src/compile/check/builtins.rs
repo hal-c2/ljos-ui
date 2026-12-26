@@ -137,6 +137,15 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
     }
 }
 
+/// Whether `global.name` is a constant (`Math.PI`), which is only read.
+pub(super) fn global_constant(global: Global, name: &str) -> bool {
+    match global {
+        Global::Math => MATH_CONSTANTS.contains(&name),
+        Global::Number => NUMBER_CONSTANTS.contains(&name),
+        _ => false,
+    }
+}
+
 fn param(name: &str, ty: Ty) -> Param {
     Param {
         name: name.into(),
@@ -248,7 +257,7 @@ const STRING_METHODS: &[&str] = &[
     "trimEnd",
     "trimStart",
 ];
-const NUMBER_METHODS: &[&str] = &["toFixed", "toPrecision", "toString"];
+const NUMBER_METHODS: &[&str] = &["toFixed", "toLocaleString", "toPrecision", "toString"];
 
 /// What `value.name` is on a string, a number or a boolean.
 pub(super) fn primitive_member(
@@ -363,17 +372,11 @@ pub(super) const ARRAY_WRITE: &[&str] = &[
     "unshift",
 ];
 
-/// The members TypeScript's library gives every object that the checker
-/// has no type for: an object type naming one may be one a value meets,
-/// which only the members' types would settle. Its `toString` and
-/// `toLocaleString` give a string, which the checker says.
-pub(super) const OBJECT_UNTYPED: &[&str] = &[
-    "constructor",
-    "hasOwnProperty",
-    "isPrototypeOf",
-    "propertyIsEnumerable",
-    "valueOf",
-];
+/// The member TypeScript's library gives every object that the checker
+/// has no type for, as its `Function` gives `any`: an object type naming it
+/// may be one a value meets, which only the member's type would settle. The
+/// rest are typed ([`OBJECT_MEMBERS`]).
+pub(super) const OBJECT_UNTYPED: &[&str] = &["constructor"];
 
 /// [`OBJECT_UNTYPED`], of the members TypeScript's library gives an array.
 pub(super) const ARRAY_UNTYPED: &[&str] = &[
@@ -395,13 +398,9 @@ pub(super) const ARRAY_UNTYPED: &[&str] = &[
 ];
 
 /// Whether `name` is a member every array has that the checker gives no
-/// type: [`ARRAY_UNTYPED`] and [`OBJECT_UNTYPED`], and the `toString` and
-/// `toLocaleString` of an array of a type parameter, which has no members
-/// made (`array_member_value`).
+/// type: [`ARRAY_UNTYPED`] and [`OBJECT_UNTYPED`].
 pub(super) fn untyped_array_member(name: &str) -> bool {
-    ARRAY_UNTYPED.contains(&name)
-        || OBJECT_UNTYPED.contains(&name)
-        || matches!(name, "toString" | "toLocaleString")
+    ARRAY_UNTYPED.contains(&name) || OBJECT_UNTYPED.contains(&name)
 }
 
 /// [`OBJECT_UNTYPED`], of a string's.
@@ -454,16 +453,48 @@ pub(super) fn to_string(arena: &mut Arena) -> Ty {
     arena.function(sig(vec![], None, Ty::STRING))
 }
 
-/// `() => symbol`: a symbol's `valueOf`, as lib's `Symbol` has it.
-pub(super) fn symbol_value_of(arena: &mut Arena) -> Ty {
-    arena.function(sig(vec![], None, Ty::SYMBOL))
+/// `() => T`: the `valueOf` of a string, a number, a boolean or a symbol,
+/// each with the type `T` it is of, as lib's `String` and the rest have it.
+pub(super) fn values_of(arena: &mut Arena) -> Vec<(Ty, Ty)> {
+    [Ty::STRING, Ty::NUMBER, Ty::BOOLEAN, Ty::SYMBOL]
+        .into_iter()
+        .map(|of| (of, arena.function(sig(vec![], None, of))))
+        .collect()
 }
 
-/// What `name` is on any object of QML's, a value type's too, that has no
-/// other: what TypeScript's library gives every object, as its `Object`
-/// types it, which a script reads off one of QML's as off its own.
+/// An array's `toLocaleString`, called: lib's overloads of none and of the
+/// locales and options, in one.
+pub(super) fn array_to_locale(arena: &mut Arena) -> Ty {
+    let made = to_locale(arena);
+    arena.function(made)
+}
+
+/// `(locales?: string | readonly string[], options?) => string`.
 ///
-/// DECISION: not `constructor`, whose `Function` gives `any`.
+/// DECISION: the options are lib's `Intl`, which has no types here.
+fn to_locale(arena: &mut Arena) -> Sig {
+    let several = arena.array(Ty::STRING, true);
+    let locales = arena.or(Ty::STRING, several);
+    sig(
+        vec![optional("locales", locales), optional("options", Ty::ERROR)],
+        None,
+        Ty::STRING,
+    )
+}
+
+/// The members TypeScript's library gives every object, as its `Object`
+/// types them, but for the one the checker does not ([`OBJECT_UNTYPED`]).
+pub(super) const OBJECT_MEMBERS: &[&str] = &[
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+];
+
+/// What `name` is on any object that has no other, one of
+/// [`OBJECT_MEMBERS`]: made once, with the arena (`Arena::object_given`).
 pub(super) fn object_member(arena: &mut Arena, name: &str) -> Option<Ty> {
     let (params, ret) = match name {
         "toString" | "toLocaleString" => return Some(to_string(arena)),
@@ -534,7 +565,23 @@ pub(super) const MAP_UNTYPED: &[&str] = &["entries", "forEach", "keys", "values"
 /// A generator's members, none of which the checker gives a type.
 pub(super) const GENERATOR_UNTYPED: &[&str] = &["next", "return", "throw"];
 
+/// What TypeScript's library gives every iterator beside those three, which
+/// the checker has no type for.
+pub(super) const ITERATOR_UNTYPED: &[&str] = &[
+    "drop", "every", "filter", "find", "flatMap", "forEach", "map", "reduce", "some", "take",
+    "toArray",
+];
+
 const MAP_METHODS: &[&str] = &["clear", "delete", "get", "has", "set"];
+
+/// The names of a `Map`'s members.
+pub(super) fn map_names() -> impl Iterator<Item = &'static str> {
+    ["size"]
+        .iter()
+        .chain(MAP_METHODS)
+        .chain(MAP_UNTYPED)
+        .copied()
+}
 
 pub(super) fn map_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
     if name == "size" {
@@ -830,6 +877,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
             if arena.is_number(receiver) {
                 return Some(match name {
                     "toString" => sig(vec![optional("radix", Ty::NUMBER)], None, Ty::STRING),
+                    "toLocaleString" => to_locale(arena),
                     _ => sig(vec![optional("digits", Ty::NUMBER)], None, Ty::STRING),
                 });
             }

@@ -27,7 +27,7 @@ use ljos_syntax::{
 use super::constants::Constant;
 use super::expr::{is_const, signed_literal};
 use super::ty::{Kind, number_key};
-use super::{Checker, Code};
+use super::{Checker, Code, Keep};
 
 const PLAIN: u8 = 1;
 const METHOD: u8 = 2;
@@ -392,7 +392,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// the key is refused.
     fn key_type(&mut self, e: &Expression<'a>) -> super::ty::Ty {
         self.quiet += 1;
-        self.own_literal = true;
+        self.own_literal = Keep::Satisfies;
         let ty = self.expr(e, None);
         self.quiet -= 1;
         ty

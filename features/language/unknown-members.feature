@@ -3,7 +3,7 @@
 #   https://doc.qt.io/qt-6/qtqml-syntax-signals.html
 #   https://doc.qt.io/qt-6/qml-qtquick-loader.html
 #   https://doc.qt.io/qt-6/qml-qtquick-mousearea.html#containsMouse-prop
-# Verified on Qt 6.11.2 (qml6, offscreen).
+# Verified on Qt 6.11.2 (qml6, offscreen); the outline of an alias's old name on Qt 6.12.1.
 # A build without a table of Qt's types reads QML against Ljós's own types, which may lack a member
 # Qt has: there a name its table lacks is a compile warning, and the file loads (`@qt-table`).
 
@@ -34,7 +34,7 @@ Feature: A name an object's type does not have
         | A misspelt property of a Rectangle's group | Rectangle { border.widht: 2 } |
         | A misspelt property of a child  | Rectangle { colr: "red" }     |
 
-    # `current` is the name an alias of the component once had. Verified on Qt 6.12.1 (qml6, offscreen).
+    # `current` is the name an alias of the component once had.
     @qt-table
     Scenario Outline: <what> given through a name the component does not have stops the file
       Given the file "Viewer.qml":

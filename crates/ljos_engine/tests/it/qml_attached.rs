@@ -4,7 +4,7 @@
 
 use crate::support;
 
-use ljos_engine::{LjosObject, LjosType, Value};
+use ljos_engine::{Declared, EngineError, LjosObject, LjosType, MetaBuilder, MetaRef, Value};
 use support::{Harness, engine};
 
 /// The compiler reads Qt's type table, where `Keys.priority` holds an enum:
@@ -148,4 +148,45 @@ Item {
     h.engine.invoke_by_name(a, "raise", &[]).unwrap();
     assert_eq!(read(), [10.0, 10.0, 5.0, 5.0]);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// `RowLayout` is a `Layout` and attaches nothing in Qt; a type written in
+/// QML, and a face, attach what the type under them does.
+#[test]
+fn a_built_type_attaches_only_what_it_says_itself() {
+    let h = with_keys();
+    let a = h.load("import QtQuick\nItem {}\n");
+    let keys = MetaRef::Static(Keys::static_meta());
+    let made = h.engine.attached_object(a, &keys).unwrap();
+
+    let built = MetaBuilder::new("MoreKeys").base(keys.clone());
+    let built = built.build_shared();
+    assert!(matches!(
+        h.engine.attached_object(a, &built),
+        Err(EngineError::NoAttachedType(name)) if name == "MoreKeys"
+    ));
+    assert_eq!(h.engine.existing_attached_object(a, &built), None);
+
+    let written = |name: &str, base: &MetaRef| {
+        MetaBuilder::new(name)
+            .base(base.clone())
+            .declared(Declared::File)
+            .build_shared()
+    };
+    let face = MetaBuilder::new("Buttons")
+        .face(keys.clone())
+        .build_shared();
+    let file = written("FileKeys", &keys);
+    for same in [
+        &face,
+        &file,
+        &written("Mine", &file),
+        &written("Own", &face),
+    ] {
+        assert_eq!(h.engine.attached_object(a, same).unwrap(), made);
+        assert_eq!(h.engine.existing_attached_object(a, same), Some(made));
+    }
+    let of_built = written("BuiltFile", &built);
+    assert_eq!(h.engine.existing_attached_object(a, &of_built), None);
+    assert!(h.engine.attached_object(a, &of_built).is_err());
 }

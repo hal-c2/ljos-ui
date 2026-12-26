@@ -1433,6 +1433,17 @@ fn a_path_is_followed_to_the_name_that_is_not_there() {
                     signal: Some(signal),
                 } => format!("{} has no signal {signal}", types.oracle.name(of)),
                 Lack::Any { type_name, .. } => format!("{type_name} has no members"),
+                Lack::Attached {
+                    of,
+                    signal,
+                    instead,
+                } => {
+                    let of = types.oracle.name(of);
+                    let what =
+                        signal.map_or(String::new(), |signal| format!("signal {signal} of "));
+                    let of = format!("{of} attaches nothing, so no {what}{}", path[at]);
+                    instead.map_or(of.clone(), |instead| format!("{of}, but {instead}"))
+                }
             })
         };
         for (object, path, said) in [
@@ -1457,8 +1468,53 @@ fn a_path_is_followed_to_the_name_that_is_not_there() {
             (1, "border.wdth", Some("Border has no wdth")),
             (1, "anchors.fill.x", None),
             (1, "anchors.fill.nowhere", Some("Item has no nowhere")),
-            // It attaches nothing.
-            (0, "Q.Rectangle.nowhere", None),
+            (
+                0,
+                "Q.Rectangle.nowhere",
+                Some("Rectangle attaches nothing, so no nowhere"),
+            ),
+            // What a type attaches, one built on it does not.
+            (
+                0,
+                "Q.TreeView.isCurrentItem",
+                Some(
+                    "TreeView attaches nothing, so no isCurrentItem, but Q.ListView.isCurrentItem",
+                ),
+            ),
+            (
+                0,
+                "Q.TreeView.onViewChanged",
+                Some(
+                    "TreeView attaches nothing, so no signal viewChanged of onViewChanged, \
+                     but Q.ListView.onViewChanged",
+                ),
+            ),
+            (
+                0,
+                "Q.TreeView.nowhere",
+                Some("TreeView attaches nothing, so no nowhere"),
+            ),
+            // The first name is the one that is not there, and is no
+            // handler with another after it, whatever the last one is.
+            (
+                0,
+                "Q.TreeView.nowhere.onClicked",
+                Some("TreeView attaches nothing, so no nowhere"),
+            ),
+            (
+                0,
+                "Q.TreeView.onClicked.nowhere",
+                Some("TreeView attaches nothing, so no onClicked"),
+            ),
+            // It attaches what the runtime does not build, which is not
+            // the same as nothing.
+            (0, "Q.StackLayout.isCurrentItem", None),
+            (0, "Q.StackLayout.onIsCurrentItemChanged", None),
+            // Not all of what it has is described, so what it attaches is
+            // not known to be nothing. Nothing was told of it either before
+            // a type that attaches nothing was: this holds only that the
+            // walk asks `members_known`.
+            (0, "Q.Loose.nowhere", None),
         ] {
             assert_eq!(missing(object, path).as_deref(), said, "{path}");
         }

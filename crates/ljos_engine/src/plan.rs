@@ -16,6 +16,7 @@ use ljos_ir::{CompiledFile, Members};
 
 use crate::engine::Engine;
 use crate::ids::{ObjectId, PropIndex};
+use crate::incubator::Instance;
 use crate::meta::{MetaObject, MetaRef, PropertyFlags};
 
 /// One name of one place, linked to a property index.
@@ -202,15 +203,42 @@ impl Engine {
         slot.link(&meta, find)
     }
 
-    /// The property a script finds by `name` on `obj`, through `slot`;
-    /// none where the name is a function's or a signal's.
+    /// [`Engine::linked`] for what code of `inst` finds, which `find` is
+    /// given the level of ([`Instance::level`]). The place may meet the
+    /// instance's own root one time and another object of its type the
+    /// next, so nothing is kept for a type the two differ on.
+    pub(crate) fn linked_from(
+        &self,
+        inst: &Instance,
+        obj: ObjectId,
+        slot: &Slot,
+        find: impl FnOnce(&MetaObject, Option<&MetaObject>) -> Option<PropIndex>,
+    ) -> Option<PropIndex> {
+        let mut seen = None;
+        let linked = self.linked(obj, slot, |m| {
+            let found = find(m, inst.level(obj, m));
+            if m.shadowed().is_empty() {
+                found
+            } else {
+                seen = found;
+                None
+            }
+        });
+        linked.or(seen)
+    }
+
+    /// The property code of `inst` finds by `name` on `obj`, through
+    /// `slot`; none where the name is a function's or a signal's.
     pub(crate) fn linked_property(
         &self,
+        inst: &Instance,
         obj: ObjectId,
         slot: &Slot,
         name: &str,
     ) -> Option<PropIndex> {
-        self.linked(obj, slot, |m| m.member(name)?.property())
+        self.linked_from(inst, obj, slot, |m, level| {
+            m.member_seen(level, name)?.property()
+        })
     }
 
     /// The flags of property `prop` of `obj`; empty for a dead object.
@@ -225,9 +253,15 @@ impl Engine {
 
     /// Whether `path` is one step to a group of `obj`'s own, through
     /// `head`: a group (`anchors`) and not an alias of one elsewhere.
-    pub(crate) fn own_group(&self, obj: ObjectId, path: &[ljos_ir::Text], head: &Slot) -> bool {
+    pub(crate) fn own_group(
+        &self,
+        inst: &Instance,
+        obj: ObjectId,
+        path: &[ljos_ir::Text],
+        head: &Slot,
+    ) -> bool {
         let [name] = path else { return false };
-        let found = self.linked(obj, head, |m| m.property_index(name));
+        let found = self.linked(obj, head, |m| m.property_seen(inst.level(obj, m), name));
         found.is_some_and(|p| {
             let f = self.property_flags(obj, p);
             f.contains(PropertyFlags::GROUP) && !f.contains(PropertyFlags::ALIAS)

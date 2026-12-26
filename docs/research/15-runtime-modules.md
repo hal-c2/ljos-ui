@@ -12,8 +12,10 @@ does not ask whether to build it. It asks how:
 - in what order to build it.
 
 Static linking with tree shaking ([14-tree-shaking.md](14-tree-shaking.md))
-stays as a build choice. Every number here comes from a run on this machine,
-with the commands in the appendix. Cited facts name their source.
+stays as a build choice. [Note 17](17-size-tiers.md) says which size tiers
+use which, and has an issue for each step here that is not built. Every number
+here comes from a run on this machine, with the commands in the appendix.
+Cited facts name their source.
 
 ## The answer in one table
 

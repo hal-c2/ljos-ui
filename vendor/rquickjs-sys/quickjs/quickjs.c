@@ -349,6 +349,10 @@ typedef struct JSClass {
        -1 for a name it does not (JS_SetClassOwnFlags). NULL for a class
        that leaves it to get_own_property. */
     int (*own_flags)(JSContext *ctx, JSValueConst obj, JSAtom prop);
+    /* Ljós: what an object of the class is as the `this` of a script's
+       function (JS_SetClassThis). NULL for a class whose objects are
+       themselves. */
+    JSValue (*as_this)(JSContext *ctx, JSValueConst obj);
 } JSClass;
 
 struct JSRuntime {
@@ -4543,6 +4547,7 @@ static int JS_NewClass1(JSRuntime *rt, JSClassID class_id,
     cl->call = class_def->call;
     cl->exotic = class_def->exotic;
     cl->own_flags = NULL; /* Ljós */
+    cl->as_this = NULL; /* Ljós */
     return 0;
 }
 
@@ -4579,6 +4584,33 @@ void JS_SetClassOwnFlags(JSRuntime *rt, JSClassID class_id,
 {
     assert(JS_IsRegisteredClass(rt, class_id));
     rt->class_array[class_id].own_flags = own_flags;
+}
+
+/* Ljós: makes a function called on an object of a registered exotic class
+   have what `as_this` gives as its `this`: a reference of its own, or an
+   exception. */
+void JS_SetClassThis(JSRuntime *rt, JSClassID class_id,
+                     JSValue (*as_this)(JSContext *ctx, JSValueConst obj));
+void JS_SetClassThis(JSRuntime *rt, JSClassID class_id,
+                     JSValue (*as_this)(JSContext *ctx, JSValueConst obj))
+{
+    assert(JS_IsRegisteredClass(rt, class_id));
+    rt->class_array[class_id].as_this = as_this;
+}
+
+/* Ljós: the class that answers for `this_obj` as a `this`, or NULL. */
+static inline const JSClass *js_class_with_this(JSContext *ctx, JSValueConst this_obj)
+{
+    const JSObject *p;
+    const JSClass *cl;
+
+    if (JS_VALUE_GET_TAG(this_obj) != JS_TAG_OBJECT)
+        return NULL;
+    p = JS_VALUE_GET_OBJ(this_obj);
+    if (likely(!p->is_exotic) || p->fast_array)
+        return NULL;
+    cl = &ctx->rt->class_array[p->class_id];
+    return cl->as_this ? cl : NULL;
 }
 
 /* Ljós: the flags p's class gives its own property `prop`, or -1. */
@@ -18853,7 +18885,18 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
                     }
                 } else {
                 normal_this:
-                    val = js_dup(this_obj);
+                    {
+                        /* Ljós: JS_SetClassThis */
+                        const JSClass *cl = js_class_with_this(ctx, this_obj);
+                        if (unlikely(cl)) {
+                            sf->cur_pc = pc;
+                            val = cl->as_this(ctx, this_obj);
+                            if (unlikely(JS_IsException(val)))
+                                goto exception;
+                        } else {
+                            val = js_dup(this_obj);
+                        }
+                    }
                 }
                 *sp++ = val;
             }

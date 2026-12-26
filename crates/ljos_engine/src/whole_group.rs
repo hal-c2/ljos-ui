@@ -25,6 +25,7 @@ use ljos_reactive::{NodeId, Provenance, WriteKind};
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
+use crate::incubator::Instance;
 use crate::meta::{PropertyFlags, Reset};
 use crate::types::ConvertError;
 use crate::value::Value;
@@ -185,8 +186,10 @@ impl Engine {
     /// A group inside a group (`palette.active`) given another such group
     /// is given the source's group of its own name: qml6 gives
     /// `palette.disabled: a.palette.active` the disabled colours of `a`.
+    /// `from`: the instance whose code names the source's group, if any.
     pub(crate) fn assign_group(
         &self,
+        from: Option<&Instance>,
         obj: ObjectId,
         root: PropIndex,
         src: ObjectId,
@@ -199,17 +202,17 @@ impl Engine {
         };
         // An object of the group's type is the outer group itself.
         let whole_object = prefix.is_empty();
-        let prefix = self.same_named_group(src, prefix, &name);
+        let prefix = self.same_named_group(from, src, prefix, &name);
         let outer_of = |member: &str| {
             let (inner, leaf) = member.rsplit_once('.')?;
-            if !(inner.contains('.') || whole_object) || !self.is_group_named(src, inner) {
+            if !(inner.contains('.') || whole_object) || !self.is_group_named(from, src, inner) {
                 return None;
             }
             let outer = match inner.rsplit_once('.') {
                 Some((parent, _)) => format!("{parent}.{leaf}"),
                 None => leaf.to_owned(),
             };
-            self.property_index(src, &outer).ok()
+            self.property_from(from, src, &outer).ok()
         };
         let pairs: Pairs = members
             .into_iter()
@@ -222,7 +225,7 @@ impl Engine {
                 } else {
                     outer_of(&member)
                 };
-                (to, self.property_index(src, &member).ok(), outer)
+                (to, self.property_from(from, src, &member).ok(), outer)
             })
             .collect();
         if pairs.iter().all(|(_, from, _)| from.is_none()) {
@@ -253,7 +256,13 @@ impl Engine {
 
     /// `prefix` of a group inside a group of `src`, as the group of that
     /// same group named as the last part of `target`, where there is one.
-    fn same_named_group(&self, src: ObjectId, prefix: &str, target: &str) -> String {
+    fn same_named_group(
+        &self,
+        from: Option<&Instance>,
+        src: ObjectId,
+        prefix: &str,
+        target: &str,
+    ) -> String {
         let group = prefix.trim_end_matches('.');
         let (Some((_, own)), false) = (target.rsplit_once('.'), group.is_empty()) else {
             return prefix.to_owned();
@@ -264,7 +273,7 @@ impl Engine {
         } else {
             format!("{parent}.{own}")
         };
-        if self.is_group_named(src, group) && self.is_group_named(src, &candidate) {
+        if self.is_group_named(from, src, group) && self.is_group_named(from, src, &candidate) {
             format!("{candidate}.")
         } else {
             prefix.to_owned()
@@ -272,8 +281,8 @@ impl Engine {
     }
 
     /// Whether `obj` has a group named `name`.
-    fn is_group_named(&self, obj: ObjectId, name: &str) -> bool {
-        let Ok(p) = self.property_index(obj, name) else {
+    fn is_group_named(&self, from: Option<&Instance>, obj: ObjectId, name: &str) -> bool {
+        let Ok(p) = self.property_from(from, obj, name) else {
             return false;
         };
         self.meta_of(obj)

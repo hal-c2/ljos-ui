@@ -250,12 +250,11 @@ fn watchdog() -> &'static Watchdog {
 impl Watchdog {
     fn start(&'static self) {
         self.thread.get_or_init(|| {
+            // The first turn watched may be the app's work.
+            let _work = ljos_runtime::RuntimeWork::begin();
             std::thread::Builder::new()
                 .name("ljos-turn-watchdog".into())
-                .spawn(move || {
-                    ljos_runtime::runtime_thread();
-                    self.run()
-                })
+                .spawn(move || self.run())
                 .expect("the watchdog thread starts")
                 .thread()
                 .clone()

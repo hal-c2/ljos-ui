@@ -280,7 +280,7 @@ pub struct Window {
     pub active_focus_item: Option<ObjectId>,
     /// Where the window's children are: the window itself, or for an
     /// `ApplicationWindow` the item between its header and its footer.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     #[ljos(skip)]
     pub(crate) inherit: Rc<InheritState>,
@@ -1554,7 +1554,7 @@ pub struct ApplicationWindow {
     pub content_children: LjosList,
 }
 
-const HOST: Host = Host {
+pub(crate) const HOST: Host = Host {
     content_item: Window::CONTENT_ITEM.index,
     content_data: ApplicationWindow::CONTENT_DATA.index,
     content_children: ApplicationWindow::CONTENT_CHILDREN.index,

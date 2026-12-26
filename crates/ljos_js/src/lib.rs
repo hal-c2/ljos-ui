@@ -60,8 +60,8 @@ pub use host::{
     ModuleHandle, OwnerUse, Pumped, Scope, Timing, describe_thrown,
 };
 pub use objects::{
-    HostError, HostObjects, HostTypeId, MethodDef, MethodFace, PlainValue, PropDef, SignalDef,
-    TypeDef,
+    HostError, HostObjects, HostTypeId, MethodDef, MethodFace, PlainValue, PropDef, Seen,
+    SignalDef, TypeDef,
 };
 pub use value::{JsRef, JsValue, ValueKind};
 

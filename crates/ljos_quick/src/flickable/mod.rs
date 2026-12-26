@@ -115,18 +115,19 @@ fn flickable_enums() -> EnumTable {
 pub struct Flickable {
     #[ljos(base)]
     pub item: Item,
-    #[ljos(notify)]
+    #[ljos(notify, change = position_changed)]
     pub content_x: f64,
-    #[ljos(notify)]
+    #[ljos(notify, change = position_changed)]
     pub content_y: f64,
     /// Negative: not given, and the content is as wide as the Flickable.
     #[ljos(notify)]
     pub content_width: f64,
     #[ljos(notify)]
     pub content_height: f64,
-    /// The item the children are on. Made when the first child arrives or
-    /// at completion, whichever is first.
-    #[ljos(notify, readonly)]
+    /// The item the children are on. Made when the first child arrives, when
+    /// the creator gives something through it, or at completion, whichever is
+    /// first.
+    #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     /// What was declared inside the Flickable. An `Item` goes onto the
     /// content item, anything else is a resource of the Flickable.
@@ -300,6 +301,13 @@ impl Default for FlickableVisibleArea {
 #[derive(Debug)]
 pub(crate) struct FlickState {
     content_item: Cell<Option<ObjectId>>,
+    /// Set at completion: from then on a move of the content item is a
+    /// move of the content ([`tie`]).
+    tied: Cell<bool>,
+    /// Where the content and its item last agreed that it is.
+    agreed: Cell<[f64; 2]>,
+    /// The position that the content item's own place gave, if one did.
+    from_item: Cell<[Option<f64>; 2]>,
     /// Set while `resizeContent` writes, so that the new size does not
     /// bring a position inside that the method is about to give.
     resizing: Cell<bool>,
@@ -323,6 +331,9 @@ impl Default for FlickState {
     fn default() -> Self {
         Self {
             content_item: Cell::new(None),
+            tied: Cell::new(false),
+            agreed: Cell::new([0.0; 2]),
+            from_item: Cell::new([None; 2]),
             resizing: Cell::new(false),
             wheel_moving: Cell::new([false; 2]),
             drag_moving: Cell::new([false; 2]),
@@ -646,6 +657,122 @@ pub(crate) fn is_content_item(e: &Engine, item: ObjectId) -> bool {
     .unwrap_or(false)
 }
 
+/// Where an item is in one direction.
+fn place_prop(axis: usize) -> PropIndex {
+    if axis == X { Item::X } else { Item::Y }.index
+}
+
+/// Has the content item follow where the content is in one direction. It is
+/// the Flickable's to place and to size, so this is a value it computes and
+/// no assignment, until an author gives the item one ([`tie`]).
+fn follow_position(e: &Engine, f: ObjectId, ci: ObjectId, axis: usize) -> Result<(), EngineError> {
+    let position = dir(axis).position;
+    e.bind_following(ci, place_prop(axis), move |e| {
+        Value::Real(-num(e, f, position))
+    })
+}
+
+/// [`follow_position`] for how long the content is.
+fn follow_size(e: &Engine, f: ObjectId, ci: ObjectId, axis: usize) -> Result<(), EngineError> {
+    // An item is as long in a direction as a view is.
+    e.bind_following(ci, dir(axis).view, move |e| {
+        Value::Real(extent(e, f, &dir(axis)))
+    })
+}
+
+/// The content of `f` got a new size in one direction, and its item takes
+/// it, whatever size an author gave the item.
+fn resized(e: &Engine, f: ObjectId, st: &FlickState, axis: usize) {
+    if let Some(ci) = st.content_item.get().filter(|ci| e.is_alive(*ci))
+        && !e.is_following(ci, dir(axis).view)
+    {
+        warn(e, "contentItem", follow_size(e, f, ci, axis));
+    }
+}
+
+/// Brings the position of the content and the place of its item in step in
+/// one direction, whichever of the two moved. The item's place is the
+/// author's to give too (`contentItem.x: -20`, a `Behavior`, an animation),
+/// and that scrolls the view to wherever it says, past the bounds and
+/// between pixels as well. A position given later takes it back.
+fn tie(e: &Engine, f: ObjectId, st: &FlickState, axis: usize) {
+    let Some(ci) = st.content_item.get().filter(|ci| e.is_alive(*ci)) else {
+        return;
+    };
+    let at = num(e, f, dir(axis).position);
+    let place = num(e, ci, place_prop(axis));
+    let mut agreed = st.agreed.get();
+    // Where both moved, the position has the last word, as on Qt.
+    let scrolled = !Value::Real(at).change_equals(&Value::Real(agreed[axis]));
+    agreed[axis] = at;
+    if scrolled {
+        // Should it come back to where the item once was put, it was
+        // scrolled there.
+        let mut from_item = st.from_item.get();
+        from_item[axis] = None;
+        st.from_item.set(from_item);
+    }
+    if place == -at {
+        st.agreed.set(agreed);
+    } else if scrolled {
+        st.agreed.set(agreed);
+        if !e.is_following(ci, place_prop(axis)) {
+            warn(e, "contentItem", follow_position(e, f, ci, axis));
+        }
+    } else if place.is_finite() {
+        moved_by_item(e, f, st, axis, -place);
+    }
+}
+
+/// Puts the content where its item is in one direction.
+fn moved_by_item(e: &Engine, f: ObjectId, st: &FlickState, axis: usize, to: f64) {
+    let (mut agreed, mut from_item) = (st.agreed.get(), st.from_item.get());
+    agreed[axis] = to;
+    from_item[axis] = Some(to);
+    st.agreed.set(agreed);
+    st.from_item.set(from_item);
+    scroll_to(e, f, axis, to);
+}
+
+/// Whether the content is where its item was put, and not where something
+/// scrolled it to.
+pub(crate) fn placed_by_item(e: &Engine, f: ObjectId, axis: usize) -> bool {
+    state_of(e, f).is_some_and(|st| {
+        st.from_item.get()[axis] == Some(e.untrack(|| num(e, f, dir(axis).position)))
+    })
+}
+
+/// The change hook of `contentX` and `contentY`: the item is where the
+/// content is before anything hears that the content moved.
+fn position_changed(cx: &Cx<'_>, p: PropIndex) {
+    let (e, f) = (cx.engine, cx.this);
+    if let Some(st) = state_of(e, f)
+        && st.tied.get()
+    {
+        let axis = if p == dir(X).position { X } else { Y };
+        tie(e, f, &st, axis);
+    }
+}
+
+/// Which of the two places the content where the file gave its item a
+/// place, before the Flickable is complete: the item, unless the content
+/// starts after a margin or a binding says where it is.
+fn first_place(e: &Engine, f: ObjectId, st: &FlickState, ci: ObjectId, axis: usize) {
+    let (position, place) = (dir(axis).position, place_prop(axis));
+    if e.is_following(ci, place) {
+        return;
+    }
+    let margin = num(e, f, dir(axis).lead) != 0.0 && is_unset(e, f, position);
+    if margin || (e.is_bound(f, position) && !e.is_bound(ci, place)) {
+        warn(e, "contentItem", follow_position(e, f, ci, axis));
+        return;
+    }
+    let at = num(e, ci, place);
+    if at.is_finite() {
+        moved_by_item(e, f, st, axis, -at);
+    }
+}
+
 /// The item the children of `f` are on, made if it is not there yet.
 fn ensure_content_item(e: &Engine, f: ObjectId) -> Result<ObjectId, EngineError> {
     let st = e.with(f, |fl: &Flickable| fl.state.clone())?;
@@ -661,20 +788,10 @@ fn ensure_content_item(e: &Engine, f: ObjectId) -> Result<ObjectId, EngineError>
         Some(first) => tree::set_parent_item_before(e, ci, f, first).map(|_| ())?,
         None => tree::set_parent_item(e, ci, Some(f)).map(|_| ())?,
     }
-    // The content item is the Flickable's to place and to size, so these
-    // are values it computes, not assignments.
-    e.bind_computed(ci, Item::X.index, move |e| {
-        Value::Real(-num(e, f, Flickable::CONTENT_X.index))
-    })?;
-    e.bind_computed(ci, Item::Y.index, move |e| {
-        Value::Real(-num(e, f, Flickable::CONTENT_Y.index))
-    })?;
-    e.bind_computed(ci, Item::WIDTH.index, move |e| {
-        Value::Real(extent(e, f, &dir(X)))
-    })?;
-    e.bind_computed(ci, Item::HEIGHT.index, move |e| {
-        Value::Real(extent(e, f, &dir(Y)))
-    })?;
+    for axis in [X, Y] {
+        follow_position(e, f, ci, axis)?;
+        follow_size(e, f, ci, axis)?;
+    }
     e.set_internal(f, Flickable::CONTENT_ITEM, Some(ci))?;
     Ok(ci)
 }
@@ -843,10 +960,11 @@ impl Flickable {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        ensure_content_item(e, me)?;
+        let ci = ensure_content_item(e, me)?;
         let st = e.with(me, |f: &Flickable| f.state.clone())?;
         for axis in [X, Y] {
             let d = dir(axis);
+            e.untrack(|| first_place(e, me, &st, ci, axis));
             // Content starts after the margin unless a position was
             // declared. A margin that changes later moves nothing.
             let lead = e.untrack(|| num(e, me, d.lead));
@@ -860,6 +978,9 @@ impl Flickable {
             for p in [d.content, d.view] {
                 let st = st.clone();
                 e.watch(me, p, move |e, _| {
+                    if p == d.content || num(e, me, d.content) < 0.0 {
+                        resized(e, me, &st, axis);
+                    }
                     if !st.resizing.get() {
                         settle(e, me, axis);
                     }
@@ -867,7 +988,11 @@ impl Flickable {
             }
             // `pixelAligned`: the content rests on whole pixels, whoever
             // put it where it is. Content someone else moved stops moving.
+            // Neither where it was moved by its item, as on Qt.
             e.watch(me, d.position, move |e, _| {
+                if placed_by_item(e, me, axis) {
+                    return;
+                }
                 align(e, me, axis);
                 fling::moved(e, me, axis);
             })?;
@@ -877,8 +1002,19 @@ impl Flickable {
                 align(e, me, axis);
             }
         })?;
+        st.agreed
+            .set(e.untrack(|| [X, Y].map(|axis| num(e, me, dir(axis).position))));
+        st.tied.set(true);
         start_at_flags(e, me);
+        // The item moves whenever the content does, so listening to it here
+        // costs no effect of its own and no run more.
         e.effect_in(me, move |e| {
+            if let Some(ci) = st.content_item.get().filter(|ci| e.is_alive(*ci)) {
+                for axis in [X, Y] {
+                    num(e, ci, place_prop(axis));
+                }
+                e.untrack(|| [X, Y].map(|axis| tie(e, me, &st, axis)));
+            }
             for axis in [X, Y] {
                 let d = dir(axis);
                 let s = bounds(e, me, axis);
@@ -1013,6 +1149,16 @@ pub(crate) fn wheel_enabled(e: &Engine, f: ObjectId) -> bool {
 pub(crate) fn register(engine: &Engine) {
     let meta = MetaRef::Static(Flickable::static_meta());
     engine.register_type("QtQuick", Version::new(2, 15), meta.clone());
+    // On Qt a Flickable has its content item from the start, so a file may
+    // give it members before the Flickable has a child or is complete:
+    // `contentItem.z: 4`, or children through an alias of `contentItem.data`.
+    engine.register_made_when_reached(Flickable::static_meta(), |e, f, name| {
+        if name == "contentItem"
+            && let Err(err) = e.untrack(|| ensure_content_item(e, f))
+        {
+            e.warn(format!("contentItem: {err}"));
+        }
+    });
     crate::pointer_item::register_pointer_item(engine, meta.clone(), drag::hooks());
     wheel::register_wheel_item(engine, meta.clone(), wheel::hooks());
     crate::accessible::register_accessible_item(engine, meta, a11y::hooks());

@@ -1289,7 +1289,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
         let mut l7 = {
             let l5 = {
                 let l4 = l1.clone();
-                f.get(&l4, "length")?
+                f.script().get(&l4, "length")?
             };
             let l6 = rt::Value::Real(1.0_f64);
             f.bin(rt::BinaryOp::Sub, &l5, &l6)?
@@ -1306,7 +1306,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                     {
                         let l13 = {
                             let l12 = l3.clone();
-                            f.get(&l12, "length")?
+                            f.script().get(&l12, "length")?
                         };
                         let l14 = l2.clone();
                         f.bin(rt::BinaryOp::Lt, &l13, &l14)?
@@ -1323,7 +1323,7 @@ fn s0_f9(f: &rt::Frame<'_>, args: &[rt::Value]) -> Result<rt::Value, rt::Stop> {
                         let l18 = {
                             let l16 = l1.clone();
                             let l17 = l7.clone();
-                            f.index(&l16, &l17)?
+                            f.script().index(&l16, &l17)?
                         };
                         if rt::make::nullish(&l18) {
                             rt::Value::Real(0.0_f64)

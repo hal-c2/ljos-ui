@@ -211,7 +211,7 @@ pub struct ItemView {
     pub count: i32,
     #[ljos(notify)]
     pub current_index: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub current_item: Option<ObjectId>,
     #[ljos(notify)]
     pub key_navigation_wraps: bool,
@@ -233,11 +233,11 @@ pub struct ItemView {
     pub vertical_layout_direction: i32,
     #[ljos(notify, object = "Component")]
     pub header: Option<ObjectId>,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub header_item: Option<ObjectId>,
     #[ljos(notify, object = "Component")]
     pub footer: Option<ObjectId>,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub footer_item: Option<ObjectId>,
     #[ljos(notify)]
     pub populate: Option<ObjectId>,
@@ -257,7 +257,7 @@ pub struct ItemView {
     pub displaced: Option<ObjectId>,
     #[ljos(notify, object = "Component")]
     pub highlight: Option<ObjectId>,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub highlight_item: Option<ObjectId>,
     #[ljos(notify)]
     pub highlight_follows_current_item: bool,
@@ -839,7 +839,7 @@ impl ItemView {
     }
 
     /// `itemAt(x, y)`: the delegate shown at a point of the content.
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, x: f64, y: f64) -> Value {
         let (e, me) = (cx.engine, cx.this);
         position::index_at(e, me, x, y)
@@ -849,7 +849,7 @@ impl ItemView {
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
     /// has none now.
-    #[ljos(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)

@@ -401,7 +401,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                     #e::MethodDecl {
                         name: #qml_name,
                         params: #p::Vec::from([#((#names, #p::narrow(<#tys as #e::LjosValue>::type_tag(), #object))),*]),
-                        ret: #p::narrow(<#value_ty as #e::LjosValue>::type_tag(), #object),
+                        ret: #p::gives(<#value_ty as #e::LjosValue>::type_tag(), #object),
                         thunk: Self::#thunk,
                     }
                 });

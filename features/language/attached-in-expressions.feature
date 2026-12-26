@@ -168,3 +168,82 @@ Feature: Attached properties in expressions
       Then the property "distinct" of "root" is true
       And the property "row" of "root" is 3
       And the property "seen" of "root" is true
+
+  Rule: A type attaches only what it declares itself
+
+    # What `Layout` attaches is no part of the types built on it, though they have its members.
+    Scenario Outline: <type> does not attach what <attaching> does
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+        import Qt.labs.qmlmodels
+        Item {
+          objectName: "root"
+          property string its: typeof <type>.<member>
+          property string there: typeof <attaching>.<member>
+        }
+        """
+      Then the property "its" of "root" is "undefined"
+      And the property "there" of "root" is "<is>"
+
+      Examples:
+        | type                 | attaching  | member      | is       |
+        | RowLayout            | Layout     | fillWidth   | boolean  |
+        | ColumnLayout         | Layout     | fillWidth   | boolean  |
+        | GridLayout           | Layout     | fillWidth   | boolean  |
+        | StackLayout          | Layout     | fillWidth   | boolean  |
+        | Row                  | Positioner | isFirstItem | boolean  |
+        | TreeView             | TableView  | view        | object   |
+        | HorizontalHeaderView | TableView  | view        | object   |
+        | DelegateChooser      | Component  | completed   | function |
+
+    Scenario: A file attaches what the built type it is made from declares
+      Given the file "Rows.qml":
+        """qml
+        import QtQuick
+        ListView { }
+        """
+      And the file "MoreRows.qml":
+        """qml
+        Rows { }
+        """
+      And the file "Line.qml":
+        """qml
+        import QtQuick.Layouts
+        RowLayout { }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string rows: typeof Rows.isCurrentItem
+          property string more: typeof MoreRows.isCurrentItem
+          property string line: typeof Line.fillWidth
+        }
+        """
+      Then the property "rows" of "root" is "boolean"
+      And the property "more" of "root" is "boolean"
+      And the property "line" of "root" is "undefined"
+
+    Scenario: Nor does an object have it by the type's name, written or worked out as it runs
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import QtQuick.Layouts
+        Item {
+          objectName: "root"
+          property string key: "ScrollBar"
+          property var worked: ["Layout", "RowLayout", "ColumnLayout", "GridLayout", "StackLayout"].map(name => typeof first[name]?.fillWidth)
+          property var written: [typeof first.Layout?.fillWidth, typeof first.RowLayout?.fillWidth]
+          property bool styled: typeof flick[key].vertical === "object" && flick[key] === flick.ScrollBar
+          Item { id: first }
+          Flickable { id: flick }
+        }
+        """
+      Then the property "worked" of "root" is ["boolean", "undefined", "undefined", "undefined", "undefined"]
+      And the property "written" of "root" is ["boolean", "undefined"]
+      And the property "styled" of "root" is true

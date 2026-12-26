@@ -140,10 +140,8 @@ fn the_table_names_the_type_of_a_property_and_the_module_of_a_type() {
 }
 
 /// What a type is behind an import's name is in a file's IR, so Ljós's own
-/// description says it in both builds. Qt's table has `Row` attach what
-/// `Positioner` does (in Qt `Row.isFirstItem` is undefined all the same),
-/// has an object for `Easing`'s keys, and has a `BusyIndicator` of
-/// Universal's own.
+/// description says it in both builds. Qt's table has an object for
+/// `Easing`'s keys, and has a `BusyIndicator` of Universal's own.
 #[test]
 fn what_is_behind_an_import_is_the_same_with_either_table() {
     let qt = QtTypeOracle;
@@ -162,6 +160,19 @@ fn what_is_behind_an_import_is_the_same_with_either_table() {
     assert!(has("QtQuick", "Easing") && has("QtQml", "Easing"));
     assert!(has("QtQuick.Controls.Universal", "BusyIndicator"));
     assert!(has("QtQuick.Controls.Universal", "Tumbler"));
+}
+
+/// `RowLayout` attaches nothing in Qt. `StackLayout` attaches what Ljós does
+/// not build: only Qt's table knows of it, and Ljós's own says it is nothing.
+#[test]
+fn a_type_that_attaches_what_is_not_built_does_not_attach_nothing() {
+    let qt = QtTypeOracle;
+    let row = qt.module_type("QtQuick.Layouts", "RowLayout").unwrap();
+    assert!(qt.attached(row).is_none());
+    assert!(qt.attaches_nothing(row));
+    let stack = qt.module_type("QtQuick.Layouts", "StackLayout").unwrap();
+    assert!(qt.attached(stack).is_none());
+    assert_eq!(qt.attaches_nothing(stack), !qt_types::has_qt_table());
 }
 
 #[test]

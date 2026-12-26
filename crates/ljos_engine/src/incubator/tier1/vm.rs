@@ -13,7 +13,7 @@ use crate::float::FloatExt as _;
 use alloc::rc::{Rc, Weak};
 use alloc::string::ToString;
 
-use ljos_ir::{Arg, Binding, BindingKind, ExprId, Op, Tier1};
+use ljos_ir::{Arg, Binding, BindingKind, ExprId, Op, Reg, Tier1};
 use smallvec::SmallVec;
 
 use super::{
@@ -67,6 +67,14 @@ pub(crate) enum Member {
     Parent,
     /// A grouped property: the object itself stands for it.
     Group,
+}
+
+/// Where a program names a member: at which instruction, and off which
+/// register. No register for a step further along a path.
+#[derive(Clone, Copy)]
+struct Site {
+    at: usize,
+    reg: Option<Reg>,
 }
 
 impl Run<'_> {
@@ -127,7 +135,9 @@ impl Run<'_> {
                     path,
                     len,
                 } => {
-                    let v = self.get(&r[usize::from(obj)], usize::from(path), usize::from(len))?;
+                    let site = Site { at, reg: Some(obj) };
+                    let base = &r[usize::from(obj)];
+                    let v = self.get(site, base, usize::from(path), usize::from(len))?;
                     r[usize::from(dst)] = v;
                 }
                 Op::Index { dst, obj, index } => {
@@ -216,7 +226,7 @@ impl Run<'_> {
                     let Value::Object(o) = r[usize::from(obj)] else {
                         return None;
                     };
-                    self.guard(o, name, expr)?;
+                    self.guard(Site { at, reg: Some(obj) }, o, name, expr)?;
                 }
                 Op::Target {
                     dst,
@@ -227,7 +237,7 @@ impl Run<'_> {
                     let Value::Object(o) = r[usize::from(obj)] else {
                         return None;
                     };
-                    let (target, group) = self.target(o, name)?;
+                    let (target, group) = self.target(Site { at, reg: Some(obj) }, o, name)?;
                     r[usize::from(dst)] = Value::Object(target);
                     r[usize::from(grouped)] = Value::Bool(group);
                 }
@@ -245,12 +255,15 @@ impl Run<'_> {
                         // member of a value is the script's to do.
                         return None;
                     };
+                    let site = Site { at, reg: Some(obj) };
                     let p = match group {
                         Some((flag, _)) if matches!(r[usize::from(flag)], Value::Bool(true)) => {
                             let store = self.e.inner.store.borrow();
-                            writable_of(&store.objects.get(o)?.meta, self.p.grouped(at)?)
+                            let meta = &store.objects.get(o)?.meta;
+                            let level = self.level(site, o, meta)?;
+                            writable_of(meta, level, self.p.grouped(at)?)
                         }
-                        _ => self.writable(o, name),
+                        _ => self.writable(site, o, name),
                     }?;
                     let v = r[usize::from(val)].clone();
                     if has_js(&v) {
@@ -269,7 +282,8 @@ impl Run<'_> {
                         return None;
                     };
                     let from = usize::from(base);
-                    let v = self.invoke(o, name, &r[from..from + usize::from(count)])?;
+                    let site = Site { at, reg: Some(obj) };
+                    let v = self.invoke(site, o, name, &r[from..from + usize::from(count)])?;
                     r[usize::from(dst)] = v;
                 }
                 Op::Return { src } => {
@@ -343,6 +357,47 @@ impl Run<'_> {
         Some((self.inst.find(a.component)?, &a.arg))
     }
 
+    /// The parameter `site`'s register was loaded with: a register is used
+    /// again, so the last instruction that wrote it says.
+    fn loaded(&self, site: Site) -> Option<u16> {
+        let reg = site.reg?;
+        let before = self.t.code.get(..site.at)?;
+        match before.iter().rev().find(|op| written(op) == Some(reg))? {
+            Op::Param { param, .. } => Some(*param),
+            _ => None,
+        }
+    }
+
+    /// The type the code at `site` sees `o`, of the type `meta`, as: a file
+    /// goes on seeing its own properties where a derived one declares them
+    /// again ([`Instance::level`]). `Some(None)`: what everyone sees.
+    /// `None`: it cannot be told whose code reads.
+    #[allow(clippy::option_option)]
+    fn level<'m>(
+        &self,
+        site: Site,
+        o: ObjectId,
+        meta: &'m MetaObject,
+    ) -> Option<Option<&'m MetaObject>> {
+        if meta.shadowed().is_empty() {
+            return Some(None);
+        }
+        if let Some(n) = self.loaded(site) {
+            let reader = match self.b.params.get(usize::from(n)) {
+                Some(param) => self.inst.reader(param),
+                None => self.param_arg(n)?.0,
+            };
+            return Some(reader.level(o, meta));
+        }
+        // A step further on, in the binding's own code or in a function
+        // inlined there, which may be an outer component's.
+        let own = self.inst.level(o, meta);
+        let mut inlined = self.t.args.iter().map(|a| self.inst.find(a.component));
+        inlined
+            .all(|i| same_type(i.and_then(|i| i.level(o, meta)), own))
+            .then_some(own)
+    }
+
     /// Mirrors `Engine::arg_js`, for what has a value in a register.
     fn arg(&self, inst: &Instance, arg: &Arg) -> Option<Value> {
         let function = self.b.kind == BindingKind::Function;
@@ -371,14 +426,17 @@ impl Run<'_> {
     /// only JavaScript answers: a method, a signal, a name the object
     /// lacks. For a grouped property `pair` is the name of the property
     /// its member is (`border.width`).
-    fn member(&self, o: ObjectId, name: u16, pair: Option<&str>) -> Option<Member> {
+    fn member(&self, site: Site, o: ObjectId, name: u16, pair: Option<&str>) -> Option<Member> {
         let store = self.e.inner.store.borrow();
         let meta = &store.objects.get(o)?.meta;
+        if !meta.shadowed().is_empty() {
+            return member_of(meta, self.level(site, o, meta)?, self.name(name), pair);
+        }
         let key = Key::Member(pair.is_some());
         if let Some(Looked::Member(m)) = self.p.looked(name, meta, key) {
             return m;
         }
-        let m = member_of(meta, self.name(name), pair);
+        let m = member_of(meta, None, self.name(name), pair);
         self.p.keep(name, meta, key, Looked::Member(m));
         m
     }
@@ -406,7 +464,7 @@ impl Run<'_> {
     }
 
     /// `base.a.b.c`.
-    fn get(&self, base: &Value, path: usize, len: usize) -> Option<Value> {
+    fn get(&self, site: Site, base: &Value, path: usize, len: usize) -> Option<Value> {
         let names = self.t.names.get(path..path + len)?;
         let mut cur = base.clone();
         // The property `cur` was read from.
@@ -420,7 +478,11 @@ impl Run<'_> {
                     let pair = (i + 1 < names.len())
                         .then(|| self.p.pairs.get(path + i).map(|s| &**s))
                         .flatten();
-                    match self.member(*o, (path + i) as u16, pair)? {
+                    let site = Site {
+                        reg: site.reg.filter(|_| i == 0),
+                        ..site
+                    };
+                    match self.member(site, *o, (path + i) as u16, pair)? {
                         Member::Read(p) => {
                             from = Some((*o, p));
                             self.read(*o, p)?
@@ -465,8 +527,8 @@ impl Run<'_> {
 
     /// The object a write to `o.name.member` goes to, and whether `name`
     /// is a group of `o` (then the object is `o` itself).
-    fn target(&self, o: ObjectId, name: u16) -> Option<(ObjectId, bool)> {
-        match self.member(o, name, None)? {
+    fn target(&self, site: Site, o: ObjectId, name: u16) -> Option<(ObjectId, bool)> {
+        match self.member(site, o, name, None)? {
             Member::Group => Some((o, true)),
             Member::Read(p) | Member::Leaf(p) => match self.e.try_read(o, p) {
                 // A value type is written back whole, which JavaScript
@@ -479,26 +541,37 @@ impl Run<'_> {
     }
 
     /// The property a write to `o.name` goes to.
-    fn writable(&self, o: ObjectId, name: u16) -> Option<PropIndex> {
+    fn writable(&self, site: Site, o: ObjectId, name: u16) -> Option<PropIndex> {
         let store = self.e.inner.store.borrow();
         let meta = &store.objects.get(o)?.meta;
+        if !meta.shadowed().is_empty() {
+            return writable_of(meta, self.level(site, o, meta)?, self.name(name));
+        }
         if let Some(Looked::Write(p)) = self.p.looked(name, meta, Key::Write) {
             return p;
         }
-        let p = writable_of(meta, self.name(name));
+        let p = writable_of(meta, None, self.name(name));
         self.p.keep(name, meta, Key::Write, Looked::Write(p));
         p
     }
 
     /// The function of a script `o` has by the name `name`, as it is
     /// installed.
-    fn script_method(&self, o: ObjectId, name: u16) -> Option<(MethodIndex, Rc<MethodFn>)> {
+    fn script_method(
+        &self,
+        site: Site,
+        o: ObjectId,
+        name: u16,
+    ) -> Option<(MethodIndex, Rc<MethodFn>)> {
         let store = self.e.inner.store.borrow();
         let h = store.objects.get(o)?;
         let m = match self.p.looked(name, &h.meta, Key::Method) {
+            _ if !h.meta.shadowed().is_empty() => {
+                script_method_of(&h.meta, self.level(site, o, &h.meta)?, self.name(name))
+            }
             Some(Looked::Method(m)) => m,
             _ => {
-                let m = script_method_of(&h.meta, self.name(name));
+                let m = script_method_of(&h.meta, None, self.name(name));
                 self.p.keep(name, &h.meta, Key::Method, Looked::Method(m));
                 m
             }
@@ -517,13 +590,13 @@ impl Run<'_> {
     /// that writes nothing: the program's result. It reads what the JS
     /// function would read, in its order, so stopping in it is stopping
     /// here.
-    fn invoke(&self, o: ObjectId, name: u16, args: &[Value]) -> Option<Value> {
+    fn invoke(&self, site: Site, o: ObjectId, name: u16, args: &[Value]) -> Option<Value> {
         /// A function that calls itself goes on until JavaScript says so.
         const MAX_DEPTH: u8 = 8;
         if args.iter().any(has_js) {
             return None;
         }
-        let (m, f) = self.script_method(o, name)?;
+        let (m, f) = self.script_method(site, o, name)?;
         let (inst, expr) = {
             let methods = self.e.inner.tier1.methods.borrow();
             let rec = methods.get(&(o, m))?;
@@ -565,8 +638,8 @@ impl Run<'_> {
 
     /// Whether the function `o` has by `name` is `expr` of this file, the
     /// one whose body the program has in place of the call.
-    fn guard(&self, o: ObjectId, name: u16, expr: ExprId) -> Option<()> {
-        let (m, f) = self.script_method(o, name)?;
+    fn guard(&self, site: Site, o: ObjectId, name: u16, expr: ExprId) -> Option<()> {
+        let (m, f) = self.script_method(site, o, name)?;
         let methods = self.e.inner.tier1.methods.borrow();
         let rec = methods.get(&(o, m))?;
         let file = &self.inst.file;
@@ -578,6 +651,47 @@ impl Run<'_> {
             && rec.expr == expr
             && core::ptr::eq(rec.inst, callee);
         same.then_some(())
+    }
+}
+
+/// Whether two answers of [`Instance::level`] about one object are one.
+fn same_type(a: Option<&MetaObject>, b: Option<&MetaObject>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => core::ptr::eq(a, b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// The register `op` writes a new value to.
+fn written(op: &Op) -> Option<Reg> {
+    match *op {
+        Op::Const { dst, .. }
+        | Op::Move { dst, .. }
+        | Op::Param { dst, .. }
+        | Op::Local { dst, .. }
+        | Op::This { dst }
+        | Op::Get { dst, .. }
+        | Op::Index { dst, .. }
+        | Op::EnumKey { dst, .. }
+        | Op::QtKey { dst, .. }
+        | Op::Binary { dst, .. }
+        | Op::Unary { dst, .. }
+        | Op::Concat { dst, .. }
+        | Op::Array { dst, .. }
+        | Op::Call { dst, .. }
+        | Op::Target { dst, .. }
+        | Op::Invoke { dst, .. } => Some(dst),
+        Op::Pass { .. }
+        | Op::Jump { .. }
+        | Op::JumpIf { .. }
+        | Op::JumpIfNot { .. }
+        | Op::JumpIfNullish { .. }
+        | Op::Check { .. }
+        | Op::Nullish { .. }
+        | Op::Guard { .. }
+        | Op::Set { .. }
+        | Op::Return { .. } => None,
     }
 }
 
@@ -604,7 +718,7 @@ pub(in crate::incubator) fn resolve_arg(
             if function
                 && matches!(v, Some(Value::List(_)))
                 && let Some(o) = inst.resolve(*object)
-                && let Ok(p) = e.property_index(o, name)
+                && let Ok(p) = e.property_from(Some(inst.named_in(object.component)), o, name)
                 && e.script_list(o, p).is_some()
             {
                 return None;
@@ -646,12 +760,18 @@ pub(in crate::incubator) fn resolve_arg(
 }
 
 /// What [`Run::member`] finds of `name` on objects of the type `meta`
-/// describes.
-pub(crate) fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Option<Member> {
+/// describes, for code that sees them as `level`
+/// ([`MetaObject::member_seen`]).
+pub(crate) fn member_of(
+    meta: &MetaObject,
+    level: Option<&MetaObject>,
+    name: &str,
+    pair: Option<&str>,
+) -> Option<Member> {
     if name == "toString" || name == "destroy" {
         return None;
     }
-    let p = match meta.member(name) {
+    let p = match meta.member_seen(level, name) {
         Some(found) => found.property()?,
         None => return (name == "parent").then_some(Member::Parent),
     };
@@ -669,16 +789,25 @@ pub(crate) fn member_of(meta: &MetaObject, name: &str, pair: Option<&str>) -> Op
 }
 
 /// The property a write to the member `name` of objects of the type
-/// `meta` describes goes to.
-pub(crate) fn writable_of(meta: &MetaObject, name: &str) -> Option<PropIndex> {
-    let p = meta.member(name)?.property()?;
+/// `meta` describes goes to, made by code that sees them as `level`.
+pub(crate) fn writable_of(
+    meta: &MetaObject,
+    level: Option<&MetaObject>,
+    name: &str,
+) -> Option<PropIndex> {
+    let p = meta.member_seen(level, name)?.property()?;
     (!meta.property(p)?.flags.contains(PropertyFlags::GROUP)).then_some(p)
 }
 
 /// The method of a script that objects of the type `meta` describes have
-/// by `name`: not one a property or a signal hides, nor a native method.
-pub(super) fn script_method_of(meta: &MetaObject, name: &str) -> Option<MethodIndex> {
-    let Some(MemberIndex::Method(m)) = meta.member(name) else {
+/// by `name` for code that sees them as `level`: not one a property or a
+/// signal hides, nor a native method.
+pub(super) fn script_method_of(
+    meta: &MetaObject,
+    level: Option<&MetaObject>,
+    name: &str,
+) -> Option<MethodIndex> {
+    let Some(MemberIndex::Method(m)) = meta.member_seen(level, name) else {
         return None;
     };
     meta.method(m)?.thunk.is_none().then_some(m)

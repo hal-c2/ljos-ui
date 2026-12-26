@@ -460,6 +460,250 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 4 errors
         """
 
+    # TypeScript 7.0.2: TS2322 at 16:42, 17:41, 20:50; TS2339 at 18:44, 19:44; TS2554 at 21:52. The
+    # other lines are accepted.
+    Scenario: Every value but undefined has the members of JavaScript's Object
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Row = { a: number }
+        export const text = (r: Row): string => r.toString()
+        export const keyed = (r: Row): string => r["toString"]()
+        export const owns = (r: Row): boolean => r.hasOwnProperty("a")
+        export const made = (r: Row): string => r.constructor.name
+        export const map = (m: Map<string, number>): string => m.toString()
+        export const later = (p: Promise<number>): boolean => p.hasOwnProperty("a")
+        export const bytes = (b: Uint8Array): string => b.toString()
+        export const sum = (): string => Math.toString()
+        export const digits = (n: number): boolean => n.hasOwnProperty("a")
+        export const either = (r: Row | number[]): string => r.toString()
+        export const list = (l: number[]): string => l.toString()
+        export const wide = (o: object): string => o.toString()
+        export const empty = (o: {}): string => o.toString()
+        export const generic = <T extends Row>(t: T): string => t.toString()
+        export const wrong = (r: Row): number => r.toString()
+        export const flag = (r: Row): number => r.hasOwnProperty("a")
+        export const none = (r: Row): unknown => r.toFixed
+        export const bare = <T>(t: T): string => t.toString()
+        export const same = (n: "a" | "b"): "a" | "b" => n.valueOf()
+        export const many = (r: Row): string => r.toString(1)
+        export const mine = (r: { toString: number }): number => r.toString
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:16:42: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:17:41: error: this function returns a number; this gives it a boolean [ts-assign-type]
+        objects.ts:18:44: error: `toFixed` has no type: `{ a: number }` has no member of that name [ts-no-any]
+        objects.ts:19:44: error: `toString` has no type: a `T` has no member of that name [ts-no-any]
+        objects.ts:20:50: error: this function returns `"a" | "b"`; this gives it `string` [ts-assign-type]
+        objects.ts:21:52: error: this call takes 0 arguments, and is given 1 [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 10:62, 11:72, 12:66, 13:86; TS2353 at 14:60. The other lines are
+    # accepted.
+    Scenario: What wants a member of JavaScript's Object takes every value that has it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Row = { a: 1 }
+        export const text = (r: Row): { toString: () => string } => r
+        export const both = (r: Row): { toString: () => string; a: number } => r
+        export const owns = (r: { o: Row }): { o: { hasOwnProperty(k: string): boolean } } => r
+        export const list = (r: Row[]): readonly { toString(): string }[] => r
+        export const wide = (r: { o: object }): { o: { toString(): string } } => r
+        export const index = (r: { [k: string]: number }): { toString: () => string } => r
+        export const digits = (n: { n: number }): { n: { valueOf: () => number } } => n
+        export const empty = (): { toString: () => string } => ({})
+        export const wrong = (r: Row): { toString: () => number } => r
+        export const nested = (r: { o: Row }): { o: { valueOf(): string } } => r
+        export const letters = (s: string): { valueOf: () => number } => s
+        export const maybe = (r: { toString?: () => string }): { toString: () => string } => r
+        export const excess = (): { toString: () => string } => ({ a: 1 })
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:10:62: error: this function returns `{ toString: () => number }`; this gives it `{ a: 1 }`, whose `toString` is `() => string`, not `() => number` [ts-assign-type]
+        objects.ts:11:72: error: this function returns `{ o: { valueOf: () => string } }`; this gives it `{ o: { a: 1 } }`, whose `o` is `{ a: 1 }`, not `{ valueOf: () => string }` [ts-assign-type]
+        objects.ts:12:66: error: this function returns `{ valueOf: () => number }`; this gives it a string [ts-assign-type]
+        objects.ts:13:86: error: this function returns `{ toString: () => string }`; this gives it `{ toString?: () => string }` [ts-assign-type]
+        objects.ts:14:60: error: this function returns `{ toString: () => string }`, which has no `a` [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript 7.0.2: TS7053 at 2:43, 4:44, 5:53, 8:47, 10:46, 14:55, 16:35, 19:45, 20:60, 21:68;
+    # TS2322 at 3:42, 6:67, 12:59, 17:33, 18:49, 22:65; TS7052 at 11:57. The other lines are accepted.
+    Scenario: A name in brackets is held to the members of a function, a primitive and a value of the library's
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Call = (a: string) => boolean
+        export const none = (f: Call): unknown => f["c"]
+        export const size = (f: Call): string => f["length"]
+        export const place = (f: Call): unknown => f[0]
+        export const any = (f: Call, k: string): unknown => f[k]
+        export const either = (f: Call, k: "length" | "name"): boolean => f[k]
+        export const bound = (f: Call): unknown => f["call"]
+        export const digits = (n: number): unknown => n["c"]
+        export const fixed = (n: number): string => n["toFixed"](1)
+        export const flag = (b: boolean): unknown => b["c"]
+        export const map = (m: Map<string, number>): unknown => m["c"]
+        export const mapped = (m: Map<string, number>): string => m["size"]
+        export const got = (m: Map<string, number>): number | undefined => m["get"]("a")
+        export const later = (p: Promise<number>): unknown => p["c"]
+        export const then = (p: Promise<number>): unknown => p["then"]
+        export const sum = (): unknown => Math["c"]
+        export const pi = (): string => Math["PI"]
+        export const bytes = (b: Uint8Array): string => b[0]
+        export const wide = (o: object): unknown => o["c"]
+        export const mixed = (f: Call | { c: number }): unknown => f["c"]
+        export const generic = <T extends { a: number }>(t: T): unknown => t["c"]
+        export const known = <T extends { a: number }>(t: T): string => t["a"]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:43: error: `f["c"]` has no type: `(a: string) => boolean` has no member `c` [ts-no-any]
+        objects.ts:3:42: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:4:44: error: `f[0]` has no type: `(a: string) => boolean` has no member `0` [ts-no-any]
+        objects.ts:5:53: error: `f[k]` has no type: `(a: string) => boolean` has no index signature of string keys [ts-no-any]
+        objects.ts:6:67: error: this function returns a boolean; this gives it a string or a number [ts-assign-type]
+        objects.ts:8:47: error: `n["c"]` has no type: `number` has no member `c` [ts-no-any]
+        objects.ts:10:46: error: `b["c"]` has no type: `boolean` has no member `c` [ts-no-any]
+        objects.ts:11:57: error: `m["c"]` has no type: `Map<string, number>` has no member `c` [ts-no-any]
+        objects.ts:12:59: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:14:55: error: `p["c"]` has no type: `Promise<number>` has no member `c` [ts-no-any]
+        objects.ts:16:35: error: `Math["c"]` has no type: `Math` has no member `c` [ts-no-any]
+        objects.ts:17:33: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:18:49: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        objects.ts:19:45: error: `o["c"]` has no type: `object` has no member `c` [ts-no-any]
+        objects.ts:20:60: error: `f["c"]` has no type: `(a: string) => boolean` has no member `c` [ts-no-any]
+        objects.ts:21:68: error: `t["c"]` has no type: `{ a: number }` has no member `c`, nor an index signature of its keys [ts-no-any]
+        objects.ts:22:65: error: this function returns a string; this gives it a number [ts-assign-type]
+        2 files, 17 errors, 0 warnings
+        ljos: 17 errors
+        """
+
+    # TypeScript 7.0.2: TS2540 at 2:5, 3:5, 4:5, 5:5, 6:5, 8:5; TS2542 at 7:3; TS7015 at 13:5;
+    # TS7053 at 14:3; TS2322 at 18:3. The other lines are accepted.
+    Scenario: A member the language keeps readonly is not written, by its name or by its name in brackets
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function put(f: () => void, m: Map<string, number>, s: string, l: readonly number[]): void {
+          f["name"] = "a"
+          f.name = "a"
+          m["size"] = 1
+          m.size = 1
+          s["length"] = 1
+          s[0] = "a"
+          l["length"] = 1
+        }
+        export function grow(l: number[], k: string, f: () => void): void {
+          l["length"] = 1
+          l.length = 0
+          l[k] = 1
+          f["c"] = 1
+        }
+        export function set<T extends { a: number }>(t: T): void {
+          t["a"] = 1
+          t["a"] = "x"
+        }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:5: error: `f["name"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:3:5: error: `name` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:4:5: error: `m["size"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:5:5: error: `size` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:6:5: error: `s["length"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:7:3: error: `s` is a string: build a new string rather than change it [ts-readonly]
+        objects.ts:8:5: error: `l["length"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:13:5: error: `l[k]` has no type: `number[]` has no index signature of string keys; index it by a number [ts-no-any]
+        objects.ts:14:3: error: `f["c"]` has no type: `() => void` has no member `c` [ts-no-any]
+        objects.ts:18:3: error: `t["a"]` is a number; this gives it a string [ts-assign-type]
+        2 files, 10 errors, 0 warnings
+        ljos: 10 errors
+        """
+
+    # TypeScript 7.0.2: TS2540 at 1:47, 2:51, 3:48, 4:70, 5:56, 6:49, 7:46 and 8:48. Line 9 is accepted.
+    Scenario: A member the platform's classes keep readonly is not written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function status(r: Response): void { r.status = 1 }
+        export function aborted(s: AbortSignal): void { s.aborted = true }
+        export function size(b: ArrayBuffer): void { b.byteLength = 0 }
+        export function signal(c: AbortController, s: AbortSignal): void { c.signal = s }
+        export function disposed(s: DisposableStack): void { s.disposed = true }
+        export function length(b: Uint8Array): void { b.length = 0 }
+        export function named(r: Response): void { r["status"] = 1 }
+        export function counted(r: Response): void { r.status++ }
+        export function heard(s: AbortSignal, f: () => void): void { s.onabort = f }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:47: error: `status` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:2:51: error: `aborted` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:3:48: error: `byteLength` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:4:70: error: `signal` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:5:56: error: `disposed` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:6:49: error: `length` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:7:46: error: `r["status"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:8:48: error: `status` is readonly: a script reads it and never writes it [ts-readonly]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+    # TypeScript 7.0.2: TS2540 at 1:35, 2:39, 3:38 and 4:42, TS2322 at 5:14.
+    Scenario: A constant of Math or Number is not written
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function pi(): void { Math.PI = 1 }
+        export function most(): void { Number.MAX_VALUE = 1 }
+        export function named(): void { Math["PI"] = 1 }
+        export function counted(): void { Number.EPSILON += 1 }
+        export const read: string = Math.PI
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:35: error: `PI` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:2:39: error: `MAX_VALUE` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:3:38: error: `Math["PI"]` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:4:42: error: `EPSILON` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:5:14: error: `read` is a string; this gives it a number [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 4:14, TS2769 at 5:49. The other lines are accepted.
+    Scenario: A number is written in the locales a script names
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const price: string = (5).toLocaleString("en-US")
+        export const none: string = (5).toLocaleString()
+        export const either: string = (5).toLocaleString(["is-IS", "en-US"])
+        export const wrong: number = (5).toLocaleString("en-US")
+        export const given: string = (5).toLocaleString(5)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:4:14: error: `wrong` is a number; this gives it a string [ts-assign-type]
+        objects.ts:5:49: error: `locales` is a string or a readonly string[]; this gives it a number [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
   Rule: A library type over a call's type parameter is the type a call puts in its place
 
     # TypeScript: TS2322 at 4, 11 and 20, TS2741 at 5, 7 and 13, TS2540 at 16; 3, 6, 8, 10, 15, 19

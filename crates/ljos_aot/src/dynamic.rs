@@ -15,7 +15,9 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, Stmt, UnaryOp};
-use ljos_ir::{Arg, Binding, BindingKind, CompiledFile, ExprId, ImportSource, Resolved, TypeRef};
+use ljos_ir::{
+    Arg, Binding, BindingKind, CompiledFile, ExprId, ImportSource, Param, Resolved, TypeRef,
+};
 
 use crate::{no, number};
 
@@ -322,10 +324,11 @@ enum Ret {
     },
 }
 
-/// A member read as code: a value of its own, or the base it is read from.
+/// A member read as code: a value of its own, or the base it is read from
+/// and what it is read through ([`Dyn::through`]).
 enum Read {
     Value(String),
-    Of(String),
+    Of(String, String),
 }
 
 /// What code looks into while it runs more (`Dyn::looked_into`): `lets`
@@ -476,6 +479,30 @@ impl<'p> Dyn<'p> {
             .enumerate()
             .find(|(_, p)| p.name == name)
             .map(|(i, p)| (i, &p.arg))
+    }
+
+    /// What a member of `base` is read, written and called through: which
+    /// property a name means depends on whose code has it. A name found on
+    /// an outer component's root is that component's, and a script is no
+    /// component's.
+    fn through(&self, base: &Expr) -> String {
+        if self.script.is_some() {
+            return "f.script()".into();
+        }
+        let found = match base {
+            Expr::Name(b) if self.lookup(b).is_none() => {
+                let param =
+                    (self.binding).and_then(|binding| binding.params.iter().find(|p| p.name == *b));
+                param.and_then(Param::found_on)
+            }
+            _ => None,
+        };
+        match (found, self.binding) {
+            (Some(at), Some(binding)) if crate::outer_root(binding, at) => {
+                format!("f.own({})", at.component.0)
+            }
+            _ => "f".into(),
+        }
     }
 
     /// Whether `base` is one of the file's objects: an id, a singleton or
@@ -798,13 +825,16 @@ impl<'p> Dyn<'p> {
             Expr::Member(base, name) => self.member(base, name)?,
             Expr::Index(base, index) => {
                 let Looked { lets, value, check } = self.looked_into(base)?;
+                // A key that is a text is a member's name.
+                let through = self.through(base);
                 let i = self.expr(index, true)?;
                 let (x, y) = (self.local(), self.local());
                 if lets.is_empty() {
-                    format!("{{ let {x} = {value}; let {y} = {i}; f.index(&{x}, &{y})? }}")
+                    format!("{{ let {x} = {value}; let {y} = {i}; {through}.index(&{x}, &{y})? }}")
                 } else {
                     format!(
-                        "{{ {lets}let {y} = {i}; let {x} = f.index(&{value}, &{y})?; {check}{x} }}"
+                        "{{ {lets}let {y} = {i}; let {x} = {through}.index(&{value}, &{y})?; \
+                         {check}{x} }}"
                     )
                 }
             }
@@ -1006,11 +1036,11 @@ impl<'p> Dyn<'p> {
         };
         Ok(match self.member_read(base, name)? {
             Read::Value(v) => plain(v),
-            Read::Of(b) => {
+            Read::Of(b, f) => {
                 let (x, y, k) = (self.local(), self.local(), self.local());
                 Looked {
                     lets: format!(
-                        "let ({x}, {k}) = {{ let {y} = {b}; f.look(&{y}, {name:?})? }};\n"
+                        "let ({x}, {k}) = {{ let {y} = {b}; {f}.look(&{y}, {name:?})? }};\n"
                     ),
                     value: x,
                     check: format!("f.still({k})?;\n"),
@@ -1023,9 +1053,9 @@ impl<'p> Dyn<'p> {
     fn member_as(&mut self, base: &'p Expr, name: &str, read: &str) -> Result<String, Refused> {
         Ok(match self.member_read(base, name)? {
             Read::Value(v) => v,
-            Read::Of(b) => {
+            Read::Of(b, f) => {
                 let x = self.local();
-                format!("{{ let {x} = {b}; f.{read}(&{x}, {name:?})? }}")
+                format!("{{ let {x} = {b}; {f}.{read}(&{x}, {name:?})? }}")
             }
         })
     }
@@ -1076,7 +1106,8 @@ impl<'p> Dyn<'p> {
                 "{{ let {x} = {object}; f.get(&{x}, {name:?})? }}"
             )));
         }
-        Ok(Read::Of(self.peeked(base)?))
+        let through = self.through(base);
+        Ok(Read::Of(self.peeked(base)?, through))
     }
 
     /// `__ljos_vt(object, "name")` and `__ljos_vl(now, put)`, what the
@@ -1094,9 +1125,12 @@ impl<'p> Dyn<'p> {
         }
         match (f.as_str(), &args[..]) {
             ("__ljos_vt", [object, Expr::String(name)]) => {
+                let f = self.through(object);
                 let o = self.object(object)?;
                 let x = self.local();
-                Ok(Some(format!("{{ let {x} = {o}; f.get(&{x}, {name:?})? }}")))
+                Ok(Some(format!(
+                    "{{ let {x} = {o}; {f}.get(&{x}, {name:?})? }}"
+                )))
             }
             ("__ljos_vl", [now, _]) => Ok(Some(self.expr(now, true)?)),
             _ => Ok(None),
@@ -1350,6 +1384,7 @@ impl<'p> Dyn<'p> {
                 "{{ let {x} = {object}; {lets}f.call(&{x}, {method:?}, &[{names}], {used})? }}"
             ));
         }
+        let f = self.through(base);
         let Looked {
             lets: look,
             value: r,
@@ -1362,11 +1397,11 @@ impl<'p> Dyn<'p> {
         // over again) once anything it ran has had an effect.
         if look.is_empty() {
             return Ok(format!(
-                "{{ let {x} = {r}; {lets}f.call(&{x}, {method:?}, &[{names}], {used})? }}"
+                "{{ let {x} = {r}; {lets}{f}.call(&{x}, {method:?}, &[{names}], {used})? }}"
             ));
         }
         Ok(format!(
-            "{{ {look}{lets}let {x} = f.call(&{r}, {method:?}, &[{names}], {used})?; {check}{x} }}"
+            "{{ {look}{lets}let {x} = {f}.call(&{r}, {method:?}, &[{names}], {used})?; {check}{x} }}"
         ))
     }
 
@@ -1549,14 +1584,15 @@ impl<'p> Dyn<'p> {
                     None => self.object(base)?,
                 };
                 self.effects = true;
+                let f = self.through(base);
                 let value = self.expr(value, true)?;
                 let (o, x, y) = (self.local(), self.local(), self.local());
                 Ok(match op {
                     None => format!(
-                        "{{ let {o} = {object}; let {x} = {value}; f.put(&{o}, {name:?}, {x}.clone())?; {x} }}"
+                        "{{ let {o} = {object}; let {x} = {value}; {f}.put(&{o}, {name:?}, {x}.clone())?; {x} }}"
                     ),
                     Some(op) => format!(
-                        "{{ let {o} = {object}; let {y} = f.get(&{o}, {name:?})?; let {x} = {value}; let {x} = f.bin(rt::BinaryOp::{op:?}, &{y}, &{x})?; f.put(&{o}, {name:?}, {x}.clone())?; {x} }}"
+                        "{{ let {o} = {object}; let {y} = {f}.get(&{o}, {name:?})?; let {x} = {value}; let {x} = f.bin(rt::BinaryOp::{op:?}, &{y}, &{x})?; {f}.put(&{o}, {name:?}, {x}.clone())?; {x} }}"
                     ),
                 })
             }
@@ -1588,10 +1624,11 @@ impl<'p> Dyn<'p> {
             }
             Expr::Member(base, name) => {
                 let object = self.object(base)?;
+                let f = self.through(base);
                 self.effects = true;
                 let o = self.local();
                 Ok(format!(
-                    "{{ let {o} = {object}; let {x} = f.number(&f.get(&{o}, {name:?})?)?; let {y} = {x} {op} 1.0; f.put(&{o}, {name:?}, rt::Value::Real({y}))?; rt::Value::Real({give}) }}"
+                    "{{ let {o} = {object}; let {x} = f.number(&{f}.get(&{o}, {name:?})?)?; let {y} = {x} {op} 1.0; {f}.put(&{o}, {name:?}, rt::Value::Real({y}))?; rt::Value::Real({give}) }}"
                 ))
             }
             _ => Err(no("assignment", "++ or -- of an element")),

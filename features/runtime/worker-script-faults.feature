@@ -20,6 +20,9 @@ Feature: A worker's faults stay in its worker
   limit. What goes wrong there is that worker's fault: the UI and every other
   worker go on. Stopping a worker stops its script, even one that never
   returns, so a worker never keeps the application from quitting.
+  A worker answers when its thread gets to it, which on a loaded machine is
+  later than any short pause, so each scenario waits for what it is about,
+  not for a time.
 
   Background:
     Given the file "echo.js":
@@ -55,8 +58,7 @@ Feature: A worker's faults stay in its worker
       }
       """
     When the method "start" of "root" is called
-    And 500 milliseconds pass
-    Then the property "dropped" of "root" is true
+    Then the property "dropped" of "root" becomes true within 10000 milliseconds
     And the application runs no worker
     And the application has no fault
     And the log has no warnings
@@ -77,6 +79,7 @@ Feature: A worker's faults stay in its worker
           objectName: "root"
           property string reply: ""
           property bool ready: script.ready
+          property bool switched: false
           property var worker: WorkerScript {
               id: script
               source: "echo.js"
@@ -86,15 +89,13 @@ Feature: A worker's faults stay in its worker
               }
           }
           function send(text) { script.sendMessage(text) }
-          function switchTo(file) { script.source = file }
+          function switchTo(file) { script.source = file; switched = true }
       }
       """
-    When 300 milliseconds pass
-    And the method "send" of "root" is called with "spin"
-    And 500 milliseconds pass
-    And the method "send" of "root" is called with "c"
-    And 300 milliseconds pass
-    Then the property "reply" of "root" is "again c"
+    When the method "send" of "root" is called with "spin"
+    Then the property "switched" of "root" becomes true within 10000 milliseconds
+    When the method "send" of "root" is called with "c"
+    Then the property "reply" of "root" becomes "again c" within 10000 milliseconds
     And the property "ready" of "root" is true
     And the application runs 1 worker
     And the application has no fault
@@ -123,12 +124,10 @@ Feature: A worker's faults stay in its worker
           function click() { clicks += 1 }
       }
       """
-    When 300 milliseconds pass
-    And the method "send" of "root" is called
-    And 300 milliseconds pass
-    And the method "click" of "root" is called
-    Then the property "reply" of "root" is "b1"
-    And the property "clicks" of "root" is 1
+    When the method "send" of "root" is called
+    Then the property "reply" of "root" becomes "b1" within 10000 milliseconds
+    When the method "click" of "root" is called
+    Then the property "clicks" of "root" is 1
     And the application has no fault
 
   # Qt has no heap limit for a worker: its script takes what the process has.
@@ -157,13 +156,10 @@ Feature: A worker's faults stay in its worker
           function send(text) { script.sendMessage(text) }
       }
       """
-    When 300 milliseconds pass
-    And the method "send" of "root" is called with "hog"
-    And 500 milliseconds pass
+    When the method "send" of "root" is called with "hog"
     And the method "send" of "root" is called with "after"
-    And 300 milliseconds pass
-    Then the application fault is a "JsOutOfMemory" matching "hog\.js"
-    And the property "reply" of "root" is "ok after"
+    Then the property "reply" of "root" becomes "ok after" within 10000 milliseconds
+    And the application fault is a "JsOutOfMemory" matching "hog\.js"
 
   # Each worker has the whole limit to itself: one that fills its heap leaves the others theirs.
   @qt-diverges
@@ -190,11 +186,9 @@ Feature: A worker's faults stay in its worker
           function fill() { a.sendMessage(20); b.sendMessage(20) }
       }
       """
-    When 300 milliseconds pass
-    And the method "fill" of "root" is called
-    And 500 milliseconds pass
-    Then the property "first" of "root" is 20
-    And the property "second" of "root" is 20
+    When the method "fill" of "root" is called
+    Then the property "first" of "root" becomes 20 within 10000 milliseconds
+    And the property "second" of "root" becomes 20 within 10000 milliseconds
     And the application has no fault
 
   # A first fault of the heap is tried again at once, which clears `fault`:
@@ -223,10 +217,8 @@ Feature: A worker's faults stay in its worker
           function send() { script.sendMessage(0) }
       }
       """
-    When 300 milliseconds pass
-    And the method "send" of "boundary" is called
-    And 500 milliseconds pass
-    Then the property "kind" of "boundary" is "JsOutOfMemory"
+    When the method "send" of "boundary" is called
+    Then the property "kind" of "boundary" becomes "JsOutOfMemory" within 10000 milliseconds
     And the property "named" of "boundary" is true
     And the log has a warning matching "ErrorBoundary: JS out of memory, making the content again"
     And the application has no fault
@@ -244,17 +236,19 @@ Feature: A worker's faults stay in its worker
           function send(text) { script.sendMessage(text) }
       }
       """
-    When 300 milliseconds pass
-    And the worker of "script" panics with "boom"
-    And 100 milliseconds pass
-    And the method "send" of "root" is called with "after"
-    Then the application fault is a "Panic" matching "boom"
-    And the property "ready" of "root" is false
+    Then the property "ready" of "root" becomes true within 10000 milliseconds
+    When the worker of "script" panics with "boom"
+    Then the property "ready" of "root" becomes false within 10000 milliseconds
+    And the application fault is a "Panic" matching "boom"
+    When the method "send" of "root" is called with "after"
+    Then the property "ready" of "root" is false
     And the log has a warning matching "echo\.js.*stopped"
     And the application runs no worker
 
   # Qt shows these as warnings and has no faults to read
-  # (language/worker-script.feature has the warnings).
+  # (language/worker-script.feature has the warnings). A script that never
+  # answers has nothing to wait for, so time passes: as much as its thread
+  # needs to come to rest, up to what is said.
   @ljos-only
   Scenario Outline: An exception in a worker's script is a warning, not a fault (<case>)
     Given the file "broken.js":
@@ -280,10 +274,9 @@ Feature: A worker's faults stay in its worker
           function send(text) { script.sendMessage(text) }
       }
       """
-    When 300 milliseconds pass
-    And the method "send" of "root" is called with "boom"
+    When the method "send" of "root" is called with "boom"
     And the method "send" of "root" is called with "after"
-    And 300 milliseconds pass
+    And 10000 milliseconds pass
     Then the property "reply" of "root" is "<reply>"
     And the application has no fault
 
@@ -312,9 +305,7 @@ Feature: A worker's faults stay in its worker
           function send(text) { script.sendMessage(text) }
       }
       """
-    When 300 milliseconds pass
-    And the method "send" of "root" is called with "spin"
+    When the method "send" of "root" is called with "spin"
     And the method "send" of "root" is called with "after"
-    And 600 milliseconds pass
-    Then the application fault is a "JsInterrupted" matching "echo\.js"
-    And the property "reply" of "root" is "after1"
+    Then the property "reply" of "root" becomes "after1" within 10000 milliseconds
+    And the application fault is a "JsInterrupted" matching "echo\.js"

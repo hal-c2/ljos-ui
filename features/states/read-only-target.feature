@@ -208,9 +208,6 @@ Feature: A state, a Binding or an animation takes over no property a file may no
       | an alias of a member of a value                       | Held { toX: 9 }                            | 1 11 9 0 |
       | a property of such an object, in a Binding            | Held { id: h } Binding { h.sub.open: 9 }   | 9 11 1 0 |
 
-  # Ljós joins an alias to its target before the file's own objects are given
-  # to the properties on the way, so it finds no target and warns.
-  @backlog
   Scenario Outline: An alias through an object that <who> gives reaches it
     Given the file "Sub.qml":
       """qml

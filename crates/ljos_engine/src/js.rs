@@ -24,7 +24,7 @@ use ljos_ir::CompiledFile;
 use ljos_js::rquickjs;
 use ljos_js::{
     FnId, HostError, HostFn, HostObjects, HostTypeId, JsConfig, JsFault, JsHost, JsRef, JsValue,
-    MethodDef, PropDef, Scope, SignalDef, Slice, TypeDef,
+    MethodDef, PropDef, Scope, Seen, SignalDef, Slice, TypeDef,
 };
 
 use crate::atom::Atom;
@@ -229,6 +229,12 @@ impl LineTable {
         );
     }
 
+    /// The address of the file `module` was loaded for: none for a script
+    /// of the engine's own.
+    pub(crate) fn url(&self, module: &str) -> Option<&str> {
+        self.modules.get(module).map(|m| m.url.as_str())
+    }
+
     /// The QML name of the method `module` exports as `export`.
     pub(crate) fn method_name(&self, module: &str, export: &str) -> Option<&str> {
         let m = self.modules.get(module)?;
@@ -287,6 +293,10 @@ pub(crate) struct JsState {
     /// named yet: a base registered for the types made from it is named
     /// when an object of its own is first given to a script.
     types: RefCell<crate::collections::FxHashMap<usize, (MetaRef, HostTypeId, bool)>>,
+    /// The type an object is wrapped as for code that sees it as one of
+    /// the types it is made from ([`JsState::seen_type`]), by the two
+    /// descriptions; it goes with the first's prototype.
+    views: RefCell<crate::collections::FxHashMap<(usize, usize), HostTypeId>>,
     /// The number each type QML declares prints with, by description.
     numbers: RefCell<crate::collections::FxHashMap<usize, usize>>,
     /// How many numbers were given: one let go of is not given again.
@@ -301,7 +311,7 @@ pub(crate) struct JsState {
     budget: Cell<Option<Slice>>,
     /// The component instance whose script is running, for what a script
     /// makes in the place it runs in (incubator/dynamic.rs).
-    pub(crate) calling: Cell<Option<crate::incubator::dynamic::Calling>>,
+    pub(crate) calling: RefCell<Option<crate::incubator::dynamic::Calling>>,
     /// The faces of `list<T>` properties scripts hold (list_faces.rs).
     pub(crate) lists: crate::list_faces::ListFaces,
     /// What scripts hold by the names of types (incubator/named.rs).
@@ -420,6 +430,12 @@ impl JsState {
             }
             let mut numbers = self.numbers.borrow_mut();
             for (key, id) in gone {
+                self.views.borrow_mut().retain(|(of, _), view| {
+                    if *of == key {
+                        self.host.unregister_type(*view);
+                    }
+                    *of != key
+                });
                 self.host.unregister_type(id);
                 numbers.remove(&key);
             }
@@ -428,6 +444,44 @@ impl JsState {
 
     fn type_id(&self, meta: &MetaRef) -> Result<HostTypeId, JsFault> {
         self.prototype(meta, true)
+    }
+
+    /// The type an object of the type `meta` is wrapped as for code of
+    /// `level`, a type it is made from: `meta`'s, but for the names that
+    /// are another property there.
+    fn seen_type(
+        &self,
+        meta: &MetaRef,
+        level: &crate::meta::MetaObject,
+    ) -> Result<HostTypeId, JsFault> {
+        let key = (
+            core::ptr::from_ref::<crate::meta::MetaObject>(meta) as usize,
+            core::ptr::from_ref(level) as usize,
+        );
+        if let Some(id) = self.views.borrow().get(&key) {
+            return Ok(*id);
+        }
+        let props = (meta.shadowed().iter())
+            .filter_map(|name| {
+                let p = meta.property_kept(Some(level), name)?;
+                Some(PropDef {
+                    name: name.to_string(),
+                    id: p.0,
+                    writable: writable(meta.property(p)?),
+                    part: is_part(meta, name),
+                })
+            })
+            .collect();
+        let id = self.host.register_type(&TypeDef {
+            name: self.printed(meta),
+            props,
+            plain: meta.plain_object,
+            base: Some(self.type_id(meta)?),
+            engine_owned: engine_owned(meta),
+            ..TypeDef::default()
+        })?;
+        self.views.borrow_mut().insert(key, id);
+        Ok(id)
     }
 
     /// The prototype of `meta`'s objects. It is given its base's accessors,
@@ -477,6 +531,30 @@ impl Engine {
         let (obj, prop) = self.redirect(obj, prop);
         let ty = self.meta_of(obj)?.property(prop)?.ty.clone();
         (!matches!(ty, TypeTag::Var | TypeTag::Data | TypeTag::Copied)).then_some(ty)
+    }
+
+    /// `obj` for a script that sees it as an object of `level`, a type
+    /// `meta`, its own, is made from; as everyone does without one.
+    pub(crate) fn js_seen(
+        &self,
+        s: &Scope<'_>,
+        obj: ObjectId,
+        meta: &MetaRef,
+        level: Option<&crate::meta::MetaObject>,
+    ) -> JsValue {
+        let Some(level) = level else {
+            return self.to_js(&Value::Object(obj));
+        };
+        let ty = self.js().ok().and_then(|js| js.seen_type(meta, level).ok());
+        let Some(ty) = ty else {
+            return JsValue::Undefined;
+        };
+        s.wrap_as(obj_to_u64(obj), ty).unwrap_or_else(|_| {
+            // No room for it. The object as everyone has it would give the
+            // script another property by the name, so it gets none.
+            drop(s.ctx().catch());
+            JsValue::Undefined
+        })
     }
 
     /// The class an object of `meta` prints as ([`JsState::printed`]).
@@ -595,6 +673,7 @@ fn entries(meta: &MetaRef, props: u32, methods: u32, signals: u32) -> TypeDef {
         plain: meta.plain_object,
         base: None,
         engine_owned: engine_owned(meta),
+        shadowed: meta.shadowed().iter().map(ToString::to_string).collect(),
     };
     let mut seen: HashSet<&str> = HashSet::new();
     let names = (meta.properties.iter().skip(props as usize).map(|p| &p.name))
@@ -752,6 +831,49 @@ impl HostObjects for EngineHost {
         let engine = self.engine().ok()?;
         let attached = engine.attached_in_scope(u64_to_obj(obj), name, script)?;
         Some(engine.to_js(&Value::Object(attached)))
+    }
+
+    /// The file the script is written in says whose property it is
+    /// (incubator/own_names.rs). The instance that runs says whether the
+    /// object is its own root; where another file's function is called
+    /// from it, or none runs, the type made from that file is.
+    fn seen(&self, obj: u64, name: &str, module: &str) -> Seen {
+        let Ok(engine) = self.engine() else {
+            return Seen::AsEveryone;
+        };
+        let Some(js) = engine.inner.js.borrow().clone() else {
+            return Seen::AsEveryone;
+        };
+        let lines = js.lines.borrow();
+        let Some(url) = lines.url(module) else {
+            return Seen::Elsewhere;
+        };
+        let id = u64_to_obj(obj);
+        let property = |id: usize, info: Option<&crate::PropertyInfo>| Seen::Property {
+            id: id as u32,
+            writable: info.is_some_and(writable),
+        };
+        let Some(meta) = engine.meta_of(id) else {
+            // One a reload replaced: named by its old type, which the read
+            // then finds the new one's by (`forwarded_prop`).
+            let Some((new, names)) = engine.reload_forwarded(id) else {
+                return Seen::AsEveryone;
+            };
+            let Some(old) = names.props.iter().position(|p| p.kept_in(url, name)) else {
+                return Seen::AsEveryone;
+            };
+            let meta = engine.meta_of(new);
+            let now = (meta.as_ref()).and_then(|m| m.property(m.prop_named(&names.props[old])?));
+            return property(old, now);
+        };
+        let level = match js.calling.borrow().as_ref().and_then(|c| c.is_of(url, id)) {
+            Some(own) => own.and_then(|inline| meta.level(url, inline)),
+            None => meta.only_level(url),
+        };
+        match meta.property_kept(level, name) {
+            Some(p) => property(p.0 as usize, meta.property(p)),
+            None => Seen::AsEveryone,
+        }
     }
 
     fn get<'js>(&self, scope: &Scope<'js>, obj: u64, prop: u32) -> Result<JsValue, HostError> {
@@ -928,7 +1050,7 @@ impl HostObjects for EngineHost {
             && engine.is_whole_group(id, p)
         {
             return engine
-                .assign_group(id, p, u64_to_obj(src), &prefix, false)
+                .assign_group(None, id, p, u64_to_obj(src), &prefix, false)
                 .map_err(host_err);
         }
         if let JsValue::Handle(r) = &value
@@ -1539,13 +1661,14 @@ impl Engine {
         let state = Rc::new(JsState {
             host,
             types: RefCell::default(),
+            views: RefCell::default(),
             numbers: RefCell::default(),
             numbered: Cell::new(0),
             modules: RefCell::new(HashMap::new()),
             conns: RefCell::new(Vec::new()),
             lines,
             budget: Cell::new(None),
-            calling: Cell::new(None),
+            calling: RefCell::new(None),
             lists: crate::list_faces::ListFaces::default(),
             named: crate::incubator::named::NamedValues::default(),
             devtools: core::cell::OnceCell::new(),

@@ -226,6 +226,25 @@ pub(super) fn member(arena: &mut Arena, receiver: Ty, class: Web, name: &str) ->
     Some(arena.intern(Kind::Method(receiver, Method::Web(class, found))))
 }
 
+/// Whether `name` is a property of an object of a class of the web's that
+/// is only read: lib writes each so but a signal's handler.
+pub(super) fn readonly(class: Web, name: &str) -> bool {
+    match class {
+        Web::Response => matches!(
+            name,
+            "ok" | "redirected" | "bodyUsed" | "status" | "statusText" | "url" | "headers"
+        ),
+        Web::Request => matches!(name, "headers" | "url" | "method" | "signal"),
+        Web::AbortController => name == "signal",
+        Web::AbortSignal => matches!(name, "aborted" | "reason"),
+        Web::DOMException => matches!(name, "name" | "message" | "code"),
+        Web::ArrayBuffer => name == "byteLength",
+        Web::Uint8Array => matches!(name, "byteLength" | "length"),
+        Web::DisposableStack | Web::AsyncDisposableStack => name == "disposed",
+        Web::Headers => false,
+    }
+}
+
 /// What a method of an object of a class of the web's takes and gives.
 pub(super) fn method_sig(arena: &mut Arena, class: Web, name: &str) -> Option<Sig> {
     let name_param = || param("name", Ty::STRING);

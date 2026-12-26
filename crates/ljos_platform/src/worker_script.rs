@@ -216,13 +216,19 @@ struct Owner {
 
 impl Owner {
     /// Every worker has answered all it was sent, and every answer is
-    /// delivered: a retired worker counts once its last word has come, as
-    /// what a later source said may wait for it.
+    /// delivered: a worker that ended counts once its last word has come,
+    /// as `ready` turns false then, and what a later source said may wait
+    /// for it. A worker says it has ended just before its last word, so
+    /// whether the current one runs is read after whether it rests.
     fn at_rest(&self) -> bool {
-        let current = self.current.as_ref().map(|w| w.id().generation);
+        let runs = |g: u32| {
+            self.current
+                .as_ref()
+                .is_some_and(|w| w.id().generation == g && w.probe().stats().alive)
+        };
         self.held.is_empty()
-            && self.unended.iter().all(|&g| Some(g) == current)
             && self.probes().all(|p| p.at_rest())
+            && self.unended.iter().all(|&g| runs(g))
     }
 
     /// Whether what `generation` says must wait for an earlier one's
@@ -1058,6 +1064,41 @@ mod tests {
             None,
         );
         assert!(!has_workers(&engine));
+    }
+
+    /// A panic ends the worker's thread before what it said last is
+    /// delivered. A harness that took it for at rest there would go on
+    /// with `ready` still true.
+    #[test]
+    fn a_worker_that_ended_rests_once_its_last_word_is_delivered() {
+        let e = Engine::new();
+        crate::register(&e);
+        let me = e
+            .create_native(WorkerScript::default(), None)
+            .expect("made");
+        let script = Source::Text {
+            name: "worker.js".to_owned(),
+            text: String::new(),
+        };
+        let launch = Some((script, Api::WorkerScript));
+        start(&e, me, Kind::Script, Url::default(), launch);
+        let long = Duration::from_secs(10);
+        assert!(let_workers_run(&e, long), "the script runs");
+        assert!(e.get(me, WorkerScript::READY).expect("ready"));
+
+        assert!(panic_worker(&e, me, "boom"));
+        // Nothing is delivered meanwhile.
+        let by = Instant::now() + long;
+        while running_workers(&e) > 0 {
+            assert!(Instant::now() < by, "the thread ends");
+            std::thread::yield_now();
+        }
+        let at_rest = || e.extension::<Workers>().owners.borrow()[&me].at_rest();
+        assert!(!at_rest(), "its last word is not delivered");
+
+        assert!(let_workers_run(&e, long), "its last word comes");
+        assert!(at_rest());
+        assert!(!e.get(me, WorkerScript::READY).expect("ready"));
     }
 
     #[test]

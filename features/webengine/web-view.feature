@@ -621,6 +621,8 @@ Feature: A web page in a WebEngineView
     And 2 seconds pass
     Then the property "seen" of "root" is "0 no opener, not named"
 
+  # The same of a row that is destroyed in the handler: on Qt the order the
+  # browser does it in decides.
   @qt-diverges @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn
   Scenario: A page whose Repeater row goes as it opens a window gets none
     Given the text file "opener.html":

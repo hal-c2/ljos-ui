@@ -796,7 +796,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     let patterns = indexed
                         .patterns
                         .iter()
-                        .map(|(pattern, index)| (Some(*index), pattern.to_string()));
+                        .map(|(pattern, index)| (Some(*index), self.pattern_text(pattern)));
                     keyed.into_iter().chain(patterns).find_map(|(index, key)| {
                         self.uncopied(index?.value, format!("{at}[{key}]"), depth + 1)
                     })

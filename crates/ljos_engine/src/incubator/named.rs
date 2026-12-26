@@ -462,10 +462,7 @@ pub(super) fn adds_keys(meta: &MetaRef) -> bool {
 struct AddsKeys(bool);
 
 fn find_added(meta: &crate::meta::MetaObject) -> AddsKeys {
-    let attaches = meta
-        .chain()
-        .find(|m| m.face_of().is_none() && m.attached.is_some());
-    AddsKeys(attaches.is_some_and(|by| {
+    AddsKeys(meta.attacher().is_some_and(|by| {
         !core::ptr::eq(by, meta)
             && meta.enums.iter().any(|e| {
                 !by.enums

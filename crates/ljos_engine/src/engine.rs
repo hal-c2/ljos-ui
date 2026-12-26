@@ -41,7 +41,7 @@ use slotmap::Key;
 use smallvec::SmallVec;
 
 use crate::atom::Atom;
-use crate::context::Context;
+use crate::context::{Context, IdSlots, MadeFor};
 use crate::cx::Cx;
 use crate::error::EngineError;
 use crate::ids::{ContextId, MethodIndex, ObjectId, PropIndex, PropKey};
@@ -53,7 +53,7 @@ use crate::meta::{
     WriteFilter,
 };
 use crate::object::{
-    AliasTarget, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
+    AliasTarget, AliasTo, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
     downcast_chain, downcast_chain_mut, find_native, find_native_mut,
 };
 use crate::registry::{ModuleDef, Registry, TypeDump, Version};
@@ -119,7 +119,7 @@ pub(crate) struct Inner {
     pub(crate) graph: Graph<Value>,
     pub(crate) store: RefCell<Store>,
     pub(crate) signals: RefCell<Signals>,
-    contexts: RefCell<Table<ContextId, Context>>,
+    pub(crate) contexts: RefCell<Table<ContextId, Context>>,
     root_context: ContextId,
     pub(crate) registry: RefCell<Registry>,
     /// Depth of engine-run bindings and effects on the stack; 0 inside
@@ -224,6 +224,9 @@ pub(crate) struct Inner {
     /// How many objects [`Engine::set_frozen`] froze and did not thaw,
     /// dead ones too: none, and nothing is frozen (freeze.rs).
     pub(crate) frozen: Cell<u32>,
+    /// The aliases that go through an object a property holds
+    /// (alias_ways.rs).
+    pub(crate) ways: crate::incubator::alias_ways::Ways,
 }
 
 /// Restores the tracking depth when dropped (also on unwind).
@@ -434,6 +437,7 @@ impl Engine {
             turns: Default::default(),
             setters: RefCell::new(SmallVec::new()),
             frozen: Cell::new(0),
+            ways: Default::default(),
         });
         let weak = Rc::downgrade(&inner);
         let noted = Rc::downgrade(&inner);
@@ -1213,6 +1217,7 @@ impl Engine {
         }
         crate::qtqml::forget_timers(self, &order);
         self.inner.hooks.forget(&order);
+        self.inner.ways.forget(&order);
         let unshown = self.inner.shown.forget(&order);
         self.inner.out_of_use.forget(&order);
         for (item, parent) in &orphans {
@@ -2095,7 +2100,7 @@ impl Engine {
             Value(Value),
             /// Tracked, without a node: the read is kept on the object.
             Field(Value),
-            Alias(Option<AliasTarget>),
+            Alias(Option<AliasTo>),
             /// To be made first.
             Due,
         }
@@ -2145,22 +2150,23 @@ impl Engine {
                 self.keep_field_read(obj, prop);
                 v
             }
-            Got::Alias(Some(AliasTarget {
+            Got::Alias(Some(AliasTo::Place(AliasTarget {
                 object,
                 prop: Some(p),
                 member: None,
-            })) => return self.try_read(object, p),
-            Got::Alias(Some(AliasTarget {
+            }))) => return self.try_read(object, p),
+            Got::Alias(Some(AliasTo::Place(AliasTarget {
                 object,
                 prop: Some(p),
                 member: Some(m),
-            })) => {
+            }))) => {
                 let whole = self.try_read(object, p)?;
                 whole.member(&m).unwrap_or_default()
             }
-            Got::Alias(Some(AliasTarget {
+            Got::Alias(Some(AliasTo::Place(AliasTarget {
                 object, prop: None, ..
-            })) => Value::Object(object),
+            }))) => Value::Object(object),
+            Got::Alias(Some(AliasTo::Way(way))) => return self.read_way(way),
             // Not wired yet (still being created).
             Got::Alias(None) => Value::Undefined,
             // The maker goes as it runs, so this reads on once. One that
@@ -2269,35 +2275,20 @@ impl Engine {
         target: ObjectId,
         target_prop: Option<PropIndex>,
     ) -> Result<(), EngineError> {
-        self.set_alias_to(obj, prop, target, target_prop, None)
+        let to = AliasTarget {
+            object: target,
+            prop: target_prop,
+            member: None,
+        };
+        self.set_alias_to(obj, prop, AliasTo::Place(to))
     }
 
-    /// Points the alias property `prop` of `obj` at the member `member` of
-    /// `target`'s property `target_prop` (`label.font.family`).
-    pub(crate) fn set_member_alias(
+    /// Points the alias property `prop` of `obj` at `to`.
+    pub(crate) fn set_alias_to(
         &self,
         obj: ObjectId,
         prop: PropIndex,
-        target: ObjectId,
-        target_prop: PropIndex,
-        member: &str,
-    ) -> Result<(), EngineError> {
-        self.set_alias_to(
-            obj,
-            prop,
-            target,
-            Some(target_prop),
-            Some(Atom::new(member)),
-        )
-    }
-
-    fn set_alias_to(
-        &self,
-        obj: ObjectId,
-        prop: PropIndex,
-        target: ObjectId,
-        target_prop: Option<PropIndex>,
-        member: Option<Atom>,
+        to: AliasTo,
     ) -> Result<(), EngineError> {
         let mut store = self.inner.store.borrow_mut();
         let h = store
@@ -2311,20 +2302,18 @@ impl Engine {
                 expected: "an alias property".into(),
             });
         }
-        let t = AliasTarget {
-            object: target,
-            prop: target_prop,
-            member,
-        };
-        if target_prop.is_none() {
+        if let AliasTo::Place(AliasTarget {
+            object, prop: None, ..
+        }) = to
+        {
             // An alias of an object never changes; its slot holds it so a
             // change-signal connection has a node to watch.
-            let _ = store_in(h, prop, &Value::Object(target));
+            let _ = store_in(h, prop, &Value::Object(object));
         }
         let ext = h.ext_mut();
         match ext.aliases.iter_mut().find(|(p, _)| *p == prop) {
-            Some(e) => e.1 = t,
-            None => ext.aliases.push((prop, t)),
+            Some(e) => e.1 = to,
+            None => ext.aliases.push((prop, to)),
         }
         Ok(())
     }
@@ -2333,15 +2322,14 @@ impl Engine {
     /// of a whole group (`frame: box.border`): its object and its name.
     pub(crate) fn group_at(&self, obj: ObjectId, prop: PropIndex) -> Option<(ObjectId, Atom)> {
         let is_group = |info: &crate::PropertyInfo| info.flags.contains(PropertyFlags::GROUP);
-        let alias = {
+        {
             let store = self.inner.store.borrow();
-            let h = store.objects.get(obj)?;
-            let info = h.meta.property(prop)?;
+            let info = store.objects.get(obj)?.meta.property(prop)?;
             if !info.is_alias() {
                 return is_group(info).then(|| (obj, info.name.clone()));
             }
-            h.alias(prop)?
-        };
+        }
+        let alias = self.alias_target(obj, prop)?;
         if alias.prop.is_none() || alias.member.is_some() {
             return None;
         }
@@ -2362,25 +2350,31 @@ impl Engine {
             .is_some_and(|p| matches!(p.ty, TypeTag::List(_)))
     }
 
-    /// Follows aliases to the property that holds the value.
+    /// Follows aliases to the property that holds the value. One whose way
+    /// leads nowhere now ([`Engine::check_way`]) is where it ends.
     pub(crate) fn redirect(&self, obj: ObjectId, prop: PropIndex) -> (ObjectId, PropIndex) {
         let mut cur = (obj, prop);
         // Bounded: the compiler rejects alias cycles, but a bad IR must not
         // hang.
         for _ in 0..32 {
-            let store = self.inner.store.borrow();
-            let Some(h) = store.objects.get(cur.0) else {
-                return cur;
-            };
-            match h.meta.property(cur.1) {
-                Some(p) if p.is_alias() => match h.alias(cur.1) {
-                    Some(AliasTarget {
-                        object,
-                        prop: Some(tp),
-                        ..
-                    }) => cur = (object, tp),
+            // The look ends before a way is walked: that reads properties,
+            // and a binding may run.
+            let to = {
+                let store = self.inner.store.borrow();
+                let Some(h) = store.objects.get(cur.0) else {
+                    return cur;
+                };
+                match h.meta.property(cur.1) {
+                    Some(p) if p.is_alias() => h.alias(cur.1),
                     _ => return cur,
-                },
+                }
+            };
+            match to.and_then(|to| self.alias_leads_to(to)) {
+                Some(AliasTarget {
+                    object,
+                    prop: Some(tp),
+                    ..
+                }) => cur = (object, tp),
                 _ => return cur,
             }
         }
@@ -2516,20 +2510,23 @@ impl Engine {
         let mut cur = (obj, prop);
         // Bounded as [`Engine::redirect`] is.
         for _ in 0..32 {
-            let store = self.inner.store.borrow();
-            let Some(h) = store.objects.get(cur.0) else {
-                return false;
+            let to = {
+                let store = self.inner.store.borrow();
+                let Some(h) = store.objects.get(cur.0) else {
+                    return false;
+                };
+                let Some(p) = h.meta.property(cur.1) else {
+                    return false;
+                };
+                if refuses_qml(h, p) {
+                    return true;
+                }
+                if !p.is_alias() {
+                    return false;
+                }
+                h.alias(cur.1)
             };
-            let Some(p) = h.meta.property(cur.1) else {
-                return false;
-            };
-            if refuses_qml(h, p) {
-                return true;
-            }
-            if !p.is_alias() {
-                return false;
-            }
-            match h.alias(cur.1) {
+            match to.and_then(|to| self.alias_leads_to(to)) {
                 Some(AliasTarget {
                     object,
                     prop: Some(tp),
@@ -2619,6 +2616,7 @@ impl Engine {
                         .map_err(|e| self.told_of_alias(obj, prop, e));
                 }
                 let (obj, prop) = self.redirect(obj, prop);
+                self.check_way(obj, prop)?;
                 self.drop_maker_to_write(obj, prop, internal)?;
                 (obj, prop)
             }
@@ -2640,7 +2638,7 @@ impl Engine {
         if let Value::Object(src) = v
             && self.is_whole_group(obj, prop)
         {
-            return self.assign_group(obj, prop, src, "", how == WriteKind::Initial);
+            return self.assign_group(None, obj, prop, src, "", how == WriteKind::Initial);
         }
         // An array is the script's own in a `var`, a list anywhere else
         // (script_arrays.rs).
@@ -3406,6 +3404,7 @@ impl Engine {
         prop: PropIndex,
         internal: bool,
     ) -> Result<(NodeId, TypeTag, Value), EngineError> {
+        self.check_way(obj, prop)?;
         let ty = {
             let store = self.inner.store.borrow();
             let h = store
@@ -3872,7 +3871,9 @@ impl Engine {
         content: OverrideContent,
         how: Push,
     ) -> Result<OverrideId, EngineError> {
+        let asked = (obj, prop);
         let (obj, prop) = self.redirect(obj, prop);
+        self.check_way(obj, prop)?;
         let ty = {
             let store = self.inner.store.borrow();
             let h = store
@@ -3933,6 +3934,7 @@ impl Engine {
             }
             Ok::<_, EngineError>(id)
         })?;
+        self.note_layer(asked, id, (obj, prop));
         self.tell_given(obj, prop);
         Ok(id)
     }
@@ -3945,7 +3947,7 @@ impl Engine {
         id: OverrideId,
         mode: RestoreMode,
     ) -> Result<(), EngineError> {
-        let (obj, prop) = self.redirect(obj, prop);
+        let (obj, prop) = self.layer_place(obj, prop, id);
         let node = {
             let store = self.inner.store.borrow();
             store
@@ -3979,7 +3981,7 @@ impl Engine {
         id: OverrideId,
         mode: RestoreMode,
     ) -> Result<(), EngineError> {
-        let (obj, prop) = self.redirect(obj, prop);
+        let (obj, prop) = self.layer_place(obj, prop, id);
         let n = self.ensure_node(obj, prop)?;
         let g = &self.inner.graph;
         g.batch(|| {
@@ -4152,7 +4154,7 @@ impl Engine {
         f: impl Fn(&Engine, &Value) + 'static,
     ) -> Result<NodeId, EngineError> {
         self.tell_watched(obj, prop);
-        let n = self.ensure_node(obj, prop)?;
+        let n = self.watched_node(obj, prop)?;
         let scope = self.ensure_scope(obj)?;
         let weak = Rc::downgrade(&self.inner);
         Ok(self
@@ -4496,7 +4498,7 @@ impl Engine {
         let contexts = self.inner.contexts.borrow();
         contexts
             .get(ctx)
-            .map(|c| (c.root, c.file.is_some(), c.parent))
+            .map(|c| (c.root, c.file().is_some(), c.parent))
     }
 
     pub(crate) fn destroy_context(&self, ctx: ContextId) {
@@ -4530,7 +4532,15 @@ impl Engine {
     /// their slots.
     pub(crate) fn set_context_slots(&self, ctx: ContextId, inst: &Rc<crate::incubator::Instance>) {
         if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
-            c.slots = Some(crate::context::IdSlots(inst.clone()));
+            c.made = MadeFor::Slots(IdSlots(inst.clone()));
+        }
+    }
+
+    /// Makes `ctx` the context of `inst`, whose ids it has written down one
+    /// by one.
+    pub(crate) fn set_context_instance(&self, ctx: ContextId, inst: &crate::incubator::Instance) {
+        if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
+            c.note_instance(inst);
         }
     }
 
@@ -4595,7 +4605,7 @@ impl Engine {
                     return None;
                 }
                 let c = contexts.get(at)?;
-                if c.file.as_ref().is_some_and(|f| f != file) {
+                if c.file().is_some_and(|f| f != file) {
                     return None;
                 }
                 if let Some(o) = c.id(name) {
@@ -4609,28 +4619,17 @@ impl Engine {
     }
 
     /// See [`Context::file`].
-    pub(crate) fn set_context_file(&self, ctx: ContextId, file: &Atom) {
-        if let Some(c) = self.inner.contexts.borrow_mut().get_mut(ctx) {
-            c.file = Some(file.clone());
-        }
-    }
-
-    /// See [`Context::file`].
     pub(crate) fn context_file(&self, ctx: ContextId) -> Option<Atom> {
-        self.inner.contexts.borrow().get(ctx)?.file.clone()
+        self.inner.contexts.borrow().get(ctx)?.file().cloned()
     }
 
-    /// The instance `ctx` is made for; see [`Context::slots`].
+    /// The instance `ctx` finds its ids in; see [`Context::slots`].
     pub(crate) fn context_instance(
         &self,
         ctx: ContextId,
     ) -> Option<Rc<crate::incubator::Instance>> {
         let contexts = self.inner.contexts.borrow();
-        contexts
-            .get(ctx)?
-            .slots
-            .as_ref()
-            .map(|slots| slots.0.clone())
+        contexts.get(ctx)?.slots().cloned()
     }
 
     /// See [`Context::root`].
@@ -4695,16 +4694,18 @@ impl Engine {
                 cur = self.context_around(&contexts, c, name);
                 c.context_object
             };
-            if let Some(v) = object.and_then(|o| self.context_object_property(o, name)) {
+            if let Some(v) = object.and_then(|o| self.context_object_property(id, o, name)) {
                 return Some(v);
             }
         }
         None
     }
 
-    /// The property `name` of a context object; tracked.
-    fn context_object_property(&self, obj: ObjectId, name: &str) -> Option<Value> {
-        let p = self.find_property(obj, name)?;
+    /// The property `name` of a context object of `ctx`; tracked.
+    fn context_object_property(&self, ctx: ContextId, obj: ObjectId, name: &str) -> Option<Value> {
+        let own = (self.has_shadowed(obj).then(|| self.meta_of(obj)).flatten())
+            .and_then(|m| m.property_kept(self.context_level(ctx, obj, &m), name));
+        let p = own.or_else(|| self.find_property(obj, name))?;
         self.try_read(obj, p).ok()
     }
 
@@ -4717,9 +4718,9 @@ impl Engine {
         crate::lookups::name();
         let mut cur = Some(ctx);
         let (at, found) = loop {
+            let at = cur?;
             let objects = {
                 let contexts = self.inner.contexts.borrow();
-                let at = cur?;
                 let c = contexts.get(at)?;
                 if let Some(o) = c.id(name) {
                     break (at, o);
@@ -4731,7 +4732,7 @@ impl Engine {
                 [c.root, c.context_object]
             };
             for o in objects.into_iter().flatten() {
-                if let Some(v) = self.context_object_property(o, name) {
+                if let Some(v) = self.context_object_property(at, o, name) {
                     return Some(v);
                 }
             }
@@ -5128,20 +5129,11 @@ pub(crate) fn store_in(
     write_access(&mut *h.native, &mut h.dynamic, &access, v)
 }
 
-/// The type among `attacher` and its bases that says what is attached, as
-/// the key of what it attaches. A type declared in QML attaches what the
-/// type it is made from does, and the same object: `ScrollBar.vertical`
-/// names one object whether `ScrollBar` is the template or a style's
-/// `ScrollBar.qml`. A face attaches what the type it faces does, and the
-/// same object, so the key is never the face's own.
+/// What `attacher` attaches, and the key an object keeps it by: that of the
+/// type that says so ([`MetaObject::attacher`](crate::MetaObject)).
 fn attaching(attacher: &MetaRef) -> Option<(crate::meta::AttachedTypeId, fn() -> MetaRef)> {
-    attacher.chain().find_map(|m| {
-        if m.face_of().is_some() {
-            return None;
-        }
-        let key = crate::meta::AttachedTypeId(core::ptr::from_ref(m) as usize);
-        m.attached.map(|make| (key, make))
-    })
+    let by = attacher.attacher()?;
+    Some((by.attached_id(), by.attached?))
 }
 
 /// What a watch does when its property changes, for every handler: the
@@ -5372,7 +5364,13 @@ mod tests {
         let engine = Engine::new();
         let file = Atom::intern("file:///Panel.qml");
         let made = engine.create_context(Some(engine.root_context()));
-        engine.set_context_file(made, &file);
+        let noted = crate::context::Noted {
+            file: file.clone(),
+            inline: Some(None),
+        };
+        if let Some(c) = engine.inner.contexts.borrow_mut().get_mut(made) {
+            c.made = MadeFor::Noted(Box::new(noted));
+        }
         let host = engine
             .create_native(crate::QtObject::default(), None)
             .unwrap();

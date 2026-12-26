@@ -334,6 +334,14 @@ fn a_path_that_is_wrong_is_told_once() {
         "Rectangle { border.sparkle: 1 }",
         "Layout.sparkle: 1",
         "Keys.onSparkle: {}",
+        // One given through a type that attaches nothing.
+        "RowLayout.fillWidth: true",
+        "RowLayout.onFillWidthChanged: {}",
+        "RowLayout { fillWidth: true }",
+        "TreeView.sparkle: 1",
+        "Row.isFirstItem: true",
+        "RowLayout.deep.onSparkle: {}",
+        "RowLayout.onSparkle.deep: 1",
         "states: State { PropertyChanges { title.sparkle: 1 } }",
         // One given to what has no members.
         "label.pixelSize.sparkle: 1",

@@ -618,11 +618,11 @@ impl Engine {
         let path: Vec<ljos_ir::Text> = rest.split('.').map(ljos_ir::Text::from).collect();
         let (leaf, through) = path.split_last().ok_or(Missing::Start)?;
         if !through.is_empty()
-            && let Some((t, _)) = self.value_target(obj, through)
+            && let Some((t, _)) = self.value_target(None, obj, through)
         {
             return Ok((t.obj, t.prop, Some(leaf.as_str().to_owned()), attached));
         }
-        match self.member_target(obj, through, leaf) {
+        match self.member_target(None, obj, through, leaf) {
             Ok(t) => Ok((t.obj, t.prop, None, attached)),
             Err(_) if attached || self.is_group(obj, &through[0]) => Err(Missing::Member),
             Err(_) if self.reaches_object(obj, through) => Err(Missing::ObjectMember),

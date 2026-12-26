@@ -4,7 +4,7 @@
 
 use crate::support;
 
-use ljos_engine::{Color, Value};
+use ljos_engine::{Color, Value, WriteKind};
 use support::engine;
 
 const BINDINGS: &str = r#"
@@ -232,6 +232,74 @@ Item {
     h.set(root, "kidWidth", Value::Int(33));
     assert_eq!(h.num(kid, "width"), 33.0);
     assert_eq!(h.get(root, "kidItem"), Value::Object(kid));
+}
+
+#[test]
+fn an_alias_through_a_held_object_goes_with_the_object_that_is_there() {
+    let h = engine();
+    let root = h.load(
+        r#"
+import QtQuick
+Item {
+  property alias far: holder.held.width
+  property alias farther: holder.held.width
+  property real seen: farther
+  farther: 12
+  Item {
+    id: holder
+    objectName: "holder"
+    property Item held: Item { objectName: "one"; width: 10 }
+  }
+  Item { objectName: "two"; width: 20 }
+}
+"#,
+    );
+    let (holder, two) = (h.find(root, "holder"), h.find(root, "two"));
+    let one = h
+        .get(holder, "held")
+        .as_object()
+        .expect("an object is held");
+    // What the file gives the alias wins over what it gives the object.
+    assert_eq!(h.num(one, "width"), 12.0);
+    assert_eq!(h.num(root, "far"), 12.0);
+
+    h.set(holder, "held", Value::Object(two));
+    assert_eq!(h.num(root, "far"), 20.0);
+    assert_eq!(h.num(root, "seen"), 20.0);
+    h.set(root, "far", Value::Int(33));
+    assert_eq!((h.num(one, "width"), h.num(two, "width")), (12.0, 33.0));
+    assert_eq!(h.num(root, "seen"), 33.0);
+    assert!(h.log().is_empty(), "{:?}", h.log());
+}
+
+#[test]
+fn an_alias_through_a_property_that_holds_nothing_reads_undefined_and_refuses_a_write() {
+    let h = engine();
+    let root = h.load(
+        r#"
+import QtQuick
+Item {
+  property alias far: holder.held.width
+  Item { id: holder; objectName: "holder"; property Item held }
+  Item { objectName: "two"; width: 20 }
+}
+"#,
+    );
+    assert_eq!(h.get(root, "far"), Value::Undefined);
+    let far = h
+        .engine
+        .find_property(root, "far")
+        .expect("the alias is there");
+    let refused = h
+        .engine
+        .write(root, far, Value::Int(1), WriteKind::Imperative)
+        .unwrap_err();
+    assert!(refused.to_string().contains("holds no object"), "{refused}");
+
+    let (holder, two) = (h.find(root, "holder"), h.find(root, "two"));
+    h.set(holder, "held", Value::Object(two));
+    assert_eq!(h.num(root, "far"), 20.0);
+    assert!(h.log().is_empty(), "{:?}", h.log());
 }
 
 #[test]

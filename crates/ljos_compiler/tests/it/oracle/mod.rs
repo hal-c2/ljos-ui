@@ -530,9 +530,12 @@ impl TypeOracle for Runtime {
     }
 
     fn attached(&self, ty: usize) -> Option<usize> {
-        self.chain(ty)
-            .find_map(|ty| ty.attached)
-            .and_then(|name| self.named(name))
+        // No type of the runtime's attaches for one built on it.
+        self.types[ty].attached.and_then(|name| self.named(name))
+    }
+
+    fn attaches_nothing(&self, ty: usize) -> bool {
+        self.types[ty].attached.is_none()
     }
 
     fn has_enum_key(&self, ty: usize, scope: Option<&str>, key: &str) -> bool {

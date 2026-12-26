@@ -9,8 +9,10 @@
 # not tagged here holds of both builds. `@no-qt-table` is what only the second says, and a build
 # with Qt's table does not run it; `@qt-table` is what only the first says. A member Qt's table does
 # not list is an error, as Qt fails to load the file; one Ljós's own table does not list is a
-# warning, as that table may lack what Qt has. A run has only what Ljós has, so it refuses such a
-# file in either build (features/language/value-members-in-files.feature).
+# warning, as that table may lack what Qt has. A run has only what Ljós has, so in either build it
+# refuses a file that gives a value a member it does not have
+# (features/language/value-members-in-files.feature). A name an object's type does not have stops
+# the run only with Qt's table (features/language/unknown-members.feature).
 # A reported column counts the characters of the line as it is in the file, and a file given here is
 # written with the eight spaces it is indented by: the first visible column is 9.
 
@@ -77,6 +79,26 @@ Feature: Checking files on a machine that has no Qt
           property int dotted: Easing.OutCubic
           property int named: M.Easing.OutCubic
           property int read: M["Easing"]["OutCubic"]
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+    Scenario: What is given through the content item of a view or a window is looked up on an item
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Window {
+          contentItem.z: 2
+          ListView {
+            anchors.fill: parent
+            contentItem.z: 1
+            contentItem.opacity: 0.5
+            contentItem.onZChanged: console.log(contentItem.z)
+          }
         }
         """
       When the files are checked
@@ -270,6 +292,89 @@ Feature: Checking files on a machine that has no Qt
         | A part of a font's number | label.pixelSize.sparkle: 1                                  | 11     | Invalid grouped property access: `label.pixelSize` of `label.pixelSize.sparkle` is a `int`, which has no members to give in Ljós's table of types |
         | A member of a list        | data.sparkle: 1                                             | 11     | Invalid grouped property access: `data` of `data.sparkle` is a `list`, which has no members to give in Ljós's table of types                      |
         | A name on the way         | current.text: 1                                             | 11     | `current` is not a property of `Item`                                                                                                             |
+
+    # Qt: Non-existent attached object.
+    @qt-table
+    Scenario Outline: <what> given by the name of a type that attaches nothing is an error with Qt's table
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import QtQuick.Layouts as L
+        Item {
+          <given>
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:5:11: error: <said> [<kind>]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+      Examples:
+        | what                                  | given                             | said                                                                                                                     | kind             |
+        | What a layout has                     | RowLayout.fillWidth: true         | `RowLayout.fillWidth` is not a property; did you mean `Layout.fillWidth`? `RowLayout` attaches nothing                   | unknown-property |
+        | What a layout has, through its module | L.RowLayout.fillWidth: true       | `L.RowLayout.fillWidth` is not a property; did you mean `L.Layout.fillWidth`? `L.RowLayout` attaches nothing             | unknown-property |
+        | A handler of such a name              | RowLayout.onFillWidthChanged: { } | `RowLayout.onFillWidthChanged` handles no signal; did you mean `Layout.onFillWidthChanged`? `RowLayout` attaches nothing | unknown-signal   |
+        | What a positioner's items have        | Row.isFirstItem: true             | `Row.isFirstItem` is not a property; did you mean `Positioner.isFirstItem`? `Row` attaches nothing                       | unknown-property |
+        | What a view's delegates have          | TreeView.view: null               | `TreeView.view` is not a property; did you mean `TableView.view`? `TreeView` attaches nothing                            | unknown-property |
+        | What nothing attaches                 | Item.x: 1                         | `Item.x` is not a property: `Item` attaches nothing                                                                      | unknown-property |
+        | A handler below such a name           | RowLayout.deep.onSparkle: { }     | `RowLayout.deep.onSparkle` is not a property: `RowLayout` attaches nothing                                               | unknown-property |
+        | A name below a handler                | RowLayout.onSparkle.deep: 1       | `RowLayout.onSparkle.deep` is not a property: `RowLayout` attaches nothing                                               | unknown-property |
+
+    # Ljós builds none of it, so it has nothing to say of a name there, not even that Qt lets no file write the property.
+    @qt-table
+    Scenario Outline: <what> that Qt's `StackLayout` attaches is no error with Qt's table
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          <given>
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        1 files, 0 errors, 0 warnings
+        """
+
+      Examples:
+        | what       | given                                   |
+        | A handler  | StackLayout.onIsCurrentItemChanged: { } |
+        | A property | StackLayout.isCurrentItem: true         |
+
+    @no-qt-table
+    Scenario Outline: <what> given by the name of a type that attaches nothing is a warning without Qt's table
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import QtQuick.Layouts as L
+        Item {
+          <given>
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:5:11: warning: <said> [<kind>]
+        1 files, 0 errors, 1 warnings
+        """
+
+      Examples:
+        | what                                  | given                             | said                                                                                                                                              | kind             |
+        | What a layout has                     | RowLayout.fillWidth: true         | `RowLayout.fillWidth` is not a property; did you mean `Layout.fillWidth`? `RowLayout` attaches nothing in Ljós's table of types                   | unknown-property |
+        | What a layout has, through its module | L.RowLayout.fillWidth: true       | `L.RowLayout.fillWidth` is not a property; did you mean `L.Layout.fillWidth`? `L.RowLayout` attaches nothing in Ljós's table of types             | unknown-property |
+        | A handler of such a name              | RowLayout.onFillWidthChanged: { } | `RowLayout.onFillWidthChanged` handles no signal; did you mean `Layout.onFillWidthChanged`? `RowLayout` attaches nothing in Ljós's table of types | unknown-signal   |
+        | What a positioner's items have        | Row.isFirstItem: true             | `Row.isFirstItem` is not a property: `Row` attaches nothing in Ljós's table of types                                                              | unknown-property |
+        | What a view's delegates have          | TreeView.view: null               | `TreeView.view` is not a property; did you mean `TableView.view`? `TreeView` attaches nothing in Ljós's table of types                            | unknown-property |
+        | What nothing attaches                 | Item.x: 1                         | `Item.x` is not a property: `Item` attaches nothing in Ljós's table of types                                                                      | unknown-property |
+        | A handler below such a name           | RowLayout.deep.onSparkle: { }     | `RowLayout.deep.onSparkle` is not a property: `RowLayout` attaches nothing in Ljós's table of types                                               | unknown-property |
+        | A name below a handler                | RowLayout.onSparkle.deep: 1       | `RowLayout.onSparkle.deep` is not a property: `RowLayout` attaches nothing in Ljós's table of types                                               | unknown-property |
+        | What Qt's stack attaches              | StackLayout.isCurrentItem: true   | `StackLayout.isCurrentItem` is not a property: `StackLayout` attaches nothing in Ljós's table of types                                            | unknown-property |
 
     Scenario: A mouse area nobody named is reported as it is with Qt's types
       Given the file "Main.qml":
