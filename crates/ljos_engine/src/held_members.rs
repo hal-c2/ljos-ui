@@ -138,7 +138,7 @@ impl Engine {
     /// Whether the member is still what `held` gives, or will be when what
     /// took it later lets go.
     fn still_held(&self, held: &HeldMember) -> bool {
-        let later = self.lent_after(held.at, &held.member, &held.own);
+        let later = self.lent_after(held.at, &held.own);
         later.is_some_and(|own| own.borrow().is_by(&held.by))
             || self
                 .members_on(held.at)
@@ -178,7 +178,7 @@ impl Engine {
     /// Lets go of the member, which has what it had of its own again, as
     /// `mode` says. What it was given meanwhile stays instead.
     pub fn let_go_member(&self, held: HeldMember, mode: RestoreMode) {
-        let later = self.lent_after(held.at, &held.member, &held.own);
+        let later = self.lent_after(held.at, &held.own);
         let HeldMember {
             at,
             member,

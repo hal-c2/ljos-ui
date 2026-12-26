@@ -342,7 +342,7 @@ impl Engine {
             Some((t, ty)) if Value::shows_member(&ty, name) => Ok(AliasTarget {
                 object: t.obj,
                 prop: Some(t.prop),
-                member: Some(Atom::new(name)),
+                member: Some(Atom::new(Value::member_key(&ty, name))),
             }),
             _ => Err(e),
         }

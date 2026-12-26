@@ -44,7 +44,7 @@ impl core::fmt::Debug for Lent {
 /// What a member had of its own when it was lent ([`Engine::lend_member`]).
 pub struct OwnMember(pub(crate) Rc<RefCell<Own>>);
 
-/// The members lent of one layer.
+/// The members lent of one layer, by [`Value::member_key`].
 type LentNow = Vec<(Atom, Weak<RefCell<Own>>)>;
 
 /// The members lent now, by the layer of the property they are of, each in
@@ -68,7 +68,8 @@ impl core::fmt::Debug for OwnMember {
 
 impl Engine {
     /// The property that holds the value `prop` gives, past every alias,
-    /// and the member of that value where `prop` is an alias of one.
+    /// and the member of that value ([`Value::member_key`]) where `prop` is
+    /// an alias of one.
     pub fn member_place(
         &self,
         obj: ObjectId,
@@ -125,7 +126,7 @@ impl Engine {
                     // Nothing in the value follows anything, and it stays so.
                     let shown = whole.member(member).unwrap_or(Value::Undefined);
                     self.write_internal(obj, prop, with, WriteKind::Initial)?;
-                    return Ok(self.note_lent(layer, member, Own::Given(shown)));
+                    return Ok(self.note_lent(layer, &ty, member, Own::Given(shown)));
                 }
                 Box::new(move |_| Some(v.clone()))
             }
@@ -154,17 +155,17 @@ impl Engine {
                 own
             }
             None => {
-                let mut members = ValueMembers::on_value(ty, whole);
+                let mut members = ValueMembers::on_value(ty.clone(), whole);
                 let own = members.lend(member, give, shown);
                 let members = Rc::new(RefCell::new(members));
                 self.bind_members(obj, prop, members, true, Free::Never)?;
                 own
             }
         };
-        Ok(self.note_lent(at, member, own))
+        Ok(self.note_lent(at, &ty, member, own))
     }
 
-    fn note_lent(&self, at: LayerOf, member: &str, own: Own) -> OwnMember {
+    fn note_lent(&self, at: LayerOf, ty: &TypeTag, member: &str, own: Own) -> OwnMember {
         let own = Rc::new(RefCell::new(own));
         let lent = self.extension::<LentMembers>();
         let mut of = lent.of.borrow_mut();
@@ -174,7 +175,8 @@ impl Engine {
         }
         let all = of.entry(at).or_default();
         all.retain(|(_, own)| own.strong_count() > 0);
-        all.push((Atom::new(member), Rc::downgrade(&own)));
+        let member = Atom::new(Value::member_key(ty, member));
+        all.push((member, Rc::downgrade(&own)));
         drop(of);
         OwnMember(own)
     }
@@ -187,32 +189,35 @@ impl Engine {
             .is_some_and(|all| all.iter().any(|(_, own)| own.strong_count() > 0))
     }
 
-    /// What the next to take `member` after the one that keeps `own` has in
-    /// its place: that one gives it back later, whoever lets go first.
+    /// What the next to take the member after the one that keeps `own` has
+    /// in its place: that one gives it back later, whoever lets go first.
     pub(crate) fn lent_after(
         &self,
         at: LayerOf,
-        member: &str,
         OwnMember(own): &OwnMember,
     ) -> Option<Rc<RefCell<Own>>> {
         let lent = self.extension::<LentMembers>();
         let of = lent.of.borrow();
-        of.get(&at)?
+        let mut from = of
+            .get(&at)?
             .iter()
-            .skip_while(|(_, o)| o.as_ptr() != Rc::as_ptr(own))
-            .skip(1)
-            .filter(|(m, _)| **m == *member)
+            .skip_while(|(_, o)| o.as_ptr() != Rc::as_ptr(own));
+        let (member, _) = from.next()?;
+        from.filter(|(m, _)| m == member)
             .find_map(|(_, own)| own.upgrade())
     }
 
-    /// What `member` of `prop` has of its own, where it is lent now. The
-    /// first to take it holds that: a later one holds what the first gave.
+    /// What `member` of `prop`, which holds a `ty`, has of its own, where
+    /// it is lent now. The first to take it holds that: a later one holds
+    /// what the first gave.
     fn own_of_lent(
         &self,
         obj: ObjectId,
         prop: PropIndex,
+        ty: &TypeTag,
         member: &str,
     ) -> Option<Rc<RefCell<Own>>> {
+        let member = Value::member_key(ty, member);
         let lent = self.extension::<LentMembers>();
         let of = lent.of.borrow();
         of.get(&(obj, prop, None))?
@@ -221,8 +226,14 @@ impl Engine {
             .find_map(|(_, own)| own.upgrade())
     }
 
-    pub(crate) fn is_lent(&self, obj: ObjectId, prop: PropIndex, member: &str) -> bool {
-        self.own_of_lent(obj, prop, member).is_some()
+    pub(crate) fn is_lent(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        ty: &TypeTag,
+        member: &str,
+    ) -> bool {
+        self.own_of_lent(obj, prop, ty, member).is_some()
     }
 
     /// Makes `own` what `member` of `prop` has of its own, where it is lent
@@ -231,10 +242,11 @@ impl Engine {
         &self,
         obj: ObjectId,
         prop: PropIndex,
+        ty: &TypeTag,
         member: &str,
         own: Own,
     ) -> Option<Own> {
-        match self.own_of_lent(obj, prop, member) {
+        match self.own_of_lent(obj, prop, ty, member) {
             Some(kept) => {
                 *kept.borrow_mut() = own;
                 None
@@ -255,7 +267,7 @@ impl Engine {
         let layer = (obj, prop, None);
         let mut back = Vec::new();
         for (name, own) in own {
-            let later = self.lent_after(layer, &name, &own);
+            let later = self.lent_after(layer, &own);
             // Nobody else holds it but for the length of a call.
             let Some(own) = Rc::into_inner(own.0) else {
                 continue;

@@ -11,6 +11,7 @@ use crate::named::{Named, type_of};
 pub(super) struct Place {
     pub target: ObjectId,
     pub prop: PropIndex,
+    /// By its one name ([`Value::member_key`]).
     pub member: Option<Atom>,
 }
 
@@ -42,7 +43,8 @@ pub(super) fn place_of(engine: &Engine, to: &Named) -> Option<Place> {
         Some(prop) => (prop, None),
         None => {
             let (whole, member) = to.member(engine)?;
-            (whole, Some(Atom::new(member)))
+            let ty = type_of(engine, to.object, whole);
+            (whole, Some(Atom::new(Value::member_key(&ty, member))))
         }
     };
     Some(Place {
