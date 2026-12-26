@@ -136,6 +136,14 @@ pub trait ItemModel {
         None
     }
 
+    /// The model this one reads, if only to count its rows. One that
+    /// reads another in a way of its own says so here, and takes it only
+    /// through a [`RowsGuard`]: a model that came to read itself would ask
+    /// itself without end.
+    fn reads_from(&self) -> Option<Rc<dyn ItemModel>> {
+        self.rows_from().or_else(|| self.delegates_from())
+    }
+
     /// Whether there are rows past the last that the model has not read
     /// yet, as a model that reads in pages has.
     fn can_fetch_more(&self) -> bool {
@@ -323,6 +331,14 @@ pub trait ItemModel {
     fn delegate_shower(&self, engine: &Engine, object: ObjectId) -> Option<ObjectId> {
         let _ = (engine, object);
         None
+    }
+
+    /// Whether a view shows a row of this model with `object`, or is
+    /// making it to. A view inside such an object has no row of the model:
+    /// the row it is in would be in itself.
+    fn shows_row_with(&self, object: ObjectId) -> bool {
+        let _ = object;
+        false
     }
 
     /// Whether the model keeps what [`ItemModel::keep_delegate_data`] is
@@ -1127,6 +1143,11 @@ pub struct DelegateRows {
     gone: RefCell<Option<DelegateGone>>,
     heard: Listeners<DelegateNews>,
     holds: Rc<RefCell<Holds>>,
+    /// The objects being made for a row, which no view holds yet.
+    making: RefCell<smallvec::SmallVec<[ObjectId; 2]>>,
+    guard: RowsGuard,
+    /// Who is said to be given a model that is refused.
+    named: Cell<Option<(ObjectId, &'static str)>>,
 }
 
 /// Which views hold the object of each row of a [`DelegateRows`].
@@ -1480,7 +1501,32 @@ impl DelegateRows {
         self.model.borrow().as_ref().map(|m| m.0.clone())
     }
 
-    pub fn set_model(&self, engine: &Engine, model: Option<Rc<dyn ItemModel>>) {
+    /// Names the object these rows are of, and its type, in the warning
+    /// that a model is refused ([`DelegateRows::set_model`]).
+    pub fn name(&self, object: ObjectId, type_name: &'static str) {
+        self.named.set(Some((object, type_name)));
+    }
+
+    /// Reads the rows from `model`. One that has its own from here is
+    /// refused, with a warning, until it has them from elsewhere
+    /// ([`RowsGuard`]).
+    pub fn set_model(self: &Rc<Self>, engine: &Engine, model: Option<Rc<dyn ItemModel>>) {
+        let (object, type_name) = self.named.get().unzip();
+        let reader = Reader {
+            model: self.clone(),
+            object,
+            type_name: type_name.unwrap_or("DelegateModel"),
+            given: "its model",
+        };
+        let weak = Rc::downgrade(self);
+        let model = self.guard.admit(engine, model, reader, move |e, m| {
+            if let Some(rows) = weak.upgrade() {
+                rows.set_model(e, Some(m));
+            }
+        });
+        if model.is_none() && self.model.borrow().is_none() {
+            return;
+        }
         let subscribed = model.map(|m| {
             let listeners = Rc::downgrade(&self.listeners);
             let holds = Rc::downgrade(&self.holds);
@@ -1599,6 +1645,12 @@ impl ItemModel for DelegateRows {
     }
 
     fn delegate_allocated(&self, engine: &Engine, row: usize, object: ObjectId) {
+        {
+            let mut making = self.making.borrow_mut();
+            // One whose making failed went without a word.
+            making.retain(|o| engine.is_alive(*o));
+            making.push(object);
+        }
         let allocated = self.allocated.borrow().clone();
         if let Some(allocated) = allocated {
             allocated(engine, row, object);
@@ -1620,6 +1672,7 @@ impl ItemModel for DelegateRows {
     }
 
     fn delegate_gone(&self, engine: &Engine, object: ObjectId) {
+        self.making.borrow_mut().retain(|o| *o != object);
         let gone = self.gone.borrow().clone();
         if let Some(gone) = gone {
             gone(engine, object);
@@ -1645,6 +1698,7 @@ impl ItemModel for DelegateRows {
         holder: ObjectId,
         shows: bool,
     ) {
+        self.making.borrow_mut().retain(|o| *o != object);
         {
             let mut holds = self.holds.borrow_mut();
             holds.prune(engine, object);
@@ -1730,6 +1784,11 @@ impl ItemModel for DelegateRows {
         let holds = self.holds.borrow();
         let hold = holds.by_object.get(&object)?;
         hold.shower.filter(|s| engine.is_alive(*s))
+    }
+
+    fn shows_row_with(&self, object: ObjectId) -> bool {
+        self.making.borrow().contains(&object)
+            || self.holds.borrow().by_object.contains_key(&object)
     }
 
     fn keeps_delegate_data(&self) -> bool {
@@ -2598,6 +2657,116 @@ pub(crate) fn models_behind(model: Rc<dyn ItemModel>) -> impl Iterator<Item = Rc
 /// when a view asks for more.
 pub fn models_read(model: Rc<dyn ItemModel>) -> impl Iterator<Item = Rc<dyn ItemModel>> {
     each_behind(model, |m| m.rows_from())
+}
+
+/// Whether `model` is `reader`, or has its rows from it, however far back.
+fn has_rows_from(model: &Rc<dyn ItemModel>, reader: &dyn ItemModel) -> bool {
+    each_behind(model.clone(), |m| m.reads_from()).any(|m| is_model(&m, reader))
+}
+
+/// Who asks a [`RowsGuard`] for a model.
+pub struct Reader<'a> {
+    /// The model that is to read the one it is given.
+    pub model: Rc<dyn ItemModel>,
+    /// The object that is said to be given it.
+    pub object: Option<ObjectId>,
+    /// What that object is called when no type of the application's names
+    /// it ([`Engine::warning_type_name`]).
+    pub type_name: &'a str,
+    /// What the model is to the object: `its model`.
+    pub given: &'a str,
+}
+
+impl core::fmt::Debug for Reader<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("Reader")
+            .field("object", &self.object)
+            .field("type_name", &self.type_name)
+            .finish()
+    }
+}
+
+/// Keeps a model that reads another from reading itself through it.
+///
+/// Whatever such a model is asked or told goes on to the one it reads, so
+/// models that read each other would go round until the stack is full. A
+/// model that takes every model it reads through a guard never does: the one
+/// that would close the ring is refused.
+#[derive(Default)]
+pub struct RowsGuard(RefCell<Option<Refused>>);
+
+/// The model a [`RowsGuard`] refused last, and the ear it has there.
+struct Refused {
+    model: Weak<dyn ItemModel>,
+    heard: u64,
+}
+
+impl core::fmt::Debug for RowsGuard {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let refuses = self.0.borrow().is_some();
+        f.debug_tuple("RowsGuard").field(&refuses).finish()
+    }
+}
+
+impl Drop for RowsGuard {
+    fn drop(&mut self) {
+        self.forget();
+    }
+}
+
+impl RowsGuard {
+    /// `model`, for `reader` to read; none when it has its rows from
+    /// `reader`, which is warned of once. That one is offered to `take` when
+    /// it has them from elsewhere.
+    pub fn admit(
+        &self,
+        engine: &Engine,
+        model: Option<Rc<dyn ItemModel>>,
+        reader: Reader<'_>,
+        take: impl Fn(&Engine, Rc<dyn ItemModel>) + 'static,
+    ) -> Option<Rc<dyn ItemModel>> {
+        let Some(own) = model.as_ref().filter(|m| has_rows_from(m, &*reader.model)) else {
+            self.forget();
+            return model;
+        };
+        let refused = self.0.borrow().as_ref().and_then(|r| r.model.upgrade());
+        if refused.is_some_and(|r| is_model(&r, &**own)) {
+            return None;
+        }
+        self.forget();
+        let (weak, me) = (Rc::downgrade(own), Rc::downgrade(&reader.model));
+        // Any change will do: a model that is given another says what that
+        // made of its rows, which may be less than that all are new.
+        let heard = own.subscribe(Rc::new(move |e: &Engine, _: &ModelChange| {
+            if let (Some(m), Some(me)) = (weak.upgrade(), me.upgrade())
+                && !has_rows_from(&m, &*me)
+            {
+                take(e, m);
+            }
+        }));
+        *self.0.borrow_mut() = Some(Refused {
+            model: Rc::downgrade(own),
+            heard,
+        });
+        let at = reader.object.and_then(|o| engine.declared_at(o));
+        let named = reader
+            .object
+            .map(|o| engine.warning_type_name(o, reader.type_name));
+        engine.warn(format!(
+            "{}QML {}: {} has its rows from this one, so it is not used",
+            at.unwrap_or_default(),
+            named.as_deref().unwrap_or(reader.type_name),
+            reader.given,
+        ));
+        None
+    }
+
+    fn forget(&self) {
+        let refused = self.0.borrow_mut().take();
+        if let Some((m, id)) = refused.and_then(|r| Some((r.model.upgrade()?, r.heard))) {
+            m.unsubscribe(id);
+        }
+    }
 }
 
 fn each_behind(

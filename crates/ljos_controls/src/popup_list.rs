@@ -1545,6 +1545,9 @@ pub(crate) fn make_delegate_model(
             }
         }));
     }
+    if let Some(rows) = &rows {
+        rows.name(owner, k.name);
+    }
     *st.list_rows.borrow_mut() = rows;
     st.own_model.set(Some(model));
     set_computed(engine, owner, k.delegate_model, Value::Object(model))

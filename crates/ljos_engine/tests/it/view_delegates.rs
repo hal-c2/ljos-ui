@@ -845,6 +845,90 @@ Item {
 }
 "#;
 
+#[test]
+fn rows_given_themselves_have_none_until_they_are_apart() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let three = || Some(e.model_from_value(&Value::Int(3), Some(root)));
+    let (one, other) = (
+        shared_rows(&h, root, None),
+        shared_rows(
+            &h,
+            root,
+            Some(e.model_from_value(&Value::Int(2), Some(root))),
+        ),
+    );
+
+    one.set_model(e, Some(one.clone()));
+    assert_eq!(one.row_count(), 0);
+    // Given again, it is the same refusal.
+    one.set_model(e, Some(one.clone()));
+    assert_eq!(
+        h.warnings(),
+        ["QML DelegateModel: its model has its rows from this one, so it is not used"]
+    );
+
+    one.set_model(e, Some(other.clone()));
+    assert_eq!(one.row_count(), 2);
+    let named = e.create_native(QtObject::default(), Some(root)).unwrap();
+    other.name(named, "ComboBox");
+    other.set_model(e, Some(one.clone()));
+    assert_eq!((one.row_count(), other.row_count()), (0, 0));
+    assert_eq!(
+        h.warnings(),
+        ["QML ComboBox: its model has its rows from this one, so it is not used"]
+    );
+
+    one.set_model(e, three());
+    assert_eq!((one.row_count(), other.row_count()), (3, 3));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn a_view_in_a_row_gets_no_row_of_that_model() {
+    let h = engine();
+    let root = h.load(SHARED);
+    let e = &h.engine;
+    let rows = shared_rows(&h, root, None);
+    // A view in each row, which asks for the rows while its own is made.
+    let inner: Rc<RefCell<Vec<ViewDelegates>>> = Rc::default();
+    let (views, theirs) = (inner.clone(), Rc::downgrade(&rows));
+    rows.on_allocated(Some(Rc::new(move |e: &Engine, _, object| {
+        let Some(rows) = theirs.upgrade() else {
+            return;
+        };
+        let owner = e.create_native(QtObject::default(), Some(object)).unwrap();
+        let d = ViewDelegates::new(owner, Rc::new(Told::default()));
+        d.set_source(e, Some(rows), None);
+        assert!(d.request(e, 0, Urgency::Now).is_none());
+        assert!(d.request(e, 1, Urgency::Now).is_none());
+        views.borrow_mut().push(d);
+    })));
+
+    let (_, outer) = view_of(&h, root, &rows);
+    let o: Vec<ObjectId> = (0..2)
+        .map(|i| outer.request(e, i, Urgency::Now).expect("row").0)
+        .collect();
+    assert_eq!(inner.borrow().len(), 2, "each row was made once");
+    assert_ne!(o[0], o[1]);
+    // Nor once the rows are there.
+    for d in inner.borrow().iter() {
+        assert_eq!(d.count(), 3);
+        for row in 0..3 {
+            assert!(d.request(e, row, Urgency::Now).is_none(), "row {row}");
+        }
+        assert!(d.live().is_empty());
+    }
+    assert_eq!(outer.object_at(0), Some(o[0]));
+
+    // A view beside the rows has them.
+    let (_, beside) = view_of(&h, root, &rows);
+    let (taken, _) = beside.request(e, 0, Urgency::Now).expect("row 0");
+    assert_eq!(taken, o[0]);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
 fn view_of(h: &Harness, root: ObjectId, rows: &Rc<DelegateRows>) -> (ObjectId, ViewDelegates) {
     let (owner, d, _) = view_over(h, root, rows.clone());
     (owner, d)

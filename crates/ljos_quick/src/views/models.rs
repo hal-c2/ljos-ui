@@ -716,7 +716,13 @@ impl DelegateModel {
             if e.with(me, |m: &DelegateModel| m.driven).unwrap_or(true) {
                 return;
             }
-            let generation = e.track_model(&model);
+            // One that is given a DelegateModel, itself or another, has one
+            // row, which is that object, as in Qt 6.11.2: not its rows.
+            let read = match model.as_object().filter(|o| e.is_alive(*o)) {
+                Some(o) if is_a::<DelegateModel>(e, o) => Value::list(vec![model.clone()]),
+                _ => model.clone(),
+            };
+            let generation = e.track_model(&read);
             let same = shown
                 .as_ref()
                 .is_some_and(|(s, g)| s.change_equals(&model) && *g == generation);
@@ -766,7 +772,7 @@ impl DelegateModel {
                 }
                 rows.set_component(e, delegate);
                 if !same {
-                    state.set_underlying(e, Some(e.model_from_value(&model, Some(me))));
+                    state.set_underlying(e, Some(e.model_from_value(&read, Some(me))));
                 }
             });
         })?;
