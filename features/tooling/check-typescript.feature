@@ -273,7 +273,7 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
       Then TypeScript reports nothing
 
     # A Timer is no item: it reads the item it is written in as its parent and never sets it, so
-    # what is declared of this one has no setter. The checker itself lets such a write by (#1994).
+    # what is declared of this one has no setter.
     Scenario: A Timer's parent is declared to be read and not written
       Given the file "Notes.ljos":
         """ljos
@@ -287,6 +287,13 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
           }
           function move(): void { tick.parent = root }
         }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Notes.ljos:9:40: error: `parent` is readonly: a script reads it and never writes it [ts-readonly]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
         """
       When the files are checked with TypeScript
       Then TypeScript reports only the lines:

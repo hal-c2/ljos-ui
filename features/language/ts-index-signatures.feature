@@ -383,6 +383,59 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 9 errors
       """
 
+  # TypeScript: TS2532 and TS18048 at each `+=`, `-=` and `++` of 1 to 4 and 15, TS2322 and TS2412
+  # at the others of 1 to 5, TS2322 at 6, 7 and the read of 15; 8 to 14 are accepted. A compound
+  # assignment reads what it writes, so it is held to what a read finds there, and leaves the next
+  # read as it was; a logical one writes its right side alone.
+  # Ljós joins no text to what may be undefined, `xs[i] + "s"` as `xs[i] += "s"`, so 8 is refused.
+  Scenario: What writes a member after reading it is held to what the read may miss
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export function list(xs: number[], i: number): void { xs[i] += 1; xs[0] -= 1; xs[i]++; xs[i] ??= undefined; xs[i] &&= undefined }
+      export function map(m: { [key: string]: number }, k: string): void { m.x += 1; m["y"] += 1; m[k] += 1; m.z ??= undefined; m[k] ||= "s" }
+      export function part(o: { a?: number }): void { o.a += 1; o.a ??= undefined; o.a &&= undefined }
+      export function union(o: { a?: number } | { a: number }): void { o.a += 1; o.a = undefined }
+      export function ofParam<T extends { a?: number }>(o: T): void { o.a = undefined }
+      export function kept(m: { [key: string]: number }): number { m.x &&= 1; return m.x }
+      export function some(m: { [key: string]: number }, on: boolean): number { if (on) { m.x = 1 } return m.x }
+      export function text(xs: string[], i: number): void { xs[i] += "s" }
+      export function whole(m: { [key: string]: number }): void { if (m.x !== undefined) m.x += 1; m.y = 1; m.y += 1 }
+      export function filled(xs: number[], o: { a?: number }, i: number): number { xs[i] ??= 1; xs[i] ||= 1; xs[i] &&= 1; return o.a ??= 1 }
+      export function either(o: { a?: number } | { a: number | undefined }): void { o.a = undefined }
+      export function gives(o: { a?: number }): number { return o.a &&= 1 }
+      export function every(m: { [key: string]: number }, on: boolean): number { if (on) { m.x = 1 } else { m.x = 2 } return m.x }
+      export function tested(xs: number[], i: number): void { if (xs[i] !== undefined) xs[i] += 1 }
+      export function after(m: { [key: string]: number }): number { m.x += 1; return m.x }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:1:55: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:1:67: error: `-` needs numbers, and this is a number or undefined [ts-assign-type]
+      keys.ts:1:79: error: `++` needs numbers, and this is a number or undefined [ts-assign-type]
+      keys.ts:1:88: error: `xs[i]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:1:109: error: `xs[i]` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:2:70: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:2:80: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:2:93: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:2:104: error: `z` is a number; this gives it undefined [ts-assign-type]
+      keys.ts:2:123: error: `m[k]` is a number; this gives it a string [ts-assign-type]
+      keys.ts:3:49: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:3:59: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      keys.ts:3:78: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      keys.ts:4:66: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:4:76: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      keys.ts:5:65: error: `a` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      keys.ts:6:73: error: this function returns a number; this gives it a number or undefined [ts-assign-type]
+      keys.ts:7:95: error: this function returns a number; this gives it a number or undefined [ts-assign-type]
+      keys.ts:8:55: error: `+` needs numbers or a string, and this is a string or undefined [ts-assign-type]
+      keys.ts:15:63: error: `+` needs numbers or a string, and this is a number or undefined [ts-assign-type]
+      keys.ts:15:73: error: this function returns a number; this gives it a number or undefined [ts-assign-type]
+      2 files, 21 errors, 0 warnings
+      ljos: 21 errors
+      """
+
   # TypeScript: TS2542 at 4, 8 and 10; 3, 6 and 7 are accepted. A key reads as readonly only where
   # every index signature it reads through is: a symbol key through the symbol one, a template key
   # through each whose keys hold its own, else the string one.

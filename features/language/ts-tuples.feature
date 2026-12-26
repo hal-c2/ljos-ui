@@ -159,6 +159,49 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 1 errors
         """
 
+    # TypeScript: TS2353 at 3 to 10 and 13 to 15, TS2322 at 12; 11 is accepted, as what a constant
+    # holds is not written where it is taken apart, and 16 too: each place of a rest's own pattern
+    # takes the element there.
+    Scenario: A pattern and the head of a loop hold a literal to the keys of what it is written to
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Spot = { x: number }
+        type Held = { spot: Spot; spots: Spot[]; n: number }
+        export function element(o: Held): void { [o.spot] = [{ x: 1, y: 2 }] }
+        export function member(o: Held): void { ({ at: o.spot } = { at: { x: 1, y: 2 } }) }
+        export function first(o: Held): void { [o.spot = { x: 1, y: 2 }] = [undefined] }
+        export function named(spot: Spot): Spot { [spot] = [{ x: 1, y: 2 }]; return spot }
+        export function rest(o: Held): void { [o.n, ...o.spots] = [1, { x: 1 }, { x: 1, y: 2 }] }
+        export function each(o: Held): void { for (o.spot of [{ x: 1 }, { x: 1, y: 2 }]) o.spot.x }
+        export function deep(o: Held): void { for ({ at: o.spot } of [{ at: { x: 1, y: 2 } }]) o.spot.x }
+        export function either(o: Held, on: boolean): void { for (o.spot of on ? [{ x: 1, y: 2 }] : o.spots) o.spot.x }
+        export function read(o: Held): void { const made = [{ x: 1, y: 2 }]; for (o.spot of made) o.spot.x; [...o.spots] = made }
+        export function wrong(o: Held): void { for (o.n of ["a"]) o.n }
+        export function once(o: Held): void { for (o.spot of [{ x: 1, y: 2 }, { x: 1, z: 2 }]) o.spot.x }
+        export function within(o: Held): void { [o.n, ...[o.spot]] = [1, { x: 1, y: 2 }] }
+        export function further(o: Held): void { [o.n, ...[o.n, ...o.spots]] = [1, 2, { x: 1 }, { x: 1, y: 2 }] }
+        export function flat(o: Held): void { [o.n, ...[o.n, o.spot]] = [1, 2, { x: 1 }] }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:62: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:4:73: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:5:58: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:6:61: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:7:81: error: `o.spots[1]` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:8:73: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:9:77: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:10:83: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:12:45: error: `n` is a number; this gives it a string [ts-assign-type]
+        objects.ts:13:63: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:14:74: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:15:97: error: `o.spots[1]` is `{ x: number }`, which has no `y` [ts-assign-type]
+        2 files, 12 errors, 0 warnings
+        ljos: 12 errors
+        """
+
     # TypeScript: TS2322 at 5, 6, 7, 8, 9, 11, 13 and 14, TS7015 at 10 and 12, TS2493 at 15.
     Scenario: An array, a tuple or a string read by a string key reads the member of that name
       Given the file "objects.ts" without its indentation:

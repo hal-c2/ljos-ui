@@ -5029,9 +5029,6 @@ Not built yet, though the rules above cover them:
 
 - a value type's readonly fields: `pos.x = 1` on a `point` is not
   reported;
-- a QML property declared `readonly` and assigned from a script is not
-  reported, as the type table gives the checker no readonly flag (the
-  `.d.ts` of `ljos types` has one);
 - `PointerArea`'s handlers give their event as `QtObject` in the type
   table, so reading `event.x` is `ts-no-any` until the table types it;
 - a hot reload keeps the declarations the session started with: an

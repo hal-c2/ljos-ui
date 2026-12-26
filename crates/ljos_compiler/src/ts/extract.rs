@@ -598,7 +598,10 @@ impl<'a> Writer<'_, 'a, '_> {
         // What the file declares is found in its text; a type's in the table.
         let declared = &self.tree.objects[object].declared;
         if let Some(found) = declared.get(name) {
-            return matches!(found, ljos_front::scope::Declared::Property { .. });
+            return matches!(
+                found,
+                ljos_front::scope::Declared::Property { property, .. } if !property.is_readonly
+            );
         }
         self.native_type(object)
             .and_then(|ty| ty.property(name))
@@ -631,9 +634,8 @@ impl<'a> Writer<'_, 'a, '_> {
             if group == ["Component"] && matches!(signal, "completed" | "destruction") {
                 return Some(String::new());
             }
-            let attached = self.api.named(group.first()?)?.attached()?;
-            let found = attached.signal(signal)?;
-            return Some(self.api.parameters(found, attached));
+            let of = self.group_type(object, group)?;
+            return Some(self.api.parameters(of.signal(signal)?, of));
         }
         let object = if self
             .native_type(object)
@@ -660,6 +662,27 @@ impl<'a> Writer<'_, 'a, '_> {
         let ty = self.native_type(object)?;
         let found = ty.signal(signal)?;
         Some(self.api.parameters(found, ty))
+    }
+
+    /// The native type of what `group`, written on the object `owner`, is:
+    /// what the type it names attaches (`Keys`), or what the property it
+    /// names holds (`area`).
+    fn group_type(&self, owner: usize, group: &[&str]) -> Option<&'static qt_types::Type> {
+        let (first, rest) = group.split_first()?;
+        if first.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return self.api.named(first)?.attached();
+        }
+        let mut ty = match self.tree.objects[owner].declared.get(*first) {
+            Some(ljos_front::scope::Declared::Property { type_name, .. }) => {
+                self.api.named(type_name)?
+            }
+            Some(_) => return None,
+            None => self.native_type(owner)?.property(first)?.value_type()?,
+        };
+        for name in rest {
+            ty = ty.property(name)?.value_type()?;
+        }
+        Some(ty)
     }
 
     fn objects_signal(&self, object: usize, signal: &str) -> Option<String> {

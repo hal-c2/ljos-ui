@@ -342,6 +342,42 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 8 errors
         """
 
+    # TypeScript 7.0.2: TS2353 at 3 to 10. A cast to a type and a constant's value are no literal
+    # written there, so 11 and 12 are accepted. Ljós takes neither `!` nor a cast to a type.
+    Scenario: `as const` and `!` leave a literal held to the keys of what it is given to
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Spot = { x: number }
+        type Held = { spot: Spot; spots: Spot[] }
+        export const plain: Spot = { x: 1, y: 2 } as const
+        export const list: readonly Spot[] = [{ x: 1 }, { x: 1, y: 2 }] as const
+        export function given(): Spot { return ({ x: 1, y: 2 }) as const }
+        export function sure(o: Held): void { o.spot = { x: 1, y: 2 }! }
+        export function either(o: Held, on: boolean): void { o.spot = on ? { x: 1, y: 2 } as const : o.spot }
+        export function element(o: Held): void { [o.spot] = [{ x: 1, y: 2 }] as const }
+        export function member(o: Held): void { ({ at: o.spot } = { at: { x: 1, y: 2 } } as const) }
+        export function each(o: Held): void { for (o.spot of [{ x: 1, y: 2 }] as const) o.spot.x }
+        export function cast(o: Held): void { o.spot = { x: 1, y: 2 } as { x: number; y: number } }
+        export function named(o: Held): void { const made = { x: 1, y: 2 } as const; o.spot = made }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:36: error: `plain` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:4:57: error: `list[1]` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:5:49: error: this function returns `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:6:56: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:6:62: error: `!` tells the checker a value is not undefined: compare it with `undefined` first [ts-no-cast]
+        objects.ts:7:76: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:8:62: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:9:73: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:10:63: error: `spot` is `{ x: number }`, which has no `y` [ts-assign-type]
+        objects.ts:11:63: error: `as` tells the checker a type it cannot see: narrow the value with `typeof` or a comparison [ts-no-cast]
+        2 files, 10 errors, 0 warnings
+        ljos: 10 errors
+        """
+
     # TypeScript 7.0.2: TS2353 at 3:38, 4:41, 6:36, 7:61, 8:57, 9:47, 11:19, 14:56, 15:39; TS2322 at
     # 4:49, 5:34; TS2741 at 7:43, 12:29, 13:38. The other lines are accepted.
     Scenario: A member an object within does not know is said at its key before one it lacks
@@ -2713,6 +2749,31 @@ objects.ts:15:44: error: `k` is optional: leave it out rather than set it to und
 objects.ts:15:61: error: `m["k"]` is `5`; this gives it `undefined` [ts-assign-type]
 2 files, 7 errors, 0 warnings
 ljos: 7 errors
+        """
+
+    # TypeScript: TS2412 at 2, 3 and 6, TS2322 at the other two of 3; 4, 5 and 7 are accepted.
+    Scenario: A union takes undefined for a member only where each of its types is declared to, an intersection too
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type M = { k?: 5 } & { k: number | undefined }
+        export function one(m: M | { k: 5 }): void { m.k = undefined }
+        export function other(m: { k: 5 } | M): void { m.k = undefined; [m.k] = [undefined]; m["k"] = undefined }
+        export function takes(m: M | { k: 5 }): void { m.k = 5 }
+        export function wide(m: M | { k: number | undefined }): void { m.k = undefined }
+        export function param<T extends M>(m: T): void { m.k = undefined }
+        export function kept(m: M): number { m.k ??= 5; return m.k }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:2:46: error: `k` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+objects.ts:3:48: error: `k` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+objects.ts:3:66: error: `k` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+objects.ts:3:86: error: `m["k"]` is `5`; this gives it `undefined` [ts-assign-type]
+objects.ts:6:50: error: `k` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+2 files, 5 errors, 0 warnings
+ljos: 5 errors
         """
 
     # TypeScript: TS2339 at each line but 13 to 15 and 18, which is TS18048.

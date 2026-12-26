@@ -769,6 +769,27 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 4 errors
         """
 
+    # A `PointerArea` has a property `pressed` beside the signal, in a group as on its own.
+    Scenario: A handler written through a property is told the event of the signal, though a property has its name
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property real at: 0
+          property PointerArea area: PointerArea { Accessible.name: "Dial" }
+          area.onPressed: (event) => { root.at = event.x + event.nope }
+          area.onClicked: (event) => { event.accepted = false }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:6:66: error: `nope` has no type: a MouseEvent has no member of that name [ts-no-any]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     # Qt exports neither type and its table describes neither, so beside that table nothing is
     # known of what these two hand.
     @no-qt-table
@@ -1165,6 +1186,97 @@ Feature: Checking the scripts of a file written in Ljós's API
         Gauge.ljos:4:16: error: `externalScale` is a constant of the root context, and keeps the value the program gives it: declare it with `let` in context.d.ts to assign it [ts-readonly]
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
+        """
+
+    # What it says TypeScript says too (TS2540, and TS2588 of the id), and a write that runs throws a
+    # `TypeError`. An alias is what it leads to, but where it is declared `readonly` itself.
+    Scenario: A script writes no property declared readonly, no function and no id
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          readonly property int level: 1
+          readonly property alias fixed: mark.width
+          property alias same: root.level
+          property alias drawn: mark.width
+          property int free: 0
+          Rectangle { id: mark; width: 4 }
+          function member(): void { root.level = 2; root["level"] = 2; root.level += 1; root.level++; [root.level] = [2] }
+          function bare(): void { level = 2; level += 1; level++; [level] = [2]; ({ level } = { level: 2 }) }
+          function loop(): void { for (root.level of [1]) root.free = 1; for (level of [1]) root.free = 1 }
+          function through(): void { root.fixed = 2; same = 2; root.drawn = 2; drawn = 3; free += 1 }
+          function named(): void { root.loop = root.bare; loop = root.bare; root = mark }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:10:42: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:10:58: error: `root["level"]` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:10:77: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:10:94: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:10:109: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:11:35: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:11:46: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:11:58: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:11:68: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:11:85: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:12:45: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:12:79: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:13:43: error: `fixed` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:13:54: error: `same` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:41: error: `loop` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:59: error: `loop` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:77: error: `root` is the id of an object, and always names it: declare a property to hold another [ts-readonly]
+        1 files, 17 errors, 0 warnings
+        ljos: 17 errors
+        """
+
+    # TypeScript: TS2540 at each of these. What a native type has no setter for is told by its
+    # declaration; a font's size is written through the item that holds it, and is not refused.
+    Scenario: A script writes no member a native type, a component or an enum gives it to read
+      Given the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          enum Access { Granted, Refused }
+          readonly property int level: 1
+          property int turn: 0
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property int kept: 0
+          Dial { id: dial }
+          PointerArea { id: area; Accessible.name: "Dial" }
+          Text { id: note }
+          Timer { id: tick }
+          ListView {
+            id: rows
+            model: 3
+            delegate: Item { function pick(): void { ListView.isCurrentItem = true; root.kept = 1 } }
+          }
+          function native(): void { area.pressed = true; note.contentWidth = 3; tick.parent = root; rows.count += 1 }
+          function made(): void { dial.level = 2; dial.turn = 3; dial.turn += 1 }
+          function given(): void { Dial.Access.Granted = 1; note.font.pixelSize = 12; rows.currentIndex = 1 }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Gauge.ljos:12:63: error: `isCurrentItem` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:42: error: `pressed` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:63: error: `contentWidth` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:86: error: `parent` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:14:106: error: `count` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:15:40: error: `level` is readonly: a script reads it and never writes it [ts-readonly]
+        Gauge.ljos:16:48: error: `Granted` is readonly: a script reads it and never writes it [ts-readonly]
+        2 files, 7 errors, 0 warnings
+        ljos: 7 errors
         """
 
     Scenario: A broken `context.d.ts` says where

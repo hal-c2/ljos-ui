@@ -584,6 +584,9 @@ struct Own {
     /// `reset` (a size, an anchor) is given `undefined` as well as its
     /// type. What is read from it is still its type.
     resets: bool,
+    /// Whether a script reads it and never writes it: a property declared
+    /// `readonly`, one a native type has no setter for, and a function.
+    readonly: bool,
 }
 
 /// `property alias name: id.path` of the object `owner`.
@@ -594,6 +597,8 @@ struct Alias<'a> {
     /// The property path after the id, dotted; empty for an alias of the
     /// object itself.
     path: String,
+    /// It is declared `readonly`, whatever it leads to.
+    readonly: bool,
 }
 
 /// A call whose type parameters are being inferred: where it puts what it
@@ -1258,6 +1263,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 written: None,
                 property: false,
                 resets: false,
+                readonly: false,
             });
         }
         let kind = self.c.tree.objects[index].kind.clone()?;
@@ -1273,15 +1279,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         for _ in 0..aliases.len() {
             let mut changed = false;
             for alias in &aliases {
-                let Some(own) = self.alias_own(alias) else {
+                let Some(mut own) = self.alias_own(alias) else {
                     continue;
                 };
+                own.readonly |= alias.readonly;
                 let key = (alias.owner, alias.name);
-                if self
-                    .own
-                    .get(&key)
-                    .is_none_or(|was| was.ty != own.ty || was.written != own.written)
-                {
+                if self.own.get(&key).is_none_or(|was| {
+                    was.ty != own.ty || was.written != own.written || was.readonly != own.readonly
+                }) {
                     self.own.insert(key, own);
                     changed = true;
                 }
@@ -1314,6 +1319,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 written: None,
                 property: true,
                 resets: false,
+                readonly: false,
             },
             alias.path.split('.').filter(|name| !name.is_empty()),
         )
@@ -1406,6 +1412,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 written: None,
                                 property: true,
                                 resets: false,
+                                readonly: declaration.is_readonly,
                             };
                             let Some((held, path)) = types.alias(shape, declaration) else {
                                 return Some(let_by);
@@ -1434,11 +1441,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             };
                             let own = Own {
                                 ty,
+                                readonly: through.is_some_and(|through| through.is_readonly),
                                 ..let_by.clone()
                             };
                             let own = self.member_along(own, path.iter().map(String::as_str));
                             self.following.pop();
-                            return Some(own.unwrap_or(let_by));
+                            // An alias declared `readonly` is, whatever it
+                            // leads to, and one of a readonly property is
+                            // too.
+                            return Some(own.map_or(let_by, |own| Own {
+                                readonly: own.readonly || declaration.is_readonly,
+                                ..own
+                            }));
                         }
                         let ty = self.written(&declaration.type_name, declaration.is_list, &types);
                         let ty = self.unset(
@@ -1454,6 +1468,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: Some(written),
                             property: true,
                             resets: false,
+                            readonly: declaration.is_readonly,
                         });
                     }
                     if let Some(params) = shape.signals.get(name) {
@@ -1464,6 +1479,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: None,
                             property: false,
                             resets: false,
+                            readonly: false,
                         });
                     }
                     if let Some(function) = shape.functions.get(name) {
@@ -1477,6 +1493,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: None,
                             property: false,
                             resets: false,
+                            readonly: true,
                         });
                     }
                     if let Some(property) = name.strip_suffix("Changed")
@@ -1488,6 +1505,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: None,
                             property: false,
                             resets: false,
+                            readonly: false,
                         });
                     }
                     if let Some(ty) = self.component_worker_member(&key, name) {
@@ -1496,6 +1514,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: None,
                             property: false,
                             resets: false,
+                            readonly: false,
                         });
                     }
                     let parts: Vec<&str> = shape.root.iter().map(String::as_str).collect();
@@ -1727,6 +1746,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 written,
                 property: true,
                 resets: property.has_reset || empties,
+                // Qt's table marks a list it has no setter for, which QML
+                // fills through the list itself, as readonly.
+                readonly: property.is_readonly && !property.is_list,
             });
         }
         if let Some(ty) = self.native_signal(ty, name) {
@@ -1735,6 +1757,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 written: None,
                 property: false,
                 resets: false,
+                readonly: false,
             });
         }
         if oracle.has_method(ty, name) {
@@ -1768,6 +1791,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 written: None,
                 property: false,
                 resets: false,
+                readonly: false,
             });
         }
         // Beside Qt's table, what the runtime adds to one of Qt's types
@@ -1879,13 +1903,21 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if let Some(ty) = self.type_static(&kind, name) {
             return Some(ty);
         }
+        self.type_property(o, name).map(|own| own.ty)
+    }
+
+    /// What `name` is of the type `o` where a script names the type: a
+    /// singleton's member, or one the type attaches.
+    fn type_property(&mut self, o: u32, name: &str) -> Option<Own> {
+        let kind = self.kind_of(o)?;
+        let types = self.c.types;
         if types.is_singleton(&kind) {
-            return self.kind_member(&kind, name).map(|own| own.ty);
+            return self.kind_member(&kind, name);
         }
         let attached = types
             .base(&kind)
             .and_then(|base| types.oracle.attached(base))?;
-        self.native_member(attached, name).map(|own| own.ty)
+        self.native_member(attached, name)
     }
 
     // Declarations.
@@ -1917,6 +1949,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                     name,
                                     id,
                                     path,
+                                    readonly: declaration.is_readonly,
                                 });
                             }
                             Ty::ERROR
@@ -1956,6 +1989,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                                 written: Some(written),
                                 property: true,
                                 resets: false,
+                                readonly: declaration.is_readonly,
                             },
                         );
                     }
@@ -1998,6 +2032,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: None,
                             property: false,
                             resets: false,
+                            readonly: false,
                         },
                     );
                 }
@@ -2017,6 +2052,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             written: None,
                             property: false,
                             resets: false,
+                            readonly: true,
                         },
                     );
                 }
@@ -2088,6 +2124,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 written: Some("string".into()),
                 property: true,
                 resets: false,
+                readonly: false,
             },
         );
     }
@@ -2257,6 +2294,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         written: None,
                         property: false,
                         resets: false,
+                        readonly: true,
                     },
                 );
             }
@@ -2458,7 +2496,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// handles.
     fn handler_signal(&mut self, owner: usize, group: &[&str], signal: &str) -> Option<Ty> {
         let tree = self.c.tree;
-        let own = match group {
+        // Whose signal it is, and what is read there by its name.
+        let (holder, own) = match group {
             [] => {
                 let object = if self.special(owner) == Some(Special::Connections) {
                     tree.target(owner)?
@@ -2466,14 +2505,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     owner
                 };
                 let own = self.instance_member(object, signal)?;
-                // A `PointerArea` has a property and a signal `pressed`: a
-                // script reads the property, and `onPressed:` handles the
-                // signal.
-                if own.property {
-                    let base = self.c.types.base(tree.objects[object].kind.as_ref()?)?;
-                    return self.native_signal(base, signal);
-                }
-                own
+                let holder = tree.objects[object].kind.as_ref();
+                (holder.and_then(|kind| self.c.types.base(kind)), own)
             }
             ["Component"] if matches!(signal, "completed" | "destruction" | "reloaded") => {
                 return Some(self.signal_ty(Vec::new()));
@@ -2481,10 +2514,33 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             _ => {
                 let mut path = group.to_vec();
                 path.push(signal);
-                self.member_of_path(owner, &path)?
+                let own = self.member_of_path(owner, &path)?;
+                (self.group_type(owner, group), own)
             }
         };
+        // A `PointerArea` has a property and a signal `pressed`: a script
+        // reads the property, and `onPressed:` handles the signal.
+        if own.property {
+            return self.native_signal(holder?, signal);
+        }
         matches!(self.arena.kind(own.ty), Kind::Function(_)).then_some(own.ty)
+    }
+
+    /// The native type of what `group`, written on the object `owner`, is:
+    /// what the type it names attaches (`Keys`), or what the property it
+    /// names holds (`area`).
+    fn group_type(&mut self, owner: usize, group: &[&str]) -> Option<O::Type> {
+        let types = self.c.types;
+        if let Some((of, [])) = types.attached_path(group) {
+            return types.oracle.attached(types.base(&types.find(of)?.kind)?);
+        }
+        let held = self.member_of_path(owner, group)?;
+        self.arena.members(held.ty).into_iter().find_map(|part| {
+            let Kind::Object(o) = *self.arena.kind(part) else {
+                return None;
+            };
+            types.base(&self.kind_of(o)?)
+        })
     }
 
     /// A value given to a property, `target` its type and word where the
