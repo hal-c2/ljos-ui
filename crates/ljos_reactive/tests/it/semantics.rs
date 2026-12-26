@@ -575,6 +575,28 @@ fn animation_write_keeps_binding() {
     assert_eq!(g.provenance(x), Some(Provenance::Bound));
 }
 
+/// Nothing keeps the value an animation of a plain property started from.
+#[test]
+fn an_animated_plain_property_has_the_animated_value_as_its_own() {
+    let g = Graph::new();
+    let r = g.root();
+    let x = g.property(r, 100).unwrap();
+    g.write(x, 50, WriteKind::Animation).unwrap();
+    assert_eq!(g.base_value(x), Some(50));
+    let o = g.push_override(x, OverrideValue::Value(5)).unwrap();
+    assert_eq!(g.base_value(x), Some(50), "its own, under the override");
+    g.write(x, 7, WriteKind::Animation).unwrap();
+    assert_eq!(g.base_value(x), Some(50), "it is the override's that moves");
+    g.remove_override(x, o, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), 50);
+
+    let bound = g.binding(r, 0, |_| 100).unwrap();
+    assert_eq!(g.get(bound), 100);
+    g.write(bound, 50, WriteKind::Animation).unwrap();
+    assert_eq!(g.base_value(bound), None, "the binding is its own");
+}
+
 #[test]
 fn host_write_keeps_binding_and_says_it_was_the_host() {
     let g = Graph::new();
