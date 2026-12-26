@@ -594,6 +594,7 @@ report's "3D" family); the script engine and the
 standard library 0.8 MB each. Shaking by reach does not take those. The
 picture readers hello does not reach (SVG, JPEG, WebP, TIFF, GIF: about
 0.8 MB) go when picture formats go by reach.
+[Note 17](17-size-tiers.md) says which of the rest can go, and by what means.
 
 ## 8. Decisions
 
