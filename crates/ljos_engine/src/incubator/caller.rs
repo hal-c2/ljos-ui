@@ -34,16 +34,16 @@ use crate::meta::MetaRef;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caller {
     pub(crate) at: SourcePlace,
-    names: Names,
+    /// The first of these that has a name says what it is. None for a
+    /// script that sees no file's imports.
+    names: Vec<Names>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Names {
-    /// What the first of these files that has the name imports. They are
-    /// kept by their addresses: a reload that makes the object again goes
-    /// by what they import by then. None for a script that sees no file's
-    /// imports.
-    Files(Vec<Atom>),
+    /// What this file imports. It is kept by its address: a reload that
+    /// makes the object again goes by what it imports by then.
+    File(Atom),
     /// Imports of no loaded file: those of a text made into an object, or
     /// the `.import` lines of a script.
     Written(Vec<Import>, Dialect),
@@ -53,7 +53,7 @@ enum Names {
 impl Caller {
     /// A call at `at`, in a script that sees no file's imports.
     pub(super) fn at(at: SourcePlace) -> Self {
-        let names = Names::Files(Vec::new());
+        let names = Vec::new();
         Self { at, names }
     }
 }
@@ -62,6 +62,15 @@ impl Caller {
 impl Names {
     fn of_text(ir: &CompiledFile) -> Self {
         Names::Written(ir.imports.to_vec(), ir.dialect)
+    }
+
+    /// By the imports of `file`. A text has the address it was given,
+    /// which may be another file's, so it is not found by that.
+    fn of(file: &LoadedFile) -> Self {
+        match file.text.get() {
+            0 => Names::File(file.url.clone()),
+            _ => Names::of_text(&file.ir),
+        }
     }
 }
 
@@ -73,11 +82,11 @@ impl Engine {
         caller: &Caller,
         path: &'p str,
     ) -> Option<(MetaRef, &'p str)> {
-        match &caller.names {
-            Names::Files(urls) => urls.iter().find_map(|url| {
+        caller.names.iter().find_map(|names| match names {
+            Names::File(url) => {
                 let file = self.file_at(url)?;
                 self.imported_path(Imports::of(&file.ir), path)
-            }),
+            }
             Names::Written(imports, dialect) => {
                 let imports = Imports {
                     list: imports,
@@ -85,7 +94,7 @@ impl Engine {
                 };
                 self.imported_path(imports, path)
             }
-        }
+        })
     }
 }
 
@@ -115,9 +124,9 @@ impl Engine {
         };
         let names = match written {
             Some(WrittenIn::Script(url, source)) => self.names_of_script(&url, &source, &outer),
-            Some(WrittenIn::Qml(ir)) => self.names_of_file(&at.file, &ir),
-            Some(WrittenIn::Text(ir)) => Names::of_text(&ir),
-            None => Names::Files(Vec::from([Atom::new(&at.file)])),
+            Some(WrittenIn::Qml(ir)) => Vec::from([self.names_of_file(&at.file, &ir)]),
+            Some(WrittenIn::Text(ir)) => Vec::from([Names::of_text(&ir)]),
+            None => Vec::from([Names::File(Atom::new(&at.file))]),
         };
         Some(Caller { at, names })
     }
@@ -125,7 +134,7 @@ impl Engine {
     /// What the names in the file `url`, compiled as `ir`, go by.
     fn names_of_file(&self, url: &str, ir: &CompiledFile) -> Names {
         match self.file_at(url) {
-            Some(file) => Names::Files(Vec::from([file.url.clone()])),
+            Some(file) => Names::File(file.url.clone()),
             None => Names::of_text(ir),
         }
     }
@@ -136,7 +145,12 @@ impl Engine {
     /// script runs: the nearest of the files on the stack, `outer`. A call
     /// made later has none there, and any of the script's importers may be
     /// the one.
-    fn names_of_script(&self, url: &str, source: &str, outer: &[(String, WrittenIn)]) -> Names {
+    fn names_of_script(
+        &self,
+        url: &str,
+        source: &str,
+        outer: &[(String, WrittenIn)],
+    ) -> Vec<Names> {
         let own: Vec<_> = Script::modules_in(source)
             .map(|(alias, module)| Import {
                 source: ImportSource::Module(module.into()),
@@ -149,7 +163,7 @@ impl Engine {
             })
             .collect();
         if !own.is_empty() {
-            return Names::Written(own, Dialect::Qml);
+            return Vec::from([Names::Written(own, Dialect::Qml)]);
         }
         // A TypeScript module, which Qt has not, has no line to import a
         // type by, so it goes by the files that import it, though one copy
@@ -162,15 +176,19 @@ impl Engine {
             WrittenIn::Text(ir) if imports_script(at, ir, url, sees) => Some(Names::of_text(ir)),
             _ => None,
         });
-        running.unwrap_or_else(|| {
-            let importers = self.importers_of(url, sees);
-            Names::Files(importers.iter().map(|file| file.url.clone()).collect())
-        })
+        match running {
+            Some(names) => Vec::from([names]),
+            None => {
+                let importers = self.importers_of(url, sees);
+                importers.iter().map(|file| Names::of(file)).collect()
+            }
+        }
     }
 
     /// The loaded files that import the script `url` by its path, as one
-    /// that `sees` what they import, by their addresses: which of two is
-    /// asked first is the same in every run.
+    /// that `sees` what they import, by their addresses, and then the texts
+    /// that do, as they were made: which of two is asked first is the same
+    /// in every run.
     pub(super) fn importers_of(
         &self,
         url: &str,
@@ -185,6 +203,9 @@ impl Engine {
             .cloned()
             .collect();
         files.sort_by(|a, b| a.url.cmp(&b.url));
+        // The loader has no text: what was made of one holds it.
+        let texts = self.texts_with_scripts().into_iter();
+        files.extend(texts.filter(|text| imports_script(&text.url, &text.ir, url, &sees)));
         files
     }
 }

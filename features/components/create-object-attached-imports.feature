@@ -226,6 +226,51 @@ Feature: The type that attaches in a dotted name given to createObject and incub
         | that imports the module       | does not find | .import QtQuick.Layouts as L | import QtQuick.Layouts | Layout.preferredWidth   | nothing,-1,-1,nothing |
         | that imports the module       | finds         | .import QtQuick.Layouts as L |                        | L.Layout.preferredWidth | 40,40,40,40           |
 
+    Scenario Outline: A script that only a text made into an object imports <finds> <what>
+      Given the file "Cell.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "helper.js":
+        """js
+        function ask(c, p, done) {
+          const make = function () { done(c.createObject(p, { "Layout.preferredWidth": 40 })) }
+          make()
+          Qt.callLater(make)
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        <maker>
+        Item {
+          id: root; objectName: "root"
+          property var cell: Qt.createComponent("Cell.qml")
+          property string got
+          function show(o, width) { got += (got ? "," : "") + (o === null ? "nothing" : width(o)) }
+          function start() {
+            Qt.createQmlObject(`
+              import QtQuick
+              <text>
+              import "helper.js" as Helper
+              Item {
+                Component.onCompleted: Helper.ask(root.cell, root,
+                  (o) => root.show(o, (o) => o.Layout.preferredWidth))
+              }`, root)
+          }
+        }
+        """
+      When the method "start" of "root" is called
+      And 10 milliseconds pass
+      Then the property "got" of "root" is "<got>"
+
+      Examples:
+        | finds         | what                                  | text                   | maker                  | got             |
+        | finds         | a type of the text                    | import QtQuick.Layouts |                        | 40,40           |
+        | finds         | a type of the text and its maker      | import QtQuick.Layouts | import QtQuick.Layouts | 40,40           |
+        | does not find | a type of the file that made the text |                        | import QtQuick.Layouts | nothing,nothing |
+
     Scenario: An ECMAScript module does not ask the file that imports it
       Given the file "Cell.qml":
         """qml

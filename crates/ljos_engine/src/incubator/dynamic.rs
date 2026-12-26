@@ -15,6 +15,8 @@
 use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::rc::Rc;
+#[cfg(feature = "js")]
+use alloc::rc::Weak;
 use alloc::string::String;
 use alloc::string::ToString;
 use alloc::sync::Arc;
@@ -103,8 +105,27 @@ struct Dynamic {
     compiler: RefCell<Option<ComponentTextCompiler>>,
     /// Texts made so far: each is a module of its own.
     texts: Cell<u64>,
+    /// Those of them that import a script, which may ask what they import
+    /// after the call that ran it is over. Held by what was made of them.
+    #[cfg(feature = "js")]
+    with_scripts: RefCell<Vec<Weak<LoadedFile>>>,
     /// While a text is made: the properties it names that no type has.
     refused: RefCell<Option<Vec<String>>>,
+}
+
+#[cfg(feature = "js")]
+impl Dynamic {
+    fn keep_with_scripts(&self, file: &Rc<LoadedFile>) {
+        let mut texts = self.with_scripts.borrow_mut();
+        // Those that are gone make room before the list grows, so a program
+        // that makes texts for as long as it runs keeps a short one.
+        if texts.len() == texts.capacity() {
+            texts.retain(|text| text.strong_count() > 0);
+            let alive = texts.len();
+            texts.reserve(alive.max(4));
+        }
+        texts.push(Rc::downgrade(file));
+    }
 }
 
 /// The component instance whose script is running: its context, and the
@@ -481,6 +502,15 @@ impl Engine {
         )
     }
 
+    /// The texts made into objects that import a script and are still in
+    /// use, in the order they were made.
+    #[cfg(feature = "js")]
+    pub(super) fn texts_with_scripts(&self) -> Vec<Rc<LoadedFile>> {
+        let state = self.extension::<Dynamic>();
+        let texts = state.with_scripts.borrow();
+        texts.iter().filter_map(Weak::upgrade).collect()
+    }
+
     #[cfg(feature = "js")]
     /// `Qt.createQmlObject(text, parent, place)` from a script of the file
     /// at `base`.
@@ -526,6 +556,9 @@ impl Engine {
         let file = Rc::new(LoadedFile::new(&key, url.clone(), Arc::new(ir), None));
         state.texts.set(state.texts.get() + 1);
         file.text.set(state.texts.get());
+        if !file.ir.scripts.is_empty() {
+            state.keep_with_scripts(&file);
+        }
         let Some(comp) = file.find_component(None) else {
             return Err(plain("the text has no object".into()));
         };
