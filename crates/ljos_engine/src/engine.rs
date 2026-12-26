@@ -75,6 +75,16 @@ pub(crate) enum Free {
     Always,
 }
 
+/// Whose a binding is: a loop ends at an author's
+/// ([`Graph::bind_made`](ljos_reactive::Graph::bind_made)).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum By {
+    /// QML's or a script's.
+    Author,
+    /// Native code's.
+    Type,
+}
+
 pub type ParentListener = Rc<dyn Fn(&Engine, ObjectId, Option<ObjectId>)>;
 
 /// Called with the objects [`Engine::destroy_now`] took out of the store,
@@ -3279,7 +3289,7 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         let mut f = f;
-        self.bind_impl(obj, prop, move |e| Some(f(e)), false)
+        self.bind_free(obj, prop, move |e| Some(f(e)), false, Free::Never, By::Type)
     }
 
     /// [`Engine::bind`] for what a native type gives a property it was not
@@ -3298,7 +3308,7 @@ impl Engine {
             self.provenance(obj, prop),
             Some(Provenance::Default | Provenance::Animated | Provenance::Host) | None
         ) {
-            self.bind_impl(obj, prop, move |e| Some(f(e)), false)?;
+            self.bind_free(obj, prop, move |e| Some(f(e)), false, Free::Never, By::Type)?;
         }
         Ok(())
     }
@@ -3312,7 +3322,7 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         let mut f = f;
-        self.bind_impl(obj, prop, move |e| Some(f(e)), true)
+        self.bind_free(obj, prop, move |e| Some(f(e)), true, Free::First, By::Type)
     }
 
     /// [`Engine::bind_initial`] for a binding that can fail (a JS
@@ -3323,7 +3333,9 @@ impl Engine {
         prop: PropIndex,
         f: impl FnMut(&Engine) -> Option<Value> + 'static,
     ) -> Result<(), EngineError> {
-        self.bind_impl(obj, prop, f, true)
+        // The binding the creator installs gives the property its first
+        // value, which no interceptor animates.
+        self.bind_free(obj, prop, f, true, Free::First, By::Author)
     }
 
     /// [`Engine::bind_fallible`] that checks the property is writable
@@ -3334,7 +3346,7 @@ impl Engine {
         prop: PropIndex,
         f: impl FnMut(&Engine) -> Option<Value> + 'static,
     ) -> Result<(), EngineError> {
-        self.bind_impl(obj, prop, f, false)
+        self.bind_free(obj, prop, f, false, Free::Never, By::Author)
     }
 
     /// [`Engine::bind`] for a value native code computes (a size that
@@ -3348,7 +3360,14 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         let mut f = f;
-        self.bind_free(obj, prop, move |e| Some(f(e)), false, Free::Always)
+        self.bind_free(
+            obj,
+            prop,
+            move |e| Some(f(e)),
+            false,
+            Free::Always,
+            By::Type,
+        )
     }
 
     /// [`Engine::bind_computed`] of what the property's type makes it
@@ -3367,19 +3386,6 @@ impl Engine {
         Ok(())
     }
 
-    fn bind_impl(
-        &self,
-        obj: ObjectId,
-        prop: PropIndex,
-        f: impl FnMut(&Engine) -> Option<Value> + 'static,
-        internal: bool,
-    ) -> Result<(), EngineError> {
-        // A binding the creator installs gives the property its first
-        // value, which no interceptor animates.
-        let free = if internal { Free::First } else { Free::Never };
-        self.bind_free(obj, prop, f, internal, free)
-    }
-
     /// Installs `f` as the binding of `prop`. The creator's closure goes
     /// into the graph's box with the wrapper around it: one allocation per
     /// binding, where a box of its own made it two (B26).
@@ -3390,6 +3396,7 @@ impl Engine {
         f: F,
         internal: bool,
         free: Free,
+        by: By,
     ) -> Result<(), EngineError>
     where
         F: FnMut(&Engine) -> Option<Value> + 'static,
@@ -3397,19 +3404,19 @@ impl Engine {
         let to = self.redirect(obj, prop);
         if to != (obj, prop) {
             let f = self.traced_as_alias(obj, prop, to, Box::new(f));
-            return self.bind_redirected(obj, prop, to, f, internal, free);
+            return self.bind_redirected((obj, prop), to, f, internal, free, by);
         }
-        self.bind_redirected(obj, prop, to, f, internal, free)
+        self.bind_redirected((obj, prop), to, f, internal, free, by)
     }
 
     fn bind_redirected<F>(
         &self,
-        obj: ObjectId,
-        prop: PropIndex,
+        (obj, prop): (ObjectId, PropIndex),
         to: (ObjectId, PropIndex),
         f: F,
         internal: bool,
         free: Free,
+        by: By,
     ) -> Result<(), EngineError>
     where
         F: FnMut(&Engine) -> Option<Value> + 'static,
@@ -3425,7 +3432,10 @@ impl Engine {
             return self.bind_list(obj, prop, f);
         }
         let wrapper = self.binding_wrapper(obj, prop, ty, last, f, free);
-        self.inner.graph.bind(n, wrapper)?;
+        match by {
+            By::Author => self.inner.graph.bind(n, wrapper)?,
+            By::Type => self.inner.graph.bind_made(n, wrapper)?,
+        }
         self.binding_installed(n, obj, prop)?;
         self.tell_given(obj, prop);
         Ok(())

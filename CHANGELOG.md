@@ -401,6 +401,11 @@ The rest is in `git log`.
   (`active: item === null`). Before, the rows grew until the program hung,
   or to where the handler stopped. A handler that adds rows adds them to a
   `ListModel`, or later (`Qt.callLater`).
+- A loop that a handler closes over a chain of bindings (`b: a`, `a: n + 1`,
+  `onBChanged: n = b`) ends at the binding the handler's change comes back
+  to first, as on Qt, and is reported by its name. Before, only the
+  handler's own property was held: the others went round once more, and the
+  chain ended with two values that do not agree.
 - `ljos_engine`: `ModelSeen::fresh` gives a `Fresh`, which says whether the
   model is another one, and no longer a `bool`. A view makes the delegates
   in `Fresh::remake`. `ljos_reactive`: `Diagnostic::RerunLimit` has
