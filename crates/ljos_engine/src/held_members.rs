@@ -16,6 +16,7 @@ use core::mem;
 
 use ljos_reactive::{OverrideId, RestoreMode};
 
+use crate::WriteKind;
 use crate::atom::Atom;
 use crate::engine::{BindingFn, Engine, OverrideContent};
 use crate::error::EngineError;
@@ -112,6 +113,20 @@ impl Engine {
             written,
             own: own?,
         })
+    }
+
+    /// Assigns `v` to `member` of the value `prop` holds, as a script does:
+    /// what it followed ends, and so does a binding of the whole value.
+    pub fn assign_member(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        member: &str,
+        v: &Value,
+    ) -> Result<(), EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let at = (obj, prop, Atom::new(member));
+        self.write_member(at, v, WriteKind::Imperative, true)
     }
 
     /// The override the members held of `prop` share, where they are not

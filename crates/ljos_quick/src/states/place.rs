@@ -1,8 +1,10 @@
 //! What a dotted name leads to, in a state's change and in a `Binding`.
 
 use ljos_engine::{
-    Atom, Engine, ForeignMember, MetaRef, ObjectId, PropIndex, TypeTag, VALUE_TYPES, Value,
+    Atom, Engine, EngineError, ForeignMember, MetaRef, ObjectId, PropIndex, TypeTag, VALUE_TYPES,
+    Value,
 };
+use ljos_reactive::WriteKind;
 
 use crate::named::{Named, type_of};
 
@@ -31,6 +33,15 @@ impl Place {
         match &self.member {
             Some(member) => member_type(&whole, member, self.shown(engine).as_ref()),
             None => whole,
+        }
+    }
+
+    /// Gives it `v` as a script's assignment does, which ends what it
+    /// followed.
+    pub fn assign(&self, engine: &Engine, v: Value) -> Result<(), EngineError> {
+        match &self.member {
+            Some(member) => engine.assign_member(self.target, self.prop, member, &v),
+            None => engine.write_internal(self.target, self.prop, v, WriteKind::Imperative),
         }
     }
 }

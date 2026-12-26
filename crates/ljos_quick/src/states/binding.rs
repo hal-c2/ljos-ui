@@ -272,7 +272,16 @@ fn take(engine: &Engine, me: ObjectId, place: &Place) -> Option<Hold> {
         let _ = init_item(engine, target);
     }
     // Taking the property is never delayed, only a later value.
-    let v = given(engine, me, place).or_else(|| place.shown(engine))?;
+    let v = match given(engine, me, place) {
+        Some(v) if !matches!(v, Value::Real(n) if n.is_nan()) => v,
+        // Qt 6.11: what it does not convert, and NaN, ends the binding the
+        // property had of its own, which does not come back.
+        other => {
+            let v = other.or_else(|| place.shown(engine))?;
+            let _ = place.assign(engine, v.clone());
+            v
+        }
+    };
     match &place.member {
         Some(member) => {
             let at = engine.declared_at(me).unwrap_or_default();
