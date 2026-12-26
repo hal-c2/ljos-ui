@@ -201,14 +201,31 @@ class Sweep(unittest.TestCase):
         self.assertEqual(self.left(), set())
         self.assertTrue((elsewhere / "kept").exists())
 
-    def test_a_place_that_is_a_link_is_not_followed(self):
+    def test_nothing_a_link_leads_out_to_is_removed(self):
+        # Every directory on the way to a file it removes, put elsewhere with a link left for it.
+        triple = "wasm32-unknown-unknown"
+        ways = [triple, f"{triple}/debug", cs.CHECKOUTS]
+        ways += [f"{triple}/debug/{place}" for place in (*cs.PLACES, cs.UNITS)]
+        for number, way in enumerate(ways):
+            with self.subTest(way):
+                self.target = self.root / f"target{number}"
+                self.build(f"{triple}/debug", "part", THEIRS, "theirs", days=40)
+                self.file(f"{triple}/debug/examples/part-{THEIRS}")
+                self.mark("theirs", 40)
+                elsewhere = self.root / f"elsewhere{number}"
+                (self.target / way).rename(elsewhere)
+                (self.target / way).symlink_to(elsewhere)
+                kept = sorted(elsewhere.rglob("*"))
+                self.sweep()
+                self.assertEqual(sorted(elsewhere.rglob("*")), kept)
+
+    def test_a_target_that_is_a_link_itself_is_looked_through(self):
         self.build("debug", "part", THEIRS, "theirs", days=40)
-        elsewhere = self.root / "elsewhere"
-        (self.target / "debug/deps").rename(elsewhere)
-        (self.target / "debug/deps").symlink_to(elsewhere)
-        kept = sorted(elsewhere.iterdir())
-        self.assertEqual(self.sweep()[0], {"theirs"})
-        self.assertEqual(sorted(elsewhere.iterdir()), kept)
+        self.mark("theirs", days=40)
+        (self.root / "named").symlink_to(self.target)
+        with mock.patch.object(self, "target", self.root / "named"):
+            self.assertIn("removed the builds of 1 checkout", self.run_main())
+        self.assertEqual(self.left(), set())
 
     def test_a_record_that_is_no_hash_removes_nothing(self):
         self.build("debug", "part", OURS, None)
