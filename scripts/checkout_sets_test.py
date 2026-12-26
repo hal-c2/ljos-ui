@@ -133,6 +133,27 @@ class Sweep(unittest.TestCase):
             with open(self.target / "debug" / lock) as held:
                 fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+    def test_a_directory_that_cannot_be_locked_is_left_and_the_others_are_not(self):
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        self.build("release", "part", OURS, "theirs", days=40)
+        self.mark("theirs", days=40)
+        # As a lock another user made: opening it fails, and will tomorrow.
+        (self.target / "debug" / cs.LOCKS[0]).mkdir()
+        said = self.run_main()
+        self.assertIn(f"left the builds in {self.target / 'debug'}: ", said)
+        self.assertIn("removed the builds of 1 checkout", said)
+        self.assertEqual(self.left(), {THEIRS})
+        self.assertTrue((self.target / cs.CHECKOUTS / cs.SWEPT).exists())
+
+    def test_what_cannot_be_removed_is_still_written_down(self):
+        self.build("debug", "part", THEIRS, "theirs", days=40)
+        with mock.patch.object(cs, "remove", side_effect=PermissionError("not yours")):
+            with redirect_stderr(io.StringIO()) as said:
+                self.assertEqual(self.sweep(), (set(), 0, True))
+        self.assertIn("not yours", said.getvalue())
+        self.assertEqual(self.sweep()[0], {"theirs"})
+        self.assertEqual(self.left(), set())
+
     def test_a_link_is_removed_and_not_what_it_leads_to(self):
         self.build("debug", "part", THEIRS, "theirs", days=40)
         elsewhere = self.root / "elsewhere"
