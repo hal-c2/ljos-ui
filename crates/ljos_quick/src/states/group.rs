@@ -10,7 +10,8 @@
 //! opposite order. The property's own value or binding was never touched,
 //! so it is what shows again. A change of one member of a value
 //! (`label.font.italic`) is no layer: the state's takes the place of that
-//! member alone, and leaving gives back what the member had.
+//! member alone, and leaving gives back what the member had. Only a
+//! binding of the whole value (`font: other.font`) is covered by one first.
 //!
 //! A change of state that one of the object's transitions is for is shown
 //! by that transition. The properties are in the new state at once, as
@@ -26,8 +27,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, BindingLayer, Color, ConnectionId, CoveredList, Engine, ForeignMember, ForeignValue,
-    GivenMembers, Interception, Lent, LogLevel, ObjectId, OverrideContent, OverrideId, OwnMember,
-    PropIndex, RestoreMode, TypeTag, Value, handler_name,
+    Interception, Lent, LogLevel, ObjectId, OverrideContent, OverrideId, OwnMember, PropIndex,
+    RestoreMode, TypeTag, Value, handler_name,
 };
 use ljos_reactive::WriteKind;
 use ljos_render::kurbo::{Affine, Point};
@@ -571,73 +572,6 @@ struct PartMember {
     value: ForeignValue,
     /// Where it is written: `url:line:column`.
     at: String,
-    /// What it last gave that the member takes: it stays that when a run
-    /// fails, as each member has a binding of its own in Qt.
-    last: Option<Value>,
-    /// What it gave since that the member does not take, told of once.
-    refused: Option<Value>,
-}
-
-/// Which values that a member does not take are told of.
-#[derive(Clone, Copy, PartialEq)]
-enum Tell {
-    // Qt 6.12: an `explicit` change leaves such a member as it is and says
-    // nothing, and so does a value written out.
-    None,
-    /// Those that are not told of yet.
-    New,
-    /// All: what is said takes the place of what the run before said.
-    All,
-}
-
-/// `value`, of the type `ty`, with what each of `members` gives now.
-fn with_members(
-    engine: &Engine,
-    ty: &TypeTag,
-    value: Value,
-    members: &mut [PartMember],
-    tell: Tell,
-) -> Value {
-    let mut value = GivenMembers::new(value);
-    for m in members {
-        let given = match &m.value {
-            ForeignValue::Value(v) => Some(v.clone()),
-            ForeignValue::Binding(f) => f(engine, &TypeTag::Var),
-            ForeignValue::Handler(_) => None,
-        };
-        let plain = tell == Tell::None || matches!(m.value, ForeignValue::Value(_));
-        let given = if plain {
-            let shown = value.clone().into_value().member(&m.name);
-            let ty = member_type(ty, &m.name, shown.as_ref());
-            // A member reads an array a script holds as the list it is.
-            given.and_then(|v| variant_as(engine, &m.at, &ty, engine.plain(&v)))
-        } else {
-            given
-        };
-        let taken = given
-            .as_ref()
-            .map(|v| engine.give_member(&mut value, ty, &m.name, v));
-        match taken {
-            Some(Ok(true)) => {
-                m.last = given;
-                m.refused = None;
-                continue;
-            }
-            Some(Ok(false)) => m.refused = None,
-            Some(Err(why)) if tell == Tell::All || m.refused != given => {
-                if !plain {
-                    engine.warn(format!("{}: {why}", m.at));
-                }
-                m.refused = given;
-            }
-            _ => {}
-        }
-        if let Some(last) = &m.last {
-            // It took this one before.
-            let _ = engine.give_member(&mut value, ty, &m.name, last);
-        }
-    }
-    value.into_value()
 }
 
 /// What one change of state gathers on its way.
@@ -769,22 +703,22 @@ impl Round {
         self.pending.push(p);
     }
 
-    /// What the changes so far give the whole of the property `whole`.
-    fn whole_given(
-        &self,
-        engine: &Engine,
-        whole: (ObjectId, PropIndex),
-    ) -> Option<&OverrideContent> {
+    /// The value of the property `whole` that members of it are changed in:
+    /// what the changes so far give it, or what it shows. `None` where they
+    /// bind it.
+    // Qt 6.12: what a state binds a whole value to has the last word over
+    // its members, whichever comes first.
+    fn stands_on(&self, engine: &Engine, whole: (ObjectId, PropIndex)) -> Option<Value> {
         let mut last = None;
         for p in &self.pending {
             if engine.member_place(p.target, p.prop) == (whole, None) {
-                if !matches!(p.content, OverrideContent::Value(_)) {
-                    return Some(&p.content);
+                match &p.content {
+                    OverrideContent::Value(v) => last = Some(v.clone()),
+                    _ => return None,
                 }
-                last = Some(&p.content);
             }
         }
-        last
+        Some(last.unwrap_or_else(|| engine.untrack(|| engine.read(whole.0, whole.1))))
     }
 
     /// How a change that would not give back what it is `restore`d to does
@@ -1276,11 +1210,38 @@ impl Group {
             written,
             restore,
         } = p;
+        // A binding of the whole waits until the state is left: the other
+        // members stay what it gave (Qt ends it, and has it back then).
+        if engine.is_bound_whole(whole.0, whole.1) {
+            let named = match engine.member_place(at.0, at.1) {
+                (_, None) => at,
+                (_, Some(_)) => whole,
+            };
+            let now = engine.untrack(|| engine.peek(whole.0, whole.1));
+            self.push(
+                engine,
+                named,
+                OverrideContent::Value(now),
+                restore,
+                Layer::Property,
+                BindingLayer::OWN,
+            );
+        }
+        let layer = engine.written_layer(whole.0, whole.1);
         // A plain value the member does not take leaves it as it is.
         let Ok(own) = engine.lend_member(whole.0, whole.1, &member, lent, &written) else {
             return;
         };
         let mut applied = self.applied.borrow_mut();
+        // What the state gives the whole goes, and its members with it.
+        let of_state = applied.iter_mut().find_map(|a| match a {
+            Applied::Layer { id, restore, .. } if Some(*id) == layer => Some(restore),
+            _ => None,
+        });
+        if let Some(of_whole) = of_state {
+            *of_whole = restore;
+            return;
+        }
         // A later change of the same member takes the place of the earlier
         // one, which has what the member had before the state.
         let earlier = applied.iter_mut().find_map(|a| match a {
@@ -1402,6 +1363,10 @@ impl Group {
         let mut lent = std::mem::take(&mut round.lent);
         for m in &mut lent {
             m.restore = round.restored(m.restore, m.whole, Some(&m.member));
+            // It takes the whole over with it (`Group::lend`).
+            if engine.is_bound_whole(m.whole.0, m.whole.1) {
+                m.restore = round.restored(m.restore, m.whole, None);
+            }
         }
         // A value a later value replaces shows nothing; a binding a later
         // one replaces is still made first, for that one may read it. The
@@ -1644,18 +1609,10 @@ impl Group {
                         parts.len() - 1
                     }
                 };
-                let value = match value {
-                    ForeignValue::Value(v) if !explicit && is_expression(&v) => {
-                        ForeignValue::Binding(Rc::new(move |_, _| Some(v.clone())))
-                    }
-                    value => value,
-                };
                 parts[slot].members.push(PartMember {
                     name: member,
                     value,
                     at,
-                    last: None,
-                    refused: None,
                 });
                 continue;
             }
@@ -1668,24 +1625,22 @@ impl Group {
             // label.font.pixelSize`) changes that member alone too.
             if let (whole, Some(member)) = engine.member_place(target, prop) {
                 round.note(engine, target, prop, ChangeKind::Property);
-                if round.whole_given(engine, whole).is_none()
-                    && engine.can_lend_members(whole.0, whole.1)
-                {
-                    let shown = engine.untrack(|| engine.read(target, prop));
-                    let holds = type_of(engine, whole.0, whole.1);
-                    let ty = member_type(&holds, &member, Some(&shown));
-                    if let Some(lent) = lent_of(engine, &at, &ty, value, explicit) {
-                        round.lent.push(PendingMember {
-                            at: (target, prop),
-                            whole,
-                            member,
-                            lent,
-                            written: at,
-                            restore,
-                        });
-                    }
+                let Some(shown) = round.stands_on(engine, whole) else {
                     continue;
+                };
+                let holds = type_of(engine, whole.0, whole.1);
+                let ty = member_type(&holds, &member, shown.member(&member).as_ref());
+                if let Some(lent) = lent_of(engine, &at, &ty, value, explicit) {
+                    round.lent.push(PendingMember {
+                        at: (target, prop),
+                        whole,
+                        member,
+                        lent,
+                        written: at,
+                        restore,
+                    });
                 }
+                continue;
             }
             let mut held = BindingLayer::OWN;
             let content = match value {
@@ -1750,7 +1705,7 @@ impl Group {
             target,
             prop,
             ty,
-            mut members,
+            members,
         } in parts
         {
             if is_item(engine, target) {
@@ -1760,66 +1715,22 @@ impl Group {
             // the whole of it.
             round.note(engine, target, prop, ChangeKind::Property);
             let (whole, _) = engine.member_place(target, prop);
-            let shown = || engine.untrack(|| engine.read(target, prop));
-            let base = match round.whole_given(engine, whole) {
-                Some(OverrideContent::Value(v)) => v.clone(),
-                // Qt 6.12: what a state binds a whole value to has the last
-                // word over its members, whichever comes first.
-                Some(_) => continue,
-                None if engine.can_lend_members(whole.0, whole.1) => {
-                    let shown = shown();
-                    for m in members {
-                        let ty = member_type(&ty, &m.name, shown.member(&m.name).as_ref());
-                        if let Some(lent) = lent_of(engine, &m.at, &ty, m.value, explicit) {
-                            round.lent.push(PendingMember {
-                                at: (target, prop),
-                                whole,
-                                member: m.name,
-                                lent,
-                                written: m.at,
-                                restore,
-                            });
-                        }
-                    }
-                    continue;
+            let Some(shown) = round.stands_on(engine, whole) else {
+                continue;
+            };
+            for m in members {
+                let ty = member_type(&ty, &m.name, shown.member(&m.name).as_ref());
+                if let Some(lent) = lent_of(engine, &m.at, &ty, m.value, explicit) {
+                    round.lent.push(PendingMember {
+                        at: (target, prop),
+                        whole,
+                        member: m.name,
+                        lent,
+                        written: m.at,
+                        restore,
+                    });
                 }
-                None => shown(),
-            };
-            let mut held = BindingLayer::OWN;
-            let content = if explicit
-                || members
-                    .iter()
-                    .all(|m| matches!(m.value, ForeignValue::Value(_)))
-            {
-                let tell = if explicit { Tell::None } else { Tell::New };
-                OverrideContent::Value(
-                    engine.untrack(|| with_members(engine, &ty, base, &mut members, tell)),
-                )
-            } else {
-                // One layer for the whole value: what the members read
-                // is followed, and the other members are what they were.
-                let layer = engine.new_binding_layer();
-                held = layer;
-                OverrideContent::Binding(Box::new(move |e| {
-                    let tell = match e.holds_binding_warnings(target, prop, layer) {
-                        true => Tell::All,
-                        false => Tell::New,
-                    };
-                    e.run_layer_binding(target, prop, layer, || {
-                        with_members(e, &ty, base.clone(), &mut members, tell)
-                    })
-                }))
-            };
-            round.give(
-                engine,
-                Pending {
-                    target,
-                    prop,
-                    content,
-                    restore,
-                    held,
-                },
-            );
+            }
         }
     }
 

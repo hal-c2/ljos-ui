@@ -7,7 +7,7 @@
 //! meanwhile. Where something else decides the whole value (`font:
 //! other.font`, a state's override) the members held share one override of
 //! it, which has a record of its own: the whole comes back when the last of
-//! them lets go.
+//! them lets go, and the last member a state has of it.
 
 use alloc::boxed::Box;
 use alloc::rc::Rc;
@@ -102,6 +102,7 @@ impl Engine {
         let own = self.lend(layer, ty, whole, member, give);
         if let (Err(_), Some(id)) = (&own, over)
             && !self.any_lent(layer)
+            && self.take_shared(id)
         {
             let _ = self.remove_override(obj, prop, id, RestoreMode::BindingOrValue);
         }
@@ -135,12 +136,21 @@ impl Engine {
         let node = self.node_if_any(obj, prop);
         let top = node.and_then(|n| self.graph().written_override(n));
         if let Some(id) = top
-            && self.any_lent((obj, prop, top))
+            && self.is_shared(id)
         {
             return Ok(id);
         }
         let now = self.untrack(|| self.read(obj, prop));
-        self.push_override_to_let_go(obj, prop, OverrideContent::Value(now))
+        let id = self.push_override_to_let_go(obj, prop, OverrideContent::Value(now))?;
+        self.note_shared(id);
+        Ok(id)
+    }
+
+    /// The layer the member `held` holds is on now: an override it was
+    /// held on may have let go.
+    fn held_on(&self, held: &HeldMember) -> LayerOf {
+        let (obj, prop, _) = held.at;
+        self.layer_lent_on(obj, prop, &held.own).unwrap_or(held.at)
     }
 
     /// Whether `v` changes `member` of `whole`, of the type `ty`: it does
@@ -196,6 +206,7 @@ impl Engine {
     /// given something else since is taken again, and still goes back to
     /// what it had first. A value it does not take changes nothing.
     pub fn give_held_member(&self, held: &mut HeldMember, v: Value) {
+        held.at = self.held_on(held);
         let (obj, prop, _) = held.at;
         let (Some(value), Ok(ty)) = (&held.value, self.check_member(obj, prop, &held.member))
         else {
@@ -228,9 +239,9 @@ impl Engine {
     /// Lets go of the member, which has what it had of its own again, as
     /// `mode` says. What it was given meanwhile stays instead.
     pub fn let_go_member(&self, held: HeldMember, mode: RestoreMode) {
-        let later = self.lent_after(held.at, &held.own);
+        let at = self.held_on(&held);
+        let later = self.lent_after(at, &held.own);
         let HeldMember {
-            at,
             member,
             by,
             value,
@@ -262,6 +273,7 @@ impl Engine {
         let (obj, prop, over) = at;
         if let Some(id) = over
             && !self.any_lent(at)
+            && self.take_shared(id)
         {
             let _ = match ours {
                 true => self.remove_override(obj, prop, id, mode),

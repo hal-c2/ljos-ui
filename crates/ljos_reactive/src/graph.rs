@@ -3587,6 +3587,17 @@ impl<V: Clone + 'static> Graph<V> {
     }
 
     /// Whether the binding on the layer an imperative write or
+    /// [`Graph::bind`] goes to ([`Graph::written_override`]) is one
+    /// [`Graph::mark_following`] says only follows.
+    pub fn written_is_following(&self, n: NodeId) -> bool {
+        let g = self.inner.borrow();
+        let Some(Kind::Property(p)) = g.nodes.get(n).map(|n| &n.kind) else {
+            return false;
+        };
+        p.written().following
+    }
+
+    /// Whether the binding on the layer an imperative write or
     /// [`Graph::bind`] goes to ([`Graph::written_override`]) is running, in
     /// whatever runs inside its run too: false once a write or another
     /// binding has taken its place.

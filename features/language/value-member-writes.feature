@@ -297,6 +297,47 @@ Feature: A script writes one member of a value
     When the method "write" of "root" is called
     Then the property "is" of "root" is "#ff0000"
 
+  # https://github.com/hal-c2/ljos-ui/issues/2057
+  # Qt 6.11: a write to a value in a value leaves the binding of that value be. A border is an object.
+  @qt-parity
+  Scenario Outline: A script writes a channel of a bound colour <of>, and the binding <goes>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        id: root
+        objectName: "root"
+        property color tint: "#102030"
+        property alias icon: button.icon
+        property alias shade: button.icon.color
+        property string is
+        Button { id: button; icon.color: root.tint }
+        Rectangle { id: box; color: root.tint; border.color: root.tint }
+        function run() {
+          <write>
+          is = "" + <reads>
+          tint = "#405060"
+          is += " " + <reads>
+        }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "is" of "root" is "<is>"
+
+    Examples: The colour is in a value
+      | of                                | write                                            | reads             | goes    | is              |
+      | in an icon                        | button.icon.color.b = 1                          | button.icon.color | goes on | #1020ff #405060 |
+      | in an icon, and then another      | button.icon.color.b = 1; button.icon.color.g = 0 | button.icon.color | goes on | #1000ff #405060 |
+      | in an alias of an icon            | root.icon.color.b = 1                            | button.icon.color | goes on | #1020ff #405060 |
+      | in a variable that holds the icon | const i = button.icon; i.color.b = 1             | button.icon.color | goes on | #1020ff #405060 |
+
+    Examples: The colour is an object's
+      | of                             | write                  | reads             | goes | is              |
+      | through an alias of the colour | shade.b = 1            | button.icon.color | ends | #1020ff #1020ff |
+      | of a rectangle                 | box.color.b = 1        | box.color         | ends | #1020ff #1020ff |
+      | in a rectangle's border        | box.border.color.b = 1 | box.border.color  | ends | #1020ff #1020ff |
+
   @qt-parity
   Scenario Outline: A second variable given the value writes where the first was read<and>
     Given the QML:

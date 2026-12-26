@@ -303,3 +303,85 @@ Feature: A state changes one member of a value and leaves the others alone
         | what                   | member      |
         | an alias of the font   | face.italic |
         | an alias of the member | slanted     |
+
+  # https://github.com/hal-c2/ljos-ui/issues/2051
+  Rule: What gives the whole font is what it was before the state, and is again once the state is left
+
+    Scenario Outline: The whole font is bound, and <what>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int size: 10
+          property string is
+          Text { id: other; font.pixelSize: 20 }
+          Text { id: label; font: other.font }
+          states: State { name: "on"; PropertyChanges { label.font.pixelSize: root.size } }
+          function look() { is += (is ? " " : "") + label.font.pixelSize + (label.font.bold ? "b" : "") }
+          function enter() { state = "on"; look() }
+          function leave() { state = ""; look() }
+          function grow() { size += 1; look() }
+          function growOther() { other.font.pixelSize += 1; look() }
+          function embolden() { label.font.bold = true; look() }
+          function emboldenHeld() { const f = label.font; f.bold = true; look() }
+          function give() { label.font.pixelSize = 77; look() }
+          function bindAgain() { label.font = Qt.binding(() => other.font); look() }
+          function run() { look(); <does> }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "<is>"
+
+      Examples:
+        | what                                                  | does                                                              | is                            |
+        | the state is entered and left                         | enter(); grow(); leave(); growOther()                             | 20 10 11 20 21                |
+        | a script writes another member                        | enter(); grow(); embolden(); grow(); growOther(); leave(); growOther() | 20 10 11 11b 12b 12b 21 22 |
+        | a script writes another member through a variable     | enter(); grow(); emboldenHeld(); grow()                           | 20 10 11 11b 12b              |
+        | a script writes another member before the state       | embolden(); enter(); grow(); leave(); growOther()                 | 20 20b 10b 11b 20b 20b        |
+        | a script writes the state's member                    | enter(); give(); grow(); leave(); growOther()                     | 20 10 77 77 20 21             |
+        | a script binds the whole again                        | enter(); bindAgain(); grow(); leave(); growOther()                | 20 10 20 20 20 21             |
+
+    Scenario Outline: A Binding holds the whole font, and <what>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int size: 10
+          property bool held: false
+          property string is
+          Text { id: other; font.pixelSize: 20 }
+          Text { id: label; font.pixelSize: 15 }
+          Binding { target: label; property: "font"; value: other.font; when: root.held }
+          states: [
+            State { name: "on"; PropertyChanges { label.font.pixelSize: root.size } },
+            State { name: "ten"; PropertyChanges { label.font.pixelSize: 10 } }
+          ]
+          function look() { is += (is ? " " : "") + label.font.pixelSize + (label.font.bold ? "b" : "") }
+          function hold() { held = true; look() }
+          function free() { held = false; look() }
+          function enter() { state = "on"; look() }
+          function enterTen() { state = "ten"; look() }
+          function leave() { state = ""; look() }
+          function grow() { size += 1; look() }
+          function growOther() { other.font.pixelSize += 1; look() }
+          function embolden() { label.font.bold = true; look() }
+          function give() { label.font.pixelSize = 77; look() }
+          function run() { look(); <does> }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "<is>"
+
+      Examples:
+        | what                                               | does                                                                 | is                           |
+        | the state is left first                            | hold(); enter(); grow(); leave(); free()                             | 15 20 10 11 20 15            |
+        | the Binding lets go first                          | hold(); enter(); grow(); free(); grow(); leave()                     | 15 20 10 11 11 12 20         |
+        | a script writes another member                     | hold(); enter(); grow(); embolden(); grow(); leave(); free()         | 15 20 10 11 11b 12b 20b 20b  |
+        | a script writes another member before the state    | hold(); embolden(); enter(); grow(); leave(); free()                 | 15 20 20b 10b 11b 20b 20b    |
+        | a script writes the state's member                 | hold(); enter(); give(); grow(); leave(); free()                     | 15 20 10 77 77 20 15         |
+        | its value changes, and it lets go first            | hold(); enter(); growOther(); free(); grow(); leave()                | 15 20 10 21 15 15 20         |
+        | its value changes over a size the state only gives | hold(); enterTen(); growOther(); leave(); free()                     | 15 20 10 21 20 20            |
+        | the state only gives a size                        | hold(); enterTen(); embolden(); leave(); free()                      | 15 20 10 10b 20b 20b         |

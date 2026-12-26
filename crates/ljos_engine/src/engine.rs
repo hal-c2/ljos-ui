@@ -4088,6 +4088,7 @@ impl Engine {
         g.batch(|| {
             let left = g.let_go_override(n, id, mode)?;
             self.members_let_go((obj, prop), id, left);
+            self.lent_let_go((obj, prop), id, left);
             self.sync_field(obj, prop, n);
             Ok(())
         })

@@ -6,15 +6,21 @@
 //! on following, and what is given to them is theirs. Whoever took the
 //! member keeps what it was given before, and gives that back. What a
 //! `Binding` holds of a value is lent the same way (`held_members.rs`).
+//!
+//! A member is lent of the layer a write goes to: where a `Binding` holds
+//! the whole value, of what that gives, which then is what it was made into
+//! and stays when the `Binding` lets go.
 
 use alloc::boxed::Box;
 use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
+use ljos_reactive::{Leftover, OverrideId, RestoreMode};
+
 use crate::WriteKind;
 use crate::atom::Atom;
-use crate::collections::HashMap;
+use crate::collections::{HashMap, HashSet};
 use crate::engine::{BindingFn, Engine, Free};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
@@ -54,6 +60,9 @@ type LentNow = Vec<(Atom, Weak<RefCell<Own>>)>;
 struct LentMembers {
     of: RefCell<HashMap<LayerOf, LentNow>>,
     sweep_at: Cell<usize>,
+    /// The overrides pushed for nothing but the members held on them, which
+    /// go with the last of those.
+    shared: RefCell<HashSet<OverrideId>>,
 }
 
 impl core::fmt::Debug for OwnMember {
@@ -79,14 +88,37 @@ impl Engine {
         (self.redirect(obj, prop), member)
     }
 
-    /// Whether members of the value `prop` holds can be lent one by one.
-    /// Not where something else decides the whole value: an override, or a
-    /// binding of the whole (`font: other.font`).
-    pub fn can_lend_members(&self, obj: ObjectId, prop: PropIndex) -> bool {
+    /// Whether a member of the value `prop` holds can be held
+    /// ([`Engine::hold_member`]) among the property's own. Not where
+    /// something else decides the whole value: an override, or a binding of
+    /// the whole (`font: other.font`).
+    pub(crate) fn can_lend_members(&self, obj: ObjectId, prop: PropIndex) -> bool {
         !self.has_override(obj, prop)
             && (!self.is_bound(obj, prop)
                 || self.is_following(obj, prop)
                 || self.members_under(obj, prop).is_some())
+    }
+
+    /// Whether what a member of `prop` would be lent of is a binding of the
+    /// whole value (`font: other.font`), which a member lent would end.
+    pub fn is_bound_whole(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let (obj, prop) = self.redirect(obj, prop);
+        let Some(node) = self.node_if_any(obj, prop) else {
+            return false;
+        };
+        let g = self.graph();
+        g.written_is_bound(node)
+            && !g.written_is_following(node)
+            && self.members_bound(obj, prop).is_none()
+    }
+
+    /// The override a member of `prop` is lent of now
+    /// ([`Graph::written_override`](ljos_reactive::Graph::written_override)).
+    /// `None` when it is one of the property's own.
+    pub fn written_layer(&self, obj: ObjectId, prop: PropIndex) -> Option<OverrideId> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let node = self.node_if_any(obj, prop)?;
+        self.graph().written_override(node)
     }
 
     /// Gives `member` of the value `prop` holds what `lent` says, which is
@@ -94,6 +126,9 @@ impl Engine {
     /// What the member had is the caller's, to give back with
     /// [`Engine::give_back_members`]. A value the member does not take is
     /// an error, and changes nothing.
+    ///
+    /// It ends a binding of the whole value ([`Engine::is_bound_whole`]):
+    /// a caller that wants that back pushes a layer of its own first.
     ///
     /// Under a hold ([`Engine::push_hold`]) nothing shows until that is
     /// taken off.
@@ -109,7 +144,8 @@ impl Engine {
         let ty = self.check_member(obj, prop, member)?;
         // Under a hold the members lent just before are in it already.
         let whole = self.value_written_on(obj, prop);
-        let layer = (obj, prop, None);
+        let over = self.written_layer(obj, prop);
+        let layer = (obj, prop, over);
         let f: BindingFn = match lent {
             Lent::Value(v) => {
                 let mut with = GivenMembers::new(whole.clone());
@@ -122,7 +158,7 @@ impl Engine {
                     true => v,
                     false => whole.member(member).unwrap_or(Value::Undefined),
                 };
-                if self.members_on(layer).is_none() {
+                if over.is_none() && self.members_on(layer).is_none() {
                     // Nothing in the value follows anything, and it stays so.
                     let shown = whole.member(member).unwrap_or(Value::Undefined);
                     self.write_internal(obj, prop, with, WriteKind::Initial)?;
@@ -187,6 +223,78 @@ impl Engine {
         let of = lent.of.borrow();
         of.get(&at)
             .is_some_and(|all| all.iter().any(|(_, own)| own.strong_count() > 0))
+    }
+
+    /// The layer of `prop` that the member whose own is `own` is lent of
+    /// now: an override that lets go leaves what was given over its value
+    /// to the layer beneath ([`Engine::lent_let_go`]). `None` when it took
+    /// the member with it.
+    pub(crate) fn layer_lent_on(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        OwnMember(own): &OwnMember,
+    ) -> Option<LayerOf> {
+        let node = self.node_if_any(obj, prop);
+        let overrides = node.map(|n| self.graph().override_ids(n));
+        let lent = self.extension::<LentMembers>();
+        let of = lent.of.borrow();
+        let mut layers = overrides.into_iter().flatten().map(Some).chain([None]);
+        layers.find_map(|over| {
+            let at = (obj, prop, over);
+            let all = of.get(&at)?;
+            all.iter()
+                .any(|(_, o)| o.as_ptr() == Rc::as_ptr(own))
+                .then_some(at)
+        })
+    }
+
+    /// The override `id` let go of `at`: the members lent of it are lent of
+    /// the layer `left` says holds them now, after those lent of that one,
+    /// which took theirs before. Those of an override whose value nothing
+    /// was given over are gone with it.
+    pub(crate) fn lent_let_go(&self, at: (ObjectId, PropIndex), id: OverrideId, left: Leftover) {
+        let lent = self.extension::<LentMembers>();
+        let mut of = lent.of.borrow_mut();
+        let on = |layer| (at.0, at.1, layer);
+        let lent_of_it = of.remove(&on(Some(id)));
+        match left {
+            Leftover::Gone => {}
+            Leftover::Left(to) => {
+                if let Some(all) = lent_of_it {
+                    of.entry(on(to)).or_default().extend(all);
+                }
+            }
+            Leftover::Raised { from, to } => {
+                // What was beneath is what `to` holds now.
+                let mut raised = of.remove(&on(from)).unwrap_or_default();
+                raised.extend(of.remove(&on(Some(to))).unwrap_or_default());
+                if !raised.is_empty() {
+                    of.insert(on(Some(to)), raised);
+                }
+                if let Some(all) = lent_of_it {
+                    of.insert(on(from), all);
+                }
+            }
+        }
+    }
+
+    /// The override `id` was pushed for nothing but the members held on it.
+    pub(crate) fn note_shared(&self, id: OverrideId) {
+        let lent = self.extension::<LentMembers>();
+        lent.shared.borrow_mut().insert(id);
+    }
+
+    /// Whether [`Engine::note_shared`] was told of `id`.
+    pub(crate) fn is_shared(&self, id: OverrideId) -> bool {
+        let lent = self.extension::<LentMembers>();
+        lent.shared.borrow().contains(&id)
+    }
+
+    /// [`Engine::is_shared`], for who takes the override off now.
+    pub(crate) fn take_shared(&self, id: OverrideId) -> bool {
+        let lent = self.extension::<LentMembers>();
+        lent.shared.borrow_mut().remove(&id)
     }
 
     /// What the next to take the member after the one that keeps `own` has
@@ -264,10 +372,15 @@ impl Engine {
         own: Vec<(Atom, OwnMember)>,
     ) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
-        let layer = (obj, prop, None);
+        // Where the layer they were lent of went and took them along, they
+        // go back on what stands now.
+        let at = own
+            .iter()
+            .find_map(|(_, own)| self.layer_lent_on(obj, prop, own))
+            .unwrap_or_else(|| (obj, prop, self.written_layer(obj, prop)));
         let mut back = Vec::new();
         for (name, own) in own {
-            let later = self.lent_after(layer, &own);
+            let later = self.lent_after(at, &own);
             // Nobody else holds it but for the length of a call.
             let Some(own) = Rc::into_inner(own.0) else {
                 continue;
@@ -280,14 +393,18 @@ impl Engine {
         let Some((first, _)) = back.first() else {
             return Ok(());
         };
-        let live = self.members_under(obj, prop);
+        let over = at.2;
+        let live = self.members_on(at);
         let members = match &live {
             Some(live) => live.clone(),
+            // Something else was given over an override's value and is over
+            // it still: these go with that override.
+            None if over.is_some() && self.written_layer(obj, prop) != over => return Ok(()),
             // Qt 6.12: the whole value was given or bound meanwhile. What
             // it is now stays, with these members on top.
             None => {
                 let ty = self.check_member(obj, prop, first)?;
-                let node = self.node_if_any(obj, prop);
+                let node = self.node_if_any(obj, prop).filter(|_| over.is_none());
                 let own = node.and_then(|n| self.graph().base_value(n));
                 let now = own.unwrap_or_else(|| self.value_written_on(obj, prop));
                 Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
@@ -296,7 +413,15 @@ impl Engine {
         for (name, own) in back {
             members.borrow_mut().put_back(&name, own);
         }
-        self.members_are(layer, members, live.is_some())
+        self.members_are(at, members, live.is_some())?;
+        // The members held on it went back while this one was lent.
+        if let Some(id) = over
+            && !self.any_lent(at)
+            && self.take_shared(id)
+        {
+            self.remove_override(obj, prop, id, RestoreMode::BindingOrValue)?;
+        }
+        Ok(())
     }
 
     /// The layer `at` holds what `members` are now. `live` says they are
