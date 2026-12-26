@@ -204,6 +204,17 @@ The rest is in `git log`.
   error, as on Qt, unless the value is its own or a `var`'s.
   `Value::with_member` gives `None` for a value
   the member does not take; `Engine::give_member` says why.
+- A script that writes one member of a value (`label.font.italic = true`, or
+  through an alias, a script file or a variable that holds the font) ends the
+  binding of that member alone, as on Qt; it ended the bindings of all of
+  them. `label.font.pixelSize = Qt.binding(…)` binds the member.
+- `rect.border === rect.border`: a script gets one object for a grouped or an
+  attached property at every read, so it works as a key of a `Map` or a
+  `WeakMap`.
+- Under `pragma ValueTypeBehavior: Addressable`, `"text" as int` and
+  `Qt.point(1, 2) as size` make a value of the type or give null, with Qt's
+  warning, and `v instanceof point` asks; under `Assertable` nothing is
+  converted. They gave the value as it was.
 - A tap is one only when it is let go over the item its `TapHandler` is in
   (or within the handler's `margin` of it), whatever the `gesturePolicy`.
   `DragThreshold`, the default, used to tap wherever it was let go within

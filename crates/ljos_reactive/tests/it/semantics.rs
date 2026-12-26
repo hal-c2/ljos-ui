@@ -822,8 +822,10 @@ fn whether_a_write_ends_a_binding_is_told_of_the_layer_it_goes_to() {
     g.remove_override(x, c, RestoreMode::BindingOrValue)
         .unwrap();
     assert_eq!(told(&g), (false, false, false));
+    assert_eq!(g.base_value(x), Some(7));
 
     let o = g.push_override(x, OverrideValue::binding(|_| 2)).unwrap();
+    assert_eq!(g.base_value(x), Some(7), "its own, under the override");
     let h = g.push_hold(x, OverrideValue::Value(5)).unwrap();
     assert_eq!(told(&g), (false, true, true), "a hold over an override");
     g.remove_override(x, h, RestoreMode::None).unwrap();

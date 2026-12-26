@@ -101,6 +101,8 @@ mod fault;
 mod followed_files;
 mod foreign;
 mod freeze;
+mod held_members;
+pub use held_members::HeldMember;
 mod hooks;
 mod i18n;
 mod ids;
@@ -116,7 +118,9 @@ mod js;
 #[path = "js_absent.rs"]
 mod js;
 mod js_common;
+mod lent_members;
 pub use js_common::NEEDS_JS;
+pub use lent_members::{Lent, OwnMember};
 mod list;
 mod list_faces;
 mod listmodel;
@@ -203,6 +207,8 @@ mod url_text;
 mod value;
 mod value_custom;
 pub use value_custom::{CustomMember, CustomType, CustomValue};
+#[cfg(feature = "js")]
+mod value_casts;
 #[cfg(feature = "js")]
 mod value_faces;
 mod value_types;

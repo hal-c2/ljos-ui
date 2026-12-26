@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 25;
+pub const IR_VERSION: u32 = 26;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {

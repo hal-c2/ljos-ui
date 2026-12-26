@@ -4316,7 +4316,9 @@ fn a_shadowed_name_is_what_the_running_module_sees() {
         (("width", "base.js"), own),
         (("width", "derived.js"), Seen::AsEveryone),
     ]);
+    host.set_property_test("propertyOf").unwrap();
     let read = "export function read(o) { return o.width; }\
+                export function which(o, name) { return propertyOf(o, name); }\
                 export function keyed(o) { return o['wid' + 'th']; }\
                 export function other(o) { return o.height; }\
                 export function write(o, v) { o.width = v; return o.width; }";
@@ -4336,6 +4338,14 @@ fn a_shadowed_name_is_what_the_running_module_sees() {
     for f in ["read", "keyed"] {
         assert_eq!(call(&base, f, one), JsValue::Number(20.0), "{f}");
         assert_eq!(call(&derived, f, one), JsValue::Number(10.0), "{f}");
+    }
+    // And which property that is can be asked for: of a method, of a name
+    // there is none by and of what is no object of the host's, none.
+    let which = |m, o: &JsValue, name: &str| call(m, "which", &[o.clone(), JsValue::from(name)]);
+    assert_eq!(which(&base, &o, "width"), JsValue::Number(HEIGHT.into()));
+    assert_eq!(which(&derived, &o, "width"), JsValue::Number(WIDTH.into()));
+    for (of, name) in [(&o, "add"), (&o, "nothing"), (&JsValue::Null, "width")] {
+        assert_eq!(which(&base, of, name), JsValue::Undefined, "{name}");
     }
     // Nobody runs that the host knows.
     assert_eq!(call(&helper, "read", one), JsValue::Number(10.0));

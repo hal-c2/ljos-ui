@@ -13,7 +13,7 @@ use oxc_parser::{Parser, ParserReturn};
 use oxc_span::{SourceType, Span};
 
 use crate::attached::{Attached, attached_edits};
-use crate::compile::{HELD, MAKERS, PLACE, VALUE_AT, VALUE_HELD, VALUE_IN};
+use crate::compile::{HELD, MAKERS, PLACE, PLACE_OF, VALUE_AT, VALUE_HELD, VALUE_IN};
 use crate::js::{Edit, ValueSource};
 
 pub(crate) mod directives;
@@ -227,7 +227,7 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
                 .any(|edit| edit.span.start < at && edit.span.end > at)
         };
         let held = format!("{}{HELD}", place.name);
-        let rest = format!(", {} = {held}.v", place.name);
+        let rest = place.given(&held);
         let made = match &place.source {
             ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
                 Edit {
@@ -270,9 +270,14 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
                     }]
                 })
                 .unwrap_or_default(),
+            ValueSource::Local { span, name, symbol } if placed.contains(symbol) => vec![Edit {
+                span: Span::new(place.binding.start, span.end),
+                text: format!("{held} = {PLACE_OF}({name}, {name}{HELD}){rest}"),
+            }],
             _ => Vec::new(),
         };
         if !made.is_empty() {
+            place.move_cast(&mut edits);
             edits.extend(made);
             placed.insert(place.symbol);
         }
@@ -805,6 +810,15 @@ mod tests {
             let made = in_context(text, scoped);
             assert!(made.contains("__ljos_place(o, \"font\")"), "{made}");
             assert!(made.contains("__ljos_vp(f, f$ljos,"), "{made}");
+            assert_eq!(made.lines().count(), text.lines().count(), "{made}");
+            let text =
+                "function grow(o) {\n  const f = o.font\n  const g = f; g.pixelSize = 31\n}\n";
+            let made = in_context(text, scoped);
+            assert!(
+                made.contains("g$ljos = __ljos_placeOf(f, f$ljos), g = g$ljos.v"),
+                "{made}"
+            );
+            assert!(made.contains("__ljos_vp(g, g$ljos,"), "{made}");
             assert_eq!(made.lines().count(), text.lines().count(), "{made}");
         }
         let made = in_context("function bold(o) { o.font.bold = true }", false);

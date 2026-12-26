@@ -6,15 +6,16 @@ use std::collections::{HashMap, HashSet};
 use ljos_front::{
     TypeOracle,
     names::{Global, Resolution, Target},
+    project::Source,
     types::{Found, Kind, Origin},
 };
 use ljos_ir::*;
 use ljos_syntax::Span;
 
 use super::{
-    Compiler, HELD, PLACE, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, block, held,
-    import_source, is_key_name, is_script_source, or_throw, read_or_throw, the_type, type_name,
-    value_in,
+    Compiler, HELD, PLACE, PLACE_OF, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
+    VALUE_TYPES_ASSERTED, block, has_value_type, held, import_source, is_key_name,
+    is_script_source, or_throw, read_or_throw, the_type, type_name, value_in,
 };
 use crate::{
     Code, Diagnostic,
@@ -127,6 +128,47 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .push(Diagnostic::error(Code::QtGlobal, message, span));
     }
 
+    /// The plan of a name that is a value type to the script: `Q.int` where
+    /// `Q` is a module of Qt's that has it, in any file of Qt's QML, and
+    /// `int` in one whose `pragma ValueTypeBehavior` says so.
+    fn value_type(&self, free: &js::Free) -> Option<Plan> {
+        if self.casts == js::As::Assertion {
+            return None;
+        }
+        // Several imports may share the one name.
+        let through = free.chain.first().filter(|name| {
+            self.types.namespaces(&free.name).any(
+                |source| matches!(source, Source::Module(module) if has_value_type(module, name)),
+            )
+        });
+        let (name, members) = match through {
+            Some(name) => (name, 1),
+            // Qt 6.11: the name is the type wherever it is read, over an id
+            // or a property of the name, and the property where it is
+            // written.
+            None if self.addressable
+                && !free.written
+                && ["QtQml", "QtQuick", "QtQuick.Window"].iter().any(|module| {
+                    has_value_type(module, &free.name) && self.types.imports(module)
+                }) =>
+            {
+                (&free.name, 0)
+            }
+            None => return None,
+        };
+        let types = if self.assertable {
+            VALUE_TYPES_ASSERTED
+        } else {
+            VALUE_TYPES
+        };
+        Some(Plan {
+            resolved: Resolved::Global { is_qml: true },
+            param: None,
+            rewrite: None,
+            replace: Some((format!("{types}.{name}"), members)),
+        })
+    }
+
     /// The names of `Ljos.Core`'s macros that the script names where the
     /// document binds them itself: a call of one, outer or nested, is the
     /// document's, not a message or a form of the message around it, so
@@ -227,27 +269,37 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .collect();
         for free in &analysis.free {
             let offset = span.start + free.span.start;
-            let plan = plans
-                .entry(key(free))
-                .or_insert_with(|| {
-                    let is_written = written.contains(free.name.as_str());
-                    let read = Read {
-                        name: &free.name,
-                        offset,
-                        chain: &free.chain,
-                        first_ends: free.chain_ends.first().map(|end| span.start + end),
-                        first_is_key: free.first_is_key,
-                        is_written,
-                    };
-                    let plan = self.resolve(read, scope, &taken);
-                    let plan = if free.instance_type {
-                        the_type(plan)
-                    } else {
-                        plan
-                    };
-                    if is_written { held(plan) } else { plan }
-                })
-                .clone();
+            // A signal's parameter is a name of the script's own.
+            let value_type = (!args.iter().flatten().any(|arg| *arg == free.name))
+                .then(|| self.value_type(free))
+                .flatten();
+            let named = value_type.is_some();
+            let plan = value_type.unwrap_or_else(|| {
+                plans
+                    .entry(key(free))
+                    .or_insert_with(|| {
+                        let is_written = written.contains(free.name.as_str());
+                        let read = Read {
+                            name: &free.name,
+                            offset,
+                            chain: &free.chain,
+                            first_ends: free.chain_ends.first().map(|end| span.start + end),
+                            first_is_key: free.first_is_key,
+                            is_written,
+                        };
+                        let plan = self.resolve(read, scope, &taken);
+                        let plan = if free.instance_type {
+                            the_type(plan)
+                        } else {
+                            plan
+                        };
+                        if is_written { held(plan) } else { plan }
+                    })
+                    .clone()
+            });
+            if named {
+                plans.insert(key(free), plan.clone());
+            }
             if let Some(param) = &plan.param
                 && !params.iter().any(|p| p.name == param.name)
             {
@@ -394,7 +446,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     .any(|edit| edit.span.start < at && edit.span.end > at)
             };
             let held = format!("{}{HELD}", place.name);
-            let rest = format!(", {} = {held}.v", place.name);
+            let rest = place.given(&held);
             let made = match &place.source {
                 js::ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
                     js::Edit {
@@ -442,9 +494,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         None => Vec::new(),
                     }
                 }
+                js::ValueSource::Local { span, name, symbol } if placed.contains(symbol) => {
+                    vec![js::Edit {
+                        span: Span::new(place.binding.start, span.end),
+                        text: format!("{held} = {PLACE_OF}({name}, {name}{HELD}){rest}"),
+                    }]
+                }
                 _ => Vec::new(),
             };
             if !made.is_empty() {
+                place.move_cast(&mut edits);
                 edits.extend(made);
                 placed.insert(place.symbol);
             }

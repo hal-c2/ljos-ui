@@ -2611,11 +2611,11 @@ impl Engine {
             return;
         }
         let object = matches!(lit, Literal::Object(_));
-        let v = if object && self.declared_type(t) == Some(TypeTag::Real) {
+        let v = match self.declared_type(t).filter(|_| object) {
             // An object written in the file holds no number to a real.
-            Value::Real(f64::NAN)
-        } else {
-            self.literal_value(inst, lit)
+            Some(TypeTag::Real) => Value::Real(f64::NAN),
+            Some(ty) => self.typed(self.literal_value(inst, lit), &ty),
+            None => self.literal_value(inst, lit),
         };
         let v = self.resolved_on_assignment(inst, t, v);
         if let Err(e) = self.write_internal(t.obj, t.prop, v, WriteKind::Initial) {
@@ -3106,13 +3106,13 @@ impl Engine {
             && let Some(v) =
                 self.tier0_eval(inst, b, t0, planned, kept && matches!(hint, TypeTag::Var))
         {
-            return v;
+            return v.map(|v| self.typed(v, hint));
         }
         if let Some(v) = self.aot_eval(inst, expr, hint, args, propagate, kept) {
-            return v;
+            return v.map(|v| self.typed(v, hint));
         }
         if let Some(v) = self.tier1_eval(inst, expr, hint, args, kept) {
-            return v;
+            return v.map(|v| self.typed(v, hint));
         }
         self.script_eval(inst, expr, planned, hint, args, propagate, kept)
     }
