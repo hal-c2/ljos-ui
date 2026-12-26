@@ -1198,8 +1198,28 @@ own_crates() {
   [ -x "$1/scripts/workspace-rustc" ] || return 0
   ! grep -qs rustc-workspace-wrapper "$1/.cargo/config" "$1/.cargo/config.toml" || return 0
   noted_export RUSTC_WORKSPACE_WRAPPER "$1/scripts/workspace-rustc"
+  # That a task ran here today: remove_old_builds keeps this checkout's. Not
+  # in a target that is not there yet, as cargo marks one it makes itself as
+  # a cache (CACHEDIR.TAG).
+  [ -d "$2" ] || return 0
+  { mkdir -p "$2/ljos-checkouts" &&
+    printf '%s\n' "$1" >"$2/ljos-checkouts/$(printf '%s' "$1" | cksum | tr ' ' '-')"; } 2>/dev/null || true
 }
 own_crates "$(physical "$ljos_root")" "$CARGO_TARGET_DIR"
+
+# remove_old_builds <target>: once a day, removes from a target several
+# checkouts build into the own crates of those that are gone, or in which no
+# task ran for LJOS_SETS_KEPT_DAYS days (14; off keeps them all). What it
+# removed is said on stderr; a build goes on whether or not it could.
+# DECISION: 14 days. A set is 3 to 10 GB, and what it costs to have removed
+# one is a build of the workspace's crates in a checkout nobody was in for
+# two weeks.
+remove_old_builds() {
+  [ -d "$1/ljos-checkouts" ] && [ "${LJOS_SETS_KEPT_DAYS-}" != off ] || return 0
+  [ -z "$(find "$1/ljos-checkouts/.swept" -mtime -1 2>/dev/null)" ] || return 0
+  command -v python3 >/dev/null 2>&1 || return 0
+  python3 "$ljos_root/scripts/checkout_sets.py" "$1" >&2 || true
+}
 
 # lint_args <cargo args…>: them in lint_args, with the checkout's name among
 # clippy's where they run clippy. It sets RUSTC_WORKSPACE_WRAPPER itself, so
@@ -1221,6 +1241,7 @@ lint_args() {
 # this (tasks:smoke holds every task to that).
 cargo() {
   local config_args lint_args settings status=0
+  remove_old_builds "$CARGO_TARGET_DIR"
   lint_args "$@"
   set -- "${lint_args[@]}"
   if [ -z "$ljos_cargo_config" ]; then
@@ -1245,6 +1266,7 @@ cargo() {
 # its user can read, under TMPDIR.
 exec_cargo() {
   local config_args lint_args settings i
+  remove_old_builds "$CARGO_TARGET_DIR"
   lint_args "$@"
   set -- "${lint_args[@]}"
   if [ -z "$ljos_cargo_config" ]; then

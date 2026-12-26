@@ -2,6 +2,41 @@
 # The rustc of this checkout's own crates (own_crates, env.sh): cargo names
 # their builds by this file's path too, which no other checkout has.
 #
+# A build's files carry the hash cargo gave it and not the checkout, so the
+# checkout is written down by that hash, for scripts/checkout_sets.py to
+# remove the build once the checkout has no more use for it. The output of a
+# crate's build script has a hash of its own, which OUT_DIR names. rustc names
+# the crate's directory below `incremental` by neither, so that is put in one
+# that is.
+checkout="${0%/scripts/workspace-rustc}"
+name='' hash='' out='' before=''
+for arg; do
+  case "$before" in
+    --crate-name) name="$arg" ;;
+    --out-dir) out="$arg" ;;
+    -C) case "$arg" in extra-filename=-*) hash="${arg#extra-filename=-}" ;; esac ;;
+  esac
+  before="$arg"
+done
+# written <profile's directory> <hash>
+written() {
+  mkdir -p "$1/ljos-units" && printf '%s\n' "$checkout" >"$1/ljos-units/$2"
+}
+if [ -n "$hash" ]; then
+  case "$out" in
+    */deps | */examples) written "${out%/*}" "$hash" ;;
+    */build/*) written "${out%/build/*}" "$hash" ;;
+  esac
+  case "${OUT_DIR-}" in
+    */build/*-*/out) script="${OUT_DIR%/out}" && written "${script%/build/*}" "${script##*-}" ;;
+  esac
+  for arg; do
+    shift
+    case "$arg" in incremental=*) arg="$arg/$name-$hash" ;; esac
+    set -- "$@" "$arg"
+  done
+fi 2>/dev/null
+
 # sccache takes the path of rustc behind this file for a second input, and
 # runs the call uncached. So where sccache runs this file, its cache is asked
 # again with rustc alone. sccache is known as the caller, as RUSTC_WRAPPER is
