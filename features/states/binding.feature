@@ -844,3 +844,43 @@ Feature: The Binding element
     Scenario: When the condition no longer holds the attached property has what it had
       When the property "on" of "root" is set to false
       Then the property "Accessible.name" of "box" is ""
+
+  # The name is read in the file the Binding is written in, whatever another file imports.
+  # Verified on Qt 6.12.1.
+  Rule: The type of an attached property is one the Binding's own file imports
+
+    @api-QtQml.Binding.property
+    Scenario: A type that only another file imports attaches nothing
+      Given the file "Cells.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        RowLayout { Item { objectName: "cell"; Layout.preferredHeight: 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          Cells { id: row }
+          Binding { target: row.children[0]; property: "Layout.preferredWidth"; value: 40 }
+        }
+        """
+      Then the property "Layout.preferredWidth" of "cell" is -1
+      And the log has a warning matching "Property 'Layout.preferredWidth' does not exist"
+
+    @api-QtQml.Binding.property
+    Scenario: A type of a module imported under a name is written with the name
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts as L
+        L.RowLayout {
+          Item { id: named; objectName: "named" }
+          Item { id: bare; objectName: "bare" }
+          Binding { target: named; property: "L.Layout.preferredWidth"; value: 40 }
+          Binding { target: bare; property: "Layout.preferredWidth"; value: 40 }
+        }
+        """
+      Then the property "Layout.preferredWidth" of "named" is 40
+      And the property "Layout.preferredWidth" of "bare" is -1
+      And the log has a warning matching "Property 'Layout.preferredWidth' does not exist"
