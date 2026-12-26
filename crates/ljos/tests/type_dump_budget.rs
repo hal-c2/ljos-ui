@@ -79,6 +79,8 @@ fn a_type_dump_keeps_its_types_and_not_the_files_it_read() {
     let before = live();
     let dump = engine.type_dump();
     let kept = live() - before;
+    // Shown by `--nocapture`: how near the budget a build is.
+    println!("the dump keeps {kept} bytes of {budget}");
     assert!(!dump.modules.is_empty());
     assert!(
         kept <= budget,
