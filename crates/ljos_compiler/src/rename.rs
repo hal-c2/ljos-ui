@@ -26,7 +26,7 @@ use crate::{
         directives::{Kind, directives},
         module,
     },
-    staged::{Placed, Staged, name_back},
+    staged::{Placed, Staged, Step, name_back},
 };
 
 /// The name the module at `key`, a `.ts` one that uses Ljós syntax, is
@@ -795,7 +795,9 @@ impl LtsRename {
     /// keys. When one cannot be written, those written get their text back
     /// and the module its name, so a failure leaves the files as they were.
     /// Each importer's new text is written beside it and put in its place
-    /// only when whole, so one that cannot be written keeps its text.
+    /// only when whole, so one that cannot be written keeps its text. So does
+    /// one that no longer holds what it held when this was planned: someone
+    /// saved it since, and its new text is made from the old one.
     ///
     /// Each importer is returned as it was put in its place, with what it
     /// held kept beside it for as long as that is not dropped: undone, and
@@ -805,19 +807,35 @@ impl LtsRename {
     /// Each file that could not be renamed or written, with why; the first
     /// is what failed, the rest what could not be put back.
     pub fn apply(&self) -> Result<Vec<Placed>, Vec<(PathBuf, std::io::Error)>> {
-        self.apply_with(crate::staged::synced)
+        self.apply_noting(|_| Ok(()))
+    }
+
+    /// [`apply`](Self::apply), with `note` told of each step before it is
+    /// made. Where `note` fails, the step is not made, and fails for it.
+    ///
+    /// # Errors
+    /// As [`apply`](Self::apply), or `note` fails.
+    pub fn apply_noting(
+        &self,
+        note: impl FnMut(Step<'_>) -> std::io::Result<()>,
+    ) -> Result<Vec<Placed>, Vec<(PathBuf, std::io::Error)>> {
+        self.apply_with(note, crate::staged::synced)
     }
 
     /// [`apply`](Self::apply), with the bytes put on disk, and synced, by
     /// `write`, so a test can have a write fail part way, as on a full disk.
     fn apply_with(
         &self,
+        mut note: impl FnMut(Step<'_>) -> std::io::Result<()>,
         write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
     ) -> Result<Vec<Placed>, Vec<(PathBuf, std::io::Error)>> {
-        std::fs::rename(&self.module, &self.target).map_err(|e| vec![(self.module.clone(), e)])?;
+        let (was, is) = (&self.module, &self.target);
+        note(Step::Renamed { was, is })
+            .and_then(|()| name_back(was, is))
+            .map_err(|e| vec![(was.clone(), e)])?;
         let mut done: Vec<(&Importer, Placed)> = Vec::new();
         for importer in &self.importers {
-            match replace(&importer.path, &importer.renamed, &write) {
+            match replace(importer, &mut note, &write) {
                 Ok(placed) => done.push((importer, placed)),
                 Err(e) => {
                     let mut failed = vec![(self.left_at(importer).to_owned(), e)];
@@ -838,15 +856,20 @@ impl LtsRename {
     }
 }
 
-/// Puts `text` in the file at `path`, which is there, whole or not at all
-/// ([`Staged`]).
+/// Puts the new text of `importer` in its file, which is there, whole or not
+/// at all ([`Staged`]), and only over the text it is made from.
 fn replace(
-    path: &Path,
-    text: &str,
+    importer: &Importer,
+    mut note: impl FnMut(Step<'_>) -> std::io::Result<()>,
     write: impl Fn(&Path, &mut File, &str) -> std::io::Result<()>,
 ) -> std::io::Result<Placed> {
+    let path = importer.path.as_path();
     std::fs::metadata(path)?;
-    Staged::with(path, text, write)?.place()
+    let at = std::fs::canonicalize(path)?;
+    note(Step::Beside(at.parent().unwrap_or(&at)))?;
+    Staged::with(path, &importer.renamed, write)?
+        .over(Some(&importer.text))
+        .place_noting(note)
 }
 
 /// A file that may import a module: a QML file, a script, a module or a
@@ -1235,7 +1258,7 @@ mod tests {
             }
             file.write_all(text.as_bytes())
         };
-        let failed = rename.apply_with(full).unwrap_err();
+        let failed = rename.apply_with(|_| Ok(()), full).unwrap_err();
         assert_eq!(failed[0].0, project.path().join("B.qml"));
         for name in ["A.qml", "B.qml"] {
             let now = std::fs::read_to_string(project.path().join(name)).unwrap();
@@ -1272,7 +1295,7 @@ mod tests {
             file.set_permissions(std::fs::Permissions::from_mode(0o200))
         };
         // One who may read anything (root) reads it anyway.
-        if rename.apply_with(write_only).is_ok() && File::open(&pad).is_ok() {
+        if rename.apply_with(|_| Ok(()), write_only).is_ok() && File::open(&pad).is_ok() {
             let now = std::fs::read_to_string(&pad).unwrap();
             assert_eq!(now, "import \"size.lts\" as Size\nItem {}\n");
             return;
@@ -1700,5 +1723,36 @@ mod tests {
                 at: wave.find("Q.GridMesh").unwrap()
             }
         );
+    }
+
+    /// Someone saves an importer between the plan and the rename: the edit
+    /// stays, and as the import in it still names the module's old name, so
+    /// does the module.
+    #[test]
+    fn an_importer_edited_since_the_plan_keeps_the_edit() {
+        let project = tempfile::tempdir().unwrap();
+        let at = |name: &str| project.path().join(name);
+        let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+        let text = "export const k: number = match (1) { default: 2 }\n";
+        std::fs::write(at("size.ts"), text).unwrap();
+        let qml = "import \"size.ts\" as Size\nItem {}\n";
+        for name in ["A.qml", "B.qml"] {
+            std::fs::write(at(name), qml).unwrap();
+        }
+        let Ok(LtsPlan::Rename(rename)) = plan_lts(project.path(), &at("size.ts"), text) else {
+            panic!("a rename");
+        };
+        let edited = format!("{qml}// mine\n");
+        std::fs::write(at("B.qml"), &edited).unwrap();
+        let failed = rename.apply().unwrap_err();
+        let [(path, why)] = &failed[..] else {
+            panic!("{failed:?}");
+        };
+        assert_eq!(*path, at("B.qml"));
+        let why = why.to_string();
+        assert!(why.starts_with("it was changed after it was read"), "{why}");
+        assert_eq!((read("A.qml"), read("B.qml")), (qml.to_owned(), edited));
+        assert_eq!(read("size.ts"), text);
+        assert_eq!(std::fs::read_dir(project.path()).unwrap().count(), 3);
     }
 }
