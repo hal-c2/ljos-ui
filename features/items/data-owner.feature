@@ -4,7 +4,7 @@
 #   https://doc.qt.io/qt-6/qtqml-javascript-dynamicobjectcreation.html
 #   https://github.com/hal-c2/ljos-ui/issues/1910
 # The Qt docs do not say who destroys an object that a script puts in a list. Every scenario was
-# run on Qt.
+# run on Qt, those with a 3D node or view on 6.12.1 only.
 # Verified on Qt 6.11.2 and 6.12.1
 
 @qt-parity
@@ -12,8 +12,10 @@ Feature: What is put in data is the item's own
   An object that is not an item and is put in an item's `data` belongs to
   that item from then on: it goes when the item does, and no longer with
   what it was made under. `resources` only lists it, and an item stays with
-  what made it wherever it is put. What is declared in a pane or a popup is
-  the pane's or the popup's, whichever content item it has.
+  what made it wherever it is put, as a 3D node does in a 3D view. What is
+  declared in a pane or a popup is the pane's or the popup's, whichever
+  content item it has. What a Loader or an Instantiator made goes with that
+  too, whatever has it since.
 
   Scenario Outline: <put> on a <host>: <gone> goes with it
     Given the QML:
@@ -164,6 +166,7 @@ Feature: What is put in data is the item's own
     Given the QML:
       """qml
       import QtQuick
+      import QtQuick.Controls
       import QtQuick3D
       Item {
         id: root
@@ -185,13 +188,56 @@ Feature: What is put in data is the item's own
     And 10 milliseconds pass
     Then the property "gone" of "root" is "<gone>"
 
-    Examples:
+    Examples: A 3D node's and a 3D view's lists
       | host   | put              | gone      |
       | Node   | data.push(timer) | the timer |
       | Node   | data = [timer]   | the timer |
       | Node   | data.push(node)  | none      |
       | View3D | data.push(timer) | the timer |
       | View3D | data.push(node)  | none      |
+
+    Examples: A node is placed only by a 3D view, and is any other host's own
+      | host              | put                    | gone     |
+      | Item              | data.push(node)        | the node |
+      | Item              | resources.push(node)   | none     |
+      | Window            | data.push(node)        | the node |
+      | Pane              | contentData.push(node) | the node |
+      | Popup             | contentData.push(node) | the node |
+      | ApplicationWindow | contentData.push(node) | the node |
+
+  Scenario Outline: What <made> has made goes with it after <put>; <end>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQml
+      Item {
+        id: root
+        objectName: "root"
+        property bool gone: false
+        property var maker: null
+        Item { id: box }
+        Component { id: timers; Timer { Component.onDestruction: root.gone = true } }
+        Component { id: movers; Timer { id: t; Component.onCompleted: box.data.push(t); Component.onDestruction: root.gone = true } }
+        Component { id: loaders; Loader { sourceComponent: timers } }
+        Component { id: moving; Loader { sourceComponent: movers } }
+        Component { id: instantiators; Instantiator { model: 1; delegate: timers } }
+        function make() { maker = <made>.createObject(root); <put> }
+        function end() { <end> }
+      }
+      """
+    When the method "make" of "root" is called
+    And 10 milliseconds pass
+    Then the property "gone" of "root" is false
+    When the method "end" of "root" is called
+    And 10 milliseconds pass
+    Then the property "gone" of "root" is true
+
+    Examples:
+      | made          | put                              | end                  |
+      | loaders       | box.data.push(maker.item)        | maker.destroy()      |
+      | loaders       | box.data.push(maker.item)        | maker.active = false |
+      | moving        | maker.item.interval = 5          | maker.destroy()      |
+      | instantiators | box.data.push(maker.objectAt(0)) | maker.destroy()      |
 
   Scenario Outline: A timer declared in a <host>: <gone> is gone after <act>
     Given the QML:
@@ -262,4 +308,30 @@ Feature: What is put in data is the item's own
       | host              | list        |
       | Item              | data        |
       | Pane              | contentData |
+      | ApplicationWindow | contentData |
+
+  Scenario Outline: A timer given twice to a <host> as it is made is there once
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      Item {
+        objectName: "root"
+        property int count: -1
+        Timer { id: t }
+        <host> { id: host; <list>: [t, t] }
+        function act() {
+          count = 0
+          for (let i = 0; i < host.<list>.length; ++i) if (host.<list>[i] === t) ++count
+        }
+      }
+      """
+    When the method "act" of "root" is called
+    Then the property "count" of "root" is 1
+
+    Examples:
+      | host              | list        |
+      | Item              | data        |
+      | Pane              | contentData |
+      | Popup             | contentData |
       | ApplicationWindow | contentData |

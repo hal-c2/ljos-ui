@@ -68,18 +68,20 @@ pub fn take_from_data(engine: &Engine, item: ObjectId, child: ObjectId) -> Resul
     }
 }
 
-/// Says which objects a `parent` of their own places, as an item's does.
-type Placed = fn(&Engine, ObjectId) -> bool;
+/// Whether a `parent` of its own places the object given second in the
+/// item given first, as an item's does.
+type Placed = fn(&Engine, ObjectId, ObjectId) -> bool;
 
-/// What is no item and yet keeps its owner when it is put in an item's
-/// `data`: see [`placed_by_parent`].
+/// What is no item and yet keeps its owner when it is put in the `data` of
+/// some items: see [`placed_by_parent`].
 #[derive(Default)]
 struct PlacedByParent(RefCell<Vec<Placed>>);
 
-/// Has the objects `placed` says yes to keep the owner they have when a
-/// script puts them in the `data` of an item. A 3D node is one: like an
-/// item, and unlike a timer, it is placed by its `parent`, and outlives
-/// the view it was given to.
+/// Has an object keep the owner it has when a script puts it in the `data`
+/// of an item, for each item and object `placed` says yes to. A 3D node in
+/// a 3D view is one: like an item, and unlike a timer, it is placed there
+/// by its `parent`, and outlives the view it was given to.
+// Qt 6.11: any other item or control owns a node as it does a timer.
 pub fn placed_by_parent(engine: &Engine, placed: Placed) {
     engine
         .extension::<PlacedByParent>()
@@ -89,13 +91,15 @@ pub fn placed_by_parent(engine: &Engine, placed: Placed) {
 }
 
 /// Makes `child`, which is no item, `item`'s own as its `data` takes it.
-fn own_resource(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
+/// The one place that says so: a host that keeps what it is given in an
+/// item of its own (a pane, a window) asks here too.
+pub fn own_resource(engine: &Engine, item: ObjectId, child: ObjectId) -> Result<(), EngineError> {
     // What is declared in the item is its own already.
     if engine.owner(child) == Some(item) {
         return Ok(());
     }
     let placed = engine.extension::<PlacedByParent>();
-    if placed.0.borrow().iter().any(|is| is(engine, child)) {
+    if placed.0.borrow().iter().any(|is| is(engine, item, child)) {
         return Ok(());
     }
     engine.adopt(child, item)
