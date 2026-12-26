@@ -2868,7 +2868,7 @@ fn type_name(ty: &TypeRef) -> &str {
         TypeRef::Component {
             inline: Some(name), ..
         } => name,
-        TypeRef::Component { file, inline: None } => file.rsplit('/').next().unwrap_or(file),
+        TypeRef::Component { file, inline: None } => ljos_ir::files::component_name(file),
         TypeRef::Unresolved(name) => name,
     }
 }

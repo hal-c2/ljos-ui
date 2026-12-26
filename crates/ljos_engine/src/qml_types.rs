@@ -125,7 +125,7 @@ impl Engine {
                 "{key}: no component library has it"
             )));
         }
-        let name = key.rsplit_once('/').map_or(key, |(_, n)| n);
+        let name = ljos_ir::files::component_name(key);
         self.inner
             .registry
             .borrow_mut()
@@ -195,7 +195,7 @@ impl Engine {
                     .map(|(uri, _)| uri.clone())
                     .collect()
             };
-            let name = key.rsplit_once('/').map_or(key, |(_, n)| n);
+            let name = ljos_ir::files::component_name(key);
             for uri in &uris {
                 self.warn(format!("{uri}.{name}: {err}"));
             }

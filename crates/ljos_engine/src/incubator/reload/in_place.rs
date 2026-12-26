@@ -3215,7 +3215,7 @@ fn binds_to(ir: &CompiledFile, od: &ObjectDef, name: &str, words: &[String]) -> 
 /// Whether `ir` may make an object of the file `key`: by its type, by a
 /// name it could not resolve, or by its name in a string or a script.
 fn names_file(ir: &CompiledFile, key: &str) -> bool {
-    let stem = key.rsplit('/').next().unwrap_or(key);
+    let stem = ljos_ir::files::component_name(key);
     fn says(l: &Literal, stem: &str) -> bool {
         match l {
             Literal::String(t) => t.contains(stem),

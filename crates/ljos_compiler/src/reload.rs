@@ -797,9 +797,9 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     }
 
     /// Marks dirty every file whose text names the file `key`, which
-    /// changed or is gone.
+    /// changed or is gone. A form is named without its `.ui`.
     fn dirty_namers(&mut self, key: &str) {
-        let name = key.rsplit('/').next().unwrap_or(key);
+        let name = ljos_ir::files::component_name(key);
         for (other, source) in &self.sources {
             if source.contains(name) {
                 self.dirty.insert(other.clone());
@@ -2022,7 +2022,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             if !self.project.front().modules_of(&key).is_empty() {
                 return self.sources.keys().cloned().collect();
             }
-            let name = key.rsplit('/').next().unwrap_or(&key);
+            let name = ljos_ir::files::component_name(&key);
             for (other, source) in &self.sources {
                 if !out.contains(other) && source.contains(name) {
                     todo.push(other.clone());
