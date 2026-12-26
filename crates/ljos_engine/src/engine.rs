@@ -1217,6 +1217,7 @@ impl Engine {
         }
         crate::qtqml::forget_timers(self, &order);
         self.inner.hooks.forget(&order);
+        self.inner.ways.forget(&order);
         let unshown = self.inner.shown.forget(&order);
         self.inner.out_of_use.forget(&order);
         for (item, parent) in &orphans {
