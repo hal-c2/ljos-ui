@@ -195,6 +195,14 @@ fn a11y_bus_sent_nothing(w: &mut LjosWorld) -> StepResult {
     })
 }
 
+/// An application joins the accessibility bus once it is up and the session
+/// bus says that something reads accessibility trees, so it is there a
+/// while after its window is.
+#[when("the application has joined the accessibility bus")]
+fn on_the_a11y_bus(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| b.probes()?.join_a11y_bus())
+}
+
 /// A screen reader's registry pings each application it knows of to see
 /// it is still there, at times of its own: the scenario pings when it
 /// chooses.

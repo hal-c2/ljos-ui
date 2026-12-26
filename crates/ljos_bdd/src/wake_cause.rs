@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use zbus::blocking::{Connection, MessageIterator, connection};
 use zbus::message::{Flags, Message, Type};
 use zbus::names::BusName;
-use zbus::zvariant::{Structure, Value};
+use zbus::zvariant::{OwnedValue, Structure, Value};
 
 /// How many messages a watch keeps: a scenario's bus at rest says a
 /// handful, and one that says more than this says something else is wrong.
@@ -29,6 +29,10 @@ const KEPT: usize = 20_000;
 
 /// How long the bus may take to answer the watch's questions.
 const ANSWER: Duration = Duration::from_secs(5);
+
+/// How often [`BusWatch::joined`] looks. The watch keeps the looking too, so
+/// it is not done all the time.
+const LOOK: Duration = Duration::from_millis(250);
 
 const BUS: &str = "org.freedesktop.DBus";
 const BUS_PATH: &str = "/org/freedesktop/DBus";
@@ -221,6 +225,44 @@ impl BusWatch {
         Ok(self.walk(pid)?.asked)
     }
 
+    /// Waits until process `pid` has a connection on the bus, for `within`
+    /// at most.
+    ///
+    /// # Errors
+    /// The bus does not say who its connections are, or the process has none
+    /// on it by then: how long that was, and which connections the bus has.
+    pub fn joined(&self, pid: u32, within: Duration) -> Result<(), String> {
+        let began = Instant::now();
+        loop {
+            let names = self.names()?;
+            if names.pids.values().any(|p| *p == pid) {
+                return Ok(());
+            }
+            let waited = began.elapsed();
+            if waited >= within {
+                return Err(format!(
+                    "{} after {} ms",
+                    self.none_of(&names),
+                    waited.as_millis()
+                ));
+            }
+            std::thread::sleep(LOOK.min(within.saturating_sub(waited)));
+        }
+    }
+
+    fn names(&self) -> Result<Names, String> {
+        Names::read(&self.asker)
+            .map_err(|e| format!("the bus at {} does not say its names: {e}", self.address))
+    }
+
+    /// That the application is not among the connections of `names`.
+    fn none_of(&self, names: &Names) -> String {
+        format!(
+            "the application has no connection on the bus at {}, which has {names},",
+            self.address
+        )
+    }
+
     /// Pings each connection process `pid` has on the bus
     /// (`org.freedesktop.DBus.Peer.Ping`), as an assistive technology's
     /// registry pings the applications it knows of to see they are still
@@ -230,8 +272,7 @@ impl BusWatch {
     /// The bus does not say who its connections are, the process has
     /// none on it, or one of them did not answer.
     pub fn ping(&self, pid: u32) -> Result<usize, String> {
-        let names = Names::read(&self.asker)
-            .map_err(|e| format!("the bus at {} does not say its names: {e}", self.address))?;
+        let names = self.names()?;
         let app: Vec<&str> = names
             .pids
             .iter()
@@ -239,10 +280,7 @@ impl BusWatch {
             .map(|(n, _)| n.as_str())
             .collect();
         if app.is_empty() {
-            return Err(format!(
-                "the application has no connection on the bus at {}",
-                self.address
-            ));
+            return Err(format!("{} to ping", self.none_of(&names)));
         }
         for name in &app {
             self.asker
@@ -276,8 +314,7 @@ impl BusWatch {
             return Err("the bus's watch was cut off".to_owned());
         }
         let now = Instant::now();
-        let names = Names::read(&self.asker)
-            .map_err(|e| format!("the bus at {} does not say its names: {e}", self.address))?;
+        let names = self.names()?;
         let app: BTreeSet<&str> = names
             .pids
             .iter()
@@ -395,6 +432,31 @@ pub fn a11y_bus_address(session: &str) -> Result<String, String> {
     address
 }
 
+/// Whether the session bus at `session` says that something reads
+/// accessibility trees (`IsEnabled` of `org.a11y.Status`). An application
+/// joins the accessibility bus while it does, and no sooner.
+///
+/// # Errors
+/// The session bus cannot be reached or does not say.
+pub fn a11y_enabled(session: &str) -> Result<bool, String> {
+    let bus = connect(session)?;
+    let enabled = bus
+        .call_method(
+            Some("org.a11y.Bus"),
+            "/org/a11y/bus",
+            Some("org.freedesktop.DBus.Properties"),
+            "Get",
+            &("org.a11y.Status", "IsEnabled"),
+        )
+        .and_then(|reply| {
+            let value = reply.body().deserialize::<OwnedValue>()?;
+            bool::try_from(value).map_err(Into::into)
+        })
+        .map_err(|e| format!("the session bus at {session} has no org.a11y.Status: {e}"));
+    let _ = bus.close();
+    enabled
+}
+
 fn connect(address: &str) -> Result<Connection, String> {
     connection::Builder::address(address)
         .map(|b| b.method_timeout(ANSWER))
@@ -407,6 +469,28 @@ fn connect(address: &str) -> Result<Connection, String> {
 struct Names {
     owners: BTreeMap<String, String>,
     pids: BTreeMap<String, u32>,
+}
+
+/// Each connection with its process and the well-known names it owns, as
+/// `:1.4 (pid 12 at-spi2-registryd, org.a11y.atspi.Registry)`.
+impl fmt::Display for Names {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if self.pids.is_empty() {
+            return f.write_str("none");
+        }
+        for (i, (name, pid)) in self.pids.iter().enumerate() {
+            let before = if i == 0 { "" } else { ", " };
+            write!(f, "{before}{name} (pid {pid}")?;
+            if let Ok(comm) = std::fs::read_to_string(format!("/proc/{pid}/comm")) {
+                write!(f, " {}", comm.trim_end())?;
+            }
+            for (owned, _) in self.owners.iter().filter(|(_, owner)| *owner == name) {
+                write!(f, ", {owned}")?;
+            }
+            f.write_str(")")?;
+        }
+        Ok(())
+    }
 }
 
 impl Names {
@@ -971,6 +1055,60 @@ mod tests {
         );
         // Another process's connections were sent nothing.
         assert_eq!(watch.sent_to(1, mark).unwrap(), []);
+    }
+
+    #[test]
+    fn a_process_that_joins_the_bus_late_is_waited_for() {
+        const JOIN: &str = "LJOS_BDD_TEST_JOINS";
+        // The process that joins is this test, run once more: every tool
+        // that comes with the daemon leaves again at once, or gives its
+        // name back, as dbus-monitor does.
+        if let Ok(address) = std::env::var(JOIN) {
+            std::thread::sleep(Duration::from_millis(200));
+            let _there = connect(&address).unwrap();
+            std::thread::sleep(ANSWER);
+            return;
+        }
+        let Some(daemon) = daemon("ljos-bdd-joined") else {
+            eprintln!("skipped: no dbus-daemon to start");
+            return;
+        };
+        let watch = BusWatch::start(&daemon.1).expect("a watch");
+        let name = "wake_cause::tests::a_process_that_joins_the_bus_late_is_waited_for";
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env(JOIN, &daemon.1)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("this program runs again");
+        let joined = watch.joined(child.id(), ANSWER);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(joined, Ok(()));
+    }
+
+    #[test]
+    fn a_process_that_does_not_join_the_bus_is_told_from_those_that_did() {
+        let Some(daemon) = daemon("ljos-bdd-not-joined") else {
+            eprintln!("skipped: no dbus-daemon to start");
+            return;
+        };
+        let watch = BusWatch::start(&daemon.1).expect("a watch");
+        let here = connect(&daemon.1).unwrap();
+        here.request_name("org.example.Here").unwrap();
+        let why = watch.joined(1, Duration::from_millis(10)).unwrap_err();
+        let me = std::process::id();
+        let comm = std::fs::read_to_string("/proc/self/comm").unwrap();
+        let there = format!(
+            "{} (pid {me} {}, org.example.Here)",
+            here.unique_name().unwrap(),
+            comm.trim_end()
+        );
+        assert!(why.contains(&there), "{why}");
+        assert!(why.ends_with(" ms"), "{why}");
+        let why = watch.ping(1).unwrap_err();
+        assert!(why.contains(&there), "{why}");
     }
 
     #[test]

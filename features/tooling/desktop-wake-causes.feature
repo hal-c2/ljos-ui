@@ -4,6 +4,7 @@
 #   https://gitlab.gnome.org/GNOME/at-spi2-core (org.a11y.Bus.GetAddress)
 #   https://github.com/hal-c2/ljos-ui/issues/982
 #   https://github.com/hal-c2/ljos-ui/issues/1505
+#   https://github.com/hal-c2/ljos-ui/issues/1982
 #   https://dbus.freedesktop.org/doc/dbus-specification.html#standard-interfaces-peer
 
 # The oracle's threads cannot be read from outside it.
@@ -32,10 +33,15 @@ Feature: A wake of a still application is told with what woke it
       Rectangle { width: 200; height: 100; fill: "#3366cc" }
       """
 
+  # The application joins the accessibility bus some time after its window
+  # is up, later on a busy machine. Joining is what the bus sends it, and
+  # its thread works on it, so the wakes are counted once it is over.
+
   # With no screen reader running nothing on the accessibility bus has a
   # reason to wake a window nobody touches.
   Scenario: The accessibility bus sends a still window nothing
-    When 1000 milliseconds pass
+    When the application has joined the accessibility bus
+    And 1000 milliseconds pass
     And the wakes of the application's threads are counted
     And 2000 milliseconds pass
     Then the accessibility bus sent the application nothing since the wakes were counted
@@ -45,7 +51,8 @@ Feature: A wake of a still application is told with what woke it
   # adapter's alone: neither async-io's shared reactor thread nor any
   # thread of the application's wakes for it.
   Scenario: A ping on the accessibility bus wakes only the accessibility adapter's thread
-    When 1000 milliseconds pass
+    When the application has joined the accessibility bus
+    And 1000 milliseconds pass
     And the wakes of the application's threads are counted
     And the accessibility bus pings the application
     And 500 milliseconds pass

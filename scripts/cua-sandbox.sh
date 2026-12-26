@@ -33,7 +33,8 @@
 # phone held upright sees. It is the compositor's, so a sandbox of another size needs its own
 # LJOS_CUA_HOME too.
 #
-# cua-driver tells the bus a screen reader runs, which no bus signal tells apart from one. Apps
+# The sandbox tells its bus that something reads accessibility trees, so an app exposes its own
+# there. cua-driver tells the bus a screen reader runs, which no bus signal tells apart from one. Apps
 # get LJOS_SCREEN_READER=off unless it is set, so they do what they do for a user without one
 # (ARCHITECTURE.md section 14); their accessibility tree is exposed all the same.
 set -euo pipefail
@@ -279,6 +280,26 @@ start_registry() {
   # Its D-Bus activation goes through systemd, which the private bus cannot reach.
   "${sandbox_env[@]}" setsid "$bin" --use-gnome-session=false > "$home/registry.log" 2>&1 &
   track $! registry
+  # cua-driver looks for the registry once, as it starts, and an app joins the accessibility bus
+  # only while the session bus says that something reads its tree (IsEnabled of org.a11y.Status).
+  # A driver that was up before the registry never said so, and no app of that sandbox joined
+  # (features/tooling/desktop-sandbox-accessibility.feature). So the registry is waited for, and
+  # the sandbox says it itself, with cua-driver or without.
+  wait_for 20 "the AT-SPI registry (see $home/registry.log)" registry_up
+  "${sandbox_env[@]}" dbus-send --session --print-reply --dest=org.a11y.Bus /org/a11y/bus \
+    org.freedesktop.DBus.Properties.Set string:org.a11y.Status string:IsEnabled variant:boolean:true \
+    >> "$home/registry.log" 2>&1 || die "the session bus takes no reader of accessibility trees (see $home/registry.log)"
+}
+
+# Whether the registry owns its name on the accessibility bus.
+registry_up() {
+  local bus
+  pid_of registry > /dev/null || die "the AT-SPI registry ended: $(< "$home/registry.log")"
+  bus=$("${sandbox_env[@]}" dbus-send --session --print-reply=literal --dest=org.a11y.Bus \
+    /org/a11y/bus org.a11y.Bus.GetAddress 2> /dev/null) || return 1
+  "${sandbox_env[@]}" dbus-send --bus="${bus//[[:space:]]/}" --print-reply=literal \
+    --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \
+    string:org.a11y.atspi.Registry 2> /dev/null | grep -q 'boolean true'
 }
 
 # A login session starts its settings portal (systemd's xdg-desktop-portal.service) before any

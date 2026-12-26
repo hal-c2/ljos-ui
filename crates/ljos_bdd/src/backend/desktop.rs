@@ -1019,6 +1019,19 @@ impl Reload for DesktopBackend {
 }
 
 impl DesktopBackend {
+    /// The watch on the accessibility bus, or why there is none.
+    fn watched_a11y_bus(&self) -> Result<&BusWatch> {
+        match &self.a11y_bus {
+            Some(Ok(bus)) => Ok(bus),
+            Some(Err(why)) => Err(BackendError::Failed(format!(
+                "the accessibility bus is not watched: {why}"
+            ))),
+            None => Err(BackendError::Failed(
+                "the accessibility bus is not watched".to_owned(),
+            )),
+        }
+    }
+
     /// What the accessibility bus sent process `pid` since the wakes were
     /// counted.
     fn a11y_sent(&self, pid: u32) -> std::result::Result<Vec<wake_cause::Sent>, String> {
@@ -1203,17 +1216,35 @@ impl Probes for DesktopBackend {
         self.a11y_sent(pid).map_err(BackendError::Failed)
     }
 
+    fn join_a11y_bus(&mut self) -> Result<()> {
+        let pid = self.running()?.app.id();
+        self.watched_a11y_bus()?
+            .joined(pid, STARTUP)
+            .map_err(|why| {
+                // Without a reader of accessibility trees no wait is long enough.
+                let read = self
+                    .sandbox
+                    .as_ref()
+                    .and_then(|s| s.env.get("DBUS_SESSION_BUS_ADDRESS"))
+                    .ok_or_else(|| "the sandbox names no session bus".to_owned())
+                    .and_then(|session| wake_cause::a11y_enabled(session));
+                BackendError::Failed(match read {
+                    Ok(true) => format!("{why}, though the session bus says that one is wanted"),
+                    Ok(false) => format!(
+                        "{why}: the session bus says that nothing reads accessibility trees \
+                     (org.a11y.Status IsEnabled is false)"
+                    ),
+                    Err(e) => format!("{why}; {e}"),
+                })
+            })
+    }
+
     fn ping_on_a11y_bus(&mut self) -> Result<()> {
         let pid = self.running()?.app.id();
-        match &self.a11y_bus {
-            Some(Ok(bus)) => bus.ping(pid).map(drop).map_err(BackendError::Failed),
-            Some(Err(why)) => Err(BackendError::Failed(format!(
-                "the accessibility bus is not watched: {why}"
-            ))),
-            None => Err(BackendError::Failed(
-                "the accessibility bus is not watched".to_owned(),
-            )),
-        }
+        self.watched_a11y_bus()?
+            .ping(pid)
+            .map(drop)
+            .map_err(BackendError::Failed)
     }
 
     fn wakes_counted(&mut self) -> Result<Vec<(String, u64)>> {
