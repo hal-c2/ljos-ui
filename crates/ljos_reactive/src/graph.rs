@@ -3348,6 +3348,14 @@ impl<V: Clone + 'static> Graph<V> {
         }
     }
 
+    /// The active overrides on a property, bottom first.
+    pub fn override_ids(&self, n: NodeId) -> Vec<OverrideId> {
+        match self.inner.borrow().nodes.get(n).map(|n| &n.kind) {
+            Some(Kind::Property(p)) => p.overrides.iter().map(|over| over.id).collect(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Whether an override other than a hold ([`Graph::push_hold`]) is
     /// on a property: one that took it over, not one that only lays it
     /// out.

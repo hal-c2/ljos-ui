@@ -1379,6 +1379,23 @@ impl Engine {
         }
     }
 
+    /// The alias `p` that `id`, object `obj` of `inst`, declares, not one
+    /// of the same name a type derived from it declares again: the index is
+    /// the one seen from this definition's own type, and it holds on
+    /// derived ones.
+    pub(super) fn alias_index(
+        &self,
+        inst: &Rc<Instance>,
+        obj: usize,
+        id: ObjectId,
+        p: &PropertyDecl,
+    ) -> Option<PropIndex> {
+        self.object_meta(&inst.file, inst.comp, obj)
+            .ok()
+            .and_then(|m| m.property_index(&p.name))
+            .or_else(|| self.property_index(id, &p.name).ok())
+    }
+
     /// Points the alias `p` of `id`, object `obj` of `inst`, at what it
     /// stands for; nothing when `p` is no alias. Gives the property where
     /// that is found anew each time, through an object a property holds:
@@ -1402,14 +1419,7 @@ impl Engine {
             ));
             return None;
         };
-        // The alias this definition declares, not one of the same name a
-        // type derived from it declares again: the index is the one seen
-        // from this definition's own type, and it holds on derived ones.
-        let me = self
-            .object_meta(&inst.file, inst.comp, obj)
-            .ok()
-            .and_then(|m| m.property_index(&p.name))
-            .or_else(|| self.property_index(id, &p.name).ok())?;
+        let me = self.alias_index(inst, obj, id, p)?;
         let mut by_way = false;
         let r = match alias.path.split_last() {
             None => self.set_alias(id, me, target, None),

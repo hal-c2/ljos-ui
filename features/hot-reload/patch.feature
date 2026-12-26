@@ -4584,6 +4584,58 @@ Feature: What a reload changes
       When the property "n" of "root" is set to 4
       Then the property "open" of "s" is 4
 
+    Scenario: What an agent holds through an alias of a fixed place is given back there though the alias leads elsewhere now
+      Given the file "Sub.qml":
+        """qml
+        import QtQuick
+        Item { property int open: 1 }
+        """
+      And the file "Given.qml":
+        """qml
+        import QtQuick
+        Item { property Sub sub }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int n: 3
+          Sub { id: s; objectName: "s"; open: root.n }
+          Sub { id: other; objectName: "other"; open: 7 }
+          Item { id: pick; property alias sub: s }
+          Item { objectName: "user"; property alias a: pick.sub.open }
+        }
+        """
+      And the inspector is connected with the capabilities "inspect, mutate"
+      When the agent calls the tool "app_set_property" with:
+        """json
+        {"target": "#user", "property": "a", "value": 99, "keep_binding": true}
+        """
+      Then the property "open" of "s" is 99
+      When the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int n: 3
+          Sub { id: s; objectName: "s"; open: root.n }
+          Sub { id: other; objectName: "other"; open: 7 }
+          Given { id: pick; sub: other }
+          Item { objectName: "user"; property alias a: pick.sub.open }
+        }
+        """
+      And a reload happens
+      Then the property "a" of "user" is 7
+      When the agent calls the tool "app_set_property" with:
+        """json
+        {"target": "#user", "property": "a", "revert": true}
+        """
+      Then the property "open" of "s" is 3
+      And the property "open" of "other" is 7
+      When the property "n" of "root" is set to 4
+      Then the property "open" of "s" is 4
+
   Rule: A value a state's PropertyChanges gives, edited, goes in place
 
     The PropertyChanges takes the value as now written. A state in force
