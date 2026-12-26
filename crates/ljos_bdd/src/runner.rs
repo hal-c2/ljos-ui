@@ -14,21 +14,15 @@ use futures::FutureExt as _;
 
 use crate::{
     backend::BackendMode,
+    checkout,
     filter::{BacklogFilter, LOWERED, Selection, for_oracle},
     watchdog::{Watchdog, watched_steps},
     world::LjosWorld,
 };
 
-pub(crate) fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()
-        .expect("workspace root exists")
-}
-
 pub(crate) fn target_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
-        .map_or_else(|| workspace_root().join("target"), PathBuf::from)
+        .map_or_else(|| checkout::root().join("target"), PathBuf::from)
 }
 
 /// Where JUnit goes (ARCHITECTURE.md §18.3).
@@ -171,7 +165,7 @@ pub fn run() -> bool {
         .discard_stats_writes()
         .discard_arbitrary_writes();
     let dog = match crate::watchdog::timeout_from_env() {
-        Ok(Some(deadline)) => Watchdog::start(deadline, &workspace_root()),
+        Ok(Some(deadline)) => Watchdog::start(deadline, &checkout::root()),
         Ok(None) => Watchdog::off(),
         Err(why) => panic!("{why}"),
     };
@@ -228,7 +222,7 @@ pub fn run() -> bool {
                 }
                 .boxed_local()
             })
-            .run(workspace_root().join("features")),
+            .run(checkout::root().join("features")),
     );
     // Pages still open close before the process ends, or CEF's threads
     // keep it from ending. The deadline covers the exit too: the watchdog

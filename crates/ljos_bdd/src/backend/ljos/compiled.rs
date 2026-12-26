@@ -1,6 +1,7 @@
 //! A scenario whose files are compiled ahead of time: the code is in
 //! `aot/`, written by running the scenario with `LJOS_AOT_FIXTURES=write`
-//! from the files exactly as the engine loads them.
+//! from the files exactly as the engine loads them. It is written into the
+//! checkout the run is started in, whichever one the runner was built from.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -20,8 +21,12 @@ fn writing() -> bool {
     std::env::var(WRITE_VAR).is_ok_and(|v| v == "write")
 }
 
-fn dir() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/backend/ljos/aot")
+/// Where the code is, from the checkout's root.
+const DIR: &str = "crates/ljos_bdd/src/backend/ljos/aot";
+
+fn dir() -> Result<PathBuf> {
+    let checkout = crate::checkout::to_write(&format!("what {WRITE_VAR}=write writes"));
+    Ok(checkout.map_err(failed)?.join(DIR))
 }
 
 fn hex(key: &[u8; 32]) -> String {
@@ -81,10 +86,10 @@ fn write(
     oracle: &impl ljos_front::TypeOracle,
 ) -> Result<()> {
     let generated = ljos_compiler::aot::generate(file, oracle, RUNTIME);
-    let dir = dir();
-    let name = format!("k{}.rs", hex(&key));
-    std::fs::write(dir.join(&name), &generated.rust)
-        .map_err(|e| failed(format!("cannot write {name}: {e}")))?;
+    let dir = dir()?;
+    let path = dir.join(format!("k{}.rs", hex(&key)));
+    std::fs::write(&path, &generated.rust)
+        .map_err(|e| failed(format!("cannot write {}: {e}", path.display())))?;
     index(&dir)
 }
 
@@ -128,4 +133,88 @@ fn index(dir: &Path) -> Result<()> {
     std::fs::write(&tmp, out).map_err(|e| failed(format!("cannot write the index: {e}")))?;
     std::fs::rename(&tmp, dir.join("mod.rs"))
         .map_err(|e| failed(format!("cannot write the index: {e}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+
+    use super::{DIR, WRITE_VAR};
+    use crate::backend::{Backend as _, QmlFile, ljos::LjosBackend};
+
+    /// Set in the process the test starts in the other checkout.
+    const CHILD_VAR: &str = "LJOS_BDD_TEST_WRITES_FIXTURES";
+
+    fn code_in(checkout: &Path) -> BTreeMap<String, Vec<u8>> {
+        std::fs::read_dir(checkout.join(DIR))
+            .unwrap()
+            .map(|e| {
+                let e = e.unwrap();
+                let name = e.file_name().into_string().unwrap();
+                (name, std::fs::read(e.path()).unwrap())
+            })
+            .collect()
+    }
+
+    /// The runner a sibling worktree built writes into the checkout it is
+    /// started in, and leaves the one it was built from as it was: that
+    /// one is somebody else's work.
+    #[test]
+    fn code_is_written_into_the_checkout_the_run_is_started_in() {
+        if std::env::var_os(CHILD_VAR).is_some() {
+            let mut b = LjosBackend::new();
+            b.as_environment()
+                .unwrap()
+                .compiled_ahead_of_time()
+                .unwrap();
+            let file = QmlFile {
+                name: "Main.qml".into(),
+                // Of no scenario's, so its code can be in no checkout yet.
+                source: "import QtQuick\nItem { property int startedElsewhere: width + 1980 }\n"
+                    .into(),
+            };
+            b.load(&[file], "Main.qml").unwrap();
+            return;
+        }
+        let built_from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let before = code_in(&built_from);
+        let started_in = crate::checkout::stand_in();
+        let package = started_in.path().join("crates/ljos_bdd");
+        std::fs::create_dir_all(started_in.path().join(DIR)).unwrap();
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "backend::ljos::compiled::tests::code_is_written_into_the_checkout_the_run_is_started_in",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .current_dir(package)
+            .env(CHILD_VAR, "1")
+            .env(WRITE_VAR, "write")
+            .output()
+            .expect("run the child");
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(out.status.success(), "{said}");
+        // `--exact` with a name no test has runs nothing, and passes.
+        assert!(said.contains("1 passed"), "{said}");
+
+        let written: Vec<String> = code_in(started_in.path()).into_keys().collect();
+        let [code, index] = &written[..] else {
+            panic!("not one file's code and the index: {written:?}\n{said}");
+        };
+        assert!(code.starts_with('k') && code.ends_with(".rs"), "{code}");
+        assert_eq!(index, "mod.rs");
+        let after = code_in(&built_from);
+        let names = |m: &BTreeMap<String, Vec<u8>>| m.keys().cloned().collect::<Vec<_>>();
+        assert_eq!(names(&after), names(&before));
+        assert!(
+            after == before,
+            "the code of the checkout built from changed"
+        );
+    }
 }

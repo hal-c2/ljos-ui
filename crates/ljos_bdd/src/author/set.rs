@@ -1173,7 +1173,7 @@ const STATIC_PROFILE: &str = "dev";
 /// set and the watchdog is told: a scenario it ends says it was building
 /// the set, and the line cargo had reached.
 fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
-    let workspace = testrun::workspace_root();
+    let workspace = crate::checkout::root();
     let mut args: Vec<String> = flags.to_vec();
     if is_dylib(flags) {
         args.extend(["--with".to_owned(), MODULE_LIBRARIES.to_owned()]);
@@ -1372,7 +1372,7 @@ fn laid_out() -> Result<PathBuf, String> {
         ),
         SET_VAR,
     )?;
-    let root = testrun::workspace_root();
+    let root = crate::checkout::root();
     let _busy = crate::watchdog::busy(
         &format!("building the set from {APP} with --dylib (mise-tasks/bundle)"),
         None,

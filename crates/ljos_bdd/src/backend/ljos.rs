@@ -3066,8 +3066,8 @@ Item {
         };
         let name = "LjosAlternateTest-Regular.ttf";
         let font = std::fs::read(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../features/text/fonts")
+            crate::checkout::root()
+                .join("features/text/fonts")
                 .join(name),
         )
         .unwrap();

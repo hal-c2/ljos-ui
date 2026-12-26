@@ -202,10 +202,6 @@ pub(crate) fn failed(what: impl std::fmt::Display) -> BackendError {
     BackendError::Failed(what.to_string())
 }
 
-pub(crate) fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 /// The `ljos` program: `LJOS_BIN`, or the one this workspace builds, built
 /// once for the whole run so that a scenario tests the program as it is.
 pub(crate) fn ljos_bin() -> Result<PathBuf> {
@@ -276,7 +272,7 @@ fn built(
     ) {
         return Err(refusal);
     }
-    let root = workspace_root();
+    let root = crate::checkout::root();
     // A cold build of a program can outlast the scenario's deadline; the
     // note makes that report say so instead of naming only the step.
     let built = {

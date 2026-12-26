@@ -1121,7 +1121,7 @@ impl Rig {
 
 /// A task of this repository's `mise-tasks/`, run as the checkout has it.
 fn repository_task(word: &str) -> Result<PathBuf, String> {
-    let path = testrun::workspace_root().join(word);
+    let path = crate::checkout::root().join(word);
     if word.contains("..") || !path.is_file() {
         return Err(format!("the repository has no task {word:?}"));
     }
@@ -1391,7 +1391,7 @@ impl Slot {
     pub fn run_by_mise_task(&mut self, files: &Files, task: &str, dir: &str) -> Result<(), String> {
         let rig = self.rig(files)?;
         let started_in = rig.path(dir)?;
-        let root = testrun::workspace_root();
+        let root = crate::checkout::root();
         rig.runner
             .extend(suite_task::variables(&root, task, &started_in)?);
         Ok(())
