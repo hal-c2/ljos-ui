@@ -1,22 +1,20 @@
 //! `MenuBar` and `MenuBarItem` (QtQuick.Templates).
 //!
-//! A menu bar is a row of buttons, one for each of its menus. What is
-//! declared in it becomes one of them: a `Menu` as an item made from the
+//! A menu bar is a `Container` of buttons, one for each of its menus. What
+//! is declared in it becomes one of them: a `Menu` as an item made from the
 //! bar's `delegate`, a `MenuBarItem` as it is. One item at most is the
-//! bar's current one, the one that shows `highlighted`: the item under
-//! the pointer, or the item whose menu is open.
+//! bar's highlighted one: the item under the pointer, or the item whose
+//! menu is open. `currentIndex`, which the bar has from its container, is
+//! another matter: neither moves the other (qml6).
 //!
 //! Documentation: doc.qt.io/qt-6/qml-qtquick-controls-menubar.html and
 //! `-menubaritem.html`. When a menu opens and closes, which item is
 //! highlighted, where the keyboard is and what the arrow keys do were
 //! read off a running Qt 6.11.2; `features/controls/menu-bar.feature`
 //! and `menu-bar-item.feature` pin them.
-//!
-//! Qt's bar is a `Container`. This one has the items and the menus and
-//! none of the rest of a container (`currentIndex`, `moveItem`,
-//! `contentModel`).
 
 use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use ljos_engine::{
@@ -25,15 +23,15 @@ use ljos_engine::{
 };
 use ljos_quick::focus::{FocusReason, force_active_focus, register_focus_scope};
 use ljos_quick::keys::{KeyItem, key, register_key_item};
-use ljos_quick::{Item, KeyEvent, Modifiers, is_item, set_parent_item};
+use ljos_quick::{Item, ItemView, KeyEvent, Modifiers, is_item, set_parent_item};
 
 use crate::button::{AbstractButton, held_by_pointer};
-use crate::containers::{Host, host_complete};
+use crate::container::{self, Change, Container};
 use crate::control::{Control, focus_policy, no_key, takes_input};
 use crate::menu::Menu;
 use crate::popup::{self, Popup, close_policy};
-use crate::taking::{self, Watched};
-use crate::util::{bind_default, check, flag, is_a, is_unset, num, object, set_computed};
+use crate::rows;
+use crate::util::{check, flag, is_a, is_unset, num, object, set_computed};
 
 /// What a menu of a bar closes on: a press on its own item is the item's
 /// to answer (measured on Qt 6.11.2, where a menu on its own has 17).
@@ -165,10 +163,9 @@ fn follow_title(e: &Engine, item: ObjectId) -> Result<(), EngineError> {
 
 // -------------------------------------------------------------- MenuBar
 
-/// An item of a bar and what the bar put on it.
+/// What a bar put on an item of it.
 #[derive(Debug)]
 struct Slot {
-    item: ObjectId,
     /// The bar made the item, for a menu.
     made: bool,
     /// What the bar listens to on the item.
@@ -177,18 +174,15 @@ struct Slot {
     menu: Option<(ObjectId, Vec<ConnectionId>)>,
 }
 
-/// What a bar remembers that QML does not see.
+/// What a bar remembers that QML does not see, beside what its container
+/// does.
 #[derive(Debug, Default)]
 pub(crate) struct BarState {
-    slots: RefCell<Vec<Slot>>,
-    /// What was declared in the bar and is no item of it.
-    others: RefCell<Vec<ObjectId>>,
-    /// The bar is making an item, which is put in it as it is made.
+    slots: RefCell<HashMap<ObjectId, Slot>>,
+    /// The bar is making an item, which it puts in itself.
     making: Cell<bool>,
-    watched: Rc<Watched>,
-    /// What was declared in the bar is taken in: from here on what comes
-    /// is taken in as it comes.
-    declared_in: Cell<bool>,
+    /// The item it made last, until it is one of the items.
+    made: Cell<Option<ObjectId>>,
     /// The highlighted item.
     current: Cell<Option<ObjectId>>,
     /// The item highlighted last: the one the keyboard comes back to.
@@ -203,29 +197,18 @@ pub(crate) struct BarState {
 #[ljos(
     module = "QtQuick.Templates",
     name = "MenuBar",
-    extends = Control,
+    extends = Container,
     default = "contentData"
 )]
 pub struct MenuBar {
     #[ljos(base)]
-    pub control: Control,
-    #[ljos(notify, list, append = bar_append, holds = "QtObject")]
-    pub content_data: LjosList,
-    #[ljos(notify, list, append = bar_append, holds = "QtQuick.Item")]
-    pub content_children: LjosList,
-    /// How many items the bar has.
-    #[ljos(notify, readonly)]
-    pub count: i32,
+    pub container: Container,
     /// What the item of a menu is made from.
     #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
     /// The menus of the items, in the order of the bar.
     #[ljos(notify, list, append = menus_append, holds = "Menu")]
     pub menus: LjosList,
-    #[ljos(notify, reset = CONTENT_ASKED)]
-    pub content_width: f64,
-    #[ljos(notify, reset = CONTENT_ASKED)]
-    pub content_height: f64,
     /// Not Qt's: the keys of WAI-ARIA's menubar pattern. The bar with the
     /// keyboard highlights an item; Left and Right go from one to the
     /// next, around the ends, Home and End to the first and the last;
@@ -238,88 +221,54 @@ pub struct MenuBar {
     pub(crate) state: Rc<BarState>,
 }
 
-/// `contentWidth = undefined`: the bar has what its content asks for again.
-const CONTENT_ASKED: ljos_engine::Reset = ljos_engine::Reset::Follow(content_asked);
-
-fn content_asked(engine: &Engine, bar: ObjectId, size: ljos_engine::PropIndex) -> Value {
-    Value::Real(content_size(
-        engine,
-        bar,
-        size == MenuBar::CONTENT_WIDTH.index,
-    ))
-}
-
 /// What the bar's items ask for together along one axis (tracked): their
 /// implicit widths one beside the other with the bar's spacing between, or
 /// the highest implicit height. The content item only places them, so what
-/// it asks for itself is not counted (qml6).
-fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> f64 {
-    let _ = engine.read(bar, MenuBar::COUNT.index);
-    if horizontal {
-        let (count, widths) = each(engine, bar).fold((0_usize, 0.0), |(n, sum), i| {
+/// it asks for itself is not counted (qml6). None for a container that is
+/// no menu bar.
+pub(crate) fn content_size(engine: &Engine, bar: ObjectId, horizontal: bool) -> Option<f64> {
+    if !is_bar(engine, bar) {
+        return None;
+    }
+    let _ = engine.read(bar, Container::COUNT.index);
+    Some(if horizontal {
+        let (count, widths) = container::each(engine, bar).fold((0_usize, 0.0), |(n, sum), i| {
             (n + 1, sum + num(engine, i, Item::IMPLICIT_WIDTH.index))
         });
         widths + count.saturating_sub(1) as f64 * num(engine, bar, Control::SPACING.index)
     } else {
-        each(engine, bar)
+        container::each(engine, bar)
             .map(|i| num(engine, i, Item::IMPLICIT_HEIGHT.index))
             .fold(0.0, f64::max)
-    }
+    })
 }
 
 impl Default for MenuBar {
     fn default() -> Self {
         Self {
-            control: Control {
-                // `Qt.ClickFocus`.
-                focus_policy: focus_policy::CLICK,
-                ..Control::default()
+            container: Container {
+                control: Control {
+                    // `Qt.ClickFocus`.
+                    focus_policy: focus_policy::CLICK,
+                    ..Control::default()
+                },
+                ..Container::default()
             },
-            content_data: LjosList::default(),
-            content_children: LjosList::default(),
-            count: 0,
             delegate: None,
             menus: LjosList::default(),
-            content_width: 0.0,
-            content_height: 0.0,
             menubar_keys: false,
             state: Rc::default(),
         }
     }
 }
 
-const BAR: Host = Host {
-    content_item: Control::CONTENT_ITEM.index,
-    content_data: MenuBar::CONTENT_DATA.index,
-    content_children: MenuBar::CONTENT_CHILDREN.index,
-    follows: false,
-    owns: false,
-};
-
-fn bar_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
-    let (e, bar) = (cx.engine, cx.this);
-    if !declared_in(e, bar) {
-        // Taken in when the bar is complete, when its delegate is known.
-        return e.list_push(bar, BAR.content_data, child);
-    }
-    if state_of(e, bar).is_some_and(|s| s.making.get()) {
-        // The bar takes in what it makes itself.
-        return Ok(());
-    }
-    take_in(e, bar, child, None)?;
-    changed(e, bar)
-}
-
 fn menus_append(cx: &Cx, menu: ObjectId) -> Result<(), EngineError> {
     let (e, bar) = (cx.engine, cx.this);
-    if !declared_in(e, bar) {
+    if !container::is_begun(e, bar) {
+        // Taken in with what is declared in the bar.
         return e.list_push(bar, MenuBar::MENUS.index, menu);
     }
-    if is_a::<Menu>(e, menu) {
-        take_in(e, bar, menu, None)?;
-        changed(e, bar)?;
-    }
-    Ok(())
+    add_menu(e, bar, Some(menu), None)
 }
 
 fn index_arg(v: &Value) -> Option<usize> {
@@ -335,66 +284,24 @@ fn or_null(o: Option<ObjectId>) -> Value {
 
 #[ljos_impl]
 impl MenuBar {
-    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
-    fn item_at(cx: &Cx, index: Value) -> Value {
-        or_null(index_arg(&index).and_then(|i| each(cx.engine, cx.this).nth(i)))
-    }
-
-    #[ljos(invokable, name = "addItem")]
-    fn add_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
-        add(cx.engine, cx.this, item, None, false)
-    }
-
-    #[ljos(invokable, name = "insertItem")]
-    fn insert_item(cx: &Cx, index: Value, item: Option<ObjectId>) -> Result<(), EngineError> {
-        add(cx.engine, cx.this, item, index_arg(&index), false)
-    }
-
-    /// Takes the item out of the bar and destroys it.
-    #[ljos(invokable, name = "removeItem")]
-    fn remove_item(cx: &Cx, item: Option<ObjectId>) -> Result<(), EngineError> {
-        let (e, bar) = (cx.engine, cx.this);
-        declared_first(e, bar)?;
-        if let Some(item) = item
-            && leave(e, bar, item)?.is_some()
-        {
-            e.destroy(item);
-            changed(e, bar)?;
-        }
-        Ok(())
-    }
-
-    /// Takes the item at `index` out of the bar and returns it.
-    #[ljos(invokable, name = "takeItem", object = "Item")]
-    fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
-        let (e, bar) = (cx.engine, cx.this);
-        declared_first(e, bar)?;
-        let Some(item) = index_arg(&index).and_then(|i| each(e, bar).nth(i)) else {
-            return Ok(Value::Null);
-        };
-        leave(e, bar, item)?;
-        changed(e, bar)?;
-        Ok(Value::Object(item))
-    }
-
     #[ljos(invokable, reads_only, name = "menuAt")]
     fn menu_at(cx: &Cx, index: Value) -> Value {
         let e = cx.engine;
         or_null(
             index_arg(&index)
-                .and_then(|i| each(e, cx.this).nth(i))
+                .and_then(|i| container::each(e, cx.this).nth(i))
                 .and_then(|item| menu_of(e, item)),
         )
     }
 
     #[ljos(invokable, name = "addMenu")]
     fn add_menu(cx: &Cx, menu: Option<ObjectId>) -> Result<(), EngineError> {
-        add(cx.engine, cx.this, menu, None, true)
+        add_menu(cx.engine, cx.this, menu, None)
     }
 
     #[ljos(invokable, name = "insertMenu")]
     fn insert_menu(cx: &Cx, index: Value, menu: Option<ObjectId>) -> Result<(), EngineError> {
-        add(cx.engine, cx.this, menu, index_arg(&index), true)
+        add_menu(cx.engine, cx.this, menu, index_arg(&index))
     }
 
     /// Takes the menu out of the bar and destroys it, with its item.
@@ -404,18 +311,13 @@ impl MenuBar {
         let Some(menu) = menu else {
             return Ok(());
         };
-        declared_first(e, bar)?;
-        let Some(item) = items(e, bar)
-            .into_iter()
-            .find(|i| menu_of(e, *i) == Some(menu))
-        else {
-            return Ok(());
-        };
-        if leave(e, bar, item)?.is_some_and(|slot| slot.made) {
-            e.destroy(item);
+        container::begin(e, bar)?;
+        let at = container::each(e, bar).position(|i| menu_of(e, i) == Some(menu));
+        if let Some(at) = at {
+            take_with_menu(e, bar, at)?;
+            e.destroy(menu);
         }
-        e.destroy(menu);
-        changed(e, bar)
+        Ok(())
     }
 
     /// Takes the menu at `index` out of the bar and returns it. The item
@@ -423,17 +325,15 @@ impl MenuBar {
     #[ljos(invokable, name = "takeMenu")]
     fn take_menu(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let (e, bar) = (cx.engine, cx.this);
-        declared_first(e, bar)?;
-        let Some(item) = index_arg(&index).and_then(|i| each(e, bar).nth(i)) else {
+        container::begin(e, bar)?;
+        let place = index_arg(&index).and_then(|at| {
+            let menu = menu_of(e, container::each(e, bar).nth(at)?)?;
+            Some((at, menu))
+        });
+        let Some((at, menu)) = place else {
             return Ok(Value::Null);
         };
-        let Some(menu) = menu_of(e, item) else {
-            return Ok(Value::Null);
-        };
-        if leave(e, bar, item)?.is_some_and(|slot| slot.made) {
-            e.destroy(item);
-        }
-        changed(e, bar)?;
+        take_with_menu(e, bar, at)?;
         Ok(Value::Object(menu))
     }
 
@@ -448,26 +348,21 @@ fn state_of(engine: &Engine, bar: ObjectId) -> Option<Rc<BarState>> {
     engine.with::<MenuBar, _>(bar, |b| b.state.clone()).ok()
 }
 
-/// The items of a bar, in order.
-fn items(engine: &Engine, bar: ObjectId) -> Vec<ObjectId> {
-    each(engine, bar).collect()
+/// Whether the container is a menu bar.
+pub(crate) fn is_bar(engine: &Engine, me: ObjectId) -> bool {
+    is_a::<MenuBar>(engine, me)
 }
 
-/// The items of a bar, in order, one after the other and without a copy
-/// of the list, for what runs each time an item comes or goes. Each step
-/// finds the items as they are by then.
-fn each(engine: &Engine, bar: ObjectId) -> impl Iterator<Item = ObjectId> + '_ {
-    let st = state_of(engine, bar);
-    let mut at = 0;
-    std::iter::from_fn(move || {
-        loop {
-            let item = st.as_ref()?.slots.borrow().get(at)?.item;
-            at += 1;
-            if engine.is_alive(item) {
-                return Some(item);
-            }
-        }
-    })
+/// Whether the container is a bar that is making an item.
+pub(crate) fn is_making(engine: &Engine, me: ObjectId) -> bool {
+    state_of(engine, me).is_some_and(|st| st.making.get())
+}
+
+/// Whether `item` has a place in the bar: a `MenuBarItem`, or what the
+/// bar's delegate made for a menu.
+pub(crate) fn holds(engine: &Engine, bar: ObjectId, item: ObjectId) -> bool {
+    is_a::<MenuBarItem>(engine, item)
+        || state_of(engine, bar).is_some_and(|st| st.made.get() == Some(item))
 }
 
 /// The menu `item` opens.
@@ -484,26 +379,7 @@ fn is_open(engine: &Engine, menu: ObjectId) -> bool {
     engine.untrack(|| flag(engine, menu, Popup::VISIBLE.index))
 }
 
-fn declared_in(e: &Engine, bar: ObjectId) -> bool {
-    state_of(e, bar).is_some_and(|s| s.declared_in.get())
-}
-
 fn init_bar(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
-    take_in_declared(e, bar)?;
-    changed(e, bar)?;
-
-    bind_default(e, bar, MenuBar::CONTENT_WIDTH.index, move |e| {
-        Value::Real(content_size(e, bar, true))
-    })?;
-    bind_default(e, bar, MenuBar::CONTENT_HEIGHT.index, move |e| {
-        Value::Real(content_size(e, bar, false))
-    })?;
-    e.bind_initial(bar, Control::IMPLICIT_CONTENT_WIDTH.index, move |e| {
-        Value::Real(num(e, bar, MenuBar::CONTENT_WIDTH.index))
-    })?;
-    e.bind_initial(bar, Control::IMPLICIT_CONTENT_HEIGHT.index, move |e| {
-        Value::Real(num(e, bar, MenuBar::CONTENT_HEIGHT.index))
-    })?;
     // The bar that takes the keys shows where they are: an item is
     // highlighted while the bar has the keyboard and no menu is open.
     e.watch(bar, Item::ACTIVE_FOCUS.index, move |e, v| {
@@ -517,121 +393,79 @@ fn init_bar(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
             if st.current.get().is_none() {
                 let keys = keyed_items(e, bar);
                 let back = st.last.get().filter(|i| keys.contains(i));
-                set_current(e, bar, back.or_else(|| keys.first().copied()));
+                highlight(e, bar, back.or_else(|| keys.first().copied()));
             }
         } else {
-            set_current(e, bar, None);
+            highlight(e, bar, None);
         }
     })?;
-    taking::accept(e, bar, "menu bar", take_child);
     Ok(())
 }
 
-/// A menu bar item that becomes a child of the bar is its last item;
-/// anything else is only a child (measured on Qt 6.12.1).
-fn take_child(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
-    let Some(st) = state_of(e, bar) else {
-        return Ok(());
-    };
-    let known = st.slots.borrow().iter().any(|s| s.item == item);
-    if known || st.making.get() || !is_a::<MenuBarItem>(e, item) {
-        return Ok(());
+/// The menus given to the bar's `menus` before it took in what was
+/// declared in it. None for a container that is no menu bar.
+pub(crate) fn declared_menus(e: &Engine, bar: ObjectId) -> Vec<ObjectId> {
+    if !is_bar(e, bar) {
+        return Vec::new();
     }
-    join(e, bar, item, None, false)?;
-    changed(e, bar)
-}
-
-/// Takes in what was declared in the bar, once: when the bar is complete,
-/// or before that when a method changes its items (called from what its
-/// children run as they complete, such as an `Instantiator`'s
-/// `onObjectAdded`). On qml6 the declared menus are the bar's from the
-/// start, so the index such a method is given counts them.
-/// It says whether this was the time it ran.
-fn take_in_declared(e: &Engine, bar: ObjectId) -> Result<bool, EngineError> {
-    let Some(st) = state_of(e, bar) else {
-        return Ok(false);
-    };
-    if st.declared_in.replace(true) {
-        return Ok(false);
-    }
-    let listed = |prop| match e.untrack(|| e.read(bar, prop)) {
-        Value::List(l) => l.iter().filter_map(Value::as_object).collect::<Vec<_>>(),
+    match e.untrack(|| e.read(bar, MenuBar::MENUS.index)) {
+        Value::List(l) => l.iter().filter_map(Value::as_object).collect(),
         _ => Vec::new(),
-    };
-    let declared = listed(BAR.content_data);
-    let menus = listed(MenuBar::MENUS.index);
-    // Both lists are written anew from the items once those are known.
-    e.list_clear(bar, BAR.content_data)?;
-    host_complete(e, bar, BAR)?;
-    for child in declared.into_iter().chain(menus) {
-        if e.is_alive(child) {
-            e.warn_if_inside(child, take_in(e, bar, child, None))?;
-        }
     }
-    Ok(true)
 }
 
-/// [`take_in_declared`] for a method, which publishes what was taken in
-/// even when the method itself then changes nothing.
-fn declared_first(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
-    if take_in_declared(e, bar)? {
-        changed(e, bar)?;
-    }
-    Ok(())
+/// The item of `menu` in the bar.
+fn item_of(e: &Engine, bar: ObjectId, menu: ObjectId) -> Option<ObjectId> {
+    container::each(e, bar).find(|i| menu_of(e, *i) == Some(menu))
 }
 
-/// Makes `obj` an item of the bar, the `at`-th or the last: a
-/// `MenuBarItem` as it is, a menu as an item made for it. Any other item
-/// has no place in a bar (as on Qt 6.11.2), and what is no item is only
-/// kept.
-fn take_in(e: &Engine, bar: ObjectId, obj: ObjectId, at: Option<usize>) -> Result<(), EngineError> {
+/// What stands for `obj` among the items: for a menu given to a menu bar
+/// the item it has there, or one made for it now, and else `obj` itself.
+pub(crate) fn item_for(e: &Engine, bar: ObjectId, obj: ObjectId) -> Result<ObjectId, EngineError> {
     let Some(st) = state_of(e, bar) else {
-        return Ok(());
+        return Ok(obj);
     };
-    if is_a::<MenuBarItem>(e, obj) {
-        return join(e, bar, obj, at, false);
+    if !is_a::<Menu>(e, obj) {
+        return Ok(obj);
     }
-    if is_a::<Menu>(e, obj) {
-        let known = each(e, bar).find(|i| menu_of(e, *i) == Some(obj));
-        if let Some(item) = known {
-            return join(e, bar, item, at, false);
-        }
-        let item = make_item(e, bar, &st)?;
-        if is_a::<MenuBarItem>(e, item) {
-            e.write(
-                item,
-                MenuBarItem::MENU.index,
-                Value::Object(obj),
-                WriteKind::Imperative,
-            )?;
-        }
+    if let Some(item) = item_of(e, bar, obj) {
+        return Ok(item);
+    }
+    let item = make_item(e, bar, &st)?;
+    if is_a::<MenuBarItem>(e, item) {
+        e.write(
+            item,
+            MenuBarItem::MENU.index,
+            Value::Object(obj),
+            WriteKind::Imperative,
+        )?;
+    } else {
         // A MenuBarItem names its menu itself; another button from the
         // delegate is bound to the title.
-        if !is_a::<MenuBarItem>(e, item) {
-            e.bind(item, AbstractButton::TEXT.index, move |e| {
-                if e.is_alive(obj) {
-                    e.read(obj, Menu::TITLE.index)
-                } else {
-                    e.untrack(|| e.read(item, AbstractButton::TEXT.index))
-                }
-            })?;
-        }
-        return join(e, bar, item, at, true);
+        e.bind(item, AbstractButton::TEXT.index, move |e| {
+            if e.is_alive(obj) {
+                e.read(obj, Menu::TITLE.index)
+            } else {
+                e.untrack(|| e.read(item, AbstractButton::TEXT.index))
+            }
+        })?;
     }
-    if !is_item(e, obj) && !st.others.borrow().contains(&obj) {
-        st.others.borrow_mut().push(obj);
-    }
-    Ok(())
+    st.made.set(Some(item));
+    Ok(item)
 }
 
 /// An item from the bar's `delegate`, or a plain `MenuBarItem` if that
 /// makes none.
 fn make_item(e: &Engine, bar: ObjectId, st: &BarState) -> Result<ObjectId, EngineError> {
+    st.making.set(true);
+    let item = item_from_delegate(e, bar);
+    st.making.set(false);
+    item
+}
+
+fn item_from_delegate(e: &Engine, bar: ObjectId) -> Result<ObjectId, EngineError> {
     if let Some(d) = e.untrack(|| object(e, bar, MenuBar::DELEGATE.index)) {
-        st.making.set(true);
-        let made = e.component_create(d, Some(bar), Vec::new());
-        st.making.set(false);
-        match made {
+        match e.component_create(d, Some(bar), Vec::new()) {
             Ok(item) if is_item(e, item) => return Ok(item),
             Ok(other) => {
                 e.destroy(other);
@@ -646,37 +480,17 @@ fn make_item(e: &Engine, bar: ObjectId, st: &BarState) -> Result<ObjectId, Engin
     Ok(item)
 }
 
-/// Takes `item` into the bar as its `at`-th item, or its last. An item
-/// that is in the bar already moves there.
-fn join(
-    e: &Engine,
-    bar: ObjectId,
-    item: ObjectId,
-    at: Option<usize>,
-    made: bool,
-) -> Result<(), EngineError> {
+/// The container `bar` takes `item` in. One that is no menu bar does
+/// nothing more with it.
+pub(crate) fn join(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(e, bar) else {
         return Ok(());
     };
-    {
-        let mut slots = st.slots.borrow_mut();
-        if let Some(from) = slots.iter().position(|s| s.item == item) {
-            if let Some(to) = at {
-                let slot = slots.remove(from);
-                let to = to.min(slots.len());
-                slots.insert(to, slot);
-            }
-            return Ok(());
-        }
-    }
-    // Refused before it is one of the items, which tell the lists and
-    // `count` what the bar holds.
-    if popup::is_inside(e, bar, item) {
-        return Err(EngineError::InsideItself);
+    if st.slots.borrow().contains_key(&item) {
+        return Ok(());
     }
     let mut slot = Slot {
-        item,
-        made,
+        made: st.made.take() == Some(item),
         conns: Vec::new(),
         menu: None,
     };
@@ -695,15 +509,7 @@ fn join(
             })?,
         ];
     }
-    {
-        let mut slots = st.slots.borrow_mut();
-        let at = at.map_or(slots.len(), |i| i.min(slots.len()));
-        slots.insert(at, slot);
-    }
-    st.watched.watch(e, bar, item, "menu bar", |e, bar, item| {
-        leave(e, bar, item)?;
-        changed(e, bar)
-    })?;
+    st.slots.borrow_mut().insert(item, slot);
     wire(e, bar, item)
 }
 
@@ -716,7 +522,7 @@ fn wire(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
     let menu = menu_of(e, item);
     let old = {
         let mut slots = st.slots.borrow_mut();
-        let Some(slot) = slots.iter_mut().find(|s| s.item == item) else {
+        let Some(slot) = slots.get_mut(&item) else {
             return Ok(());
         };
         if slot.menu.as_ref().map(|(m, _)| *m) == menu {
@@ -744,36 +550,31 @@ fn wire(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
         let conns = vec![
             e.connect_by_name(menu, "aboutToShow", move |e, _| {
                 if e.is_alive(item) {
-                    set_current(e, bar, Some(item));
+                    highlight(e, bar, Some(item));
                 }
             })?,
             e.connect_by_name(menu, "closed", move |e, _| menu_closed(e, bar, item))?,
         ];
-        if let Some(slot) = st.slots.borrow_mut().iter_mut().find(|s| s.item == item) {
+        if let Some(slot) = st.slots.borrow_mut().get_mut(&item) {
             slot.menu = Some((menu, conns));
         }
     }
     Ok(())
 }
 
-/// Takes `item` out of the bar: it is no child of it any more. None if
-/// it was not in the bar.
-fn leave(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<Option<Slot>, EngineError> {
+/// `item` left the container `bar`: its menu closes.
+pub(crate) fn left(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(e, bar) else {
-        return Ok(None);
+        return Ok(());
     };
-    let mut slot = {
-        let mut slots = st.slots.borrow_mut();
-        match slots.iter().position(|s| s.item == item) {
-            Some(i) => slots.remove(i),
-            None => return Ok(None),
-        }
+    let slot = st.slots.borrow_mut().remove(&item);
+    let Some(slot) = slot else {
+        return Ok(());
     };
-    for c in slot.conns.drain(..) {
+    for c in slot.conns {
         e.disconnect(c);
     }
-    st.watched.unwatch(e, item);
-    if let Some((menu, conns)) = slot.menu.take() {
+    if let Some((menu, conns)) = slot.menu {
         for c in conns {
             e.disconnect(c);
         }
@@ -784,109 +585,95 @@ fn leave(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<Option<Slot>, Engi
     if st.current.get() == Some(item) {
         st.current.set(None);
     }
-    if !e.is_alive(item) {
-        return Ok(Some(slot));
-    }
-    set_parent_item(e, item, None)?;
-    if is_a::<MenuBarItem>(e, item) {
+    if e.is_alive(item) && is_a::<MenuBarItem>(e, item) {
         set_computed(e, item, MenuBarItem::MENU_BAR.index, Value::Null)?;
         crate::util::set_derived(e, item, MenuBarItem::HIGHLIGHTED.index, Value::Bool(false))?;
     }
-    Ok(Some(slot))
+    Ok(())
 }
 
-/// `addItem`, `addMenu` and their `insert` forms.
-fn add(
+/// Takes the `at`-th item out of the bar for its menu, which is to be on
+/// its own again: an item the bar made for it is destroyed.
+fn take_with_menu(e: &Engine, bar: ObjectId, at: usize) -> Result<(), EngineError> {
+    let made = |item: ObjectId| {
+        state_of(e, bar).is_some_and(|st| st.slots.borrow().get(&item).is_some_and(|s| s.made))
+    };
+    let made = container::each(e, bar).nth(at).is_some_and(made);
+    if let Some(item) = container::take(e, bar, at)?
+        && made
+    {
+        e.destroy(item);
+    }
+    Ok(())
+}
+
+/// `addMenu`, `insertMenu` and what is pushed into `menus`.
+fn add_menu(
     e: &Engine,
     bar: ObjectId,
-    obj: Option<ObjectId>,
+    menu: Option<ObjectId>,
     at: Option<usize>,
-    menu: bool,
 ) -> Result<(), EngineError> {
-    let Some(obj) = obj.filter(|o| e.is_alive(*o)) else {
+    let Some(menu) = menu.filter(|m| e.is_alive(*m) && is_a::<Menu>(e, *m)) else {
         return Ok(());
     };
-    let fits = if menu {
-        is_a::<Menu>(e, obj)
-    } else {
-        is_a::<MenuBarItem>(e, obj)
-    };
-    if !fits {
+    container::begin(e, bar)?;
+    if item_of(e, bar, menu).is_some() {
+        // It stays where it is (qml6): `moveItem` moves it.
+        let title = e.to_js_string(&e.untrack(|| e.read(menu, Menu::TITLE.index)));
+        let what = if at.is_some() { "insert" } else { "add" };
+        crate::util::warn(
+            e,
+            format!("MenuBar: cannot {what} menu: '{title}' is already in the MenuBar."),
+        );
         return Ok(());
     }
-    declared_first(e, bar)?;
-    let taken = take_in(e, bar, obj, at);
+    let taken = container::take_in(e, bar, menu, at);
     if taken.is_err() {
-        return e.warn_if_inside(obj, taken);
+        return e.warn_if_inside(menu, taken);
     }
-    changed(e, bar)
+    container::changed(e, bar, Change::Added)
 }
 
-/// Brings `menus` in step with the items.
-fn sync_menus(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
+/// Brings the `menus` of a menu bar in step with its items.
+pub(crate) fn sync_menus(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
     let Some(st) = state_of(e, bar) else {
         return Ok(());
     };
     let change = {
         let slots = st.slots.borrow();
-        let menus = slots
-            .iter()
-            .filter(|s| e.is_alive(s.item))
-            .filter_map(|s| s.menu.as_ref().map(|(menu, _)| *menu))
-            .filter(|m| e.is_alive(*m));
-        e.list_difference(bar, MenuBar::MENUS.index, menus)
+        let menus: Vec<ObjectId> = container::each(e, bar)
+            .filter_map(|i| slots.get(&i)?.menu.as_ref().map(|(menu, _)| *menu))
+            .filter(|m| e.is_alive(*m))
+            .collect();
+        e.list_difference(bar, MenuBar::MENUS.index, menus.iter().copied())
     };
     change.map_or(Ok(()), |c| e.list_splice(bar, MenuBar::MENUS.index, &c))
 }
 
-/// The items of the bar changed: their number, the lists that name them
-/// and the order they stand in.
-fn changed(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
-    let Some(st) = state_of(e, bar) else {
+/// Makes the items of a menu bar children of its content item in their
+/// order, unless that is a view, which places them itself. The row shows
+/// its children in theirs, and a child only ever goes to the end: the items
+/// from the first that is not where it belongs all go again.
+pub(crate) fn put_in_order(e: &Engine, bar: ObjectId) -> Result<(), EngineError> {
+    if !is_bar(e, bar) {
+        return Ok(());
+    }
+    let ci = e.untrack(|| object(e, bar, Control::CONTENT_ITEM.index));
+    let Some(ci) = ci.filter(|ci| is_item(e, *ci) && !is_a::<ItemView>(e, *ci)) else {
         return Ok(());
     };
-    st.slots.borrow_mut().retain(|s| e.is_alive(s.item));
-    st.others.borrow_mut().retain(|o| e.is_alive(*o));
-    if let Some(ci) = e.untrack(|| object(e, bar, BAR.content_item)) {
-        put_in_order(e, bar, ci)?;
-    }
-
-    let (count, children, data) = {
-        let (slots, others) = (st.slots.borrow(), st.others.borrow());
-        let items = slots.iter().map(|s| s.item);
-        (
-            slots.len() as i32,
-            e.list_difference(bar, BAR.content_children, items.clone()),
-            e.list_difference(bar, BAR.content_data, items.chain(others.iter().copied())),
-        )
-    };
-    // Told of in this order, and the first handler finds all of them
-    // changed (qml6).
-    e.batch(|| {
-        set_computed(e, bar, MenuBar::COUNT.index, Value::Int(count))?;
-        for (prop, change) in [(BAR.content_children, children), (BAR.content_data, data)] {
-            if let Some(change) = change {
-                e.list_splice(bar, prop, &change)?;
-            }
-        }
-        sync_menus(e, bar)
-    })
-}
-
-/// Makes the items children of `ci` in their order. The row shows its
-/// children in theirs, and a child only ever goes to the end: the items
-/// from the first that is not where it belongs all go again.
-fn put_in_order(e: &Engine, bar: ObjectId, ci: ObjectId) -> Result<(), EngineError> {
+    let ci = rows::home(e, ci);
     let kept = match e.untrack(|| e.read(ci, Item::CHILDREN.index)) {
         Value::List(l) => {
             let mut children = l.iter().filter_map(Value::as_object);
-            each(e, bar)
+            container::each(e, bar)
                 .take_while(|item| children.any(|c| c == *item))
                 .count()
         }
         _ => 0,
     };
-    let again: Vec<ObjectId> = each(e, bar).skip(kept).collect();
+    let again: Vec<ObjectId> = container::each(e, bar).skip(kept).collect();
     if again.is_empty() {
         return Ok(());
     }
@@ -906,7 +693,7 @@ fn put_in_order(e: &Engine, bar: ObjectId, ci: ObjectId) -> Result<(), EngineErr
 // ------------------------------------------------------ the current item
 
 /// Makes `item` the highlighted one, or none.
-fn set_current(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
+fn highlight(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
     let Some(st) = state_of(e, bar) else {
         return;
     };
@@ -914,7 +701,7 @@ fn set_current(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
     if item.is_some() {
         st.last.set(item);
     }
-    for i in each(e, bar) {
+    for i in container::each(e, bar) {
         if is_a::<MenuBarItem>(e, i) {
             let on = Value::Bool(Some(i) == item);
             let r = crate::util::set_derived(e, i, MenuBarItem::HIGHLIGHTED.index, on);
@@ -925,7 +712,7 @@ fn set_current(e: &Engine, bar: ObjectId, item: Option<ObjectId>) {
 
 /// The menu of the bar that is open, and its item.
 fn open_one(e: &Engine, bar: ObjectId) -> Option<(ObjectId, ObjectId)> {
-    each(e, bar).find_map(|i| menu_of(e, i).filter(|m| is_open(e, *m)).map(|m| (i, m)))
+    container::each(e, bar).find_map(|i| menu_of(e, i).filter(|m| is_open(e, *m)).map(|m| (i, m)))
 }
 
 /// Closes a menu as the bar's own doing: its item stays what it is.
@@ -955,7 +742,7 @@ fn menu_closed(e: &Engine, bar: ObjectId, item: ObjectId) {
         && e.untrack(|| flag(e, bar, Item::ACTIVE_FOCUS.index))
         && keyed_items(e, bar).contains(&item);
     if !st.switching.get() && !keyed && st.current.get() == Some(item) {
-        set_current(e, bar, None);
+        highlight(e, bar, None);
     }
 }
 
@@ -964,7 +751,7 @@ fn item_triggered(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), Engin
     let Some(st) = state_of(e, bar) else {
         return Ok(());
     };
-    set_current(e, bar, Some(item));
+    highlight(e, bar, Some(item));
     let Some(menu) = menu_of(e, item) else {
         return Ok(());
     };
@@ -996,7 +783,7 @@ fn item_hovered(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineE
         let keyed =
             has_menubar_keys(e, bar) && e.untrack(|| flag(e, bar, Item::ACTIVE_FOCUS.index));
         if st.current.get() == Some(item) && !keyed && !menu.is_some_and(|m| is_open(e, m)) {
-            set_current(e, bar, None);
+            highlight(e, bar, None);
         }
         return Ok(());
     }
@@ -1006,14 +793,14 @@ fn item_hovered(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), EngineE
     match open_one(e, bar) {
         Some((other, open)) if other != item => {
             close_quietly(e, &st, open)?;
-            set_current(e, bar, Some(item));
+            highlight(e, bar, Some(item));
             match menu {
                 Some(menu) => open_under(e, item, menu),
                 None => Ok(()),
             }
         }
         _ => {
-            set_current(e, bar, Some(item));
+            highlight(e, bar, Some(item));
             Ok(())
         }
     }
@@ -1041,7 +828,7 @@ pub(crate) fn step(e: &Engine, menu: ObjectId, forward: bool) -> bool {
     let Some(st) = state_of(e, bar) else {
         return false;
     };
-    let items = items(e, bar);
+    let items = container::items(e, bar);
     let Some(from) = items.iter().position(|i| *i == item) else {
         return false;
     };
@@ -1064,7 +851,7 @@ pub(crate) fn step(e: &Engine, menu: ObjectId, forward: bool) -> bool {
         return false;
     };
     let moved = close_quietly(e, &st, menu).and_then(|()| {
-        set_current(e, bar, Some(to));
+        highlight(e, bar, Some(to));
         open_under(e, to, to_menu)
     });
     // A menu that did not open is not entered: its keys would move a
@@ -1089,7 +876,7 @@ fn can_highlight(e: &Engine, item: ObjectId) -> bool {
 
 /// The items of a bar the keyboard can highlight.
 fn keyed_items(e: &Engine, bar: ObjectId) -> Vec<ObjectId> {
-    items(e, bar)
+    container::items(e, bar)
         .into_iter()
         .filter(|i| is_a::<MenuBarItem>(e, *i) && can_highlight(e, *i))
         .collect()
@@ -1132,7 +919,7 @@ fn key_press(e: &Engine, bar: ObjectId, ev: &KeyEvent) -> bool {
         _ => None,
     };
     if let Some(to) = to {
-        set_current(e, bar, Some(keys[to]));
+        highlight(e, bar, Some(keys[to]));
         return true;
     }
     let last = match ev.key {
