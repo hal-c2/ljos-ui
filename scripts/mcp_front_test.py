@@ -69,12 +69,15 @@ mcp_front.main()
 
 
 class Client:
-    def __init__(self, here, wait="20", front=(FRONT,)):
+    def __init__(self, here, wait="20", front=(FRONT,), command=None):
+        command = command or [sys.executable, here / "backend.py", here]
         self.process = subprocess.Popen(
-            [sys.executable, *front, "--kept", here / "kept" / "a.json", "--wait", wait, "--",
-             sys.executable, here / "backend.py", here],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+            [sys.executable, *front, "--kept", here / "kept" / "a.json", "--wait", wait, "--", *command],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
+        self.errors = []
+        self.overhearing = threading.Thread(target=lambda: self.errors.extend(self.process.stderr), daemon=True)
+        self.overhearing.start()
         # An answer that never comes fails its test, by the end of what it is read from.
         self.limit = threading.Timer(30, self.process.kill)
         self.limit.daemon = True
@@ -110,6 +113,11 @@ class Client:
     def call(self, name, **arguments):
         result = self.get("tools/call", name=name, arguments=arguments)
         return result["content"][0]["text"], result.get("isError", False)
+
+    def said(self):
+        """All it said on its errors, once it has ended."""
+        self.overhearing.join(10)
+        return "".join(self.errors)
 
     def tools(self):
         return [tool["name"] for tool in self.get("tools/list")["tools"]]
@@ -260,13 +268,89 @@ class McpFront(unittest.TestCase):
         client.call("ljos_build")
         self.assertEqual(client.end(), 0)
 
+    def test_what_was_asked_before_the_input_ended_is_answered(self):
+        slow = self.here / "slow"
+        asked = {
+            "tools/call": {"name": "qml_check", "arguments": {}},
+            "resources/read": {"uri": "ljos://lints"},
+        }
+        # The build goes on for longer than a call waits while the client can ask again.
+        for how in ("before it builds", "while it builds", "once it is ready"):
+            for method, params in asked.items():
+                with self.subTest(how, method=method):
+                    (self.here / "builds").unlink(missing_ok=True)
+                    client = self.client(wait="0.1")
+                    client.hello()
+                    if how == "once it is ready":
+                        client.call("ljos_build", wait_seconds=20)
+                    else:
+                        slow.touch()
+                    if how == "while it builds":
+                        client.call("ljos_build", wait_seconds=0)
+                    ids = [client.ask(method, **params) for _ in range(3)]
+                    client.process.stdin.close()
+                    if slow.exists():
+                        time.sleep(0.4)
+                        slow.unlink()
+                    # Calls that waited together are answered in any order.
+                    answers = [json.loads(line) for line in client.process.stdout]
+                    answers = {answer["id"]: answer for answer in answers if "id" in answer}
+                    for id in ids:
+                        self.assertIn("result", answers[id])
+                        self.assertFalse(answers[id]["result"].get("isError"))
+                    self.assertEqual(client.process.wait(10), 0)
+                    self.assertEqual(self.builds(), 1)
+
+    def test_a_build_that_fails_after_the_input_ended_gives_its_status(self):
+        (self.here / "broken").touch()
+        client = self.client()
+        client.hello()
+        call = client.ask("tools/call", name="qml_check", arguments={})
+        client.process.stdin.close()
+        self.assertIn("cannot find `Scripts`", client.answer(call)["content"][0]["text"])
+        self.assertEqual(client.process.wait(10), 101)
+        self.assertIn("cannot find `Scripts`", client.said())
+
+    def test_a_command_that_is_not_there_is_a_build_that_failed(self):
+        client = self.client(command=[self.here / "nothing"])
+        client.hello()
+        self.assertIn("nothing", client.call("qml_check")[0])
+        self.assertEqual(client.end(), 127)
+
+    def test_a_server_that_fails_after_the_input_ended_gives_its_status(self):
+        client = self.client()
+        client.hello()
+        client.call("ljos_build")
+        client.ask("tools/call", name="die", arguments={})
+        self.assertEqual(client.end(), 3)
+
+    def test_with_no_client_the_command_runs_as_it_would_alone(self):
+        for broken, status in ((False, 0), (True, 101)):
+            for nothing in ("", "\n"):
+                with self.subTest(broken=broken, nothing=nothing):
+                    (self.here / "builds").unlink(missing_ok=True)
+                    if broken:
+                        (self.here / "broken").touch()
+                    client = self.client()
+                    client.process.stdin.write(nothing)
+                    self.assertEqual(client.end(), status)
+                    self.assertEqual(self.builds(), 1)
+                    self.assertEqual("cannot find `Scripts`" in client.said(), broken)
+
     def test_a_client_that_goes_stops_the_build(self):
         beats = self.here / "beats"
         goings = {
             "closes its end": lambda client: client.end(),
             "sends SIGTERM": lambda client: client.process.terminate(),
             "sends SIGINT": lambda client: client.process.send_signal(signal.SIGINT),
+            "waits, and closes both ends": lambda client: (wait(client), client.process.stdout.close()),
+            "waits, and sends SIGTERM": lambda client: (wait(client), client.process.terminate()),
         }
+
+        def wait(client):
+            client.ask("tools/call", name="ljos_build", arguments={"wait_seconds": 600})
+            client.process.stdin.close()
+
         for how, go in goings.items():
             with self.subTest(how):
                 (self.here / "slow").touch()

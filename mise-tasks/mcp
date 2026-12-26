@@ -12,7 +12,9 @@
 # (LJOS_MCP_BEHIND=1) at the first call that needs the server: that one builds
 # `ljos`, then becomes it. How the build goes, and the compiler's error where
 # it fails, is what the tool `ljos_build` says. A session that uses no tool
-# builds nothing.
+# builds nothing. With an input that is at its end from the start there is no
+# client to answer, so this builds at once, as it does without python3, and
+# its status is the build's or the server's.
 #
 # Where the build goes is target_dir's (mise-tasks/_lib/env.sh), as for every
 # task, in cargo's own order: CARGO_TARGET_DIR, else CARGO_BUILD_TARGET_DIR,

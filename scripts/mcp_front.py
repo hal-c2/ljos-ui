@@ -13,6 +13,17 @@ waits for the build and says how it goes: a compiler's error is read there, not
 guessed from a closed connection. Then the client is told that the lists
 changed, and every message goes through as it is.
 
+DECISION: an input that ends takes back nothing that came before it.
+- Ended before a word was said (`</dev/null`), it is no client's: the command
+  runs in place of this, and its output and status are the build's and then the
+  server's.
+- What was asked before the end is answered, however long the build takes, as no
+  later call can ask how it went. Then the server is given the end too.
+- A build nobody waits for is stopped, and so is any build once the client reads
+  no answer either, or stops this by a signal.
+- The status is the server's, or that of a build that failed; a session that
+  needed no server ends with 0.
+
 DECISION: no older program answers in the meantime. It would speak of another
 tree's types with nothing in its answers to say so.
 """
@@ -22,6 +33,7 @@ import collections
 import json
 import os
 import re
+import select
 import signal
 import subprocess
 import sys
@@ -88,6 +100,13 @@ class Front:
         self.hello = {}
         # The lists asked of the server to keep them, by the id each has.
         self.asked = {}
+        # The requests that wait for the server, each on a thread of its own.
+        self.waiting = 0
+        # The client's input is at its end; it reads no answers either.
+        self.ended = False
+        self.gone = False
+        self.listening = None
+        self.status_code = 0
 
     def read_kept(self):
         try:
@@ -115,8 +134,13 @@ class Front:
 
     def write(self, line):
         with self.out:
-            sys.stdout.buffer.write(line)
-            sys.stdout.buffer.flush()
+            try:
+                sys.stdout.buffer.write(line)
+                sys.stdout.buffer.flush()
+            except BrokenPipeError:
+                # Nobody reads it. The server is still read, or it would wait for that, and what
+                # is left in the buffer goes nowhere, or Python fails on it as it ends.
+                os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
 
     def answer(self, id, result):
         self.send({"id": id, "result": result})
@@ -137,15 +161,24 @@ class Front:
             self.asked.clear()
             # A session of its own: the build is a shell, cargo and compilers,
             # which are stopped together.
-            self.server = subprocess.Popen(
-                self.command,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                start_new_session=True,
-            )
-            server = self.server
-        threading.Thread(target=self.listen, args=(server,), daemon=True).start()
+            try:
+                self.server = subprocess.Popen(
+                    self.command,
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    start_new_session=True,
+                )
+            except OSError as error:
+                print(f"mcp: the build did not start: {error}", file=sys.stderr, flush=True)
+                self.said.append(str(error))
+                self.server = None
+                self.state = "failed"
+                self.status_code = 127
+                self.changed.notify_all()
+                return
+            self.listening = threading.Thread(target=self.listen, args=(self.server,), daemon=True)
+            self.listening.start()
         # It is read once the build is over: the server is what reads it.
         self.pass_on({"id": f"{OWN}initialize", "method": "initialize", "params": self.hello})
 
@@ -175,7 +208,12 @@ class Front:
         if was == "ready":
             # The client sees a server that ended, as it would without this.
             print(f"mcp: the ljos server ended with status {code}", file=sys.stderr, flush=True)
-            os._exit(code if code > 0 else 1)
+            os._exit(self.exit_status(code) or 1)
+
+    @staticmethod
+    def exit_status(code):
+        """What a shell says of a program that ended with `code`."""
+        return code if code >= 0 else 128 - code
 
     def overhear(self, server):
         for line in server.stderr:
@@ -214,9 +252,14 @@ class Front:
         return True
 
     def settled(self, seconds):
-        """The state once the build is over, or as it is after `seconds`."""
+        """The state once the build is over, or as it is after `seconds` if the client can ask again."""
+        by = time.monotonic() + seconds
         with self.changed:
-            self.changed.wait_for(lambda: self.state != "building", seconds)
+            while self.state == "building":
+                left = None if self.ended else by - time.monotonic()
+                if left is not None and left <= 0:
+                    break
+                self.changed.wait(left)
             return self.state
 
     def status(self, state):
@@ -232,9 +275,12 @@ class Front:
     # --- From the client -----------------------------------------------------------
 
     def run(self, lines):
+        """Answers `lines` until they end, and says whether there were any."""
+        spoken = False
         for line in lines:
             if not line.strip():
                 continue
+            spoken = True
             if self.state == "ready":
                 if not self.is_build_call(line):
                     self.to_server(line)
@@ -246,6 +292,7 @@ class Front:
                 continue
             if isinstance(message, dict) and "id" in message and "method" in message:
                 self.request(message, line)
+        return spoken
 
     def is_build_call(self, line):
         """Answers a call of `ljos_build`, which the server knows nothing of."""
@@ -278,7 +325,9 @@ class Front:
         else:
             # Not on this thread, which has to go on reading: a ping, or
             # another call, comes while this one waits.
-            threading.Thread(target=self.needs_server, args=(id, method, params, line), daemon=True).start()
+            with self.changed:
+                self.waiting += 1
+            threading.Thread(target=self.wait_for_server, args=(id, method, params, line), daemon=True).start()
 
     def handshake(self, params):
         kept = self.kept.get("initialize", {})
@@ -292,6 +341,14 @@ class Front:
             "serverInfo": kept.get("serverInfo", {"name": "ljos", "version": "not built yet"}),
             "instructions": "\n\n".join(filter(None, [note, kept.get("instructions")])),
         }
+
+    def wait_for_server(self, *request):
+        try:
+            self.needs_server(*request)
+        finally:
+            with self.changed:
+                self.waiting -= 1
+                self.changed.notify_all()
 
     def needs_server(self, id, method, params, line):
         building = method == "tools/call" and params.get("name") == BUILD_TOOL["name"]
@@ -314,8 +371,26 @@ class Front:
         else:
             self.send({"id": id, "error": {"code": -32000, "message": self.status(state)}})
 
+    def finish(self):
+        """The input has ended: what was asked before that is answered, if anybody reads it."""
+        threading.Thread(target=self.watch_client, daemon=True).start()
+        with self.changed:
+            self.ended = True
+            self.changed.notify_all()
+            self.changed.wait_for(lambda: self.gone or not self.waiting)
+
+    def watch_client(self):
+        """Waits until nobody reads the output. A file always takes it."""
+        poll = select.poll()
+        poll.register(sys.stdout.fileno(), 0)
+        # A device that cannot be polled (macOS) says POLLNVAL.
+        if any(event & (select.POLLERR | select.POLLHUP) for _, event in poll.poll()):
+            with self.changed:
+                self.gone = True
+                self.changed.notify_all()
+
     def close(self):
-        """The client is gone: the server ends with its input, and a build is stopped."""
+        """Ends the server with its input, or stops a build, which nobody waits for by now."""
         with self.changed:
             was = self.state
             # The server's end is then no news to `listen`.
@@ -332,8 +407,20 @@ class Front:
                 os.killpg(server.pid, signal.SIGTERM)
             except ProcessLookupError:
                 pass  # It has just ended.
-        else:
-            server.wait()
+            return
+        self.status_code = self.exit_status(server.wait())
+        if was == "failed":
+            self.status_code = self.status_code or 1
+        # Its last answers may still be on their way through.
+        self.listening.join(5)
+
+
+def become(command):
+    """Runs `command` in place of this."""
+    # Python ignores these, and what it runs so would too.
+    for ignored in (signal.SIGPIPE, signal.SIGXFSZ):
+        signal.signal(ignored, signal.SIG_DFL)
+    os.execvp(command[0], command)
 
 
 def main():
@@ -347,9 +434,12 @@ def main():
     for sent in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sent, lambda number, _: sys.exit(128 + number))
     try:
-        front.run(sys.stdin.buffer)
+        if not front.run(sys.stdin.buffer):
+            become(asked.command)
+        front.finish()
     finally:
         front.close()
+    sys.exit(front.status_code)
 
 
 if __name__ == "__main__":
