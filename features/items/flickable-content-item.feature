@@ -172,6 +172,14 @@ Feature: Where the contentItem of a Flickable is, is where the view is scrolled 
       When the method "move" of "root" is called with -500
       Then the property "contentX" of "f" is 500
 
+    Scenario: A view scrolled to where its item once was is scrolled there, and rests on a whole pixel
+      When the property "pixelAligned" of "f" is set to true
+      And the method "move" of "root" is called with -5.25
+      Then the property "contentX" of "f" is 5.25
+      When the property "contentX" of "f" is set to 40
+      And the property "contentX" of "f" is set to 5.25
+      Then the property "contentX" of "f" is 5
+
     # On Qt both stay as they were until the view is scrolled another way,
     # so a scroll bar shows the wrong place.
     @qt-diverges

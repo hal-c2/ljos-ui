@@ -705,6 +705,13 @@ fn tie(e: &Engine, f: ObjectId, st: &FlickState, axis: usize) {
     // Where both moved, the position has the last word, as on Qt.
     let scrolled = !Value::Real(at).change_equals(&Value::Real(agreed[axis]));
     agreed[axis] = at;
+    if scrolled {
+        // Should it come back to where the item once was put, it was
+        // scrolled there.
+        let mut from_item = st.from_item.get();
+        from_item[axis] = None;
+        st.from_item.set(from_item);
+    }
     if place == -at {
         st.agreed.set(agreed);
     } else if scrolled {
