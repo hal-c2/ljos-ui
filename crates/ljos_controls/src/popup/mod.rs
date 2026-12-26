@@ -43,7 +43,7 @@ use ljos_engine::{
     ConnectionId, Cx, Engine, EngineError, Font, LjosList, LjosObject, ObjectId, Prop, QtObject,
     SignalIndex, Value, WriteKind, ljos_impl,
 };
-use ljos_quick::focus::{FocusReason, focus_within, force_active_focus};
+use ljos_quick::focus::{FocusReason, WindowAttached, focus_within, force_active_focus};
 use ljos_quick::{Item, is_item, set_parent_item};
 
 use crate::containers::{Host, host_complete};
@@ -971,4 +971,14 @@ fn withdraw(engine: &Engine, popup: ObjectId, state: &PopupState) -> Result<(), 
 pub(crate) fn register(engine: &Engine) {
     item::register(engine);
     overlay::register(engine);
+    // Qt 6.11: `Window.` on a Popup answers no window and warns that only an
+    // item has one. A popup is shown in the window of the item it is placed
+    // in, so that is the window it answers.
+    engine.on_attached_created_of::<WindowAttached>(|e, popup, att| {
+        if is_a::<Popup>(e, popup) {
+            let parent = move |e: &Engine| object(e, popup, Popup::PARENT.index);
+            check(e, "Window", crate::window::bind_attached(e, parent, att));
+        }
+        true
+    });
 }

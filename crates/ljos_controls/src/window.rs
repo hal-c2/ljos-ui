@@ -501,6 +501,20 @@ impl Window {
     }
 }
 
+/// A plain window is its own content item, from when that is asked for or
+/// the window completes, whichever is first.
+pub(crate) fn own_content_item(engine: &Engine, win: ObjectId) -> Result<(), EngineError> {
+    if is_complete(engine, win) {
+        return Ok(());
+    }
+    engine.write_internal(
+        win,
+        Window::CONTENT_ITEM.index,
+        Value::Object(win),
+        WriteKind::Initial,
+    )
+}
+
 pub(crate) fn state_of(engine: &Engine, win: ObjectId) -> Option<Rc<WinState>> {
     engine.with::<Window, _>(win, |w| w.state.clone()).ok()
 }
@@ -1402,7 +1416,7 @@ fn window_for(engine: &Engine, item: ObjectId) -> Option<ObjectId> {
 ///
 /// `item` says which item's window is meant: the item itself, or for a
 /// popup the item it is placed in at the time (tracked).
-fn bind_attached(
+pub(crate) fn bind_attached(
     engine: &Engine,
     item: impl Fn(&Engine) -> Option<ObjectId> + Copy + 'static,
     att: ObjectId,
@@ -1453,17 +1467,37 @@ fn bind_attached(
     Ok(())
 }
 
-pub(crate) fn register(engine: &Engine) {
+/// [`crate::registration::WINDOW`].
+pub(crate) fn register_part(engine: &Engine) {
+    // Replaces the attached-only `Window` of `ljos_quick` with one that can
+    // also be a root; the attached properties are the same type. Ljós's API
+    // has it as it is (docs/DIALECT.md §4.14).
+    for (uri, version) in [
+        ("QtQuick", ljos_engine::Version::new(2, 15)),
+        ("QtQuick.Window", ljos_engine::Version::new(2, 15)),
+        (ljos_quick::ljos_ui::MODULE, ljos_engine::Version::new(1, 0)),
+    ] {
+        engine.register_type(uri, version, MetaRef::Static(Window::static_meta()));
+    }
+    // A file that imports `QtQuick.Window` has what `QtQuick` has.
+    engine.register_import("QtQuick.Window", "QtQuick");
+    inherit::register(engine);
+    engine.register_made_when_reached(Window::static_meta(), |e, window, name| {
+        if name == "contentItem" {
+            check(e, name, own_content_item(e, window));
+        }
+    });
+    // A plain `Window` is its own content item, so what is put on that
+    // item is the window's. Its name, its place or its opacity are not:
+    // they stay refused until a window has a content item apart (#1940).
+    engine.register_holds_itself(
+        Window::static_meta(),
+        "contentItem",
+        &["data", "children", "resources"],
+    );
     engine.on_attached_created_of::<WindowAttached>(|e, item, att| {
         if is_item(e, item) {
             check(e, "Window", bind_attached(e, move |_| Some(item), att));
-        } else if is_a::<crate::popup::Popup>(e, item) {
-            // Qt 6.11: `Window.` on a Popup answers no window and warns
-            // that only an item has one. A popup is shown in the window of
-            // the item it is placed in, so that is the window it answers.
-            let popup = item;
-            let parent = move |e: &Engine| object(e, popup, crate::popup::Popup::PARENT.index);
-            check(e, "Window", bind_attached(e, parent, att));
         }
         true
     });

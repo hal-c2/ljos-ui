@@ -35,14 +35,16 @@ mod tests {
             .map(|p| p.name)
             .filter(|n| n.starts_with("controls::") || n.starts_with("styles::"))
             .collect();
-        // Ljós's design module and Design Studio's are the controls' own
-        // parts, registered by theirs.
+        // The window's types, Ljós's design module, Design Studio's and the
+        // system's menus are the controls' own parts, registered by theirs.
         assert_eq!(
             parts,
             [
                 "controls::CONTROLS",
+                "controls::WINDOW",
                 "controls::DESIGN",
                 "controls::STUDIO",
+                "controls::PLATFORM_MENUS",
                 STYLES.name
             ]
         );

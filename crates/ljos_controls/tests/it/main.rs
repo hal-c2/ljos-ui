@@ -7,6 +7,7 @@ mod controls;
 mod enum_tags;
 mod ljos_style;
 mod navigation;
+mod no_controls;
 mod popups;
 mod reset_tags;
 mod scroll;
