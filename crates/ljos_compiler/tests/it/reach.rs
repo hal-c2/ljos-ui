@@ -166,6 +166,61 @@ fn a_script_module_is_reached_for_the_exports_read_of_it() {
 }
 
 #[test]
+fn a_script_a_qmldir_lists_is_reached_where_it_is_read() {
+    let (analysis, results) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport Shop\nimport Shop as S\n\n\
+             Item {\n    width: Prices.twice(2)\n    height: S.Rates.rate(1)\n}\n",
+        ),
+        (
+            "Shop/qmldir",
+            "module Shop\nPrices 1.0 prices.js\nRates 1.0 rates.js\nSpare 1.0 spare.js\n",
+        ),
+        (
+            "Shop/prices.js",
+            "function twice(n) { return n * 2 }\nfunction half(n) { return n / 2 }\n",
+        ),
+        ("Shop/rates.js", "function rate(n) { return n }\n"),
+        ("Shop/spare.js", "function never() { return 0 }\n"),
+    ]);
+    let main = results
+        .iter()
+        .find(|result| result.key == "Main")
+        .expect("Main");
+    let main = &main.result.as_ref().expect("Main compiles").file;
+    let carried: BTreeSet<&str> = main.scripts.iter().map(|s| s.path.as_str()).collect();
+    assert_eq!(
+        carried,
+        BTreeSet::from(["./Shop/prices.js", "./Shop/rates.js"]),
+        "the script nothing reads is not carried"
+    );
+    let read: Vec<&BTreeSet<String>> = analysis.reach.scripts.values().collect();
+    assert_eq!(read.len(), 2, "{:?}", analysis.reach.scripts);
+    assert!(read.contains(&&set(&["twice"])), "{read:?}");
+    assert!(read.contains(&&set(&["rate"])), "{read:?}");
+}
+
+#[test]
+fn every_script_behind_an_import_handed_on_is_reached() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport Shop as S\n\n\
+             Item {\n    property var shop: S\n}\n",
+        ),
+        (
+            "Shop/qmldir",
+            "module Shop\nPrices 1.0 prices.js\nRates 1.0 rates.js\n",
+        ),
+        ("Shop/prices.js", "function twice(n) { return n * 2 }\n"),
+        ("Shop/rates.js", "function rate(n) { return n }\n"),
+    ]);
+    let read: Vec<&BTreeSet<String>> = analysis.reach.scripts.values().collect();
+    assert_eq!(read, [&set(&["*"]), &set(&["*"])]);
+}
+
+#[test]
 fn an_export_imported_under_another_name_is_read() {
     let (analysis, results) = analyse(&[
         (

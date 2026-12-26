@@ -320,12 +320,16 @@ fn arg(arg: &Arg) -> String {
             alias,
             object,
             types,
+            scripts,
         } => {
-            let types: Vec<String> = types
+            let types = types
                 .iter()
-                .map(|named| format!("{}={:?} {}", named.name, named.kind, type_ref(&named.ty)))
-                .collect();
-            format!("types {alias} of {} [{}]", obj(*object), types.join(", "))
+                .map(|named| format!("{}={:?} {}", named.name, named.kind, type_ref(&named.ty)));
+            let scripts = scripts
+                .iter()
+                .map(|named| format!("{}=script {:?}", named.name, named.path));
+            let behind: Vec<String> = types.chain(scripts).collect();
+            format!("types {alias} of {} [{}]", obj(*object), behind.join(", "))
         }
         Arg::Context {
             component,

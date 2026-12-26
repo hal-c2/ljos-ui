@@ -264,6 +264,10 @@ fn sample() -> CompiledFile {
                         kind,
                     })
                     .collect(),
+                    scripts: vec![NamedScript {
+                        name: "Prices".into(),
+                        path: "../shop/prices.js".into(),
+                    }],
                 },
             },
             Param {

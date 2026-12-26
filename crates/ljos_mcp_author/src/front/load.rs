@@ -274,6 +274,14 @@ impl<'r> Loader<'r> {
         for (dir, module) in described(self.scan()) {
             self.module(&dir, &module);
         }
+        for (dir, scripts) in listed_scripts(self.scan()) {
+            if let Some(dir) = self.key(&dir) {
+                let scripts = scripts
+                    .into_iter()
+                    .map(|script| (script.name, join(&dir, &script.path)));
+                self.project.set_directory_scripts(&dir, scripts);
+            }
+        }
     }
 
     /// Makes known, by name alone, the types files import that no file of
@@ -346,6 +354,9 @@ impl<'r> Loader<'r> {
                 module
                     .types
                     .retain(|ty| self.project.module_type(&module.uri, &ty.name).is_none());
+                module
+                    .scripts
+                    .retain(|s| self.project.module_script(&module.uri, &s.name).is_none());
                 self.module(&dir, &module);
                 // The files beside a type are types to it, listed or not.
                 for ty in &module.types {
@@ -398,6 +409,13 @@ impl<'r> Loader<'r> {
             self.add_file(&path);
             if self.project.has(&key) {
                 self.project.add_type(&module.uri, &ty.name, &key);
+            }
+        }
+        if let Some(dir) = self.key(dir) {
+            for script in &module.scripts {
+                let file = join(&dir, &script.path);
+                self.project
+                    .add_module_script(&module.uri, &script.name, &file);
             }
         }
     }
@@ -479,6 +497,19 @@ fn described(scan: &Scan) -> Vec<(PathBuf, Module)> {
         }
     }
     found
+}
+
+/// The scripts each `qmldir` of a tree lists, whether or not it names a
+/// module, by the directory it is in.
+fn listed_scripts(scan: &Scan) -> Vec<(PathBuf, Vec<Type>)> {
+    scan.dirs
+        .iter()
+        .filter(|(_, names)| names.iter().any(|n| n == "qmldir"))
+        .filter_map(|(dir, _)| {
+            let text = std::fs::read_to_string(dir.join("qmldir")).ok()?;
+            Some((dir.clone(), discover::qmldir_scripts(&text)))
+        })
+        .collect()
 }
 
 /// The walk of the project tree, and what it knows it did not read.

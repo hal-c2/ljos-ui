@@ -518,7 +518,9 @@ All of this is from public documentation.
    (with `stands_in`), `TypeRef::Native` and `TypeRef::Component` in each
    component, `scripts[].imports`, the types a script names through a
    module it imports (`.import QtQuick.Controls as C`, `C.Button`) and
-   those it names by its importer's imports (`scripts[].names`),
+   those it names by its importer's imports (`scripts[].names`), the
+   scripts a `qmldir` lists that are behind an import a script keeps
+   (`Arg::Types.scripts`; one read by its name is in `scripts` already),
    `invocable`, `translations`, and the literal asset paths the compiler
    sees. The output is a `Reach`: modules,
    types per module, files, inline components, script modules and exports,

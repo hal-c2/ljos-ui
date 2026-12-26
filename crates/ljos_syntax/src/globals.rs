@@ -2,9 +2,10 @@
 //! imports.
 
 /// JavaScript's own globals. A script reads one of these as the global even
-/// where a module the file imports has a type of the name (Ljos.Core's
-/// `Object`): the compiler looks them up so, and the compat pass that lowers
-/// Qt's QML must read them the same way, so both take them from here.
+/// where a module of Ljós's has a type of the name (Ljos.Core's `Object`); a
+/// type of the project's own (`Map.qml`) comes before it in a `.qml` file.
+/// The compiler looks them up so, and the compat pass that lowers Qt's QML
+/// must read them the same way, so both take them from here.
 pub const JS_GLOBALS: &[&str] = &[
     "undefined",
     "NaN",

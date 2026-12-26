@@ -82,6 +82,25 @@ Feature: A `.ljos` file is strict, and starts from a prelude
         2 files, 0 errors, 0 warnings
         """
 
+    Scenario: A file beside it that has the name of one of JavaScript's globals is not what an expression reads
+      Given the file "Map.ljos":
+        """ljos
+        Item { property int zoom: 3 }
+        """
+      And the file "Card.ljos":
+        """ljos
+        Item {
+          property int size: new Map<string, number>().size
+          Map { }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Card.ljos:2:34: warning: `Map` is the global `Map` here, not the project's: rename the project's, or read it through the name of an import [global-shadow]
+        2 files, 0 errors, 1 warnings
+        """
+
     Scenario: `pragma Prelude: none` leaves the file only what it imports
       Given the file "Bare.ljos":
         """ljos

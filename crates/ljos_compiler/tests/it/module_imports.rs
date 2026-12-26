@@ -140,6 +140,40 @@ fn a_file_beside_one_hides_the_prelude_with_a_warning() {
 }
 
 #[test]
+fn a_name_the_project_has_too_is_the_global_in_a_ljos_file_with_a_warning() {
+    let source = "Item {\n    property int a: new Map<string, number>().size\n    \
+                  property int b: new Map<string, number>().size\n    Map { }\n}\n";
+    let mut project = Project::new(Runtime::new());
+    project.add_ljos("Main", source);
+    project.add_ljos("Map", "Item { }\n");
+    let said = diagnostics(&project, "Main");
+    assert!(errors(&said).is_empty(), "{said:#?}");
+    let clash: Vec<_> = said
+        .iter()
+        .filter(|d| d.code == Code::GlobalShadow)
+        .collect();
+    // Once for the name, at its first read.
+    assert_eq!(clash.len(), 1, "{said:#?}");
+    assert_eq!(clash[0].severity, Severity::Warning);
+    assert_eq!(clash[0].span.line, 2);
+    assert_eq!(Code::GlobalShadow.as_str(), "global-shadow");
+}
+
+#[test]
+fn a_listed_script_that_is_not_there_is_an_error_where_it_is_read() {
+    let mut project = Project::new(Runtime::new());
+    project.add_qmldir("", "Prices 1.0 prices.js\n");
+    project.add("Reads", "import QtQuick\nItem { width: Prices.vat(1) }\n");
+    project.add("Quiet", "import QtQuick\nItem { }\n");
+    let said = diagnostics(&project, "Reads");
+    let said = errors(&said);
+    assert_eq!(said.len(), 1, "{said:#?}");
+    assert_eq!(said[0].code, Code::ScriptUnavailable);
+    assert_eq!(said[0].span.line, 2);
+    assert!(errors(&diagnostics(&project, "Quiet")).is_empty());
+}
+
+#[test]
 fn a_value_imported_by_name_is_read_off_its_script() {
     let mut project = Project::new(Runtime::new());
     project.add_script("shop.ts", "export const total: number = 3\n");

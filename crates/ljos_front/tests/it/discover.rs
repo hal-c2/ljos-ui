@@ -1,6 +1,6 @@
 //! What a project's `qmldir` and `CMakeLists.txt` files say its modules are.
 
-use ljos_front::discover::{Module, Resource, Type, cmake, kept, qmldir};
+use ljos_front::discover::{Module, Resource, Type, cmake, kept, qmldir, qmldir_scripts};
 
 fn module(uri: &str, types: &[(&str, &str)]) -> Module {
     Module {
@@ -12,6 +12,7 @@ fn module(uri: &str, types: &[(&str, &str)]) -> Module {
                 path: (*path).to_string(),
             })
             .collect(),
+        scripts: Vec::new(),
         resources: Vec::new(),
         prefix: "/qt/qml".to_string(),
         native: Vec::new(),
@@ -36,6 +37,10 @@ fn a_qmldir_names_the_module_and_its_types() {
         Some(Module {
             // Its plugin may register more.
             open: true,
+            scripts: vec![Type {
+                name: "Helpers".to_string(),
+                path: "helpers.js".to_string(),
+            }],
             ..module(
                 "Thermostat",
                 &[
@@ -48,6 +53,23 @@ fn a_qmldir_names_the_module_and_its_types() {
     );
     // A directory that is no module is only ever imported by its path.
     assert_eq!(qmldir("Clock 1.0 Clock.qml\n"), None);
+}
+
+#[test]
+fn a_qmldir_names_its_scripts_with_or_without_a_module() {
+    let text = "# Prices 1.0 old.js\n\
+        singleton Theme 1.0 Theme.qml\n\
+        Prices 1.0 prices.js\n\
+        Prices 2.0 newer.js\n\
+        Rates 1.0 sub/rates.mjs\n\
+        Badge 1.0 Badge.qml\n";
+    let names: Vec<(String, String)> = qmldir_scripts(text)
+        .into_iter()
+        .map(|script| (script.name, script.path))
+        .collect();
+    let expected = [("Prices", "prices.js"), ("Rates", "sub/rates.mjs")]
+        .map(|(name, path)| (name.to_string(), path.to_string()));
+    assert_eq!(names, expected);
 }
 
 #[test]

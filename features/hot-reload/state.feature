@@ -931,6 +931,47 @@ Feature: What survives a reload
       And the method "tick" of "root" is called
       Then the property "count" of "root" is 9
 
+  Rule: What a library a module lists holds survives a reload
+
+    Scenario: A library a module's `qmldir` lists keeps what it holds too
+      Given the file "app/Games/qmldir":
+        """
+        module Games
+        Score 1.0 score.js
+        """
+      And the file "app/Games/score.js":
+        """js
+        .pragma library
+        var held = 5
+        function next() { held += 1; return held }
+        """
+      And the file "app/Main.qml":
+        """qml
+        import QtQuick
+        import Games
+        Item {
+          objectName: "main"
+          property int count: 0
+          function tick() { count = Score.next() }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item { objectName: "root" }
+        """
+      When the application watches the roots "app" for the entries "Main"
+      And the method "tick" of "main" is called
+      And the file "app/Games/score.js" is saved on disk as:
+        """js
+        .pragma library
+        var held = 5
+        function next() { held += 10; return held }
+        """
+      And the method "tick" of "main" is called
+      Then the property "count" of "main" is 16
+      And there is no reload error
+
   Rule: What a script of an object holds survives a reload
 
     Scenario: A script without ".pragma library" keeps its variables
