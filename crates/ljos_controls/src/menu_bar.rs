@@ -335,7 +335,7 @@ fn or_null(o: Option<ObjectId>) -> Value {
 
 #[ljos_impl]
 impl MenuBar {
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         or_null(index_arg(&index).and_then(|i| each(cx.engine, cx.this).nth(i)))
     }
@@ -365,7 +365,7 @@ impl MenuBar {
     }
 
     /// Takes the item at `index` out of the bar and returns it.
-    #[ljos(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem", object = "Item")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let (e, bar) = (cx.engine, cx.this);
         declared_first(e, bar)?;

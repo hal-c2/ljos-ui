@@ -79,7 +79,7 @@ pub struct Container {
     pub count: i32,
     #[ljos(notify)]
     pub current_index: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub current_item: Option<ObjectId>,
     #[ljos(notify, reset = CONTENT_ASKED)]
     pub content_width: f64,
@@ -198,7 +198,7 @@ fn index_arg(v: &Value) -> Option<i64> {
 
 #[ljos_impl]
 impl Container {
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         index_arg(&index)
             .and_then(|i| usize::try_from(i).ok())
@@ -239,7 +239,7 @@ impl Container {
     }
 
     /// Takes the item at `index` out and returns it.
-    #[ljos(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem", object = "Item")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         let Some(at) = index_arg(&index).and_then(|i| usize::try_from(i).ok()) else {
             return Ok(Value::Null);

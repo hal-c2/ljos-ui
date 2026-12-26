@@ -1161,6 +1161,44 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 1 errors
         """
 
+    # What a method, a property or a signal hands back is described as the type it always is, so what every
+    # item or button has is read from it as it is.
+    Scenario: An item or a button that another type hands back has the members of one
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          id: root
+          property string seen: ""
+          property real wide: 0
+          ListView { id: list }
+          StackView { id: stack }
+          Repeater { id: rows; onItemAdded: (index, item) => { root.wide = item.width } }
+          ButtonGroup { id: group; onClicked: button => { root.seen = button.text } }
+          function read(): void {
+            wide = root.childAt(0, 0)?.width ?? 0
+            wide = rows.itemAt(0)?.width ?? 0
+            wide = list.itemAtIndex(0)?.width ?? 0
+            wide = list.currentItem?.width ?? 0
+            wide = stack.currentItem?.width ?? 0
+            seen = group.checkedButton?.text ?? "none"
+          }
+          function wrong(): void {
+            seen = rows.itemAt(0)?.label ?? "none"
+            seen = group.checkedButton?.label ?? "none"
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:20:36: error: `label` has no type: an Item has no member of that name [ts-no-any]
+        Main.ljos:21:41: error: `label` has no type: an AbstractButton has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # Qt's table says the role is a `QAccessible::Role`: an enum of the namespace
     # Accessible is extended with, whose keys are Accessible's own.
     Scenario: An attached property holds the keys of an enum its type is extended with

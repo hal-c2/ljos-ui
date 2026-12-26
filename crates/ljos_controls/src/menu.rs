@@ -246,7 +246,7 @@ fn or_null(o: Option<ObjectId>) -> Value {
 
 #[ljos_impl]
 impl Menu {
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         or_null(index_arg(&index).and_then(|i| each(cx.engine, cx.this).nth(i)))
     }
@@ -297,7 +297,7 @@ impl Menu {
     }
 
     /// Takes the item at `index` out of the menu and returns it.
-    #[ljos(invokable, name = "takeItem")]
+    #[ljos(invokable, name = "takeItem", object = "Item")]
     fn take_item(cx: &Cx, index: Value) -> Result<Value, EngineError> {
         take(cx.engine, cx.this, index_arg(&index), Kind::Item)
     }

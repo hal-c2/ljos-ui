@@ -280,7 +280,7 @@ pub struct Window {
     pub active_focus_item: Option<ObjectId>,
     /// Where the window's children are: the window itself, or for an
     /// `ApplicationWindow` the item between its header and its footer.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     #[ljos(skip)]
     pub(crate) inherit: Rc<InheritState>,

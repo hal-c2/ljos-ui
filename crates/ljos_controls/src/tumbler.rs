@@ -136,7 +136,7 @@ pub struct Tumbler {
     pub count: i32,
     #[ljos(notify)]
     pub current_index: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub current_item: Option<ObjectId>,
     #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,

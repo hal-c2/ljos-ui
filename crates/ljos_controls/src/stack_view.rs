@@ -182,7 +182,7 @@ pub struct StackView {
     pub control: Control,
     #[ljos(notify, readonly)]
     pub busy: bool,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub current_item: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub depth: i32,

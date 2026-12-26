@@ -126,7 +126,7 @@ pub struct Flickable {
     pub content_height: f64,
     /// The item the children are on. Made when the first child arrives or
     /// at completion, whichever is first.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub content_item: Option<ObjectId>,
     /// What was declared inside the Flickable. An `Item` goes onto the
     /// content item, anything else is a resource of the Flickable.

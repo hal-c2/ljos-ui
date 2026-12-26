@@ -785,7 +785,7 @@ impl TableView {
 
     /// `itemAtCell(cell)` or `itemAtCell(column, row)`: the delegate of a
     /// cell in sight, `null` for any other.
-    #[ljos(invokable, name = "itemAtCell")]
+    #[ljos(invokable, name = "itemAtCell", object = "Item")]
     fn item_at_cell(cx: &Cx, cell: Value, row: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let (column, row) = if row.is_nullish() {
@@ -800,7 +800,7 @@ impl TableView {
     }
 
     /// `itemAtIndex(index)`: the delegate of the cell of a model index.
-    #[ljos(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {

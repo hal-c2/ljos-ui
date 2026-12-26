@@ -864,7 +864,7 @@ impl Item {
     /// coordinates, mapped through the child's transform, or null. Like
     /// Qt, the last child in `children` wins whatever the `z`, and opacity
     /// does not matter.
-    #[ljos(invokable, name = "childAt")]
+    #[ljos(invokable, name = "childAt", object = "Item")]
     fn child_at(cx: &Cx, x: f64, y: f64) -> Option<ObjectId> {
         let (e, me) = (cx.engine, cx.this);
         let under = |c: ObjectId| {

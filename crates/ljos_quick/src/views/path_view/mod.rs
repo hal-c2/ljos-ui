@@ -113,7 +113,7 @@ pub struct PathView {
     pub path: Option<ObjectId>,
     #[ljos(notify)]
     pub current_index: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub current_item: Option<ObjectId>,
     /// From 0 to the number of rows: how far the rows have moved along
     /// the path, in rows.
@@ -121,7 +121,7 @@ pub struct PathView {
     pub offset: f64,
     #[ljos(notify, object = "Component")]
     pub highlight: Option<ObjectId>,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, holds = "Item")]
     pub highlight_item: Option<ObjectId>,
     #[ljos(notify)]
     pub preferred_highlight_begin: f64,
@@ -554,14 +554,14 @@ impl PathView {
     }
 
     /// `itemAt(x, y)`: the delegate at a point of the view.
-    #[ljos(invokable, name = "itemAt")]
+    #[ljos(invokable, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, x: f64, y: f64) -> Value {
         layout::hit(cx.engine, cx.this, x, y).map_or(Value::Null, |(_, o)| Value::Object(o))
     }
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
     /// has none now.
-    #[ljos(invokable, name = "itemAtIndex")]
+    #[ljos(invokable, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)
