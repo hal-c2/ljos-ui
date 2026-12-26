@@ -29,6 +29,7 @@ mod expr;
 mod flow;
 mod interface;
 mod javascript;
+mod joined;
 mod mcp;
 mod members;
 mod messages;
@@ -488,6 +489,14 @@ struct FnCtx {
     /// where one alone is what it yields or returns (tsc's fresh unit
     /// types): `yield 2` yields `number`, `yield 1; yield 2` yields `1 | 2`.
     fresh: Vec<Ty>,
+    /// The object and array literals its returns and yields write, which
+    /// another of them may take in (`joined`).
+    literals: Vec<joined::Literal>,
+    /// Its `return []` and `yield []` where nothing says of what, and
+    /// whether each yields: tsc's `never[]`, which needs another return, or
+    /// yield, to say what it is an array of. None where nothing asks that
+    /// at the end of the body, so that each is said to have no type.
+    empties: Option<Vec<(Span, bool)>>,
     /// Whether a generator's return type is written, or wanted where it
     /// goes, which says what `next` passes in and so what a `yield` gives.
     next_typed: bool,
@@ -516,6 +525,10 @@ enum Keep {
     /// What `satisfies` is given: its own type, with a literal where one is
     /// wanted.
     Satisfies,
+    /// What stands right of `??` or `||`, where nothing but the left says
+    /// what is wanted: its own type as under `satisfies`, and it is held to
+    /// nothing, as tsc only types it by the left.
+    Hint,
     /// What a generic call reads its type parameters from: that too, with
     /// the literals where `unknown` stands for a type parameter.
     Infer,
@@ -812,6 +825,9 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// object type they make, by the module and where they start: TypeScript
     /// does not hold one to the names of the type wanted (`excess_object`).
     open: HashSet<(Option<usize>, u32)>,
+    /// What each object and array literal was last read as, by the module
+    /// and where it starts, for what joins it with another value (`joined`).
+    literal_types: HashMap<(Option<usize>, u32), Ty>,
     /// Where the optional chain being read may have ended.
     ended: Option<Ended>,
 }
@@ -896,6 +912,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             constants: HashMap::new(),
             overwritten: HashSet::new(),
             open: HashSet::new(),
+            literal_types: HashMap::new(),
             ended: None,
         }
     }
@@ -2588,6 +2605,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         recurs: false,
                         yields: None,
                         fresh: Vec::new(),
+                        literals: Vec::new(),
+                        empties: None,
                         next_typed: false,
                         bare: false,
                         returned: false,
@@ -2657,6 +2676,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         recurs: false,
                         yields: None,
                         fresh: Vec::new(),
+                        literals: Vec::new(),
+                        empties: None,
                         next_typed: false,
                         bare: false,
                         returned: false,

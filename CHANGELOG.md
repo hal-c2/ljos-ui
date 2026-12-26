@@ -22,6 +22,12 @@ The rest is in `git log`.
   `list[i] = (list[i] ?? 0) + 1`), and `[o.p] = [{ … }]` and
   `for (o.p of [{ … }])` to the keys that `o.p` has. So is a literal with
   `as const` after it, wherever it is given.
+- `ljos check` reads `said ?? {}` as TypeScript does, in a file of Ljós's API:
+  the `{}` is taken in by the type of `said`, whose keys can still be read. So
+  is each literal written beside a wider type after `||`, in `on ? a : b`, in
+  an array and in what a function returns or yields. The left side of `??` and
+  `||` types a literal or a function written as the right one (`xs ?? []`,
+  `run ?? (n => n + 1)`).
 - A type's name read as a value prints as on Qt (`QtQuick/Text`), and
   `Object.keys(Text)` is empty: a type's keys are read by their names. Only
   `Easing` and `Calendar` list theirs, as on Qt. `item[key]` gives what the type

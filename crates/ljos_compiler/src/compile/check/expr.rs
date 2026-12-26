@@ -29,6 +29,7 @@ use oxc_ast_visit::Visit;
 use super::super::past_comments;
 use super::duplicates::Twice;
 use super::flow::{Key, Targets, Writes, called_at_once};
+use super::joined::{EMPTY, is_empty_array, is_typed_by_place};
 use super::module::{Space, bases_first, is_value};
 use super::patterns::{Source, Taken};
 use super::shadow::{Between, Shadows};
@@ -715,7 +716,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .rest
                 .as_ref()
                 .is_none_or(|rest| rest.type_annotation.is_none());
-        let declared = declared_written.or(contextual.filter(|_| elaborated || !widen));
+        let declared = declared_written
+            .or(contextual.filter(|_| (elaborated || !widen) && keep != Keep::Hint));
         let soft = contextual.filter(|_| declared.is_none());
         let hint = hint.or(soft);
         // A literal returned where literals of its kind are wanted stays
@@ -805,6 +807,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 recurs: false,
                 yields: generator.then(Vec::new),
                 fresh: Vec::new(),
+                literals: Vec::new(),
+                empties: Some(Vec::new()),
                 next_typed: declared_written.is_some()
                     || called_wanted
                     || wanted.is_some_and(|ret| ret != Ty::ERROR),
@@ -876,7 +880,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         let generating = ctx.yields.is_some();
                         let fresh = ctx.fresh.clone();
                         // Only returns of its own call: it never returns.
-                        let all = checker.arena.union(returns);
+                        let all = checker.given(returns, false);
                         inferred = if generating {
                             checker.unit_widened(all, &fresh)
                         } else if widen && !keeps_literal(checker, all) {
@@ -889,7 +893,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         && let Some(yields) = &ctx.yields
                     {
                         let (yields, fresh) = (yields.clone(), ctx.fresh.clone());
-                        let yields = checker.arena.union(yields);
+                        let yields = checker.given(yields, true);
                         generated = Some(checker.unit_widened(yields, &fresh));
                     }
                 }
@@ -943,13 +947,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// that returns. An `async` generator yields what it awaits.
     fn yielded(&mut self, inner: &YieldExpression<'a>, want: Option<Ty>) -> Ty {
         let unused = self.unused_yield.take() == Some(inner.span.start);
-        let given = match &inner.argument {
-            Some(argument) => self.expr(argument, None),
-            None => Ty::UNDEFINED,
-        };
         // The innermost generator: one a `match` is lowered to is no
         // generator of its own, and passes on what its arms yield.
-        let Some(at) = self.fns.iter().rposition(|ctx| ctx.yields.is_some()) else {
+        let at = self.fns.iter().rposition(|ctx| ctx.yields.is_some());
+        let given = match &inner.argument {
+            Some(argument) => {
+                let empty = !inner.delegate && self.empty_given(argument, at, true);
+                self.one_of(argument, None, Keep::No, empty)
+            }
+            None => Ty::UNDEFINED,
+        };
+        let Some(at) = at else {
             return Ty::ERROR;
         };
         // What `next` passes in is `any` where nothing types it, which
@@ -990,10 +998,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
         } else {
             let mut fresh = Vec::new();
+            let mut literals = Vec::new();
             if let Some(argument) = &inner.argument {
                 self.fresh(argument, &mut fresh);
+                self.literals(argument, &mut literals);
             }
             self.fns[at].fresh.extend(fresh);
+            self.fns[at].literals.extend(literals);
             (given, Ty::ERROR)
         };
         let yields = if asynchronous {
@@ -4815,9 +4826,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         for of in self.arena.members(to) {
             let before = kept.len();
             for &part in &parts {
-                if self.is_within(part, of) {
+                if self.is_within(part, of, true) {
                     kept.push(part);
-                } else if self.is_within(of, part) {
+                } else if self.is_within(of, part, true) {
                     kept.push(of);
                 }
             }
@@ -4828,7 +4839,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // `extends` may.
             for &part in &parts {
                 if let Kind::Param { constraint, .. } = *self.arena.kind(part)
-                    && self.is_within(of, constraint)
+                    && self.is_within(of, constraint, true)
                 {
                     kept.push(self.arena.meet([part, of]));
                 }
@@ -4857,9 +4868,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// Whether each value of `ty` is an `of` by what `ty` says, TypeScript's
     /// subtype: it goes there, and has each member `of` has, an optional
-    /// one too, which a value that goes there may lack.
-    fn is_within(&mut self, ty: Ty, of: Ty) -> bool {
-        if !self.takes(of, ty) {
+    /// one too, which a value that goes there may lack. `strict` is
+    /// `takes_as`'s.
+    pub(super) fn is_within(&mut self, ty: Ty, of: Ty, strict: bool) -> bool {
+        if !self.takes_as(of, ty, strict) {
             return false;
         }
         let of = self.arena.object_part(of);
@@ -5834,7 +5846,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     // mutable tuple's variance holds it to its own type.
                     // A tuple of the wrong length keeps its own, said so.
                     let ty = match place_want {
-                        Some(want) if fits && keep != Keep::Infer && self.takes(want, ty) => want,
+                        Some(want)
+                            if fits
+                                && !matches!(keep, Keep::Infer | Keep::Hint)
+                                && self.takes(want, ty) =>
+                        {
+                            want
+                        }
                         _ => self.kept(ty, place_want, keep),
                     };
                     elems.push(Elem {
@@ -6113,6 +6131,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// parameters let by, as its body has them.
     pub(super) fn expr(&mut self, e: &Expression<'a>, want: Option<Ty>) -> Ty {
         let ty = self.expr_of(e, want);
+        let ty = self.made_for(ty, want);
+        self.note_literal(e, ty);
+        ty
+    }
+
+    /// `ty`, what an expression gives, where `want` is what it is written
+    /// for: a generic function that is not called is made what is wanted.
+    fn made_for(&mut self, ty: Ty, want: Option<Ty>) -> Ty {
         if self.arena.generics(ty).is_empty() {
             return ty;
         }
@@ -6205,7 +6231,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // How a function reads what it returns: `satisfies` says nothing of
         // that.
         let returned = match keep {
-            Keep::Infer => keep,
+            Keep::Infer | Keep::Hint => keep,
             Keep::No | Keep::Satisfies => Keep::No,
         };
         let constant = std::mem::take(&mut self.const_literal);
@@ -6337,6 +6363,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // empty arrays (`empty_nest`), which leaves the choice of
                 // the arrays to the others.
                 let mut nests = Vec::with_capacity(array.elements.len());
+                let mut literals = Vec::new();
+                let mixed = array.elements.iter().any(|element| {
+                    element.is_spread()
+                        || element.as_expression().is_some_and(|e| !is_empty_array(e))
+                });
                 for element in &array.elements {
                     let ty = match element {
                         ArrayExpressionElement::SpreadElement(spread) => {
@@ -6347,9 +6378,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         }
                         ArrayExpressionElement::Elision(_) => Ty::UNDEFINED,
                         _ => {
-                            self.own_literal = keep;
+                            let e = element.to_expression();
                             self.const_literal = constant;
-                            self.expr(element.to_expression(), elem_want)
+                            let ty = self.one_of(e, elem_want, keep, mixed);
+                            self.literals(e, &mut literals);
+                            ty
                         }
                     };
                     nests.push(element.as_expression().and_then(|e| self.nest_of(e, ty)));
@@ -6382,11 +6415,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 empty
                             }
                         }
-                        (None, _) => self.untyped(
-                            "[]",
-                            "write the array's type where it goes (`const xs: number[] = []`)",
-                            array.span,
-                        ),
+                        (None, _) => self.untyped("[]", EMPTY, array.span),
                     };
                 }
                 let typed = self.arena.union(
@@ -6408,9 +6437,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // given and holds an empty array's own `never[]` keeps it
                 // (`[[]]` is a `never[][]`), and the literals the elements
                 // were written with where literals are wanted (`{ tag: "a",
-                // xs: [] }`), as TypeScript does.
+                // xs: [] }`), as TypeScript does. What stands right of `??`
+                // is held to none of the arrays, which only type it.
                 let kept = own
-                    && (keep == Keep::Infer || {
+                    && (keep == Keep::Infer || (keep == Keep::Hint && !arrays.is_empty()) || {
                         let all = self.arena.union(elems.iter().copied());
                         self.holds_empty_array(all)
                     });
@@ -6449,7 +6479,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .into_iter()
                         .map(|elem| self.kept(elem, elem_want, keep))
                         .collect::<Vec<_>>();
-                    let all = self.arena.union(elems);
+                    let all = self.joined(elems, &literals);
                     return self.arena.array(all, false);
                 }
                 // What the literal is, as TypeScript says it: an empty array
@@ -6467,7 +6497,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         _ => ty,
                     })
                     .collect();
-                let all = self.arena.union(shown);
+                let all = self.joined(shown, &literals);
                 // DECISION: an array literal is a mutable array, as in
                 // TypeScript; one is a readonly one where it goes. Only the
                 // literals written in it widen: `[2 as const]` is a `2[]`.
@@ -6592,6 +6622,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     let mut optional = false;
                     if let Some((wanted, true)) = wanted
+                        && keep != Keep::Hint
                         && self.arena.has_undefined(ty)
                         && !self.arena.has_undefined(wanted)
                     {
@@ -6754,7 +6785,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                     LogicalOperator::Coalesce => self.arena.without_undefined(left),
                 };
-                let right = self.expr(&logical.right, want);
+                // With nothing wanted, the left side types a literal or a
+                // function written as the right one, and holds it to
+                // nothing, as TypeScript reads it.
+                let either = logical.operator != LogicalOperator::And;
+                let hint = (either
+                    && want.is_none()
+                    && ![Ty::ERROR, Ty::UNKNOWN, Ty::NEVER].contains(&left_part)
+                    && is_typed_by_place(&logical.right))
+                .then_some(left_part);
+                if hint.is_some() || keep == Keep::Hint {
+                    self.own_literal = Keep::Hint;
+                }
+                let right = self.expr(&logical.right, want.or(hint));
                 let ran = self.facts.split_off(mark);
                 match logical.operator {
                     LogicalOperator::And => self.facts(&logical.left, false),
@@ -6763,22 +6806,31 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 let skipped = self.facts.split_off(mark);
                 self.meet_branches(mark, vec![ran, skipped]);
-                self.arena.or(left_part, right)
+                let mut literals = Vec::new();
+                if either {
+                    self.literals(&logical.left, &mut literals);
+                    self.literals(&logical.right, &mut literals);
+                }
+                self.joined(vec![left_part, right], &literals)
             }
             Expression::ConditionalExpression(conditional) => {
                 self.test(&conditional.test, "`?:`");
                 let mark = self.facts.len();
                 self.facts(&conditional.test, true);
+                let branches = [&conditional.consequent, &conditional.alternate];
+                let mixed = !branches.iter().all(|branch| is_empty_array(branch));
                 // What `satisfies` is given may be either branch.
-                self.own_literal = keep;
-                let yes = self.expr(&conditional.consequent, want);
+                let yes = self.one_of(&conditional.consequent, want, keep, mixed);
                 let yes_ended = self.facts.split_off(mark);
                 self.facts(&conditional.test, false);
-                self.own_literal = keep;
-                let no = self.expr(&conditional.alternate, want);
+                let no = self.one_of(&conditional.alternate, want, keep, mixed);
                 let no_ended = self.facts.split_off(mark);
                 self.meet_branches(mark, vec![yes_ended, no_ended]);
-                self.arena.or(yes, no)
+                let mut literals = Vec::new();
+                for branch in branches {
+                    self.literals(branch, &mut literals);
+                }
+                self.joined(vec![yes, no], &literals)
             }
             // `(x = s.k, true)` of `s is { let k: x }`: what the `is` binds.
             Expression::AssignmentExpression(assignment)
@@ -6885,7 +6937,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 }
                                 _ => kept,
                             };
-                            (self.arena.or(left, right), right, kept)
+                            let mut literals = Vec::new();
+                            if operator != AssignmentOperator::LogicalAnd {
+                                self.literals(&assignment.right, &mut literals);
+                            }
+                            (self.joined(vec![left, right], &literals), right, kept)
                         }
                     }
                 };
@@ -7410,7 +7466,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// The member an object literal's `property` writes, and whether its
     /// key is a symbol, which `name` then spells.
-    fn literal_key(&self, property: &oxc_ast::ast::ObjectProperty<'a>) -> Option<(String, bool)> {
+    pub(super) fn literal_key(
+        &self,
+        property: &oxc_ast::ast::ObjectProperty<'a>,
+    ) -> Option<(String, bool)> {
         match &property.key {
             PropertyKey::StaticIdentifier(id) => Some((id.name.to_string(), false)),
             PropertyKey::StringLiteral(s) => Some((s.value.to_string(), false)),
@@ -11300,8 +11359,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .then(|| Span::new(start, start + "return".len() as u32));
                 let given = match &statement.argument {
                     Some(argument) => {
-                        self.own_literal = self.fns.last().map(|ctx| ctx.keep).unwrap_or_default();
-                        self.placed(keyword, |this| this.expr(argument, want))
+                        let keep = self.fns.last().map(|ctx| ctx.keep).unwrap_or_default();
+                        let at = self.fns.len().checked_sub(1);
+                        let empty = want.is_none() && self.empty_given(argument, at, false);
+                        self.placed(keyword, |this| this.one_of(argument, want, keep, empty))
                     }
                     None => Ty::UNDEFINED,
                 };
@@ -11363,8 +11424,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         ctx.fresh.extend(fresh);
                     }
                 }
+                let mut literals = Vec::new();
+                if let Some(argument) = &statement.argument {
+                    self.literals(argument, &mut literals);
+                }
                 let live = self.dead == 0;
                 if let Some(ctx) = self.fns.last_mut() {
+                    ctx.literals.extend(literals);
                     ctx.returned |= live;
                     if recurs {
                         ctx.recurs = true;
