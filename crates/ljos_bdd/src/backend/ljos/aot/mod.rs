@@ -29,6 +29,19 @@ mod k040acf0731cc9a78b1e08790;
     clippy::all,
     clippy::pedantic
 )]
+mod k04e9304bbe982a827a816084;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k0caaee82b8436deb7126eef1;
 #[allow(
     unused_mut,
@@ -432,6 +445,19 @@ mod k5eeb4a248c690706dfd98873;
     clippy::all,
     clippy::pedantic
 )]
+mod k629fd9ba18eca10b28ae4fb0;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k62a1e5a133175312529e5007;
 #[allow(
     unused_mut,
@@ -446,6 +472,19 @@ mod k62a1e5a133175312529e5007;
     clippy::pedantic
 )]
 mod k6443c3f70dcd4cadc0f846e4;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k6eb2503e8fc957d6556128c1;
 #[allow(
     unused_mut,
     unused_variables,
@@ -1060,6 +1099,7 @@ mod kfb30e91d422404f29eb19f4e;
 
 pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k040acf0731cc9a78b1e08790::FILE,
+    &k04e9304bbe982a827a816084::FILE,
     &k0caaee82b8436deb7126eef1::FILE,
     &k0d00c79a0de59f6796e6374b::FILE,
     &k0e11e3c26c79a1a01cb3d2f1::FILE,
@@ -1091,8 +1131,10 @@ pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k5771c721604a7bdadf1449b7::FILE,
     &k5e6180bcfce7334f1a32fb57::FILE,
     &k5eeb4a248c690706dfd98873::FILE,
+    &k629fd9ba18eca10b28ae4fb0::FILE,
     &k62a1e5a133175312529e5007::FILE,
     &k6443c3f70dcd4cadc0f846e4::FILE,
+    &k6eb2503e8fc957d6556128c1::FILE,
     &k6f1848ad32cdcaa916c94fb4::FILE,
     &k739213cc6ee73f62635a3a5f::FILE,
     &k74de14e8a72f6f2f8c95133f::FILE,
