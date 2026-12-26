@@ -190,6 +190,8 @@ The rest is in `git log`.
   `2020-01-02T03:04:05.000`, a `real` takes the shorter of `1e+06` and
   `1000000`, and what is not a number is `nan`. A ComboBox with no
   `textRole` shows the one field of an object that has one.
+- A `TableView` starts where its `contentY` says. It started at its first row
+  whenever that place was below it.
 - A `list<Item>` declared in QML holds Items and `null`, as on Qt. A script
   that puts an object of another type into it gets `null` there and a warning
   (`Cannot append QQmlTimer(…) to a QML list of QQuickItem*`), `push`,
