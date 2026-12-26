@@ -3,10 +3,13 @@
 //! part of one, even when the disk fills part way. What was there can be
 //! put back, so a command that writes several files can write all of them
 //! or none (`ljos migrate --write`).
+//!
+//! What a file held when its new text was worked out can be told to the
+//! text ([`Staged::over`]), which is then never put over anything else:
+//! an edit someone saved in the meantime stays.
 
 use std::{
     fs::{File, Metadata, OpenOptions},
-    hash::{DefaultHasher, Hasher as _},
     io::{Error, ErrorKind, Result},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU32, Ordering},
@@ -23,7 +26,28 @@ pub struct Staged {
     beside: Option<PathBuf>,
     /// Whether the file was there: a new one is never put over another.
     there: bool,
+    /// What the file held when it was read, where that is known.
+    over: Option<Wrote>,
     wrote: Wrote,
+}
+
+/// What is about to be done to a user's files, told before it is, so that
+/// whoever is told can undo it even if this process is stopped half way.
+#[derive(Debug, Clone, Copy)]
+pub enum Step<'a> {
+    /// Texts are about to be written in this directory, beside the files
+    /// they are for.
+    Beside(&'a Path),
+    /// A text is about to be put in its file's place. What the file holds
+    /// is kept already.
+    Placed(&'a Placed),
+    /// The file at `was` is about to be named `is`.
+    Renamed {
+        /// The name it has.
+        was: &'a Path,
+        /// The name it is given.
+        is: &'a Path,
+    },
 }
 
 impl Staged {
@@ -66,6 +90,7 @@ impl Staged {
             path,
             beside: Some(staged),
             there: there.is_some(),
+            over: None,
             wrote: Wrote::of(text.as_bytes()),
         };
         write(&staged.named, &mut file, text)?;
@@ -80,12 +105,50 @@ impl Staged {
         &self.named
     }
 
+    /// Says what the file held when it was read to work this text out, or
+    /// that there was none: the text is then put over nothing else. Without
+    /// it, whatever the file holds is replaced.
+    #[must_use]
+    pub fn over(mut self, read: Option<&str>) -> Self {
+        self.there = read.is_some();
+        self.over = read.map(|read| Wrote::of(read.as_bytes()));
+        self
+    }
+
     /// Puts the text in the file's place.
     ///
     /// # Errors
-    /// It cannot be, or a file that was not there is now. The file is then
-    /// as it was.
-    pub fn place(mut self) -> Result<Placed> {
+    /// It cannot be, a file that was not there is now, or the file holds
+    /// something else than what the text is to be put [`over`](Self::over).
+    /// The file is then as it was.
+    pub fn place(self) -> Result<Placed> {
+        self.place_noting(|_| Ok(()))
+    }
+
+    /// [`place`](Self::place), with `note` told of it once what the file
+    /// holds is kept, and before the file is touched. Where `note` fails,
+    /// the file is not touched.
+    ///
+    /// The file is compared last of all, right before it is replaced, and
+    /// what was kept is compared again after: the old file itself is kept
+    /// where the disk can, so what an editor wrote into it in between is
+    /// found there, and put back. An editor that saves by putting a file of
+    /// its own in the place, between the comparison and this one's, is not
+    /// seen: no disk offers a replacement that compares.
+    ///
+    /// # Errors
+    /// As [`place`](Self::place), or `note` fails.
+    pub fn place_noting(self, note: impl FnOnce(Step<'_>) -> Result<()>) -> Result<Placed> {
+        self.place_with(note, || ())
+    }
+
+    /// [`place_noting`](Self::place_noting), with `compared` called between
+    /// the comparison and the replacement, so a test can write there.
+    fn place_with(
+        mut self,
+        note: impl FnOnce(Step<'_>) -> Result<()>,
+        compared: impl FnOnce(),
+    ) -> Result<Placed> {
         let was = if self.there {
             Some(kept(&self.path)?)
         } else if self.path.symlink_metadata().is_ok() {
@@ -97,13 +160,25 @@ impl Staged {
             named: self.named.clone(),
             path: self.path.clone(),
             was,
-            wrote: self.wrote,
+            wrote: vec![self.wrote],
         };
         // Dropped on a failure, `placed` takes the old file's copy away.
+        note(Step::Placed(&placed))?;
+        if let Some(read) = self.over
+            && !read.is_in(&self.path)?
+        {
+            return Err(changed());
+        }
+        compared();
         if let Some(beside) = &self.beside {
             std::fs::rename(beside, &self.path)?;
         }
         self.beside = None;
+        if let (Some(read), Some(was)) = (self.over, &placed.was)
+            && !read.is_in(was)?
+        {
+            return Err(placed.undo().err().unwrap_or_else(changed));
+        }
         Ok(placed)
     }
 }
@@ -117,6 +192,11 @@ impl Drop for Staged {
     }
 }
 
+/// Why a text is not put over what a file holds by now.
+fn changed() -> Error {
+    Error::other("it was changed after it was read, and is left with that change; run this again")
+}
+
 /// A text put in a file's place, with what was there kept beside it until
 /// this is dropped.
 #[derive(Debug)]
@@ -124,10 +204,57 @@ pub struct Placed {
     named: PathBuf,
     path: PathBuf,
     was: Option<PathBuf>,
-    wrote: Wrote,
+    /// The texts put there, one after the other: the last is there now.
+    wrote: Vec<Wrote>,
 }
 
 impl Placed {
+    /// Where the file is: where a link leads.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The file what this one held is kept in, where it was there.
+    pub fn kept(&self) -> Option<&Path> {
+        self.was.as_deref()
+    }
+
+    /// The number that tells [`kept`](Self::kept) from the other files this
+    /// process made beside this one.
+    pub fn kept_as(&self) -> Option<u32> {
+        let name = self.was.as_ref()?.file_name()?.to_str()?;
+        Some(process_and_number(name)?.1)
+    }
+
+    /// What the text put there last is known by, as hexadecimal digits.
+    pub fn wrote(&self) -> String {
+        self.wrote.last().map_or_else(String::new, Wrote::digits)
+    }
+
+    /// Whether the file holds a text that was put there.
+    ///
+    /// # Errors
+    /// The file cannot be read.
+    pub fn holds(&self) -> Result<bool> {
+        self.is_ours(&self.path)
+    }
+
+    /// Whether `text` is one that was put there.
+    pub fn is_of(&self, text: &str) -> bool {
+        self.wrote.contains(&Wrote::of(text.as_bytes()))
+    }
+
+    fn is_ours(&self, path: &Path) -> Result<bool> {
+        Ok(self.wrote.contains(&Wrote::of(&std::fs::read(path)?)))
+    }
+
+    /// Takes `later` into this one where what it kept is gone: it was taken
+    /// into this one before, by the process that noted both, or never put
+    /// there.
+    pub fn and_gone(&mut self, later: &Noted) {
+        self.wrote.push(later.wrote);
+    }
+
     /// The file, as it was named.
     pub fn named(&self) -> &Path {
         &self.named
@@ -141,27 +268,32 @@ impl Placed {
     /// not hold this one's text in between: someone else wrote it then, and
     /// what they wrote is what `later` puts back.
     pub fn then(&mut self, later: Self) -> std::result::Result<(), Self> {
-        let between = later.was.as_ref().map(|was| self.wrote.is_in(was));
+        let between = later.was.as_ref().map(|was| self.is_ours(was));
         if !matches!(between, Some(Ok(true))) {
             return Err(later);
         }
-        self.wrote = later.wrote;
+        self.wrote.extend(&later.wrote);
         Ok(())
     }
 
     /// Puts back what was there: the file as it was, or none.
     ///
-    /// DECISION: a file that holds anything but the text put there was
-    /// changed since, and is left as it is. One that is gone is put back,
-    /// as nothing is lost by it. A change made while this runs, after the
-    /// file is looked at, is not seen.
+    /// DECISION: a file that holds anything but a text put there, or what it
+    /// held before, was changed since, and is left as it is. One that is
+    /// gone is put back, as nothing is lost by it. A change made while this
+    /// runs, after the file is looked at, is not seen.
     ///
     /// # Errors
     /// It cannot be, or the file was changed since; the old text is then
     /// kept where the error says.
     pub fn undo(mut self) -> Result<()> {
+        let held = self.was.as_ref().map(|was| same(was, &self.path));
+        if let Some(Ok(true)) = held {
+            // It was put back, or never replaced, and what is kept goes.
+            return Ok(());
+        }
         let was = self.was.take();
-        let undone = match (self.wrote.is_in(&self.path), &was) {
+        let undone = match (self.holds(), &was) {
             (Ok(false), _) => Err(Error::other("it was changed since it was written")),
             (Err(e), None) if e.kind() == ErrorKind::NotFound => Ok(()),
             (Err(e), _) if e.kind() != ErrorKind::NotFound => Err(e),
@@ -186,22 +318,73 @@ impl Drop for Placed {
     }
 }
 
-/// What a text put in a file's place is known by later, without keeping it:
-/// a run may put thousands there.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Wrote {
-    bytes: usize,
-    hash: u64,
+/// A text put in a file's place by a process that was stopped, as it noted
+/// it. This only says so: dropped, it takes nothing away, as what the file
+/// held may be kept nowhere else.
+#[derive(Debug)]
+pub struct Noted {
+    path: PathBuf,
+    was: Option<PathBuf>,
+    wrote: Wrote,
 }
+
+impl Noted {
+    /// One from where the file is, the process and the number of the file
+    /// what it held is kept in ([`Placed::kept_as`]), or none where there was
+    /// no file, and what the text is known by ([`Placed::wrote`]). None where
+    /// `wrote` is not of a text.
+    pub fn new(path: PathBuf, kept: Option<(u32, u32)>, wrote: &str) -> Option<Self> {
+        let wrote = Wrote::read(wrote)?;
+        let was = kept.map(|(process, number)| named_beside(&path, process, number));
+        Some(Self { path, was, wrote })
+    }
+
+    /// Where the file is.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// The file what this one held is kept in, where it was there.
+    pub fn kept(&self) -> Option<&Path> {
+        self.was.as_deref()
+    }
+
+    /// The text as this process's own, to undo: what is kept goes with it.
+    pub fn placed(self) -> Placed {
+        Placed {
+            named: self.path.clone(),
+            path: self.path,
+            was: self.was,
+            wrote: vec![self.wrote],
+        }
+    }
+}
+
+/// Whether two files hold the same.
+fn same(one: &Path, other: &Path) -> Result<bool> {
+    Ok(std::fs::read(one)? == std::fs::read(other)?)
+}
+
+/// What a text is known by later, without keeping it: a run may put
+/// thousands in place. The same in every process, as another may be the one
+/// that undoes what this one did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Wrote(u128);
 
 impl Wrote {
     fn of(text: &[u8]) -> Self {
-        let mut hasher = DefaultHasher::new();
-        hasher.write(text);
-        Self {
-            bytes: text.len(),
-            hash: hasher.finish(),
-        }
+        let mut half = [0; 16];
+        half.copy_from_slice(&blake3::hash(text).as_bytes()[..16]);
+        Self(u128::from_be_bytes(half))
+    }
+
+    fn digits(&self) -> String {
+        format!("{:032x}", self.0)
+    }
+
+    fn read(digits: &str) -> Option<Self> {
+        let whole = digits.len() == 32 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+        whole.then(|| u128::from_str_radix(digits, 16).ok().map(Self))?
     }
 
     /// Whether the file at `path` holds the text this is of.
@@ -210,7 +393,7 @@ impl Wrote {
     }
 }
 
-/// Gives the file at `is` back the name `was`, which it had.
+/// Gives the file at `is` the name `was`: back, where it had it.
 ///
 /// # Errors
 /// It cannot be, or another file has that name by now.
@@ -325,20 +508,79 @@ fn given(file: &File, there: &Metadata) -> Result<()> {
 /// where a run that was stopped left its file, or where someone put one.
 const NAMES: u32 = 1000;
 
+/// What ends the name of every file made beside another here.
+const ENDS: &str = ".ljos-staged";
+
+/// The name of the file numbered `number` that the process `process` makes
+/// beside `path`.
+fn named_beside(path: &Path, process: u32, number: u32) -> PathBuf {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.{process}.{number}{ENDS}"))
+}
+
+/// The process and the number in a name [`named_beside`] gives, or none in
+/// any other.
+fn process_and_number(name: &str) -> Option<(u32, u32)> {
+    let (rest, number) = name
+        .strip_prefix('.')?
+        .strip_suffix(ENDS)?
+        .rsplit_once('.')?;
+    let (_, process) = rest.rsplit_once('.')?;
+    Some((process.parse().ok()?, number.parse().ok()?))
+}
+
+/// The number the next file made beside another has, at the least.
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// The number from which on the files beside others in `dir` are this
+/// process's. One with its number may have run before, in a container
+/// always, and left what it kept there for someone.
+///
+/// # Errors
+/// The directory cannot be read.
+pub fn first_beside(dir: &Path) -> Result<u32> {
+    let mut first = 0;
+    for entry in std::fs::read_dir(dir)? {
+        let made = (entry?.file_name().to_str()).and_then(process_and_number);
+        if let Some((by, number)) = made
+            && by == std::process::id()
+        {
+            first = first.max(number.saturating_add(1));
+        }
+    }
+    Ok(NEXT.fetch_max(first, Ordering::Relaxed).max(first))
+}
+
+/// Takes away the files in `dir` that the process `process` made there
+/// beside others, numbered from `first` on, and did not get to take away,
+/// but for `kept`. A link by such a name is not one of them.
+pub fn sweep(dir: &Path, process: u32, first: u32, kept: &[PathBuf]) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let made = name.to_str().and_then(process_and_number);
+        if made.is_some_and(|(by, number)| by == process && number >= first)
+            && entry.file_type().is_ok_and(|kind| kind.is_file())
+            && !kept
+                .iter()
+                .any(|kept| kept.file_name() == Some(name.as_os_str()))
+        {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+}
+
 /// What `make` makes at a name of its own beside `path`, which no walk
 /// takes for a file of the project's, with that name. `make` refuses a
 /// name that is taken with [`ErrorKind::AlreadyExists`], and is then given
 /// another: what is there is not this run's to write or take away.
 fn beside<T>(path: &Path, make: impl Fn(&Path) -> Result<T>) -> Result<(PathBuf, T)> {
-    static NEXT: AtomicU32 = AtomicU32::new(0);
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
     let mut tried = 0;
     loop {
-        let new = path.with_file_name(format!(
-            ".{name}.{}.{}.ljos-staged",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        ));
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let new = named_beside(path, std::process::id(), number);
         match make(&new) {
             Ok(made) => return Ok((new, made)),
             Err(e) if e.kind() == ErrorKind::AlreadyExists && tried < NAMES => tried += 1,
@@ -634,5 +876,179 @@ mod tests {
         let failed = Staged::new(&file, "newer").unwrap_err();
         assert_eq!(failed.to_string(), "the file is read-only");
         assert_eq!(names(dir.path()), ["Link.qml", "Main.qml"]);
+    }
+
+    /// A text goes over what it was made from and nothing else: an edit
+    /// saved since stays, whenever it was, and nothing is left beside it.
+    #[test]
+    fn a_text_is_not_put_over_an_edit_saved_since_it_was_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Main.qml");
+        let write = |text: &str| std::fs::write(&file, text).unwrap();
+        let read = || std::fs::read_to_string(&file).unwrap();
+        let staged = || Staged::new(&file, "ours").unwrap().over(Some("read"));
+
+        write("read");
+        let before = staged();
+        write("edit");
+        let why = before.place().unwrap_err().to_string();
+        assert!(why.starts_with("it was changed after it was read"), "{why}");
+        assert_eq!((read().as_str(), names(dir.path()).len()), ("edit", 1));
+
+        // While the step is noted, which waits for the disk.
+        write("read");
+        let noted = staged().place_noting(|_| {
+            write("edit");
+            Ok(())
+        });
+        assert!(noted.is_err());
+        assert_eq!((read().as_str(), names(dir.path()).len()), ("edit", 1));
+
+        write("read");
+        drop(staged().place().unwrap());
+        assert_eq!((read().as_str(), names(dir.path()).len()), ("ours", 1));
+    }
+
+    /// An editor that writes in place right after the comparison writes in
+    /// the file that is kept, where the disk can keep the file itself.
+    #[cfg(unix)]
+    #[test]
+    fn an_edit_written_as_the_file_is_replaced_is_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Main.qml");
+        std::fs::write(&file, "read").unwrap();
+        if std::fs::hard_link(&file, dir.path().join("link")).is_err() {
+            return;
+        }
+        std::fs::remove_file(dir.path().join("link")).unwrap();
+        let staged = Staged::new(&file, "ours").unwrap().over(Some("read"));
+        let placed = staged.place_with(|_| Ok(()), || std::fs::write(&file, "edit").unwrap());
+        let why = placed.unwrap_err().to_string();
+        assert!(why.starts_with("it was changed after it was read"), "{why}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "edit");
+        assert_eq!(names(dir.path()), ["Main.qml"]);
+    }
+
+    /// A file that was not there when the text was made is another's.
+    #[test]
+    fn a_text_for_a_file_that_was_not_there_goes_over_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("New.lts");
+        std::fs::write(&file, "another's").unwrap();
+        let staged = Staged::new(&file, "ours").unwrap().over(None);
+        let failed = staged.place().unwrap_err();
+        assert_eq!(failed.kind(), ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "another's");
+        assert_eq!(names(dir.path()), ["New.lts"]);
+    }
+
+    /// A step that cannot be noted is not made.
+    #[test]
+    fn a_step_that_cannot_be_noted_leaves_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Main.qml");
+        std::fs::write(&file, "old").unwrap();
+        let staged = Staged::new(&file, "new").unwrap();
+        let full = staged.place_noting(|_| Err(Error::from(ErrorKind::StorageFull)));
+        assert_eq!(full.unwrap_err().kind(), ErrorKind::StorageFull);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert_eq!(names(dir.path()), ["Main.qml"]);
+    }
+
+    /// Another process puts a file back from what the one that was stopped
+    /// noted of it, whether it had got to replace it or not.
+    #[test]
+    fn a_text_put_in_place_is_undone_from_what_was_noted_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (file, new) = (dir.path().join("Main.qml"), dir.path().join("New.ts"));
+        let noted = |placed: &Placed| {
+            let kept = placed.kept_as().map(|number| (std::process::id(), number));
+            Noted::new(placed.path().to_owned(), kept, &placed.wrote()).unwrap()
+        };
+        std::fs::write(&file, "old").unwrap();
+        for path in [&file, &new] {
+            let placed = Staged::new(path, "ours").unwrap().place().unwrap();
+            // One that is only read takes nothing away.
+            drop(noted(&placed));
+            assert!(placed.kept().is_none_or(Path::exists));
+            let again = noted(&placed).placed();
+            assert_eq!(again.kept(), placed.kept());
+            // Stopped, a process drops nothing.
+            std::mem::forget(placed);
+            again.undo().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert_eq!(names(dir.path()), ["Main.qml"]);
+
+        // Stopped right after the step was noted, before it was made.
+        for path in [&file, &new] {
+            let mut before = None;
+            let staged = Staged::new(path, "ours").unwrap();
+            let stopped = staged.place_noting(|step| {
+                if let Step::Placed(placed) = step {
+                    let kept = noted(placed);
+                    if let Some(was) = kept.kept() {
+                        std::fs::copy(was, dir.path().join("kept")).unwrap();
+                    }
+                    before = Some(kept);
+                }
+                Err(Error::other("stopped"))
+            });
+            assert!(stopped.is_err());
+            let before = before.unwrap();
+            if let Some(was) = before.kept() {
+                std::fs::rename(dir.path().join("kept"), was).unwrap();
+            }
+            before.placed().undo().unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        assert_eq!(names(dir.path()), ["Main.qml"]);
+        assert!(Noted::new(file, None, "no text's").is_none());
+    }
+
+    /// Only what a stopped process left is swept: not what is kept for
+    /// someone, another process's, an earlier run's, or a link.
+    #[test]
+    fn a_sweep_takes_only_what_the_run_left() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let left = [
+            ".Main.qml.7.3.ljos-staged",
+            ".Main.qml.7.12.ljos-staged",
+            ".Kept.qml.7.4.ljos-staged",
+            ".Main.qml.7.2.ljos-staged",
+            ".Main.qml.17.3.ljos-staged",
+            "Main.qml.7.3.ljos-staged",
+            ".7.3.ljos-staged",
+            "Main.qml",
+        ];
+        for name in left {
+            std::fs::write(at(name), "").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("Main.qml", at(".Link.qml.7.5.ljos-staged")).unwrap();
+        let before = names(dir.path());
+        sweep(dir.path(), 7, 3, &[at(left[2])]);
+        let gone: Vec<_> = (before.into_iter())
+            .filter(|name| at(name).symlink_metadata().is_err())
+            .collect();
+        assert_eq!(gone, [left[1], left[0]]);
+    }
+
+    /// A process with the number of one that ran before writes under none of
+    /// the names that one left, so what is swept as its own is.
+    #[test]
+    fn a_directory_s_first_number_is_past_those_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = std::process::id();
+        let name = format!(".Main.qml.{own}.900000.ljos-staged");
+        std::fs::write(dir.path().join(name), "").unwrap();
+        std::fs::write(dir.path().join(".Main.qml.0.990000.ljos-staged"), "").unwrap();
+        let first = first_beside(dir.path()).unwrap();
+        assert!((900_001..990_000).contains(&first), "{first}");
+        let staged = Staged::new(&dir.path().join("Main.qml"), "").unwrap();
+        let made = staged.beside.as_ref().unwrap().file_name().unwrap();
+        let (_, number) = process_and_number(made.to_str().unwrap()).unwrap();
+        assert!(number >= first, "{number} < {first}");
     }
 }
