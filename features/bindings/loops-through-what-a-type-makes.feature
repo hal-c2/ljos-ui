@@ -344,6 +344,143 @@ Feature: Binding loops through what a type makes of the value
       Then the log has a warning matching "Binding loop detected for property .spacing."
       And the log has no warning matching "re-ran"
 
+  Rule: A loop through a size keeps what the binding the change came to first gave
+
+    # "wwwwwwwwwwww" is wide, for which the text is "w", which is narrow, for
+    # which it is wide again: no round of it is the last.
+
+    @qt-parity
+    Scenario Outline: The text of a <type> swings with the width it takes
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          <type> {
+            objectName: "v"
+            property bool on: false
+            text: on ? (<width> > 60 ? "w" : "wwwwwwwwwwww") : "no"
+          }
+        }
+        """
+      When the property "on" of "v" is set to true
+      Then the property "text" of "v" is "wwwwwwwwwwww"
+      And the log has a warning matching "QML (QQuick)?<type>.?: Binding loop detected for property .text."
+      When the property "on" of "v" is set to false
+      Then the property "text" of "v" is "no"
+
+      Examples:
+        | type       | width                |
+        | Text       | implicitWidth        |
+        | Label      | implicitWidth        |
+        | CheckBox   | implicitWidth        |
+        | Button     | implicitContentWidth |
+        | ToolButton | implicitContentWidth |
+
+    @qt-parity
+    Scenario: The text of a Button swings through a property of its parent
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property bool on: false
+          property string said: on ? (b.implicitContentWidth > 60 ? "w" : "wwwwwwwwwwww") : "no"
+          Button { id: b; objectName: "b"; text: parent.said }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "said" of "root" is "wwwwwwwwwwww"
+      And the property "text" of "b" is "wwwwwwwwwwww"
+      And the log has a warning matching "Binding loop detected for property .said."
+
+    @qt-parity
+    Scenario: A swing through two properties that starts with the first
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property bool on: false
+          property string a: on ? (t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww") : "w"
+          property string b: a
+          Text { id: t; objectName: "t"; text: parent.b }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "a" of "root" is "wwwwwwwwwwww"
+      And the property "b" of "root" is "wwwwwwwwwwww"
+      And the property "text" of "t" is "wwwwwwwwwwww"
+      And the log has a warning matching "Binding loop detected for property .a."
+
+    @qt-parity
+    Scenario: A swing through two properties that starts with the second
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string more: ""
+          property string a: t.implicitWidth > 60 ? "w" : "ww"
+          property string b: a + more
+          Text { id: t; objectName: "t"; text: parent.b }
+        }
+        """
+      Then the property "b" of "root" is "ww"
+      And the log has no warnings
+      When the property "more" of "root" is set to "mmmmmmmmmmmm"
+      Then the property "b" of "root" is "wwmmmmmmmmmmmm"
+      And the property "a" of "root" is "w"
+      And the property "text" of "t" is "wwmmmmmmmmmmmm"
+      And the log has a warning matching "Binding loop detected for property .b."
+
+    @qt-parity
+    Scenario Outline: A swing starts when "<name>" is given its binding
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property real wide: t.implicitWidth
+          property string a: <a>
+          property string b: <b>
+          Text { id: t; objectName: "t"; text: parent.b }
+        }
+        """
+      When the property "<name>" of "root" is bound to "<expr>"
+      Then the property "a" of "root" is "<a then>"
+      And the property "b" of "root" is "<b then>"
+      And the property "text" of "t" is "<b then>"
+      And the log has a warning matching "Binding loop detected for property .<name>."
+
+      Examples:
+        | name | a                         | b    | expr                                | a then       | b then         |
+        | a    | "no"                      | a    | wide > 60 ? 'w' : 'wwwwwwwwwwww'    | wwwwwwwwwwww | wwwwwwwwwwww   |
+        | b    | wide > 60 ? "w" : "ww"    | "no" | a + 'mmmmmmmmmmmm'                  | w            | wwmmmmmmmmmmmm |
+
+    @qt-parity
+    Scenario Outline: A swing two properties are made with, "<first>" declared first
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string <first>: <first is>
+          property string <second>: <second is>
+          Text { id: t; objectName: "t"; text: parent.b }
+        }
+        """
+      Then the property "a" of "root" is "w"
+      And the property "b" of "root" is "w"
+      And the property "text" of "t" is "w"
+      And the log has a warning matching "Binding loop detected for property .a."
+
+      Examples:
+        | first | first is                                    | second | second is                                   |
+        | a     | t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww" | b      | a                                           |
+        | b     | a                                           | a      | t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww" |
+
   Rule: What settles by itself is no loop
 
     @qt-parity
@@ -401,4 +538,33 @@ Feature: Binding loops through what a type makes of the value
         """
       When the property "rows" of "root" is set to 3
       Then the property "shown" of "root" is 3
+      And the log has no warnings
+
+    # Qt stops at the second round, warns, and leaves "ww".
+    @qt-diverges
+    Scenario Outline: The text of a <type> comes to rest after some rounds
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          <type> { objectName: "v"; text: "w".repeat(Math.min(5, Math.floor(<width> / 8) + 1)) }
+        }
+        """
+      Then the property "text" of "v" is "wwwww"
+      And the log has no warnings
+
+      Examples:
+        | type   | width                |
+        | Text   | implicitWidth        |
+        | Button | implicitContentWidth |
+
+    @qt-parity
+    Scenario: A text whose width gives it the text it has
+      Given the QML:
+        """qml
+        import QtQuick
+        Text { objectName: "v"; text: implicitWidth > 1000 ? "long" : "short" }
+        """
+      Then the property "text" of "v" is "short"
       And the log has no warnings
