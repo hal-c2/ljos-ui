@@ -2095,7 +2095,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.refuse_member(receiver, name, named) {
             return Ty::ERROR;
         }
+        if self.arena.is_never(receiver) {
+            return self.member_of_never(name, named, object.span());
+        }
         self.member_named(receiver, name, named, Some(object))
+    }
+
+    /// The member `name`, written at `at`, of the `never` written at
+    /// `object`, which has none (tsc's TS2339). What a `match` or an `is`
+    /// reads to tell a value by is let by, as nobody wrote it: the name is
+    /// the pattern's, but the `.` before it is not.
+    fn member_of_never(&mut self, name: &str, at: Span, object: Span) -> Ty {
+        if self.desugared(at.start) || self.desugared(object.start) || self.desugared(object.end) {
+            return Ty::ERROR;
+        }
+        let fix = format!("`{}` is never: no value is of its type", self.text(object));
+        self.untyped(name, &fix, at)
     }
 
     /// The member `name`, written at `at`, of a value of type `receiver`,
@@ -2682,7 +2697,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 span,
             );
         }
-        self.arena.without_undefined(value)
+        match self.arena.without_undefined(value) {
+            // Said already: what is read of it is not said to be never too.
+            left if self.arena.is_never(left) => Ty::ERROR,
+            left => left,
+        }
     }
 
     /// `object[index]`, written at `span` with the key at `key`; `reads` is
@@ -2751,6 +2770,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         reads: &mut Reads,
         refused: &mut bool,
     ) -> Ty {
+        // tsc lets any key of a `never` by, and gives `never` for it.
+        if self.arena.is_never(object) {
+            return Ty::NEVER;
+        }
         let parts = self.arena.members(object);
         if let Some(fix) = self.key_misfit(&parts, index) {
             if !*refused {
@@ -3450,6 +3473,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let callee = self.written_arguments(callee, call.type_arguments.as_deref(), call.span);
         if let Some((object, name)) = receiver {
             self.task_call(object, name, call);
+        }
+        if self.arena.is_never(callee) {
+            self.loose_args(&call.arguments);
+            let at = call.callee.span();
+            // A `match`'s own call, of what is left once no arm is.
+            if self.desugared(at.start) {
+                return Ty::ERROR;
+            }
+            let callee = self.text(at);
+            return self.untyped(callee, "it is never: no value is of its type", at);
         }
         let sends = receiver.is_some_and(|(object, name)| self.worker_sends(object, name));
         match self.arena.kind(callee).clone() {
@@ -5154,10 +5187,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// What `...ty` gives one by one (`iterated`). What the checker does not
     /// see into is let by.
     fn spread_elem(&mut self, ty: Ty) -> Ty {
-        let ty = self.arena.base(ty);
-        if ty == Ty::NEVER {
+        if self.arena.is_never(ty) {
             return Ty::ERROR;
         }
+        let ty = self.arena.base(ty);
         match self.iterated(ty) {
             Items::Of(items) => items,
             Items::Error => Ty::ERROR,
@@ -5696,7 +5729,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             match element {
                 ArrayExpressionElement::SpreadElement(spread) => {
                     let ty = self.expr(&spread.argument, None);
-                    self.no_iterator("`...`", ty, false, spread.argument.span());
+                    self.no_items(ty, spread);
                     match self.arena.kind(ty) {
                         Kind::Tuple(tuple) => elems.extend(tuple.elems.iter().copied()),
                         _ => {
@@ -5849,6 +5882,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
     }
 
+    /// `no_iterator`, of what an array literal spreads, which tsc lets be
+    /// `never` there and nowhere else.
+    fn no_items(&mut self, given: Ty, spread: &SpreadElement<'a>) {
+        if !self.arena.is_never(given) {
+            self.no_iterator("`...`", given, false, spread.argument.span());
+        }
+    }
+
     /// Reports `given`, which `what` goes over at `span`, where a part of
     /// it has no iterator: TypeScript's TS2488, and TS2504 where it is
     /// gone over `asynchronous`ly (`for await`, an async generator's
@@ -5859,7 +5900,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// gone over asynchronously. What else the checker does not see into is
     /// let by.
     fn no_iterator(&mut self, what: &str, given: Ty, asynchronous: bool, span: Span) {
-        let mut none = false;
+        let mut none = self.arena.is_never(given);
         let mut stepped = false;
         for part in self.arena.members(given) {
             match self.arena.kind(self.arena.base(part)) {
@@ -6220,7 +6261,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         ArrayExpressionElement::SpreadElement(spread) => {
                             self.const_literal = constant;
                             let ty = self.expr(&spread.argument, want);
-                            self.no_iterator("`...`", ty, false, spread.argument.span());
+                            self.no_items(ty, spread);
                             self.spread_elem(ty)
                         }
                         ArrayExpressionElement::Elision(_) => Ty::UNDEFINED,
@@ -8235,6 +8276,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 {
                     return None;
                 }
+                if self.arena.is_never(object) {
+                    self.member_of_never(name, named, m.object.span());
+                    return None;
+                }
                 let value = match write {
                     Writing::Value(value) => Some(value),
                     Writing::Taken | Writing::Change => None,
@@ -8455,6 +8500,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// readonly index signature at the target, as tsc says them (TS2540,
     /// TS2542).
     fn write_member(&mut self, object: Ty, name: &str, span: Span, whole: Span) -> bool {
+        // It has no member to be readonly, which `member_of_never` says.
+        if self.arena.is_never(object) {
+            return false;
+        }
         let mut at = None;
         for part in self.arena.members(object) {
             match self.write_of(part, name) {
@@ -8552,6 +8601,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// at `span`: whether it is a readonly array or a string, which is
     /// reported.
     fn write_index(&mut self, object: Ty, index: Ty, span: Span) -> bool {
+        if self.arena.is_never(object) {
+            return false;
+        }
         // A name writes a member, which is held to the member it is; what
         // else the key may be writes an element.
         let elements: Vec<Ty> = self
@@ -8602,6 +8654,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// term.
     fn index_writes(&self, object: Ty, index: Ty) -> Vec<Ty> {
         let mut values: Vec<Ty> = Vec::new();
+        if self.arena.is_never(object) {
+            return values;
+        }
         for part in self.arena.members(object) {
             let kind = self.arena.kind(part);
             let (Some((fields, ..)), Some(keyed)) = (kind.shape(), kind.keyed()) else {
@@ -8642,6 +8697,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// is reported, a member at the key and an index signature at the
     /// target, as tsc says them (TS2540, TS2542).
     fn write_key(&mut self, object: Ty, index: Ty, key: Span, span: Span) -> bool {
+        if self.arena.is_never(object) {
+            return false;
+        }
         let index = self.known_key(object, index);
         let keys = self.arena.members(index);
         let number = self.arena.is_number(index);
@@ -8799,6 +8857,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     fn place_member(&mut self, object: Ty, name: &str, key: Option<Key>) -> Option<Place> {
+        // Nothing is wanted of what is written to a `never`.
+        if self.arena.is_never(object) {
+            return None;
+        }
         // A member of a QML object is said in QML's words; of anything
         // else, in TypeScript's.
         if let Kind::Object(o) = *self.arena.kind(object) {
@@ -9466,6 +9528,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     ) {
         match target {
             AssignmentTarget::ArrayAssignmentTarget(array) => {
+                self.no_iterator("`[…]`", given, false, array.span);
                 for (at, element) in array.elements.iter().enumerate() {
                     let Some(element) = element else {
                         continue;
@@ -9797,6 +9860,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     held.push(Ty::STRING);
                     lacks = true;
                 }
+                _ if self.arena.is_never(part) => held.push(Ty::ERROR),
                 _ => {
                     let elem = self.arena.elem_of(part);
                     held.push(elem.map_or(Ty::ERROR, |(elem, _)| elem));
@@ -9814,6 +9878,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// past `from` elements: an array of its own, `readonly` where it is one
     /// of no known length.
     fn rest_from(&mut self, ty: Ty, from: usize, readonly: bool) -> Ty {
+        if self.arena.is_never(ty) {
+            return Ty::ERROR;
+        }
         let Kind::Tuple(tuple) = self.arena.kind(ty) else {
             let mut elems = Vec::new();
             for part in self.arena.members(ty) {
@@ -10546,6 +10613,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
             }
             BindingPattern::ArrayPattern(array) => {
+                self.no_iterator("`[…]`", ty, false, array.span);
                 for (at, element) in array.elements.iter().enumerate() {
                     let Some(element) = element else {
                         continue;
@@ -10925,6 +10993,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.no_iterator(what, over, statement.r#await, span);
                 let base = self.arena.base(over);
                 let elem = match *self.arena.kind(self.arena.as_array(base)) {
+                    _ if self.arena.is_never(over) => Ty::ERROR,
                     Kind::Array { elem, .. } => elem,
                     Kind::String | Kind::Str(_) | Kind::Template(_) => Ty::STRING,
                     // `for await` takes what either kind yields.
@@ -10936,7 +11005,6 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Kind::Record(_) | Kind::Indexed(_) => {
                         self.iterable_items(base, statement.r#await)
                     }
-                    Kind::Never => Ty::ERROR,
                     _ => match self.iterated(over) {
                         Items::Of(items) => items,
                         Items::Error | Items::Not => Ty::ERROR,
