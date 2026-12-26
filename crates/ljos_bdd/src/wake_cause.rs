@@ -657,13 +657,15 @@ pub fn threads_woke(
 /// How many of the lines an application wrote a failure shows.
 const LINES_SHOWN: usize = 10;
 
-/// What the application wrote to its errors, in words for a check's
-/// failure. A line of its log wakes the thread that writes them
-/// (`ljos-stderr`), so the line is why, and says what the application was
-/// at: a turn that took too long, a warning of the scene's.
+/// The lines received from the application's errors since the counting
+/// began, in words for a check's failure. A line of its log wakes the thread
+/// that writes them (`ljos-stderr`), so the line is why, and says what the
+/// application was at: a turn that took too long, a warning of the scene's.
+/// One written just before the counting may be received only after it.
 pub fn said_written(lines: &[impl AsRef<str>]) -> String {
     if lines.is_empty() {
-        return "the application wrote nothing to its errors".to_owned();
+        return "nothing was received from the application's errors since the counting began"
+            .to_owned();
     }
     let shown: Vec<String> = lines
         .iter()
@@ -675,7 +677,7 @@ pub fn said_written(lines: &[impl AsRef<str>]) -> String {
         more => format!(" and {more} more"),
     };
     format!(
-        "the application wrote to its errors: {}{more}",
+        "received from the application's errors since the counting began: {}{more}",
         shown.join(", ")
     )
 }
@@ -710,11 +712,11 @@ mod tests {
     fn what_an_application_wrote_is_shown_line_by_line_up_to_a_bound() {
         assert_eq!(
             said_written(&[] as &[&str]),
-            "the application wrote nothing to its errors"
+            "nothing was received from the application's errors since the counting began"
         );
         assert_eq!(
             said_written(&["warn: a slow turn", "warn: another"]),
-            r#"the application wrote to its errors: "warn: a slow turn", "warn: another""#
+            r#"received from the application's errors since the counting began: "warn: a slow turn", "warn: another""#
         );
         let lines: Vec<String> = (0..LINES_SHOWN + 2).map(|n| n.to_string()).collect();
         let said = said_written(&lines);

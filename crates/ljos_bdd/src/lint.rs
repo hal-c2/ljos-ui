@@ -142,11 +142,13 @@ impl StandInCargo {
 /// line of each. The reason is a comment on the lines right above what is
 /// tagged, or above the `Rule` it is in, which may give one for all of its
 /// scenarios. A `Feature`'s may also be in the comment the file starts with,
-/// where the sources and the Qt version alone are none.
+/// where the sources and the Qt version alone are none. A `#` with nothing
+/// after it is none anywhere.
 fn unexplained_divergences(text: &str) -> Vec<usize> {
     let mut out = Vec::new();
     let mut in_doc = false;
     let mut before_feature = true;
+    let mut in_sources = false;
     let mut rule_explained = false;
     // The comments and tags right above the line that is read.
     let mut explained = false;
@@ -159,13 +161,14 @@ fn unexplained_divergences(text: &str) -> Vec<usize> {
         if in_doc {
             continue;
         }
+        // The sources are a list set in under `# Sources:`, which ends at the
+        // first line that is not: what is set in elsewhere is text.
+        let after_source = std::mem::take(&mut in_sources);
         if let Some(comment) = line.strip_prefix('#') {
-            // The sources are a list, set in under `# Sources:`.
-            explained |= !(before_feature
-                && (comment.starts_with("  ")
-                    || comment.trim().is_empty()
-                    || comment.starts_with(" Sources:")
-                    || comment.starts_with(" Verified on")));
+            in_sources = before_feature && comment.starts_with(" Sources:")
+                || after_source && comment.starts_with("  ");
+            let version = before_feature && comment.starts_with(" Verified on");
+            explained |= !(comment.is_empty() || in_sources || version);
         } else if line.starts_with('@') {
             if line.split_whitespace().any(|t| t == "@qt-diverges") {
                 tagged = Some(i + 1);
@@ -522,6 +525,30 @@ mod tests {
         // lines or not, but the sources say nothing about it.
         assert_eq!(at("\n@qt-diverges\nFeature: F\n"), [6]);
         assert_eq!(at("# Qt does not.\n\n@qt-diverges\nFeature: F\n"), none);
+        let header =
+            |text: &str| unexplained_divergences(&format!("{text}@qt-diverges\nFeature: F\n"));
+        assert_eq!(
+            header("# Sources:\n#   https://a/\n#   https://b/\n# Verified on Qt 6.11.2.\n"),
+            [5]
+        );
+        // However far the reason is set in: only what is under `Sources:` is
+        // a source, up to the first line that is not.
+        assert_eq!(header("#  Qt does not.\n"), none);
+        assert_eq!(at("#   Qt does not.\n@qt-diverges\nFeature: F\n"), none);
+        assert_eq!(
+            header("# Sources:\n#   https://a/\n\n#   Qt does not.\n"),
+            none
+        );
+        // A `#` alone says nothing, whatever it is above.
+        assert_eq!(header("#\n"), [2]);
+        assert_eq!(
+            at("\nFeature: F\n\n  #\n  @qt-diverges\n  Scenario: s\n"),
+            [9]
+        );
+        assert_eq!(
+            at("\nFeature: F\n\n  #\n  Rule: a\n    @qt-diverges\n    Scenario: s\n"),
+            [10]
+        );
         // What a doc string holds is no tag.
         assert_eq!(
             at("\nFeature: F\n  Scenario: s\n    \"\"\"\n    @qt-diverges\n    \"\"\"\n"),

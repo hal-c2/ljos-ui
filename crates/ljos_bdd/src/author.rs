@@ -501,8 +501,8 @@ struct App {
     wakes_counted_at: Option<Counting>,
     /// Where the desktop's bus watch was when the wakes were counted.
     bus_from: Option<wake_cause::Mark>,
-    /// How many lines it had written to its errors when the wakes were
-    /// counted.
+    /// How many lines of its errors had been received when the wakes were
+    /// counted: one it wrote just before may come only after.
     errors_from: usize,
     /// The token file its inspector wrote.
     token_file: PathBuf,
@@ -2015,7 +2015,7 @@ impl Slot {
     /// Why the threads other than the main one woke since the wakes were
     /// counted, as far as can be told from outside: each with what it
     /// sleeps in now, what the session bus sent the application, and what
-    /// the application wrote to its errors.
+    /// was received from the application's errors.
     /// Read only when a check failed, so that asking costs the scenario
     /// nothing otherwise.
     pub fn wakes_explained(&mut self, skip: impl Fn(&str) -> bool) -> String {
