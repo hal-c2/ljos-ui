@@ -383,10 +383,20 @@ impl Reporter {
     }
 
     /// A failure that belongs to no function that ran: a file that could
-    /// not be compiled, a test case that never became ready.
-    pub(crate) fn failure(&mut self, case: &str, function: &str, message: Message) {
+    /// not be compiled, a test case that never became ready. `note` is what
+    /// may have been why.
+    pub(crate) fn failure(
+        &mut self,
+        case: &str,
+        function: &str,
+        message: Message,
+        note: Option<Message>,
+    ) {
         self.begin(case, function, None);
         self.say(message);
+        if let Some(note) = note {
+            self.say(note);
+        }
         self.end();
     }
 

@@ -84,6 +84,22 @@ pub(crate) struct Uncaught {
     pub(crate) place: Option<(String, u32)>,
 }
 
+/// What [`Host::advance_to_next`] came to, and whether a Worker was still
+/// at work after the time it was given.
+pub(crate) enum Next {
+    /// Something was due, or what was waited for holds.
+    Came { working: bool },
+    /// Nothing is due any more.
+    Nothing { working: bool },
+}
+
+/// What a check that fails after a wait of `ms` says when a Worker was
+/// still at work then.
+pub(crate) fn still_at_work(ms: u64) -> Message {
+    let said = format!("A Worker was still at work after the {ms} ms waited");
+    Message::new(MessageKind::Note, said)
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     reporter: Option<Rc<RefCell<Reporter>>>,
@@ -256,6 +272,9 @@ impl Host {
         let clock = self.clock()?;
         let mut advance = Advance::new(&*clock, ms).map_err(drive_error)?;
         let (started, most) = (Instant::now(), Duration::from_millis(ms));
+        // Told of the wait once it is over: what `done` checks as it runs is
+        // no check after it.
+        let mut outrun = None;
         self.state.borrow_mut().outrun = None;
         self.settle(engine)?;
         self.finish_promised(engine)?;
@@ -264,7 +283,7 @@ impl Host {
             if advance.next(engine, wake, None).is_some() {
                 let left = most.saturating_sub(started.elapsed());
                 let ran = self.let_workers_run(engine, left, done)?;
-                self.state.borrow_mut().outrun = (ran == WorkerTime::StillAtWork).then_some(ms);
+                outrun = (ran == WorkerTime::StillAtWork).then_some(ms);
                 if ran == WorkerTime::Done {
                     return Ok(true);
                 }
@@ -275,6 +294,7 @@ impl Host {
                 .stop(engine, &*clock, wake, None)
                 .map_err(drive_error)?;
             if stop.is_none() {
+                self.state.borrow_mut().outrun = outrun;
                 return Ok(false);
             }
             self.finish_promised(engine)?;
@@ -346,8 +366,7 @@ impl Host {
             (None, false) => {
                 self.say(engine, failure().at(place));
                 if let Some(ms) = outrun {
-                    let said = format!("A Worker was still at work after the {ms} ms waited");
-                    self.say(engine, Message::new(MessageKind::Note, said));
+                    self.say(engine, still_at_work(ms));
                 }
                 Err(EngineError::from(FAIL_MARKER))
             }
@@ -625,30 +644,31 @@ impl Host {
     /// Lets the application's time pass up to the next thing that is due:
     /// a timer, a frame of an animation. The Workers are given the real
     /// time until then first, `most` when nothing is due, and `done` may
-    /// come to hold with what they say. `false` when nothing is due and it
-    /// does not.
+    /// come to hold with what they say.
     pub(crate) fn advance_to_next(
         &self,
         engine: &Engine,
         most: Duration,
         done: &mut dyn FnMut() -> Result<bool, EngineError>,
-    ) -> Result<bool, EngineError> {
+    ) -> Result<Next, EngineError> {
         let clock = self.clock()?;
         self.finish_promised(engine)?;
         let budget = self
             .next_due(engine)?
             .map_or(most, |due| due.saturating_since(clock.now()).min(most));
-        if self.let_workers_run(engine, budget, done)? == WorkerTime::Done {
-            return Ok(true);
+        let ran = self.let_workers_run(engine, budget, done)?;
+        if ran == WorkerTime::Done {
+            return Ok(Next::Came { working: false });
         }
+        let working = ran == WorkerTime::StillAtWork;
         let Some(next) = self.next_due(engine)? else {
-            return Ok(false);
+            return Ok(Next::Nothing { working });
         };
         clock.set(next);
         engine.advance_timers(clock.now());
         self.settle(engine)?;
         self.finish_promised(engine)?;
-        Ok(true)
+        Ok(Next::Came { working })
     }
 
     /// When the next timer fires or the scene wants its next frame.
