@@ -117,6 +117,13 @@ const ZOOM_MAX: f64 = 5.0;
 pub struct WebEngineView {
     #[ljos(base)]
     pub item: Item,
+    /// The address of the page, and where the view is told to go.
+    ///
+    /// Check an address that comes from outside the program before giving
+    /// it to `url`: one that begins with `javascript:` is a script, and it
+    /// runs in the page shown, with all that page may do. As on Qt it is no
+    /// navigation, so `navigationRequested` is not asked for it and cannot
+    /// refuse it.
     #[ljos(notify, write = Self::take_url, given = Self::url_given)]
     pub url: Url,
     #[ljos(notify, readonly)]

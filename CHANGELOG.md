@@ -5,6 +5,10 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- A `javascript:` address given to `WebEngineView`'s `url` runs in the page
+  shown and no longer goes through `navigationRequested`, as on Qt. A handler
+  that refused such an address there is not asked any more: check an address
+  from outside before giving it to `url`.
 - `RuntimeLoader` is a type of `QtQuick3D.AssetUtils`, as on Qt, and no
   longer of `QtQuick3D`: a file that names it writes
   `import QtQuick3D.AssetUtils`.
