@@ -130,6 +130,53 @@ Feature: Where the statements at the top of a file end
         | Two pragmas with nothing between      | pragma Strict pragma ComponentBehavior: Bound\nimport QtQuick\nItem {} | 1 |
         | A second `;`                          | import QtQuick;; Item {}                                           | 1    |
 
+  Rule: A behavior is said in one pragma
+
+    Scenario Outline: A second pragma <behavior> is refused, as <first> and then <second>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string made
+          Component.onCompleted: {
+            try {
+              Qt.createQmlObject("pragma <behavior>: <first>\npragma <behavior>: <second>\nimport QtQuick\nItem {}", root)
+              made = "made"
+            } catch (error) {
+              const said = error.qmlErrors[0]
+              made = "line " + said.lineNumber + ": " + said.message
+            }
+          }
+        }
+        """
+      Then the property "made" of "root" is "line 2: Multiple <what> pragmas found"
+
+      Examples:
+        | behavior                   | first            | second           | what                          |
+        | ValueTypeBehavior          | Addressable      | Inaddressable    | value type behavior           |
+        | ValueTypeBehavior          | Inaddressable    | Addressable      | value type behavior           |
+        | ValueTypeBehavior          | Copy             | Addressable      | value type behavior           |
+        | ValueTypeBehavior          | Addressable      | Copy             | value type behavior           |
+        | ValueTypeBehavior          | Addressable      | Addressable      | value type behavior           |
+        | ComponentBehavior          | Unbound          | Bound            | component behavior            |
+        | FunctionSignatureBehavior  | Ignored          | Enforced         | function signature behavior   |
+        | ListPropertyAssignBehavior | Append           | Replace          | list property assign behavior |
+        | NativeMethodBehavior       | AcceptThisObject | RejectThisObject | native method behavior        |
+
+    Scenario: Another pragma may be said twice
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int made: Qt.createQmlObject("pragma Strict\npragma Strict\npragma Translator: A\npragma Translator: B\nimport QtQuick\nItem { width: 3 }", root).width
+        }
+        """
+      Then the property "made" of "root" is 3
+
   Rule: A version is one number or two, each below 255
 
     Scenario Outline: The version <version> is refused
