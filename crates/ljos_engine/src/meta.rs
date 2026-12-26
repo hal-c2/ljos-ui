@@ -549,10 +549,11 @@ pub struct MetaObject {
     /// All properties, inherited first. Each is shared with the types
     /// that inherit it, so a derived type copies a pointer per inherited
     /// member rather than the member: across every registered type the
-    /// copies were most of the type registry's memory.
+    /// copies were most of the type registry's memory. So are the signals,
+    /// methods and enums.
     pub properties: Vec<Arc<PropertyInfo>>,
     pub signals: Vec<Arc<SignalInfo>>,
-    pub methods: Vec<MethodInfo>,
+    pub methods: Vec<Arc<MethodInfo>>,
     /// Where this type's own entries start in each table.
     pub property_offset: u32,
     pub signal_offset: u32,
@@ -568,7 +569,7 @@ pub struct MetaObject {
     /// first.
     pub on_complete: Option<CompleteThunk>,
     /// Enums, inherited first.
-    pub enums: Vec<EnumInfo>,
+    pub enums: Vec<Arc<EnumInfo>>,
     /// Where this type's own `required property` declarations are
     /// written: `url:line:column: `, by property index.
     pub required_at: Vec<(PropIndex, Atom)>,
@@ -1040,7 +1041,7 @@ impl MetaObject {
     }
 
     pub fn method(&self, i: MethodIndex) -> Option<&MethodInfo> {
-        self.methods.get(i.0 as usize)
+        self.methods.get(i.0 as usize).map(Arc::as_ref)
     }
 
     /// The type's own properties, without inherited ones.
@@ -1052,7 +1053,7 @@ impl MetaObject {
         &self.signals[self.signal_offset as usize..]
     }
 
-    pub fn own_methods(&self) -> &[MethodInfo] {
+    pub fn own_methods(&self) -> &[Arc<MethodInfo>] {
         &self.methods[self.method_offset as usize..]
     }
 
@@ -1184,7 +1185,8 @@ impl MetaObject {
     /// The enum called `name`, the type's own or an inherited one. Later
     /// wins.
     pub fn enumeration(&self, name: &str) -> Option<&EnumInfo> {
-        self.enums.iter().rev().find(|e| e.name == name)
+        let found = self.enums.iter().rev().find(|e| e.name == name);
+        found.map(Arc::as_ref)
     }
 
     /// Converts `v` for a property that holds the enum `name` of this type
@@ -1759,12 +1761,12 @@ impl MetaBuilder {
         ret: TypeTag,
         thunk: Option<MethodThunk>,
     ) -> Self {
-        self.meta.methods.push(MethodInfo {
+        self.meta.methods.push(Arc::new(MethodInfo {
             name: Atom::intern(name),
             params,
             ret,
             thunk,
-        });
+        }));
         self
     }
 
@@ -1978,12 +1980,12 @@ impl MetaBuilder {
     /// Adds an enum.
     #[inline(never)]
     pub fn enumeration(mut self, name: &str, keys: &[(&str, i64)]) -> Self {
-        self.meta.enums.push(EnumInfo {
+        self.meta.enums.push(Arc::new(EnumInfo {
             name: Atom::intern(name),
             keys: keys.iter().map(|(k, v)| (Atom::intern(k), *v)).collect(),
             signed: keys.iter().any(|(_, v)| *v < 0),
             flags: false,
-        });
+        }));
         self
     }
 
@@ -1992,7 +1994,7 @@ impl MetaBuilder {
     pub fn flags(mut self, name: &str, keys: &[(&str, i64)]) -> Self {
         self = self.enumeration(name, keys);
         if let Some(last) = self.meta.enums.last_mut() {
-            last.flags = true;
+            Arc::make_mut(last).flags = true;
         }
         self
     }
@@ -2151,7 +2153,7 @@ impl MetaBuilder {
         } else if let Some(i) = m.signals.iter().rposition(|s| s.name == old) {
             Arc::make_mut(&mut m.signals[i]).name = Atom::intern(new);
         } else if let Some(i) = m.methods.iter().rposition(|f| f.name == old) {
-            m.methods[i].name = Atom::intern(new);
+            Arc::make_mut(&mut m.methods[i]).name = Atom::intern(new);
         } else {
             panic!("{} has no member `{old}` to call `{new}`", m.name);
         }

@@ -330,18 +330,13 @@ impl Registry {
                     ModuleDump {
                         uri: uri.to_string(),
                         versions: m.versions.iter().map(Version::to_string).collect(),
-                        types: m
-                            .order
-                            .iter()
-                            .filter_map(|n| {
-                                let mut entry =
-                                    type_entry(m.types[n].meta.meta()?, m.types[n].since);
-                                // The name the module exports it by, which
-                                // `register_type_as` makes another than its own.
-                                entry.name = n.to_string();
-                                Some(entry)
-                            })
-                            .collect(),
+                        types: exact(m.order.iter().filter_map(|n| {
+                            let mut entry = type_entry(m.types[n].meta.meta()?, m.types[n].since);
+                            // The name the module exports it by, which
+                            // `register_type_as` makes another than its own.
+                            entry.name = n.to_string();
+                            Some(entry)
+                        })),
                     }
                 })
                 .collect(),
@@ -392,7 +387,19 @@ fn reached(dump: &TypeDump, metas: &[MetaRef]) -> Vec<TypeEntry> {
             todo.push(m);
         }
     }
+    out.shrink_to_fit();
     out
+}
+
+/// What `items` gives, in a list with no room for more. A filtered iterator
+/// does not say how many it has, so a list collected from one grows as it
+/// is filled and may keep as much room again: over every type of a dump,
+/// which lives as long as the type oracle made from it, that was a good
+/// part of what the dump kept.
+fn exact<T>(items: impl Iterator<Item = T>) -> Vec<T> {
+    let mut all: Vec<T> = items.collect();
+    all.shrink_to_fit();
+    all
 }
 
 /// A property's type as the dump writes it: its name and what kind of
@@ -455,45 +462,45 @@ fn type_entry(meta: &MetaObject, since: Version) -> TypeEntry {
         creatable: meta.create.is_some(),
         default_property: meta.default_property.as_ref().map(Atom::to_string),
         attached: meta.attached.map(|f| f().name.to_string()),
-        properties: meta
-            .own_properties()
-            .iter()
-            .filter(|p| !matches!(p.access, PropertyAccess::Group { .. }))
-            .map(|p| PropertyEntry {
-                name: p.name.to_string(),
-                ty: p
-                    .holds
-                    .as_ref()
-                    .map_or_else(|| p.ty.name(), Atom::to_string),
-                kind: property_kind(&p.ty),
-                list: p.flags.contains(PropertyFlags::LIST),
-                readonly: p.flags.contains(PropertyFlags::READONLY),
-                is_final: p.flags.contains(PropertyFlags::FINAL),
-                sealed: p.flags.contains(PropertyFlags::SEALED),
-                required: p.flags.contains(PropertyFlags::REQUIRED),
-                constant: p.flags.contains(PropertyFlags::CONSTANT),
-                group: p.flags.contains(PropertyFlags::GROUP),
-                notify: p
-                    .notify
-                    .map(|s| meta.signals[s.0 as usize].name.to_string()),
-            })
-            .collect(),
-        signals: meta
-            .own_signals()
-            .iter()
-            .filter(|s| s.notify_of.is_none())
-            .map(|s| SignalEntry {
-                name: s.name.to_string(),
-                parameters: s
-                    .params
-                    .iter()
-                    .map(|(n, t)| ParamEntry {
-                        name: n.to_string(),
-                        ty: t.name(),
-                    })
-                    .collect(),
-            })
-            .collect(),
+        properties: exact(
+            meta.own_properties()
+                .iter()
+                .filter(|p| !matches!(p.access, PropertyAccess::Group { .. }))
+                .map(|p| PropertyEntry {
+                    name: p.name.to_string(),
+                    ty: p
+                        .holds
+                        .as_ref()
+                        .map_or_else(|| p.ty.name(), Atom::to_string),
+                    kind: property_kind(&p.ty),
+                    list: p.flags.contains(PropertyFlags::LIST),
+                    readonly: p.flags.contains(PropertyFlags::READONLY),
+                    is_final: p.flags.contains(PropertyFlags::FINAL),
+                    sealed: p.flags.contains(PropertyFlags::SEALED),
+                    required: p.flags.contains(PropertyFlags::REQUIRED),
+                    constant: p.flags.contains(PropertyFlags::CONSTANT),
+                    group: p.flags.contains(PropertyFlags::GROUP),
+                    notify: p
+                        .notify
+                        .map(|s| meta.signals[s.0 as usize].name.to_string()),
+                }),
+        ),
+        signals: exact(
+            meta.own_signals()
+                .iter()
+                .filter(|s| s.notify_of.is_none())
+                .map(|s| SignalEntry {
+                    name: s.name.to_string(),
+                    parameters: s
+                        .params
+                        .iter()
+                        .map(|(n, t)| ParamEntry {
+                            name: n.to_string(),
+                            ty: t.name(),
+                        })
+                        .collect(),
+                }),
+        ),
         methods: meta
             .own_methods()
             .iter()
