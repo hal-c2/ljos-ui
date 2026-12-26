@@ -452,7 +452,7 @@ application replaces that row. The other rows are cited from that comparison
 
 | Toolkit | Shipped size, stripped |
 |---|---|
-| Ljós, `bench/hello` bundled at `small` | 33.2 MB (33,182,312 B) |
+| Ljós, `bench/hello` bundled at `small` | 33.2 MB (33,175,304 B) |
 | Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
 | Flutter | 24.8 MB |
 | Slint | 22.6 MB |
@@ -461,7 +461,7 @@ application replaces that row. The other rows are cited from that comparison
 | gpui | 44.7 MB |
 
 Ljós's row is the measurement behind the budget, `--shake types` (the bundle's default):
-x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), main `b61a09b0a`, 2026-12-16 (below). The
+x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), main `dc3b40ccd`, 2026-12-26 (below). The
 budget's first run, 2026-12-05, before shaking was built, and
 `mise run bundle bench/hello --report --profile release`, measured:
 
@@ -478,8 +478,8 @@ links; what shaking removes will show here as `.text` that differs between them.
 
 **Shaken, 2026-12-16.** `mise run bundle <app> --profile small --report --shake <none|types>`,
 stripped, at main `b61a09b0a`, rustc 1.98.1, on x86-64 and, cross-built, aarch64 Linux. Every
-shaking step of docs/research/14-tree-shaking.md is in; picture formats by reach are not yet, so
-every build still links every picture reader. `none` is the same program unshaken:
+shaking step of docs/research/14-tree-shaking.md was in except picture formats by reach, so
+every build linked every picture reader. `none` is the same program unshaken:
 
 | Program | Target | `none` | `types` | Saved | gzip -9, `types` | `.text` | `.rodata` | Unwinding tables |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -493,12 +493,53 @@ every build still links every picture reader. `none` is the same program unshake
 | `examples/car-cockpit` | aarch64 | 41,176,064 B | 32,615,736 B | 20.8 % | 14,607,359 B | 19.82 MB | 6.47 MB | 3.92 MB |
 
 hello's unshaken build grew 2.5 MB since 2026-12-05, and shaking takes it 4.5 MB under that
-budget, which `bench:size --update` moved to 33,182,312 B. Shaken programs now differ in `.text`,
+budget, which `bench:size --update` then moved to 33,182,312 B. Shaken programs now differ in `.text`,
 by what each reaches: smartwatch, which uses no styled control, links 0.78 MB less of
 `ljos_controls` than hello and is the smallest; car-cockpit, which reaches 3D, the largest. On hello (x86-64), building `--shake modules` gives
 35,519,208 B, and `types` with `--with network,regex,markdown` gives 36,344,392 B, so the
 dependencies by reach alone take 3.16 MB. What hello still links, and why it is above 30 MB, is
 in note 14, section 7.
+
+**Weighed again, 2026-12-26.** The same command and profile, at main `dc3b40ccd`, rustc 1.98.1.
+Picture formats now go by reach too. hello and the smartwatch only:
+
+| Program | Target | `none` | `types` | Saved | gzip -9, `none` | gzip -9, `types` | `.text` | `.rodata` | Unwinding tables |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `bench/hello` | x86-64 | 41,809,624 B | 33,175,304 B | 20.7 % | 17,827,625 B | 14,392,507 B | 21.79 MB | 5.18 MB | 3.92 MB |
+| `examples/smartwatch` | x86-64 | 46,387,336 B | 33,527,448 B | 27.7 % | 19,617,383 B | 14,498,602 B | 21.86 MB | 5.42 MB | 3.94 MB |
+| `bench/hello` | aarch64 | 37,540,936 B | 29,602,048 B | 21.1 % | 16,519,548 B | 13,287,616 B | 18.52 MB | 5.05 MB | 3.77 MB |
+| `examples/smartwatch` | aarch64 | 41,793,016 B | 29,948,560 B | 28.3 % | 18,243,331 B | 13,394,906 B | 18.59 MB | 5.28 MB | 3.79 MB |
+
+Symbol bytes by family, `types`:
+
+| Family | hello, x86-64 | smartwatch, x86-64 | hello, aarch64 | smartwatch, aarch64 |
+|---|---:|---:|---:|---:|
+| engine, Quick, controls, styles | 8,215,035 | 8,293,638 | 7,572,004 | 7,646,756 |
+| platform: D-Bus, accessibility, Wayland, winit, egui | 4,718,578 | 4,721,128 | 4,037,056 | 4,039,808 |
+| unwinding tables | 3,560,596 | 3,582,152 | not named | not named |
+| text and fonts | 2,058,163 | 2,058,163 | 1,804,930 | 1,804,930 |
+| 2D rasterizers, Lottie, SVG | 1,814,324 | 1,814,324 | 601,900 | 601,900 |
+| wgpu | 1,213,077 | 1,213,077 | 1,108,368 | 1,108,368 |
+| naga and Ljós's shaders (the report's "3D + physics") | 1,064,205 | 1,064,205 | 930,607 | 930,607 |
+| script engine | 818,688 | 818,688 | 779,290 | 779,290 |
+| standard library | 724,348 | 724,710 | 681,059 | 681,127 |
+| pictures | 110,192 | 110,192 | 111,292 | 111,292 |
+| other | 1,541,245 | 1,541,310 | 1,379,197 | 1,379,301 |
+| development tooling | 7,065 | 7,065 | 6,720 | 6,720 |
+
+LLVM's `nm`, which reads the aarch64 programs, does not name the unwinding tables; their size in the
+file is in the first table. All eight programs link QuickJS. hello needs it from
+`Ljos/Controls/Button.qml:81:46` and 27 more places, the smartwatch from the script `logic/dial.ts` that
+`AmbientFace.ljos` imports and 147 more; a `none` build always has it.
+
+hello weighs about what it did ten days before: 7,008 B less on x86-64, 214,648 B more on aarch64.
+The picture readers it does not reach are gone, and on x86-64 `ljos_engine`, `ljos_controls` and
+`ljos_quick` grew by 1.00 MB of symbols meanwhile (note 17, section 1). `bench:size --update`
+wrote the budget from this build.
+
+The smartwatch gained 1,396,720 B on x86-64 and 1,553,224 B on aarch64. `Ljos.Design`'s `Motion`
+reads `Application` now, which the controls' part registers, so the program links every control and
+uses none (note 17, section 1).
 
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"

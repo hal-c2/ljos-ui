@@ -42,9 +42,10 @@ x86_64-unknown-linux-gnu, rustc 1.98.1) on 2026-12-09, in the worktree of branch
 `fix/1186-symbol-glyphs`, not on `main`: 33,052,472 bytes stripped, 255 crates with symbols. The
 budget in `bench/baseline/size.json` was then the same program measured on `main` on 2026-12-05,
 37,710,008 bytes; tree-shaking steps landed between the two. Note 14's step S1 measured `main` again
-on 2026-12-16 (`b61a09b0a`, `--shake types`) at 33,182,312 bytes and moved the budget there
-(docs/BENCHMARKS.md, "What a program weighs"). Step E2's PR measures this table again with the same
-command, and refreshes the budget if `main` has shrunk further.
+on 2026-12-16 (`b61a09b0a`, `--shake types`) at 33,182,312 bytes and moved the budget there;
+on 2026-12-26 (`dc3b40ccd`) it was 33,175,304 bytes (docs/BENCHMARKS.md, "What a program
+weighs"). Step E2's PR measures this table again with the same command, and refreshes the budget if
+`main` has shrunk further.
 
 The table below is not a breakdown of those 33 MB. `bench:size` attributes symbols (`nm`, code and
 data, `tTrRdD`) to crates in the unstripped program; they total 25,690,366 bytes. The rows are the
