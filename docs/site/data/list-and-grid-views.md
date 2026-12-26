@@ -95,7 +95,7 @@ When the view has focus and `keyNavigationEnabled` is true:
 - Stepping stops at the first and last items unless `keyNavigationWraps` is true.
 - The view's own `Keys` handler sees a key press before the view uses it; if your `Keys` handler accepts the key, the current row does not move.
 
-You can also position or query the view from script using `positionViewAtIndex`, `positionViewAtBeginning`, `positionViewAtEnd`, `indexAt`, `itemAt`, `itemAtIndex`, and `forceLayout`, or snap scrolling to item boundaries with `snapMode` (`ListView.NoSnap`, `SnapToItem`, or `SnapOneItem`).
+You can also position or query the view from script using `positionViewAtIndex`, `positionViewAtBeginning`, `positionViewAtEnd`, `indexAt`, `itemAt`, `itemAtIndex`, and `forceLayout`, or snap scrolling to item boundaries with `snapMode` (`ListView.NoSnap`, `SnapToItem`, or `SnapOneItem`). A view that snaps also goes to the nearest boundary when its rows are laid out anew, for example because their size, the view's size or the model changed. It stays where it is if going there would cut a current item that is shown whole.
 
 ## Virtualisation, caching, and item reuse
 

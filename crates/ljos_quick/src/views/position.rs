@@ -8,10 +8,13 @@
 
 use ljos_engine::{Engine, ObjectId, Value};
 
-use super::state::{Geo, Sent, position_mode, position_target, snap_target};
-use super::{GridView, ListView, pass, put, state_of};
-use crate::flickable::{self, Y};
+use super::state::{Geo, Sent, Slot, ViewState, position_mode, position_target, snap_target};
+use super::{GridView, ItemView, ListView, pass, put, state_of};
+use crate::flickable::{self, Flickable, Y};
 use crate::item::Item;
+
+/// `highlightRangeMode: StrictlyEnforceRange`.
+const STRICT_RANGE: i32 = 2;
 
 pub(crate) fn at_index(e: &Engine, view: ObjectId, index: i32, mode: i32) {
     go(e, view, index, mode, None);
@@ -172,7 +175,7 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             && st.pending.borrow().is_none()
             && !e.graph().batching();
         if current && !guessed && !over && place(&b0) == p0 {
-            st.bounds.set((b0.min, b0.max, 0.0));
+            st.bound(&b0);
             st.at_edge.set(edge.map(|end| (end, p0)));
             skipped = true;
             return;
@@ -190,7 +193,7 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             let b = flickable::bounds(e, view, g.main);
             let at = place(&b);
             stayed = !guessed && at == p0 && g.viewport(at) == lay_at;
-            st.bounds.set((b.min, b.max, 0.0));
+            st.bound(&b);
             st.leave(&g, at);
             flickable::scroll_to(e, view, g.main, at);
             st.at_edge.set(edge.map(|end| (end, at)));
@@ -273,24 +276,69 @@ pub(crate) fn snap(e: &Engine, view: ObjectId) {
         return;
     };
     e.untrack(|| {
-        let mode = if st.grid.get() {
-            GridView::SNAP_MODE.index
-        } else {
-            ListView::SNAP_MODE.index
-        };
-        if pass::rd(e, view, mode) as i32 == 0 {
+        if !snaps(e, view, st.grid.get()) {
             return;
         }
         let g = pass::read_geo(e, view, &st);
-        let b = flickable::bounds(e, view, g.main);
-        let v0 = g.viewport(b.position);
-        let to = snap_target(&st.slots.borrow(), v0);
-        let Some(to) = to else {
-            return;
-        };
-        let inside = g.content_position(to).clamp(b.min.min(b.max), b.max);
-        if inside != b.position {
-            flickable::scroll_to(e, view, g.main, inside);
-        }
+        let tops: Vec<f64> = st.slots.borrow().iter().map(Slot::top).collect();
+        rest(e, view, &g, tops.into_iter(), None);
     });
+}
+
+/// `snapMode` after the rows were laid out anew: they are elsewhere under a
+/// view that stayed where it was, and it goes to the start of one again. Not
+/// while something moves it, which ends on a row by itself, nor away from a
+/// current row, `current`, it shows whole.
+pub(crate) fn snap_laid(
+    e: &Engine,
+    view: ObjectId,
+    st: &ViewState,
+    g: &Geo,
+    tops: impl Iterator<Item = f64>,
+    current: Option<(f64, f64)>,
+) {
+    let busy = st.follow.get()
+        || st.sent.get().is_some()
+        || flickable::flag(e, view, Flickable::MOVING.index);
+    if !busy && snaps(e, view, g.grid) {
+        rest(e, view, g, tops, current);
+    }
+}
+
+fn snaps(e: &Engine, view: ObjectId, grid: bool) -> bool {
+    let mode = if grid {
+        GridView::SNAP_MODE.index
+    } else {
+        ListView::SNAP_MODE.index
+    };
+    // A view that keeps its current row in one place rests by that row.
+    let strict = pass::rd(e, view, ItemView::HIGHLIGHT_RANGE_MODE.index) as i32 == STRICT_RANGE;
+    pass::rd(e, view, mode) as i32 != 0 && !strict
+}
+
+/// Brings the view to the nearest place it can rest at. It stays where that
+/// would cut `whole`, a row it shows whole.
+fn rest(
+    e: &Engine,
+    view: ObjectId,
+    g: &Geo,
+    tops: impl Iterator<Item = f64>,
+    whole: Option<(f64, f64)>,
+) {
+    let b = flickable::bounds(e, view, g.main);
+    let v0 = g.viewport(b.position);
+    let ends = [b.min, b.max].map(|at| g.viewport(at));
+    let ends = if g.reversed {
+        (ends[1], ends[0])
+    } else {
+        (ends[0], ends[1])
+    };
+    let Some(to) = snap_target(tops, v0, ends) else {
+        return;
+    };
+    let shows = |v: f64| whole.is_some_and(|(at, size)| at >= v && at + size <= v + g.view_main);
+    let at = g.content_position(to);
+    if at != b.position && (shows(to) || !shows(v0)) {
+        flickable::scroll_to(e, view, g.main, at);
+    }
 }

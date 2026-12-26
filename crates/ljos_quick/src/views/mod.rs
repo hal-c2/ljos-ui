@@ -430,9 +430,9 @@ pub struct GridView {
     /// One of [`grid_flow`].
     #[ljos(notify, enumeration = "Flow")]
     pub flow: i32,
-    #[ljos(notify)]
+    #[ljos(notify, write = cell_size)]
     pub cell_width: f64,
-    #[ljos(notify)]
+    #[ljos(notify, write = cell_size)]
     pub cell_height: f64,
     #[ljos(notify, enumeration = "SnapMode")]
     pub snap_mode: i32,
@@ -452,6 +452,12 @@ impl Default for GridView {
             snap_mode: 0,
         }
     }
+}
+
+/// A cell has a size: what gives it none is not taken, and the cells stay as
+/// they are. The least is a pixel (Qt 6.11).
+fn cell_size(_: &Cx, size: f64) -> Option<f64> {
+    (size > 0.0).then(|| size.max(1.0))
 }
 
 /// What `ListView.` and `GridView.` attach to the root item of a delegate

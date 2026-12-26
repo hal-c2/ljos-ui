@@ -7,6 +7,8 @@ use std::rc::Rc;
 use ljos_engine::{Made, NodeId, ObjectId, PropIndex, RowKey, ViewDelegates};
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use crate::flickable::AxisState;
+
 /// One line of what a view laid out: a row of a list, or the cells of a
 /// grid that share a place along the direction it scrolls in. Positions
 /// are logical: they grow in the direction the rows run, whichever way
@@ -319,13 +321,26 @@ pub(crate) fn follow_target(
     }
 }
 
-/// The start of a row nearest to where the view starts: where `snapMode`
-/// brings the view to rest. `slots` are in order.
-pub(crate) fn snap_target(slots: &[Slot], v0: f64) -> Option<f64> {
-    slots
-        .iter()
-        .map(|s| s.top())
-        .min_by(|a, b| (a - v0).abs().total_cmp(&(b - v0).abs()))
+/// Where `snapMode` brings a view at `v0` to rest: at the nearest of the
+/// starts of its rows, `tops`, and of `ends`, the first and the last place
+/// it can be at. Halfway between two rows it is the first of them. Without a
+/// row there is no such place.
+pub(crate) fn snap_target(
+    tops: impl Iterator<Item = f64>,
+    v0: f64,
+    ends: (f64, f64),
+) -> Option<f64> {
+    let (first, last) = (ends.0.min(ends.1), ends.1);
+    let nearer = |best: f64, to: f64| {
+        if (to - v0).abs() < (best - v0).abs() {
+            to
+        } else {
+            best
+        }
+    };
+    let row = tops.map(|top| top.clamp(first, last)).reduce(nearer)?;
+    // At an end the view shows the last row, or the header, whole.
+    Some(nearer(nearer(row, first), last))
 }
 
 /// The whole number rows are taken to be long where none was measured:
@@ -430,6 +445,10 @@ pub(crate) struct ViewState {
     /// The model changed since the last pass: the rows are laid out when
     /// the scene is next polished, once for every change until then.
     pub due: Cell<bool>,
+    /// The pass now running is for a change of the rows that another one of
+    /// the same turn follows: it leaves the view where it is, however short
+    /// the content is meanwhile, and the pass after the last one says.
+    pub between: Cell<bool>,
     /// A change waiting for that pass moved rows the last pass placed, so
     /// what it left in `slots` is not where those rows are now.
     pub slots_stale: Cell<bool>,
@@ -532,8 +551,9 @@ pub(crate) struct ViewState {
     /// Where the view this one replaced at a reload was along its rows.
     pub carried_anchor: Cell<Option<CarriedAnchor>>,
     pub last_main: Cell<Option<(usize, bool)>>,
-    /// The bounds the content last had: a pass that changes them brings
-    /// the content inside.
+    /// The bounds the content last had, and how much there is beside the
+    /// rows: the header, the footer and the margins. A pass that changes them
+    /// brings the content inside.
     pub bounds: Cell<(f64, f64, f64)>,
     /// Where the content starts and how long it is by the last pass that
     /// laid rows out at a place the view is not at: whoever moves the
@@ -696,6 +716,7 @@ impl Default for ViewState {
             hidden: RefCell::default(),
             pending: RefCell::default(),
             due: Cell::new(false),
+            between: Cell::new(false),
             slots_stale: Cell::new(false),
             count_untold: Cell::new(false),
             new_model: Cell::new(false),
@@ -741,6 +762,12 @@ impl ViewState {
         let line = g.line_of(row);
         let slots = self.slots.borrow();
         slots.iter().find(|s| s.line == line && s.measured).copied()
+    }
+
+    /// Keeps the bounds the content has now.
+    pub fn bound(&self, b: &AxisState) {
+        let (.., beside) = self.bounds.get();
+        self.bounds.set((b.min, b.max, beside));
     }
 
     /// The view is at `position`, and its own code put it there or has
@@ -1009,9 +1036,18 @@ mod tests {
             slot(3, 120.0, 40.0, true),
             slot(4, 160.0, 30.0, false),
         ];
-        assert_eq!(snap_target(&slots, 105.0), Some(120.0));
-        assert_eq!(snap_target(&slots, 95.0), Some(80.0));
-        assert_eq!(snap_target(&[], 95.0), None);
+        let snap = |v0, ends| snap_target(slots.iter().map(Slot::top), v0, ends);
+        let far = (0.0, 1000.0);
+        assert_eq!(snap(105.0, far), Some(120.0));
+        assert_eq!(snap(95.0, far), Some(80.0));
+        assert_eq!(snap(100.0, far), Some(80.0));
+        // The end of the content is a place to rest at too, and no row
+        // past it is.
+        assert_eq!(snap(107.0, (0.0, 110.0)), Some(110.0));
+        assert_eq!(snap(130.0, (0.0, 110.0)), Some(110.0));
+        assert_eq!(snap(83.0, (0.0, 110.0)), Some(80.0));
+        assert_eq!(snap(20.0, (-10.0, 1000.0)), Some(-10.0));
+        assert_eq!(snap_target(std::iter::empty(), 95.0, far), None);
         assert_eq!(average(&slots), Some(40.0));
         assert_eq!(average(&slots[2..]), None);
     }
