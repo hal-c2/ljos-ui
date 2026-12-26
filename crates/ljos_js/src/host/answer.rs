@@ -608,13 +608,20 @@ unsafe fn attached(ctx: *mut qjs::JSContext, obj: qjs::JSValue, atom: qjs::JSAto
     }
 }
 
+/// How far up the stack [`reader`] looks for a script. QuickJS has no name
+/// for a builtin's frame and none for the end of the stack, so the walk
+/// cannot see where to stop by itself. A script that reads the key itself is
+/// the first frame looked at, and pays for none of this.
+const FRAMES: c_int = 64;
+
 /// The file of the function that reads: the nearest one written in a
-/// script, past what QuickJS has in between (`Reflect.get(item, "Keys")`).
+/// script, past what QuickJS has in between (`Reflect.get(item, "Keys")`,
+/// or that called by other builtins).
 ///
 /// # Safety
 /// A live context.
 unsafe fn reader(ctx: *mut qjs::JSContext) -> Option<String> {
-    (0..4).find_map(|level| {
+    (0..FRAMES).find_map(|level| {
         // SAFETY: as the caller's; the atom is freed.
         unsafe {
             let file = qjs::JS_GetScriptOrModuleName(ctx, level);

@@ -607,7 +607,8 @@ write to one, and here, where every script is strict, it is a TypeError.
 DECISION: a type lists nothing, in a file of Ljós's API too: `Object.keys(Text)`
 is empty and `for (const key in Text)` runs no time, as on Qt, while
 `"AlignRight" in Text` is true. A script that needs an enum's keys writes
-them out.
+them out. `Easing` and `Calendar` are the two that do list their keys, as on
+Qt.
 
 A signal's handler is a member too: `item.onPoke`, `item["onPoke"]` and
 `Component.onCompleted` read as an object whose `connect` and `disconnect`

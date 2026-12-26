@@ -3982,6 +3982,30 @@ fn a_missing_name_is_looked_for_among_what_types_attach() {
     assert_eq!(asked[0].0, "Keys");
 }
 
+/// The script that reads is found however many builtins are between it and
+/// the read: here `Reflect.get`, called by `Reflect.apply` called by itself.
+#[test]
+fn what_a_type_attaches_is_read_through_builtins_that_call_each_other() {
+    let (host, store) = host_with_named_types();
+    store.attached.borrow_mut().insert((2, "Layout".into()), 1);
+    for between in [0, 1, 2, 3, 4, 12, 40] {
+        let read = host.enter("read", host.config().slice, |s| {
+            s.eval::<String, _>(format!(
+                "(() => {{
+                    let call = [Reflect.get, null, [other, 'Layout']]
+                    for (let i = 0; i < {between}; i++) call = [Reflect.apply, null, call]
+                    return `${{other['Layout']?.width}} ${{Reflect.apply(...call)?.width}}`
+                }})()"
+            ))
+        });
+        assert_eq!(read.unwrap(), "10 10", "{between} between");
+        // Both were asked for by the one script.
+        let asked = store.attached_asked.take();
+        assert_eq!(asked.len(), 2, "{between} between");
+        assert_eq!(asked[0], asked[1], "{between} between");
+    }
+}
+
 #[test]
 fn a_key_of_the_type_is_not_written_through_the_object() {
     let (host, _store) = host_with_named_types();
