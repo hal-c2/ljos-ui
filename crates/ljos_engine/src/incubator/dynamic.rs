@@ -804,11 +804,18 @@ pub(crate) const PRELUDE: &str = r##"
   };
   define(Qt, makers(""));
   // The `Qt` of one module: everything the global one has, and makers
-  // that know where the module's file is.
+  // that know where the module's file is. One for each file while a script
+  // has it, so that `Q[key]` for a `key` that says `Qt` is the file's `Qt`.
+  const made_at = new Map();
   Object.defineProperty(g, "__ljos_qt", {
     value: (url) => {
-      const qt = define(Object.create(Qt), makers(String(url)));
-      objects.add(qt);
+      const at = String(url);
+      let qt = made_at.get(at)?.deref();
+      if (qt === undefined) {
+        qt = define(Object.create(Qt), makers(at));
+        objects.add(qt);
+        made_at.set(at, new WeakRef(qt));
+      }
       return qt;
     },
   });

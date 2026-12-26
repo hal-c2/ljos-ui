@@ -52,6 +52,35 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       When the property "key" of "root" is set to "End"
       Then the property "worked" of "root" is 2
 
+  Rule: What else is behind a name is read by one worked out too
+
+    Scenario: The members of Ljos.Core, a component's own, and what a type attaches
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Core as Core
+        import Ljos.Ui
+        import Ljos.Layout
+        Item {
+          objectName: "root"
+          property string layout: "Layout"
+          property string member: "url"
+          property string load: "load"
+          property bool sameMember: `${Core[member]("a.png")}` === `${Core.url("a.png")}`
+          property bool sameLoad: Component[load] === Component.load
+          property bool sameAttached: first[layout] === first.Layout
+          property string noMember: typeof Core["No" + member]
+          property string noAttached: typeof first["No" + layout]
+          Item { id: first }
+        }
+        """
+      When "Main.ljos" is loaded
+      Then the property "sameMember" of "root" is true
+      And the property "sameLoad" of "root" is true
+      And the property "sameAttached" of "root" is true
+      And the property "noMember" of "root" is "undefined"
+      And the property "noAttached" of "root" is "undefined"
+      And the log has no warnings
+
   # Qt drops the write without a word. That the key keeps its value on both is
   # in enum-by-name.feature.
   Rule: Writing a key throws, as every script is strict
@@ -163,6 +192,27 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       When the project is packed shaken
       And the packed application runs
       Then the packed application's errors mention "debug: read 4 2"
+
+    Scenario: A type that attaches is kept where a string names it and a key reads it
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          id: root
+          property string key: "Layout"
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("read", typeof root[root.key], root[root.key].fillWidth)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "debug: read object false"
 
     Scenario: A type an imported script reaches through its import's name keeps its enums
       Given the file "read.js":

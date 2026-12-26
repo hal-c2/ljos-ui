@@ -462,10 +462,17 @@ impl Engine {
             // One of all the types behind an import the script keeps, or
             // reads by a name it works out.
             let (alias, ty) = name.split_once('.')?;
-            let Arg::Types { types, .. } = &named(alias)?.arg else {
-                return None;
+            let types = match &named(alias)?.arg {
+                Arg::Types { types, .. } => &types[..],
+                Arg::Namespace { .. } => &[],
+                _ => return None,
             };
-            let at = types.binary_search_by(|t| t.name.as_str().cmp(ty)).ok()?;
+            let Ok(at) = types.binary_search_by(|t| t.name.as_str().cmp(ty)) else {
+                let url = crate::loader::join_url(&file.url, &script.path);
+                return self
+                    .import_member_js(s, &file, &url, alias, ty)
+                    .map(Imported::Value);
+            };
             let NamedType { ty, kind, .. } = &types[at];
             return Some(Imported::Value(match kind {
                 NamedTypeKind::Singleton => self.singleton_value_js(ty, ctx),

@@ -112,7 +112,30 @@ enum Source {
     Script(Rc<str>),
 }
 
+/// The file a function is written in ([`LineTable::written_in`]).
+pub(crate) enum WrittenIn {
+    Qml(Arc<CompiledFile>),
+    /// A script file, by its address.
+    Script(String),
+}
+
 impl LineTable {
+    /// The file `module` was loaded for: as it is now, where a reload let
+    /// the module's own go.
+    pub(crate) fn written_in(&self, module: &str) -> Option<WrittenIn> {
+        let found = self.modules.get(module)?;
+        let file = found.file.as_ref().or_else(|| {
+            self.modules
+                .values()
+                .filter(|m| m.url == found.url)
+                .find_map(|m| m.file.as_ref())
+        })?;
+        Some(match file {
+            Source::Qml(file) => WrittenIn::Qml(file.clone()),
+            Source::Script(_) => WrittenIn::Script(found.url.clone()),
+        })
+    }
+
     /// Reads the `// File.qml:L:C` comment the compiler writes above every
     /// function.
     pub(crate) fn add(&mut self, module: &str, url: &str, file: &Arc<CompiledFile>) {
@@ -717,6 +740,18 @@ impl HostObjects for EngineHost {
 
     fn type_statics<'js>(&self, scope: &Scope<'js>, ty: u32) -> Option<JsRef> {
         self.engine().ok()?.type_statics(scope, ty)
+    }
+
+    fn attached_named<'js>(
+        &self,
+        _scope: &Scope<'js>,
+        obj: u64,
+        name: &str,
+        script: &str,
+    ) -> Option<JsValue> {
+        let engine = self.engine().ok()?;
+        let attached = engine.attached_in_scope(u64_to_obj(obj), name, script)?;
+        Some(engine.to_js(&Value::Object(attached)))
     }
 
     fn get<'js>(&self, scope: &Scope<'js>, obj: u64, prop: u32) -> Result<JsValue, HostError> {
@@ -2484,15 +2519,17 @@ impl Engine {
             Ok(Engine::from_inner(inner).named_type_js(scope, *table as u32, *reader as u32, name))
         });
         let w = Rc::downgrade(&self.inner);
-        let has_type_in: HostFn = Rc::new(move |_scope, args| {
+        let has_type_in: HostFn = Rc::new(move |scope, args| {
             let (Some(inner), [JsValue::Number(table), JsValue::String(name)]) =
                 (w.upgrade(), args)
             else {
                 return Ok(JsValue::Bool(false));
             };
-            Ok(JsValue::Bool(
-                Engine::from_inner(inner).has_type_in(*table as u32, name),
-            ))
+            Ok(JsValue::Bool(Engine::from_inner(inner).has_type_in(
+                scope,
+                *table as u32,
+                name,
+            )))
         });
         // The file and line of the first frame of a stack that is a place
         // in a file, as `[url, line]`: where an error was made.
@@ -3244,9 +3281,11 @@ const PRELUDE: &str = r##"
     g.__ljos_quit(code | 0);
   }
   // An enum is an object of its keys to a script, `Text.HAlignment` and one
-  // a file declares alike.
+  // a file declares alike. It lists none of them, as on Qt, so they are
+  // asked for by name.
   const enumEntries = (type) => {
-    const entries = typeof type === "object" && type !== null ? Object.entries(type) : [];
+    const keys = typeof type === "object" && type !== null ? Object.getOwnPropertyNames(type) : [];
+    const entries = keys.map((key) => [key, type[key]]);
     if (entries.length === 0 || !entries.every(([, value]) => Number.isInteger(value))) {
       throw new TypeError("Invalid first argument, expected enum");
     }

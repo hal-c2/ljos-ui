@@ -23,15 +23,24 @@
 //! is asked about them until a name is not found. After those comes the
 //! name of a signal's handler (`item.onMoved`), for a read alone. As on Qt
 //! a script that asks about such a name hears that it is the wrapper's own,
-//! and no listing has it.
+//! and no listing has it. Last comes a type that attaches to objects
+//! (`item[key]`, [`HostObjects::attached_named`](crate::HostObjects::attached_named)),
+//! which only a read finds, as on Qt.
+//!
+//! A script asks objects for names they do not have all the time
+//! (`row.text ?? ""`), so how a name starts says which of these it can be
+//! ([`Start`]), and one that can be none is not looked for further.
 
 use std::ffi::c_int;
 use std::mem::MaybeUninit;
 
 use rquickjs::{Ctx, Exception, qjs};
 
-use super::{Slot, owned_raw, prop_get, prop_set, raw_entry, raw_plain, read_only, signal_fn};
-use crate::objects::HostWrapper;
+use super::{
+    Slot, owned_raw, prop_get, prop_set, raw_accessor, raw_entry, raw_out, raw_plain, read_only,
+    signal_fn,
+};
+use crate::objects::{HostWrapper, JS_GetAtomStart};
 
 pub(super) static EXOTIC: qjs::JSClassExoticMethods = qjs::JSClassExoticMethods {
     get_own_property: Some(own_property),
@@ -397,6 +406,37 @@ unsafe fn find(
     }
 }
 
+/// How a name starts, which tells what else than a member it can be.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Start {
+    Symbol,
+    /// The first two characters, 0 past the end and 0x7f outside ASCII.
+    Text(u8, u8),
+}
+
+impl Start {
+    /// # Safety
+    /// A live context and an atom of its runtime.
+    unsafe fn of(ctx: *mut qjs::JSContext, atom: qjs::JSAtom) -> Self {
+        // SAFETY: as the caller's; it reads the atom's text.
+        match unsafe { JS_GetAtomStart(ctx, atom) } {
+            -1 => Self::Symbol,
+            both => Self::Text((both & 0xff) as u8, (both >> 8) as u8),
+        }
+    }
+
+    /// Whether it can be a type's name or an enum's key, which start with a
+    /// capital.
+    fn is_capital(self) -> bool {
+        matches!(self, Self::Text(first, _) if first.is_ascii_uppercase() || first == 0x7f)
+    }
+
+    /// Whether it can be a signal's handler.
+    fn is_on(self) -> bool {
+        self == Self::Text(b'o', b'n')
+    }
+}
+
 /// The entry `atom` past `obj` itself: one of its prototypes', else one of
 /// the type a script names `obj` by.
 ///
@@ -433,9 +473,16 @@ unsafe fn key(
             return Ok(None);
         }
         let id = (*w).id;
-        let named = (*w)
-            .named()
-            .or_else(|| raw_plain(ctx, obj, Some(id), |_, host, id| host.named_type(id)));
+        // The host is asked for a name that can be a key alone. A wrapper
+        // made to go by a type says so itself, and may have more of the
+        // type than keys (`Component.load`).
+        let named = (*w).named().or_else(|| {
+            let start = Start::of(ctx, atom);
+            if start != Start::Symbol && !start.is_capital() {
+                return None;
+            }
+            raw_plain(ctx, obj, Some(id), |_, host, id| host.named_type(id))
+        });
         let Some(ty) = named else {
             return Ok(None);
         };
@@ -492,7 +539,7 @@ unsafe fn handler(
     // the way are freed here.
     unsafe {
         // An incubator's `onStatusChanged` is what a script assigns it.
-        if !of_qml(obj) {
+        if !Start::of(ctx, atom).is_on() || !of_qml(obj) {
             return Ok(None);
         }
         let mut len = 0;
@@ -539,6 +586,48 @@ unsafe fn handler(
     }
 }
 
+/// What the type `atom`, a name that starts with a capital, attaches to
+/// `obj` where the script that reads it has a type of that name in scope:
+/// owned, or `undefined`.
+///
+/// # Safety
+/// As [`entry`].
+unsafe fn attached(ctx: *mut qjs::JSContext, obj: qjs::JSValue, atom: qjs::JSAtom) -> qjs::JSValue {
+    // SAFETY: as the caller's.
+    unsafe {
+        let Some(script) = reader(ctx) else {
+            return qjs::JS_UNDEFINED;
+        };
+        let name = name(ctx, atom);
+        raw_accessor(ctx, obj, |scope, host, id| {
+            match host.attached_named(scope, id, &name, &script) {
+                Some(made) => raw_out(scope, &scope.back(Ok(made))?),
+                None => Ok(qjs::JS_UNDEFINED),
+            }
+        })
+    }
+}
+
+/// The file of the function that reads: the nearest one written in a
+/// script, past what QuickJS has in between (`Reflect.get(item, "Keys")`).
+///
+/// # Safety
+/// A live context.
+unsafe fn reader(ctx: *mut qjs::JSContext) -> Option<String> {
+    (0..4).find_map(|level| {
+        // SAFETY: as the caller's; the atom is freed.
+        unsafe {
+            let file = qjs::JS_GetScriptOrModuleName(ctx, level);
+            if file == qjs::JS_ATOM_NULL {
+                return None;
+            }
+            let text = name(ctx, file);
+            qjs::JS_FreeAtom(ctx, file);
+            Some(text)
+        }
+    })
+}
+
 /// Frees what `d` holds.
 ///
 /// # Safety
@@ -567,10 +656,19 @@ unsafe fn proto_get(
     unsafe {
         match entry(ctx, obj, atom) {
             Err(()) => qjs::JS_EXCEPTION,
-            Ok(None) => match handler(ctx, obj, atom) {
-                Err(()) => qjs::JS_EXCEPTION,
-                Ok(h) => h.unwrap_or(qjs::JS_UNDEFINED),
-            },
+            Ok(None) => {
+                let start = Start::of(ctx, atom);
+                if start.is_on() {
+                    match handler(ctx, obj, atom) {
+                        Err(()) => qjs::JS_EXCEPTION,
+                        Ok(handler) => handler.unwrap_or(qjs::JS_UNDEFINED),
+                    }
+                } else if start.is_capital() && closed(obj, receiver) {
+                    attached(ctx, obj, atom)
+                } else {
+                    qjs::JS_UNDEFINED
+                }
+            }
             Ok(Some(d)) if is_accessor(&d) => {
                 qjs::JS_FreeValue(ctx, d.value);
                 qjs::JS_FreeValue(ctx, d.setter);
@@ -619,11 +717,17 @@ unsafe fn proto_set(
             }
             Ok(Some(d)) => {
                 free(ctx, &d);
-                // `valueOf` and the like are JavaScript's, not the type's.
+                let fixed = d.flags & qjs::JS_PROP_WRITABLE as c_int == 0;
                 if closed {
-                    return missing(ctx, atom);
+                    // `valueOf` and the like are JavaScript's, not the
+                    // type's. A key is the type's, and none can be written.
+                    return if fixed {
+                        refuse(ctx, flags, &read_only(&name(ctx, atom)))
+                    } else {
+                        missing(ctx, atom)
+                    };
                 }
-                if d.flags & qjs::JS_PROP_WRITABLE as c_int == 0 {
+                if fixed {
                     return refuse(ctx, flags, "property is read-only");
                 }
             }

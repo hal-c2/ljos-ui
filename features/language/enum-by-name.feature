@@ -320,6 +320,100 @@ Feature: A member of a type is the same however it is named
       When the method "move" of "root" is called
       Then the property "follows" of "root" is 4
 
+    Scenario: The attached object of an item by a name worked out as it runs
+      Given the file "read.js":
+        """js
+        function row(item, name) { return item[name].row; }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        import QtQuick.Controls as C
+        import "read.js" as Read
+        GridLayout {
+          objectName: "root"
+          property string key: "Layout"
+          property var rows: [first[key].row, first?.[key].row, Reflect.get(first, key).row, Read.row(first, key)]
+          property bool same: first[key] === first.Layout
+          property var none: ["Nowhere", "ToolTip", "layout"].map(name => typeof first[name])
+          property bool asked: key in first
+          Item { id: first; Layout.row: 3 }
+        }
+        """
+      Then the property "rows" of "root" is [3, 3, 3, 3]
+      And the property "same" of "root" is true
+      And the property "none" of "root" is ["undefined", "undefined", "undefined"]
+      And the property "asked" of "root" is false
+      And the log has no warnings
+
+  Rule: Qt is behind the name of an import of QtQuick and of QtQml
+
+    Scenario: It is the one Qt the file has
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick as Q
+        import QtQml as M
+        import QtQuick.Controls as C
+        Item {
+          objectName: "root"
+          property string key: "Qt"
+          property var same: [Q.Qt === Qt, Q["Qt"] === Qt, Q[key] === Qt, M.Qt === Qt, M[key] === Qt]
+          property var members: [Q.Qt.AlignRight, Q[key].AlignRight]
+          property bool has: key in Q
+          property string controls: typeof C[key]
+        }
+        """
+      Then the property "same" of "root" is [true, true, true, true, true]
+      And the property "members" of "root" is [2, 2]
+      And the property "has" of "root" is true
+      And the property "controls" of "root" is "undefined"
+      And the log has no warnings
+
+  Rule: Easing is of QtQml as well as of QtQuick
+
+    Scenario: A file that imports QtQml alone has its keys
+      Given the QML:
+        """qml
+        import QtQml
+        import QtQml as M
+        QtObject {
+          objectName: "root"
+          property string key: "OutCubic"
+          property var keys: [Easing.OutCubic, Easing[key], M.Easing.OutCubic, M["Easing"][key]]
+        }
+        """
+      Then the property "keys" of "root" is [6, 6, 6, 6]
+      And the log has no warnings
+
+  Rule: A type prints its module and name, and lists nothing
+
+    Scenario: Its keys are read by name, and no listing has them
+      Given the file "Badge.qml":
+        """qml
+        import QtQuick
+        Item { enum Tone { Calm, Loud = 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Shapes
+        Item {
+          objectName: "root"
+          property string key: "AlignRight"
+          property var text: ["" + Text, String(Text), `${Text}`, String(Shape), String(Badge)]
+          property var listed: [Text, Badge, Text.HAlignment, Badge.Tone].map(type => Object.keys(type).length)
+          property string json: JSON.stringify(Text)
+          property var read: [Text.AlignRight, Text[key], Text.HAlignment[key], Badge.Loud, key in Text]
+        }
+        """
+      Then the property "text" of "root" is ["QtQuick/Text", "QtQuick/Text", "QtQuick/Text", "QtQuick.Shapes/Shape", "Badge"]
+      And the property "listed" of "root" is [0, 0, 0, 0]
+      And the property "json" of "root" is "{}"
+      And the property "read" of "root" is [2, 2, 2, 5, true]
+      And the log has no warnings
+
   # Reading `onPoke` gives an object a script connects through, of an attached
   # type's signal and of an item's own alike. It is no function to call.
   Rule: The handler of a signal is read by name as it is with a dot
@@ -415,19 +509,3 @@ Feature: A member of a type is the same however it is named
         """
       When the method "look" of "root" is called
       Then the property "after" of "root" is [4, 4, 4, 5, 5, 5]
-
-  Rule: Easing is of QtQml as well as of QtQuick
-
-    Scenario: A file that imports QtQml alone has its keys
-      Given the QML:
-        """qml
-        import QtQml
-        import QtQml as M
-        QtObject {
-          objectName: "root"
-          property string key: "OutCubic"
-          property var keys: [Easing.OutCubic, Easing[key], M.Easing.OutCubic, M["Easing"][key]]
-        }
-        """
-      Then the property "keys" of "root" is [6, 6, 6, 6]
-      And the log has no warnings
