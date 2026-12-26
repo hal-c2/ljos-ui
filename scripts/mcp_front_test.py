@@ -5,6 +5,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -31,7 +32,11 @@ if os.path.exists(at("broken")):
     print("\033[1m\033[91merror[E0433]\033[0m: cannot find `Scripts`", file=sys.stderr)
     sys.exit(101)
 for line in sys.stdin:
-    asked = json.loads(line)
+    try: asked = json.loads(line)
+    except ValueError: asked = None
+    if not isinstance(asked, dict):
+        print(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "server"}}), flush=True)
+        continue
     if "id" not in asked: continue
     method, result = asked["method"], {}
     if method == "initialize":
@@ -39,19 +44,41 @@ for line in sys.stdin:
                   "serverInfo": {"name": "ljos", "version": "1"}, "instructions": "Real."}
     elif method == "tools/list": result = {"tools": [{"name": "qml_check"}]}
     elif method == "tools/call":
-        if asked["params"]["name"] == "die": sys.exit(3)
-        result = {"content": [{"type": "text", "text": "called " + asked["params"]["name"]}]}
+        params = asked.get("params")
+        name = params["name"] if isinstance(params, dict) else "nothing"
+        if name == "die": sys.exit(3)
+        result = {"content": [{"type": "text", "text": "called " + name}]}
     print(json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": result}), flush=True)
 """
 
 
+# The front, whose own wait for the server returns late: what else hears that the server ended
+# comes first.
+LATE = r"""
+import subprocess, sys, threading, time
+sys.path.insert(0, sys.argv.pop(1))
+import mcp_front
+wait = subprocess.Popen.wait
+def late(*args, **named):
+    code = wait(*args, **named)
+    if threading.current_thread() is threading.main_thread(): time.sleep(0.5)
+    return code
+subprocess.Popen.wait = late
+mcp_front.main()
+"""
+
+
 class Client:
-    def __init__(self, here, wait="20"):
+    def __init__(self, here, wait="20", front=(FRONT,)):
         self.process = subprocess.Popen(
-            [sys.executable, FRONT, "--kept", here / "kept" / "a.json", "--wait", wait, "--",
+            [sys.executable, *front, "--kept", here / "kept" / "a.json", "--wait", wait, "--",
              sys.executable, here / "backend.py", here],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
         )
+        # An answer that never comes fails its test, by the end of what it is read from.
+        self.limit = threading.Timer(30, self.process.kill)
+        self.limit.daemon = True
+        self.limit.start()
         self.last = 0
         self.told = []
 
@@ -61,7 +88,10 @@ class Client:
         return self.last
 
     def say(self, message):
-        self.process.stdin.write(json.dumps({"jsonrpc": "2.0", **message}) + "\n")
+        self.write(json.dumps({"jsonrpc": "2.0", **message}))
+
+    def write(self, line):
+        self.process.stdin.write(line + "\n")
         self.process.stdin.flush()
 
     def answer(self, id):
@@ -96,6 +126,7 @@ class Client:
         return code
 
     def stop(self):
+        self.limit.cancel()
         with self.process as process:
             process.kill()
 
@@ -193,6 +224,41 @@ class McpFront(unittest.TestCase):
         client.call("ljos_build")
         client.ask("tools/call", name="die", arguments={})
         self.assertEqual(client.process.wait(10), 3)
+
+    def test_a_line_that_is_no_call_ends_nothing(self):
+        lines = [
+            '{"ljos_build',
+            '["ljos_build"]',
+            '{"method": "tools/call", "params": {"name": "ljos_build"}}',
+        ]
+        calls = [{}, {"params": None}, {"params": ["ljos_build"]}]
+        client = self.client()
+        client.hello()
+        for ready in (False, True):
+            with self.subTest(ready=ready):
+                if ready:
+                    client.call("ljos_build")
+                for line in lines:
+                    client.write(line)
+                self.assertEqual(client.get("ping"), {})
+        for number, call in enumerate(calls):
+            with self.subTest(call=call):
+                id = f"ljos_build {number}"
+                client.say({"id": id, "method": "tools/call", **call})
+                self.assertIsNotNone(client.answer(id))
+        self.assertEqual(client.end(), 0)
+
+    def test_arguments_that_are_no_object_are_as_none(self):
+        client = self.client()
+        client.hello()
+        client.say({"id": "x", "method": "tools/call", "params": {"name": "ljos_build", "arguments": [1]}})
+        self.assertFalse(client.answer("x")["isError"])
+
+    def test_a_client_that_goes_is_no_server_that_ended(self):
+        client = self.client(front=("-c", LATE, str(FRONT.parent)))
+        client.hello()
+        client.call("ljos_build")
+        self.assertEqual(client.end(), 0)
 
     def test_a_client_that_goes_stops_the_build(self):
         beats = self.here / "beats"

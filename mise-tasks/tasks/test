@@ -1832,6 +1832,25 @@ if [ -d "$real/wt" ]; then
   rmdir "$real/wt/.cargo"
 fi
 
+# The path of the checkout's own rustc is a TOML string among the build's
+# arguments, whatever the path holds.
+quoted="$real/a\"b\\c"
+mkdir -p "$quoted/scripts" "$real/quotedbin"
+cp -R "$ljos_root/mise-tasks" "$quoted/"
+cp "$ljos_root/scripts/workspace-rustc" "$quoted/scripts/"
+quiet_git -C "$quoted" init
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in *workspace-wrapper*) printf "%%s\\n" "$a" >>"$SEEN" ;; esac; done\nexit 1\n' >"$real/quotedbin/cargo"
+chmod +x "$real/quotedbin/cargo"
+(
+  cd "$quoted"
+  unset CARGO_BUILD_TARGET_DIR LJOS_BIN LJOS_BUILD_WRAPPER RUSTC_WORKSPACE_WRAPPER
+  SEEN="$real/quotedbin/seen" CARGO_TARGET_DIR="$real/quoted-target" CARGO_HOME="$real/cargo-home" LJOS_MCP_BEHIND=1 \
+    PATH="$real/quotedbin:$fakes:$PATH" bash mise-tasks/mcp . </dev/null >/dev/null 2>&1
+) || true
+out="$(cat "$real/quotedbin/seen" 2>/dev/null)"
+want="build.rustc-workspace-wrapper=$(toml_string "$(physical "$quoted")/scripts/workspace-rustc")"
+if [ "$out" = "$want" ]; then ok "the MCP server's build names the checkout's own rustc as TOML, with a quote and a backslash in the path"; else bad "the MCP server's build named the checkout's own rustc:" "gave: $out" "not:  $want"; fi
+
 # --- The MCP server answers before it is built -------------------------------------
 
 # mcp_talk <what cargo build does>: what a client that asks for `initialize`,
