@@ -375,6 +375,8 @@ Feature: A view elsewhere shows a popup's rows before the popup opens
       | declared beside it   | popup: other                            | nothing |
       | given to it later on |                                         | swap    |
 
+  # Qt 6.12 leaves this list the rows it shows when the popup opens, and the
+  # popup's list gets only the others.
   @qt-diverges @api-QtQuick.Controls.ComboBox.popup
   Scenario: A list takes the rows that the list of a popup given to the combo box had
     Given the QML:
