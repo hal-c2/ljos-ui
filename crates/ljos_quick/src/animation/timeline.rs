@@ -33,7 +33,7 @@ use super::types::{
     ScriptAction, SequentialAnimation, SmoothedAnimation, SpringAnimation, UniformAnimator,
     XAnimator, YAnimator,
 };
-use crate::item::{is_a, is_item, is_unset, on_screen_now};
+use crate::item::{Item, is_a, is_item, is_unset, on_screen_now};
 use crate::named::Named;
 
 /// "Never": a duration or a loop count without end. Far from `i64::MAX`, so
@@ -48,10 +48,34 @@ pub(crate) struct Defaults {
     pub prop: PropIndex,
     /// The value a Behavior animates to, for animations without `to`.
     pub to: Option<Value>,
+    /// Where a view has put `obj`: an animation of its `x` or `y` that
+    /// says no end ends there.
+    pub place: Option<[f64; 2]>,
     /// What [`moves`] found the animation it was asked of moves: the
     /// Behavior asks at every value it hears, and the start that follows
     /// would look it all up again.
     pub aimed: Option<Rc<Aimed>>,
+}
+
+impl Defaults {
+    /// Per slot, where [`Defaults::place`] has it end; empty when it says
+    /// nothing of any of them.
+    fn ends_of(&self, slots: &[Slot]) -> Vec<Option<Value>> {
+        let Some(place) = self.place else {
+            return Vec::new();
+        };
+        let of = |s: &Slot| {
+            let axis = [Item::X.index, Item::Y.index]
+                .into_iter()
+                .position(|p| s.obj == self.obj && s.prop == p)?;
+            Some(Value::Real(place[axis]))
+        };
+        let ends: Vec<_> = slots.iter().map(of).collect();
+        if ends.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        ends
+    }
 }
 
 /// The slots of one animation, as [`slots`] gives them.
@@ -1109,6 +1133,7 @@ pub(crate) fn passage_of(engine: &Engine, anims: &[ObjectId], target: ObjectId) 
         obj: target,
         prop: NO_PROPERTY,
         to: None,
+        place: None,
         aimed: None,
     };
     let (mut moves, mut fades) = (false, false);
@@ -1281,7 +1306,11 @@ impl Timed {
         // What it moves, and where a state takes each of those.
         let aimed = |kind: Kind| match env.changes {
             Some(changes) => of_changes(engine, anim, &changes.list, env.reparented, kind),
-            None => (slots(engine, anim, defaults, false), Vec::new()),
+            None => {
+                let slots = slots(engine, anim, defaults, false);
+                let tos = defaults.map_or_else(Vec::new, |d| d.ends_of(&slots));
+                (slots, tos)
+            }
         };
         let reversed = env.changes.is_some_and(|c| c.reversed);
         let (node, pass) = if is_a::<SequentialAnimation>(engine, anim) {
@@ -1327,17 +1356,21 @@ impl Timed {
             } else {
                 Kind::Number
             };
-            let (slots, tos) = aimed(kind);
+            let (slots, mut tos) = aimed(kind);
             // `from` and `to` are numbers: one never written is not there.
             let own = |p: PropIndex| {
                 (!is_unset(engine, anim, p)).then(|| Value::Real(engine.read(anim, p).to_number()))
             };
             let (mut from, mut to) = (
                 own(Animator::FROM.index),
-                own(Animator::TO.index)
-                    .or_else(|| defaults.and_then(|d| d.to.clone()))
-                    .or_else(|| env.changes.is_none().then_some(Value::Real(0.0))),
+                own(Animator::TO.index).or_else(|| defaults.and_then(|d| d.to.clone())),
             );
+            if to.is_none() && env.changes.is_none() {
+                tos.resize(slots.len(), None);
+                for to in &mut tos {
+                    to.get_or_insert(Value::Real(0.0));
+                }
+            }
             if reversed {
                 std::mem::swap(&mut from, &mut to);
             }
@@ -1448,9 +1481,11 @@ impl Timed {
                 Some(_) if blank => slots.iter().map(|s| Some(s.ty.default_value())).collect(),
                 Some(_) => tos.into_iter().map(|to| own.clone().or(to)).collect(),
                 None if blank => slots.iter().map(|s| Some(s.ty.default_value())).collect(),
-                None => slots
-                    .iter()
-                    .map(|_| Some(own.clone().unwrap_or_default()))
+                None => (0..slots.len())
+                    .map(|i| {
+                        let place = || tos.get(i).cloned().flatten();
+                        Some(own.clone().or_else(place).unwrap_or_default())
+                    })
                     .collect(),
             };
             let node = ActionNode {
@@ -1676,6 +1711,60 @@ impl Timed {
             Node::Pause | Node::Script { .. } => return,
         };
         out.extend(slots.iter().map(|s| (s.obj, s.prop)));
+    }
+
+    /// Moves `prop` of `obj` no more, from where it is: something else
+    /// puts it somewhere now. The rest goes on, for as long as it was to.
+    pub(crate) fn let_go(&mut self, engine: &Engine, obj: ObjectId, prop: PropIndex) {
+        fn at(slots: &[Slot], obj: ObjectId, prop: PropIndex) -> Option<usize> {
+            slots.iter().position(|s| s.obj == obj && s.prop == prop)
+        }
+        fn drop_at<T>(list: &mut Vec<T>, i: usize) {
+            // The lists that are not made yet, or have nothing to say.
+            if i < list.len() {
+                list.remove(i);
+            }
+        }
+        match &mut self.node {
+            Node::Prop(p) => {
+                while let Some(i) = at(&p.slots, obj, prop) {
+                    p.slots.remove(i);
+                    drop_at(&mut p.tos, i);
+                    if let Some(lerps) = &mut p.lerps {
+                        drop_at(lerps, i);
+                    }
+                    if let Some(jumps) = &mut p.jumps {
+                        drop_at(jumps, i);
+                    }
+                    if let Some(held) = &mut p.held {
+                        drop_at(held, i);
+                        shown::show(engine, obj, prop, None);
+                    }
+                }
+            }
+            Node::Smooth(s) => {
+                while let Some(i) = at(&s.slots, obj, prop) {
+                    s.slots.remove(i);
+                    drop_at(&mut s.tracks, i);
+                }
+            }
+            Node::Spring(s) => {
+                while let Some(i) = at(&s.slots, obj, prop) {
+                    s.slots.remove(i);
+                    drop_at(&mut s.tracks, i);
+                }
+            }
+            Node::Action { node, .. } => {
+                while let Some(i) = at(&node.slots, obj, prop) {
+                    node.slots.remove(i);
+                    drop_at(&mut node.values, i);
+                }
+            }
+            Node::Seq(c) | Node::Par(c) => {
+                c.iter_mut().for_each(|c| c.let_go(engine, obj, prop));
+            }
+            Node::Pause | Node::Script { .. } => {}
+        }
     }
 
     /// The properties a transition's `PropertyAction` sets to a value of

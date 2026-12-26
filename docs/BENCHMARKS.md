@@ -7704,9 +7704,9 @@ Outside the pass, ~61k a press is the calculator's own script.
   keys are read as strings, and the object is kept for the call. Taking the entries during
   the call, without keeping the object, is the next step. It needs a change to the host
   interface.
-- **The `targetIndexes` of several removals** keep the order the rows left in. qml6 moves
-  the earlier ones' indexes and gives them in another order: "2,1,0" for `remove(4)`,
-  `remove(0)`, `remove(1)` out of six rows. This is not pinned yet.
+- **The `targetIndexes` of several removals** kept the order the rows left in. They are
+  qml6's now: "2,1,0" for `remove(4)`, `remove(0)`, `remove(1)` out of six rows
+  (`features/views/list-remove-batch.feature`).
 
 ### B12b (ilang): what crossing from script to the host costs (2026-10-26)
 

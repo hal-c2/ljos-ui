@@ -247,7 +247,7 @@ pub(crate) fn index_at(e: &Engine, view: ObjectId, x: f64, y: f64) -> Option<usi
             }
             let n = |p| pass::rd(e, o, p);
             let mut at = [n(Item::X.index), n(Item::Y.index)];
-            if pass::settling(&st, o) {
+            if pass::settling(e, &st, o) {
                 // One that a transition moves is where it goes to.
                 at[g.main] = g.in_content(p.2, p.3);
                 if g.grid {

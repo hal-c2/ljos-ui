@@ -20,7 +20,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use ljos_engine::{Atom, Engine, LjosList, LjosObject, ObjectId, PropIndex, QtObject, Value};
 use ljos_reactive::WriteKind;
@@ -70,11 +70,10 @@ pub struct Transition {
     passing: Rc<Passing>,
 }
 
-/// The passages of a transition that run beside one another: each one's
-/// number, target and end.
+/// The passages of a transition that run beside one another.
 #[derive(Default)]
 struct Passing {
-    list: RefCell<Vec<(u64, ObjectId, driver::Done)>>,
+    list: RefCell<Vec<Rc<Way>>>,
 }
 
 /// The passage each object is on, of whichever transition, and the
@@ -84,8 +83,57 @@ struct Passing {
 /// end, before the driver replaces it.
 #[derive(Default)]
 struct Passages {
-    on: RefCell<HashMap<ObjectId, (u64, driver::Done)>>,
+    on: RefCell<HashMap<ObjectId, Rc<Way>>>,
     next: Cell<u64>,
+}
+
+/// One run of a transition on one object, beside its runs on others.
+struct Way {
+    id: u64,
+    transition: ObjectId,
+    target: ObjectId,
+    /// Not kept by its runs: a transition may go before they are over.
+    passing: Weak<Passing>,
+    /// What reduced motion faded, and the opacity it had.
+    give_back: Option<(ObjectId, f64)>,
+    /// Off the lists: over, or ended before.
+    left: Cell<bool>,
+    done: Box<dyn Fn(&Engine)>,
+}
+
+impl Way {
+    /// Takes the run off the lists, without a word to who started it.
+    /// False if it was off them.
+    fn leave(&self, engine: &Engine) -> bool {
+        if self.left.replace(true) {
+            return false;
+        }
+        {
+            let passages = engine.extension::<Passages>();
+            let mut on = passages.on.borrow_mut();
+            if on.get(&self.target).is_some_and(|w| w.id == self.id) {
+                on.remove(&self.target);
+            }
+        }
+        restore(engine, self.give_back);
+        if let Some(passing) = self.passing.upgrade() {
+            let none = {
+                let mut list = passing.list.borrow_mut();
+                list.retain(|w| w.id != self.id);
+                list.is_empty()
+            };
+            if none {
+                show_running(engine, self.transition, false);
+            }
+        }
+        true
+    }
+
+    fn end(&self, engine: &Engine) {
+        if self.leave(engine) {
+            (self.done)(engine);
+        }
+    }
 }
 
 impl std::fmt::Debug for Passing {
@@ -150,6 +198,7 @@ pub fn run_transition(
         obj: target,
         prop: NO_PROPERTY,
         to: None,
+        place: None,
         aimed: None,
     };
     run(engine, transition, &defaults, Rc::new(done));
@@ -172,6 +221,7 @@ pub fn run_transition_to(
         obj: target,
         prop,
         to: Some(to),
+        place: None,
         aimed: None,
     };
     run(engine, transition, &defaults, Rc::new(done));
@@ -307,38 +357,71 @@ pub fn run_passage_beside(
     passage: Passage,
     done: impl Fn(&Engine) + 'static,
 ) {
-    let Ok(passing) = engine.with::<Transition, _>(transition, |t| t.passing.clone()) else {
+    if engine.with::<Transition, _>(transition, |_| ()).is_err() {
         return;
-    };
-    let passages = engine.extension::<Passages>();
-    let had = passages.on.borrow().get(&target).map(|p| p.1.clone());
-    if let Some(end) = had {
-        driver::forget_driven(engine, target);
-        end(engine);
     }
-    let enabled = engine
-        .untrack(|| engine.read(transition, Transition::ENABLED.index))
-        .to_boolean();
-    let anims = if enabled {
-        animations(engine, transition)
-    } else {
-        Vec::new()
-    };
+    end_passage(engine, target);
+    let anims = to_run(engine, transition);
     if anims.is_empty() {
         done(engine);
         return;
     }
+    let ready = passage_to(engine, &anims, target, passage, None);
+    run_beside(engine, transition, target, ready, done);
+}
+
+/// What `transition` runs now: its animations, none while it is not
+/// enabled.
+pub(crate) fn to_run(engine: &Engine, transition: ObjectId) -> Vec<ObjectId> {
+    let enabled = engine
+        .untrack(|| engine.read(transition, Transition::ENABLED.index))
+        .to_boolean();
+    if enabled {
+        animations(engine, transition)
+    } else {
+        Vec::new()
+    }
+}
+
+/// A timeline made for one object, for [`run_beside`].
+pub(crate) struct Ready {
+    pub timeline: Timed,
+    /// What reduced motion fades in place of a movement, and the opacity
+    /// it has back when that is over.
+    give_back: Option<(ObjectId, f64)>,
+}
+
+impl From<Timed> for Ready {
+    fn from(timeline: Timed) -> Self {
+        Self {
+            timeline,
+            give_back: None,
+        }
+    }
+}
+
+/// The timeline of a passage of `target` through `anims`, with reduced
+/// motion as [`run_passage`] has it. With `place`, an animation of the
+/// target's `x` or `y` that says no end ends there.
+pub(crate) fn passage_to(
+    engine: &Engine,
+    anims: &[ObjectId],
+    target: ObjectId,
+    passage: Passage,
+    place: Option<[f64; 2]>,
+) -> Ready {
     let defaults = Defaults {
         obj: target,
         prop: NO_PROPERTY,
         to: None,
+        place,
         aimed: None,
     };
-    let movement = Timed::of_passage(engine, &anims, &defaults);
+    let movement = Timed::of_passage(engine, anims, &defaults);
     // With reduced motion a passage that moves and does not fade fades,
     // as `run_passage` has it.
     let (moves, fades) = if crate::system_prefs::reduced_motion_now(engine) {
-        passage_of(engine, &anims, target)
+        passage_of(engine, anims, target)
     } else {
         (false, false)
     };
@@ -361,51 +444,104 @@ pub fn run_passage_beside(
         },
         (None, _) => (movement, None),
     };
-    let id = passages.next.get();
-    passages.next.set(id + 1);
-    let end: driver::Done = {
-        let passing = passing.clone();
-        let passages = passages.clone();
-        Rc::new(move |e| {
-            let left = {
-                let mut list = passing.list.borrow_mut();
-                let Some(at) = list.iter().position(|p| p.0 == id) else {
-                    return;
-                };
-                list.remove(at);
-                list.len()
-            };
-            {
-                let mut on = passages.on.borrow_mut();
-                if on.get(&target).is_some_and(|p| p.0 == id) {
-                    on.remove(&target);
-                }
-            }
-            restore(e, give_back);
-            if left == 0 {
-                show_running(e, transition, false);
-            }
-            done(e);
-        })
-    };
-    passing.list.borrow_mut().push((id, target, end.clone()));
-    passages.on.borrow_mut().insert(target, (id, end.clone()));
-    show_running(engine, transition, true);
-    driver::start_timeline(engine, target, timeline, Some(end));
+    Ready {
+        timeline,
+        give_back,
+    }
 }
 
-/// Ends every passage [`run_passage_beside`] runs of `transition`, each
-/// where it is, and calls their ends.
-fn end_passages(engine: &Engine, passing: &Passing) {
-    let ends: Vec<(ObjectId, driver::Done)> = passing
-        .list
+/// Runs `ready` on `target` as a run of `transition` of its own, beside
+/// those on other objects: `running` is true while one of them goes on.
+/// The run `target` is on is ended first. `done` as
+/// [`run_passage_beside`] calls it.
+pub(crate) fn run_beside(
+    engine: &Engine,
+    transition: ObjectId,
+    target: ObjectId,
+    ready: Ready,
+    done: impl Fn(&Engine) + 'static,
+) {
+    let Ok(passing) = engine.with::<Transition, _>(transition, |t| t.passing.clone()) else {
+        return;
+    };
+    end_passage(engine, target);
+    let passages = engine.extension::<Passages>();
+    let id = passages.next.get();
+    passages.next.set(id + 1);
+    let way = Rc::new(Way {
+        id,
+        transition,
+        target,
+        passing: Rc::downgrade(&passing),
+        give_back: ready.give_back,
+        left: Cell::new(false),
+        done: Box::new(done),
+    });
+    passing.list.borrow_mut().push(Rc::clone(&way));
+    passages.on.borrow_mut().insert(target, Rc::clone(&way));
+    show_running(engine, transition, true);
+    driver::start_timeline(
+        engine,
+        target,
+        ready.timeline,
+        Some(Rc::new(move |e| way.end(e))),
+    );
+}
+
+fn passage_on(engine: &Engine, target: ObjectId) -> Option<Rc<Way>> {
+    let passages = engine.extension::<Passages>();
+    let on = passages.on.borrow();
+    on.get(&target).cloned()
+}
+
+/// Whether `target` is on a run [`run_beside`] began.
+pub(crate) fn is_passing(engine: &Engine, target: ObjectId) -> bool {
+    engine
+        .extension::<Passages>()
+        .on
         .borrow()
-        .iter()
-        .map(|p| (p.1, p.2.clone()))
-        .collect();
-    for (target, end) in ends {
+        .contains_key(&target)
+}
+
+/// Ends the run [`run_beside`] began on `target` where it is, and calls
+/// its end. False if there is none.
+pub(crate) fn end_passage(engine: &Engine, target: ObjectId) -> bool {
+    let Some(way) = passage_on(engine, target) else {
+        return false;
+    };
+    driver::forget_driven(engine, target);
+    way.end(engine);
+    true
+}
+
+/// [`end_passage`] of `run`, unless another began on `target` since.
+pub(crate) fn end_passage_run(engine: &Engine, target: ObjectId, run: &driver::RunRef) {
+    let way = passage_on(engine, target);
+    if run.forget(engine)
+        && let Some(way) = way
+    {
+        way.end(engine);
+    }
+}
+
+/// Ends the run on a `target` that is being destroyed: what its end was
+/// to do to it is not done.
+pub(crate) fn drop_passage(engine: &Engine, target: ObjectId) {
+    if let Some(way) = passage_on(engine, target) {
         driver::forget_driven(engine, target);
-        end(engine);
+        way.leave(engine);
+    }
+}
+
+/// Ends every run [`run_beside`] has of `transition`, each where it is,
+/// and calls their ends.
+fn end_passages(engine: &Engine, passing: &Passing) {
+    let ways: Vec<Rc<Way>> = passing.list.borrow().clone();
+    for way in ways {
+        if !way.left.get() {
+            driver::forget_driven(engine, way.target);
+            way.end(engine);
+        }
     }
 }
 
@@ -425,14 +561,7 @@ fn run(engine: &Engine, transition: ObjectId, defaults: &Defaults, done: Rc<dyn 
     };
     stop_run(engine, transition);
     let id = run.get();
-    let enabled = engine
-        .untrack(|| engine.read(transition, Transition::ENABLED.index))
-        .to_boolean();
-    let anims = if enabled {
-        animations(engine, transition)
-    } else {
-        Vec::new()
-    };
+    let anims = to_run(engine, transition);
     if anims.is_empty() {
         // What a `Behavior` without an animation does: the value is there
         // at once.

@@ -135,6 +135,10 @@ The rest is in `git log`.
   hand has a `hit_beyond`, false for a node hit in its rectangle alone.
 - A `DropArea` takes no drag over a part of it that the `clip` of an item it
   is in cuts away, as on Qt.
+- A `ListView` or `GridView` runs `populate`, `add` and `remove` for every row
+  of the change that is in view, each told its own row, as on Qt, and no
+  longer for one row alone. Rows out of view run none. An animation of `x` or
+  `y` in them that names no `to` ends at the row's place, not at 0.
 - `ljos::accessible::register_accessible_defaults::<T>` gives a native type
   its role, name and description for an assistive technology, with no
   dependency on `ljos_quick`. What the author says with `Accessible` wins.

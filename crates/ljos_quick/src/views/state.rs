@@ -355,19 +355,12 @@ pub(crate) struct PendingOp {
     /// The rows the change is about, by key: the ones that arrived or
     /// moved. Of a removal there are none left to key.
     pub target_keys: FxHashSet<RowKey>,
-    /// Their indexes as `ViewTransition.targetIndexes` reads them: where
-    /// they are after an insertion or a move. Of a removal there are none:
-    /// the pass works them out from the rows gone.
-    pub target_indexes: Vec<i32>,
-    /// The greatest of `target_indexes`, or above it (-1 with none): rows
-    /// added after it, as appended ones are, move none of them, and a run
-    /// of appends is not a walk over all the rows added before each.
-    pub highest: i32,
     /// Of a removal, the runs of rows gone (first, count), numbered as
     /// the model had its rows before the first of them went, in order and
     /// none next to another.
     pub gone_runs: Vec<(usize, usize)>,
-    /// Of a removal, the delegates that left by the row they had then.
+    /// Of a removal, the delegates in view that left, by the row they had
+    /// then.
     pub gone_items: Vec<(usize, ObjectId)>,
 }
 
@@ -388,8 +381,28 @@ pub(crate) struct Targets {
 
 pub(crate) type SharedTargets = Rc<Targets>;
 
-/// A delegate whose row left, with the index its `remove` is told.
-pub(crate) type Leaving = (ObjectId, i32);
+/// A delegate whose row left.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Departed {
+    pub object: ObjectId,
+    /// What its `remove` is told.
+    pub index: i32,
+    /// One out of view as it left goes without its `remove`.
+    pub seen: bool,
+}
+
+/// A delegate that a transition of its view takes to its place.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OnWay {
+    /// The place the view has for it, on the axes the transition moves.
+    pub to: [Option<f64>; 2],
+    /// It is a row that arrives, by `add` or `populate`: the transition
+    /// itself says where it ends.
+    pub arriving: bool,
+    /// The axes on which the view found it another place since, which it
+    /// is put at when the transition is over.
+    pub elsewhere: [bool; 2],
+}
 
 /// [`ViewState::key_moved`] while a key's step runs, before the row it
 /// moves to is known: the step may reach the current item at once.
@@ -539,14 +552,12 @@ pub(crate) struct ViewState {
     pub leaving: RefCell<Vec<ObjectId>>,
     /// Of those, the ones whose `remove` the next pass runs, each with the
     /// row it had as it left.
-    pub removing: RefCell<Vec<Leaving>>,
+    pub removing: RefCell<Vec<Departed>>,
     /// The ones the pass took the removal of, with the index the change
     /// gives each and the change as it is told.
-    pub removed: RefCell<Option<(SharedTargets, Vec<Leaving>)>>,
+    pub removed: RefCell<Option<(SharedTargets, Vec<Departed>)>>,
     /// Pooled delegates, which are not shown ([`super::cull::pool`]).
     pub hidden: RefCell<FxHashSet<ObjectId>>,
-    /// Transitions that are running, and on which item.
-    pub running: RefCell<Vec<(ObjectId, ObjectId)>>,
     /// The change of rows the last word from the model was about, until
     /// the pass that follows it has run its transitions.
     pub pending: RefCell<Option<PendingOp>>,
@@ -556,13 +567,9 @@ pub(crate) struct ViewState {
     /// Whether the view has a transition that takes rows from their last
     /// places, without which they are not kept.
     pub moves_rows: Cell<bool>,
-    /// The delegates a move or displaced transition is on the way to
-    /// their place with, and where that place is per axis: a pass does
+    /// The delegates a transition is taking to their place: a pass does
     /// not put them there before the transition does.
-    pub vt_places: RefCell<FxHashMap<ObjectId, [Option<f64>; 2]>>,
-    /// How many items each such transition is running on, for its
-    /// `running`.
-    pub vt_counts: RefCell<FxHashMap<ObjectId, usize>>,
+    pub vt_places: RefCell<FxHashMap<ObjectId, OnWay>>,
     /// The animations that move the highlight, and where each is going.
     pub movers: [Cell<Option<ObjectId>>; 2],
     pub mover_to: Cell<[Option<f64>; 2]>,
@@ -687,7 +694,6 @@ impl Default for ViewState {
             removing: RefCell::default(),
             removed: RefCell::default(),
             hidden: RefCell::default(),
-            running: RefCell::default(),
             pending: RefCell::default(),
             due: Cell::new(false),
             slots_stale: Cell::new(false),
@@ -698,7 +704,6 @@ impl Default for ViewState {
             last_places: RefCell::default(),
             moves_rows: Cell::default(),
             vt_places: RefCell::default(),
-            vt_counts: RefCell::default(),
             movers: [Cell::new(None), Cell::new(None)],
             mover_to: Cell::new([None; 2]),
         }

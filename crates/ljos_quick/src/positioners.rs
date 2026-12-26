@@ -546,7 +546,7 @@ impl Moves {
         self.going.retain(|id, (_, run)| {
             let keep = kept(*id);
             if !keep && engine.untrack(|| engine.visual_parent(*id)) != Some(obj) {
-                crate::views::view_transition::forget_run(engine, obj, *id, run);
+                crate::views::view_transition::forget_run(engine, *id, run);
             }
             keep
         });
