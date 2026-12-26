@@ -315,6 +315,41 @@ fn a_value_an_object_took_as_its_own_goes_with_that_object() {
 }
 
 #[test]
+fn a_value_one_handler_only_read_is_there_for_the_next_to_keep() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+    id: root
+    property var later: null
+    property list<QtObject> kept
+    property string seen: ""
+    signal shown(var thing)
+    signal listed(var thing)
+    onShown: thing => seen = "" + thing.radius
+    onListed: thing => seen = "" + thing.radius
+    Connections {
+        target: root
+        function onShown(thing) { root.later = () => thing.radius }
+        function onListed(thing) { root.kept = [thing] }
+    }
+    function drop() { later = null; kept = [] }
+}
+"#,
+    );
+    for signal in ["shown", "listed"] {
+        let thing = hand(&h, root, signal);
+        assert_eq!(h.get(root, "seen").to_js_string().to_string(), "7");
+        h.engine.process_deferred_deletes();
+        collect(&h);
+        assert!(h.engine.is_alive(thing), "{signal}: the second has it");
+        h.engine.invoke_by_name(root, "drop", &[]).unwrap();
+        collect(&h);
+        assert!(!h.engine.is_alive(thing), "{signal}: nobody has it");
+    }
+}
+
+#[test]
 fn a_value_no_script_was_handed_goes_at_the_end_of_its_turn() {
     let h = engine();
     let root = h.load("import QtQuick\nItem { signal handed(var thing) }\n");
