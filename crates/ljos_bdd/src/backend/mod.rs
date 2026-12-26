@@ -2287,6 +2287,15 @@ pub trait Probes: Backend {
         })
     }
 
+    /// Waits until the application has a connection on the accessibility
+    /// bus, up to a bound.
+    fn join_a11y_bus(&mut self) -> Result<()> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "joining the accessibility bus",
+        })
+    }
+
     /// Pings the application on the accessibility bus as an assistive
     /// technology's registry does (`org.freedesktop.DBus.Peer.Ping`), and
     /// waits for its answer.
