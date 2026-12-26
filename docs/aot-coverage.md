@@ -110,6 +110,12 @@ The 11 are left unchecked rather than given held values. A held write's handlers
 dependent bindings do not run in a dry run, so any read after it could differ from what
 the script reads, including a read of the property it wrote.
 
+The check also hides how compiled code runs without it. A checked run always ends with the
+script's answer, so compiled code that stops where it should not is only seen in a release
+build. `LJOS_AOT_CHECK=0` makes a debug build run compiled code exactly as a release build
+does, and a scenario does it with `Given the compiled code cross-check is off`. Test what
+happens when compiled code stops with the check off.
+
 ## What it costs the build
 
 `LJOS_AOT_OUT=corpus.rs ljos-compile aot-coverage …` writes the Rust for all 495 files as an

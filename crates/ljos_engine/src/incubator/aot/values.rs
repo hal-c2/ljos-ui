@@ -16,6 +16,8 @@ use core::cell::{Cell, RefCell};
 
 use ljos_ir::{Arg, BindingKind, CompIdx};
 use ljos_ir::{BinaryOp, Builtin, UnaryOp};
+#[cfg(feature = "js")]
+use ljos_js::JsRef;
 
 use super::{By, Effect, Frame, Look, Obj, Prop, Sig};
 use crate::aot::Stop;
@@ -27,6 +29,8 @@ use crate::incubator::tier1::{
     Member, binary, builtin, builtin_takes, element, equals, field, member_named, record_field,
     resolve_arg, signed_zero, unary, writable_of,
 };
+#[cfg(feature = "js")]
+use crate::js_common::u64_to_obj;
 use crate::meta::MemberIndex;
 use crate::value::Value;
 
@@ -208,7 +212,7 @@ impl<'f> Frame<'f> {
         let Some((o, p)) = h.0.as_list() else {
             return Ok(None);
         };
-        self.may_look()?;
+        self.may_look(&h.0)?;
         let items = self.e.live_list(o, p).unwrap_or_default();
         Ok(Some(self.taken_in(Value::List(items))))
     }
@@ -219,39 +223,42 @@ impl<'f> Frame<'f> {
         Ok(None)
     }
 
-    /// Whether a list held in a `var` can be read now: one of the writes
-    /// held back may be to it.
+    /// Whether the property's list `r`, held in a `var`, can be read now:
+    /// an effect held back may change it.
     #[cfg(feature = "js")]
-    fn may_look(&self) -> Result<(), Stop> {
-        if self.held.is_some() && self.effects.get() {
-            return Err(Stop::Inconclusive);
+    fn may_look(&self, r: &JsRef) -> Result<(), Stop> {
+        let Some((o, p)) = r.as_list() else {
+            return Ok(());
+        };
+        match self.held_read(u64_to_obj(o), PropIndex(p), false)? {
+            Some(_) => Err(Stop::Unknown),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// A parameter read in a run whose writes are held: a property's is
     /// the last write held back to it, as the run would read it once
     /// made. One that names a property some other way (a context's, an
-    /// outer component's) is not known here.
+    /// outer component's) is not known here, so the code is the script's.
     fn held_param(&self, arg: &Arg, function: bool) -> Result<Option<Value>, Stop> {
         match arg {
             Arg::Property { object, name } => {
-                let o = self.inst.resolve(*object).ok_or(Stop::Inconclusive)?;
+                let o = self.inst.resolve(*object).ok_or(Stop::Unknown)?;
                 let of = self.inst.named_in(object.component);
                 let p = (self.e.member_from(of, o, name))
                     .and_then(MemberIndex::property)
-                    .ok_or(Stop::Inconclusive)?;
-                match self.held_read(o, p)? {
+                    .ok_or(Stop::Unknown)?;
+                match self.held_read(o, p, false)? {
                     // The property's own list, handed on, is a write's.
                     Some(Value::List(_)) if function && self.e.script_list(o, p).is_some() => {
-                        Err(Stop::Inconclusive)
+                        Err(Stop::Unknown)
                     }
                     Some(v) => Ok(Some(self.taken_in(v))),
                     None => Ok(None),
                 }
             }
             Arg::Object(_) | Arg::Singleton(_) => Ok(None),
-            _ => Err(Stop::Inconclusive),
+            _ => Err(Stop::Unknown),
         }
     }
 
@@ -361,7 +368,7 @@ impl<'f> Frame<'f> {
             Value::Map(fields) => record_field(fields, name).ok_or_else(|| self.stop()),
             #[cfg(feature = "js")]
             Value::Js(h) if name == "length" && h.0.as_list().is_some() => {
-                self.may_look()?;
+                self.may_look(&h.0)?;
                 let len = self.e.held_len(&h.0).ok_or_else(|| self.stop())?;
                 Ok(Value::Real(len as f64))
             }
@@ -387,10 +394,11 @@ impl<'f> Frame<'f> {
             }
         };
         match member.ok_or_else(|| self.stop())? {
-            Member::Read(p) | Member::Leaf(p) => match self.held_read(o, p)? {
+            Member::Read(p) | Member::Leaf(p) => match self.held_read(o, p, false)? {
                 Some(v) => Ok(v),
                 None => self.read_member(o, p, peek),
             },
+            Member::Parent if self.asks_script() => Err(Stop::Unknown),
             Member::Parent => Ok(self.e.visual_parent(o).map_or(Value::Null, Value::Object)),
             // A group on its own is a JS object made for the occasion.
             Member::Group => Err(self.stop()),
@@ -432,7 +440,7 @@ impl<'f> Frame<'f> {
             && n.fract() == 0.0
             && (0.0..=f64::from(u32::MAX)).contains(n)
         {
-            self.may_look()?;
+            self.may_look(&h.0)?;
             return (self.e.held_entry(&h.0, *n as usize))
                 .map(|v| self.taken_in(v))
                 .ok_or_else(|| self.stop());
@@ -444,6 +452,19 @@ impl<'f> Frame<'f> {
 
     /// A function the engine has in Rust, as tier 1 calls it.
     pub fn builtin(&self, f: Builtin, args: &[Value]) -> Result<Value, Stop> {
+        // Text is in the language it is asked for in, which an effect held
+        // back may change.
+        if matches!(
+            f,
+            Builtin::QsTr
+                | Builtin::QsTranslate
+                | Builtin::QsTrId
+                | Builtin::Message
+                | Builtin::Arg
+        ) && self.may_have_stirred()
+        {
+            return Err(Stop::Unknown);
+        }
         // What a builtin makes is a value of the code's, as tier 1 has it:
         // `Math.round(-0.4)` is -0.
         builtin(self.e, f, args).ok_or_else(|| self.stop())
@@ -644,7 +665,8 @@ impl<'f> Frame<'f> {
                     return Err(Stop::Unknown);
                 }
                 if let Some(held) = &self.held {
-                    held.borrow_mut().push(Effect::Call(o, m, args.to_vec()));
+                    let call = Effect::Call(o, m, args.to_vec());
+                    held.borrow_mut().effects.push(call);
                 }
                 self.made();
                 Ok(Value::Undefined)

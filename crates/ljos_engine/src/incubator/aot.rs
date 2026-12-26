@@ -16,6 +16,27 @@
 //! build saw it stops the code with nothing done, and the dynamic tiers run
 //! the expression whole.
 //!
+//! # Held, then run
+//!
+//! Code first runs with its effects held back: a write, an emit and a call
+//! are listed instead of made. Code that stops there has done nothing. One
+//! that gets to its end is run again for real, which must not stop then: an
+//! effect cannot be taken back, so there is no script to give the rest to.
+//! The second run goes where the first went as long as nothing it reads was
+//! changed by an effect the first held. So after an effect:
+//!
+//! - a read of what the code itself wrote gives what it wrote;
+//! - after writes that woke nothing (no handler, no hook, nothing that
+//!   depends on them: `Engine::is_quiet_script_write`) a read of a property
+//!   that holds its value (`Engine::reads_settled`) gives that;
+//! - any other read is not known ([`Stop::Unknown`]), as what a call gives
+//!   is not, and the script runs the expression.
+//!
+//! Code whose types the build knew is the exception. It has looked up every
+//! object and member before its first effect, and a declared type does not
+//! change, so it has no operation left to meet that is the script's: it
+//! runs for real whatever it read.
+//!
 //! # The cross-check
 //!
 //! A binding is compared by its value. A handler has effects, which cannot
@@ -306,7 +327,7 @@ pub struct Frame<'a> {
     lists: ListsRead,
     /// A run with its effects held: the cross-check's dry run, or the run
     /// ahead of a real one ([`Engine::aot_eval`]).
-    held: Option<RefCell<Vec<Effect>>>,
+    held: Option<RefCell<Held>>,
     /// The held run is the cross-check's: a read after a held effect
     /// cannot be compared. Ahead of a real run, it reads what was held.
     checking: bool,
@@ -328,6 +349,16 @@ impl core::fmt::Debug for Frame<'_> {
     }
 }
 
+/// What a run with its effects held back would do.
+#[derive(Debug, Default)]
+struct Held {
+    effects: Vec<Effect>,
+    /// How many of `effects` have been looked at for `stirred`.
+    seen: usize,
+    /// One of them may change something besides the property it writes.
+    stirred: bool,
+}
+
 impl Frame<'_> {
     /// It has written, emitted or called something that may have.
     fn made(&self) {
@@ -343,6 +374,35 @@ impl Frame<'_> {
             (true, true, false) => Stop::Fallback,
             (true, false, _) => Stop::Stuck,
         }
+    }
+
+    /// Whether an effect held so far may have changed more than the
+    /// property it writes. Asked when something is read after it, so code
+    /// that writes last pays nothing.
+    fn stirred(&self, held: &mut Held) -> bool {
+        while !held.stirred && held.seen < held.effects.len() {
+            held.stirred = match &held.effects[held.seen] {
+                Effect::Write(o, p, v) => !self.e.is_quiet_script_write(*o, *p, v),
+                Effect::Emit(..) | Effect::Call(..) => true,
+            };
+            held.seen += 1;
+        }
+        held.stirred
+    }
+
+    /// Whether the script is to read what an effect this run held may have
+    /// changed. Without JavaScript nothing below compiled code could: it
+    /// goes on with what is there, so that an operation it does not have
+    /// is still met before anything is made.
+    fn asks_script(&self) -> bool {
+        self.held.is_some() && self.effects.get() && !self.e.without_js()
+    }
+
+    /// Whether a held effect may have changed what the code is about to
+    /// ask of the engine rather than of one property.
+    fn may_have_stirred(&self) -> bool {
+        self.asks_script()
+            && (self.held.as_ref()).is_some_and(|h| self.stirred(&mut h.borrow_mut()))
     }
 
     /// A loop's turn, between two of which compiled code may spin for good
@@ -367,11 +427,16 @@ impl Frame<'_> {
 
     /// What a read of `p` on `o` gives after an effect this run held:
     /// `None` reads the object. The cross-check cannot compare it; a run
-    /// ahead reads its own held write, coerced as the write would be.
-    /// After a held emit or call it reads nothing: the handlers that would
-    /// have run may have written anything, and a run ahead that reads the
-    /// world as it was before them may wait for good on what they change.
-    fn held_read(&self, o: ObjectId, p: PropIndex) -> Result<Option<Value>, Stop> {
+    /// ahead reads its own held write, coerced as the write would be, and
+    /// what no held effect can have changed. The rest is not known before
+    /// the effects are made.
+    ///
+    /// `typed`: code whose types the build knew, which nothing it reads can
+    /// stop once it runs for real. It goes on past a write, as a loop that
+    /// waits on one has to end somewhere; past an emit or a call it reads
+    /// nothing: the handlers that would have run may have written anything,
+    /// and a loop that waits on what they change would wait for good.
+    fn held_read(&self, o: ObjectId, p: PropIndex, typed: bool) -> Result<Option<Value>, Stop> {
         let Some(held) = &self.held else {
             return Ok(None);
         };
@@ -381,14 +446,19 @@ impl Frame<'_> {
         if self.checking {
             return Err(Stop::Inconclusive);
         }
-        let held = held.borrow();
-        if held.iter().any(|e| !matches!(e, Effect::Write(..))) {
-            return Err(Stop::Inconclusive);
-        }
-        let last = held.iter().rev().find_map(|e| match e {
+        let mut held = held.borrow_mut();
+        let last = held.effects.iter().rev().find_map(|e| match e {
             Effect::Write(q, r, v) if *q == o && *r == p => Some(v.clone()),
             _ => None,
         });
+        // What called a typed function may be code that can stop.
+        if typed && self.depth == 0 || self.e.without_js() {
+            if held.effects.iter().any(|e| !matches!(e, Effect::Write(..))) {
+                return Err(Stop::Inconclusive);
+            }
+        } else if self.stirred(&mut held) || last.is_none() && !self.e.reads_settled(o, p) {
+            return Err(Stop::Unknown);
+        }
         drop(held);
         let Some(v) = last else {
             return Ok(None);
@@ -528,7 +598,7 @@ impl Frame<'_> {
     /// A read, tracked as the binding's dependency as any other
     /// ([`Frame::held_read`] after a held effect).
     fn read(&self, o: Obj, p: Prop) -> Result<Value, Stop> {
-        if let Some(v) = self.held_read(o.id, p.0)? {
+        if let Some(v) = self.held_read(o.id, p.0, true)? {
             return Ok(v);
         }
         self.e.try_read(o.id, p.0).map_err(|_| self.stop())
@@ -594,7 +664,7 @@ impl Frame<'_> {
         };
         let v = self.e.held_for(&self.lists, o.id, p.0, v);
         if let Some(held) = &self.held {
-            held.borrow_mut().push(Effect::Write(o.id, p.0, v));
+            held.borrow_mut().effects.push(Effect::Write(o.id, p.0, v));
             self.made();
             return Ok(());
         }
@@ -625,6 +695,7 @@ impl Frame<'_> {
         let args = held_args.as_deref().unwrap_or(args);
         if let Some(held) = &self.held {
             held.borrow_mut()
+                .effects
                 .push(Effect::Emit(o.id, s.0, args.to_vec()));
             self.made();
             return Ok(());
@@ -1226,7 +1297,7 @@ impl Engine {
             let held = frame
                 .held
                 .take()
-                .is_some_and(|h| !h.into_inner().is_empty());
+                .is_some_and(|h| !h.into_inner().effects.is_empty());
             let done = match ahead {
                 Ok(v) if !held => {
                     let whole = match self.without_js() {
@@ -1239,7 +1310,9 @@ impl Engine {
                 // throws makes what it made before it threw, as a script
                 // does, and throws again.
                 Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => for_real(),
-                Err(Stop::Unknown) if again || self.without_js() => for_real(),
+                // One that is known to have an effect would make it twice,
+                // were the real run to stop.
+                Err(Stop::Unknown) if again && !held || self.without_js() => for_real(),
                 // A write it held fired no handler and moved no binding, so
                 // what it read after it may never change while it waits:
                 // the real run, with them made, is the one to cut off.
@@ -1296,7 +1369,7 @@ impl Engine {
         let held = frame
             .held
             .take()
-            .map(RefCell::into_inner)
+            .map(|h| h.into_inner().effects)
             .unwrap_or_default();
         let value = match done {
             Ok(v) => v,

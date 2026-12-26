@@ -32,8 +32,8 @@ use core::cell::{Cell, RefCell};
 use ljos_runtime::time::Instant;
 
 use ljos_reactive::{
-    Diagnostic, Graph, NodeId, ObserverHold, Options, OverrideId, OverrideValue, Provenance,
-    RestoreMode, ScopeId, WriteKind,
+    Diagnostic, Graph, NodeId, NodeState, ObserverHold, Options, OverrideId, OverrideValue,
+    Provenance, RestoreMode, ScopeId, WriteKind,
 };
 use ljos_runtime::room;
 use ljos_runtime::slots::{SecondaryTable, Table};
@@ -2825,19 +2825,7 @@ impl Engine {
                     | (TypeTag::Bool, Value::Bool(_))
                     | (TypeTag::String, Value::String(_))
             );
-            let unfiltered = unfiltered(&p.access, v);
-            if !kind
-                || !unfiltered
-                || p.is_alias()
-                || p.is_readonly()
-                || p.flags
-                    .intersects(PropertyFlags::GROUP | PropertyFlags::CONSTANT)
-                || p.given.is_some()
-                || h.makes_on_read(prop)
-                || h.ext.as_ref().is_some_and(|x| x.write_hook.is_some())
-                || h.flags.contains(ObjectFlags::INTERCEPTED)
-                || matches!(v, Value::String(s) if s.is_empty())
-            {
+            if !kind || !goes_straight(h, p, prop, v) {
                 return Ok(false);
             }
             let node = h.node(prop);
@@ -2871,6 +2859,57 @@ impl Engine {
             }
         }
         Ok(true)
+    }
+
+    /// Whether a script's write of `v` changes what `prop` reads as and
+    /// nothing else: it runs no handler and no hook, and nothing that was
+    /// read depends on it. Compiled code that holds such a write back may
+    /// go on reading other properties as if it had been made
+    /// (`crate::incubator::aot`). `false` is always a safe answer.
+    pub(crate) fn is_quiet_script_write(&self, obj: ObjectId, prop: PropIndex, v: &Value) -> bool {
+        let store = self.inner.store.borrow();
+        let Some(h) = store.objects.get(obj) else {
+            return false;
+        };
+        let Some(p) = h.meta.property(prop) else {
+            return false;
+        };
+        // A list of objects may be who their parent is.
+        if !goes_straight(h, p, prop, v)
+            || p.is_list()
+            || change_hook(h, prop).is_some()
+            || p.ty.coerce(v).is_err()
+        {
+            return false;
+        }
+        let g = &self.inner.graph;
+        match h.node(prop) {
+            // Under an override or a hold the write is kept for later, and
+            // the property reads as it did.
+            Some(n) => !g.has_observers(n) && !g.is_noted(n) && g.override_count(n) == 0,
+            None => !h.read_without_node(prop) && !self.is_journaled(),
+        }
+    }
+
+    /// Whether a read of `prop` gives what is there: it runs no binding
+    /// and makes nothing, which could go by a value that a held write
+    /// ([`Engine::is_quiet_script_write`]) has yet to change.
+    pub(crate) fn reads_settled(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let store = self.inner.store.borrow();
+        // A member of an object destroyed is undefined, whatever is written.
+        let Some(h) = store.objects.get(obj) else {
+            return true;
+        };
+        let Some(p) = h.meta.property(prop) else {
+            return false;
+        };
+        !p.is_alias()
+            && p.given.is_none()
+            && !h.kept(prop)
+            && !h.makes_on_read(prop)
+            && !h.binds_on_read(prop)
+            && h.node(prop)
+                .is_none_or(|n| self.inner.graph.state(n) == Some(NodeState::Clean))
     }
 
     fn write_node(
@@ -5347,6 +5386,26 @@ impl Wrapped {
 // and `00` turn it on) turns it on (qml6).
 pub fn resolve_urls_on_assignment_asked(value: Option<&str>) -> bool {
     value.is_some_and(|v| !matches!(v, "" | "0" | "false"))
+}
+
+/// Whether a script's write of `v` to `prop` has nothing between it and
+/// the property: no alias, setter, filter, model row, Behavior, reset or
+/// value still to be made.
+fn goes_straight(h: &ObjectHeader, p: &crate::PropertyInfo, prop: PropIndex, v: &Value) -> bool {
+    unfiltered(&p.access, v)
+        && !p.is_alias()
+        && !p.is_readonly()
+        && !p
+            .flags
+            .intersects(PropertyFlags::GROUP | PropertyFlags::CONSTANT | PropertyFlags::FIXED)
+        && p.given.is_none()
+        && !h.makes_on_read(prop)
+        && h.ext.as_ref().is_none_or(|x| x.write_hook.is_none())
+        && !h.flags.contains(ObjectFlags::INTERCEPTED)
+        // An empty text resets some properties, and `undefined` any that
+        // can be.
+        && !matches!(v, Value::Undefined)
+        && !matches!(v, Value::String(s) if s.is_empty())
 }
 
 /// What [`Engine::is_read_only`] says, for a header already in hand.
