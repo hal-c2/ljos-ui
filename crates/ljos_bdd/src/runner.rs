@@ -109,6 +109,8 @@ pub const RAN_FILE_ENV: &str = "LJOS_BDD_RAN_FILE";
 /// When `LJOS_BDD_BACKEND` or `LJOS_BDD_SCENARIO_DEADLINE` is invalid, or the report file or
 /// the [`RAN_FILE_ENV`] file cannot be written.
 pub fn run() -> bool {
+    // Asked first: the checkout is the one the program was started in.
+    let root = checkout::root();
     let mode = BackendMode::from_env();
     // Without Ljós in the run, a scenario that Qt cannot see has nothing to run on.
     let mut selection = Selection {
@@ -165,7 +167,7 @@ pub fn run() -> bool {
         .discard_stats_writes()
         .discard_arbitrary_writes();
     let dog = match crate::watchdog::timeout_from_env() {
-        Ok(Some(deadline)) => Watchdog::start(deadline, &checkout::root()),
+        Ok(Some(deadline)) => Watchdog::start(deadline, &root),
         Ok(None) => Watchdog::off(),
         Err(why) => panic!("{why}"),
     };
@@ -222,7 +224,7 @@ pub fn run() -> bool {
                 }
                 .boxed_local()
             })
-            .run(checkout::root().join("features")),
+            .run(root.join("features")),
     );
     // Pages still open close before the process ends, or CEF's threads
     // keep it from ending. The deadline covers the exit too: the watchdog
