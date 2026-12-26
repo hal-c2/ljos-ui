@@ -572,7 +572,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// The members of an intersection whose parts have `fields`: one that
     /// several parts have holds what each says of it, and is there wherever
-    /// one of them requires it.
+    /// one of them requires it. Readonly it is only where all of them say so.
     fn joined_fields(&mut self, fields: Vec<Field>) -> Vec<Field> {
         let mut at: HashMap<(Box<str>, bool), usize> = HashMap::new();
         let mut joined: Vec<Field> = Vec::new();
