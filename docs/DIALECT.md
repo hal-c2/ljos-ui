@@ -5663,11 +5663,32 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   is 2 both ways. DECISION: a file someone changed after migrate wrote
   it is one of those: it is left with the change. The generated `.ljos/`
   is written last, once the rest stands, and undoes nothing.
-  DECISION: where it cannot be written, stderr
+- A file is written only over the text migrate read. Where someone saved it
+  since, it keeps what they saved, stderr names it (`it was changed after
+  it was read, and is left with that change; run this again`) and the exit
+  status is 2. DECISION: the whole run is undone then, as where a write
+  fails: the other files were lowered to go with the text that was read.
+  The file is compared right before it is replaced. An editor that puts a
+  file of its own in the place between the two is not seen, as no system
+  has a replacement that compares; nor is one that writes in place there,
+  where the disk has no hard links.
+- A run that is stopped is undone. Ctrl-C and `kill` (SIGINT, SIGTERM) put
+  the files back before the process ends, with the status 130 or 143. What
+  gives it no time to (`kill -9`, a closed terminal, a machine that goes
+  down) leaves `.ljos-migrate`, where each step is noted before it is made,
+  in the directory that holds the paths given: the next `ljos migrate
+  --write` there, above or below puts the files back from it before
+  anything else, and takes away what the run left beside them. A dry run
+  says so and exits with 2. While one run goes on, a second on the same
+  files is refused. DECISION: a run is undone, not finished: what it had
+  read may have changed since. DECISION: a note may come with a project
+  someone else made, so no file outside its directory is taken away or
+  renamed for it.
+- DECISION: where the generated `.ljos/` cannot be written, stderr
   says why and the exit status is 2, but the files stay lowered and
   renamed: nothing in it is the author's, and `ljos check` on the same
   directory writes it again once it can.
-  A file is replaced, not written in place, by one with its permissions
+- A file is replaced, not written in place, by one with its permissions
   and its group. DECISION: one whose group the user cannot give a file is
   not written, as another group could read the new one.
 - A file whose constant ListModels became typed lists gets their row types

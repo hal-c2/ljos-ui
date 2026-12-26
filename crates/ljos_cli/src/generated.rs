@@ -154,15 +154,16 @@ impl Lts {
     }
 
     /// The root's `tsconfig.json` as `ljos migrate` writes it, made to
-    /// extend the base, with a line for each thing that does; None where
-    /// it does already.
-    pub fn tsconfig_fix(&self) -> anyhow::Result<Option<lts::TsconfigFix>> {
+    /// extend the base, with a line for each thing that does, and the text it
+    /// is made from, where there is one; None where it does already.
+    pub fn tsconfig_fix(&self) -> anyhow::Result<Option<(lts::TsconfigFix, Option<String>)>> {
         let path = self.tsconfig();
         // One that is there but cannot be read is not one that is missing:
         // a new one written over it would lose what it has.
         let text =
             read_if_there(&path).with_context(|| format!("cannot read {}", path.display()))?;
-        Ok(lts::fix_tsconfig(text.as_deref(), "tsconfig.json"))
+        let fix = lts::fix_tsconfig(text.as_deref(), "tsconfig.json");
+        Ok(fix.map(|fix| (fix, text)))
     }
 }
 

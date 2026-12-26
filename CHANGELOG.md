@@ -48,6 +48,15 @@ The rest is in `git log`.
   long as the wait is. They passed no real time at all, so an answer was seen
   only if the worker's thread was quick. A check that fails after a wait a
   worker outlasted says so.
+- `ljos migrate --write` writes a file only over the text it read. One you
+  save while it runs keeps what you saved: the run is undone, names the file
+  and exits with status 2. A run you stop with Ctrl-C or `kill` puts back
+  what it wrote, with the status 130 or 143. One that is stopped with no
+  time to leaves `.ljos-migrate`, and the next `ljos migrate --write` there
+  puts the files back first. A second run on files a first is writing is
+  refused.
+- `ljos_compiler::rename::LtsRename::apply`, which the authoring server's
+  renames use, writes no file over an edit saved since the plan either.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does
