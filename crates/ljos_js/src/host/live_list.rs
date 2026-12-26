@@ -275,7 +275,7 @@ unsafe extern "C" fn list_help(
             let bool = |b| qjs::JS_MKVAL(qjs::JS_TAG_BOOL, i32::from(b));
             if which == KIND && argc > 1 {
                 let v = scope.script_value(&own(first))?;
-                return Ok(bool(matches!(v, JsValue::Object(_) | JsValue::Null)));
+                return Ok(bool(scope.is_entry(&v)));
             }
             let Some(JsValue::LiveList { obj, prop }) = scope.live_list_of(&own(first)) else {
                 return Ok(qjs::JS_UNDEFINED);

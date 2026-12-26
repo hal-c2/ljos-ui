@@ -89,7 +89,7 @@ impl Engine {
 /// A Date's time on the system's clock, which is the one the Date itself
 /// reads, to the millisecond. Empty for no date and for a year four digits
 /// cannot say.
-fn date_text(ms: f64) -> String {
+pub(crate) fn date_text(ms: f64) -> String {
     if !ms.is_finite() {
         return String::new();
     }

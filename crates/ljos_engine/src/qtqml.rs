@@ -194,7 +194,11 @@ impl Component {
     /// `null` too.
     #[ljos(invokable, name = "createObject")]
     fn create_object(cx: &Cx, parent: Value, props: Value) -> Value {
-        let parent = parent.as_object();
+        // A group (`rect.border`) is a parent too.
+        let parent = cx
+            .engine
+            .typed(parent, &crate::TypeTag::Object(None))
+            .as_object();
         let Ok(template) = cx.engine.component_template(cx.this) else {
             cx.engine
                 .warn("QQmlComponent: Component is not ready".to_owned());
@@ -1860,6 +1864,16 @@ impl Engine {
         })?
     }
 
+    /// The C++ class of a Date, a `URL` or a RegExp; `None` for any other
+    /// value.
+    pub(crate) fn js_qt_class(&self, v: &Value) -> Option<&'static str> {
+        let Value::Js(h) = v else {
+            return None;
+        };
+        let r = h.0.clone();
+        self.run_js("class", |s| Ok(s.qt_class(&r)))?
+    }
+
     /// Whether `v` is an array a script made.
     pub(crate) fn is_js_array(&self, v: &Value) -> bool {
         matches!(v, Value::Js(h) if h.0.is_array())
@@ -1963,25 +1977,44 @@ impl Engine {
     }
 
     /// What a binding is warned when its value `v` is refused, as qml6
-    /// words it: a function is what only a var takes, and a Date is named
-    /// by its C++ type.
-    pub(crate) fn refusal(&self, v: &Value, e: &crate::EngineError) -> String {
-        if let (Value::Js(h), crate::EngineError::Convert(c)) = (v, e)
-            && c.at.is_none()
-        {
-            let r = h.0.clone();
-            match self.try_run_js("refusal", |s| Ok((s.is_function(&r), s.is_date(&r)))) {
-                Ok((true, _)) => {
-                    return "Unable to assign a function to a property of any type other than var."
-                        .into();
-                }
-                Ok((_, true)) => {
-                    return crate::types::ConvertError::new("QDateTime", c.to.clone()).to_string();
-                }
-                _ => {}
-            }
+    /// words it: a function is what only a var takes, a Date, a `URL` and a
+    /// RegExp are named by their C++ types, and an object, a group and the
+    /// type asked for by their classes.
+    pub(crate) fn refusal(&self, v: &Value, e: &EngineError) -> String {
+        let EngineError::Convert(c) = e else {
+            return e.to_string();
+        };
+        if c.at.is_some() {
+            return e.to_string();
         }
-        e.to_string()
+        let class = match v {
+            Value::Js(h) => {
+                let r = h.0.clone();
+                let of = self.try_run_js("refusal", |s| {
+                    let class = match s.qt_class(&r) {
+                        Some(class) => Some(class.to_owned()),
+                        None => Engine::group_class_of(s, &r).map(|group| group.name),
+                    };
+                    Ok((s.is_function(&r), class))
+                });
+                match of {
+                    Ok((true, _)) => {
+                        return "Unable to assign a function to a property of any type other than \
+                                var."
+                            .into();
+                    }
+                    Ok((_, class)) => class,
+                    Err(_) => None,
+                }
+            }
+            Value::Object(o) => self.meta_of(*o).map(|meta| self.printed_class(&meta)),
+            _ => None,
+        };
+        let to = match c.to.as_str() {
+            "QtObject" => "QObject*".to_owned(),
+            to => self.class_named(&Atom::intern(to)),
+        };
+        crate::types::ConvertError::new(class.unwrap_or_else(|| c.from.clone()), to).to_string()
     }
 
     /// A copy of the bytes of an ArrayBuffer, or of the part of one a typed

@@ -30,6 +30,7 @@ use crate::introspect::SourcePlace;
 #[cfg(feature = "js")]
 use crate::js::obj_to_u64;
 use crate::meta::{MetaRef, PropertyFlags};
+use crate::role_text::date_text;
 use crate::types::TypeTag;
 use crate::value::{Color, Value};
 
@@ -247,7 +248,9 @@ enum Script {
 /// int, and what is no colour an invalid one. `incubateObject` converts as
 /// a script does, but a text that is no number is not 0 for an int. A list
 /// of numbers is the text of those character codes (Qt 6.11.2, by running
-/// qml6).
+/// qml6). An object of a script's has been read for `ty` before
+/// ([`Engine::initial_object`]): one still here is a function, or cannot be
+/// what `ty` is.
 fn initial_value(ty: &TypeTag, v: &Value, created: bool) -> Option<Value> {
     let number = |s: &Atom| s.trim().parse::<f64>().ok().filter(|n| n.is_finite());
     let plain = || Some(v.clone());
@@ -265,10 +268,11 @@ fn initial_value(ty: &TypeTag, v: &Value, created: bool) -> Option<Value> {
         (TypeTag::Int, Value::Real(n)) if created => Some(*n)
             .filter(|n| !n.is_nan())
             .map(|n| Value::Real(n.round())),
-        (
-            TypeTag::Real,
-            Value::Null | Value::String(_) | Value::List(_) | Value::Map(_) | Value::Js(_),
-        ) if !created => Some(Value::Real(v.to_number())),
+        (TypeTag::Real, Value::Null | Value::String(_) | Value::List(_) | Value::Map(_))
+            if !created =>
+        {
+            Some(Value::Real(v.to_number()))
+        }
         (TypeTag::Int | TypeTag::Real, Value::String(s)) => number(s).map(|_| v.clone()),
         (TypeTag::Int | TypeTag::Real, v) => matches!(
             v,
@@ -277,6 +281,9 @@ fn initial_value(ty: &TypeTag, v: &Value, created: bool) -> Option<Value> {
         .then(|| v.clone()),
         (TypeTag::String, Value::List(items)) => Some(Value::String(char_codes(items).into())),
         (TypeTag::Color, Value::List(_)) if created => None,
+        // A function or a RegExp: any other object has been read for its
+        // colour.
+        (TypeTag::Color, Value::Js(_)) => None,
         (TypeTag::Color, Value::String(_) | Value::Color(_)) => plain(),
         (TypeTag::Color, _) => Some(Value::Color(Color::INVALID)),
         (TypeTag::Url, v) => matches!(v, Value::String(_) | Value::Url(_)).then(|| v.clone()),
@@ -311,6 +318,14 @@ fn char_codes(items: &[Value]) -> String {
 type BindingFn = JsRef;
 #[cfg(not(feature = "js"))]
 type BindingFn = crate::js::NoScriptValue;
+
+/// What an object of a script's is to the property it is given to.
+enum ReadAs {
+    /// The value that is set.
+    Taken(Value),
+    /// The value that is left, though the object is told as refused.
+    Refused(Value),
+}
 
 /// Where the name of an initial property leads.
 struct Reached {
@@ -364,6 +379,18 @@ impl Engine {
         let mut settled = Settled::default();
         for (name, v) in props {
             let reached = self.initial_reached(mode, root, name, v);
+            let read = match (&reached, v) {
+                (Ok(r), Value::Js(_) | Value::Map(_)) if r.facts.member.is_none() => {
+                    (r.facts.ty.as_ref()).and_then(|ty| self.initial_object(mode, ty, v))
+                }
+                _ => None,
+            };
+            let refused = matches!(read, Some(ReadAs::Refused(_)));
+            let given = v;
+            let v = match &read {
+                Some(ReadAs::Taken(read) | ReadAs::Refused(read)) => read,
+                None => given,
+            };
             let verdict = match decide(mode, reached.as_ref().map(|r| &r.facts).map_err(|m| *m), v)
             {
                 Outcome::Not(Verdict::Stop) => {
@@ -378,6 +405,7 @@ impl Engine {
                         continue;
                     };
                     match (self.initial_write(r, write, v), otherwise) {
+                        (Ok(()), otherwise) if refused => otherwise,
                         (Ok(()), _) => continue,
                         (Err(Some(e)), Verdict::Stop) => return Err(e),
                         (Err(None), Verdict::Stop) => continue,
@@ -395,10 +423,78 @@ impl Engine {
             };
             if let Some(told) = told {
                 let ty = reached.as_ref().ok().and_then(|r| r.facts.ty.as_ref());
+                let v = if refused { given } else { v };
                 self.tell_initial(mode, url, name, v, ty, told);
             }
         }
         Ok(settled)
+    }
+
+    /// What a property of type `ty` is given of `v`, an object of a
+    /// script's (a group, `{x, y}`, a Date) or the record compiled code
+    /// has for one, in its place; `None` where `v` itself goes on to
+    /// [`initial_value`].
+    fn initial_object(&self, mode: Mode<'_>, ty: &TypeTag, v: &Value) -> Option<ReadAs> {
+        let created = matches!(mode, Mode::Created(_));
+        let incubated = matches!(mode, Mode::Incubated(_));
+        if matches!(v, Value::Map(_)) {
+            return (created || incubated)
+                .then(|| ty.of_fields(|k| v.record_member(k).unwrap_or_default()))
+                .flatten()
+                .map(ReadAs::Taken);
+        }
+        let read = match ty {
+            // A group (`rect.border`) is an object to what holds objects.
+            TypeTag::Object(_) | TypeTag::List(_) => true,
+            TypeTag::Real => incubated,
+            TypeTag::String
+            | TypeTag::Url
+            | TypeTag::Color
+            | TypeTag::Point
+            | TypeTag::Size
+            | TypeTag::Rect
+            | TypeTag::Vector2d
+            | TypeTag::Vector3d
+            | TypeTag::Vector4d
+            | TypeTag::Quaternion
+            | TypeTag::Font => created || incubated,
+            _ => false,
+        };
+        if !read {
+            return None;
+        }
+        // Qt 6.11: createObject gives a string a Date's ISO text, where
+        // incubateObject and an assignment give the one JavaScript prints.
+        if created
+            && matches!(ty, TypeTag::String)
+            && let Some(ms) = self.js_date(v)
+        {
+            return Some(ReadAs::Taken(Value::String(date_text(ms).into())));
+        }
+        let value_type = !matches!(
+            ty,
+            TypeTag::Object(_)
+                | TypeTag::List(_)
+                | TypeTag::Real
+                | TypeTag::String
+                | TypeTag::Url
+                | TypeTag::Color
+        );
+        // Qt 6.11: createObject makes a value type's default of a function,
+        // and no colour. incubateObject makes the default of a Date, a `URL`
+        // and a RegExp, and tells that it cannot assign them all the same.
+        if created && self.is_callable(v) {
+            if matches!(ty, TypeTag::Color) {
+                return Some(ReadAs::Taken(Value::Color(Color::INVALID)));
+            }
+            if value_type {
+                return Some(ReadAs::Taken(ty.default_value()));
+            }
+        }
+        if value_type && incubated && self.js_qt_class(v).is_some() {
+            return Some(ReadAs::Refused(ty.default_value()));
+        }
+        Some(ReadAs::Taken(self.typed(v.clone(), ty)))
     }
 
     /// What the name of an initial property leads to, as `mode` looks
@@ -557,7 +653,8 @@ impl Engine {
             Value::Url(_) => "QUrl",
             Value::Object(_) => "QObject*",
             Value::Js(_) if self.is_callable(v) => "JavaScript function",
-            Value::List(_) | Value::Map(_) | Value::Js(_) => "QJSValue",
+            Value::Js(_) => self.js_qt_class(v).unwrap_or("QJSValue"),
+            Value::List(_) | Value::Map(_) => "QJSValue",
             Value::Custom(c) => c.ty().name(),
         }
     }

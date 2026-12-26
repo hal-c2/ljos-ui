@@ -644,7 +644,8 @@ fn a_record_gives_a_made_object_its_properties() {
     fn makes(f: &Frame<'_>) -> Result<Value, Stop> {
         let root = f.param(0)?;
         let made = f.get(&root, "box")?;
-        let given = make::record([("n", Value::Real(5.0))]);
+        let at = make::record([("x", Value::Real(1.0)), ("y", Value::Real(2.0))]);
+        let given = make::record([("n", Value::Real(5.0)), ("at", at)]);
         f.call(&made, "createObject", &[root, given], false)?;
         Ok(Value::Undefined)
     }
@@ -654,8 +655,8 @@ import QtQuick
 
 Item {
     id: root
-    property Component box: Component { Item { objectName: "made"; property int n: 1 } }
-    function make() { root.box.createObject(root, { n: 5 }) }
+    property Component box: Component { Item { objectName: "made"; property int n: 1; property point at } }
+    function make() { root.box.createObject(root, { n: 5, at: { x: 1, y: 2 } }) }
 }
 "#;
     let h = without_js();
@@ -685,4 +686,5 @@ Item {
     h.engine.invoke_by_name(root, "make", &[]).unwrap();
     let made = h.find(root, "made");
     assert_eq!(h.num(made, "n"), 5.0, "{:?}", h.warnings());
+    assert_eq!(h.get(made, "at"), Value::point(1.0, 2.0));
 }

@@ -85,3 +85,95 @@ Feature: What incubateObject makes of its initial properties
       | int  | i    | "0x10" | true,7,6,x,true;8 | QString        | int     |
       | int  | i    | null   | true,7,6,x,true;8 | std::nullptr_t | int     |
       | text | s    | {}     | true,7,6,x,true;8 | QJSValue       | QString |
+
+  # Issue #2066. The same on Qt 6.11.2 and 6.12.1.
+  Scenario Outline: An initial <type> given <given> is <seen>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property string seen
+        Component { id: component; QtObject { property <type> given: <own> } }
+        function run() {
+          seen = String(component.incubateObject(root, { given: <given> }, Qt.Synchronous).object.given)
+        }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "seen" of "maker" is "<seen>"
+    And the log has no warnings
+
+    Examples:
+      | type       | own                       | given                                  | seen                    |
+      | point      | Qt.point(9, 9)            | { x: 1, y: 2 }                         | QPointF(1, 2)           |
+      | point      | Qt.point(9, 9)            | {}                                     | QPointF(0, 0)           |
+      | point      | Qt.point(9, 9)            | [1, 2, 3]                              | QPointF(0, 0)           |
+      | size       | Qt.size(9, 9)             | { width: 4, height: 5 }                | QSizeF(4, 5)            |
+      | rect       | Qt.rect(9, 9, 9, 9)       | { x: 1, y: 2, width: 4, height: 5 }    | QRectF(1, 2, 4, 5)      |
+      | vector2d   | Qt.vector2d(9, 9)         | { x: 1, y: 2 }                         | QVector2D(1, 2)         |
+      | vector3d   | Qt.vector3d(9, 9, 9)      | { x: 1, y: 2, z: 3 }                   | QVector3D(1, 2, 3)      |
+      | vector4d   | Qt.vector4d(9, 9, 9, 9)   | { x: 1, y: 2, z: 3, w: 4 }             | QVector4D(1, 2, 3, 4)   |
+      | quaternion | Qt.quaternion(9, 9, 9, 9) | { scalar: 5, x: 1, y: 2, z: 3 }        | QQuaternion(5, 1, 2, 3) |
+      | color      | "blue"                    | { r: 1 }                               | #ff0000                 |
+      | string     | "own"                     | new URL("http://a.b/c")                | http://a.b/c            |
+      | string     | "own"                     | new Date(NaN)                          | Invalid Date            |
+      | url        | "x:y"                     | new URL("http://a.b/c")                | http://a.b/c            |
+      | real       | 9                         | new Date(4)                            | 4                       |
+      | real       | 9                         | { valueOf: function () { return 6 } }  | 6                       |
+
+  # Issue #2066. The same on Qt 6.11.2 and 6.12.1: a value type is left at its default, though
+  # the call says that it could not be assigned, and any other keeps its own.
+  Scenario Outline: An initial <type> given <given> is left <seen>, and that is an error of the call
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property string seen
+        Component { id: component; QtObject { property <type> given: <own> } }
+        function run() {
+          seen = String(component.incubateObject(root, { given: <given> }, Qt.Synchronous).object.given)
+        }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "seen" of "maker" is "<seen>"
+    And the log has a warning matching "Error: Cannot assign <class> to <qt>"
+
+    Examples:
+      | type  | own            | given                   | seen           | class              | qt      |
+      | point | Qt.point(9, 9) | new Date(4)             | QPointF(0, 0)  | QDateTime          | QPointF |
+      | point | Qt.point(9, 9) | new URL("http://a.b/c") | QPointF(0, 0)  | QUrl               | QPointF |
+      | point | Qt.point(9, 9) | /a/                     | QPointF(0, 0)  | QRegularExpression | QPointF |
+      | size  | Qt.size(9, 9)  | new Date(4)             | QSizeF(-1, -1) | QDateTime          | QSizeF  |
+      | color | "blue"         | /a/                     | #0000ff        | QRegularExpression | QColor  |
+      | url   | "x:y"          | new Date(4)             | x:y            | QDateTime          | QUrl    |
+      | int   | 9              | new URL("http://a.b/c") | 9              | QUrl               | int     |
+
+  # Issue #2066. The same on Qt 6.11.2 and 6.12.1.
+  Scenario Outline: An initial <type> given a function keeps its own, and that is an error of the call
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property string seen
+        Component { id: component; QtObject { property <type> given: <own> } }
+        function run() {
+          seen = String(component.incubateObject(root, { given: function () { return 1 } }, Qt.Synchronous).object.given)
+        }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "seen" of "maker" is "<seen>"
+    And the log has a warning matching "Error: Cannot assign JavaScript function to <class>"
+
+    Examples:
+      | type  | own            | seen          | class   |
+      | real  | 9              | 9             | double  |
+      | color | "blue"         | #0000ff       | QColor  |
+      | point | Qt.point(9, 9) | QPointF(9, 9) | QPointF |

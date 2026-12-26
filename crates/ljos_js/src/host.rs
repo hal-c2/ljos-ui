@@ -1097,7 +1097,18 @@ impl<'js> Scope<'js> {
 
     /// `String(value)` for a Date, None for any other value.
     pub fn date_text(&self, r: &JsRef) -> Option<String> {
-        if !self.is_date(r) {
+        self.text_of_a(r, "Date")
+    }
+
+    /// The address a `URL` holds, None for any other value: an object with
+    /// an `href` is not one.
+    pub fn url_text(&self, r: &JsRef) -> Option<String> {
+        self.text_of_a(r, "URL")
+    }
+
+    /// `String(value)` for one the global `class` made.
+    fn text_of_a(&self, r: &JsRef, class: &str) -> Option<String> {
+        if !self.is_a(r, class) {
             return None;
         }
         let v = self.restore(r).ok()?;
@@ -1108,13 +1119,30 @@ impl<'js> Scope<'js> {
 
     /// Whether `r` is a Date.
     pub fn is_date(&self, r: &JsRef) -> bool {
-        let (Ok(v), Ok(date)) = (
+        self.is_a(r, "Date")
+    }
+
+    /// The class Qt keeps a Date, a `URL` or a RegExp as, by which it names
+    /// one it refuses; None for any other value.
+    pub fn qt_class(&self, r: &JsRef) -> Option<&'static str> {
+        [
+            ("Date", "QDateTime"),
+            ("URL", "QUrl"),
+            ("RegExp", "QRegularExpression"),
+        ]
+        .into_iter()
+        .find_map(|(class, qt)| self.is_a(r, class).then_some(qt))
+    }
+
+    /// Whether the global `class` made `r`.
+    fn is_a(&self, r: &JsRef, class: &str) -> bool {
+        let (Ok(v), Ok(class)) = (
             self.restore(r),
-            self.ctx.globals().get::<_, Value<'js>>("Date"),
+            self.ctx.globals().get::<_, Value<'js>>(class),
         ) else {
             return false;
         };
-        v.as_object().is_some_and(|o| o.is_instance_of(&date))
+        v.as_object().is_some_and(|o| o.is_instance_of(&class))
     }
 
     /// `String(value)` for a value from JS, as `console.log` prints it.
@@ -1143,6 +1171,13 @@ impl<'js> Scope<'js> {
             .map(|k| k.held.clone());
         if let Some(p) = cached {
             return p.restore(&self.ctx);
+        }
+        // Not kept here: the object that has it keeps it, for as long.
+        if let Ok(host) = self.state.host()
+            && let Some(own) = host.stands_for(self, obj)
+            && let Some(own) = self.restore(&own)?.into_object()
+        {
+            return Ok(own);
         }
         // Its collection is told too: only once the Engine dropped it
         // ([`JsHost::drop_wrapper`]) and no script held it any more.
@@ -1212,13 +1247,31 @@ impl<'js> Scope<'js> {
         unsafe { wrapper_id(self.state.wrapper_class, held.as_raw()) }
     }
 
-    /// The object `v` is, by its own wrapper or by one made for the name of
-    /// a type.
+    /// The object `v` is, by its own wrapper, by one made for the name of
+    /// a type, or as a script's object that stands for one
+    /// ([`Scope::stood_for`]).
     pub fn object_of(&self, v: &JsValue) -> Option<u64> {
         match v {
             JsValue::Object(o) => Some(*o),
-            JsValue::Handle(r) => self.wrapped(r),
+            JsValue::Handle(r) => self.wrapped(r).or_else(|| self.stood_for(r)),
             _ => None,
+        }
+    }
+
+    /// The object the script's own object `r` stands for
+    /// ([`HostObjects::object_stood_for`]).
+    pub fn stood_for(&self, r: &JsRef) -> Option<u64> {
+        self.state.host().ok()?.object_stood_for(self, r)
+    }
+
+    /// Whether a list of objects takes `v`: an object, one of the script's
+    /// that stands for one, or `null`. The name of a type, which may hold
+    /// the object it attaches, is none of them.
+    pub fn is_entry(&self, v: &JsValue) -> bool {
+        match v {
+            JsValue::Object(_) | JsValue::Null => true,
+            JsValue::Handle(r) => self.stood_for(r).is_some(),
+            _ => false,
         }
     }
 

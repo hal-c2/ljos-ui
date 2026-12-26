@@ -778,7 +778,7 @@ impl Engine {
 
     /// Completes what was just made; an object whose hooks fail is not
     /// handed out half set up.
-    fn complete_made(&self, obj: ObjectId) -> Result<ObjectId, EngineError> {
+    pub(crate) fn complete_made(&self, obj: ObjectId) -> Result<ObjectId, EngineError> {
         match self.complete(obj) {
             Ok(()) => Ok(obj),
             Err(e) => {
@@ -2388,6 +2388,14 @@ impl Engine {
         let store = self.inner.store.borrow();
         let info = store.objects.get(obj)?.meta.property(prop)?;
         is_group(info).then(|| (obj, info.name.clone()))
+    }
+
+    /// Whether `v`, read from `prop` of `obj`, is what a group reads as: a
+    /// group on its own holds nothing, and what it is to a script is made
+    /// there. `v` is asked first, so that a read of anything else costs no
+    /// look.
+    pub(crate) fn read_a_group(&self, v: &Value, obj: ObjectId, prop: PropIndex) -> bool {
+        matches!(v, Value::Undefined) && self.group_at(obj, prop).is_some()
     }
 
     /// Whether the property, or what it is an alias of, is a list.

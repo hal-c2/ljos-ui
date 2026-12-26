@@ -105,16 +105,23 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// `v` on its way to a `ty` that is made of an object's fields (`{x, y}`
-    /// for a point): an object of a script's is read for them, whichever
-    /// tier or `var` it comes from. Anything else is `v`.
+    /// `v` on its way to a `ty` that an object of a script's is made into:
+    /// one read for its fields (`{x, y}` for a point), a real, which any
+    /// object makes a number for, a string or a url, which a Date or a
+    /// `URL` is the text of, and an object, which a group (`rect.border`)
+    /// is one of. Whichever tier or `var` it comes from; anything else is
+    /// `v`.
     pub fn typed(&self, v: Value, ty: &TypeTag) -> Value {
         let Value::Js(h) = &v else {
             return v;
         };
-        let fields = matches!(
+        let made = matches!(
             ty,
-            TypeTag::Point
+            TypeTag::Real
+                | TypeTag::String
+                | TypeTag::Url
+                | TypeTag::Color
+                | TypeTag::Point
                 | TypeTag::Size
                 | TypeTag::Rect
                 | TypeTag::Vector2d
@@ -122,8 +129,9 @@ impl Engine {
                 | TypeTag::Vector4d
                 | TypeTag::Quaternion
                 | TypeTag::Font
-        );
-        if !fields || h.0.is_array() {
+        ) || crate::group_objects::takes_objects(ty);
+        // `[3]` is the number 3, and an array is nothing else here.
+        if !made || (h.0.is_array() && !matches!(ty, TypeTag::Real)) {
             return v;
         }
         let r = h.0.clone();

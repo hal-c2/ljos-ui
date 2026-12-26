@@ -220,15 +220,19 @@ impl Engine {
     /// `__ljos_instanceOf(value, index)`, where `value` is the object `o`:
     /// whether its type is the one at `index`, or derives from it. Every
     /// object is a `QtObject`, what a type attaches (`item.Keys`) too, whose
-    /// type names no base.
+    /// type names no base. A group (`area.pinch`) is one of its type by the
+    /// type's name: its object has a description of its own.
     pub(crate) fn instance_of(&self, o: ObjectId, index: usize) -> bool {
         let all = self.extension::<TypeFaces>();
         let faces = all.faces.borrow();
         let Some((ty, _, _)) = faces.get(index) else {
             return false;
         };
-        self.meta_of(o)
-            .is_some_and(|meta| is_root(ty) || meta.inherits(ty))
+        self.meta_of(o).is_some_and(|meta| {
+            is_root(ty)
+                || meta.inherits(ty)
+                || (self.group_of(o).is_some() && meta.inherits_name(&ty.name))
+        })
     }
 }
 

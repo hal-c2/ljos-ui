@@ -64,16 +64,18 @@ impl GivenMembers {
 impl Engine {
     /// `v`, which a script gave the member `name` of a value of the type
     /// `ty`, as the member reads it: an array the script holds is the list
-    /// it is, and for a number an object is the one JavaScript makes of it.
+    /// it is, for a number an object is the one JavaScript makes of it, and
+    /// for a text a Date or a `URL` is its own, as for a whole property.
     pub(crate) fn plain_member(&self, ty: &TypeTag, name: &str, v: &Value) -> Value {
         let v = self.plain(v);
-        if matches!(v, Value::Js(_))
-            && member_type(ty, name) == Some(TypeTag::Real)
-            && let Some(n) = self.js_number(&v)
-        {
-            return Value::Real(n);
+        if !matches!(v, Value::Js(_)) {
+            return v;
         }
-        v
+        match member_type(ty, name) {
+            Some(TypeTag::Real) => self.js_number(&v).map_or(v, Value::Real),
+            Some(member) => self.typed(v, &member),
+            None => v,
+        }
     }
 
     /// Gives `value`, of the type `ty`, what a binding gave its member

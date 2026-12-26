@@ -44,8 +44,6 @@ use ljos_js::{HostError, HostFn, JsRef, JsValue, Scope};
 #[cfg(feature = "js")]
 use ljos_reactive::WriteKind;
 
-use slotmap::Key;
-
 use crate::atom::Atom;
 use crate::engine::Engine;
 #[cfg(feature = "js")]
@@ -161,18 +159,24 @@ enum Origin {
 /// where it is anything else, with Qt's warning of an object of another
 /// type. `put` is what was done to the list, in the warning's words.
 fn object_entry(e: &Engine, ty: &TypeTag, put: &str, v: &Value) -> Value {
-    let Value::Object(id) = v else {
+    let Value::Object(id) = as_object(e, v) else {
         return Value::Null;
     };
     let TypeTag::Object(Some(name)) = ty else {
-        return v.clone();
+        return Value::Object(id);
     };
     // One that is gone stays as well.
-    if e.meta_of(*id).is_none_or(|meta| meta.inherits_name(name)) {
-        return Value::Object(*id);
+    if e.meta_of(id).is_none_or(|meta| meta.inherits_name(name)) {
+        return Value::Object(id);
     }
-    warn_of_class(e, put, *id, &e.class_named(name));
+    warn_of_class(e, put, id, &e.class_named(name));
     Value::Null
+}
+
+/// `v`, or the object it is where a script has another for it: a group
+/// (`rect.border`).
+fn as_object(e: &Engine, v: &Value) -> Value {
+    e.typed(v.clone(), &TypeTag::Object(None))
 }
 
 /// Qt's warning of the object `id`, which was `put` in a list that holds
@@ -191,7 +195,7 @@ fn warn_of_class(e: &Engine, put: &str, id: ObjectId, class: &str) {
         format!(
             "Cannot {put} {}(0x{:x}{called}) {} a QML list of {class}*",
             e.printed_class(&meta),
-            id.data().as_ffi(),
+            e.printed_address(id),
             if put == "append" { "to" } else { "into" },
         ),
     );
@@ -381,6 +385,17 @@ impl Engine {
         }
     }
 
+    /// Whether the property `prop` of `obj` is a list a native type keeps
+    /// and a file may give another.
+    fn takes_native_list(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let store = self.inner.store.borrow();
+        store
+            .objects
+            .get(obj)
+            .and_then(|h| h.meta.property(prop))
+            .is_some_and(|p| p.list_field().is_some() && !p.is_fixed())
+    }
+
     /// What is on its way into the property `prop` of `obj` (the property
     /// itself), when that is a `list<T>` declared in QML: each entry is
     /// made of the list's type, a single value is a list of it, and a
@@ -390,11 +405,18 @@ impl Engine {
     pub(crate) fn for_list(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
         let Some(elem) = self.list_entries(obj, prop) else {
             return match v {
-                Value::List(_) | Value::Object(_) => self.for_native_list(obj, prop, v),
+                Value::List(_) | Value::Object(_) | Value::Js(_) => {
+                    self.for_native_list(obj, prop, v)
+                }
                 v => v,
             };
         };
         let (kind, ty) = self.list_kind(obj, &elem);
+        let v = if kind == Entry::Object {
+            self.typed(v, &TypeTag::Object(None))
+        } else {
+            v
+        };
         // Not a read: this runs inside the property's own binding too.
         let now = &self.peek(obj, prop);
         if let (Value::List(a), Value::List(b)) = (&v, now)
@@ -440,6 +462,20 @@ impl Engine {
     /// no object are a `null` in a list that has them
     /// ([`PropertyFlags::NULLS`]) and nowhere in any other.
     fn for_native_list(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
+        let scripted = |v: &Value| matches!(v, Value::Js(_));
+        let v = match &v {
+            Value::List(items)
+                if items.iter().any(scripted) && self.takes_native_list(obj, prop) =>
+            {
+                Value::list(items.iter().map(|i| as_object(self, i)).collect())
+            }
+            Value::Js(_) if self.takes_native_list(obj, prop) => as_object(self, &v),
+            _ => v,
+        };
+        // No object, which the property's own type has its word about.
+        if scripted(&v) {
+            return v;
+        }
         let (refused, class, nulls) = {
             let store = self.inner.store.borrow();
             let Some(p) = store.objects.get(obj).and_then(|h| h.meta.property(prop)) else {
@@ -904,12 +940,8 @@ impl Engine {
         // Whether a script may put what it is given into a list of
         // objects: an object of any type, or `null`. The name of a type,
         // which may hold the object it attaches, is neither.
-        let takes: HostFn = Rc::new(|_scope, args| {
-            Ok(JsValue::Bool(
-                args.iter()
-                    .all(|a| matches!(a, JsValue::Object(_) | JsValue::Null)),
-            ))
-        });
+        let takes: HostFn =
+            Rc::new(|scope, args| Ok(JsValue::Bool(args.iter().all(|a| scope.is_entry(a)))));
         js.host
             .set_global_function("__ljos_listTakes", takes)
             .map_err(EngineError::js)?;

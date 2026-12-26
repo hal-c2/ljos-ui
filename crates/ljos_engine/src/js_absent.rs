@@ -53,6 +53,12 @@ impl Engine {
         qt_class(meta)
     }
 
+    /// The address `obj` prints.
+    pub(crate) fn printed_address(&self, obj: crate::ObjectId) -> u64 {
+        use slotmap::Key;
+        obj.data().as_ffi()
+    }
+
     /// Refused: there is no dispatch into JS to time.
     pub fn set_js_dispatch_budget(
         &self,
@@ -185,6 +191,11 @@ impl Engine {
 
     /// `None`: only a JS value is a Date.
     pub(crate) fn js_date(&self, _v: &Value) -> Option<f64> {
+        None
+    }
+
+    /// `None`: only a JS value is a Date, a `URL` or a RegExp.
+    pub(crate) fn js_qt_class(&self, _v: &Value) -> Option<&'static str> {
         None
     }
 

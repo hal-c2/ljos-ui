@@ -544,7 +544,7 @@ fn given(engine: &Engine, me: ObjectId, place: &Place) -> Option<Value> {
     };
     match &place.member {
         Some(_) => {
-            let v = ty.from_variant(engine.plain(&v))?;
+            let v = ty.from_variant(engine.typed(engine.plain(&v), &ty))?;
             ty.coerce(&v).ok()
         }
         None => ty.from_variant(engine.typed(v, &ty)),

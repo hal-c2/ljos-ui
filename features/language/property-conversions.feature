@@ -551,3 +551,82 @@ Feature: A value a binding gives a property of another type
       | area.keys          | 7            | 1 7          |
       | dragged.Drag.keys  | "a"          | 1 a          |
       | folder.nameFilters | "*.qml"      | 1 *.qml      |
+
+  # Issue #2066: what a script's own object converts to. The same on Qt 6.11.2 and 6.12.1.
+  Scenario Outline: A <type> given <value>, which a var holds, is <seen> whoever gives it
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property var loose: <value>
+        property bool on: false
+        property <type> declared: loose
+        property <type> chosen: on ? loose : <own>
+        property <type> given: <own>
+        property <type> written: <own>
+        property <type> stated: <own>
+        property string seen: [declared, chosen, given, written, stated].map(String).join(" ")
+        Binding { target: root; property: "given"; value: root.loose }
+        states: State { name: "on"; PropertyChanges { target: root; stated: root.loose } }
+        function run() {
+          on = true
+          state = "on"
+          written = loose
+        }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "<seen> <seen> <seen> <seen> <seen>"
+    And the log has no warnings
+
+    Examples:
+      | type   | value                         | own    | seen         |
+      | string | new URL("http://a.b/c")       | "own"  | http://a.b/c |
+      | url    | new URL("http://a.b/c")       | "x:y"  | http://a.b/c |
+      | color  | ({ r: 1 })                    | "blue" | #ff0000      |
+      | color  | ({ r: 0, g: 1, b: 0, a: 1 })  | "blue" | #00ff00      |
+      | real   | new Date(4)                   | 5      | 4            |
+      | real   | ({ valueOf: () => 6 })        | 5      | 6            |
+      | real   | [3]                           | 5      | 3            |
+      | real   | ({ r: 1 })                    | 5      | NaN          |
+
+  Scenario: A font family given a script's URL object is its address
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property var loose: new URL("http://a.b/c")
+        property string seen: bound.font.family + " " + given.font.family + " " + stated.font.family
+        Text { id: bound; font.family: root.loose }
+        Text { id: given }
+        Text { id: stated }
+        Binding { target: given; property: "font.family"; value: root.loose }
+        states: State { name: "on"; when: true; PropertyChanges { target: stated; font.family: root.loose } }
+      }
+      """
+    Then the property "seen" of "root" is "http://a.b/c http://a.b/c http://a.b/c"
+    And the log has no warnings
+
+  Scenario: createObject gives a string and a url a script's URL object
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property var loose: new URL("http://a.b/c")
+        property string seen
+        Component { id: component; QtObject { property string words; property url address } }
+        function run() {
+          const made = component.createObject(root, { words: loose, address: loose })
+          seen = made.words + " " + made.address
+        }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "http://a.b/c http://a.b/c"
+    And the log has no warnings

@@ -242,6 +242,20 @@ pub trait HostObjects {
         None
     }
 
+    /// The object that the script's own object `r` stands for, where the
+    /// host has made one that is no wrapper (`rect.border`, which reads as
+    /// an object to a script). `None` for any other.
+    fn object_stood_for<'js>(&self, _scope: &Scope<'js>, _r: &JsRef) -> Option<u64> {
+        None
+    }
+
+    /// What a script has for `obj` in place of a wrapper: the script's
+    /// object that [`object_stood_for`](Self::object_stood_for) gives `obj`
+    /// for. `None` for an object scripts reach by a wrapper.
+    fn stands_for<'js>(&self, _scope: &Scope<'js>, _obj: u64) -> Option<JsRef> {
+        None
+    }
+
     /// How many entries the list the property `prop` of `obj` holds has
     /// now, for a script's [`JsValue::LiveList`] of it; 0 once the object
     /// is gone. A read, which a binding follows.
