@@ -2257,15 +2257,18 @@ fi
 # the second one's files are older than the first one's build, and clippy
 # reads the second one's too.
 if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
-  mkdir "$real/both"
+  mkdir -p "$real/both/shared/src"
+  printf '[package]\nname = "shared"\nversion = "0.1.0"\nedition = "2021"\n[workspace]\n' >"$real/both/shared/Cargo.toml"
+  : >"$real/both/shared/src/lib.rs"
   for c in one two; do
     mkdir -p "$real/both/$c/lib/src" "$real/both/$c/app/src"
     mkdir "$real/both/$c/scripts"
     cp -R "$ljos_root/mise-tasks" "$real/both/$c/"
-    cp "$ljos_root/scripts/workspace-rustc" "$real/both/$c/scripts/"
+    cp "$ljos_root/scripts/workspace-rustc" "$ljos_root/scripts/checkout_sets.py" "$real/both/$c/scripts/"
     quiet_git -C "$real/both/$c" init
     printf '[workspace]\nresolver = "2"\nmembers = ["lib", "app"]\n' >"$real/both/$c/Cargo.toml"
-    printf '[package]\nname = "said"\nversion = "0.1.0"\nedition = "2021"\n' >"$real/both/$c/lib/Cargo.toml"
+    printf '[package]\nname = "said"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nshared = { path = "%s" }\n' "$real/both/shared" >"$real/both/$c/lib/Cargo.toml"
+    printf 'fn main() { std::fs::write(std::env::var("OUT_DIR").unwrap() + "/made", "").unwrap(); }\n' >"$real/both/$c/lib/build.rs"
     printf '[package]\nname = "app"\nversion = "0.1.0"\nedition = "2021"\n[dependencies]\nsaid = { path = "../lib" }\n' >"$real/both/$c/app/Cargo.toml"
     printf 'fn main() { print!("{}", said::it()); }\n' >"$real/both/$c/app/src/main.rs"
     printf 'pub fn it() -> &%sstatic str { "%s" }\n' "'" "$c" >"$real/both/$c/lib/src/lib.rs"
@@ -2288,6 +2291,41 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
   if [ "$out" = "one|two|one|two|" ]; then ok "two checkouts that share a target each run their own code, the older files too"; else bad "two checkouts that share a target ran: $out"; fi
   out="$(for c in one two; do built_by "$c" clippy --offline | grep -c "^warning: unneeded .return"; done | tr '\n' '|')"
   if [ "$out" = "0|1|" ]; then ok "clippy in the second checkout reads that one's code"; else bad "clippy in two checkouts that share a target found: $out"; fi
+  # Once the first checkout is gone, the second one's next build removes
+  # what the first one's had made, and nothing else: it makes nothing again.
+  # With incremental builds, whose files are the most.
+  if command -v python3 >/dev/null 2>&1; then
+    # units_of <checkout>: the hashes of its builds, as written down.
+    units_of() { (cd "$real/both/target/debug/ljos-units" && grep -lxF "$real/both/$1" -- * || true); }
+    # left_of <hash>…: the places in the target something of them is left in,
+    # each with how many.
+    left_of() {
+      local unit
+      for unit in "$@"; do find "$real/both/target/debug" -mindepth 2 -maxdepth 2 -name "*-$unit*"; done |
+        sed "s|^$real/both/target/debug/||; s|/.*||" | sort | uniq -c | awk '{ printf "%s %s|", $2, $1 }'
+    }
+    for c in one two; do CARGO_INCREMENTAL=1 built_by "$c" build --quiet --offline; done
+    # Hashes, which hold no space.
+    # shellcheck disable=SC2207
+    first=($(units_of one)) second=($(units_of two))
+    before="$(left_of "${second[@]}")"
+    # The library, its build script and what that made, and the program: three
+    # that rustc compiled, and four fingerprints.
+    case "${#first[@]}|${#second[@]}|$(left_of "${first[@]}")" in
+      "4|4|"*".fingerprint 4|"*"incremental 3|"*) ok "each checkout's own builds are written down, their incremental files and the build script's output too" ;;
+      *) bad "of two checkouts' own builds were written down: ${#first[@]} and ${#second[@]}, with these files: $(left_of "${first[@]}")" ;;
+    esac
+    rm -r "$real/both/one"
+    rm -f "$real/both/target/ljos-checkouts/.swept"
+    out="$(CARGO_INCREMENTAL=1 built_by two build --offline)"
+    case "$out" in
+      "removed the builds of 1 checkout"*Compiling*) bad "removing a checkout's builds had others made again:" "$out" ;;
+      "removed the builds of 1 checkout"*Finished*) ok "a build removes the builds of a checkout that is gone, and makes neither its own nor the dependencies' again" ;;
+      *) bad "a build after a checkout was deleted gave:" "$out" ;;
+    esac
+    out="$(left_of "${first[@]}")"
+    if [ -z "$out" ] && [ "$(left_of "${second[@]}")" = "$before" ]; then ok "nothing is left of the checkout that is gone, and everything of the other"; else bad "after a checkout's builds were removed there were left of it: $out" "of the other: $(left_of "${second[@]}"), before: $before"; fi
+  fi
   rm -r "$real/both"
 else
   echo "note  no cargo runs here: two checkouts in one target are left out"

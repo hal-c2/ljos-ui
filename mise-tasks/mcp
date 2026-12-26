@@ -138,6 +138,7 @@ else
   say "building ljos with cargo alone into $target; LJOS_BUILD_WRAPPER names a build wrapper to go through instead"
 fi
 
+remove_old_builds "$target"
 cd "$checkout"
 # The build's stdout is read here, never passed on: its JSON messages say
 # where the program is (under a target triple when a build target is set).
