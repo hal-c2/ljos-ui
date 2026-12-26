@@ -111,11 +111,11 @@ Feature: A view answers what a page asks permission for
       """
       <!doctype html>
       <html><head><title>waiting</title><script>
-      let focus
-      const refused = call => error => { throw `${call} (focus ${focus}, then ${document.hasFocus()}): ${error}` }
+      let focusAtClick
+      const refused = call => error => { throw `${call} (focus ${focusAtClick}, then ${document.hasFocus()}): ${error}` }
       </script></head>
       <body style="margin:0"><div style="height:100px; background:#00ff00" onclick="
-        focus = document.hasFocus()
+        focusAtClick = document.hasFocus()
         navigator.clipboard.writeText('copied').catch(refused('write'))
           .then(() => navigator.clipboard.readText().catch(refused('read')))
           .then(text => document.title = 'read ' + text, error => document.title = error)"></div>
@@ -150,11 +150,11 @@ Feature: A view answers what a page asks permission for
       """
       <!doctype html>
       <html><head><title>waiting</title><script>
-      let focus
-      const refused = call => error => { throw `${call} (focus ${focus}, then ${document.hasFocus()}): ${error}` }
+      let focusAtClick
+      const refused = call => error => { throw `${call} (focus ${focusAtClick}, then ${document.hasFocus()}): ${error}` }
       </script></head>
       <body style="margin:0"><div style="height:100px; background:#00ff00" onclick="
-        focus = document.hasFocus()
+        focusAtClick = document.hasFocus()
         navigator.clipboard.writeText('copied').catch(refused('write'))
           .then(() => navigator.clipboard.readText().catch(refused('read')))
           .then(text => document.title = 'read ' + text, error => document.title = error)"></div>
@@ -200,11 +200,11 @@ Feature: A view answers what a page asks permission for
       """
       <!doctype html>
       <html><head><title>waiting</title><script>
-      let focus
-      const refused = call => error => { throw `${call} (focus ${focus}, then ${document.hasFocus()}): ${error}` }
+      let focusAtClick
+      const refused = call => error => { throw `${call} (focus ${focusAtClick}, then ${document.hasFocus()}): ${error}` }
       </script></head>
       <body style="margin:0"><div style="height:100px; background:#00ff00" onclick="
-        focus = document.hasFocus()
+        focusAtClick = document.hasFocus()
         navigator.clipboard.writeText('copied').catch(refused('write'))
           .then(() => Promise.all([navigator.clipboard.readText(), navigator.clipboard.readText()])
             .catch(refused('read')))
