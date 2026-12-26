@@ -12,7 +12,8 @@ Feature: What is put in data is the item's own
   An object that is not an item and is put in an item's `data` belongs to
   that item from then on: it goes when the item does, and no longer with
   what it was made under. `resources` only lists it, and an item stays with
-  what made it wherever it is put.
+  what made it wherever it is put. What is declared in a pane or a popup is
+  the pane's or the popup's, whichever content item it has.
 
   Scenario Outline: <put> on a <host>: <gone> goes with it
     Given the QML:
@@ -191,6 +192,51 @@ Feature: What is put in data is the item's own
       | Node   | data.push(node)  | none      |
       | View3D | data.push(timer) | the timer |
       | View3D | data.push(node)  | none      |
+
+  Scenario Outline: A timer declared in a <host>: <gone> is gone after <act>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      Item {
+        id: root
+        objectName: "root"
+        property string gone: "none"
+        property int ticks: 0
+        property Item first
+        property Item second
+        property var host
+        Component { id: items; Item {} }
+        Component { id: hosts; <host> { contentItem: root.first; Ticking {} } }
+        component Ticking: Timer {
+          running: true; interval: 40; onTriggered: root.ticks += 1
+          Component.onDestruction: root.gone = "the timer"
+        }
+        function act() {
+          first = items.createObject(root)
+          second = items.createObject(root)
+          host = hosts.createObject(root)
+          <act>
+        }
+      }
+      """
+    When the method "act" of "root" is called
+    And 100 milliseconds pass
+    Then the property "gone" of "root" is "<gone>"
+    And the property "ticks" of "root" is <ticks>
+
+    Examples: The host's own, not its content item's
+      | host  | act                                        | gone      | ticks |
+      | Pane  | first.destroy()                            | none      | 1     |
+      | Pane  | host.contentItem = second                  | none      | 1     |
+      | Pane  | host.contentItem = second; first.destroy() | none      | 1     |
+      | Pane  | host.destroy()                             | the timer | 0     |
+      | Pane  | host.contentItem = second; host.destroy()  | the timer | 0     |
+      | Popup | first.destroy()                            | none      | 1     |
+      | Popup | host.contentItem = second                  | none      | 1     |
+      | Popup | host.contentItem = second; first.destroy() | none      | 1     |
+      | Popup | host.destroy()                             | the timer | 0     |
+      | Popup | host.contentItem = second; host.destroy()  | the timer | 0     |
 
   Scenario Outline: A timer put in a <host> it is in is there once
     Given the QML:
