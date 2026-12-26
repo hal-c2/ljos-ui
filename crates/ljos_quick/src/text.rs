@@ -1483,6 +1483,9 @@ pub(crate) struct Due {
     /// that writes them tells it of each that moved, also of one a read
     /// made in between, which is made without a change notification.
     told: Option<[Value; 7]>,
+    /// Whoever follows the sizes was told that `inputs` change them
+    /// ([`measure_on_read`]), so what they measure is no news.
+    announced: bool,
 }
 
 /// What a read measured a text's sizes as ([`Due::values`]), in the fonts
@@ -1538,7 +1541,7 @@ fn write_measured(
     t: &TextInputs,
     te: &SharedTextEngine,
 ) -> Result<(), EngineError> {
-    let due = engine.with_mut(obj, |x: &mut Text| x.due.take())?;
+    let mut due = engine.with_mut(obj, |x: &mut Text| x.due.take())?;
     // A read since these inputs came laid them out already. A document
     // changes inside (a picture arrives) without changing its inputs, so
     // it is laid out again ([`TextInputs::lays_out_as`]).
@@ -1554,6 +1557,23 @@ fn write_measured(
     // What was last written or given to a reader: a read while due stores
     // what it made, so the fields hold what anyone was told.
     let content_was = content_size(engine, obj)?;
+    if let Some(mut d) = due.take_if(|d| d.announced && d.inputs.lays_out_as(t)) {
+        // Told already, and one still to be made was not read since: made
+        // now as a read makes it. To write it would tell of one change
+        // twice, and start a loop again that ended with the first.
+        d.values = Some(Made {
+            values: values.clone(),
+            engine: Rc::downgrade(te),
+            generation: te.borrow().generation(),
+        });
+        engine.with_mut(obj, |x: &mut Text| x.due = Some(d))?;
+        for p in MEASURED {
+            if engine.is_made_on_read(obj, p) {
+                engine.untrack(|| engine.read(obj, p));
+            }
+        }
+        due = engine.with_mut(obj, |x: &mut Text| x.due.take())?;
+    }
     let told = due.as_ref().and_then(|d| d.told.as_ref());
     engine.batch(|| -> Result<(), EngineError> {
         for (at, (p, v)) in MEASURED.into_iter().zip(values).enumerate() {
@@ -1649,6 +1669,9 @@ pub(crate) fn measure_by_polish(
         x.measured = None;
         x.due.take()
     })?;
+    // One change told once: the inputs are those it was told of.
+    let announced = (had.as_ref())
+        .is_some_and(|d| d.announced && d.values.is_none() && d.inputs.lays_out_as(&t));
     let told = match had {
         // Still to be told of the inputs before these.
         Some(d) if d.told.is_some() => d.told,
@@ -1664,6 +1687,7 @@ pub(crate) fn measure_by_polish(
             inputs: t,
             values: None,
             told,
+            announced,
         }));
     })?;
     for p in MEASURED {
@@ -1687,14 +1711,30 @@ pub(crate) fn measure_on_read(
     if engine.signal_connected(obj, content_size_changed_signal()) {
         return measure_now(engine, obj, &t);
     }
-    engine.with_mut(obj, |x: &mut Text| {
+    let te = text_engine();
+    let told = engine.with_mut(obj, |x: &mut Text| {
         x.measured = None;
+        // The scene that comes to show the text hands it on once more: what
+        // follows the sizes was told of these inputs, and a size read since
+        // is one of them.
+        if (x.due.as_ref()).is_some_and(|d| {
+            d.announced
+                && d.inputs.lays_out_as(&t)
+                && d.values.as_ref().is_none_or(|m| m.stands_in(&te))
+        }) {
+            return true;
+        }
         x.due = Some(Box::new(Due {
             inputs: t,
             values: None,
             told: None,
+            announced: true,
         }));
+        false
     })?;
+    if told {
+        return Ok(());
+    }
     for p in MEASURED {
         engine.make_on_read_by(obj, p, made_on_read)?;
     }

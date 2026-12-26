@@ -37,6 +37,9 @@ pub(crate) struct Trace {
     /// Runs a loop was given for its first binding to come to the value it
     /// is to keep.
     waits: u32,
+    /// The nodes at the cap that only hear a loop, and how often each was
+    /// given more runs for the loop to end in.
+    hearers: Vec<(NodeId, u32)>,
     pub(crate) held: Vec<Held>,
 }
 
@@ -58,6 +61,23 @@ impl Trace {
     pub(crate) fn wait(&mut self) -> bool {
         self.waits += 1;
         self.waits <= 8
+    }
+
+    /// Whether `n`, which goes round no loop itself, goes on for some runs
+    /// more: what it hears ends when the loop does, whose own effects are
+    /// at the cap by then too. A second cap's worth at most, for changes
+    /// that come from outside the graph.
+    pub(crate) fn hears_on(&mut self, n: NodeId, cap: u32) -> bool {
+        let at = match self.hearers.iter().position(|h| h.0 == n) {
+            Some(at) => at,
+            None => {
+                self.hearers.push((n, 0));
+                self.hearers.len() - 1
+            }
+        };
+        let times = &mut self.hearers[at].1;
+        *times += 1;
+        *times <= cap / Self::rounds(cap)
     }
 
     /// Forgets the rounds so far: a loop they show is ended.

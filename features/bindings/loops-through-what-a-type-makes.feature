@@ -421,18 +421,18 @@ Feature: Binding loops through what a type makes of the value
         import QtQuick
         Item {
           objectName: "root"
-          property string more: ""
-          property string a: t.implicitWidth > 60 ? "w" : "ww"
-          property string b: a + more
+          property bool on: false
+          property string a: t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww"
+          property string b: on ? a : "no"
           Text { id: t; objectName: "t"; text: parent.b }
         }
         """
-      Then the property "b" of "root" is "ww"
+      Then the property "a" of "root" is "wwwwwwwwwwww"
       And the log has no warnings
-      When the property "more" of "root" is set to "mmmmmmmmmmmm"
-      Then the property "b" of "root" is "wwmmmmmmmmmmmm"
+      When the property "on" of "root" is set to true
+      Then the property "b" of "root" is "wwwwwwwwwwww"
       And the property "a" of "root" is "w"
-      And the property "text" of "t" is "wwmmmmmmmmmmmm"
+      And the property "text" of "t" is "wwwwwwwwwwww"
       And the log has a warning matching "Binding loop detected for property .b."
 
     @qt-parity
@@ -455,9 +455,9 @@ Feature: Binding loops through what a type makes of the value
       And the log has a warning matching "Binding loop detected for property .<name>."
 
       Examples:
-        | name | a                         | b    | expr                                | a then       | b then         |
-        | a    | "no"                      | a    | wide > 60 ? 'w' : 'wwwwwwwwwwww'    | wwwwwwwwwwww | wwwwwwwwwwww   |
-        | b    | wide > 60 ? "w" : "ww"    | "no" | a + 'mmmmmmmmmmmm'                  | w            | wwmmmmmmmmmmmm |
+        | name | a                                | b    | expr                             | a then       | b then       |
+        | a    | "no"                             | a    | wide > 60 ? 'w' : 'wwwwwwwwwwww' | wwwwwwwwwwww | wwwwwwwwwwww |
+        | b    | wide > 60 ? "w" : "wwwwwwwwwwww" | "no" | a                                | w            | wwwwwwwwwwww |
 
     @qt-parity
     Scenario Outline: A swing two properties are made with, "<first>" declared first
@@ -475,11 +475,34 @@ Feature: Binding loops through what a type makes of the value
       And the property "b" of "root" is "w"
       And the property "text" of "t" is "w"
       And the log has a warning matching "Binding loop detected for property .a."
+      # The first frame lays the text out and starts nothing again.
+      When 50 milliseconds pass
+      Then the property "a" of "root" is "w"
+      And the property "text" of "t" is "w"
 
       Examples:
         | first | first is                                    | second | second is                                   |
         | a     | t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww" | b      | a                                           |
         | b     | a                                           | a      | t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww" |
+
+    @qt-parity
+    Scenario: What hears a value of a loop hears the one it ends at
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property bool on: false
+          property string a: on ? (t.implicitWidth > 60 ? "w" : "wwwwwwwwwwww") : "w"
+          property string heard: ""
+          onAChanged: heard = a
+          Text { id: t; objectName: "t"; property string said; text: parent.a; onTextChanged: said = t.text }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "heard" of "root" is "wwwwwwwwwwww"
+      And the property "said" of "t" is "wwwwwwwwwwww"
+      And the log has 1 warnings matching "."
 
   Rule: What settles by itself is no loop
 

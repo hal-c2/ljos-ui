@@ -783,6 +783,32 @@ fn a_loop_through_effects_put_on_at_run_time_ends_at_the_new_binding() {
 }
 
 #[test]
+fn what_only_hears_a_loop_through_effects_hears_the_value_it_ends_at() {
+    // Each runs as often as the loop's own effects do, so it is at the cap
+    // when they are, and is not cut off for a loop it has no part in.
+    swings(|s, at| {
+        let g = &s.g;
+        let [heard, seen, both] = props(g);
+        g.batch(|| {
+            g.bind(s.a, s.a(30)).unwrap();
+            g.bind(s.b, s.b(0)).unwrap();
+            let (a, b, size) = (s.a, s.b, s.size);
+            g.watch(g.root(), a, move |g, v| g.set(heard, *v)).unwrap();
+            pass(g, size, seen, |v| v);
+            g.effect(g.root(), move |g| {
+                let v = g.get(a) * 100 + g.get(b) * 10 + g.get(size);
+                g.set(both, v);
+            })
+            .unwrap();
+        });
+        assert_eq!(s.end(), (vec![], [2, 2, 20]), "{at}");
+        g.set(s.asks, 15);
+        assert_eq!(s.end(), (vec![s.a], [1, 1, 10]), "{at}");
+        assert_eq!(settled(g, [heard, seen, both]), [1, 10, 120], "{at}");
+    });
+}
+
+#[test]
 fn a_loop_through_effects_made_with_its_bindings_ends_where_the_first_answer_comes() {
     // Whichever is put on first. What they first give is what the effects
     // start from: `a` gives 2, and 1 for the size that has.
