@@ -13,6 +13,16 @@
 //! it is undone, but for a file someone else changed in the meantime: that
 //! one is left as they have it, and named.
 //!
+//! A text is put only over the one it was made from, so an edit someone
+//! saves while the run goes on is such a failure, and stays.
+//!
+//! DECISION: the whole run is undone for it, as for a write that fails,
+//! and not only the file left out: the others are lowered to match it.
+//!
+//! The journal is noted on the disk as it goes ([`Record`]), so a run that
+//! is stopped is undone too: by itself on Ctrl-C and SIGTERM
+//! ([`Journal::stop`]), and else by the next run ([`super::record::recover`]).
+//!
 //! A file the run says it leaves as another has its `.ljos` name is not
 //! written at all, so what it names is left with its name.
 //!
@@ -24,14 +34,17 @@ use std::{
     collections::{BTreeMap, HashMap},
     io::ErrorKind,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
 };
 
 use ljos_compiler::{
     rename::{LjosPlan, LtsRename, QtImports, plan_ljos, plan_ljos_with},
     roots::absolute,
-    staged::{Placed, Staged, name_back, writable},
+    staged::{Placed, Staged, Step, name_back, writable},
 };
 use qml_compat::{Lowering, Outcome};
+
+use super::record::{Did, Record, Stopped};
 
 /// A file the command writes or renames, with where it goes.
 pub(super) struct Planned<'a> {
@@ -171,17 +184,17 @@ pub(super) fn planned<'s: 'a, 'a>(
 /// with the name of the file that has its `.ljos` name.
 pub(super) type Taken = HashMap<PathBuf, String>;
 
-/// Tries what each of `files` needs, writing only beside where it goes,
-/// and in a dry run (`write` false) nothing.
+/// Tries what each of `files` needs, writing only beside where it goes, as
+/// `journal` notes, and in a dry run, which has none, nothing.
 ///
 /// # Errors
 /// Each file that cannot be had, with why.
 pub(super) fn ready<'a>(
     files: &BTreeMap<&'a str, Planned<'_>>,
     taken: &Taken,
-    write: bool,
+    journal: Option<&Journal>,
 ) -> Result<BTreeMap<&'a str, Ready>, Vec<(&'a str, String)>> {
-    let texts: HashMap<PathBuf, String> = if write {
+    let texts: HashMap<PathBuf, String> = if journal.is_some() {
         // Read as they will be written: the pragma names no file.
         (files.values())
             .filter_map(|planned| Some((absolute(planned.file), planned.written(false)?)))
@@ -196,16 +209,18 @@ pub(super) fn ready<'a>(
         let one = || -> Result<Ready, String> {
             let modules = planned.new_modules()?;
             let mut staged = Vec::new();
-            if let Some(own) = texts.get(&absolute(planned.file)) {
-                let own = (planned.file.to_owned(), own.as_str());
-                for (path, text) in modules.iter().cloned().chain([own]) {
-                    staged.push(Staged::new(&path, text).map_err(|e| said(&path, &e))?);
+            if let Some(journal) = journal
+                && let Some(own) = texts.get(&absolute(planned.file))
+            {
+                for (path, text) in &modules {
+                    staged.push(journal.stage(path, text, None)?);
                 }
+                staged.push(journal.stage(planned.file, own, Some(planned.text))?);
             } else if !matches!(planned.becomes, Becomes::Same) {
                 writable(planned.file).map_err(|e| said(planned.file, &e))?;
             }
             Ok(Ready {
-                rename: renames(planned, &texts, &disk, taken, write)?.map(Renamed::from),
+                rename: renames(planned, &texts, &disk, taken, journal)?.map(Renamed::from),
                 modules: modules.into_iter().map(|(path, _)| path).collect(),
                 staged,
             })
@@ -239,7 +254,7 @@ fn renames(
     texts: &HashMap<PathBuf, String>,
     disk: &Disk,
     taken: &Taken,
-    write: bool,
+    journal: Option<&Journal>,
 ) -> Result<Option<LtsRename>, String> {
     let read = |path: &Path| {
         if let Some(text) = texts.get(&absolute(path)) {
@@ -265,7 +280,7 @@ fn renames(
     };
     // One of the files written is tried as it is staged.
     let staged = |at: &Path| texts.contains_key(&absolute(at));
-    rewrites(&plan, planned.file, staged, disk, taken, write)?;
+    rewrites(&plan, planned.file, staged, disk, taken, journal)?;
     Ok(Some(plan))
 }
 
@@ -280,7 +295,7 @@ pub(super) fn module_rewrites(
     module: &Path,
     taken: &Taken,
 ) -> Result<(), String> {
-    rewrites(plan, module, |_| false, &Disk::default(), taken, false)
+    rewrites(plan, module, |_| false, &Disk::default(), taken, None)
 }
 
 /// Whether each file the rename `plan` of `file` rewrites may be, and can
@@ -294,7 +309,7 @@ fn rewrites(
     staged: impl Fn(&Path) -> bool,
     disk: &Disk,
     taken: &Taken,
-    write: bool,
+    journal: Option<&Journal>,
 ) -> Result<(), String> {
     let names = |why: &str| {
         let file = file.display();
@@ -316,12 +331,12 @@ fn rewrites(
         }
         let mut tried = disk.tried.borrow_mut();
         let why = tried.entry(at.to_owned()).or_insert_with(|| {
-            let tried = if write {
-                Staged::new(at, &importer.renamed).map(drop)
+            let tried = if let Some(journal) = journal {
+                journal.stage(at, &importer.renamed, None).map(drop)
             } else {
-                writable(at).map(drop)
+                writable(at).map(drop).map_err(|e| said(at, &e))
             };
-            tried.err().map(|e| said(at, &e))
+            tried.err()
         });
         if let Some(why) = why {
             return Err(names(why));
@@ -362,22 +377,29 @@ impl From<String> for Failed {
 }
 
 /// What a run did to the disk, in order, so it can be undone. The files it
-/// replaced are kept beside the new ones until it is dropped, which is to
-/// be before the first line on stdout: a pipe closed there ends the
-/// process, and leaves them.
+/// replaced are kept beside the new ones until it is [`done`](Self::done),
+/// which is to be before the first line on stdout: a pipe closed there ends
+/// the process, and leaves them.
+///
+/// Whatever touches the project's files goes through it, one step at a time
+/// and each noted first, so a signal's thread finds none half made.
+///
+/// By [`default`](Default::default) nothing is noted on the disk.
 #[derive(Default)]
-pub(super) struct Journal {
+pub(super) struct Journal(Mutex<Steps>);
+
+#[derive(Default)]
+struct Steps {
     did: Vec<Did>,
     /// The files kept already, by where they are, each with its place in
     /// `did`. A `qmldir` is written again for each file it lists, and only
     /// what it held first is put back in the end.
     kept: HashMap<PathBuf, usize>,
-}
-
-enum Did {
-    Placed(Placed),
-    /// A file renamed, and what it is named now.
-    Renamed(PathBuf, PathBuf),
+    /// Where the run is noted on the disk, once it is.
+    record: Option<Record>,
+    /// What is kept of a file a step that failed could not put back, which
+    /// was told with where that is.
+    stuck: Vec<PathBuf>,
 }
 
 impl Journal {
@@ -387,7 +409,7 @@ impl Journal {
     /// # Errors
     /// What failed; what was done before it is still to be undone.
     pub fn put<'a>(
-        &mut self,
+        &self,
         files: &BTreeMap<&'a str, Planned<'_>>,
         ready: &mut BTreeMap<&'a str, Ready>,
         first: Option<Staged>,
@@ -407,8 +429,7 @@ impl Journal {
                 && let Some(text) = planned.written(true)
             {
                 staged.pop();
-                let typed = Staged::new(planned.file, &text);
-                staged.push(typed.map_err(|e| said(planned.file, &e))?);
+                staged.push(self.stage(planned.file, &text, Some(planned.text))?);
             }
             for staged in staged {
                 self.place(staged)?;
@@ -423,6 +444,10 @@ impl Journal {
                 Ok(LjosPlan::InTheWay { to }) => return Err(in_the_way(planned.file, &to).into()),
                 Err(e) => return Err(e.to_string().into()),
             };
+            self.is_as_put(planned.file, None)?;
+            for importer in &plan.importers {
+                self.is_as_put(&importer.path, Some(&importer.text))?;
+            }
             self.rename(&plan)?;
             if let Some(ready) = ready.get_mut(key) {
                 ready.rename = Some(plan.into());
@@ -431,22 +456,104 @@ impl Journal {
         Ok(())
     }
 
+    /// Notes the run on the disk from here on, in the first of `places` that
+    /// takes a file, if it is not already.
+    ///
+    /// # Errors
+    /// It cannot be, and nothing is to be written.
+    pub fn begin(&self, places: &[PathBuf]) -> Result<(), String> {
+        let mut steps = self.steps();
+        if steps.record.is_none() {
+            steps.record = Some(Record::begin(places)?);
+        }
+        Ok(())
+    }
+
+    /// The journal of a run that was stopped, made again from its note.
+    pub fn of(stopped: Stopped) -> Self {
+        let mut steps = Steps::default();
+        for did in stopped.did {
+            match did {
+                Did::Placed(noted) if noted.kept().is_some_and(|kept| !is_file(kept)) => {
+                    // What it held is in what is kept of the same file from
+                    // before, or it is put back already.
+                    if let Some(Did::Placed(first)) = steps.first(noted.path()) {
+                        first.and_gone(&noted);
+                    }
+                }
+                Did::Placed(noted) => steps.keep(noted.placed()),
+                Did::Renamed(was, is) => steps.did.push(Did::Renamed(was, is)),
+            }
+        }
+        steps.record = Some(stopped.record);
+        Self(Mutex::new(steps))
+    }
+
+    /// The steps, for one more: a thread that panicked in the middle of one
+    /// leaves those before it, which are to be undone all the same.
+    fn steps(&self) -> MutexGuard<'_, Steps> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// `text` written beside the file at `path`, to be put over `read`,
+    /// which the file held, or over none.
+    ///
+    /// # Errors
+    /// It cannot be written.
+    pub fn stage(&self, path: &Path, text: &str, read: Option<&str>) -> Result<Staged, String> {
+        let mut steps = self.steps();
+        // Where a link leads, as that is where the text is written.
+        let at = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let dir = at.parent().filter(|dir| !dir.as_os_str().is_empty());
+        steps
+            .note(Step::Beside(dir.unwrap_or(Path::new("."))))
+            .and_then(|()| Staged::new(path, text))
+            .map(|staged| staged.over(read))
+            .map_err(|e| said(path, &e))
+    }
+
+    /// Whether the file at `path`, where this run put a text in its place,
+    /// still holds it, or `read`, what it was just read as, is it.
+    ///
+    /// # Errors
+    /// Someone wrote the file since.
+    fn is_as_put(&self, path: &Path, read: Option<&str>) -> Result<(), String> {
+        let at = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+        let mut steps = self.steps();
+        let Some(Did::Placed(placed)) = steps.first(&at) else {
+            return Ok(());
+        };
+        let is_ours = match read {
+            Some(read) => Ok(placed.is_of(read)),
+            None => placed.holds(),
+        };
+        match is_ours {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(format!(
+                "{}: it was changed after it was written, and is left with that change; run this again",
+                path.display()
+            )),
+            Err(e) => Err(said(path, &e)),
+        }
+    }
+
     /// Makes the rename `plan`, with the files it rewrites.
     ///
     /// # Errors
     /// What failed. The rename is then undone.
-    pub fn rename(&mut self, plan: &LtsRename) -> Result<(), Failed> {
-        let importers = plan.apply().map_err(|failed| {
+    pub fn rename(&self, plan: &LtsRename) -> Result<(), Failed> {
+        let mut steps = self.steps();
+        let importers = steps.noting(|note| plan.apply_noting(note));
+        let importers = importers.map_err(|failed| {
             let mut failed = failed.iter();
             Failed {
                 why: (failed.next()).map_or_else(String::new, |(path, e)| said(path, e)),
                 stuck: failed.map(|(path, e)| stuck(path, e)).collect(),
             }
         })?;
-        self.did
-            .push(Did::Renamed(plan.module.clone(), plan.target.clone()));
+        (steps.did).push(Did::Renamed(plan.module.clone(), plan.target.clone()));
         for placed in importers {
-            self.keep(placed);
+            steps.keep(placed);
         }
         Ok(())
     }
@@ -455,11 +562,93 @@ impl Journal {
     ///
     /// # Errors
     /// What failed. The file is then as it was.
-    pub fn place(&mut self, staged: Staged) -> Result<(), String> {
+    pub fn place(&self, staged: Staged) -> Result<(), String> {
+        let mut steps = self.steps();
         let path = staged.named().to_owned();
-        let placed = staged.place().map_err(|e| said(&path, &e))?;
-        self.keep(placed);
+        let placed = steps.noting(|note| staged.place_noting(note));
+        steps.keep(placed.map_err(|e| said(&path, &e))?);
         Ok(())
+    }
+
+    /// Ends the run with everything in its place: what was there is kept no
+    /// longer. A line for each file that has its old name again: someone
+    /// saved it there after it was renamed.
+    ///
+    /// # Errors
+    /// That it is done cannot be noted, and it is still to be undone.
+    pub fn done(&self) -> Result<Vec<String>, String> {
+        let mut steps = self.steps();
+        if let Some(record) = &mut steps.record {
+            record.done().map_err(|e| e.to_string())?;
+        }
+        steps.kept.clear();
+        let did = std::mem::take(&mut steps.did);
+        let again = did.iter().filter_map(|did| match did {
+            Did::Renamed(was, is) if was.symlink_metadata().is_ok() => Some(format!(
+                "{}: it was saved again after it was renamed; {} is made from what it held before",
+                was.display(),
+                is.display()
+            )),
+            _ => None,
+        });
+        let again = again.collect();
+        drop(did);
+        if let Some(record) = steps.record.take() {
+            record.end(&[]);
+        }
+        Ok(again)
+    }
+
+    /// Undoes what was done, the last first: what could not be.
+    pub fn undo(&self) -> Vec<String> {
+        self.steps().undo()
+    }
+
+    /// Undoes what was done for the signal `name`, which is about to end the
+    /// process, and says so where anything was: no step is made after it for
+    /// as long as what this returns is held.
+    pub fn stop(&self, name: &str) -> MutexGuard<'_, impl Sized> {
+        let mut steps = self.steps();
+        if !steps.did.is_empty() {
+            let mut failure = Failed::from(format!("stopped by {name}"));
+            failure.stuck = steps.undo();
+            for line in failure.told(true) {
+                eprintln!("{line}");
+            }
+        } else if let Some(record) = steps.record.take() {
+            record.end(&steps.stuck);
+        }
+        steps
+    }
+}
+
+impl Steps {
+    fn note(&mut self, step: Step<'_>) -> std::io::Result<()> {
+        (self.record.as_mut()).map_or(Ok(()), |record| record.note(step))
+    }
+
+    /// What `step` does, with each part of it noted before it is made. Where
+    /// it fails, what is still kept is what it could not put back.
+    fn noting<T, E>(
+        &mut self,
+        step: impl FnOnce(&mut dyn FnMut(Step<'_>) -> std::io::Result<()>) -> Result<T, E>,
+    ) -> Result<T, E> {
+        let mut held = Vec::new();
+        let done = step(&mut |step| {
+            if let Step::Placed(placed) = step {
+                held.extend(placed.kept().map(Path::to_owned));
+            }
+            self.note(step)
+        });
+        if done.is_err() {
+            (self.stuck).extend(held.into_iter().filter(|kept| is_file(kept)));
+        }
+        done
+    }
+
+    /// What was put first in the place of the file at `path`, whole.
+    fn first(&mut self, path: &Path) -> Option<&mut Did> {
+        self.did.get_mut(*self.kept.get(path)?)
     }
 
     /// Notes that `placed` was put in its file's place, with the texts put
@@ -467,8 +656,7 @@ impl Journal {
     fn keep(&mut self, placed: Placed) {
         let file = placed.named();
         let file = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_owned());
-        let first = self.kept.get(&file).and_then(|at| self.did.get_mut(*at));
-        let placed = match first {
+        let placed = match self.first(&file) {
             Some(Did::Placed(first)) => match first.then(placed) {
                 Ok(()) => return,
                 Err(placed) => placed,
@@ -479,15 +667,24 @@ impl Journal {
         self.did.push(Did::Placed(placed));
     }
 
-    /// Undoes what was done, the last first: what could not be.
-    pub fn undo(self) -> Vec<String> {
+    fn undo(&mut self) -> Vec<String> {
         let mut failed: Vec<(PathBuf, std::io::Error)> = Vec::new();
-        for did in self.did.into_iter().rev() {
+        // What is kept of a file that could not be put back stays.
+        let mut kept = std::mem::take(&mut self.stuck);
+        self.kept.clear();
+        for did in std::mem::take(&mut self.did).into_iter().rev() {
             match did {
                 Did::Placed(placed) => {
                     let path = placed.named().to_owned();
-                    failed.extend(placed.undo().err().map(|e| (path, e)));
+                    let held = placed.kept().map(Path::to_owned);
+                    if let Err(e) = placed.undo() {
+                        failed.push((path, e));
+                        kept.extend(held);
+                    }
                 }
+                // Noted, and stopped before it was done.
+                Did::Renamed(was, is)
+                    if is.symlink_metadata().is_err() && was.symlink_metadata().is_ok() => {}
                 Did::Renamed(was, is) => match name_back(&is, &was) {
                     // What could not be put back in it is where it is now.
                     Ok(()) => (failed.iter_mut())
@@ -497,8 +694,16 @@ impl Journal {
                 },
             }
         }
+        if let Some(record) = self.record.take() {
+            record.end(&kept);
+        }
         failed.iter().map(|(path, e)| stuck(path, e)).collect()
     }
+}
+
+/// Whether there is a file at `path`, and no link.
+fn is_file(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|there| there.is_file())
 }
 
 pub(super) fn said(path: &Path, e: &std::io::Error) -> String {
@@ -528,7 +733,7 @@ mod tests {
         let [first, stuck, new] = ["First.qml", "Stuck.qml", "New.lts"].map(|n| dir.path().join(n));
         std::fs::write(&first, "first").unwrap();
         std::fs::write(&stuck, "old").unwrap();
-        let mut journal = Journal::default();
+        let journal = Journal::default();
         for file in [&first, &stuck, &new] {
             journal.place(Staged::new(file, "new").unwrap()).unwrap();
         }
@@ -576,7 +781,7 @@ mod tests {
         let Ok(LtsPlan::Rename(plan)) = plan else {
             panic!("a rename");
         };
-        let mut journal = Journal::default();
+        let journal = Journal::default();
         assert!(journal.rename(&plan).is_ok());
         let edited = format!("{}// mine\n", read("A.qml"));
         std::fs::write(at("A.qml"), &edited).unwrap();
@@ -627,7 +832,7 @@ mod tests {
         };
         let before = files();
 
-        let mut journal = Journal::default();
+        let journal = Journal::default();
         let lowered = Staged::new(&at("Part001.qml"), &format!("// lowered\n{text}"));
         journal.place(lowered.unwrap()).unwrap();
         for name in &names {
@@ -655,5 +860,27 @@ mod tests {
             let now = std::fs::read_to_string(at(&format!("{name}.qml"))).unwrap();
             assert_eq!(now, text, "{name}");
         }
+    }
+
+    /// An editor that has a file open saves it under its old name once it is
+    /// renamed: both are there, and the run says so.
+    #[test]
+    fn a_file_saved_again_at_its_old_name_is_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let [was, is] = ["Main.qml", "Main.ljos"].map(|name| dir.path().join(name));
+        std::fs::write(&was, "Item {}\n").unwrap();
+        let Ok(LjosPlan::Rename(plan)) = plan_ljos(dir.path(), &was) else {
+            panic!("a rename");
+        };
+        let journal = Journal::default();
+        assert!(journal.rename(&plan).is_ok());
+        std::fs::write(&was, "Item {} // mine\n").unwrap();
+        let again = journal.done().unwrap();
+        let [line] = &again[..] else {
+            panic!("{again:?}");
+        };
+        assert!(line.starts_with(&was.display().to_string()), "{line}");
+        assert!(line.contains(&is.display().to_string()), "{line}");
+        assert_eq!(std::fs::read_to_string(&was).unwrap(), "Item {} // mine\n");
     }
 }

@@ -12,7 +12,7 @@
 //! |---|---|
 //! | stdout | `renamed <module> to <name>.lts, and the imports that name it in <files>; files outside <directory> were not looked in` (or `would rename`) first, for each `.ts` module that uses Ljós's `match` or `is` (`ts-lts-syntax`), or `kept <module>: it would be renamed to <name>.lts, but <name>.lts is in the way`; then, for a project with an `.lts` module, `wrote tsconfig.json`, `extended tsconfig.json with ./.ljos/tsconfig.base.json` or `added "." and ".ljos/types" to the rootDirs of tsconfig.json` (or `would write`, `would extend`, `would add`) where its `tsconfig.json` does not let stock TypeScript read them (`tsconfig-lts`); then, with `--catalogue`, `wrote <xx.po>` (or `would write`); then `lowered <file> (N edits)` (or `would lower`) for each file the pass lowers, then `wrote <module>` (or `would write`) for each module beside it the lowered file imports, and `scripts of <file> stay JavaScript: typed, ljos check finds N` where its scripts break the checker's rules, then `renamed <file> to <Name>.ljos, and what names it in <files>; files outside <directory> were not looked in` (or `would rename`, or `kept <file>: it would be renamed to <Name>.ljos, but <Name>.ljos is in the way`) for it and for each `.qml` file already in Ljós's API (docs/DIALECT.md §4.23), after `lowered <file> (N edits)` where its import of a Qt module whose types a Ljós module has under their names was taken out, or `kept <file>:<line>:<column>: it imports `<module>` beside Ljós's API, …` where it imports one Ljós's API names otherwise, or `kept <file>:<line>:<column>: it names `<Q>.<Name>`, …` where it names a type under a Qt import's name that Ljós's API has not, or has otherwise, `kept <file>:<line>:<column>: <why>` for each it cannot lower whole (with `--all-reasons` followed by `  and <file>:<line>:<column>: <why>` for each other reason; a file that imports `QtTest` is kept as a test, which stays `.qml`), and after each rename `<file> is named in <files>, which are not rewritten: name <Name>.ljos there` where files below the directory that the rename does not rewrite name it, then `N files, M lowered, K kept` |
 //! | `--json <FILE>` | `{files, lowered, kept, report}`: for each file `{file, status: "lowered", edits}` (with `--write`, once it is written), `{file, status: "failed", error}` where it could not be read, a module it imports would overwrite another file, or it, a module it imports or a file that names it cannot be written, or `{file, status: "kept", reasons: [{line, column, reason, cascade}]}`, `cascade` the file that keeps this one, or null |
-//! | stderr | `<file>: <error>` for a file that could not be read or written, with `<file> is left as it is` where another is meant (one that a file kept as its `.ljos` name is taken names, too: `<file>: it is not written, as <Name>.ljos is in the way`), then, where a write failed once others were made, or the `tsconfig.json` cannot be written, `no file is lowered: what was written is put back as it was` (`no file would be lowered` without `--write`), or `<file>: could not be put back: <error>` for each that is not (one changed since it was written is left so) and `no file is lowered, but the files named above are not as they were`, or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
+//! | stderr | `<file>: <error>` for a file that could not be read or written, with `<file> is left as it is` where another is meant (one that a file kept as its `.ljos` name is taken names, too: `<file>: it is not written, as <Name>.ljos is in the way`), then, where a write failed once others were made, or the `tsconfig.json` cannot be written, `no file is lowered: what was written is put back as it was` (`no file would be lowered` without `--write`), or `<file>: could not be put back: <error>` for each that is not (one changed since it was written is left so) and `no file is lowered, but the files named above are not as they were`; a file someone saved while the run went on fails it so, as `<file>: it was changed after it was read, and is left with that change; run this again` (or `after it was written`); `stopped by <signal>` first where Ctrl-C or `kill` ended the run; `<note>: a `ljos migrate --write` was stopped here; what it had written is put back as it was` before all else where one was (a dry run says to run it with `--write`, and does nothing), and `<note>: another `ljos migrate --write` is running here` where one goes on; `<file>: it was saved again after it was renamed; <Name>.ljos is made from what it held before`; or a catalogue that could not be read (nothing is done then), or a module that would overwrite another file, or a description of the program's types that could not be read (one found beside the files is named with its directory) |
 //!
 //! A file's constant `ListModel`s are written as typed lists, with their
 //! row types in `<File>.rows.ts` beside it (docs/DIALECT.md §4.8). A file
@@ -33,7 +33,8 @@
 //! the pass keeps for it. One already in Ljós's API stays as it is, alone. Where a write fails
 //! even so, all the run wrote is put back, the `.ts` modules it renamed and `tsconfig.json` too
 //! (`plan.rs`), but for a file someone changed in the meantime, which is named; the generated
-//! `.ljos/` is written last, once the rest is. A file left as another has its `.ljos` name is not
+//! `.ljos/` is written last, once the rest is. A run that is stopped is put back too, by itself or
+//! by the next run, from the note it keeps (`record.rs`). A file left as another has its `.ljos` name is not
 //! written either: a file or module whose rename would rewrite it keeps its name.
 //!
 //! A `.qml` file in Ljós's API imports `Ljos.Ui`, or only modules of Ljós's API, or uses `match`
@@ -46,7 +47,8 @@
 //! | Status | Means |
 //! |---|---|
 //! | 0 | Every file was read (a kept file is not a failure: it runs as written). |
-//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or a file the command would rename to `<Name>.ljos` (lowered whole, or already in Ljós's API) was kept, untouched, as another file has that name; a file kept for another reason gives that reason and leaves the status alone. Or the program's types could not be read, and nothing was. |
+//! | 2 | A file could not be read or written, or a directory read as a project; the others were still handled. Or a file the command would rename to `<Name>.ljos` (lowered whole, or already in Ljós's API) was kept, untouched, as another file has that name; a file kept for another reason gives that reason and leaves the status alone. Or the program's types could not be read, and nothing was. Or someone saved a file while the run went on, or a run that was stopped left something that is not put back. |
+//! | 130, 143 | The run was ended by SIGINT or SIGTERM, and what it wrote is put back. |
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -59,7 +61,7 @@ use ljos_compiler::{
     Project, Roots,
     rename::QtImports,
     roots::{absolute, file_key},
-    staged::{Staged, writable},
+    staged::writable,
 };
 use ljos_front::{TypeOracle, project::ControlsStyle};
 use qml_compat::Outcome;
@@ -70,6 +72,7 @@ use crate::walk::{files_below, is_qml};
 
 mod catalogue;
 mod plan;
+mod record;
 
 /// A line of what was done before the files were lowered, said once it is
 /// known whether that stands.
@@ -132,6 +135,16 @@ impl Migrate {
     /// The exit status.
     pub fn run(self) -> u8 {
         let (mut lowered, mut kept, mut failed) = (0, 0, false);
+        // A run that was stopped is undone before anything is read: what it
+        // left is no project of anyone's.
+        let places = record::places(&self.paths);
+        match record::recover(&places, self.write) {
+            Ok(back) => back.iter().for_each(|line| eprintln!("{line}")),
+            Err(why) => {
+                why.iter().for_each(|line| eprintln!("{line}"));
+                return 2;
+            }
+        }
         let catalogue = match self.catalogue.as_deref().map(catalogue::Catalogue::read) {
             None => None,
             Some(Ok(catalogue)) => Some(catalogue),
@@ -203,7 +216,16 @@ impl Migrate {
         let here = std::env::current_dir().ok().map(|dir| absolute(&dir));
         // Everything the run does to the project but `.ljos/`, so a write
         // that fails leaves none of it.
-        let mut journal = plan::Journal::default();
+        let journal = std::sync::Arc::new(plan::Journal::default());
+        if self.write {
+            let journal = std::sync::Arc::clone(&journal);
+            // DECISION: SIGHUP is not one of them, as `nohup` has a run go
+            // on after it; a run it ends is undone by the next.
+            crate::signals::before_end(move |signal| {
+                // Held until the process has ended, so nothing more is done.
+                std::mem::forget(journal.stop(signal));
+            });
+        }
         // A file whose `.ljos` name another has is left exactly as it is:
         // what would be renamed in it keeps its name.
         let left_as_is: plan::Taken = (files.iter())
@@ -215,7 +237,7 @@ impl Migrate {
         // left then, and what comes after is only looked at.
         let mut broke: Option<plan::Failed> = None;
         for (module, at) in &modules {
-            let journal = self.write.then_some(&mut journal);
+            let journal = self.write.then_some((&*journal, &places[..]));
             let here = here.as_deref();
             match rename_lts(&roots[*at], here, module, &left_as_is, journal, &mut said) {
                 Ok(Some(did)) => renamed |= did,
@@ -243,7 +265,7 @@ impl Migrate {
         if let Some(lts) = &lts
             && broke.is_none()
         {
-            let journal = self.write.then_some(&mut journal);
+            let journal = self.write.then_some((&*journal, &places[..]));
             match write_tsconfig(lts, journal) {
                 Ok(lines) => said.extend(lines.into_iter().map(Said::Did)),
                 Err(why) => broke = Some(why.into()),
@@ -430,7 +452,6 @@ impl Migrate {
             let at = around_of.get(key).copied().unwrap_or_default();
             base_of(&roots[at], here.as_deref())
         };
-        let write = self.write && broke.is_none();
         let mut refused: BTreeMap<&str, String> = BTreeMap::new();
         let (own, mut ready) = loop {
             if let Some(catalogue) = &catalogue {
@@ -439,6 +460,14 @@ impl Migrate {
             let own = in_ljos_api(&lowering, &around, shown.keys());
             let left = |key: &str| taken.contains_key(key) || refused.contains_key(key);
             let planned = plan::planned(&lowering, &shown, &own, left, base);
+            if self.write
+                && broke.is_none()
+                && (catalogue.is_some() || !planned.is_empty())
+                && let Err(why) = journal.begin(&places)
+            {
+                broke = Some(why.into());
+            }
+            let write = (self.write && broke.is_none()).then_some(&*journal);
             let tried = plan::ready(&planned, &left_as_is, write);
             drop(planned);
             let cannot = match tried {
@@ -471,9 +500,8 @@ impl Migrate {
             // a file the catalogue cannot be written for is not written
             // either.
             let po = catalogue.as_ref().map(|catalogue| {
-                let path = catalogue.po_path();
-                Staged::new(&path, &catalogue.po(&lowering, &shown))
-                    .map_err(|e| plan::said(&path, &e))
+                let text = catalogue.po(&lowering, &shown);
+                journal.stage(&catalogue.po_path(), &text, catalogue.po_text())
             });
             match po.transpose() {
                 Ok(po) => journal.put(&planned, &mut ready, po, typed),
@@ -482,11 +510,15 @@ impl Migrate {
         } else {
             Ok(())
         };
+        // What was there is kept until now, and a pipe closed at the first
+        // line on stdout ends the process.
+        let done = done.and_then(|()| Ok(journal.done()?));
         match done {
-            Ok(()) => {
-                // What was there is kept until now, and a pipe closed at the
-                // first line on stdout ends the process.
-                drop(journal);
+            Ok(again) => {
+                for line in &again {
+                    eprintln!("{line}");
+                    failed = true;
+                }
                 // DECISION: the base the fixed tsconfig.json extends is
                 // written with it, as `ljos check` would write it, and not
                 // said: it is a generated file, not one of the project's.
@@ -1047,7 +1079,7 @@ fn rename_lts(
     here: Option<&Path>,
     module: &Path,
     left: &plan::Taken,
-    journal: Option<&mut plan::Journal>,
+    journal: Option<(&plan::Journal, &[PathBuf])>,
     said: &mut Vec<Said>,
 ) -> Result<Option<bool>, plan::Failed> {
     use ljos_compiler::rename::{LtsPlan, plan_lts};
@@ -1079,7 +1111,8 @@ fn rename_lts(
         eprintln!("{why}");
         return Ok(None);
     }
-    if let Some(journal) = journal {
+    if let Some((journal, places)) = journal {
+        journal.begin(places)?;
         journal.rename(&plan)?;
     }
     said.push(Said::Did(rename_line(
@@ -1093,25 +1126,26 @@ fn rename_lts(
 }
 
 /// Has the project's `tsconfig.json` extend the generated base, in
-/// `journal`, or without one says what it would do: the lines to say.
+/// `journal`, noted in the first of the directories beside it that takes a
+/// file, or without one says what it would do: the lines to say.
 ///
 /// # Errors
 /// It cannot be read or written.
 fn write_tsconfig(
     lts: &crate::generated::Lts,
-    journal: Option<&mut plan::Journal>,
+    journal: Option<(&plan::Journal, &[PathBuf])>,
 ) -> Result<Vec<String>, String> {
     let path = lts.tsconfig();
-    let Some(fix) = lts.tsconfig_fix().map_err(|e| format!("{e:#}"))? else {
+    let Some((fix, read)) = lts.tsconfig_fix().map_err(|e| format!("{e:#}"))? else {
         return Ok(Vec::new());
     };
-    let Some(journal) = journal else {
+    let Some((journal, places)) = journal else {
         writable(&path).map_err(|e| plan::said(&path, &e))?;
         let would = fix.said.iter().map(|line| crate::generated::would(line));
         return Ok(would.collect());
     };
-    let staged = Staged::new(&path, &fix.text).map_err(|e| plan::said(&path, &e))?;
-    journal.place(staged)?;
+    journal.begin(places)?;
+    journal.place(journal.stage(&path, &fix.text, read.as_deref())?)?;
     Ok(fix.said)
 }
 
