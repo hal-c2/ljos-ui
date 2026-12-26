@@ -19,7 +19,7 @@ use crate::ids::ObjectId;
 use crate::meta::MetaRef;
 use crate::value::{Font, Value};
 
-pub(crate) use crate::js_common::{QT_ENUM_KEYS, forwarded_prop, holds_js, qt_class, qt_enum_key};
+pub(crate) use crate::js_common::{QT_ENUM_KEYS, holds_js, qt_class, qt_enum_key};
 
 pub(crate) use crate::js_common::NEEDS_JS;
 

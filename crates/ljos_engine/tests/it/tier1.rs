@@ -1123,6 +1123,19 @@ fn a_typed_property_converts_what_either_tier_gives() {
         ("var", "yes ? child : null"),
         ("var", "[i, child]"),
         ("date", "i * 1000"),
+        // A value of another kind: what a script gives a real is a number
+        // already, where tier 1 hands on the value it has.
+        ("real", "pt"),
+        ("real", "Qt.point(3, 4)"),
+        ("real", "{ const q = pt; return q }"),
+        ("real", "sz"),
+        ("real", "color"),
+        ("int", "pt"),
+        ("int", "sz"),
+        ("int", "color"),
+        ("string", "pt"),
+        ("string", "sz"),
+        ("string", "color"),
     ];
     let mut members = String::new();
     for (n, (ty, e)) in typed.iter().enumerate() {
@@ -1159,6 +1172,8 @@ Rectangle {
     function bump() { count++ }
     function down() { --count }
     function reset() { count = 0 }
+    property point spot: Qt.point(3, 4)
+    function lost() { total = spot }
     function add(n) { total = total + n }
     function scale(n) { total *= n }
     function name(text) { label += text }
@@ -1222,6 +1237,7 @@ Rectangle {
         ("next", vec![]),
         ("swap", vec![]),
         ("twoWrites", vec![]),
+        ("lost", vec![]),
         ("reset", vec![]),
     ];
     for (name, args) in calls {

@@ -9,7 +9,7 @@ Feature: A size that counts pixels is a size of whole numbers
   as Qt's `QSize`, where a `size` a file declares holds reals. The two are equal where their
   numbers are.
 
-  # https://github.com/ljos-ui/ljos-ui/issues/2058
+  # https://github.com/hal-c2/ljos-ui/issues/2058
   Scenario Outline: The sourceSize of <type> given <given> prints as <is>
     Given the QML:
       """qml

@@ -1430,7 +1430,7 @@ impl Engine {
             (Some(c), Some(d)) => self.reads_alike(c, d),
             _ => true,
         };
-        let as_held = |v: &Value| hint.coerce(v).unwrap_or_else(|_| v.clone());
+        let as_held = |v: &Value| hint.as_held(v.clone());
         let agree = match &js {
             Some(v) => {
                 let value = if handler {
@@ -1506,14 +1506,7 @@ impl Engine {
     fn settled(&self, effect: &Effect) -> Effect {
         match effect {
             Effect::Write(o, p, v) => {
-                let (o, p) = crate::js::forwarded_prop(self, *o, p.0);
-                let (o, p) = self.redirect(o, PropIndex(p));
-                let ty = self
-                    .meta_of(o)
-                    .and_then(|m| m.property(p).map(|i| i.ty.clone()));
-                let v = ty
-                    .and_then(|t| t.coerce(v).ok())
-                    .unwrap_or_else(|| v.clone());
+                let (o, p, v) = self.settled_write(*o, *p, v);
                 Effect::Write(o, p, v)
             }
             Effect::Emit(o, s, args) => {

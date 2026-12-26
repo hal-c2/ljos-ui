@@ -1155,12 +1155,19 @@ impl Engine {
         }
         // Tier 1 builds a list where the script builds an array, and holds
         // a record where the script holds the object made of it: the
-        // script's are read as data ([`checked_same`]).
-        let alike = |a: &Value, b: &Value| checked_same(self, a, b, |v| v);
+        // script's are read as data ([`checked_same`]). What a script gives
+        // a real is a number already, where tier 1 hands on the point it
+        // has: both are compared as what they are given to holds them.
+        let alike = |a: &Value, b: &Value| checked_same(self, a, b, |v| hint.as_held(v));
         let wrote = |w: &Written| {
+            let (o, p, v) = self.settled_write(w.0, w.1, &w.2);
             let mut unsure = false;
-            for s in seen.iter().filter(|s| s.0 == w.0 && s.1 == w.1) {
-                match alike(&s.2, &w.2) {
+            for s in &seen {
+                let (so, sp, s) = self.settled_write(s.0, s.1, &s.2);
+                if (so, sp) != (o, p) {
+                    continue;
+                }
+                match checked_same(self, &s, &v, |v| v) {
                     Some(true) => return Some(true),
                     Some(false) => {}
                     None => unsure = true,
@@ -1400,6 +1407,20 @@ impl Engine {
             && core::ptr::eq(rec.file, Rc::as_ptr(file))
             && rec.expr == expr
             && core::ptr::eq(rec.inst, callee)
+    }
+
+    /// The write of `v` to `p` of `o` as it is made: to what an alias
+    /// stands for, of the value the property takes. A cross-check compares
+    /// writes so, since the tiers tell of them at different points of
+    /// making them.
+    pub(super) fn settled_write(&self, o: ObjectId, p: PropIndex, v: &Value) -> Written {
+        let (o, p) = crate::js_common::forwarded_prop(self, o, p.0);
+        let (o, p) = self.redirect(o, PropIndex(p));
+        let ty = self
+            .meta_of(o)
+            .and_then(|m| m.property(p).map(|i| i.ty.clone()));
+        let v = ty.map_or_else(|| v.clone(), |t| t.as_held(v.clone()));
+        (o, p, v)
     }
 
     /// A JS function is about to write `v` to a property: the cross-check

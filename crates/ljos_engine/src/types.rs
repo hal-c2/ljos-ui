@@ -330,6 +330,12 @@ impl TypeTag {
         }
     }
 
+    /// `v` as a property of this type holds it, or as it is when the
+    /// property refuses it: what the cross-checks of the tiers compare.
+    pub(crate) fn as_held(&self, v: Value) -> Value {
+        self.coerce(&v).unwrap_or(v)
+    }
+
     /// Converts `v` for assignment to a property of this type. See the
     /// module docs for the rules. Object class checks are the engine's.
     ///
