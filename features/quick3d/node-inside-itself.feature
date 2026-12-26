@@ -48,6 +48,40 @@ Feature: A node cannot be put inside itself
       | puts a node in one it held before          | a.data.push(b); a.data = []; b.data.push(a) | top outer b none    |
 
   @qt-diverges
+  # Qt takes the entry out and gives the list its other entries again before it finds that the node
+  # has no place there, so its list has them twice. Ljós asks first.
+  Scenario Outline: A node put in the place of an entry of the data of <what> leaves it as it was
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick3D
+      Item {
+        id: root; objectName: "root"
+        property string said
+        function name(o) { return o ? o.objectName : "none" }
+        function act() {
+          <script>
+          said = Array.from(outer.data, name).join("") + " " + [outer, a, b].map(o => name(o.parent)).join(" ")
+        }
+        Node {
+          id: top; objectName: "top"
+          Node {
+            id: outer; objectName: "outer"
+            Node { id: a; objectName: "a" }
+            Node { id: b; objectName: "b" }
+          }
+        }
+      }
+      """
+    When the method "act" of "root" is called
+    Then the property "said" of "root" is "ab top outer outer"
+
+    Examples:
+      | what            | script                |
+      | itself          | outer.data[0] = outer |
+      | a node it is in | outer.data[1] = top   |
+
+  @qt-diverges
   # Qt lists the refused node in `data` all the same, where a walk down the nodes meets it again.
   Scenario Outline: The data of a node does not list <what>
     Given the QML:
