@@ -1,4 +1,12 @@
 #!/bin/sh
 # The rustc of this checkout's own crates (own_crates, env.sh): cargo names
 # their builds by this file's path too, which no other checkout has.
+#
+# sccache takes the path of rustc behind this file for a second input, and
+# runs the call uncached. So where sccache runs this file, its cache is asked
+# again with rustc alone. sccache is known as the caller, as RUSTC_WRAPPER is
+# not set where cargo's settings name it. Any other wrapper has run by now and
+# is not run again.
+caller="$(readlink "/proc/$PPID/exe" 2>/dev/null || ps -o comm= -p "$PPID" 2>/dev/null)"
+case "${caller##*/}" in sccache) exec "$caller" "$@" ;; esac
 exec "$@"
