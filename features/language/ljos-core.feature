@@ -411,7 +411,7 @@ Feature: Ljos.Core: timers, connections, bindings and components
       Then the command prints:
         """
         lowered ./Merge.qml (4 edits)
-        scripts of ./Merge.qml stay JavaScript: typed, ljos check finds 5
+        scripts of ./Merge.qml stay JavaScript: typed, ljos check finds 4
         renamed ./Merge.qml to Merge.ljos; files outside . were not looked in
         1 files, 1 lowered, 0 kept
         """

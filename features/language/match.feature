@@ -1151,10 +1151,12 @@ Feature: Choosing a value with match, and testing one with is
       Then the check reports:
         """
         Gauge.ljos:4:55: error: `e` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:8:39: error: `message` has no type: the value taken apart is unknown: decode it with a type guard first [ts-no-any]
         Gauge.ljos:8:65: error: `message` is a parameter already, and an `is` declares what it binds in the block around it: bind another name [ts-is-binding]
+        Gauge.ljos:12:39: error: `m` has no type: the value taken apart is unknown: decode it with a type guard first [ts-no-any]
         Gauge.ljos:12:52: error: `m` is a name this `catch` declares already, and an `is` in its parameter declares what it binds before the `try`: bind another name [ts-is-binding]
-        1 files, 3 errors, 0 warnings
-        ljos: 3 errors
+        1 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
 
     Scenario: Nested switches that both declare the name say the is once, at the inner one

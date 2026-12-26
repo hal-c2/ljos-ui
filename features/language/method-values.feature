@@ -173,7 +173,7 @@ Feature: A built-in method used as a value
       methods.ts:5:20: error: `mapsFrom` is `(cb: (v: string) => string) => string[]`; this gives it `(callbackfn: (value: number, index: number, array: number[]) => string) => string[]` [ts-assign-type]
       methods.ts:6:20: error: `filtered` is `(x: string) => string`; this gives it `(predicate: (value: number, index: number, array: number[]) => unknown) => number[]` [ts-assign-type]
       methods.ts:7:20: error: `reduced` is `(x: string) => string`; this gives it `(callbackfn: (previousValue: string, currentValue: number, currentIndex: number, array: number[]) => string, initialValue?: string) => string` [ts-assign-type]
-      methods.ts:8:20: error: `from` is `(x: number) => number[]`; this gives it `(arrayLike: string | readonly error[], mapfn?: (v: error, k: number) => error) => error[]` [ts-assign-type]
+      methods.ts:8:20: error: `from` is `(x: number) => number[]`; this gives it `(iterable: Iterable, mapfn?: (v: error, k: number) => error) => error[]` [ts-assign-type]
       methods.ts:9:20: error: `of` is `(...rest: number[]) => string[]`; this gives it `(...rest: string[]) => string[]` [ts-assign-type]
       methods.ts:10:20: error: `values` is `(o: { a: number }) => string`; this gives it `(o: {}) => error[]` [ts-assign-type]
       methods.ts:11:20: error: `entries` is `(o: { a: number }) => string[]`; this gives it `(o: {}) => error[][]` [ts-assign-type]
@@ -210,6 +210,8 @@ Feature: A built-in method used as a value
       export const joins: (cb: (a: string, b: number) => string, init: string) => string = xs.reduce
       export const copies: (xs: number[]) => number[] = Array.from
       export const chars: (s: string) => string[] = Array.from
+      export const pairs: (m: Map<string, number>) => [string, number][] = Array.from
+      export const bytes: (b: Uint8Array) => number[] = Array.from
       export const items: (...items: number[]) => number[] = Array.of
       export const valuesOf: (o: { a: number }) => number[] = Object.values
       export const frozen: (o: number) => string = Object.freeze

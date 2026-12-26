@@ -1268,6 +1268,270 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 17 errors
         """
 
+  Rule: An object type whose members may all be missing takes what has one of them
+
+    # TypeScript 7.0.2: TS2559 at 3, 4, 6 and 11 to 15, and TS2322 at 7 to 10, where what is compared holds the two.
+    Scenario: An object type that shares no member with one is refused
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export type Paint = { color?: string; width?: number }
+        type Colour = { colour: string }
+        export const back = (v: Colour): Paint => v
+        export const held = (v: Colour): void => { const paint: Paint = v }
+        const paint = (options: Paint): void => { }
+        export const give = (v: Colour): void => paint(v)
+        export const nested = (v: { paint: Colour }): { paint: Paint } => v
+        export const list = (v: Colour[]): readonly Paint[] => v
+        export const call = (f: (p: Paint) => void): ((p: Colour) => void) => f
+        export const one = (v: Colour): Paint | number => v
+        export const index = (v: { [key: string]: string; colour: string }): Paint => v
+        export const both = (v: Colour): Paint & { size?: number } => v
+        export const said = (v: { toString: () => string }): Paint => v
+        export const maybe = (v: { colour?: string }): Paint => v
+        export const known = (v: Colour, o: Paint): void => { o = v }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:43: error: this function returns `{ color?: string; width?: number }`; this gives it `{ colour: string }` [ts-assign-type]
+        objects.ts:4:50: error: `paint` is `{ color?: string; width?: number }`; this gives it `{ colour: string }` [ts-assign-type]
+        objects.ts:6:48: error: `options` is `{ color?: string; width?: number }`; this gives it `{ colour: string }` [ts-assign-type]
+        objects.ts:7:67: error: this function returns `{ paint: { color?: string; width?: number } }`; this gives it `{ paint: { colour: string } }`, whose `paint` is `{ colour: string }`, not `{ color?: string; width?: number }` [ts-assign-type]
+        objects.ts:8:56: error: this function returns a readonly { color?: string; width?: number }[]; this gives it a { colour: string }[] [ts-assign-type]
+        objects.ts:9:71: error: this function returns `(p: { colour: string }) => void`; this gives it `(p: { color?: string; width?: number }) => void` [ts-assign-type]
+        objects.ts:10:51: error: this function returns a number or `{ color?: string; width?: number }`; this gives it `{ colour: string }` [ts-assign-type]
+        objects.ts:11:79: error: this function returns `{ color?: string; width?: number }`; this gives it `{ [key: string]: string; colour: string }` [ts-assign-type]
+        objects.ts:12:63: error: this function returns `{ color?: string; width?: number } & { size?: number }`; this gives it `{ colour: string }` [ts-assign-type]
+        objects.ts:13:63: error: this function returns `{ color?: string; width?: number }`; this gives it `{ toString: () => string }` [ts-assign-type]
+        objects.ts:14:57: error: this function returns `{ color?: string; width?: number }`; this gives it `{ colour?: string }` [ts-assign-type]
+        objects.ts:15:55: error: `o` is `{ color?: string; width?: number }`; this gives it `{ colour: string }` [ts-assign-type]
+        2 files, 12 errors, 0 warnings
+        ljos: 12 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 11 alone. The members are counted over the whole of an intersection, and an
+    # index signature is none.
+    Scenario: An object type with no member, or with one of them, goes there
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Paint = { color?: string; width?: number }
+        export const some = (v: { width: number; colour: string }): Paint => v
+        export const none = (v: {}): Paint => v
+        export const keyed = (v: { [key: string]: never }): Paint => v
+        export const part = (v: { size: number }): Paint & { size?: number } => v
+        export const deep = (v: { p: { b: 2 } }): { p?: { a?: 1 } } & { p?: { b?: 2 } } => v
+        export const text = (v: string): string & { unit?: "px" } => v
+        export const any = (v: { colour: string }): Paint | { colour: string } => v
+        export const all = (v: { colour: string }): { [key: string]: string } => v
+        export const empty = (v: { colour: string }): {} => v
+        export const wrong = (v: { width: string }): Paint => v
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:11:55: error: this function returns `{ color?: string; width?: number }`; this gives it `{ width: string }`, whose `width` is a string, not a number [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
+    # TypeScript 7.0.2: TS2559 at 2 to 5 and 7, and TS2322 at 6.
+    Scenario: An intersection shares a member by any of its types
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Tag = { tag: string }
+        export const list = (m: number[] & Tag): { none?: string } => m
+        export const word = (m: string & Tag): { none?: string } => m
+        export const map = (m: Map<string, number> & Tag): { none?: string } => m
+        export const call = (m: (() => void) & Tag): { none?: string } => m
+        export const type = <T extends Tag>(m: T): { none?: string } => m
+        export const more = <T extends Tag>(m: T & { size: number }): { none?: string } => m
+        export const own = (m: Map<string, number> & Tag): { none?: string; tag?: string } => m
+        export const size = (m: Map<string, number> & Tag): { size?: number } => m
+        export const length = (m: number[] & Tag): { length?: number } => m
+        export const given = <T extends Tag>(m: T & { size: number }): { size?: number } => m
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:63: error: this function returns `{ none?: string }`; this gives it `number[] & { tag: string }` [ts-assign-type]
+        objects.ts:3:61: error: this function returns `{ none?: string }`; this gives it `string & { tag: string }` [ts-assign-type]
+        objects.ts:4:73: error: this function returns `{ none?: string }`; this gives it `Map<string, number> & { tag: string }` [ts-assign-type]
+        objects.ts:5:67: error: this function returns `{ none?: string }`; this gives it `(() => void) & { tag: string }` [ts-assign-type]
+        objects.ts:6:65: error: this function returns `{ none?: string }`; this gives it a `T` [ts-assign-type]
+        objects.ts:7:84: error: this function returns `{ none?: string }`; this gives it `T & { size: number }` [ts-assign-type]
+        2 files, 6 errors, 0 warnings
+        ljos: 6 errors
+        """
+
+  Rule: A name a pattern takes has the type the member has where it is read
+
+    # TypeScript 7.0.2: TS2339 at 2 to 13 and 15, TS2532 at 14, and TS2322 at 16 to 18.
+    Scenario: A name the value has no member for is refused where the pattern writes it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Pen = { a: number; b?: string }
+        export const none = (p: Pen): number => { const { a, size } = p; return a }
+        export const again = (p: Pen): number => { const { a, "size": s = 1 } = p; return a }
+        export const deep = (p: { pen: Pen }): number => { const { pen: { a, size } } = p; return a }
+        export const given = ({ a, size }: Pen): number => a
+        export const each = (l: Pen[]): number[] => l.map(({ a, size }) => a)
+        export const loop = (l: Pen[]): void => { for (const { a, size } of l) { void a } }
+        export const put = (p: Pen): number => { let a = 0; ({ a, size: a } = p); return a }
+        export const maybe = (p: Pen | undefined): number => { const { a } = p; return 1 }
+        export const nil = (p: Pen | undefined): number => { const { a } = p; return 1 }
+        export const known = (u: unknown): number => { const { a } = u; return 1 }
+        export const some = (p: Pen | { a: string }): number => { const { a, b } = p; return 1 }
+        export const empty = (): number => { const { a } = {}; return 1 }
+        export const nothing = (p: Pen | undefined): number => { const {} = p; return 1 }
+        export const text = (s: string): number => { const { length, size } = s; return length }
+        export const typed = (p: Pen): string => { const { a } = p; return a }
+        export const part = (s: string): string => { const { length } = s; return length }
+        export const own = <T extends Pen>(p: T): string => { const { a } = p; return a }
+        export const fine = (p: Pen): void => { const { a, b, toString } = p; void a }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:54: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:3:55: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:4:70: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:5:28: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:6:57: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:7:59: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:8:59: error: `size` has no type: `{ a: number; b?: string }` has no member of that name [ts-no-any]
+        objects.ts:9:64: error: `a` has no type: the value taken apart may be undefined: compare it with `undefined` first [ts-no-any]
+        objects.ts:10:62: error: `a` has no type: the value taken apart may be undefined: compare it with `undefined` first [ts-no-any]
+        objects.ts:11:56: error: `a` has no type: the value taken apart is unknown: decode it with a type guard first [ts-no-any]
+        objects.ts:12:70: error: `b` has no type: `{ a: string }` has no member of that name [ts-no-any]
+        objects.ts:13:46: error: `a` has no type: `{}` has no member of that name [ts-no-any]
+        objects.ts:14:64: error: the value taken apart may be undefined: compare it with `undefined` first [ts-assign-type]
+        objects.ts:15:62: error: `size` has no type: a string has no member of that name [ts-no-any]
+        objects.ts:16:61: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:17:68: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:18:72: error: this function returns a string; this gives it a number [ts-assign-type]
+        2 files, 17 errors, 0 warnings
+        ljos: 17 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 9 to 14 and 16, and TS2339 at 15. A member a literal beside it in the
+    # expression leaves out is `undefined`, and what is written on a parameter is what its default goes into.
+    Scenario: A default stands in for what a value leaves out
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Pen = { a?: number; b: string }
+        export const one = (p?: Pen): number => { const { a = 1 } = p ?? {}; return a }
+        export const two = (c: boolean): number => { const { a = 1 } = c ? {} : { a: 2 }; return a }
+        export const three = (p: Pen): number => { let a = 0; ({ a = 1 } = p); return a }
+        export const four = (p: { q?: { b?: number } }): number => { const { q: { b = 1 } = {} } = p; return b }
+        export const five = ({ a = 1 } = {}): number => a
+        export const six = (): void => { for (const { a = 1 } of [{}, { a: 2 }]) { void a } }
+        export const seven = (): 2 => { const { a = 2 } = {}; return a }
+        export const eight = (): 2 => { let { a = 2 } = {}; return a }
+        export const nine = (p?: Pen): string => { const { a = 1 } = p ?? {}; return a }
+        export const ten = (p: Pen): string => { const { a = "x" } = p; return a }
+        export const written = ({ a = 1 }: { a?: 3 }): number => a
+        export const part = ({ a = "x" }: Pen): number => a
+        export const left = (p?: Pen): string => { const { b } = p || {}; return b }
+        export const lacks = (p: { b: string }): string => { const { a = 1 } = p; return p.b }
+        export const inner = (p: { q?: { b: number } }): string => { const { q: { b } = {} } = p; return b }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:9:53: error: this function returns `2`; this gives it `number` [ts-assign-type]
+        objects.ts:10:71: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:11:65: error: this function returns a string; this gives it a number or a string [ts-assign-type]
+        objects.ts:12:27: error: `a` is `3`; this gives it `1` [ts-assign-type]
+        objects.ts:13:24: error: `a` is a number; this gives it a string [ts-assign-type]
+        objects.ts:14:67: error: this function returns a string; this gives it a string or undefined [ts-assign-type]
+        objects.ts:15:62: error: `a` has no type: `{ b: string }` has no member of that name [ts-no-any]
+        objects.ts:16:91: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 2, 5, 6 and 9 to 12 (twice at 12), TS2339 at 3, and TS2700 at 8 and 13. A
+    # rest is a new object, whose members may be written.
+    Scenario: The rest of a pattern is what its names leave of the value
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Pen = { a: number; readonly b: number; c?: string; f(): void }
+        export const names = (p: Pen): 1 => { const { a, f, ...r } = p; return r }
+        export const took = (p: Pen): number => { const { a, ...r } = p; return r.a }
+        export const write = (p: Pen): number => { const { a, ...r } = p; r.b = 2; return r.b }
+        export const quoted = (p: Pen): 1 => { const { "a": q, ["b"]: s, f, ...r } = p; return r }
+        export const each = (p: { a: 1; b: 2 } | { b: 3 }): 1 => { const { b, ...r } = p; return r }
+        export const maybe = (p: Pen | undefined): number => { const { ...r } = p; return r.a }
+        export const text = (s: string): number => { const { length, ...r } = s; return length }
+        export const map = (m: { [key: string]: number }): 1 => { const { a, ...r } = m; return r }
+        export const both = (p: { a: 1 } & { b: 2 }): 1 => { const { a, ...r } = p; return r }
+        export const given = ({ a, ...r }: Pen): 1 => r
+        export const put = (p: { a: 1; b: 2 }): 1 => { let r: { b: 3 }; let a = 1; ({ a, ...r } = p); return r }
+        export const known = (u: unknown): number => { const { ...r } = u; return 1 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:65: error: this function returns `1`; this gives it `{ b: number; c?: string }` [ts-assign-type]
+        objects.ts:3:75: error: `a` has no type: `{ b: number; c?: string; f: () => void }` has no member of that name [ts-no-any]
+        objects.ts:5:81: error: this function returns `1`; this gives it `{ c?: string }` [ts-assign-type]
+        objects.ts:6:83: error: this function returns `1`; this gives it `{ a: 1 } | {}` [ts-assign-type]
+        objects.ts:8:65: error: `r` has no type: only an object has a rest, and this is a string [ts-no-any]
+        objects.ts:9:82: error: this function returns `1`; this gives it `{ [key: string]: number }` [ts-assign-type]
+        objects.ts:10:77: error: this function returns `1`; this gives it `{ b: 2 }` [ts-assign-type]
+        objects.ts:11:47: error: this function returns `1`; this gives it `{ b: number; c?: string; f: () => void }` [ts-assign-type]
+        objects.ts:12:85: error: `r.b` is `3`; this gives it `2` [ts-assign-type]
+        objects.ts:12:95: error: this function returns `1`; this gives it `{ b: 3 }` [ts-assign-type]
+        objects.ts:13:59: error: `r` has no type: only an object has a rest, and this is an unknown value [ts-no-any]
+        2 files, 11 errors, 0 warnings
+        ljos: 11 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 3, 4, 7 to 13, TS2537 at 5, TS2339 at 6, 8 and 12, and TS2493 at 10.
+    Scenario: A pattern's key is a name, a number or a value, as an index is
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Pen = { a: number; b: string; 1: boolean }
+        const a = "a"
+        export const by = (p: Pen): string => { const { [a]: v } = p; return v }
+        export const either = (p: Pen, k: "a" | "b"): boolean => { const { [k]: v } = p; return v }
+        export const text = (p: Pen, k: string): number => { const { [k]: v } = p; return 1 }
+        export const none = (p: Pen): number => { const { ["d"]: v } = p; return 1 }
+        export const digit = (p: Pen): string => { const { 1: v } = p; return v }
+        export const digits = (p: Pen): number => { const { "1": v, 2: w } = p; return v }
+        export const list = (l: number[]): string => { const { 0: v, length } = l; return length }
+        export const past = (l: [number, string]): boolean => { const { 1: v, 2: w } = l; return v }
+        export const map = (m: { [key: string]: number }, k: string): string => { const { [k]: v } = m; return v }
+        export const put = (p: Pen): string => { let v = 0; ({ [a]: v, ["d"]: v } = p); return v }
+        export const own = <T extends Pen, K extends keyof T>(p: T, k: K): string => { const { [k]: v } = p; return v }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:63: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:4:82: error: this function returns a boolean; this gives it a string or a number [ts-assign-type]
+        objects.ts:5:63: error: `k` has no type: `{ a: number; b: string; 1: boolean }` has no index signature of string keys [ts-no-any]
+        objects.ts:6:52: error: `d` has no type: `{ a: number; b: string; 1: boolean }` has no member of that name [ts-no-any]
+        objects.ts:7:64: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:8:61: error: `2` has no type: `{ a: number; b: string; 1: boolean }` has no member `2`, nor an index signature of its keys [ts-no-any]
+        objects.ts:8:73: error: this function returns a number; this gives it a boolean [ts-assign-type]
+        objects.ts:9:76: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:10:71: error: `2` is past the end: `[number, string]` has no element at index 2 [ts-index-undefined]
+        objects.ts:10:83: error: this function returns a boolean; this gives it a string [ts-assign-type]
+        objects.ts:11:97: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        objects.ts:12:65: error: `d` has no type: `{ a: number; b: string; 1: boolean }` has no member of that name [ts-no-any]
+        objects.ts:12:81: error: this function returns a string; this gives it a number [ts-assign-type]
+        2 files, 13 errors, 0 warnings
+        ljos: 13 errors
+        """
+
   Rule: An object type and an interface declare each of their members once
 
     # TypeScript 7.0.2: TS2300 at each key on 1 to 5, 7 and 8, naming the first as it is written, and TS2374 at
