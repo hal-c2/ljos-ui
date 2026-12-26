@@ -299,6 +299,39 @@ impl Engine {
         l.qml_types.singleton_files.get(key).copied()
     }
 
+    /// The names of the types of module `uri` that are written in QML and
+    /// say `pragma Singleton`. A file not read yet is looked into and let
+    /// go of: a module may have a hundred, of which none is one.
+    pub(crate) fn qml_singletons_of(&self, uri: &str) -> Vec<String> {
+        let types: Vec<(String, String)> = {
+            let l = self.inner.loader.borrow();
+            let types = l.qml_types.types.get(uri);
+            types.map_or_else(Vec::new, |types| {
+                let types = types.iter();
+                types.map(|(n, key)| (n.clone(), key.clone())).collect()
+            })
+        };
+        types
+            .into_iter()
+            .filter(|(_, key)| self.library_file_says_singleton(key))
+            .map(|(name, _)| name)
+            .collect()
+    }
+
+    fn library_file_says_singleton(&self, key: &str) -> bool {
+        if let Some(noted) = self.library_file_is_singleton(key) {
+            return noted;
+        }
+        let Some(ir) = self.library_compiled(key) else {
+            return false;
+        };
+        let singleton = ir.pragmas.iter().any(|p| p.name == "Singleton");
+        let mut l = self.inner.loader.borrow_mut();
+        let noted = &mut l.qml_types.singleton_files;
+        noted.insert(key.to_owned(), singleton);
+        singleton
+    }
+
     /// The library file behind the type `name` of `module`, if that type is
     /// written in QML.
     pub(crate) fn qml_type_key(&self, module: &str, name: &str) -> Option<String> {
