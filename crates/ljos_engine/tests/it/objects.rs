@@ -884,6 +884,41 @@ fn an_object_its_maker_shows_goes_with_its_maker_too() {
     }
 }
 
+#[test]
+fn an_object_goes_with_its_maker_not_with_the_owner_it_was_adopted_from() {
+    for same in [false, true] {
+        let e = engine();
+        let (maker, between) = (rect(&e), rect(&e));
+        let holder = if same { between } else { rect(&e) };
+        let made = e.create_by_name("Test", "Item", Some(maker)).unwrap();
+        e.goes_with_maker(made, maker);
+        e.set_owner(made, Some(between)).unwrap();
+        e.adopt(made, holder).unwrap();
+        if !same {
+            e.destroy_now(between);
+            assert!(e.is_alive(made), "it was only passed on");
+        }
+        e.destroy(maker);
+        e.process_deferred_deletes();
+        assert!(!e.is_alive(made), "{same}");
+    }
+}
+
+/// A row two views show is given to the one that stays (`Engine::set_owner`):
+/// nothing has adopted it, and it does not go with the view that made it.
+#[test]
+fn an_object_only_passed_on_does_not_go_with_its_maker() {
+    let e = engine();
+    let (maker, keeper) = (rect(&e), rect(&e));
+    let made = e.create_by_name("Test", "Item", Some(maker)).unwrap();
+    e.goes_with_maker(made, maker);
+    e.set_owner(made, Some(keeper)).unwrap();
+    e.destroy_now(maker);
+    assert!(e.is_alive(made));
+    e.destroy_now(keeper);
+    assert!(!e.is_alive(made));
+}
+
 /// Finds the change signal of a property (test helper).
 trait IntoSignal {
     fn into_signal(
