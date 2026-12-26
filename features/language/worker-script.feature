@@ -755,3 +755,55 @@ Feature: WorkerScript runs a script on a thread of its own
       | when           | sync  | count |
       | synced         | true  | 2     |
       | never synced   | false | 1     |
+
+  # A worker's thread runs on the machine's time and a scenario's clock does not, so a step
+  # that lets time pass gives the workers up to as much of the machine's (#2036).
+  Rule: What a worker is sent as time passes is answered in that time
+
+    Background:
+      Given the file "slow.js":
+        """js
+        WorkerScript.onMessage = function (n) {
+          const until = Date.now() + 300
+          while (Date.now() < until) { }
+          WorkerScript.sendMessage(n * 2)
+        }
+        """
+
+    @qt-parity
+    Scenario: What a timer sends a worker in the middle of a wait is answered in it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property int shown: 0
+          WorkerScript { id: worker; source: "slow.js"; onMessage: (n) => root.shown = n }
+          Timer { interval: 100; running: true; onTriggered: worker.sendMessage(4) }
+        }
+        """
+      When 3000 milliseconds pass
+      Then the property "shown" of "root" is 8
+
+    # The worker is at work all the while, so each stop of the clock is one with a worker
+    # to wait for. What the scene asked for is not taken back by the wait.
+    @ljos-only
+    Scenario: A press is held as long while a worker is at work
+      Given the file "endless.js":
+        """js
+        WorkerScript.onMessage = function (n) { for (;;) { } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 100; height: 100
+          WorkerScript { id: worker; source: "endless.js" }
+          Component.onCompleted: worker.sendMessage(4)
+          TapHandler { id: tap; objectName: "tap"; longPressThreshold: 10 }
+          Rectangle { width: tap.timeHeld * 100 + 1; height: 10 }
+        }
+        """
+      When the user presses the pointer at 50, 50
+      And 300 milliseconds pass
+      Then the property "timeHeld" of "tap" is at least 0.2
