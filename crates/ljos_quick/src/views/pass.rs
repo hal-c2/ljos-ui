@@ -16,11 +16,13 @@
 //! layout depends on, and directly whenever the engine tells the view
 //! something (a model change, a delegate that is ready, a method).
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, Engine, ItemModel, Made, ObjectId, PropIndex, RowKey, Urgency, Value, ViewDelegates,
+    Atom, Engine, Fresh, ItemModel, Made, ObjectId, PropIndex, RowKey, Urgency, Value,
+    ViewDelegates,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1301,11 +1303,30 @@ fn tell_current(e: &Engine, view: ObjectId, st: &ViewState) {
 fn tell_count(e: &Engine, view: ObjectId, st: &ViewState, rows: usize) {
     let v = Value::Int(rows.min(i32::MAX as usize) as i32);
     let p = ItemView::COUNT.index;
-    if st.count_untold.replace(false) && e.untrack(|| e.read(view, p)).change_equals(&v) {
-        warn(e, "count", e.notify(view, p));
+    of_new_model(e, view, ItemView::MODEL.index, &st.new_model, || {
+        if st.count_untold.replace(false) && e.untrack(|| e.read(view, p)).change_equals(&v) {
+            warn(e, "count", e.notify(view, p));
+        } else {
+            put(e, view, p, v);
+        }
+    });
+}
+
+/// Tells how many rows a view has: as part of the change of its `model`
+/// when they are those of a model that replaced another (`new`).
+pub(crate) fn of_new_model(
+    e: &Engine,
+    view: ObjectId,
+    model: PropIndex,
+    new: &Cell<bool>,
+    tell: impl FnOnce(),
+) {
+    let fresh = if new.take() {
+        Fresh::Model
     } else {
-        put(e, view, p, v);
-    }
+        Fresh::Remade
+    };
+    fresh.remake(e, view, model, tell);
 }
 
 /// When the last row has a delegate (or there are none), the model may

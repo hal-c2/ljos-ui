@@ -23,9 +23,10 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos_engine::{
-    Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, ItemModel, ItemSelectionModel,
-    LjosObject, LjosType, LogLevel, MetaRef, ModelChange, NodeId, ObjectId, PropIndex, QtObject,
-    SortFilterProxyModel, Value, Version, ViewDelegates, ViewHost, WriteKind, ljos_impl,
+    Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, Fresh, ItemModel,
+    ItemSelectionModel, LjosObject, LjosType, LogLevel, MetaRef, ModelChange, NodeId, ObjectId,
+    PropIndex, QtObject, SortFilterProxyModel, Value, Version, ViewDelegates, ViewHost, WriteKind,
+    ljos_impl,
 };
 
 use ljos_reactive::NodeKind;
@@ -110,6 +111,9 @@ pub(crate) struct TableState {
     /// The model brings what shows its rows ([`delegates`]), and its
     /// roles.
     pub brought: Cell<bool>,
+    /// Another model was given: the next pass tells `rows` and `columns`
+    /// as part of the change of `model`.
+    pub new_model: Cell<bool>,
     pub brought_roles: RefCell<Vec<Atom>>,
     /// The model those two were read of: one that stands for another,
     /// as a `SortFilterProxyModel` does, may be given one that brings
@@ -592,8 +596,10 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
         let other = e.graph().get(others);
         e.untrack(|| {
             let rest = models::rest(delegate, generation, [root.clone(), other]);
-            if !seen.fresh(e, &model, rest) {
-                return;
+            match seen.fresh(e, &model, rest) {
+                Fresh::Same => return,
+                Fresh::Remade => {}
+                Fresh::Model => source.new_model.set(true),
             }
             let object = e.plain(&model).as_object();
             let list =

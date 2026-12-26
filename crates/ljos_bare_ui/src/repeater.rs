@@ -18,8 +18,8 @@ use alloc::vec::Vec;
 use core::cell::Cell;
 
 use ljos_engine::{
-    Cx, DelegateHost, Delegates, Engine, EngineError, LjosObject, LogLevel, ModelSeen, ObjectId,
-    PropIndex, RemovalOrder, Value, WriteKind, ljos_impl,
+    Cx, DelegateHost, Delegates, Engine, EngineError, Fresh, LjosObject, LogLevel, ModelSeen,
+    ObjectId, PropIndex, RemovalOrder, Value, WriteKind, ljos_impl,
 };
 
 use crate::item::{Item, is_item, sync_parent};
@@ -256,13 +256,15 @@ impl Repeater {
                 delegate.map_or(Value::Null, Value::Object),
                 Value::Real(generation as f64),
             ];
-            let fresh = e.untrack(|| seen.fresh(e, &model, rest));
-            if !fresh && !moved {
-                return;
-            }
             e.untrack(|| {
-                let model = e.model_from_value(&model, Some(me));
-                delegates.set_source(e, Some(model), delegate);
+                let fresh = seen.fresh(e, &model, rest);
+                if fresh == Fresh::Same && !moved {
+                    return;
+                }
+                fresh.remake(e, me, Repeater::MODEL.index, || {
+                    let model = e.model_from_value(&model, Some(me));
+                    delegates.set_source(e, Some(model), delegate);
+                });
             });
         })?;
         Ok(())

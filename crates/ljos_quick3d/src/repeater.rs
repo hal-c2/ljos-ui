@@ -9,7 +9,9 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use ljos::ljos_engine::{DelegateHost, Delegates, LogLevel, ModelSeen, RemovalOrder, WriteKind};
+use ljos::ljos_engine::{
+    DelegateHost, Delegates, Fresh, LogLevel, ModelSeen, RemovalOrder, WriteKind,
+};
 use ljos::prelude::*;
 
 use crate::{Node, Object3D};
@@ -172,12 +174,15 @@ impl Repeater3D {
                 delegate.map_or(Value::Null, Value::Object),
                 Value::Real(generation as f64),
             ];
-            if !e.untrack(|| seen.fresh(e, &model, rest)) {
-                return;
-            }
             e.untrack(|| {
-                let model = e.model_from_value(&model, Some(me));
-                delegates.set_source(e, Some(model), delegate);
+                let fresh = seen.fresh(e, &model, rest);
+                if fresh == Fresh::Same {
+                    return;
+                }
+                fresh.remake(e, me, Repeater3D::MODEL.index, || {
+                    let model = e.model_from_value(&model, Some(me));
+                    delegates.set_source(e, Some(model), delegate);
+                });
             });
         })?;
         Ok(())

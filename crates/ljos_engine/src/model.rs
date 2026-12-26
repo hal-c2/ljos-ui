@@ -2617,8 +2617,6 @@ impl Engine {
     }
 }
 
-/// A write to a row object from QML or JS (`model.cost = 5`): it goes to
-/// the model, whose change notification brings the value back.
 /// What a view last made its delegates from, so that a model equal to it
 /// ([`Engine::same_model`]) keeps them, as qml6's `setModel` returns
 /// early on one.
@@ -2628,20 +2626,53 @@ pub struct ModelSeen(RefCell<Option<(Value, Vec<Value>)>>);
 impl ModelSeen {
     /// Whether the view is to make its delegates again for `model` with
     /// `rest` (its delegate, what [`Engine::track_model`] gave, anything
-    /// else that remakes them): not when `model` is the model it has and
-    /// `rest` is unchanged. Call it untracked.
-    pub fn fresh(&self, e: &Engine, model: &Value, rest: Vec<Value>) -> bool {
+    /// else that remakes them), and why: not when `model` is the model it
+    /// has and `rest` is unchanged. Call it untracked.
+    pub fn fresh(&self, e: &Engine, model: &Value, rest: Vec<Value>) -> Fresh {
         // Cloned out: the comparison runs scripts.
         let seen = self.0.borrow().clone();
-        if let Some((old, was)) = seen
-            && was == rest
-            && e.same_model(&old, model)
-        {
-            return false;
-        }
+        let fresh = match seen {
+            Some((old, _)) if !e.same_model(&old, model) => Fresh::Model,
+            Some((_, was)) if was == rest => return Fresh::Same,
+            _ => Fresh::Remade,
+        };
         let now = e.model_snapshot(model);
         *self.0.borrow_mut() = Some((now, rest));
-        true
+        fresh
+    }
+}
+
+/// What [`ModelSeen::fresh`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fresh {
+    /// Nothing new: the delegates stay.
+    Same,
+    /// The first model, or the one the view has with something else that
+    /// remakes the delegates.
+    Remade,
+    /// Another model in place of the one the view had.
+    Model,
+}
+
+impl Fresh {
+    /// Makes the delegates again with `f`. Those of another model are part
+    /// of the change `prop` of `view` is making, as in Qt, whose
+    /// `setModel` makes them: a `model` binding that reads what making them
+    /// changes (the view's `count`, its parent's `children`) is a binding
+    /// loop and keeps its value ([`Engine::as_change_of`]), instead of
+    /// growing the model round after round. The first ones are not: they
+    /// are made when the view is complete, after `model` was set.
+    pub fn remake<R>(
+        self,
+        e: &Engine,
+        view: ObjectId,
+        prop: PropIndex,
+        f: impl FnOnce() -> R,
+    ) -> R {
+        match self {
+            Fresh::Model => e.as_change_of(view, prop, f),
+            Fresh::Same | Fresh::Remade => f(),
+        }
     }
 }
 
@@ -2829,6 +2860,8 @@ fn loosely_equal(a: &Value, b: &Value) -> bool {
     }
 }
 
+/// A write to a row object from QML or JS (`model.cost = 5`): it goes to
+/// the model, whose change notification brings the value back.
 pub(crate) fn row_hook(
     model: Rc<dyn ItemModel>,
     shape: Arc<RowShape>,

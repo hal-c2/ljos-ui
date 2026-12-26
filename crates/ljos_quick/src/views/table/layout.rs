@@ -29,6 +29,7 @@ use super::delegates::CellDelegates;
 use super::{TableState, TableView, state_of};
 use crate::flickable::Flickable;
 use crate::item::{Item, write_computed, write_placed};
+use crate::views::pass::of_new_model;
 use crate::views::{fetch, put, warn};
 
 /// Rows that get delegates in one pass at most: rows of next to no height
@@ -629,8 +630,10 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         Flickable::CONTENT_HEIGHT.index,
         Value::Real(content_h),
     );
-    put(e, view, TableView::ROWS.index, Value::Int(rows as i32));
-    put(e, view, TableView::COLUMNS.index, Value::Int(cols as i32));
+    of_new_model(e, view, TableView::MODEL.index, &st.new_model, || {
+        put(e, view, TableView::ROWS.index, Value::Int(rows as i32));
+        put(e, view, TableView::COLUMNS.index, Value::Int(cols as i32));
+    });
     let first = |v: Option<&usize>| v.map_or(-1, |r| *r as i32);
     let left = shown.first();
     let right = shown.last();

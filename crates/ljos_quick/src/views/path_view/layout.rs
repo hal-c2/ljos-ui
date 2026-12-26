@@ -23,6 +23,7 @@ use super::{
 };
 use crate::item::{Item, is_item, write_placed};
 use crate::tree;
+use crate::views::pass::of_new_model;
 use crate::views::warn;
 
 /// What the engine's delegates call on a view.
@@ -205,7 +206,9 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &State) {
         return;
     };
     let n = d.count();
-    put(e, view, PathView::COUNT.index, Value::Int(n as i32));
+    of_new_model(e, view, PathView::MODEL.index, &st.new_model, || {
+        put(e, view, PathView::COUNT.index, Value::Int(n as i32));
+    });
     let frame = frame_of(e, view, st, n);
     *st.frame.borrow_mut() = frame.clone();
     let rows = frame.as_ref().map(wanted).unwrap_or_default();
