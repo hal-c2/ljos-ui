@@ -501,6 +501,9 @@ struct App {
     wakes_counted_at: Option<Counting>,
     /// Where the desktop's bus watch was when the wakes were counted.
     bus_from: Option<wake_cause::Mark>,
+    /// How many lines it had written to its errors when the wakes were
+    /// counted.
+    errors_from: usize,
     /// The token file its inspector wrote.
     token_file: PathBuf,
     /// What the last burst of calls to its inspector came to.
@@ -1015,6 +1018,7 @@ impl Rig {
             wakes_from: None,
             wakes_counted_at: None,
             bus_from: None,
+            errors_from: 0,
             token_file: PathBuf::new(),
             burst: None,
             kept: None,
@@ -1981,6 +1985,7 @@ impl Slot {
     pub fn count_wakes(&mut self) -> Result<(), String> {
         let app = self.app()?;
         app.bus_from = app.desktop.as_ref().map(|d| d.watch.mark());
+        app.errors_from = lock(&app.errors).len();
         let began = Instant::now();
         app.wakes_from = Some(app.wakes()?);
         app.wakes_counted_at = Some(Counting {
@@ -2009,7 +2014,8 @@ impl Slot {
 
     /// Why the threads other than the main one woke since the wakes were
     /// counted, as far as can be told from outside: each with what it
-    /// sleeps in now, and what the session bus sent the application.
+    /// sleeps in now, what the session bus sent the application, and what
+    /// the application wrote to its errors.
     /// Read only when a check failed, so that asking costs the scenario
     /// nothing otherwise.
     pub fn wakes_explained(&mut self, skip: impl Fn(&str) -> bool) -> String {
@@ -2026,6 +2032,8 @@ impl Slot {
                 }
                 _ => "the application has no session bus to wake it".to_owned(),
             });
+            let errors = lock(&app.errors);
+            said.push(wake_cause::said_written(&errors[app.errors_from..]));
             Ok::<_, String>(said.join("; "))
         })();
         explained.unwrap_or_else(|why| format!("why is not known: {why}"))

@@ -654,6 +654,32 @@ pub fn threads_woke(
         .collect()
 }
 
+/// How many of the lines an application wrote a failure shows.
+const LINES_SHOWN: usize = 10;
+
+/// What the application wrote to its errors, in words for a check's
+/// failure. A line of its log wakes the thread that writes them
+/// (`ljos-stderr`), so the line is why, and says what the application was
+/// at: a turn that took too long, a warning of the scene's.
+pub fn said_written(lines: &[impl AsRef<str>]) -> String {
+    if lines.is_empty() {
+        return "the application wrote nothing to its errors".to_owned();
+    }
+    let shown: Vec<String> = lines
+        .iter()
+        .take(LINES_SHOWN)
+        .map(|line| format!("{:?}", line.as_ref()))
+        .collect();
+    let more = match lines.len() - shown.len() {
+        0 => String::new(),
+        more => format!(" and {more} more"),
+    };
+    format!(
+        "the application wrote to its errors: {}{more}",
+        shown.join(", ")
+    )
+}
+
 /// What the bus sent, in words for a check's failure.
 pub fn said_sent(sent: &Result<Vec<Sent>, String>) -> String {
     said_sent_on("bus", sent)
@@ -679,6 +705,21 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
     use super::*;
+
+    #[test]
+    fn what_an_application_wrote_is_shown_line_by_line_up_to_a_bound() {
+        assert_eq!(
+            said_written(&[] as &[&str]),
+            "the application wrote nothing to its errors"
+        );
+        assert_eq!(
+            said_written(&["warn: a slow turn", "warn: another"]),
+            r#"the application wrote to its errors: "warn: a slow turn", "warn: another""#
+        );
+        let lines: Vec<String> = (0..LINES_SHOWN + 2).map(|n| n.to_string()).collect();
+        let said = said_written(&lines);
+        assert!(said.ends_with(r#", "9" and 2 more"#), "{said}");
+    }
 
     /// Lets other threads run until `seen` is.
     fn until(what: &str, mut seen: impl FnMut() -> bool) {

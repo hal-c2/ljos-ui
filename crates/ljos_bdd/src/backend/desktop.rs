@@ -103,6 +103,11 @@ impl Sandbox {
     }
 }
 
+/// Where the application's errors go, the scenario before's written over.
+fn errors_path() -> PathBuf {
+    crate::runner::target_dir().join("features/desktop.log")
+}
+
 #[derive(Debug, Default)]
 pub struct DesktopBackend {
     sandbox: Option<Sandbox>,
@@ -121,6 +126,9 @@ pub struct DesktopBackend {
     /// application connected, and where it was when counting began.
     bus: Option<BusWatch>,
     bus_from: Option<Mark>,
+    /// How many bytes the application had written to its errors when
+    /// counting began.
+    errors_from: usize,
     /// The accessibility bus (AT-SPI) the session bus names, watched as
     /// it is, or why it is not.
     a11y_bus: Option<std::result::Result<BusWatch, String>>,
@@ -286,6 +294,7 @@ impl DesktopBackend {
         self.wakes_from = None;
         self.bus = None;
         self.bus_from = None;
+        self.errors_from = 0;
         self.a11y_bus = None;
         self.a11y_from = None;
         self.work_from.clear();
@@ -327,9 +336,7 @@ impl DesktopBackend {
             .envs(self.env.iter().map(|(k, v)| (k, v)))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(std::fs::File::create(
-                crate::runner::target_dir().join("features/desktop.log"),
-            )?);
+            .stderr(std::fs::File::create(errors_path())?);
         // Watched before the application connects, so that each rule it
         // asks the bus for is seen. A bus that cannot be watched leaves a
         // failed check without the bus's side of why.
@@ -361,10 +368,7 @@ impl DesktopBackend {
         };
         let rect = loop {
             if let Some(status) = app.try_wait()? {
-                let log = std::fs::read_to_string(
-                    crate::runner::target_dir().join("features/desktop.log"),
-                )
-                .unwrap_or_default();
+                let log = std::fs::read_to_string(errors_path()).unwrap_or_default();
                 return Err(BackendError::Failed(format!(
                     "ljos run ended ({status}) before showing its window:\n{log}"
                 )));
@@ -1132,6 +1136,7 @@ impl Probes for DesktopBackend {
     fn count_wakes(&mut self) -> Result<()> {
         let pid = self.running()?.app.id();
         self.bus_from = self.bus.as_ref().map(BusWatch::mark);
+        self.errors_from = std::fs::read(errors_path())?.len();
         self.a11y_from = match &self.a11y_bus {
             Some(Ok(bus)) => Some(bus.mark()),
             _ => None,
@@ -1164,6 +1169,14 @@ impl Probes for DesktopBackend {
             _ => "the session bus was not watched".to_owned(),
         });
         said.push(self.a11y_said(pid));
+        said.push(match std::fs::read(errors_path()) {
+            Ok(errors) => {
+                let since = errors.get(self.errors_from..).unwrap_or_default();
+                let since = String::from_utf8_lossy(since);
+                wake_cause::said_written(&since.lines().collect::<Vec<_>>())
+            }
+            Err(e) => format!("what the application wrote to its errors is not known: {e}"),
+        });
         Ok(said.join("; "))
     }
 
