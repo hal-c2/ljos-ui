@@ -66,6 +66,12 @@ TAIL = 60
 OWN = "ljos-front:"
 
 
+def members(message, name):
+    """The object `name` of `message`: an empty one where it is left out or no object."""
+    found = message.get(name)
+    return found if isinstance(found, dict) else {}
+
+
 class Front:
     def __init__(self, command, kept, wait=WAIT):
         self.command = command
@@ -74,7 +80,7 @@ class Front:
         self.kept = self.read_kept()
         self.changed = threading.Condition()
         self.out = threading.Lock()
-        # idle, building, ready, failed
+        # idle, building, ready, failed, closed
         self.state = "idle"
         self.server = None
         self.started = 0.0
@@ -123,7 +129,7 @@ class Front:
     def start(self):
         """Starts the build unless one runs or has ended well."""
         with self.changed:
-            if self.state in ("building", "ready"):
+            if self.state in ("building", "ready", "closed"):
                 return
             self.state = "building"
             self.started = time.monotonic()
@@ -163,7 +169,8 @@ class Front:
         errors.join(5)
         with self.changed:
             was = self.state
-            self.state = "failed"
+            if was != "closed":
+                self.state = "failed"
             self.changed.notify_all()
         if was == "ready":
             # The client sees a server that ended, as it would without this.
@@ -184,7 +191,7 @@ class Front:
             message = json.loads(line)
         except ValueError:
             return False
-        id = message.get("id")
+        id = message.get("id") if isinstance(message, dict) else None
         if not isinstance(id, str) or not id.startswith(OWN):
             return False
         method = id[len(OWN) :]
@@ -197,7 +204,8 @@ class Front:
         if result is not None:
             self.keep("initialize", result)
         with self.changed:
-            self.state = "ready"
+            if self.state == "building":
+                self.state = "ready"
             self.changed.notify_all()
         for method in EMPTY:
             self.pass_on({"id": OWN + method, "method": method})
@@ -243,15 +251,20 @@ class Front:
         """Answers a call of `ljos_build`, which the server knows nothing of."""
         if BUILD_TOOL["name"].encode() not in line:
             return False
-        message = json.loads(line)
-        if message.get("method") != "tools/call" or message["params"].get("name") != BUILD_TOOL["name"]:
+        try:
+            message = json.loads(line)
+        except ValueError:
+            return False  # The server says what is wrong with it.
+        if not isinstance(message, dict) or "id" not in message or message.get("method") != "tools/call":
+            return False
+        if members(message, "params").get("name") != BUILD_TOOL["name"]:
             return False
         self.tell(message["id"], self.status("ready"), False)
         return True
 
     def request(self, message, line):
         id, method = message["id"], message["method"]
-        params = message.get("params") or {}
+        params = members(message, "params")
         if method == "initialize":
             self.hello = params
             self.answer(id, self.handshake(params))
@@ -284,7 +297,7 @@ class Front:
         building = method == "tools/call" and params.get("name") == BUILD_TOOL["name"]
         seconds = self.wait
         if building:
-            asked = (params.get("arguments") or {}).get("wait_seconds", seconds)
+            asked = members(params, "arguments").get("wait_seconds", seconds)
             if isinstance(asked, (int, float)):
                 seconds = min(max(asked, 0), 600)
         # A failed build is told of once by whoever waited; only asking for
@@ -303,6 +316,10 @@ class Front:
 
     def close(self):
         """The client is gone: the server ends with its input, and a build is stopped."""
+        with self.changed:
+            was = self.state
+            # The server's end is then no news to `listen`.
+            self.state = "closed"
         server = self.server
         if server is None:
             return
@@ -310,7 +327,7 @@ class Front:
             server.stdin.close()
         except BrokenPipeError:
             pass
-        if self.state == "building":
+        if was == "building":
             try:
                 os.killpg(server.pid, signal.SIGTERM)
             except ProcessLookupError:
