@@ -3931,11 +3931,7 @@ impl<V: Clone + 'static> Graph<V> {
     fn flush(&self) {
         {
             let mut i = self.inner.borrow_mut();
-            if i.batch_depth > 0
-                || (i.queues.last().is_none_or(Queue::is_empty)
-                    && i.told.is_empty()
-                    && i.noted.is_empty())
-            {
+            if i.batch_depth > 0 || i.all_told() {
                 return;
             }
             if i.flush_depth == 0 {
@@ -4004,18 +4000,27 @@ impl<V: Clone + 'static> Graph<V> {
     /// change that reached it: inside a [`Graph::batch`], which holds them
     /// back, or in an effect of a change made since. `f` waits for those
     /// effects then: for the batch to end, or for the flush that has them.
+    ///
+    /// `f` never runs while a binding computes, whichever asked for it:
+    /// what it gives is still to be heard. With no flush under way, `f`
+    /// runs once the outermost one has its value.
+    ///
+    /// Where the flush `f` waits for unwinds, as an effect panics, `f` is
+    /// kept, as the effects still queued are: it runs after the next flush
+    /// that is done.
     pub fn after_flush(&self, f: impl FnOnce() + 'static) {
         let mut i = self.inner.borrow_mut();
         let top = i.queues.len() - 1;
         let level = i.listeners_level(top);
         let batching = i.batch_depth > 0;
-        if i.flush_depth == 0 && !batching && level == top {
+        if i.flush_depth == 0 && !batching && level == top && !i.binding_computes() {
             drop(i);
             f();
             return;
         }
         // No flush is under way, or a batch holds back the next one: the
-        // one waited for is still to come, a level further in.
+        // one waited for is still to come, a level further in. So is what
+        // `run_after` does for a binding no flush runs.
         let to_come = batching || i.flush_depth == 0;
         let depth = i.flush_depth + u32::from(to_come);
         let until = Until::Flushed {
@@ -4027,11 +4032,16 @@ impl<V: Clone + 'static> Graph<V> {
 
     /// What waited for the flush that is ending, in the order it was put
     /// off, and what a flush within it left as it unwound. `further` is 1
-    /// for the flush a batch ends with, once it is over.
+    /// for the flush a batch ends with, once it is over. While a binding
+    /// computes it all waits on: for the flush that runs the binding, or
+    /// for its value ([`Graph::run_after`]).
     fn run_after_flush(&self, further: u32) {
         loop {
             let f = {
                 let mut i = self.inner.borrow_mut();
+                if i.after.is_empty() || i.binding_computes() {
+                    return;
+                }
                 let depth = i.flush_depth + further;
                 let top = i.queues.len() - 1;
                 let over = |(until, _): &(Until, _)| match *until {
@@ -4462,9 +4472,26 @@ impl<V: Clone + 'static> Graph<V> {
         }
     }
 
-    /// What waited for `n`, in the order it was put off. Whatever is left
-    /// when nothing computes goes too (the node it waited for unwound).
+    /// What waited for `n`, in the order it was put off, then what waited
+    /// for a flush where none is to come. Whatever is left when nothing
+    /// computes goes too (the node it waited for unwound).
     fn run_after(&self, n: NodeId) {
+        if self.inner.borrow().after.is_empty() {
+            return;
+        }
+        self.run_valued(n);
+        // What is queued with no flush under way, one that unwound left:
+        // the next has it.
+        let to_come = {
+            let i = self.inner.borrow();
+            i.flush_depth > 0 || i.batch_depth > 0 || !i.all_told()
+        };
+        if !to_come {
+            self.run_after_flush(1);
+        }
+    }
+
+    fn run_valued(&self, n: NodeId) {
         let due: Vec<Box<dyn FnOnce()>> = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
@@ -5174,6 +5201,23 @@ impl<V: Clone + 'static> Inner<V> {
         });
         room::push(&mut self.scopes[scope].nodes, n);
         Ok(n)
+    }
+
+    /// Whether a flush would find nothing to run.
+    fn all_told(&self) -> bool {
+        self.queues.last().is_none_or(Queue::is_empty)
+            && self.told.is_empty()
+            && self.noted.is_empty()
+    }
+
+    /// Whether a binding is computing, be it one that waits for what runs
+    /// inside it.
+    fn binding_computes(&self) -> bool {
+        let is_binding = |n: &NodeId| {
+            let node = self.nodes.get(*n);
+            node.is_some_and(|n| matches!(n.kind, Kind::Property(_)))
+        };
+        self.eval_stack.iter().any(is_binding)
     }
 
     /// The lowest queue that has an effect still to hear of the binding
