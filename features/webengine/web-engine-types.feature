@@ -229,6 +229,57 @@ Feature: The types of QtWebEngine
       """
     Then the property "seen" of "root" is "1 2"
 
+  @api-QtWebEngine.WebEngineProfile.persistentPermissionsPolicy @api-QtWebEngine.WebEngineProfile.offTheRecord
+  Scenario: A bound policy is still followed after the profile went off the record
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        property int policy: WebEngineProfile.StoreOnDisk
+        property string seen: ""
+        WebEngineProfile {
+          id: moving; storageName: "MovingBound"; offTheRecord: false
+          persistentPermissionsPolicy: root.policy
+        }
+        function note() { seen += (seen ? " " : "") + moving.persistentPermissionsPolicy }
+        Component.onCompleted: {
+          note()
+          moving.offTheRecord = true; note()
+          policy = WebEngineProfile.AskEveryTime; note()
+          moving.offTheRecord = false; note()
+          policy = WebEngineProfile.StoreOnDisk; note()
+        }
+      }
+      """
+    Then the property "seen" of "root" is "2 1 0 0 2"
+
+  @api-QtWebEngine.WebEngineProfile.persistentPermissionsPolicy @api-QtWebEngine.WebEngineProfile.offTheRecord
+  Scenario: A policy that changes as its profile goes off the record is the one kept afterwards
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        property int step: 0
+        property string seen: ""
+        WebEngineProfile {
+          id: moving; storageName: "MovingBoth"
+          offTheRecord: root.step === 1
+          persistentPermissionsPolicy: root.step === 0 ? WebEngineProfile.StoreOnDisk : WebEngineProfile.AskEveryTime
+        }
+        function note() { seen += (seen ? " " : "") + moving.persistentPermissionsPolicy }
+        Component.onCompleted: {
+          note()
+          step = 1; note()
+          step = 2; note()
+        }
+      }
+      """
+    Then the property "seen" of "root" is "2 0 0"
+
   @api-QtWebEngine.WebEngine.script
   Scenario: A script made by the singleton holds what it was given
     Given the QML:
