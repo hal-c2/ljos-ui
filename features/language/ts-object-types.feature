@@ -2841,6 +2841,36 @@ objects.ts:15:62: error: `x[k]` is never; this gives it a number [ts-assign-type
 ljos: 5 errors
         """
 
+    # TypeScript accepts every line. DECISION: a member the API leaves out is refused in a pattern
+    # over a `never` too, as `x.prototype` is.
+    Scenario: A pattern over a never names no member the API leaves out
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Off = { k: "a" } & { k: "b" }
+        export const proto = (x: never): void => { const { __proto__: p } = x }
+        export const type = (x: never): void => { const { prototype: p } = x }
+        export const key = (x: never): void => { const { ["__proto__"]: p } = x }
+        export const deep = (x: never): void => { const { a: { prototype: p } } = x }
+        export const off = (x: Off): void => { const { __proto__: p } = x }
+        export const taken = ({ __proto__: p }: never): void => {}
+        export function set(x: never): void { let p = 0; ({ prototype: p } = x) }
+        export const other = (x: never): number => { const { a, constructor: b, valueOf: c } = x; return a }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:2:52: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+objects.ts:3:51: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+objects.ts:4:51: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+objects.ts:5:56: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+objects.ts:6:48: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+objects.ts:7:25: error: `__proto__` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+objects.ts:8:53: error: `prototype` is not in Ljós's API: write a function that takes the object [ts-forbidden]
+2 files, 7 errors, 0 warnings
+ljos: 7 errors
+        """
+
     # TypeScript: TS2322 at 4, 5, 6, 9 and 12; 3 and 8 are accepted.
     Scenario: An intersection with a union is the union of what each of its types makes
       Given the file "objects.ts" without its indentation:

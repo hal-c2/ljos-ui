@@ -234,16 +234,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.script_member(ty, &text, at) || ty == Ty::ERROR {
             return Ty::ERROR;
         }
-        // tsc lets each name of a `never` by, which no value is taken apart as.
-        if self.arena.is_never(ty) {
-            return Ty::NEVER;
-        }
+        // tsc lets each name of a `never` by, which no value is taken apart
+        // as. The names the API leaves out are none of any type's.
+        let never = self.arena.is_never(ty);
+        let ty = if never { Ty::NEVER } else { ty };
         let refused = match taken {
             Taken::Name(name) => self.refuse_member(ty, name, at),
             Taken::Key(key) => self.refuse_key(ty, *key, at),
         };
         if refused {
             return Ty::ERROR;
+        }
+        if never {
+            return Ty::NEVER;
         }
         if let Some(fix) = self.takes_nothing_of(ty) {
             return self.untyped(&text, &fix, at);
