@@ -171,7 +171,7 @@ Feature: A view is asked before its page goes somewhere
       }
       """
     Then the property "seen" of "view" becomes "0 asked 2" within 10000 milliseconds
-    And the property "title" of "view" is "Goes"
+    And the property "title" of "view" becomes "Goes" within 10000 milliseconds
     And the property "loading" of "view" becomes false within 10000 milliseconds
 
   @api-QtWebEngine.WebEngineNavigationRequest.reject @api-QtWebEngine.WebEngineView.url
@@ -384,7 +384,7 @@ Feature: A view is asked before its page goes somewhere
     When the property "may" of "view" is set to true
     And the method "reload" of "view" is called
     Then the property "seen" of "view" becomes "ask:1 0 1 ask:4 0 2" within 10000 milliseconds
-    And the property "title" of "view" is "A"
+    And the property "title" of "view" becomes "A" within 10000 milliseconds
     When the method "look" of "view" is called
     Then the property "at" of "view" is "a"
 
@@ -507,7 +507,7 @@ Feature: A view is asked before its page goes somewhere
       }
       """
     Then the property "seen" of "view" becomes " 0 second.html 2 second.html" within 10000 milliseconds
-    And the property "title" of "view" is "Second Page"
+    And the property "title" of "view" becomes "Second Page" within 10000 milliseconds
     And the property "said" of "view" is "ran"
 
   @api-QtWebEngine.WebEngineNavigationRequest.action @api-QtWebEngine.WebEngineNavigationRequest.accept

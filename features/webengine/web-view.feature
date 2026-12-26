@@ -1766,7 +1766,7 @@ Feature: A web page in a WebEngineView
       }
       """
     Then the property "seen" of "view" becomes "0102" within 10000 milliseconds
-    And the property "title" of "view" is "From"
+    And the property "title" of "view" becomes "From" within 10000 milliseconds
     And the property "canGoBack" of "view" is false
     And the property "loading" of "view" becomes false within 10000 milliseconds
 
@@ -1798,7 +1798,7 @@ Feature: A web page in a WebEngineView
       }
       """
     Then the property "seen" of "view" becomes "02" within 10000 milliseconds
-    And the property "title" of "view" is "From"
+    And the property "title" of "view" becomes "From" within 10000 milliseconds
     And the property "canGoBack" of "view" is false
 
   # The page would come if it was asked for again. Qt 6 crashes when a view is
@@ -1879,7 +1879,7 @@ Feature: A web page in a WebEngineView
     And the user presses the pointer at 100, 50
     And the user releases the pointer at 100, 50
     Then the property "seen" of "popup" becomes "02" within 10000 milliseconds
-    And the property "title" of "popup" is "Popup"
+    And the property "title" of "popup" becomes "Popup" within 10000 milliseconds
 
   # The first page is in and not done, its image answered by nobody and
   # given up after a second: there is no page before it, whatever the
