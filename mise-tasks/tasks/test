@@ -1364,10 +1364,18 @@ unexported() {
   for name in $(compgen -e); do
     case "$name" in
       CARGO_HOME) ;;
-      CARGO_* | RUST*) unset "$name" ;;
+      # Again while one is left: where a call was given the variable too, unset
+      # takes that one, and what was exported around the call is back.
+      CARGO_* | RUST*) while unset "$name" && [ -n "${!name+set}" ]; do :; done ;;
     esac
   done
 }
+out="$(
+  given_too() { (unexported && printf '%s' "${CARGO_INCREMENTAL-none}"); }
+  export CARGO_INCREMENTAL=0
+  CARGO_INCREMENTAL=1 given_too
+)"
+if [ "$out" = none ]; then ok "the fixtures' cargo sees no CARGO_INCREMENTAL, exported and given to the call too"; else bad "with CARGO_INCREMENTAL=0 exported and 1 given to the call, the fixtures' cargo sees: $out" "not:  none"; fi
 # shown <dir>: config_args, as given prints it, with <dir> its settings'.
 shown() {
   local a
@@ -2276,6 +2284,10 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
   printf 'pub fn it() -> &%sstatic str { return "two"; }\n' "'" >"$real/both/two/lib/src/lib.rs"
   find "$real/both/two" -exec touch -t 202001010000 {} +
   # built_by <checkout> <cargo args…>, with built_with (VAR=value) exported.
+  # Incremental unless incremental=0, whatever is set around this script: cargo
+  # gives a build another hash for it, so with both there are twice the builds.
+  # And with no wrapper from settings above TMPDIR: sccache refuses to run where
+  # CARGO_INCREMENTAL is 1.
   built_by() {
     (
       toolchain="${RUSTUP_TOOLCHAIN-}" rustup_home="${RUSTUP_HOME-}"
@@ -2283,7 +2295,7 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
       unset LJOS_UNEXPORTED_NOTED LJOS_SETTINGS_EXPORTED RUSTC_WORKSPACE_WRAPPER
       [ -z "$toolchain" ] || export RUSTUP_TOOLCHAIN="$toolchain"
       [ -z "$rustup_home" ] || export RUSTUP_HOME="$rustup_home"
-      export CARGO_HOME="$real/cargo-home" CARGO_TARGET_DIR="$real/both/target"
+      export CARGO_HOME="$real/cargo-home" CARGO_TARGET_DIR="$real/both/target" CARGO_INCREMENTAL="${incremental:-1}" RUSTC_WRAPPER=
       [ -z "${built_with-}" ] || export "${built_with?}"
       cd "$real/both/$1" && shift && bash -c '. mise-tasks/_lib/env.sh && cargo "$@"' task "$@" 2>&1
     )
@@ -2305,7 +2317,7 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
       for unit in "$@"; do find "$real/both/target/debug" -mindepth 2 -maxdepth 2 -name "*-$unit*"; done |
         sed "s|^$real/both/target/debug/||; s|/.*||" | sort | uniq -c | awk '{ printf "%s %s|", $2, $1 }'
     }
-    for c in one two; do CARGO_INCREMENTAL=1 built_by "$c" build --quiet --offline; done
+    for c in one two; do built_by "$c" build --quiet --offline; done
     # Hashes, which hold no space.
     # shellcheck disable=SC2207
     first=($(units_of one)) second=($(units_of two))
@@ -2314,10 +2326,11 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
     # that rustc compiled, and four fingerprints.
     case "${#first[@]}|${#second[@]}|$(left_of "${first[@]}")" in
       "4|4|"*".fingerprint 4|"*"incremental 3|"*) ok "each checkout's own builds are written down, their incremental files and the build script's output too" ;;
-      *) bad "of two checkouts' own builds were written down: ${#first[@]} and ${#second[@]}, with these files: $(left_of "${first[@]}")" ;;
+      *) bad "of two checkouts' own builds were written down: ${#first[@]} and ${#second[@]}, with these files: $(left_of "${first[@]}"), not 4 and 4 with .fingerprint 4 and incremental 3" ;;
     esac
-    # The same in a build directory of its own, beside the target.
-    for c in one two; do built_with="CARGO_BUILD_BUILD_DIR=$real/both/inner" built_by "$c" build --quiet --offline; done
+    # The same in a build directory of its own, beside the target, and without
+    # incremental builds, as CI's are.
+    for c in one two; do incremental=0 built_with="CARGO_BUILD_BUILD_DIR=$real/both/inner" built_by "$c" build --quiet --offline; done
     inner_of() { (cd "$real/both/inner/debug/ljos-units" && grep -hxF "$real/both/$1" -- * | wc -l | tr -d ' '); }
     inner="$(inner_of one)|$(inner_of two)"
     # A task marks its checkout as used whoever names the wrapper.
@@ -2326,7 +2339,7 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
     if grep -qxF "$real/both/two" "$real/both/target/ljos-checkouts"/*; then ok "a checkout is marked as used where the wrapper is named from outside"; else bad "a checkout whose wrapper was named from outside was not marked as used"; fi
     rm -r "$real/both/one"
     rm -f "$real/both/target/ljos-checkouts/.swept"
-    out="$(CARGO_INCREMENTAL=1 built_by two build --offline)"
+    out="$(built_by two build --offline)"
     case "$out" in
       "removed the builds of 1 checkout"*Compiling*) bad "removing a checkout's builds had others made again:" "$out" ;;
       "removed the builds of 1 checkout"*Finished*) ok "a build removes the builds of a checkout that is gone, and makes neither its own nor the dependencies' again" ;;
@@ -2335,11 +2348,11 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
     out="$(left_of "${first[@]}")"
     if [ -z "$out" ] && [ "$(left_of "${second[@]}")" = "$before" ]; then ok "nothing is left of the checkout that is gone, and everything of the other"; else bad "after a checkout's builds were removed there were left of it: $out" "of the other: $(left_of "${second[@]}"), before: $before"; fi
     rm -f "$real/both/target/ljos-checkouts/.swept"
-    out="$(built_with="CARGO_BUILD_BUILD_DIR=$real/both/inner" built_by two build --offline)"
+    out="$(incremental=0 built_with="CARGO_BUILD_BUILD_DIR=$real/both/inner" built_by two build --offline)"
     case "$inner|$(inner_of one)|$(inner_of two)|$out" in
       "4|4|0|4|"*Compiling*) bad "removing a checkout's builds from a build directory had others made again:" "$out" ;;
       "4|4|0|4|removed the builds of 1 checkout"*"$real/both/inner"*Finished*) ok "a build directory apart from the target loses the builds of a checkout that is gone" ;;
-      *) bad "in a build directory apart from the target, two checkouts' builds before and after one was deleted: $inner|$(inner_of one)|$(inner_of two)" "$out" ;;
+      *) bad "in a build directory apart from the target, two checkouts' builds before and after one was deleted: $inner|$(inner_of one)|$(inner_of two), not 4|4|0|4" "$out" ;;
     esac
   fi
   rm -r "$real/both"
