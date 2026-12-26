@@ -293,20 +293,41 @@ fn an_absolute_path_groups_as_a_relative_one() {
     assert!(out.ends_with("2 files, 0 lowered, 2 kept\n"), "{out}");
 }
 
+/// A directory nothing in it can be written in, nor its `Lone.qml`, for as
+/// long as this is held. It is writable again however the test ends, or the
+/// temporary directory it is in could not be removed.
+#[cfg(unix)]
+struct Locked(std::path::PathBuf);
+
+#[cfg(unix)]
+impl Locked {
+    fn new(dir: std::path::PathBuf) -> Self {
+        let locked = Self(dir);
+        locked.allow(0o555, 0o444).unwrap();
+        locked
+    }
+
+    fn allow(&self, dir: u32, file: u32) -> std::io::Result<()> {
+        use std::{fs::Permissions, os::unix::fs::PermissionsExt as _};
+        std::fs::set_permissions(&self.0, Permissions::from_mode(dir))?;
+        std::fs::set_permissions(self.0.join("Lone.qml"), Permissions::from_mode(file))
+    }
+}
+
+#[cfg(unix)]
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let _ = self.allow(0o755, 0o644);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_file_it_cannot_read_or_write_is_status_2_and_the_rest_are_still_done() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "app/Swatch.qml", SWATCH);
     write(dir.path(), "locked/Lone.qml", BUTTON);
-    let locked = dir.path().join("locked");
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
-    std::fs::set_permissions(
-        locked.join("Lone.qml"),
-        std::fs::Permissions::from_mode(0o444),
-    )
-    .unwrap();
+    let _locked = Locked::new(dir.path().join("locked"));
     let (status, out, err) = ljos(
         dir.path(),
         &["migrate", "--write", "app", "locked", "missing.qml"],
@@ -323,32 +344,16 @@ fn a_file_it_cannot_read_or_write_is_status_2_and_the_rest_are_still_done() {
 #[cfg(unix)]
 #[test]
 fn a_file_whose_write_failed_is_reported_failed_not_lowered() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     write(dir.path(), "app/Swatch.qml", SWATCH);
     write(dir.path(), "locked/Lone.qml", BUTTON);
-    let locked = dir.path().join("locked");
-    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
-    std::fs::set_permissions(
-        locked.join("Lone.qml"),
-        std::fs::Permissions::from_mode(0o444),
-    )
-    .unwrap();
-    // Writable again however the test ends, or the temporary directory
-    // cannot be removed.
-    struct Writable<'a>(&'a std::path::Path);
-    impl Drop for Writable<'_> {
-        fn drop(&mut self) {
-            let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o755));
-        }
-    }
-    let _writable = Writable(&locked);
+    let locked = Locked::new(dir.path().join("locked"));
     // A process that writes past permissions (root, CAP_DAC_OVERRIDE)
     // lowers it anyway, so the case cannot be made.
-    if std::fs::write(locked.join(".probe"), "").is_ok() {
+    if std::fs::write(locked.0.join(".probe"), "").is_ok() {
         eprintln!(
             "skipped: {} can still be written by this process",
-            locked.display()
+            locked.0.display()
         );
         return;
     }
@@ -1366,4 +1371,30 @@ fn a_module_named_in_a_file_whose_name_is_taken_keeps_its_name() {
         assert_eq!(read(dir.path(), "app/size.ts"), SIZE);
     }
     assert_eq!(read(dir.path(), "app/other.lts"), SIZE);
+}
+
+/// A run looks for what a stopped one left before it looks for files: one
+/// that is under another name for now is migrated under its own.
+#[test]
+fn what_a_stopped_run_left_is_put_back_before_files_are_looked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    // Stopped after it renamed the file, of a run given all of `.`.
+    write(dir.path(), "app/Button.ljos", BUTTON);
+    let note = "[\"ljos-migrate\",1,1]\n[\"renamed\",\"app/Button.qml\",\"app/Button.ljos\"]\n";
+    write(dir.path(), ".ljos-migrate", note);
+
+    let (status, out, err) = ljos(dir.path(), &["migrate", "app"]);
+    assert_eq!((status, out.as_str()), (2, ""), "{err}");
+    assert!(err.contains("was stopped here; run `ljos migrate"), "{err}");
+    assert_eq!(names(dir.path()), ["Button.ljos"]);
+
+    let (status, out, err) = ljos(dir.path(), &["migrate", "--write", "app"]);
+    assert_eq!(status, 0, "{out}{err}");
+    let back =
+        "a `ljos migrate --write` was stopped here; what it had written is put back as it was\n";
+    assert!(err.ends_with(back), "{err}");
+    assert!(out.contains("lowered app/Button.qml"), "{out}");
+    assert_eq!(names(dir.path()), ["Button.ljos"]);
+    assert!(read(dir.path(), "app/Button.ljos").contains("import Ljos.Ui"));
+    assert!(!dir.path().join(".ljos-migrate").exists());
 }
