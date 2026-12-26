@@ -183,8 +183,9 @@ The rest is in `git log`.
   `Window.Hidden` stays hidden when its `visible` is set to true; give it
   another `visibility`, or call `show()`.
 - A model that has its rows from itself no longer ends or hangs the program.
-  A `DelegateModel` given a `DelegateModel`, itself or another, has one row,
-  that object, as on Qt; it had the other's rows. What would close a ring
+  A `DelegateModel` given a `DelegateModel`, itself or another, or an
+  `ObjectModel` has one row, that object, as on Qt; it had the other's rows,
+  or a delegate for each of the items. What would close a ring
   through a `SortFilterProxyModel`, a `ComboBox`, a `SearchField` or a header
   view is not used, with a warning, until it has its rows from elsewhere. A
   view in a row of a `DelegateModel` counts that model's rows and has no item
