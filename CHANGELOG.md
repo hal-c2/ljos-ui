@@ -192,6 +192,10 @@ The rest is in `git log`.
   `textRole` shows the one field of an object that has one.
 - A `TableView` starts where its `contentY` says. It started at its first row
   whenever that place was below it.
+- A `TableView` hides a row whose height is given as 0, by its
+  `rowHeightProvider`, `setRowHeight` or the view it is synced to, as on Qt:
+  the row gets no delegates and does not count in the average that stands
+  for the rows not measured yet.
 - A `list<Item>` declared in QML holds Items and `null`, as on Qt. A script
   that puts an object of another type into it gets `null` there and a warning
   (`Cannot append QQmlTimer(…) to a QML list of QQuickItem*`), `push`,
