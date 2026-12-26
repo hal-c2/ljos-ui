@@ -266,7 +266,7 @@ Feature: PathSvg
         | 10 20 L 60 20                 | PathSvg: a number where a command should be, at character 1 |
         | M 10 50 A 40 40 0 2 1 90 50   | PathSvg: an arc flag must be 0 or 1, at character 19        |
 
-    @qt-diverges
+    @qt-parity
     Scenario: Path data that can be read is not warned about
       Given the QML:
         """qml

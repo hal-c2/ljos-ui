@@ -92,7 +92,9 @@ nor `@blocked`). A `@backlog-android` scenario still runs headless: it only park
 
 - `@qt-parity`: the expectation was checked against real Qt and the scenario runs on both
   backends. This is the default for `language/` and `bindings/` (decision D14). Any difference needs `@qt-diverges`.
-- `@qt-diverges`: a deliberate difference from Qt, runs on Ljós only. A comment line above it gives the reason.
+- `@qt-diverges`: a deliberate difference from Qt, runs on Ljós only. A comment line right above it gives the reason;
+  one above a `Rule` gives it for the rule's scenarios, and one at the head of the file for a `Feature` with the tag.
+  `features:lint` refuses one without a reason.
 - `@ljos-only`: an extension Qt does not have (hot reload, MCP), or something the Qt oracle cannot observe.
 - `@qt-pixels`: compared with a PNG reference captured from Qt.
 - No oracle tag: "our assumption". `features:lint` reports the share that is verified.

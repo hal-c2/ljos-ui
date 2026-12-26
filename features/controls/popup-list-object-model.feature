@@ -403,6 +403,7 @@ Feature: A popup list of a model that brings what shows its rows
         | objects   |
         | delegates |
 
+    # Nor in one that takes the place of another.
     @qt-diverges
     Scenario Outline: A column has what the <kind> has once it takes the place of a <first>
       When the method "use" of "root" is called with "<kind>", "<first>"
@@ -420,6 +421,7 @@ Feature: A popup list of a model that brings what shows its rows
         | delegates | column |
         | delegates | nested |
 
+    # On Qt 6.12 they go with the list, and the popup is empty.
     @qt-diverges
     Scenario Outline: The items of the <kind> stay in the content item when the list in it goes
       When the method "use" of "root" is called with "<kind>", "late"
@@ -475,6 +477,8 @@ Feature: A popup list of a model that brings what shows its rows
         }
         """
 
+    # Qt 6.12 shows none of them in this popup, whose content item is no
+    # view, so it has no place to put them back to.
     @qt-diverges
     Scenario Outline: What the <kind> has is where it was after a <view> went to row <first> and row <then>
       When the method "open" of "root" is called with "<kind>"
