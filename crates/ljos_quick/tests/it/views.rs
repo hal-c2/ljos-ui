@@ -9,7 +9,9 @@ use std::rc::Rc;
 
 use common::*;
 use ljos_engine::{Atom, Engine, LjosListModel, ModelSignals, ObjectId, QtObject, Value};
-use ljos_quick::{QuickScene, child_items, update_system_prefs, view_layout_passes};
+use ljos_quick::{
+    QuickScene, child_items, update_system_prefs, view_delegate_leaving, view_layout_passes,
+};
 use ljos_runtime::{Clock, Time, VirtualClock};
 
 /// A scene on `root` whose delegates are all made: frames until nothing
@@ -566,6 +568,48 @@ ListView {
     assert_eq!(out.next_wake, None);
     assert!(!out.changed);
     assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+/// A `Transition` runs on one row at a time: of the rows that leave in one
+/// change the first is shown out, and the others go at the layout.
+#[test]
+fn of_rows_that_leave_together_only_the_one_shown_out_is_not_leaving() {
+    for (enabled, leaving) in [(true, [false, true, true]), (false, [true; 3])] {
+        let e = engine();
+        let qml = r##"import QtQuick
+ListView {
+  width: 200; height: 300
+  model: lm
+  function drop() { lm.remove(0, 3) }
+  ListModel { id: lm
+    ListElement { name: "a" } ListElement { name: "b" }
+    ListElement { name: "c" } ListElement { name: "d" } }
+  remove: Transition {
+    enabled: ENABLED
+    NumberAnimation { property: "opacity"; to: 0; duration: 200 }
+  }
+  delegate: Item {
+    required property string name
+    objectName: "r" + name; width: 200; height: 20
+  }
+}
+"##;
+        let root = load(&e, &qml.replace("ENABLED", &enabled.to_string()));
+        let mut s = settled(&e, root);
+        let gone = ["ra", "rb", "rc"].map(|n| row(&e, root, n));
+        e.invoke_by_name(root, "drop", &[]).unwrap();
+        assert_eq!(gone.map(|o| e.is_alive(o)), [true; 3]);
+        assert_eq!(gone.map(|o| view_delegate_leaving(&e, o)), leaving);
+        for i in 0..4 {
+            s.frame(&e, Time::from_millis(1000 + i * 16));
+        }
+        // What was told as leaving has left, and nothing else.
+        assert_eq!(gone.map(|o| !e.is_alive(o)), leaving);
+        settle(&mut s, &e, 1100);
+        assert_eq!(gone.map(|o| e.is_alive(o)), [false; 3]);
+        assert_eq!(rows(&e, root), ["rd"]);
+        assert_eq!(warnings(&e), Vec::<String>::new());
+    }
 }
 
 #[test]
