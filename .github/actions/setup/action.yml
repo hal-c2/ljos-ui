@@ -17,7 +17,7 @@ runs:
     # only it is fetched, shallow, not the corpus.
     - if: inputs.rust == 'true'
       shell: bash
-      run: git submodule update --init --depth 1 third_party/filmcraft
+      run: scripts/ci-submodule.sh third_party/filmcraft
     # Toolchains the image ships and these jobs never use.
     - if: inputs.rust == 'true'
       shell: bash
