@@ -2645,6 +2645,166 @@ Feature: Object types in a TypeScript module, as TypeScript checks them
         ljos: 6 errors
         """
 
+    # TypeScript: TS2322 at 9 to 14; 1 to 8 are accepted. DECISION: the checker does not type
+    # `Set`, `RegExp` and `Error`, so 6 to 8 are let by and not found to be never.
+    Scenario: A library value beside a type that one of its own members cannot meet is never
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const bytes = (x: Uint8Array & { byteLength: "a" }): never => x
+        export const buffer = (x: ArrayBuffer & { byteLength: "a" }): never => x
+        export const symbol = (x: symbol & { description: 5 }): never => x
+        export const map = (x: Map<string, number> & { size: "a" }): never => x
+        export const request = (x: Request & { url: 5 }): never => x
+        export const set = (x: Set<string> & { size: "a" }): never => x
+        export const pattern = (x: RegExp & { source: 5 }): never => x
+        export const error = (x: Error & { message: 5 }): never => x
+        export const sized = (x: Uint8Array & { byteLength: 5 }): never => x
+        export const told = (x: symbol & { description: "a" }): never => x
+        export const wide = (x: Uint8Array & { byteLength: string }): never => x
+        export const method = (x: Uint8Array & { slice: 5 }): never => x
+        export const then = (x: Promise<number> & { then: 5 }): never => x
+        export const two = (x: Uint8Array & Map<string, number>): never => x
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:9:68: error: this function returns never; this gives it `Uint8Array & { byteLength: 5 }` [ts-assign-type]
+objects.ts:10:66: error: this function returns never; this gives it `symbol & { description: "a" }` [ts-assign-type]
+objects.ts:11:72: error: this function returns never; this gives it `Uint8Array & { byteLength: string }` [ts-assign-type]
+objects.ts:12:64: error: this function returns never; this gives it `Uint8Array & { slice: 5 }` [ts-assign-type]
+objects.ts:13:66: error: this function returns never; this gives it `Promise<number> & { then: 5 }` [ts-assign-type]
+objects.ts:14:68: error: this function returns never; this gives it `Uint8Array & Map<string, number>` [ts-assign-type]
+2 files, 6 errors, 0 warnings
+ljos: 6 errors
+        """
+
+    # TypeScript: TS2339 at each line but 13 to 15 and 18, which is TS18048.
+    Scenario: A never has no member to read or to write
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { kind: "a", at: number }
+        type B = { kind: "b", at: number }
+        export const kind = (x: A & B): string => x.kind
+        export const text = (x: string & A & B): number => x.length
+        export const bound = <T extends { k: "a" }>(x: T & { k: "b" }): string => x.k
+        export const plain = (x: never): number => x.at
+        export const maybe = (x: A & B): number | undefined => x?.at
+        export const link = (x: never): string => x.a?.b
+        export const given = (x: A & B) => `${x.at}`
+        export const inner = (x: { p: never }): number => x.p.q
+        export const write = (x: A & B): void => { x.at = "a" }
+        export const step = (x: never): void => { x.at++ }
+        export const left = (x: "a" | "b"): number => {
+          if (x === "a") { return 1 }
+          if (x === "b") { return 2 }
+          return x.length
+        }
+        export const said = (x: undefined): number => x.at
+        export const listed = (x: never): void => { [x.at] = [1] }
+        export const taken = (x: A & B): void => { ({ a: x.at } = { a: 1 }) }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:3:45: error: `kind` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:4:54: error: `length` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:5:77: error: `k` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:6:46: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:7:59: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:8:45: error: `a` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:9:41: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:10:55: error: `q` has no type: `x.p` is never: no value is of its type [ts-no-any]
+objects.ts:11:46: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:12:45: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:16:12: error: `length` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:18:47: error: `x` may be undefined: compare it with `undefined` first [ts-assign-type]
+objects.ts:19:48: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+objects.ts:20:52: error: `at` has no type: `x` is never: no value is of its type [ts-no-any]
+2 files, 14 errors, 0 warnings
+ljos: 14 errors
+        """
+
+    # TypeScript: TS2349 at 3 to 6, TS2488 at 7, 8, 10 to 13, 16 and 17, TS2504 at 9, TS2698 at 14,
+    # TS2700 at 15.
+    Scenario: A never is not called, gone over or spread
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { kind: "a", at: number }
+        type B = { kind: "b", at: number }
+        export const called = (x: (() => void) & A & B): void => { x() }
+        export const plain = (x: never): void => { x() }
+        export const maybe = (x: never): void => { x?.() }
+        export const key = (x: never): void => { x["at"]() }
+        export const list = (x: number[] & A & B): void => { for (const y of x) { console.log(y) } }
+        export const each = (x: never): void => { for (const y of x) { console.log(y) } }
+        export const wait = async (x: never): Promise<void> => { for await (const y of x) { console.log(y) } }
+        export const pass = function* (x: never) { yield* x }
+        export const taken = (x: never): string => { const [q] = x; return q }
+        export const over = (x: never): string => { let q = ""; [q] = x; return q }
+        export const given = (x: never): number => Math.max(...x)
+        export const spread = (x: A & B) => ({ ...x })
+        export const rest = (x: A & B) => { const { ...y } = x; return y }
+        export const five = (x: number): string => { const [q] = x; return q }
+        export const lone = (x: { a: 1 }): string => { const [q] = x; return q }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:3:60: error: `x` has no type: it is never: no value is of its type [ts-no-any]
+objects.ts:4:44: error: `x` has no type: it is never: no value is of its type [ts-no-any]
+objects.ts:5:44: error: `x` has no type: it is never: no value is of its type [ts-no-any]
+objects.ts:6:42: error: `x["at"]` has no type: it is never: no value is of its type [ts-no-any]
+objects.ts:7:70: error: `for…of` goes over an array, a string or a generator; this gives it `number[] & { kind: "a"; at: number } & { kind: "b"; at: number }` [ts-assign-type]
+objects.ts:8:59: error: `for…of` goes over an array, a string or a generator; this gives it never [ts-assign-type]
+objects.ts:9:80: error: `for await` goes over an array, a string or a generator; this gives it never [ts-assign-type]
+objects.ts:10:51: error: `yield*` goes over an array, a string or a generator; this gives it never [ts-assign-type]
+objects.ts:11:52: error: `[…]` goes over an array, a string or a generator; this gives it never [ts-assign-type]
+objects.ts:12:57: error: `[…]` goes over an array, a string or a generator; this gives it never [ts-assign-type]
+objects.ts:13:56: error: `...` goes over an array, a string or a generator; this gives it never [ts-assign-type]
+objects.ts:14:40: error: `...x` has no type: only an object of a `{ … }` type spreads [ts-no-any]
+objects.ts:15:48: error: `y` has no type: only an object has a rest, and this is never [ts-no-any]
+objects.ts:16:52: error: `[…]` goes over an array, a string or a generator; this gives it a number [ts-assign-type]
+objects.ts:17:54: error: `[…]` goes over an array, a string or a generator; this gives it `{ a: 1 }` [ts-assign-type]
+2 files, 15 errors, 0 warnings
+ljos: 15 errors
+        """
+
+    # TypeScript: TS2322 at 10 to 12, 14 and 15.
+    Scenario: What a never gives by a key or a pattern is never, and goes anywhere
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type A = { kind: "a", at: number }
+        type B = { kind: "b", at: number }
+        export const key = (x: A & B): string => x["at"]
+        export const none = (x: never): string => x["none"]
+        export const taken = (x: A & B): string => { const { at } = x; return at }
+        export const deep = (x: never): string => { const { a: { b } } = x; return b }
+        export const either = (x: string | (A & B)): number => x.length
+        export const items = (x: number[] & A & B): string[] => [...x]
+        export const text = (x: never): string => `${x}`
+        export const write = (x: A & B): void => { x["at"] = 5 }
+        export const add = (x: A & B): void => { x["at"] += 1 }
+        export const named = (x: never): void => { x["none"] = 5 }
+        export const step = (x: A & B): void => { x["at"]++ }
+        export const target = (x: A & B): void => { [x["at"]] = [1] }
+        export const keyed = (x: A & B, k: "at" | "kind"): void => { x[k] = 5 }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:10:44: error: `x["at"]` is never; this gives it a number [ts-assign-type]
+objects.ts:11:42: error: `x["at"]` is never; this gives it a number [ts-assign-type]
+objects.ts:12:44: error: `x["none"]` is never; this gives it a number [ts-assign-type]
+objects.ts:14:46: error: `x["at"]` is never; this gives it a number [ts-assign-type]
+objects.ts:15:62: error: `x[k]` is never; this gives it a number [ts-assign-type]
+2 files, 5 errors, 0 warnings
+ljos: 5 errors
+        """
+
     # TypeScript: TS2322 at 4, 5, 6, 9 and 12; 3 and 8 are accepted.
     Scenario: An intersection with a union is the union of what each of its types makes
       Given the file "objects.ts" without its indentation:

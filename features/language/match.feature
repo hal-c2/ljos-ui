@@ -920,6 +920,35 @@ Feature: Choosing a value with match, and testing one with is
         1 files, 0 errors, 0 warnings
         """
 
+    Scenario: An arm and an is that nothing can reach any more read their subject and say nothing
+      Given the file "shapes.lts":
+        """ts
+        type Shape = { kind: "dot", r: number } | { kind: "box", w: number }
+        export const size = (s: Shape): number => match (s) {
+          when { kind: "dot", let r }: r;
+          when { kind: "box", let w }: w;
+          when { kind: "dot", let r }: r;
+          default: 0;
+        }
+        export const side = (s: Shape): number => {
+          if (s is { kind: "dot", let r }) { return r }
+          if (s is { kind: "box", let w }) { return w }
+          if (s is { kind: "box", let w }) { return w }
+          return s.kind
+        }
+        """
+      And the file "tsconfig.json":
+        """json
+        { "extends": "./.ljos/tsconfig.base.json" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        shapes.lts:12:20: error: `kind` has no type: `s` is never: no value is of its type [ts-no-any]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A match that awaits is what its arms give once awaited, in an async function and an async generator
       Given the file "pick.lts":
         """ts
