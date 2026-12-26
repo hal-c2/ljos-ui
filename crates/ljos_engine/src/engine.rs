@@ -185,6 +185,10 @@ pub(crate) struct Inner {
     /// The objects in a list of one that does not own them, with those
     /// that said so ([`Engine::note_listed`]). Empty in most programs.
     listed_away: RefCell<crate::collections::FxHashMap<ObjectId, SmallVec<[ObjectId; 1]>>>,
+    /// What made an object with [`ObjectFlags::GOES_WITH_MAKER`] that has
+    /// left it for another owner without being adopted. Kept here and not
+    /// with the object, as every object would pay for what few have.
+    makers: RefCell<crate::collections::FxHashMap<ObjectId, ObjectId>>,
     context_serial: Cell<u64>,
     /// Interceptors, value sources and per-engine extensions.
     pub(crate) hooks: crate::hooks::Hooks,
@@ -413,6 +417,7 @@ impl Engine {
             owners_changed: Cell::new(0),
             list_holders: RefCell::new(None),
             listed_away: Default::default(),
+            makers: Default::default(),
             context_serial: Cell::new(0),
             hooks: crate::hooks::Hooks::default(),
             reload: Default::default(),
@@ -1176,6 +1181,11 @@ impl Engine {
                 }
             }
             drop(listed);
+            for (id, h) in &headers {
+                if h.flags.contains(ObjectFlags::GOES_WITH_MAKER) {
+                    self.inner.makers.borrow_mut().remove(id);
+                }
+            }
             // Unlink survivors from the dead. A survivor lists only the dead
             // it holds directly, each a header here, so each is taken out by
             // itself: a holder of many siblings destroyed one by one (a
@@ -1401,7 +1411,16 @@ impl Engine {
             g.reparent_scope(s, parent)?;
         }
         let mut store = self.inner.store.borrow_mut();
-        let old = core::mem::replace(&mut store.objects[obj].owner, owner);
+        let h = &mut store.objects[obj];
+        let old = core::mem::replace(&mut h.owner, owner);
+        if h.flags.contains(ObjectFlags::GOES_WITH_MAKER)
+            && let Some(old) = old
+            && Some(old) != owner
+        {
+            // The flag is given to what its maker owns, so the first owner
+            // it leaves is that one.
+            self.inner.makers.borrow_mut().entry(obj).or_insert(old);
+        }
         if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
             h.children.retain(|c| *c != obj);
         }
@@ -1425,28 +1444,24 @@ impl Engine {
     pub fn adopt(&self, obj: ObjectId, holder: ObjectId) -> Result<(), EngineError> {
         let had = self.owner(obj);
         if had == Some(holder) {
+            self.keep_to_maker(obj, holder);
             return Ok(());
         }
         let timer = match self.move_owner(obj, Some(holder)) {
             Err(EngineError::WrongType { .. }) => return Ok(()),
             moved => moved?,
         };
-        let mut shown = false;
-        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
-            if h.flags.contains(ObjectFlags::JS_OWNED) {
-                h.flags.remove(ObjectFlags::JS_OWNED);
-                h.flags.insert(ObjectFlags::SCRIPT_MAY_DESTROY);
-            }
-            shown = h.flags.contains(ObjectFlags::GOES_WITH_MAKER);
-            h.flags.remove(ObjectFlags::GOES_WITH_MAKER);
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj)
+            && h.flags.contains(ObjectFlags::JS_OWNED)
+        {
+            h.flags.remove(ObjectFlags::JS_OWNED);
+            h.flags.insert(ObjectFlags::SCRIPT_MAY_DESTROY);
         }
         if let Some(had) = had {
             // The lists of the owner it had may still have it.
             self.note_listed(obj, had);
-            if shown {
-                self.destroy_with(obj, had);
-            }
         }
+        self.keep_to_maker(obj, holder);
         if timer {
             self.notify(obj, crate::qtqml::Timer::PARENT.index)?;
         }
@@ -1466,6 +1481,28 @@ impl Engine {
             return;
         }
         // Put in the `data` of another as it was being made.
+        self.destroy_with(obj, maker);
+    }
+
+    /// `holder` has adopted `obj`: when another made and shows it, it goes
+    /// with that one too from now on.
+    fn keep_to_maker(&self, obj: ObjectId, holder: ObjectId) {
+        let maker = {
+            let mut store = self.inner.store.borrow_mut();
+            let Some(h) = store.objects.get_mut(obj) else {
+                return;
+            };
+            if !h.flags.contains(ObjectFlags::GOES_WITH_MAKER) {
+                return;
+            }
+            let mut makers = self.inner.makers.borrow_mut();
+            let Some(maker) = makers.get(&obj).copied().filter(|m| *m != holder) else {
+                return;
+            };
+            makers.remove(&obj);
+            h.flags.remove(ObjectFlags::GOES_WITH_MAKER);
+            maker
+        };
         self.destroy_with(obj, maker);
     }
 

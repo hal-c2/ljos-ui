@@ -140,8 +140,9 @@ bitflags::bitflags! {
         /// Its own `Component.onDestruction` is not to run: it is being
         /// made in slices and has yet to hear that it is complete.
         const DESTRUCTION_HUSHED = 1 << 12;
-        /// Its owner made it and takes it along as it goes, whoever has
-        /// adopted it by then ([`Engine::goes_with_maker`](crate::Engine::goes_with_maker)).
+        /// What made it takes it along as it goes, whoever has adopted it
+        /// by then ([`Engine::goes_with_maker`](crate::Engine::goes_with_maker)):
+        /// its owner, or the one written down when it left that.
         const GOES_WITH_MAKER = 1 << 13;
     }
 }
