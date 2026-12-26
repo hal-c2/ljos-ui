@@ -875,6 +875,109 @@ Feature: What survives a reload
       And the property "originX" of "view" is 0
       And the property "currentIndex" of "view" is 3
 
+  Rule: A view whose file places its contentItem stays where the user was
+
+    Scenario: A Flickable scrolled away from the place its file gives the contentItem
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          Flickable {
+            id: view
+            objectName: "view"
+            anchors.fill: parent
+            contentHeight: 600; contentItem.y: -20
+            Rectangle { width: 90; height: 600; color: "blue" }
+          }
+        }
+        """
+      Then the property "contentY" of "view" is 20
+      When the property "contentY" of "view" is set to 59
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          Flickable {
+            id: view
+            objectName: "view"
+            anchors.fill: parent
+            contentHeight: 600; contentItem.y: -20
+            Rectangle { width: 90; height: 600; color: "red" }
+          }
+        }
+        """
+      And a reload happens
+      Then the property "contentY" of "view" is 59
+
+    Scenario: A list scrolled away from the place its file gives the contentItem
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          ListView {
+            id: view
+            objectName: "view"
+            anchors.fill: parent
+            model: 30; contentItem.y: -20
+            delegate: Rectangle { width: 90; height: 20; color: "blue" }
+          }
+        }
+        """
+      Then the property "contentY" of "view" is 20
+      When the property "contentY" of "view" is set to 59
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          ListView {
+            id: view
+            objectName: "view"
+            anchors.fill: parent
+            model: 30; contentItem.y: -20
+            delegate: Rectangle { width: 90; height: 20; color: "red" }
+          }
+        }
+        """
+      And a reload happens
+      Then the property "contentY" of "view" is 59
+
+    Scenario: A file that gives the contentItem another place moves the view there
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          Flickable {
+            id: view
+            objectName: "view"
+            anchors.fill: parent
+            contentHeight: 600; contentItem.y: -20
+            Rectangle { width: 90; height: 600; color: "blue" }
+          }
+        }
+        """
+      When the property "contentY" of "view" is set to 59
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          width: 90; height: 100
+          Flickable {
+            id: view
+            objectName: "view"
+            anchors.fill: parent
+            contentHeight: 600; contentItem.y: -40
+            Rectangle { width: 90; height: 600; color: "blue" }
+          }
+        }
+        """
+      And a reload happens
+      Then the property "contentY" of "view" is 40
+
   Rule: What a script library holds survives a change to the library
     A library is made again from its new text, and each of its top-level
     variables takes the value the old library held, unless the value the
