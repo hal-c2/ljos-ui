@@ -3420,13 +3420,19 @@ impl Arena {
     /// (`` `row-${string & { at: number }}` ``) of what is no member in it,
     /// for no text says which members its string has.
     pub(crate) fn written_template(&mut self, pattern: &Pattern) -> Ty {
-        match self.put_holes(pattern, &mut Arena::written_hole) {
+        match self.put_holes(pattern, &mut |arena, hole| arena.written_hole(hole, 0)) {
             Some(Ok(ty)) => ty,
             _ => Ty::STRING,
         }
     }
 
-    fn written_hole(&mut self, hole: Ty) -> Ty {
+    /// What `hole` is of there, `depth` type parameters down. A chain of them
+    /// longer than `MOST_BOUNDS`, or one that comes back to itself, is read
+    /// as a string's.
+    fn written_hole(&mut self, hole: Ty, depth: u32) -> Ty {
+        if depth > MOST_BOUNDS {
+            return Ty::STRING;
+        }
         let parts: Vec<Ty> = self
             .members(hole)
             .into_iter()
@@ -3442,7 +3448,7 @@ impl Arena {
                     }
                     _ => return part,
                 };
-                self.written_hole(within)
+                self.written_hole(within, depth + 1)
             })
             .collect();
         self.union(parts)
