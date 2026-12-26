@@ -311,6 +311,16 @@ impl fmt::Debug for PropertyAccess {
     }
 }
 
+/// The list part of a [`PropertyInfo`].
+#[derive(Clone, Debug, Default)]
+struct ListInfo {
+    append: Option<ListAppend>,
+    insert: Option<ListInsert>,
+    remove: Option<ListRemove>,
+    field: Option<ListField>,
+    holds_in: Option<Atom>,
+}
+
 /// One property.
 #[derive(Clone, Debug)]
 pub struct PropertyInfo {
@@ -320,16 +330,10 @@ pub struct PropertyInfo {
     /// The `nameChanged` signal, if the property has one.
     pub notify: Option<SignalIndex>,
     pub access: PropertyAccess,
-    /// For a list property, the hook appends go through.
-    pub list_append: Option<ListAppend>,
-    /// For a list property with an append hook, the hook that puts an
-    /// item before another, if the type has one.
-    pub list_insert: Option<ListInsert>,
-    /// For a list property with an append hook, the hook that takes an
-    /// item out, if the type has one.
-    pub list_remove: Option<ListRemove>,
-    /// For a native list property, the field itself.
-    pub list_field: Option<ListField>,
+    /// What only a list property says of itself, `None` where it says
+    /// nothing. Boxed, as hardly any property is a list and a device holds
+    /// one of these records for each property of its types.
+    list: Option<Box<ListInfo>>,
     /// How `undefined` takes the property back, if it can be.
     pub reset: Option<Reset>,
     /// For an object property that takes any object, the class a
@@ -338,9 +342,6 @@ pub struct PropertyInfo {
     /// For the list a native type keeps, the type of its entries: an object
     /// of another type is not let in, and `QtObject` is any.
     pub holds: Option<Atom>,
-    /// The module that type is in, `None` for a type of no module: a list
-    /// takes no object of a type of the same name in another one.
-    pub holds_in: Option<Atom>,
     /// What is told when the property is given a value, a binding or an
     /// override.
     pub given: Option<GivenHook>,
@@ -364,6 +365,39 @@ impl PropertyInfo {
     /// Whether only the type itself says what is in the list.
     pub fn is_fixed(&self) -> bool {
         self.flags.contains(PropertyFlags::FIXED)
+    }
+
+    /// For a list property, the hook appends go through.
+    pub fn list_append(&self) -> Option<ListAppend> {
+        self.list.as_ref()?.append
+    }
+
+    /// For a list property with an append hook, the hook that puts an item
+    /// before another, if the type has one.
+    pub fn list_insert(&self) -> Option<ListInsert> {
+        self.list.as_ref()?.insert
+    }
+
+    /// For a list property with an append hook, the hook that takes an item
+    /// out, if the type has one.
+    pub fn list_remove(&self) -> Option<ListRemove> {
+        self.list.as_ref()?.remove
+    }
+
+    /// For a native list property, the field itself.
+    pub fn list_field(&self) -> Option<ListField> {
+        self.list.as_ref()?.field
+    }
+
+    /// For a list property, the module the type it [holds](Self::holds) is
+    /// in, `None` for a type of no module: a list takes no object of a type
+    /// of the same name in another one.
+    pub fn holds_in(&self) -> Option<&Atom> {
+        self.list.as_ref()?.holds_in.as_ref()
+    }
+
+    fn list_mut(&mut self) -> &mut ListInfo {
+        self.list.get_or_insert_default()
     }
 }
 
@@ -1487,13 +1521,9 @@ impl MetaBuilder {
             flags,
             notify,
             access,
-            list_append: None,
-            list_insert: None,
-            list_remove: None,
-            list_field: None,
+            list: None,
             reset: None,
             holds: None,
-            holds_in: None,
             given: None,
             change: None,
         }));
@@ -1673,7 +1703,7 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn list_append(mut self, f: ListAppend) -> Self {
         if let Some(p) = self.last_property() {
-            p.list_append = Some(f);
+            p.list_mut().append = Some(f);
         }
         self
     }
@@ -1683,7 +1713,7 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn list_insert(mut self, f: ListInsert) -> Self {
         if let Some(p) = self.last_property() {
-            p.list_insert = Some(f);
+            p.list_mut().insert = Some(f);
         }
         self
     }
@@ -1693,7 +1723,7 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn list_remove(mut self, f: ListRemove) -> Self {
         if let Some(p) = self.last_property() {
-            p.list_remove = Some(f);
+            p.list_mut().remove = Some(f);
         }
         self
     }
@@ -1755,7 +1785,9 @@ impl MetaBuilder {
         };
         if let Some(p) = self.last_property() {
             p.holds = Some(Atom::intern(name));
-            p.holds_in = module;
+            if p.is_list() {
+                p.list_mut().holds_in = module;
+            }
         }
         self
     }
@@ -1839,7 +1871,7 @@ impl MetaBuilder {
     #[inline(never)]
     pub fn list_field(mut self, f: ListField) -> Self {
         if let Some(p) = self.last_property() {
-            p.list_field = Some(f);
+            p.list_mut().field = Some(f);
         }
         self
     }

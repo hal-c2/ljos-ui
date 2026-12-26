@@ -56,6 +56,13 @@
 // no threads, no system clock. What only std gives is behind the feature;
 // `collections` and `float` stand in for std's maps and float functions.
 #![cfg_attr(not(feature = "std"), no_std)]
+// A build without `std` for a system that has one (the memory gate's) finds
+// std's float functions all the same, and `FloatExt` unused. `check:nostd`
+// builds for a target with none, where an unused import is still an error.
+#![cfg_attr(
+    all(not(feature = "std"), not(target_os = "none")),
+    allow(unused_imports)
+)]
 
 extern crate alloc;
 
@@ -157,6 +164,7 @@ mod qt_enums;
 mod qt_global;
 mod qt_keys;
 mod qtqml;
+mod rarely;
 #[cfg(feature = "js")]
 mod records;
 mod registry;

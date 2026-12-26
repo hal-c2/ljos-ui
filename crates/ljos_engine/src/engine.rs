@@ -56,6 +56,7 @@ use crate::object::{
     AliasTarget, AliasTo, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
     downcast_chain, downcast_chain_mut, find_native, find_native_mut,
 };
+use crate::rarely::Rarely;
 use crate::registry::{ModuleDef, Registry, TypeDump, Version};
 use crate::signal::Signals;
 use crate::types::{ConvertError, LjosValue, TypeTag};
@@ -184,11 +185,11 @@ pub(crate) struct Inner {
     pub(crate) list_holders: RefCell<Option<crate::collections::FxHashSet<ObjectId>>>,
     /// The objects in a list of one that does not own them, with those
     /// that said so ([`Engine::note_listed`]). Empty in most programs.
-    listed_away: RefCell<crate::collections::FxHashMap<ObjectId, SmallVec<[ObjectId; 1]>>>,
+    listed_away: Rarely<RefCell<crate::collections::FxHashMap<ObjectId, SmallVec<[ObjectId; 1]>>>>,
     /// What made an object with [`ObjectFlags::GOES_WITH_MAKER`] that has
     /// left it for another owner without being adopted. Kept here and not
     /// with the object, as every object would pay for what few have.
-    makers: RefCell<crate::collections::FxHashMap<ObjectId, ObjectId>>,
+    makers: Rarely<RefCell<crate::collections::FxHashMap<ObjectId, ObjectId>>>,
     context_serial: Cell<u64>,
     /// Interceptors, value sources and per-engine extensions.
     pub(crate) hooks: crate::hooks::Hooks,
@@ -210,7 +211,7 @@ pub(crate) struct Inner {
     /// The model each view was given, for an inspector (model.rs).
     pub(crate) shown: crate::model::Shown,
     /// The items a control replaced (in_use.rs).
-    pub(crate) out_of_use: crate::in_use::OutOfUseItems,
+    pub(crate) out_of_use: Rarely<crate::in_use::OutOfUseItems>,
     /// What a frame timeline counts (timing.rs); one flag while off.
     pub(crate) timing: crate::timing::Timing,
     /// Hot bindings and the binding loops seen (`profile.rs`).
@@ -225,8 +226,8 @@ pub(crate) struct Inner {
     /// dead ones too: none, and nothing is frozen (freeze.rs).
     pub(crate) frozen: Cell<u32>,
     /// The aliases that go through an object a property holds
-    /// (alias_ways.rs).
-    pub(crate) ways: crate::incubator::alias_ways::Ways,
+    /// (alias_ways.rs), made by the first.
+    pub(crate) ways: Rarely<crate::incubator::alias_ways::Ways>,
 }
 
 /// Restores the tracking depth when dropped (also on unwind).
@@ -1172,8 +1173,8 @@ impl Engine {
                     holders.push(p);
                 }
             }
-            let mut listed = self.inner.listed_away.borrow_mut();
-            if !listed.is_empty() {
+            if let Some(listed) = self.inner.listed_away.get() {
+                let mut listed = listed.borrow_mut();
                 for p in headers
                     .iter()
                     .filter_map(|(id, _)| listed.remove(id))
@@ -1184,10 +1185,12 @@ impl Engine {
                     }
                 }
             }
-            drop(listed);
-            for (id, h) in &headers {
-                if h.flags.contains(ObjectFlags::GOES_WITH_MAKER) {
-                    self.inner.makers.borrow_mut().remove(id);
+            if let Some(makers) = self.inner.makers.get() {
+                let mut makers = makers.borrow_mut();
+                for (id, h) in &headers {
+                    if h.flags.contains(ObjectFlags::GOES_WITH_MAKER) {
+                        makers.remove(id);
+                    }
                 }
             }
             // Unlink survivors from the dead. A survivor lists only the dead
@@ -1217,9 +1220,13 @@ impl Engine {
         }
         crate::qtqml::forget_timers(self, &order);
         self.inner.hooks.forget(&order);
-        self.inner.ways.forget(&order);
+        if let Some(ways) = self.inner.ways.get() {
+            ways.forget(&order);
+        }
         let unshown = self.inner.shown.forget(&order);
-        self.inner.out_of_use.forget(&order);
+        if let Some(items) = self.inner.out_of_use.get() {
+            items.forget(&order);
+        }
         for (item, parent) in &orphans {
             if unused.contains(parent) {
                 self.moved_out_of_use(*item, None);
@@ -1293,7 +1300,7 @@ impl Engine {
         if !self.is_alive(obj) || self.owner(obj) == Some(holder) {
             return;
         }
-        let mut listed = self.inner.listed_away.borrow_mut();
+        let mut listed = self.inner.listed_away.made().borrow_mut();
         let by = listed.entry(obj).or_default();
         by.retain(|p| *p != holder && self.is_alive(*p));
         by.push(holder);
@@ -1424,7 +1431,8 @@ impl Engine {
         {
             // The flag is given to what its maker owns, so the first owner
             // it leaves is that one.
-            self.inner.makers.borrow_mut().entry(obj).or_insert(old);
+            let mut makers = self.inner.makers.made().borrow_mut();
+            makers.entry(obj).or_insert(old);
         }
         if let Some(h) = old.and_then(|o| store.objects.get_mut(o)) {
             h.children.retain(|c| *c != obj);
@@ -1500,7 +1508,10 @@ impl Engine {
             if !h.flags.contains(ObjectFlags::GOES_WITH_MAKER) {
                 return;
             }
-            let mut makers = self.inner.makers.borrow_mut();
+            let Some(makers) = self.inner.makers.get() else {
+                return;
+            };
+            let mut makers = makers.borrow_mut();
             let Some(maker) = makers.get(&obj).copied().filter(|m| *m != holder) else {
                 return;
             };
@@ -3926,7 +3937,7 @@ impl Engine {
                 if p.flags.contains(PropertyFlags::CONSTANT) {
                     return Err(EngineError::ReadOnly(p.name.to_string()));
                 }
-                if p.is_list() && p.list_append.is_some() {
+                if p.is_list() && p.list_append().is_some() {
                     return Err(EngineError::HeldList(p.name.to_string()));
                 }
             }
@@ -5417,6 +5428,28 @@ fn refuses_qml(h: &ObjectHeader, p: &crate::PropertyInfo) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every program has one engine and a [`PropertyInfo`] for each property
+    /// of its types, so a field added to either is memory each device loses.
+    /// `check:memory` counts all of it, but runs at night: this one is asked
+    /// on every pull request. The engine's is asked without scripts, as a
+    /// device has it; `std` adds the turn's watchdog to it.
+    ///
+    /// [`PropertyInfo`]: crate::PropertyInfo
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn the_records_every_program_has_do_not_grow_unseen() {
+        let grown = |name: &str, size: usize, most: usize| {
+            assert!(
+                size <= most,
+                "{name} is {size} B and was at most {most} B: box what few programs use \
+                 (`Rarely`, `PropertyInfo::list`), or raise this and run `mise run check:memory`"
+            );
+        };
+        grown("PropertyInfo", size_of::<crate::PropertyInfo>(), 176);
+        #[cfg(all(feature = "std", not(feature = "js")))]
+        grown("the engine", size_of::<Inner>(), 7_520);
+    }
 
     #[test]
     fn an_id_of_the_root_context_is_not_where_a_component_is_made() {

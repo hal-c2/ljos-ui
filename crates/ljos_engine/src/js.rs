@@ -929,7 +929,7 @@ impl HostObjects for EngineHost {
                         );
                     (
                         plain,
-                        plain && info.list_field.is_some() && !h.makes_on_read(p),
+                        plain && info.list_field().is_some() && !h.makes_on_read(p),
                     )
                 })
         };

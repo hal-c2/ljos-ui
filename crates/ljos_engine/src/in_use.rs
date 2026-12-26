@@ -29,8 +29,8 @@ pub enum OutOfUse {
     UntilPutBack,
 }
 
-/// The items out of use. Empty in most applications, and then every
-/// question is one look at it.
+/// The items out of use. Most applications have none, and then this is not
+/// made and every question is one look for it.
 #[derive(Default)]
 pub(crate) struct OutOfUseItems(RefCell<HashMap<ObjectId, OutOfUse>>);
 
@@ -67,14 +67,16 @@ impl Engine {
     /// they have until another view asks for it.
     pub fn put_out_of_use(&self, item: ObjectId, until: OutOfUse) {
         if self.is_alive(item) {
-            self.inner.out_of_use.0.borrow_mut().insert(item, until);
+            let items = self.inner.out_of_use.made();
+            items.0.borrow_mut().insert(item, until);
         }
     }
 
     /// `item` is used again: the views in it ask for the rows they were
     /// refused. Nothing for an item that was in use.
     pub fn put_in_use(&self, item: ObjectId) {
-        if self.inner.out_of_use.0.borrow_mut().remove(&item).is_some() {
+        let items = self.inner.out_of_use.get();
+        if items.is_some_and(|i| i.0.borrow_mut().remove(&item).is_some()) {
             self.back_in_use(item);
         }
     }
@@ -101,7 +103,8 @@ impl Engine {
     /// `item`, which was out of use itself or in an item that is, got
     /// another visual parent, or none.
     pub(crate) fn moved_out_of_use(&self, item: ObjectId, parent: Option<ObjectId>) {
-        let own = self.inner.out_of_use.0.borrow().get(&item).copied();
+        let items = self.inner.out_of_use.get();
+        let own = items.and_then(|i| i.0.borrow().get(&item).copied());
         match (own, parent) {
             (Some(OutOfUse::UntilPlaced), Some(_)) => self.put_in_use(item),
             (Some(_), _) => {}
@@ -114,7 +117,10 @@ impl Engine {
 
     /// Whether `view` or an item it is in was put out of use.
     pub(crate) fn is_out_of_use(&self, view: ObjectId) -> bool {
-        let items = self.inner.out_of_use.0.borrow();
+        let Some(items) = self.inner.out_of_use.get() else {
+            return false;
+        };
+        let items = items.0.borrow();
         if items.is_empty() {
             return false;
         }
@@ -131,7 +137,8 @@ impl Engine {
 
     /// Those of `items` that are out of use.
     pub(crate) fn out_of_use_among(&self, items: &[ObjectId]) -> Vec<ObjectId> {
-        if self.inner.out_of_use.0.borrow().is_empty() {
+        let out = self.inner.out_of_use.get();
+        if out.is_none_or(|out| out.0.borrow().is_empty()) {
             return Vec::new();
         }
         let items = items.iter().copied();

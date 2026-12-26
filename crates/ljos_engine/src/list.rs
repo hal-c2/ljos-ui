@@ -299,7 +299,7 @@ impl Engine {
                 drop(store);
                 return self.write_internal(obj, prop, Value::Object(item), WriteKind::Initial);
             }
-            p.list_append
+            p.list_append()
                 .map(|f| (f, p.flags.contains(PropertyFlags::TAKES_ANY)))
         };
         match hook {
@@ -347,7 +347,7 @@ impl Engine {
             if p.is_some_and(|p| p.is_fixed()) {
                 return Err(EngineError::FixedList("an Append"));
             }
-            p.map(|p| (p.list_append, p.list_insert))
+            p.map(|p| (p.list_append(), p.list_insert()))
         };
         match hooks {
             Some((_, Some(f))) => f(&Cx::new(self, obj), item, anchor).map(|()| true),
@@ -380,7 +380,7 @@ impl Engine {
                 .ok_or_else(|| EngineError::dead(obj))?;
             let p = h.meta.property(prop);
             (
-                p.and_then(|p| p.list_remove),
+                p.and_then(|p| p.list_remove()),
                 p.is_some_and(|p| p.is_fixed()),
             )
         };
@@ -458,9 +458,9 @@ impl Engine {
             .get(obj)
             .and_then(|h| h.meta.property(prop))
             .is_some_and(|p| {
-                p.list_field.is_some()
+                p.list_field().is_some()
                     && !p.is_fixed()
-                    && (p.list_append.is_none() || p.flags.contains(PropertyFlags::REPLACES))
+                    && (p.list_append().is_none() || p.flags.contains(PropertyFlags::REPLACES))
             })
     }
 
@@ -495,7 +495,7 @@ impl Engine {
                 .ok_or_else(|| EngineError::dead(obj))?;
             h.meta
                 .property(prop)
-                .map(|p| (p.list_append, p.list_insert.zip(p.list_remove)))
+                .map(|p| (p.list_append(), p.list_insert().zip(p.list_remove())))
         };
         let Some((append, placers)) = hooks.filter(|_| self.list_replaces(obj, prop)) else {
             return Ok(false);
@@ -572,7 +572,7 @@ impl Engine {
             let store = self.inner.store.borrow();
             let h = store.objects.get(obj);
             h.and_then(|h| h.meta.property(prop))
-                .and_then(|p| p.list_remove)
+                .and_then(|p| p.list_remove())
         };
         if let (Some(remove), Some(old)) = (hook, old.as_object()) {
             return remove(&Cx::new(self, obj), old);
@@ -639,7 +639,7 @@ impl Engine {
             let h = store.objects.get(obj);
             h.and_then(|h| h.meta.property(prop))
                 .map_or((false, false), |p| {
-                    (p.list_append.is_some(), p.list_insert.is_some())
+                    (p.list_append().is_some(), p.list_insert().is_some())
                 })
         };
         let held = self.list_items(obj, prop);
@@ -696,7 +696,7 @@ impl Engine {
         let p = store.objects.get(obj)?.meta.property(prop)?;
         if p.is_fixed() {
             Some(ListKept::Fixed)
-        } else if p.is_list() && p.list_append.is_some() {
+        } else if p.is_list() && p.list_append().is_some() {
             Some(ListKept::Hooked)
         } else {
             None
@@ -1067,7 +1067,9 @@ impl Engine {
             .get(obj)
             .and_then(|h| h.meta.property(prop))
             .is_some_and(|p| {
-                p.is_list() && !p.is_fixed() && (p.list_insert.is_some() || p.list_append.is_none())
+                p.is_list()
+                    && !p.is_fixed()
+                    && (p.list_insert().is_some() || p.list_append().is_none())
             })
     }
 
@@ -1404,7 +1406,7 @@ fn list_slot(h: &mut ObjectHeader, prop: PropIndex) -> Option<ListSlot<'_>> {
     if !p.is_list() {
         return None;
     }
-    match (p.access, p.list_field) {
+    match (p.access, p.list_field()) {
         (PropertyAccess::Field { owner, .. }, Some(field)) => {
             find_native_mut(&mut *h.native, owner).map(|o| ListSlot::Field(field(o)))
         }
