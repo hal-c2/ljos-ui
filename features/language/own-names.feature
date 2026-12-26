@@ -1038,6 +1038,42 @@ Feature: A file's own names mean the properties that file can see
         """
       Then the property "got" of "root" is "3 3 5"
 
+    Scenario: An alias through an object of a property goes through the one its own file sees
+      Given the file "Sub.qml":
+        """qml
+        import QtQuick
+        Item { property real open: 1 }
+        """
+      And the file "Base.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: b
+          property Sub sub: Sub { open: 2 }
+          property alias open: b.sub.open
+          function read() { return [open, sub.open].join(" ") }
+        }
+        """
+      And the file "Derived.qml":
+        """qml
+        import QtQuick
+        Base { property Sub sub: Sub { open: 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string got: [plain, given].map(o => [o.read(), o.open, o.sub.open].join(" ")).join(", ")
+          function write() { plain.open = 7; given.sub.open = 8 }
+          Derived { id: plain }
+          Derived { id: given; open: 3 }
+        }
+        """
+      Then the property "got" of "root" is "2 2 2 5, 3 3 3 5"
+      When the method "write" of "root" is called
+      Then the property "got" of "root" is "7 7 7 5, 3 3 3 8"
+
     # Qt makes no Placed at all: a value for a member of an object that is not
     # there is an error to it, and a warning to Ljós. Neither gives the value
     # to the derived file's object.

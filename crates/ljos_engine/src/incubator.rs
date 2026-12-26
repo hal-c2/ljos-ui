@@ -2315,6 +2315,10 @@ impl Engine {
                 self.make_when_reached(target, &through);
                 let held = (self.untrack(|| self.read(target, held)).as_object())
                     .ok_or_else(|| unknown(target))?;
+                let member = (path.len() == 1).then_some(name);
+                if held == target && self.refuses_through_itself(target, &group, member) {
+                    return Err(unknown(target));
+                }
                 return self.member_target(from, held, &path[1..], name);
             }
             through.extend_from_slice(&path[1..]);
