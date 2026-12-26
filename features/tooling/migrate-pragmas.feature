@@ -137,6 +137,31 @@ Feature: A file keeps its behavior pragmas through `ljos migrate`
     When the author runs "ljos migrate ."
     Then the command's output mentions "1 files, 1 lowered, 0 kept"
 
+  # As the compiler has it: a handler's script has the parameters of the signal it handles, and
+  # `point` is the type to any other.
+  Scenario Outline: A handler of <a signal> with a parameter named as a value type is <outcome>
+    Given the file "Main.qml":
+      """qml
+      pragma ValueTypeBehavior: Addressable
+      import QtQuick
+
+      Item {
+          property string shown
+          component Picker: Item { signal picked(string point) }
+          <objects>
+      }
+      """
+    When the author runs "ljos migrate ."
+    Then the command's output mentions "1 files, <counts>"
+
+    Examples:
+      | a signal                 | outcome | counts            | objects                                                                                              |
+      | its object's own         | lowered | 1 lowered, 0 kept | Item { signal picked(string point); onPicked: shown = point }                                        |
+      | an inline component's    | lowered | 1 lowered, 0 kept | Picker { onPicked: shown = point }                                                                   |
+      | its target's             | lowered | 1 lowered, 0 kept | Picker { id: other } Connections { target: other; onPicked: shown = point }                          |
+      | another object's         | kept    | 0 lowered, 1 kept | Item { signal picked(string hue); onPicked: shown = point }                                          |
+      | an object not its target | kept    | 0 lowered, 1 kept | Item { id: other; signal picked(string hue) } Connections { target: other; onPicked: shown = point } |
+
   Scenario Outline: A file whose script reads a value type, `<script>`, is kept and says which
     Given the file "Main.qml":
       """qml

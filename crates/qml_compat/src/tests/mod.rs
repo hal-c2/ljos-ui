@@ -266,6 +266,46 @@ fn a_file_whose_scripts_name_the_value_types_is_kept() {
             "color) }",
         ),
         ("signal picked(string color); x: color ? 1 : 2", "color ?"),
+        // The signal of another object names nothing here.
+        (
+            "signal picked(string color); Item { signal picked(string hue); onPicked: use(color) }",
+            "color) }",
+        ),
+        (
+            "signal picked(string hue); onPicked: use(color); Item { signal picked(string color) }",
+            "color); Item",
+        ),
+        (
+            "Item { signal picked(string color) } Item { onPicked: use(color) }",
+            "color) } }",
+        ),
+        (
+            "component Picker: Item { signal picked(string color) }
+             Picker { signal picked(string hue); onPicked: use(color) }",
+            "color) } }",
+        ),
+        (
+            "signal picked(string color)
+             Item { id: other; signal picked(string hue) }
+             Connections { target: other; onPicked: use(color) }",
+            "color) } }",
+        ),
+        // Nor does one with the target's id in another component.
+        (
+            "component Big: Item { Item { signal picked(string color); id: other } }
+             Item { id: other; signal picked(string hue) }
+             Connections { target: other; onPicked: use(color) }",
+            "color) } }",
+        ),
+        (
+            "Component { Item {
+                 Item { id: other; signal picked(string hue) }
+                 Connections { target: other; onPicked: use(color) }
+             } }
+             Component { Item { id: other; signal picked(string color) } }",
+            "color) }
+             } }",
+        ),
     ] {
         let source =
             format!("pragma ValueTypeBehavior: Addressable\nimport QtQuick\nItem {{ {member} }}\n");
@@ -317,6 +357,37 @@ fn a_file_that_names_no_value_type_is_lowered_under_any_pragma() {
             "Addressable",
             "QtQuick",
             "Item { property string shown; signal picked(string color); onPicked: shown = color }",
+        ),
+        // The signal is the one of the handler's object: its own, its inline
+        // component's or its target's.
+        (
+            "Addressable",
+            "QtQuick",
+            "Item {
+                 property string shown
+                 signal picked(string hue)
+                 Item { signal picked(string color); onPicked: shown = color }
+             }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item {
+                 property string shown
+                 component Picker: Item { signal picked(string point) }
+                 component Wide: Picker { width: 3 }
+                 Wide { onPicked: shown = point }
+             }",
+        ),
+        (
+            "Addressable",
+            "QtQuick",
+            "Item {
+                 property string shown
+                 signal picked(string hue)
+                 Item { id: other; signal picked(string color) }
+                 Connections { target: other; onPicked: shown = color }
+             }",
         ),
         ("Addressable", "QtQuick", "Item { id: point }"),
         // `color` is QtQuick's.
