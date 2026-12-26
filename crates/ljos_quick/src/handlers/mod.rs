@@ -329,9 +329,12 @@ pub(crate) fn completed(cx: &Cx) -> Result<(), EngineError> {
         let host = crate::controller::host(e, h);
         e.set_internal(h, PointerHandler::PARENT, host.or_else(|| e.owner(h)))?;
     }
-    if is_unset(e, h, PointerHandler::TARGET.index) {
-        let parent = cx.get(PointerHandler::PARENT)?;
-        e.set_internal(h, PointerHandler::TARGET, parent)?;
+    // With no parent yet it is left ungiven, for the item that takes the
+    // handler to give (`crate::controller`).
+    if is_unset(e, h, PointerHandler::TARGET.index)
+        && let Some(parent) = cx.get(PointerHandler::PARENT)?
+    {
+        e.set_internal(h, PointerHandler::TARGET, Some(parent))?;
     }
     noted_margin(e, h);
     e.watch(h, PointerHandler::MARGIN.index, move |e, _| {

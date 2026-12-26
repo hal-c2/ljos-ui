@@ -25,7 +25,8 @@ pub(crate) fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineErr
         set_parent_item(e, child, Some(cx.this))
     } else {
         own_resource(e, cx.this, child)?;
-        keep_resource(e, cx.this, child)
+        keep_resource(e, cx.this, child)?;
+        crate::controller::adopt(e, child, cx.this)
     }
 }
 
@@ -43,7 +44,8 @@ pub(crate) fn item_data_insert(
         set_parent_item_before(e, child, cx.this, anchor).map(drop)
     } else {
         own_resource(e, cx.this, child)?;
-        item_resources_insert(cx, child, anchor)
+        item_resources_insert(cx, child, anchor)?;
+        crate::controller::adopt(e, child, cx.this)
     }
 }
 

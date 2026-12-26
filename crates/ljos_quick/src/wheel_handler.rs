@@ -158,9 +158,10 @@ impl WheelHandler {
         }
         // `target: null` is a target of none, so only a target nobody
         // gave is the parent.
-        if is_unset(e, h, WheelHandler::TARGET.index) {
-            let parent = cx.get(WheelHandler::PARENT)?;
-            e.set_internal(h, WheelHandler::TARGET, parent)?;
+        if is_unset(e, h, WheelHandler::TARGET.index)
+            && let Some(parent) = cx.get(WheelHandler::PARENT)?
+        {
+            e.set_internal(h, WheelHandler::TARGET, Some(parent))?;
         }
         rotation_assigned(e, h);
         noted_margin(e, h);

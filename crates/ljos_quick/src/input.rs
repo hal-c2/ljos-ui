@@ -606,10 +606,11 @@ impl TapHandler {
         if cx.get(TapHandler::PARENT)?.is_none() {
             cx.engine.set_internal(cx.this, TapHandler::PARENT, owner)?;
         }
-        if crate::item::is_unset(cx.engine, cx.this, TapHandler::TARGET.index) {
-            let parent = cx.get(TapHandler::PARENT)?;
+        if crate::item::is_unset(cx.engine, cx.this, TapHandler::TARGET.index)
+            && let Some(parent) = cx.get(TapHandler::PARENT)?
+        {
             cx.engine
-                .set_internal(cx.this, TapHandler::TARGET, parent)?;
+                .set_internal(cx.this, TapHandler::TARGET, Some(parent))?;
         }
         Ok(())
     }
