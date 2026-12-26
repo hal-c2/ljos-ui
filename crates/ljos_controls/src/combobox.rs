@@ -1025,13 +1025,15 @@ fn init_combo(engine: &Engine, combo: ObjectId) -> Result<(), EngineError> {
 
     // A declared `currentIndex` is kept, whatever the model has.
     let restart = is_unset(engine, combo, ComboBox::CURRENT_INDEX.index);
-    adopt_model(engine, combo, restart);
+    // Heard before the first one is taken: a `model` that reads `count`
+    // changes as that is told.
     engine.watch(combo, ComboBox::MODEL.index, move |e, _| {
         adopt_model(e, combo, true);
     })?;
     on_model_made(engine, combo, ComboBox::MODEL.index, move |e| {
         adopt_model(e, combo, true);
     })?;
+    adopt_model(engine, combo, restart);
     for p in [
         ComboBox::CURRENT_INDEX.index,
         ComboBox::TEXT_ROLE.index,
