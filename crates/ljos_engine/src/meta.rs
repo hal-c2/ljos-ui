@@ -20,7 +20,7 @@
 //! looked up.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::borrow::{Cow, ToOwned};
 use alloc::boxed::Box;
 use alloc::format;

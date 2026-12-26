@@ -5,7 +5,7 @@
 //! many for some powers of two, fixed in Ljós's fork (vendor/QUICKJS.md).
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 
 /// One formatter for the engine and the checker, so it lives in the crate
 /// both may depend on.

@@ -142,7 +142,7 @@ pub struct MethodSite {
 pub mod js {
     use super::Atom;
     #[cfg(not(feature = "std"))]
-    use crate::float::FloatExt as _;
+    crate::float::float_methods!();
     use crate::number::{number_to_string, to_int32};
     use alloc::string::String;
 

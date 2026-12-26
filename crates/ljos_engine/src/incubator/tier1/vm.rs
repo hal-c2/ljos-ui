@@ -9,7 +9,7 @@
 //! write a program may make is only noted and handed back.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::rc::{Rc, Weak};
 use alloc::string::ToString;
 

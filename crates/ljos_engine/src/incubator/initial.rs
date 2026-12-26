@@ -11,7 +11,7 @@
 //! object as the properties before it left it.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;

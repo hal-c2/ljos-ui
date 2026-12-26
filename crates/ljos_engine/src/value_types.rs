@@ -9,7 +9,7 @@
 //! something a QML author sees.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use crate::value::Font;
 use alloc::format;
 use alloc::string::String;

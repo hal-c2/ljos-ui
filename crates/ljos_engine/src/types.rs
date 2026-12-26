@@ -35,7 +35,7 @@
 //! `null`-to-number cases are recorded as to be verified against Qt.
 
 #[cfg(not(feature = "std"))]
-use crate::float::FloatExt as _;
+crate::float::float_methods!();
 use alloc::borrow::Cow;
 use alloc::format;
 use alloc::string::String;
