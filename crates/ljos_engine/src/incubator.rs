@@ -2290,10 +2290,15 @@ impl Engine {
             if is_group {
                 continue;
             }
-            cur = self
+            let held = self
                 .untrack(|| self.read_by_name(cur, &group))
                 .as_object()
                 .ok_or_else(|| unknown(cur))?;
+            let member = (i + 1 == path.len()).then_some(name);
+            if held == cur && self.refuses_through_itself(cur, &group, member) {
+                return Err(unknown(cur));
+            }
+            cur = held;
             group.clear();
             self.make_when_reached(cur, &path[i + 1..]);
         }
@@ -2356,10 +2361,13 @@ impl Engine {
             if group {
                 continue;
             }
-            cur = self.untrack(|| self.read(cur, p)).as_object()?;
-            if !self.is_alive(cur) {
+            let held = self.untrack(|| self.read(cur, p)).as_object()?;
+            if !self.is_alive(held)
+                || (held == cur && self.refuses_through_itself(cur, &name, None))
+            {
                 return None;
             }
+            cur = held;
             name.clear();
             self.make_when_reached(cur, &path[i + 1..]);
         }

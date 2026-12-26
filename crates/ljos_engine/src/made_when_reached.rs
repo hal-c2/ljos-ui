@@ -20,9 +20,14 @@ use crate::value::Value;
 /// (dotted for a group's: `up.indicator`) is to hold.
 type MakeWhenReached = Rc<dyn Fn(&Engine, ObjectId, &str)>;
 
+/// A property in which an object of the type may hold itself, and the
+/// members it takes through it then.
+type HoldsItself = (&'static MetaObject, &'static str, &'static [&'static str]);
+
 #[derive(Default)]
 struct Makers {
     by_type: RefCell<Vec<(&'static MetaObject, MakeWhenReached)>>,
+    selves: RefCell<Vec<HoldsItself>>,
 }
 
 impl Engine {
@@ -37,6 +42,43 @@ impl Engine {
         let mut all = makers.by_type.borrow_mut();
         all.retain(|(m, _)| !core::ptr::eq(*m, meta));
         all.push((meta, Rc::new(make)));
+    }
+
+    /// Says that an object of `meta` (or of what derives from it) may hold
+    /// itself in `property`, for want of the object of its own that a file
+    /// means. Of what a file gives through it, only `members` go to the
+    /// object then. Any other member would change the object where another
+    /// was meant, so it is refused as one there is not.
+    pub fn register_holds_itself(
+        &self,
+        meta: &'static MetaObject,
+        property: &'static str,
+        members: &'static [&'static str],
+    ) {
+        let makers = self.extension::<Makers>();
+        let mut all = makers.selves.borrow_mut();
+        all.retain(|(m, p, _)| !core::ptr::eq(*m, meta) || *p != property);
+        all.push((meta, property, members));
+    }
+
+    /// Whether `obj`, which holds itself in `property`, refuses `member`
+    /// there ([`Engine::register_holds_itself`]). `None` stands for what
+    /// is no list of its members: a handler, or a longer path.
+    pub(crate) fn refuses_through_itself(
+        &self,
+        obj: ObjectId,
+        property: &str,
+        member: Option<&str>,
+    ) -> bool {
+        let makers = self.extension::<Makers>();
+        let selves = makers.selves.borrow();
+        self.meta_of(obj).is_some_and(|meta| {
+            selves.iter().any(|(m, p, members)| {
+                *p == property
+                    && meta.inherits(m)
+                    && member.is_none_or(|member| !members.contains(&member))
+            })
+        })
     }
 
     /// Before members are written through `path` from `obj`: makes what

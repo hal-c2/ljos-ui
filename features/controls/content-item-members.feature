@@ -2,7 +2,7 @@
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-control.html#contentItem-prop
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-popup.html#contentItem-prop
 #   https://doc.qt.io/qt-6/qml-qtquick-controls-scrollview.html
-#   https://doc.qt.io/qt-6/qml-qtquick-window.html#contentItem-prop
+#   https://doc.qt.io/qt-6/qml-qtquick-controls-applicationwindow.html#contentItem-prop
 # Verified on Qt 6.12.1 (qml6, offscreen).
 
 @qt-parity
@@ -49,7 +49,7 @@ Feature: What is given through a control's contentItem
         | Dialog   |
         | Drawer   |
 
-    Scenario Outline: A <window> takes them too
+    Scenario: An ApplicationWindow takes them too
       Given the QML:
         """qml
         import QtQuick
@@ -57,7 +57,7 @@ Feature: What is given through a control's contentItem
         Item {
           objectName: "root"
           property var shown: [window.contentItem.z, child.parent === window.contentItem]
-          <window> {
+          ApplicationWindow {
             id: window
             contentItem.z: 2
             Item { id: child }
@@ -66,11 +66,6 @@ Feature: What is given through a control's contentItem
         """
       Then the property "shown" of "root" is [2, true]
       And the log has no warnings
-
-      Examples:
-        | window            |
-        | Window            |
-        | ApplicationWindow |
 
     Scenario: A content item given where the control is used takes the place of the control's own
       Given the file "Raised.qml":

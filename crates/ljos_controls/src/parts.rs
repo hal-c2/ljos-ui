@@ -17,14 +17,15 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ljos_engine::{
-    Component, Engine, EngineError, ObjectId, OutOfUse, OverrideContent, OverrideId, PropIndex,
-    RestoreMode, Value, WriteKind,
+    Component, Engine, EngineError, LjosType, ObjectId, OutOfUse, OverrideContent, OverrideId,
+    PropIndex, RestoreMode, Value, WriteKind,
 };
 use ljos_quick::{Item, follows_implicit_size, give_size, is_item, set_parent_item};
 
 use crate::containers::content_item_reached;
 use crate::style::is_style_url;
 use crate::util::{check, is_a, is_unset, num, object, warn};
+use crate::window::Window;
 
 /// How a control places a part.
 #[derive(Clone, Copy, Debug)]
@@ -362,4 +363,12 @@ pub(crate) fn register(engine: &Engine, metas: &[&'static ljos_engine::MetaObjec
             }
         });
     }
+    // A plain `Window` is its own content item, so what is put on that
+    // item is the window's. Its name, its place or its opacity are not:
+    // they stay refused until a window has a content item apart (#1940).
+    engine.register_holds_itself(
+        Window::static_meta(),
+        "contentItem",
+        &["data", "children", "resources"],
+    );
 }
