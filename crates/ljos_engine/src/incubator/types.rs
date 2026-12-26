@@ -98,16 +98,23 @@ pub(crate) const TYPE_FACES: &str = r#"
 }
 // Qt 6.11: `value as Type` is null where the value is not of the type, where
 // it is no object, and where what stands for the type is none. A singleton
-// type stands for its one object.
-globalThis.__ljos_as = (value, type) => {
-  if (value === null || (typeof value !== "object" && typeof value !== "function")) return null;
-  try {
-    if (value === type) return Object.hasOwn(type, Symbol.hasInstance) ? null : value;
-    return value instanceof type ? value : null;
-  } catch {
-    return null;
-  }
-};
+// type stands for its one object. A value type has a cast of its own
+// (value_casts.rs), which `__ljos_casting` gives it.
+{
+  const casts = new WeakMap();
+  globalThis.__ljos_casting = (type, cast) => { casts.set(type, cast); };
+  globalThis.__ljos_as = (value, type) => {
+    const cast = casts.get(type);
+    if (cast !== undefined) return cast(value);
+    if (value === null || (typeof value !== "object" && typeof value !== "function")) return null;
+    try {
+      if (value === type) return Object.hasOwn(type, Symbol.hasInstance) ? null : value;
+      return value instanceof type ? value : null;
+    } catch {
+      return null;
+    }
+  };
+}
 "#;
 
 impl Engine {

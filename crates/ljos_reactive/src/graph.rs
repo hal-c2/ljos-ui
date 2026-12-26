@@ -3443,6 +3443,22 @@ impl<V: Clone + 'static> Graph<V> {
         Some(p)
     }
 
+    /// The value of the base layer, whatever is over it. `None` when it is a
+    /// binding, and when an animation has written over it.
+    pub fn base_value(&self, n: NodeId) -> Option<V> {
+        let g = self.inner.borrow();
+        let node = g.nodes.get(n)?;
+        let Kind::Property(p) = &node.kind else {
+            return None;
+        };
+        match &p.base.content {
+            // The top layer's value is the node's own.
+            Content::Value(_) if p.overrides.is_empty() && !p.animated => node.value.clone(),
+            Content::Value(v) => v.clone(),
+            Content::Binding(_) => None,
+        }
+    }
+
     /// Provenance of the base layer, ignoring overrides and animation. Hot
     /// reload uses it to tell assigned state from bound state.
     pub fn base_provenance(&self, n: NodeId) -> Option<Provenance> {

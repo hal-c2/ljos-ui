@@ -38,7 +38,8 @@ Feature: A value type in a variable that is only read
     When the method "argument" of "root" is called
     Then the property "out" of "root" is "QPointF(5, 2),QPointF(1, 2)"
 
-  # In Qt both constants name the property, and all three are written.
-  Scenario: A variable given another variable's value writes neither
+  # The write goes back to the property, as in Qt. In Qt the first constant names the property
+  # too, and reads 6.
+  Scenario: A variable given another variable's value writes the property and not the variable
     When the method "alias" of "root" is called
-    Then the property "out" of "root" is "QPointF(1, 2),QPointF(6, 2),QPointF(1, 2)"
+    Then the property "out" of "root" is "QPointF(1, 2),QPointF(6, 2),QPointF(6, 2)"

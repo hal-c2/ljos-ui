@@ -13,6 +13,16 @@ pub fn pragma_says(document: &LjosDocument<'_>, name: &str, value: &str) -> bool
         .any(|pragma| pragma.values.last().is_some_and(|last| last.text == value))
 }
 
+/// Whether the list of `document`'s pragma `name` says `on`, which `off`
+/// takes back (`Addressable` and `Inaddressable` of `ValueTypeBehavior`).
+pub fn pragma_sets(document: &LjosDocument<'_>, name: &str, on: &str, off: &str) -> bool {
+    // Qt 6.11: the later of the two counts, whatever else the list says.
+    let pragma = document.pragmas.iter().find(|pragma| pragma.name == name);
+    let mut said = pragma.into_iter().flat_map(|pragma| &pragma.values);
+    said.rfind(|value| value.text == on || value.text == off)
+        .is_some_and(|value| value.text == on)
+}
+
 /// `pragma Translator: Name`, or `"A name"`: the context of the file's
 /// `qsTr` calls, instead of the file's own.
 pub fn translator<'a>(document: &LjosDocument<'a>) -> Option<&'a str> {

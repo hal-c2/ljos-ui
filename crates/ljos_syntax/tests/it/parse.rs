@@ -165,6 +165,23 @@ fn what_the_pragmas_say() {
             "{value}"
         );
     }
+    for (value, addressable) in [
+        ("Addressable", true),
+        ("Inaddressable", false),
+        ("Copy", false),
+        ("Addressable, Copy", true),
+        ("Addressable, Inaddressable", false),
+        ("Inaddressable, Assertable, Addressable", true),
+    ] {
+        let source = format!("pragma ValueTypeBehavior: {value}\nItem {{}}\n");
+        let document = parse(&allocator, &source);
+        let name = "ValueTypeBehavior";
+        assert_eq!(
+            ljos_syntax::pragma_sets(&document, name, "Addressable", "Inaddressable"),
+            addressable,
+            "{value}"
+        );
+    }
 }
 
 #[test]

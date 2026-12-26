@@ -105,6 +105,35 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
+    /// `v` on its way to a `ty` that is made of an object's fields (`{x, y}`
+    /// for a point): an object of a script's is read for them, whichever
+    /// tier or `var` it comes from. Anything else is `v`.
+    pub fn typed(&self, v: Value, ty: &TypeTag) -> Value {
+        let Value::Js(h) = &v else {
+            return v;
+        };
+        let fields = matches!(
+            ty,
+            TypeTag::Point
+                | TypeTag::Size
+                | TypeTag::Rect
+                | TypeTag::Vector2d
+                | TypeTag::Vector3d
+                | TypeTag::Vector4d
+                | TypeTag::Quaternion
+                | TypeTag::Font
+        );
+        if !fields || h.0.is_array() {
+            return v;
+        }
+        let r = h.0.clone();
+        self.run_js("object", |s| {
+            Ok(self.js_to_value(s, JsValue::Handle(r), ty))
+        })
+        .unwrap_or(v)
+    }
+
+    #[cfg(feature = "js")]
     /// How long the array a script holds is now. `None`: it could not be
     /// asked.
     pub(crate) fn array_len(&self, r: &JsRef) -> Option<usize> {
@@ -321,6 +350,11 @@ impl Engine {
     /// value itself.
     pub fn plain(&self, v: &Value) -> Value {
         v.clone()
+    }
+
+    /// `v` on its way to a `ty`: without the JS engine, `v` itself.
+    pub fn typed(&self, v: Value, _ty: &TypeTag) -> Value {
+        v
     }
 
     /// What `v` is once it is in the property `prop` of `obj`: a list
