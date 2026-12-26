@@ -24,6 +24,11 @@
 //! stops after an effect there all the same is reported as a script that
 //! throws ([`Stop::Thrown`]).
 //!
+//! One case is left: a binding that has made nothing yet and needs what a
+//! native method gives runs for real from there ([`Stop::Unknown`]). If it
+//! then meets what is the script's, the script evaluates it whole, and the
+//! method is called a second time.
+//!
 //! `LJOS_AOT=0` (or [`Engine::set_aot`]) turns compiled code off. With the
 //! cross-check on (debug builds, or `LJOS_AOT_CHECK=1`), each compiled run
 //! is compared with the dynamic one: a binding's value, and the writes and

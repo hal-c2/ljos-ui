@@ -6,8 +6,9 @@
 Feature: Compiled code that has done something never throws where the script runs
   Code compiled ahead of time leaves an operation it does not have to the
   script. It does so whatever it wrote, emitted or called before, and nothing
-  of that is done twice. A release build has no cross-check, so these run
-  with it off.
+  of that is done twice. The exception is a binding that goes on with what a
+  native method gives: the script may evaluate it again, and call the method
+  again. A release build has no cross-check, so these run with it off.
 
   Rule: What a call gives goes on into an operation of any kind
 
