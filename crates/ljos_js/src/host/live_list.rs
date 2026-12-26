@@ -138,6 +138,8 @@ const PROTO: &str = r#"
     items(arguments, 0);
     const was = this.length, n = arguments.length;
     if (n > 0) {
+      // Qt 6.11: a list without room for a null refuses this, and stays as it
+      // is, where a splice loses what does not fit.
       this.length = was + n;
       for (let k = was - 1; k >= 0; k--) this[k + n] = this[k];
       for (let i = 0; i < n; i++) this[i] = arguments[i];
