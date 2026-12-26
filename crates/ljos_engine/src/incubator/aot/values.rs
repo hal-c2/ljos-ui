@@ -544,7 +544,7 @@ impl Frame<'_> {
             Callee::Native(m) if self.held.is_some() => {
                 if used {
                     // What it gives is not known without running it.
-                    return Err(Stop::Inconclusive);
+                    return Err(Stop::Unknown);
                 }
                 if let Some(held) = &self.held {
                     held.borrow_mut().push(Effect::Call(o, m, args.to_vec()));
@@ -595,7 +595,7 @@ impl Frame<'_> {
             }
             _ => {
                 self.made();
-                Err(self.stop())
+                Err(Stop::Thrown)
             }
         }
     }
@@ -604,16 +604,16 @@ impl Frame<'_> {
     /// runs here, its effects held with this run's.
     fn dry_call(&self, o: ObjectId, m: MethodIndex, args: &[Value]) -> Result<Value, Stop> {
         let Some((inst, expr)) = self.e.installed_function(o, m) else {
-            return Err(Stop::Inconclusive);
+            return Err(Stop::Unknown);
         };
         if self.depth >= MAX_DEPTH {
-            return Err(Stop::Inconclusive);
+            return Err(Stop::Unknown);
         }
         let Some(linked) = self.e.aot_linked(&inst.file) else {
-            return Err(Stop::Inconclusive);
+            return Err(Stop::Unknown);
         };
         let Some(code) = linked.file.exprs.get(expr.index()).copied().flatten() else {
-            return Err(Stop::Inconclusive);
+            return Err(Stop::Unknown);
         };
         let held = self
             .held

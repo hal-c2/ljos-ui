@@ -324,7 +324,7 @@ impl Frame<'_> {
             (true, true, true) => Stop::Inconclusive,
             // Ahead of a real run: nothing it held has been made.
             (true, true, false) => Stop::Fallback,
-            (true, false, _) => Stop::Thrown,
+            (true, false, _) => Stop::Stuck,
         }
     }
 
@@ -1110,6 +1110,8 @@ impl Engine {
         }
         let b = inst.file.ir.expr(expr);
         let handler = b.kind == BindingKind::Handler;
+        // Run again, a binding gives what it gave: that is what one is.
+        let again = b.kind == BindingKind::Property && !self.without_js();
         if st.calls.get() >= MAX_CALLS {
             // QuickJS guards its own stack, deeper than this one goes.
             if !self.without_js() {
@@ -1180,6 +1182,7 @@ impl Engine {
                 // throws makes what it made before it threw, as a script
                 // does, and throws again.
                 Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => for_real(),
+                Err(Stop::Unknown) if again || self.without_js() => for_real(),
                 // A write it held fired no handler and moved no binding, so
                 // what it read after it may never change while it waits:
                 // the real run, with them made, is the one to cut off.
@@ -1191,7 +1194,11 @@ impl Engine {
                     st.count(|s| s.runs += 1);
                     Some(Some(if handler { Value::Undefined } else { v }))
                 }
-                Err(Stop::Fallback | Stop::Inconclusive) => {
+                Err(Stop::Fallback | Stop::Inconclusive | Stop::Unknown) => {
+                    st.count(|s| s.fallbacks += 1);
+                    None
+                }
+                Err(Stop::Stuck) if again => {
                     st.count(|s| s.fallbacks += 1);
                     None
                 }
@@ -1202,7 +1209,7 @@ impl Engine {
                     self.aot_interrupted(inst, b.span.line, b.span.column);
                     Some(None)
                 }
-                Err(Stop::Thrown) => {
+                Err(Stop::Thrown | Stop::Stuck) => {
                     st.count(|s| s.thrown += 1);
                     // What a function it called threw, said where it was
                     // thrown; or the run ahead got past where this one
@@ -1245,7 +1252,9 @@ impl Engine {
             }
             // A dry run that spins is a script that spins: the dynamic
             // tiers' own interrupt cuts it and says so.
-            Err(Stop::Thrown | Stop::Inconclusive | Stop::Interrupted) => {
+            Err(
+                Stop::Thrown | Stop::Stuck | Stop::Inconclusive | Stop::Unknown | Stop::Interrupted,
+            ) => {
                 if let Some(spy) = spy {
                     self.end_spy(spy, None);
                 }

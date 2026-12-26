@@ -2,5 +2,6 @@
 //! per file: each file is a module here, so its dependencies link once.
 
 mod aot;
+mod computes;
 mod rows;
 mod types;

@@ -10,6 +10,10 @@ The rest is in `git log`.
   is in both. The same goes for a signal's argument, a property given to
   `createObject` and `Qt.binding`. `Array.from(list)` makes a copy. A list of
   values (`list<int>`) is copied still.
+- Code compiled ahead of time no longer throws where it has no operation for
+  what a call gave it: the script does it, so a release build gives the
+  value a debug build does. A function or a handler that uses what a native
+  method, or a function that was not compiled, gives now runs as a script.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does

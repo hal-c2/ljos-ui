@@ -172,6 +172,19 @@ mod k362d255367c3f28d64f762fe;
     clippy::all,
     clippy::pedantic
 )]
+mod k3fe06192b21235035a862e39;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k54dcbf702c3de90bddc0cff6;
 #[allow(
     unused_mut,
@@ -772,6 +785,7 @@ pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k2d85e6e7fa0bf6433a27b68d::FILE,
     &k2e8b9171fad6dac92bdad713::FILE,
     &k362d255367c3f28d64f762fe::FILE,
+    &k3fe06192b21235035a862e39::FILE,
     &k54dcbf702c3de90bddc0cff6::FILE,
     &k55cb0a73236f04570fc4186f::FILE,
     &k5724677c5552fc7f82396043::FILE,
