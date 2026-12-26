@@ -184,7 +184,8 @@ def sweep(target: Path, build: Path, days: float, now: float) -> tuple[set[str],
     done = done_with()
     for name, (checkout, _) in marked(target).items():
         if done.get(checkout) and checkout not in left:
-            os.unlink(target / CHECKOUTS / name)
+            # Another task's clean-up may have been first.
+            (target / CHECKOUTS / name).unlink(missing_ok=True)
     return removed, freed, all_free
 
 
