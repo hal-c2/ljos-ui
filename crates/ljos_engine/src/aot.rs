@@ -17,8 +17,10 @@
 //!
 //! Never a part of an expression: the code first runs ahead with every
 //! write, emit and call it would make held back, so that a stop anywhere
-//! in it leaves nothing done. Only code that ran ahead to its end, or to
-//! a point the run ahead cannot see past, then runs for real; one that
+//! in it leaves nothing done and the script runs it. So does code that has
+//! to know what one of them did before it can go on. Only code that ran
+//! ahead to its end then runs for real, and code whose types the build
+//! knew, which has nothing left to meet that is the script's; one that
 //! stops after an effect there all the same is reported as a script that
 //! throws ([`Stop::Thrown`]).
 //!
@@ -26,6 +28,11 @@
 //! cross-check on (debug builds, or `LJOS_AOT_CHECK=1`), each compiled run
 //! is compared with the dynamic one: a binding's value, and the writes and
 //! emits a handler makes, in their order.
+//!
+//! A checked run gives the script's answer, so a stop never shows in one.
+//! `LJOS_AOT_CHECK=0` (or [`Engine::set_aot_check`]) makes a debug build
+//! run compiled code as a release build does: a test of what compiled code
+//! does when it stops runs with the check off.
 
 pub use crate::LocalTime;
 pub use crate::atom::Atom;
@@ -50,17 +57,20 @@ pub enum Stop {
     /// It failed after a write or an emit, which cannot be undone: as a
     /// script that throws there, the rest does not run.
     Thrown,
-    /// A run with its effects held cannot see past one of them (a read the
-    /// cross-check cannot answer, a native call whose result is used): the
-    /// cross-check does not compare the run, and compiled code runs it for
-    /// real.
+    /// A run with its effects held cannot see past one of them: a read the
+    /// cross-check cannot answer, which does not compare the run then, or
+    /// one after an emit in code whose types the build knew. That code has
+    /// nothing left to meet that is the script's, and runs for real.
     Inconclusive,
-    /// A run with its effects held needs what a call gives, which is not
-    /// known without making the call. Unlike a property's, the value may be
-    /// of any kind, one compiled code has no operation for among them: a
-    /// function or a handler, which cannot be run again once it has called
-    /// something, is the script's; a binding is run for real, and by the
-    /// script if that run is [`Stuck`](Stop::Stuck).
+    /// A run with its effects held needs what one of them gives or did,
+    /// which is not known without making it: what a call gives, or what a
+    /// property holds after an emit, or after a write that something
+    /// follows. The value may be of any kind, one compiled code has no
+    /// operation for among them, or lead the code to such an operation: a
+    /// function or a handler, which cannot be run again once it has done
+    /// something, is the script's. So is a binding that is known to do
+    /// something; one that only calls is run for real, and by the script
+    /// if that run is [`Stuck`](Stop::Stuck).
     Unknown,
     /// A run for real met something it leaves to the script, after a write,
     /// an emit or a call. A binding is evaluated again, by the script, as

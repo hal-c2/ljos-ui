@@ -11,7 +11,9 @@ use crate::support;
 use std::cell::Cell;
 use std::time::Duration;
 
-use ljos_engine::aot::{BinaryOp, Code, File, Frame, Kind, PropSite, Stop, Value, make};
+use ljos_engine::aot::{
+    BinaryOp, Builtin, Code, File, Frame, Kind, PropSite, Stop, UnaryOp, Value, make,
+};
 use ljos_engine::{Engine, ObjectId};
 use ljos_runtime::Fault;
 use support::{Harness, engine};
@@ -1269,4 +1271,258 @@ fn what_compiled_code_cannot_do_with_what_a_call_gave_the_script_does() {
     let stats = h.engine.aot_stats();
     assert_eq!((stats.runs, stats.thrown), (0, 0), "{stats:?}");
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// A property's declaration, by the kind of value it holds.
+const KINDS: &[(&str, &str)] = &[
+    ("int", "property int v: 3"),
+    ("real", "property real v: 1.5"),
+    ("bool", "property bool v: true"),
+    ("text", "property string v: \"a\""),
+    ("no text", "property string v: \"\""),
+    ("color", "property color v: \"#336699\""),
+    ("clear color", "property color v: \"#80336699\""),
+    ("url", "property url v: \"http://example.org/a\""),
+    ("point", "property point v: Qt.point(1, 2)"),
+    ("size", "property size v: Qt.size(3, 4)"),
+    ("rect", "property rect v: Qt.rect(1, 2, 3, 4)"),
+    ("vector", "property vector3d v: Qt.vector3d(1, 2, 3)"),
+    (
+        "font",
+        "property font v: Qt.font({ family: \"Arial\", pixelSize: 12 })",
+    ),
+    ("date", "property date v: new Date(0)"),
+    ("list", "property var v: [1, 2]"),
+    ("empty list", "property var v: []"),
+    ("record", "property var v: ({ a: 1 })"),
+    ("own text", "property var v: ({ toString: () => \"mine\" })"),
+    ("null", "property var v: null"),
+    ("undefined", "property var v: undefined"),
+];
+
+/// What the functions of [`OPERATIONS`] do before they read `root.v`: write,
+/// call a function only the script has, or emit.
+const BEFORE: [(&str, &str); 3] = [
+    ("a write", "root.count = root.count + 1"),
+    ("a call", "root.bump()"),
+    ("an emit", "root.told()"),
+];
+
+fn before(f: &Frame<'_>, root: &Value, kind: usize) -> Result<(), Stop> {
+    match kind {
+        0 => {
+            let n = f.get(root, "count")?;
+            let n = f.bin(BinaryOp::Add, &n, &Value::Real(1.0))?;
+            f.put(root, "count", n)
+        }
+        1 => f.call(root, "bump", &[], false).map(drop),
+        _ => f.call(root, "told", &[], false).map(drop),
+    }
+}
+
+/// What a function does with `root.v` after one of [`BEFORE`]: the name,
+/// the script, and the same as `ljos_aot` writes it.
+macro_rules! operations {
+    ($($name:ident: $script:literal => |$f:ident, $v:ident| $code:expr;)*) => {
+        $(fn $name<const BEFORE: usize>(f: &Frame<'_>) -> Result<Value, Stop> {
+            let root = f.param(0)?;
+            before(f, &root, BEFORE)?;
+            let ($f, $v) = (f, f.get(&root, "v")?);
+            f.put(&root, "out", $code)?;
+            Ok(Value::Undefined)
+        })*
+        const OPERATIONS: &[(&str, &str, [Code; 3])] =
+            &[$((stringify!($name), $script, [$name::<0>, $name::<1>, $name::<2>])),*];
+    };
+}
+
+operations! {
+    text_plus: "\"t\" + root.v" => |f, v| f.bin(BinaryOp::Add, &make::text("t"), &v)?;
+    plus_text: "root.v + \"t\"" => |f, v| f.bin(BinaryOp::Add, &v, &make::text("t"))?;
+    template: "`<${root.v}>`" => |f, v| f.concat(&[make::text("<"), v, make::text(">")])?;
+    plus_number: "root.v + 1" => |f, v| f.bin(BinaryOp::Add, &v, &Value::Real(1.0))?;
+    minus: "root.v - 1" => |f, v| f.bin(BinaryOp::Sub, &v, &Value::Real(1.0))?;
+    negated: "-root.v" => |f, v| f.unary(UnaryOp::Neg, &v)?;
+    less: "root.v < 2" => |f, v| f.bin(BinaryOp::Lt, &v, &Value::Real(2.0))?;
+    less_text: "root.v < \"b\"" => |f, v| f.bin(BinaryOp::Lt, &v, &make::text("b"))?;
+    loose: "root.v == \"#336699\"" => |f, v| Value::Bool(f.eq(&v, &make::text("#336699"), false)?);
+    strict: "root.v === \"#336699\"" => |f, v| Value::Bool(f.eq(&v, &make::text("#336699"), true)?);
+    not: "!root.v" => |_f, v| Value::Bool(!make::truthy(&v));
+    as_text: "String(root.v)" => |f, v| f.builtin(Builtin::String, &[v])?;
+    as_number: "Number(root.v)" => |f, v| f.builtin(Builtin::Number, &[v])?;
+    most: "Math.max(root.v, 0)" => |f, v| f.builtin(Builtin::MathMax, &[v, Value::Real(0.0)])?;
+}
+
+/// The functions of [`OPERATIONS`] over one kind of value, one a line from
+/// line [`FIRST_OPERATION`].
+fn kind_source(declared: &str, before: usize) -> String {
+    let before = BEFORE[before].1;
+    let mut source = format!(
+        "import QtQuick\nItem {{\n    id: root\n    property int count: 0\n    property var out: \"unset\"\n    {declared}\n"
+    );
+    for (name, script, _) in OPERATIONS {
+        source.push_str(&format!(
+            "    function {name}() {{ {before}; root.out = {script} }}\n"
+        ));
+    }
+    source.push_str(
+        "    function bump() { root.count = root.count + 1 }\n    signal told()\n    onTold: root.bump()\n}\n",
+    );
+    source
+}
+const FIRST_OPERATION: u32 = 7;
+
+/// A value so that two print alike only when a script could not tell them
+/// apart: a whole number is one whichever way it is kept.
+fn told(v: &Value) -> String {
+    match v {
+        Value::Bool(b) => format!("bool {b}"),
+        v => v
+            .as_number()
+            .map_or_else(|| format!("{v:?}"), |n| format!("number {n:?}")),
+    }
+}
+
+/// What each operation gives over one kind of value, and how often it wrote.
+fn answers(
+    declared: &str,
+    before: usize,
+    compiled: bool,
+) -> (Vec<(String, f64)>, ljos_engine::aot::AotStats, Vec<String>) {
+    let h = engine();
+    // As a release build runs it: the cross-check would hide a stop.
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", &kind_source(declared, before))]);
+    if compiled {
+        let code: Vec<(u32, Code)> = (FIRST_OPERATION..)
+            .zip(OPERATIONS)
+            .map(|(line, (.., c))| (line, c[before]))
+            .collect();
+        register_sites(&h, "Main", &[], &code).unwrap();
+    }
+    let root = made(&h);
+    let given = OPERATIONS
+        .iter()
+        .map(|(name, ..)| {
+            h.set(root, "count", Value::Int(0));
+            h.set(root, "out", Value::from("unset"));
+            h.engine.invoke_by_name(root, name, &[]).unwrap();
+            (told(&h.get(root, "out")), h.num(root, "count"))
+        })
+        .collect();
+    (given, h.engine.aot_stats(), h.warnings())
+}
+
+// An operation compiled code has no answer for is the script's, whatever
+// the code did before it, and what it did is done once.
+#[test]
+fn every_kind_of_value_goes_through_every_operation_as_the_script_takes_it() {
+    let mut wrong = Vec::new();
+    for (at, (before, _)) in BEFORE.iter().enumerate() {
+        for (kind, declared) in KINDS {
+            let (script, ..) = answers(declared, at, false);
+            let (code, stats, warnings) = answers(declared, at, true);
+            for (((name, ..), script), code) in OPERATIONS.iter().zip(&script).zip(&code) {
+                if script != code || code.1 != 1.0 {
+                    wrong.push(format!(
+                        "{kind} {name} after {before}: the script gives {script:?}, compiled code {code:?}"
+                    ));
+                }
+            }
+            if stats.thrown != 0 {
+                wrong.push(format!("{kind} after {before}: {stats:?} {warnings:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// `quiet` has nothing that depends on it; `count` has a handler, and a
+/// binding that `out` is made of.
+const READS_ON: &str = r##"import QtQuick
+Item {
+    id: root
+    property int quiet: 0
+    property int count: 0
+    property int other: 3
+    property int twice: root.count * 2
+    property int heard: 0
+    property var out: 0
+    onCountChanged: root.heard = root.heard + 1
+    function still() { root.quiet = 5; root.out = root.quiet + root.other }
+    function moved() { root.count = 5; root.out = root.count + root.twice }
+    property string bound: { if (!root.on) return ""; root.told(); return "is " + root.shade }
+    property color shade: "#336699"
+    property bool on: false
+    property int asked: 0
+    signal told()
+    onTold: root.asked = root.asked + 1
+}
+"##;
+
+fn writes_and_adds(f: &Frame<'_>, written: &str, other: &str) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    f.put(&root, written, Value::Real(5.0))?;
+    let (a, b) = (f.get(&root, written)?, f.get(&root, other)?);
+    f.put(&root, "out", f.bin(BinaryOp::Add, &a, &b)?)?;
+    Ok(Value::Undefined)
+}
+
+fn tells_and_joins(f: &Frame<'_>) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    if !make::truthy(&f.get(&root, "on")?) {
+        return Ok(make::text(""));
+    }
+    f.call(&root, "told", &[], false)?;
+    let shade = f.get(&root, "shade")?;
+    f.bin(BinaryOp::Add, &make::text("is "), &shade)
+}
+
+fn reads_on() -> (Harness, ObjectId) {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.files(&[("Main", READS_ON)]);
+    let code: [(u32, Code); 3] = [
+        (11, |f| writes_and_adds(f, "quiet", "other")),
+        (12, |f| writes_and_adds(f, "count", "twice")),
+        (13, tells_and_joins),
+    ];
+    register_sites(&h, "Main", &[], &code).unwrap();
+    let root = made(&h);
+    (h, root)
+}
+
+// Code goes on past a write that changes the property and nothing else;
+// what follows from any other is only there once it is made.
+#[test]
+fn compiled_code_reads_on_after_a_write_nothing_follows_from() {
+    let (h, root) = reads_on();
+    let before = h.engine.aot_stats();
+    h.engine.invoke_by_name(root, "still", &[]).unwrap();
+    assert_eq!(h.num(root, "out"), 8.0);
+    let still = h.engine.aot_stats();
+    assert_eq!(
+        (still.runs, still.fallbacks),
+        (before.runs + 1, before.fallbacks),
+        "{still:?}"
+    );
+    h.engine.invoke_by_name(root, "moved", &[]).unwrap();
+    assert_eq!((h.num(root, "out"), h.num(root, "heard")), (15.0, 1.0));
+    let moved = h.engine.aot_stats();
+    assert_eq!(
+        (moved.runs, moved.fallbacks, moved.thrown),
+        (still.runs, still.fallbacks + 1, 0),
+        "{moved:?}"
+    );
+}
+
+// A binding that emits and then has to be the script's emits once.
+#[test]
+fn a_binding_that_emits_and_goes_to_the_script_emits_once() {
+    let (h, root) = reads_on();
+    assert_eq!(h.get(root, "bound"), Value::from(""));
+    h.set(root, "on", Value::Bool(true));
+    assert_eq!(h.get(root, "bound"), Value::from("is #336699"));
+    assert_eq!(h.num(root, "asked"), 1.0, "{:?}", h.warnings());
+    assert_eq!(h.engine.aot_stats().thrown, 0, "{:?}", h.warnings());
 }

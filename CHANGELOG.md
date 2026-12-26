@@ -300,6 +300,9 @@ The rest is in `git log`.
   script, an alias, a model's role, code compiled ahead of time. A number a
   script holds as a whole number keeps its digits, and a `string` parameter
   of a function, method or signal takes JavaScript's text, as in Qt.
+- Code compiled ahead of time runs as a script where a function or a handler
+  reads a property its own write or emit may have changed. It threw when it
+  came to an operation it does not have after that.
 - A ComboBox whose `valueRole` is `modelData` gives the one field of a row
   that has one, as its `textRole` does.
 - `Text.fontInfo` tells the font a text is shown in, and `ljos check` types
