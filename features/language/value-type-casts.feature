@@ -204,6 +204,64 @@ Feature: A value cast to a value type with as
     And the property "through" of "root" is "8"
     And the property "own" of "root" is "7"
 
+  # Measured on Qt 6.11.2 and 6.12.1: a name is looked up at each place, and an
+  # assignment that reads (`size += 1`) reads the type.
+  @qt-parity
+  Scenario Outline: One script reads the type of a name and writes the property, by <way>
+    Given the QML:
+      """qml
+      pragma ValueTypeBehavior: Addressable
+      import QtQuick
+      Item {
+        id: item
+        objectName: "root"
+        property int size: 3
+        property string string: "s"
+        property string seen
+        property string kept
+        Component.onCompleted: {
+          <script>
+          kept = item.size + " " + item.string
+        }
+      }
+      """
+    Then the property "seen" of "root" is "<seen>"
+    And the property "kept" of "root" is "<kept>"
+
+    Examples:
+      | way                           | script                                                                               | seen              | kept          |
+      | a read and then a write       | seen = String(size); size = 8                                                        | QML/size          | 8 s           |
+      | a write and then a read       | size = 8; seen = String(size)                                                        | QML/size          | 8 s           |
+      | a write between two reads     | const was = String(size); size = 8; seen = was + " " + size                          | QML/size QML/size | 8 s           |
+      | a read between two writes     | size = 8; seen = String(size); size = 9                                              | QML/size          | 9 s           |
+      | a read in a function inside   | size = 8; seen = [1].map(() => String(size))[0]                                      | QML/size          | 8 s           |
+      | a write in a function inside  | seen = String(size); [1].forEach(() => { size = 8 })                                 | QML/size          | 8 s           |
+      | a loop that writes it         | seen = String(size); for (size of [1, 2]);                                           | QML/size          | 2 s           |
+      | a variable of the name in one | seen = [1].map(() => { let size = 5; size = 6; return size }) + " " + size; size = 8 | 6 QML/size        | 8 s           |
+      | an assignment that adds to it | seen = String(string); string += "a"                                                 | QML/string        | 3 QML/stringa |
+      | one that adds before a read   | string += "a"; seen = String(string)                                                 | QML/string        | 3 QML/stringa |
+      | a count up and its value      | seen = size++ + " " + size                                                           | NaN QML/size      | 0 s           |
+      | a count down before a write   | --size; seen = String(size); string = "t"                                            | QML/size          | 0 t           |
+
+  @qt-parity
+  Scenario: A number added to the property of a value type's name is text, which the property does not take
+    Given the QML:
+      """qml
+      pragma ValueTypeBehavior: Addressable
+      import QtQuick
+      Item {
+        id: item
+        objectName: "root"
+        property int size: 3
+        property string said
+        Component.onCompleted: {
+          const type = String(size)
+          try { size += 1 } catch (e) { said = type + ": " + e + ", " + item.size }
+        }
+      }
+      """
+    Then the property "said" of "root" is "QML/size: Error: Cannot assign QString to int, 3"
+
   @qt-parity
   Scenario: A cast to no type of the file is a name that is not there
     Given the QML:

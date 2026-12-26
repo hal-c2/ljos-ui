@@ -47,6 +47,47 @@ fn a_file_that_says_so_names_the_value_types() {
 }
 
 #[test]
+fn a_name_is_the_type_where_it_is_read_and_the_property_where_it_is_written() {
+    let named = "pragma ValueTypeBehavior: Addressable\nimport QtQuick";
+    let made = |script: &str| module(named, &format!("(() => {{ {script} }})()"));
+    let read = "o(__ljos_valueTypes.size)";
+    for script in [
+        "o(size); size = 8",
+        "size = 8; o(size)",
+        "o(size); size = 8; o(size); size = 8",
+        "o(size); [size] = [8]",
+        "o(size); for (size of o);",
+        "[1].map(() => o(size)); size = 8",
+        "o(size); [1].map(() => { size = 8 })",
+    ] {
+        let made = made(script);
+        assert_eq!(
+            made.matches(read).count(),
+            script.matches("o(size)").count(),
+            "{made}"
+        );
+        assert_eq!(
+            made.matches("__ljos_valueTypes").count(),
+            made.matches(read).count(),
+            "{made}"
+        );
+    }
+    // What is changed by what it was is read as the type.
+    for script in ["o(size); size += 8", "size++; o(size)"] {
+        let made = made(script);
+        has(&made, read);
+        has(&made, "get v() { return __ljos_valueTypes.size }");
+        assert!(!made.contains("__ljos_valueTypes.size ="), "{made}");
+    }
+    // Without the pragma it is the property in both.
+    let plain = module("import QtQuick", "(() => { o(size); size += 8 })()");
+    assert!(
+        !plain.contains("__ljos_valueTypes") && !plain.contains("new class"),
+        "{plain}"
+    );
+}
+
+#[test]
 fn a_value_type_is_named_through_its_module_in_any_file() {
     has(
         &module("import QtQuick\nimport QtQuick as Q", "o as Q.int"),
