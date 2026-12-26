@@ -59,8 +59,10 @@ pub(crate) fn host_children_append(
     }
     // What heard of it on the way may have given it another parent.
     if placed_in(e, obj, child, host).is_some() {
-        e.list_remove(obj, host.content_children, child)?;
-        e.list_push(obj, host.content_children, child)?;
+        for list in [host.content_children, host.content_data] {
+            e.list_remove(obj, list, child)?;
+            e.list_push(obj, list, child)?;
+        }
     }
     Ok(())
 }

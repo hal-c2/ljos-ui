@@ -112,7 +112,7 @@ Feature: An item pushed to the content of a control it is in
           function names(list) { return Array.from(list).map(o => o.objectName).join("") }
           function push() {
             const got = contentChildren.<push>
-            seen = [got, names(contentChildren), a.parent === b.parent].join(" ")
+            seen = [got, names(contentChildren), names(a.parent.children)].join(" ")
           }
         }
         """
@@ -121,10 +121,50 @@ Feature: An item pushed to the content of a control it is in
       And the log has 1 warning matching "List didn't append all objects"
 
       Examples:
-        | push           | seen       |
-        | push(a)        | 2 ba true  |
-        | push(b)        | 2 ab true  |
-        | push(a, other) | 3 bax true |
+        | push           | seen      |
+        | push(a)        | 2 ba ba   |
+        | push(b)        | 2 ab ab   |
+        | push(a, other) | 3 bax bax |
+
+    # Qt has only one of the two lists here: an `ApplicationWindow` has no `contentChildren`, and
+    # the `contentData` of a `ScrollView` is always empty. Ljós has both, and keeps them in one
+    # order, as Qt does in a pane and a popup.
+    @qt-diverges
+    @api-QtQuick.Controls.ApplicationWindow.contentData
+    @api-QtQuick.Controls.ScrollView.contentData
+    Scenario Outline: After <push> both lists of <control> are in one order
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        <control> {
+          objectName: "box"
+          property string seen
+          property Item other: Item { objectName: "x" }
+          Item { id: a; objectName: "a" }
+          Item { id: b; objectName: "b" }
+          function names(list) { return Array.from(list).map(o => o.objectName).join("") }
+          function push() {
+            const got = <push>
+            const all = [contentChildren, contentData, a.parent.children]
+            seen = [got, ...all.map(names)].join(" ")
+          }
+        }
+        """
+      When the method "push" of "box" is called
+      Then the property "seen" of "box" is "<seen>"
+      And the log has 1 warning matching "List didn't append all objects"
+
+      Examples:
+        | control           | push                           | seen          |
+        | ApplicationWindow | contentChildren.push(a)        | 2 ba ba ba    |
+        | ApplicationWindow | contentChildren.push(b)        | 2 ab ab ab    |
+        | ApplicationWindow | contentChildren.push(a, other) | 3 bax bax bax |
+        | ApplicationWindow | contentData.push(a)            | 2 ab ab ab    |
+        | ScrollView        | contentChildren.push(a)        | 2 ba ba ba    |
+        | ScrollView        | contentChildren.push(b)        | 2 ab ab ab    |
+        | ScrollView        | contentChildren.push(a, other) | 3 bax bax bax |
+        | ScrollView        | contentData.push(a)            | 2 ab ab ab    |
 
     @api-QtQuick.Controls.DialogButtonBox.contentData
     Scenario Outline: <push> on the contentData of a DialogButtonBox
