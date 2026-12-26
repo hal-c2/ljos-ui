@@ -1,7 +1,7 @@
 //! What a script reaches by the name of a type that is more than the
 //! type's keys: an object a type attached (`ListView.view`), a
-//! singleton (`Theme.base`), and the types behind the name of an import
-//! (`Q[type]`).
+//! singleton (`Theme.base`), and the types and scripts behind the name of
+//! an import (`Q[type]`).
 //!
 //! `ListView["view"]` and `ListView["Contain"]` read one name, so what the
 //! name stands for has both: the object, and behind its own members the
@@ -14,7 +14,7 @@ use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{ImportSource, NamedType, NamedTypeKind, TypeRef};
+use ljos_ir::{ImportSource, NamedScript, NamedType, NamedTypeKind, TypeRef};
 use ljos_js::{JsRef, JsValue, Scope, rquickjs};
 
 use super::Instance;
@@ -94,13 +94,17 @@ pub(crate) struct NamedValues {
 struct Reader {
     object: Option<ObjectId>,
     context: ContextId,
+    /// The context of the file's own component, whose scripts the delegates
+    /// and templates of it share.
+    root: ContextId,
 }
 
-/// The types behind the name of one import of a file.
+/// The types and scripts behind the name of one import of a file.
 struct Table {
     file: Weak<LoadedFile>,
     alias: ljos_ir::Text,
     types: Rc<[NamedType]>,
+    scripts: Rc<[NamedScript]>,
 }
 
 impl NamedValues {
@@ -124,25 +128,34 @@ impl NamedValues {
     }
 
     /// The number of the table of what `file` imports as `alias`: one with
-    /// the types the compiler knew there, or an empty one for a script that
-    /// reads names it did not.
-    fn table(&self, file: &Rc<LoadedFile>, alias: &str, types: &[NamedType]) -> u32 {
+    /// what the compiler knew there, or an empty one for a script that reads
+    /// names it did not.
+    fn table(
+        &self,
+        file: &Rc<LoadedFile>,
+        alias: &str,
+        types: &[NamedType],
+        scripts: &[NamedScript],
+    ) -> u32 {
         let mut tables = self.tables.borrow_mut();
         let found = tables.iter().position(|t| {
             core::ptr::eq(t.file.as_ptr(), Rc::as_ptr(file))
                 && t.alias == alias
-                && t.types.is_empty() == types.is_empty()
+                && (t.types.is_empty() && t.scripts.is_empty())
+                    == (types.is_empty() && scripts.is_empty())
         });
         let index = found.unwrap_or_else(|| {
             // A file a reload replaced is asked for no more; its number
             // stays its own, since a script may still hold it.
             for t in tables.iter_mut().filter(|t| t.file.strong_count() == 0) {
                 t.types = Rc::from([]);
+                t.scripts = Rc::from([]);
             }
             tables.push(Table {
                 file: Rc::downgrade(file),
                 alias: alias.into(),
                 types: types.into(),
+                scripts: scripts.into(),
             });
             tables.len() - 1
         });
@@ -231,8 +244,9 @@ impl Engine {
         JsValue::Handle(made)
     }
 
-    /// The types `inst`'s file imports as `alias`, as the object `object`
-    /// reads them: `types`, and the singletons the compiler did not know.
+    /// The types and scripts `inst`'s file imports as `alias`, as the object
+    /// `object` reads them: `types`, `scripts`, and the singletons the
+    /// compiler did not know.
     pub(crate) fn types_behind(
         &self,
         s: &Scope<'_>,
@@ -240,11 +254,12 @@ impl Engine {
         alias: &str,
         object: Option<ObjectId>,
         types: &[NamedType],
+        scripts: &[NamedScript],
     ) -> JsValue {
         let Some(js) = self.inner.js.borrow().clone() else {
             return JsValue::Undefined;
         };
-        let table = js.named.table(&inst.file, alias, types);
+        let table = js.named.table(&inst.file, alias, types, scripts);
         if let Some((_, held)) = js.named.spaces.borrow().get(&(object, table)) {
             return JsValue::Handle(held.clone());
         }
@@ -258,6 +273,10 @@ impl Engine {
             return JsValue::Undefined;
         };
         let made = s.keep(made);
+        let mut root = inst;
+        while let Some(outer) = root.outer.as_deref() {
+            root = outer;
+        }
         // Kept on purpose where `object` is `None`: a script module's types
         // are no object's and last as long as the module, so no object's end
         // takes the entry away. There is at most one per table (`spaces`).
@@ -266,6 +285,7 @@ impl Engine {
             Reader {
                 object,
                 context: inst.context,
+                root: root.context,
             },
         );
         js.named
@@ -275,10 +295,10 @@ impl Engine {
         JsValue::Handle(made)
     }
 
-    /// `__ljos_hasTypeIn(table, name)`: whether the import has a type of
-    /// that name.
+    /// `__ljos_hasTypeIn(table, name)`: whether the import has a type or a
+    /// script of that name.
     pub(crate) fn has_type_in(&self, s: &Scope<'_>, table: u32, name: &str) -> bool {
-        if self.type_in(table, name).is_some() {
+        if self.script_listed(table, name).is_some() || self.type_in(table, name).is_some() {
             return true;
         }
         self.import_of(table).is_some_and(|(file, alias)| {
@@ -383,6 +403,18 @@ impl Engine {
         self.attached_by_type(obj, &meta)
     }
 
+    /// The file of the table and the path of the script it has as `name`.
+    fn script_listed(&self, table: u32, name: &str) -> Option<(Rc<LoadedFile>, ljos_ir::Text)> {
+        let js = self.inner.js.borrow().clone()?;
+        let tables = js.named.tables.borrow();
+        let table = tables.get(table as usize)?;
+        let at = table
+            .scripts
+            .binary_search_by(|t| t.name.as_str().cmp(name))
+            .ok()?;
+        Some((table.file.upgrade()?, table.scripts[at].path.clone()))
+    }
+
     fn type_in(&self, table: u32, name: &str) -> Option<(Rc<LoadedFile>, Rc<[NamedType]>, usize)> {
         let js = self.inner.js.borrow().clone()?;
         let tables = js.named.tables.borrow();
@@ -394,10 +426,11 @@ impl Engine {
         Some((table.file.upgrade()?, table.types.clone(), at))
     }
 
-    /// `__ljos_typeIn(table, reader, name)`: the type as its bare name
-    /// gives it where the script is written, or `undefined` for a name the
-    /// import does not have. Once the object that read the import's name is
-    /// gone nothing is attached to it, and the type is its keys.
+    /// `__ljos_typeIn(table, reader, name)`: the type or script as its bare
+    /// name gives it where the script is written, or `undefined` for a name
+    /// the import does not have. Once the object that read the import's name
+    /// is gone nothing is attached to it, and the type is its keys; a script
+    /// it had not made is made for nobody.
     pub(crate) fn named_type_js(
         &self,
         s: &Scope<'_>,
@@ -411,6 +444,12 @@ impl Engine {
             .borrow()
             .as_ref()
             .and_then(|js| js.named.readers.borrow().get(&reader).copied());
+        if let Some((file, path)) = self.script_listed(table, name) {
+            return match reader {
+                Some(reader) => self.script_in(s, &file, reader.root, &path),
+                None => JsValue::Undefined,
+            };
+        }
         let singleton =
             |ty: &TypeRef| self.singleton_js(self.singleton_handle(ty, reader.map(|r| r.context)));
         let Some((file, types, at)) = self.type_in(table, name) else {

@@ -75,6 +75,14 @@ pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
             .diagnostics
             .insert(at, Diagnostic::warning(Code::JsScript, said(path), span));
     }
+    // One a `qmldir` lists is not this file's to have written in TypeScript,
+    // so that is not said here; what the subset leaves out still is.
+    for (path, _) in &compiler.listed {
+        let key = project.front().import_dir(compiler.key, path);
+        if !erase::is_module(path) && !scripts.contains(&key) {
+            scripts.push(key);
+        }
+    }
     let mut next = 0;
     while next < scripts.len() {
         let key = scripts[next].clone();

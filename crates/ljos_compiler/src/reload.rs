@@ -687,12 +687,18 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         }
     }
 
-    /// The keys of the scripts the QML file `key` imports by path.
+    /// The keys of the scripts the QML file `key` imports by path, and of
+    /// those a `qmldir` lists that its seed was built with.
     fn scripts_of(&self, key: &str) -> Vec<String> {
         let front = self.project.front();
         let Some(summary) = front.summary(key) else {
             return Vec::new();
         };
+        let seeded = self.seeds.get(key).into_iter();
+        let listed = seeded
+            .flat_map(|seed| &seed.scripts)
+            .map(|script| script.key.clone())
+            .filter(|script| front.lists_script(script));
         summary
             .imports
             .iter()
@@ -702,6 +708,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
                 }
                 _ => None,
             })
+            .chain(listed)
             .collect()
     }
 
@@ -865,11 +872,14 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
             self.seed_texts.insert(key.to_owned(), source.to_owned());
         }
         // A file that imports a script the user changed is compiled
-        // again, though its own text is the one its pack was built from.
-        let stale = self
-            .changed_script_names()
-            .iter()
-            .any(|name| source.contains(name.as_str()));
+        // again, though its own text is the one its pack was built from. One
+        // that reads a script a `qmldir` lists has it, and not its name.
+        let changed = self.changed_script_names();
+        let stale = changed.iter().any(|name| source.contains(name.as_str()))
+            || file
+                .scripts
+                .iter()
+                .any(|script| changed.contains(script_name(&script.key)));
         // The user's file may say the same under the other extension, which
         // is another API.
         let same = self.sources.get(key).map(String::as_str) == Some(source)
@@ -1696,12 +1706,14 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     /// The script `key` changed: a QML file that names it is compiled
     /// again, as the script is part of what it compiles to. A script may
-    /// import another, so when one names it every file is.
+    /// import another, so when one names it every file is; and so where a
+    /// `qmldir` lists it, since the files that read it say its name there
+    /// and not its file's.
     fn script_changed(&mut self, key: &str) {
         let name = key.rsplit('/').next().unwrap_or(key);
         // Where the files are lowered, a script may be where the rows of a
         // file's table would go, which no file names.
-        if self.lower {
+        if self.lower || self.project.front().lists_script(key) {
             self.all_dirty = true;
             return;
         }

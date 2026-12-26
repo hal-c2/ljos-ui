@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 25;
+pub const IR_VERSION: u32 = 26;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -172,8 +172,9 @@ pub fn is_shader_path(path: &str) -> bool {
 /// TypeScript module is one too, its types erased.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Script {
-    /// As the import writes it, which is what an [`Arg::Namespace`] names;
-    /// empty for a script only other scripts import.
+    /// As the import writes it, or the way to it from the file for one a
+    /// `qmldir` lists: what an [`Arg::Namespace`] names. Empty for a script
+    /// only other scripts import.
     pub path: Text,
     /// Where the file is from the project's root: two imports of one file
     /// name the same script.
@@ -189,12 +190,13 @@ pub struct Script {
     /// The scripts this one imports itself (`.import "other.js" as Other`),
     /// each among the file's [`CompiledFile::scripts`].
     pub imports: List<ScriptImport>,
-    /// What the script reads by the file's own imports: a type or a
-    /// singleton by its name, what an import is named, and `Alias.Type` for
-    /// a type read through one. An import read by a name the script works
-    /// out, or handed on, is [`Arg::Types`], every type behind it. Only a
-    /// script the file imports itself, that is no library and has no
-    /// `.import` line, sees them.
+    /// What the script reads by the file's own imports: a type, a singleton
+    /// or a script a `qmldir` lists by its name, what an import is named,
+    /// and `Alias.Type` for a type or such a script read through one. An
+    /// import read by a name the script works out, or handed on, is
+    /// [`Arg::Types`], all there is behind it. Only a script the file
+    /// imports or reads itself, that is no library and has no `.import`
+    /// line, sees them.
     pub names: List<Param>,
 }
 
@@ -1048,8 +1050,10 @@ pub enum Arg {
     Namespace { alias: Text, source: ImportSource },
     /// What the file imports as `alias`, where the script reads a type of
     /// it by a name it works out (`Q[type]`) or keeps the import's name
-    /// itself: every type behind it, sorted by name, so that what a script
-    /// may reach is written where a program is cut down to what it uses.
+    /// itself: every type behind it, and every script a `qmldir` lists,
+    /// each sorted by name, so that what a script may reach is written where
+    /// a program is cut down to what it uses. Where a type and a script have
+    /// one name it is the script's.
     /// `object` is the object the script is written in, which the types
     /// attach to; among [`Script::names`] it is the file's root, and
     /// nothing attaches.
@@ -1057,6 +1061,7 @@ pub enum Arg {
         alias: Text,
         object: ObjRef,
         types: List<NamedType>,
+        scripts: List<NamedScript>,
     },
     /// What the context of `component` is given (`index`, `modelData`, a
     /// role), or with no component, what the context the instance is made in
@@ -1119,6 +1124,15 @@ pub struct NamedType {
     pub name: Text,
     pub ty: TypeRef,
     pub kind: NamedTypeKind,
+}
+
+/// A script a `qmldir` lists, behind the name of an import
+/// ([`Arg::Types`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NamedScript {
+    pub name: Text,
+    /// [`Script::path`].
+    pub path: Text,
 }
 
 /// What the name of a type gives a script that wrote it alone.

@@ -4040,7 +4040,7 @@ again, and the rename rewrites the strings that name the file.
 
 Designed 2026-12-02 (dialect 2, §13's M8). Built 2026-12-05: the
 prelude, its lookup order, `pragma Prelude: none`, `prelude-shadow`,
-`import-shadow`, and `import-clash` where a TC39 import gives a name an
+`global-shadow`, `import-shadow`, and `import-clash` where a TC39 import gives a name an
 alias, another TC39 import or a module the file imports unqualified gives.
 Not built yet: `import-clash` between two modules imported unqualified
 (`import Kit` and `import Shop` that both have `Badge`: the last written is
@@ -4132,6 +4132,14 @@ Column {                                     }
   both. Importing the file by name says it is meant and silences it:
   `import { Text } from "./Text.ljos"`. A name the file imports by name
   shadows the prelude without a word, since the import line says so.
+- **A name of JavaScript's stays JavaScript's in an expression.** With a
+  `Map.ljos`, or a script a `qmldir` lists as `Map`, `new Map()` in a
+  `.ljos` file still makes JavaScript's `Map`, and the first read of the
+  name is `global-shadow`, a warning. `Map { }` makes the file's type, as
+  no global can be written there. DECISION (#1893): a `.qml` file has Qt's
+  rule instead, the project's `Map` before the global, in bindings,
+  handlers and the scripts it imports; here a file added to a directory
+  must not change what `new Map()` means in the files beside it.
 - **An explicit import of a prelude module** is allowed. Unqualified
   (`import Ljos.Ui`) in a file the prelude is on, it changes nothing and
   is `prelude-import`, a warning whose fix deletes the line. In a file
@@ -4937,6 +4945,7 @@ print. Those the checker builds are marked ✓.
 | `ljos-redundant-pragma` | A warning for `pragma ComponentBehavior: Bound` in a `.ljos` file, where it is the default (§4.24). |
 | `prelude-import` | A warning for an unqualified import of `Ljos.Ui`, `Ljos.Core` or `Ljos.Layout` in a `.ljos` file whose prelude is on, which the prelude already gives; a file with `pragma Prelude: none` needs the import and is not warned (§4.24). |
 | `prelude-shadow` | A warning where a file of the directory has a prelude type's name and a `.ljos` file beside it names it without importing it by name (§4.24). |
+| `global-shadow` | A warning where an expression of a `.ljos` file reads a JavaScript global (`Map`, `Date`) whose name a type or a listed script of the project has too: it is the global (§4.24). |
 | `import-clash` | In a `.ljos` file, two explicit imports give one name; Qt would take the last (§4.24). |
 | `import-shadow` | In a `.ljos` file, a name imported by name is also an id, a property or a component of the file (§4.25). |
 | `ljos-qml-import` | In a `.ljos` file, a script or path import is QML's form (`import "x.ts" as X`, `import "parts"`); the fix writes TC39's (§4.25). |

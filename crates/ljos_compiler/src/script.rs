@@ -26,8 +26,12 @@ pub(crate) use module::is_module;
 /// What the file that imports a script can name, which a script that is no
 /// library and has no `.import` line of its own names as the file does.
 pub(crate) trait Importer {
-    /// `name` is a type or what an import is named.
+    /// `name` is a type, a script a `qmldir` lists or what an import is
+    /// named.
     fn has(&self, name: &str) -> bool;
+    /// `name` is something of the project's own to the importer, whose
+    /// expressions read it before the global of that name.
+    fn shadows_global(&self, name: &str) -> bool;
     /// The module and name of the type `path` names (`Layout`, or
     /// `L.Layout`), when it attaches an object to others.
     fn attaching(&self, path: &[&str]) -> Option<(String, String)>;
@@ -169,11 +173,15 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
     // Qt 6.11: a cast to a type the script does not see is a ReferenceError,
     // as any other read of the name is.
     edits.extend(analysis.casts.iter().flat_map(|cast| cast.edits(text)));
-    // A type may have the name of a global Qt does not have (`Request`),
-    // which the file that imports the script reads as the type too.
+    // A type may have the name of a global (`Request`, or a `Map.qml` of the
+    // project's), which the script reads as the file that imports it does.
     let imported = |name: &str| {
-        importer.is_some_and(|importer| importer.has(name))
-            && (global(name).is_none() || FETCH_GLOBALS.contains(&name))
+        importer.is_some_and(|importer| {
+            importer.has(name)
+                && (global(name).is_none()
+                    || FETCH_GLOBALS.contains(&name)
+                    || importer.shadows_global(name))
+        })
     };
     let through = |name: &str| {
         scoped
@@ -847,12 +855,16 @@ mod tests {
     }
 
     /// A file that imports `Button`, `Layout` and `Request`, and a module
-    /// as `C`.
+    /// as `C`, with a `Map` of the project's own.
     struct Page;
 
     impl Importer for Page {
         fn has(&self, name: &str) -> bool {
-            ["Button", "Layout", "Request", "C"].contains(&name)
+            ["Button", "Layout", "Request", "C", "Map"].contains(&name)
+        }
+
+        fn shadows_global(&self, name: &str) -> bool {
+            name == "Map"
         }
 
         fn attaching(&self, path: &[&str]) -> Option<(String, String)> {
@@ -910,6 +922,22 @@ mod tests {
         // The script's own name is its own.
         assert_eq!(reads("function f(Button) { return Button }"), []);
         assert_eq!(reads("function f(o) { return o.Button }"), []);
+    }
+
+    #[test]
+    fn a_type_of_the_projects_comes_before_the_global_of_its_name() {
+        let text = "function f(o) { return o instanceof Map || new Set(o) }";
+        let made = lower_for("a.js", "a.js", text, Some(&Page));
+        let source = &made.script.source;
+        assert!(source.contains("instanceof __ljos_scope.Map"), "{source}");
+        assert!(source.contains("new Set(o)"), "{source}");
+        assert_eq!(made.reads, [read("Map", Used::Asked)]);
+        // A library has no importer to read it of.
+        let library = format!(".pragma library\n{text}");
+        let made = lower_for("a.js", "a.js", &library, Some(&Page));
+        let source = &made.script.source;
+        assert!(source.contains("instanceof Map"), "{source}");
+        assert_eq!(made.reads, []);
     }
 
     #[test]

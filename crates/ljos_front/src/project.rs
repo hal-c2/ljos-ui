@@ -28,6 +28,14 @@ pub struct Project {
     modules: HashMap<String, HashMap<String, String>>,
     /// The modules each file is a type of.
     memberships: HashMap<String, Vec<String>>,
+    /// The scripts the project's own modules have, by the module and the
+    /// name its `qmldir` lists each under: the key of its file.
+    module_scripts: HashMap<String, BTreeMap<String, String>>,
+    /// The scripts the `qmldir` of a directory lists, by the directory and
+    /// the name: what an import of the directory by its path gives, and
+    /// what the files beside the `qmldir` see, whether or not it names a
+    /// module.
+    directory_scripts: HashMap<String, BTreeMap<String, String>>,
     /// The files that stand in for a type the program provides natively.
     standins: HashSet<String>,
     /// The files the program keeps inside itself, by what it names each by
@@ -698,10 +706,16 @@ impl Project {
         directories.into_iter().collect()
     }
 
-    /// The scripts the files import by path (`import "lib/x.js" as X`), as
-    /// the keys they are to be added under.
+    /// The scripts the files import by path (`import "lib/x.js" as X`) and
+    /// the ones a `qmldir` lists, as the keys they are to be added under.
     pub fn imported_scripts(&self) -> Vec<String> {
-        let mut scripts = BTreeSet::new();
+        let listed = self
+            .module_scripts
+            .values()
+            .chain(self.directory_scripts.values());
+        let mut scripts: BTreeSet<String> = listed
+            .flat_map(|scripts| scripts.values().cloned())
+            .collect();
         for (file, summary) in &self.files {
             for import in &summary.imports {
                 if let Source::Path(path) = &import.source
@@ -741,6 +755,69 @@ impl Project {
         if !memberships.iter().any(|module| module == uri) {
             memberships.push(uri.to_string());
         }
+    }
+
+    /// Says the module `uri` has the script `file`, by the name `name`.
+    pub fn add_module_script(&mut self, uri: &str, name: &str, file: &str) {
+        self.module_scripts
+            .entry(uri.to_string())
+            .or_default()
+            .insert(name.to_string(), file.to_string());
+    }
+
+    /// Says which scripts the `qmldir` in the directory `dir` lists, each
+    /// by its name there and the key of its file, in place of what was said
+    /// of the directory before.
+    pub fn set_directory_scripts(
+        &mut self,
+        dir: &str,
+        scripts: impl IntoIterator<Item = (String, String)>,
+    ) {
+        let scripts: BTreeMap<_, _> = scripts.into_iter().collect();
+        if scripts.is_empty() {
+            self.directory_scripts.remove(dir);
+        } else {
+            self.directory_scripts.insert(dir.to_string(), scripts);
+        }
+    }
+
+    /// The file of the script the project's module `uri` has by the name
+    /// `name`.
+    pub fn module_script(&self, uri: &str, name: &str) -> Option<&str> {
+        self.module_scripts.get(uri)?.get(name).map(String::as_str)
+    }
+
+    /// The file of the script the `qmldir` in `dir` lists by the name
+    /// `name`.
+    pub fn directory_script(&self, dir: &str, name: &str) -> Option<&str> {
+        self.directory_scripts
+            .get(dir)?
+            .get(name)
+            .map(String::as_str)
+    }
+
+    /// Whether a `qmldir` lists the script `file`.
+    pub fn lists_script(&self, file: &str) -> bool {
+        self.module_scripts
+            .values()
+            .chain(self.directory_scripts.values())
+            .any(|scripts| scripts.values().any(|script| script == file))
+    }
+
+    /// The names of the scripts of the project's module `uri`.
+    pub(crate) fn module_script_names(&self, uri: &str) -> impl Iterator<Item = &str> {
+        self.module_scripts
+            .get(uri)
+            .into_iter()
+            .flat_map(|scripts| scripts.keys().map(String::as_str))
+    }
+
+    /// The names of the scripts the `qmldir` in `dir` lists.
+    pub(crate) fn directory_script_names(&self, dir: &str) -> impl Iterator<Item = &str> {
+        self.directory_scripts
+            .get(dir)
+            .into_iter()
+            .flat_map(|scripts| scripts.keys().map(String::as_str))
     }
 
     /// Says the module `uri` has a type `name` of which only the name is
@@ -811,7 +888,7 @@ impl Project {
 
     /// Whether `uri` is a module of the project's own.
     pub fn has_module(&self, uri: &str) -> bool {
-        self.modules.contains_key(uri)
+        self.modules.contains_key(uri) || self.module_scripts.contains_key(uri)
     }
 
     /// The files that are the types of the project's module `uri`.

@@ -301,6 +301,9 @@ pub enum Code {
     /// A warning: a file beside a `.ljos` file has the name of a type of
     /// its prelude, and the file names it without importing it by name.
     PreludeShadow,
+    /// A warning: a `.ljos` file reads a global of JavaScript's or QML's
+    /// (`Date`, `Map`) whose name something of the project has too.
+    GlobalShadow,
     /// Two imports of a `.ljos` file give one name.
     ImportClash,
     /// A name a `.ljos` file imports is also one it declares.
@@ -407,6 +410,7 @@ impl Code {
             Code::UnknownRoute => "unknown-route",
             Code::RouteParams => "route-params",
             Code::PreludeShadow => "prelude-shadow",
+            Code::GlobalShadow => "global-shadow",
             Code::ImportClash => "import-clash",
             Code::ImportShadow => "import-shadow",
             Code::LjosImportNames => "ljos-import-names",

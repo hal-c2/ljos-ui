@@ -12,9 +12,11 @@
 //! 5. the components around it, each by its ids, its root and what it is
 //!    given, the nearest first,
 //! 6. what a `.ljos` file imports by name (`import { count } from
-//!    "./logic.lts"`), then a type or namespace the file imports
-//!    (capitalised names),
-//! 7. what QML and JavaScript put in every scope,
+//!    "./logic.lts"`), then, of a capitalised name, what the file imports
+//!    `as` it, a script a `qmldir` lists, or a type,
+//! 7. what QML and JavaScript put in every scope: before 6 where the type is
+//!    not the project's own, or the file is a `.ljos`
+//!    ([`Types::shadows_global`](crate::types::Types::shadows_global)),
 //! 8. what `Ljos.Core` gives a file that imports it, or a `.ljos` file's
 //!    prelude: [`CORE_GLOBALS`].
 //!
@@ -297,7 +299,7 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
         }
     }
 
-    /// A capitalised name: a global, a namespace, or a type.
+    /// A capitalised name: a global, a namespace, a script or a type.
     fn capitalised(&self, name: &str) -> Option<Target<O::Type>> {
         // What the file says it imports, it means.
         if let Some(target) = self.imported(name) {
@@ -309,11 +311,12 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
         let fetch = FETCH_GLOBALS.contains(&name);
         if let Some(global) = global(name)
             && !fetch
+            && !self.types.shadows_global(name)
         {
             return Some(Target::Global(global));
         }
-        if let Some(source) = self.types.namespace(name) {
-            return Some(Target::Namespace(source.clone()));
+        if let Some(source) = self.types.source_named(name) {
+            return Some(Target::Namespace(source));
         }
         self.types
             .find(&[name])

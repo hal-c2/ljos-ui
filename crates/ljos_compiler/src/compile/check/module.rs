@@ -165,26 +165,39 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
     // The scripts the file imports, and those they import: a module one
     // of them imports runs as the file does.
     let mut scripts: Vec<String> = Vec::new();
-    for import in &document.imports {
-        if let LjosImportSource::Path(path) = &import.source
-            && project::is_script(path)
+    let written = document
+        .imports
+        .iter()
+        .filter_map(|import| match &import.source {
+            LjosImportSource::Path(path) if project::is_script(path) => {
+                Some(project.front().import_dir(key, path))
+            }
+            _ => None,
+        });
+    // One a `qmldir` lists is the file's as one it imports by path is, once
+    // its text names it: what the text means by the name is not known yet,
+    // and a module too many is only checked.
+    let text = project.source(key).unwrap_or_default();
+    let listed = Types::new(project.front(), &project.oracle, key)
+        .listed_scripts()
+        .into_iter()
+        .filter(|(name, _)| text.contains(name.as_str()))
+        .map(|(_, script)| script.to_owned());
+    for key in written.chain(listed) {
+        if dialect
+            && let Some(declarations) = erase::declarations_of(&key)
+            && project.declaration(&declarations).is_some()
+            && !keys.contains(&declarations)
         {
-            let key = project.front().import_dir(key, path);
-            if dialect
-                && let Some(declarations) = erase::declarations_of(&key)
-                && project.declaration(&declarations).is_some()
-                && !keys.contains(&declarations)
-            {
-                keys.push(declarations);
-            }
-            let list = if erase::is_module(path) {
-                &mut keys
-            } else {
-                &mut scripts
-            };
-            if !list.contains(&key) {
-                list.push(key);
-            }
+            keys.push(declarations);
+        }
+        let list = if erase::is_module(&key) {
+            &mut keys
+        } else {
+            &mut scripts
+        };
+        if !list.contains(&key) {
+            list.push(key);
         }
     }
     // What a Worker runs is read as an imported module is, and marked to

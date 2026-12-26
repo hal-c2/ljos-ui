@@ -12,6 +12,8 @@ use std::collections::HashMap;
 pub struct Module {
     pub uri: String,
     pub types: Vec<Type>,
+    /// The scripts its `qmldir` lists ([`qmldir_scripts`]).
+    pub scripts: Vec<Type>,
     /// The files the build keeps in the program with the module
     /// (`RESOURCES`), from the directory of what describes it.
     pub resources: Vec<String>,
@@ -131,11 +133,44 @@ pub fn qmldir(text: &str) -> Option<Module> {
     Some(Module {
         uri: uri?,
         types,
+        scripts: qmldir_scripts(text),
         resources: Vec::new(),
         prefix: PREFIX.to_string(),
         native: Vec::new(),
         open,
     })
+}
+
+/// The scripts a `qmldir` lists, each by the name it gives it, whether or
+/// not the `qmldir` names a module: a directory imported by its path has
+/// them too.
+///
+/// ```text
+/// Prices 1.0 prices.js
+/// ```
+///
+/// Of several lines of one name the first counts: versions are not read, and
+/// Qt gives an import without one the first line too.
+pub fn qmldir_scripts(text: &str) -> Vec<Type> {
+    let mut scripts: Vec<Type> = Vec::new();
+    for line in text.lines() {
+        let line = line.split('#').next().unwrap_or(line);
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let ([name, path] | [name, _, path]) = words.as_slice() else {
+            continue;
+        };
+        if matches!(*name, "module" | "singleton" | "internal")
+            || !crate::project::is_script(path)
+            || scripts.iter().any(|script| script.name == *name)
+        {
+            continue;
+        }
+        scripts.push(Type {
+            name: (*name).to_string(),
+            path: (*path).to_string(),
+        });
+    }
+    scripts
 }
 
 /// Whether `path` names a component file: `.qml`, or `.ljos`, Ljós's own
@@ -285,6 +320,7 @@ fn module(arguments: &[String]) -> Option<Module> {
     Some(Module {
         uri: uri?,
         types,
+        scripts: Vec::new(),
         resources,
         prefix,
         native,

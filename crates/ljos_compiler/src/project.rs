@@ -984,9 +984,10 @@ impl<O: TypeOracle> Project<O> {
     }
 
     /// What the `qmldir` file of the directory `dir` (a key, empty for the
-    /// root) says: the types of the module it names. Add the files it names
-    /// first.
+    /// root) says: the scripts it lists, and the types of the module it
+    /// names. Add the files it names first.
     pub fn add_qmldir(&mut self, dir: &str, text: &str) {
+        self.add_listed_scripts(dir, text);
         // A directory import needs no `module` line: a qmldir without one
         // still names the directory's types, which are no longer its files.
         let described = self.module_dirs.insert(dir.to_string())
@@ -995,6 +996,14 @@ impl<O: TypeOracle> Project<O> {
         if described || module {
             self.settle_compat();
         }
+    }
+
+    /// Says which scripts the `qmldir` in `dir` lists, whose text is `text`.
+    fn add_listed_scripts(&mut self, dir: &str, text: &str) {
+        let listed = discover::qmldir_scripts(text).into_iter();
+        let scripts = listed.map(|script| (script.name, join(dir, &script.path)));
+        self.front.set_directory_scripts(dir, scripts);
+        self.callable.get_mut().clear();
     }
 
     /// What to add to the report of a name nothing here has, in a project
@@ -1031,6 +1040,13 @@ impl<O: TypeOracle> Project<O> {
             if self.front.has(file) {
                 self.add_type(&module.uri, &ty.name, file);
             }
+        }
+        // Whether the script was read is asked where one is used: the
+        // import that would tell of one that is not there is not written.
+        for script in &module.scripts {
+            let file = join(dir, &script.path);
+            self.front
+                .add_module_script(&module.uri, &script.name, &file);
         }
         let importers = self.compat_changed(qml_compat::Changed::Module(&module.uri));
         // A file that imports the directory by path read its files as its
@@ -1167,8 +1183,9 @@ impl<O: TypeOracle> Project<O> {
             }
             let qmldir = texts.get(&at("qmldir")).map(String::as_str);
             let cmake = texts.get(&at("CMakeLists.txt")).map(String::as_str);
-            if qmldir.is_some() {
+            if let Some(text) = qmldir {
                 project.module_dirs.insert((*dir).to_owned());
+                project.add_listed_scripts(dir, text);
             }
             for module in described_by(Path::new(dir), qmldir, cmake).0 {
                 found.push(((*dir).to_owned(), PathBuf::from(dir), module));
@@ -1361,7 +1378,11 @@ impl<O: TypeOracle> Project<O> {
             if names.iter().any(|name| name == "qmldir") {
                 self.module_dirs.insert(dir_key.clone());
             }
-            for module in described(dir, names).0 {
+            let qmldir = read_beside(dir, names, "qmldir");
+            if let Some(text) = &qmldir {
+                self.add_listed_scripts(&dir_key, text);
+            }
+            for module in described(dir, names, qmldir.as_deref()).0 {
                 found.push((dir_key.clone(), dir.clone(), module));
             }
         }
@@ -1435,7 +1456,11 @@ impl<O: TypeOracle> Project<O> {
                 if names.iter().any(|name| name == "qmldir") {
                     project.module_dirs.insert(dir_key.clone());
                 }
-                let (described, kept) = described(dir, names);
+                let qmldir = read_beside(dir, names, "qmldir");
+                if let Some(text) = &qmldir {
+                    project.add_listed_scripts(&dir_key, text);
+                }
+                let (described, kept) = described(dir, names, qmldir.as_deref());
                 resources.extend(
                     kept.into_iter()
                         .filter(|file| file.path.is_file())
@@ -1827,7 +1852,8 @@ pub fn root_files(roots: &[&Path]) -> Result<Vec<RootFiles>, (PathBuf, std::io::
             let Some(dir_key) = key_under(root, "", &dir) else {
                 continue;
             };
-            let (modules, files) = described(&dir, &names);
+            let qmldir = read_beside(&dir, &names, "qmldir");
+            let (modules, files) = described(&dir, &names, qmldir.as_deref());
             kept.extend(
                 files
                     .into_iter()
@@ -1916,21 +1942,20 @@ fn addressed(found: &[(String, PathBuf, Module)], counted: &[bool]) -> Vec<(Stri
         .collect()
 }
 
-/// The modules the `qmldir` and `CMakeLists.txt` of `dir` describe, and
-/// the files its `CMakeLists.txt` keeps inside the program.
-fn described(dir: &Path, names: &[String]) -> (Vec<Module>, Vec<Kept>) {
-    let read = |name: &str| {
-        names
-            .iter()
-            .any(|n| n == name)
-            .then(|| std::fs::read_to_string(dir.join(name)).ok())
-            .flatten()
-    };
-    described_by(
-        dir,
-        read("qmldir").as_deref(),
-        read("CMakeLists.txt").as_deref(),
-    )
+/// The text of the file `name` of `dir`, whose files are `names`.
+fn read_beside(dir: &Path, names: &[String], name: &str) -> Option<String> {
+    let is_there = names.iter().any(|n| n == name);
+    is_there
+        .then(|| std::fs::read_to_string(dir.join(name)).ok())
+        .flatten()
+}
+
+/// The modules the `qmldir` of `dir`, whose text is `qmldir`, and its
+/// `CMakeLists.txt` describe, and the files the latter keeps inside the
+/// program.
+fn described(dir: &Path, names: &[String], qmldir: Option<&str>) -> (Vec<Module>, Vec<Kept>) {
+    let cmake = read_beside(dir, names, "CMakeLists.txt");
+    described_by(dir, qmldir, cmake.as_deref())
 }
 
 /// The modules a directory's `qmldir` and `CMakeLists.txt` texts
@@ -1987,7 +2012,8 @@ pub fn described_in(dir: &Path) -> Vec<Module> {
                 .collect()
         })
         .unwrap_or_default();
-    described(dir, &names).0
+    let qmldir = read_beside(dir, &names, "qmldir");
+    described(dir, &names, qmldir.as_deref()).0
 }
 
 /// The mounts of `mounts` an alias of `aliases` names.
@@ -2197,7 +2223,12 @@ impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
                     || tree.is_some_and(|tree| {
                         (tree.modules.iter()).any(|(_, m)| m.uri == uri && !m.native.is_empty())
                     });
-                (front.has_module(uri) && !native).then(|| front.module_type(uri, name).is_some())
+                (front.has_module(uri) && !native).then(|| {
+                    // A script the module lists is what an expression reads
+                    // by the name, before any type.
+                    front.module_type(uri, name).is_some()
+                        || front.module_script(uri, name).is_some()
+                })
             }
             qml_compat::Imported::Dir(path) => {
                 let dir = front.import_dir(self.key, path);
@@ -2228,15 +2259,15 @@ impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
 /// a directory is at the URI's own path from a root (`App/Media` for
 /// `App.Media`), that is where an import path finds the module, and
 /// another directory that names the same URI (a stand-in kept beside the
-/// real one) is not seen. A directory there that describes no QML type
-/// (a module of native code, whose build names only its sources) has
-/// nothing for an import to find, and hides nothing. With no such
+/// real one) is not seen. A directory there that describes no QML type or
+/// script (a module of native code, whose build names only its sources)
+/// has nothing for an import to find, and hides nothing. With no such
 /// directory every description counts.
 fn counted(found: &[(String, PathBuf, Module)], aliases: &Aliases) -> Vec<bool> {
     let home = |uri: &str| uri.replace('.', "/");
     let at_home: HashSet<&str> = found
         .iter()
-        .filter(|(dir, _, m)| *dir == home(&m.uri) && !m.types.is_empty())
+        .filter(|(dir, _, m)| *dir == home(&m.uri) && !(m.types.is_empty() && m.scripts.is_empty()))
         .map(|(_, _, m)| m.uri.as_str())
         .collect();
     let mut real: HashMap<&Path, Option<PathBuf>> = HashMap::new();

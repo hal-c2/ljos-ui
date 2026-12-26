@@ -511,8 +511,8 @@ Feature: JavaScript files imported by name
         function writtenKeys() { return Sub["Kind"]["Large"] }
         function writtenSingleton() { return Q["Application"].name === Qt.application.name }
         function written() { return tried(() => { Button = 1 }).replace(/"/g, "'") }
-        function date() { return typeof Date + " " + tried(() => new Date(5).getTime()) }
-        function map() { return typeof Map + " " + tried(() => new Map([[1, 2]]).get(1)) }
+        function date() { return typeof Date + " " + tried(() => new Date(5).getTime()).split(":")[0] }
+        function map() { return typeof Map + " " + tried(() => new Map([[1, 2]]).get(1)).split(":")[0] }
         """
       And the QML:
         """qml
@@ -580,13 +580,10 @@ Feature: JavaScript files imported by name
         | nothing where a qualifier has no such type       | noMember         | undefined                                       |
         | the error of a write to a type's name            | written          | Error: Invalid write to global property 'Button' |
 
-      # Qt 6.12 gives the type, and new Date() is a TypeError. The importer's
-      # own bindings read the global in Ljós, so its scripts do too.
-      @qt-diverges
-      Examples: A JavaScript global before a type of its name
+      Examples: A type of the importer before the JavaScript global of its name
         | what                                             | function         | out                                             |
-        | Date, with a Date.qml beside the importer        | date             | function 5                                      |
-        | Map, with a Map.qml beside the importer          | map              | function 2                                      |
+        | Date, with a Date.qml beside the importer        | date             | object TypeError                                |
+        | Map, with a Map.qml beside the importer          | map              | object TypeError                                |
 
   Rule: Each importer gives a script its own imports, and only a plain script
 

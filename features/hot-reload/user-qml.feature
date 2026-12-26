@@ -641,6 +641,33 @@ Feature: A shipped application its users change while it runs
       Then the property "by" of "main" is "the user"
       And the application was told of no fault
 
+    Scenario: A user's script runs in the application's files that read it by its name in a `qmldir`
+      Given the file "qmldir":
+        """
+        Calc 1.0 calc.js
+        """
+      And the file "calc.js":
+        """js
+        function by() { return "the application" }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "main"; property string by: Calc.by() }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item { objectName: "root" }
+        """
+      And the user's file "calc.js":
+        """js
+        function by() { return "the user" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "main" is "the user"
+      And the application was told of no fault
+
     Scenario: A user's script that does not parse is told, and what imports it runs as built
       Given the file "calc.js":
         """js

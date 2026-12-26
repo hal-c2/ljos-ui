@@ -208,33 +208,48 @@ pub fn extract(
     // values and its types are TypeScript's to check. The names are known
     // before any declaration's type is written.
     let mut imports = Vec::new();
+    let mut named: Vec<(String, String, _)> = Vec::new();
     for import in &parsed.document.imports {
         if let LjosImportSource::Path(path) = &import.source
-            && crate::script::module::is_module(path)
             && let Some(name) = &import.alias
         {
-            let module = project.front.import_dir(key, path);
-            let line = format!("import * as {} from \"{modules}/{module}\";", name.name);
-            imports.push((line, writer.origin(import.span.start)));
-            writer.namespaces.push(name.name.to_string());
-        } else if let LjosImportSource::Path(path) = &import.source
-            && crate::script::module::is_javascript(path)
-            && let Some(name) = &import.alias
+            let script = project.front.import_dir(key, path);
+            let origin = writer.origin(import.span.start);
+            named.push((name.name.to_string(), script, origin));
+        }
+    }
+    // What a `qmldir` lists is in scope by its name with no import of it. A
+    // global of the name is what this file reads instead.
+    for (name, script) in types.listed_scripts() {
+        if types.listed_script(None, &name) == Some(script)
+            && types.namespace(&name).is_none()
+            && ljos_front::names::global(&name).is_none()
+            && source.contains(name.as_str())
         {
+            named.push((name, script.to_owned(), None));
+        }
+    }
+    for (name, script, origin) in named {
+        let typed = if crate::script::module::is_module(&script) {
+            true
+        } else if crate::script::module::is_javascript(&script) {
             // A JavaScript file is TypeScript's through its declarations.
             // DECISION: one without is `any` to TypeScript, as an untyped
             // import is where it is allowed; the subset refuses each use
             // (`ts-boundary`), so TypeScript need not.
-            let script = project.front.import_dir(key, path);
-            let declared = crate::script::module::declarations_of(&script)
-                .is_some_and(|d| project.declaration(&d).is_some());
-            let line = if declared {
-                writer.namespaces.push(name.name.to_string());
-                format!("import * as {} from \"{modules}/{script}\";", name.name)
-            } else {
-                format!("declare const {}: any;", name.name)
-            };
-            imports.push((line, writer.origin(import.span.start)));
+            crate::script::module::declarations_of(&script)
+                .is_some_and(|d| project.declaration(&d).is_some())
+        } else {
+            continue;
+        };
+        let line = if typed {
+            format!("import * as {name} from \"{modules}/{script}\";")
+        } else {
+            format!("declare const {name}: any;")
+        };
+        imports.push((line, origin));
+        if typed {
+            writer.namespaces.push(name);
         }
     }
     writer.collect_signals(&parsed.document.root);

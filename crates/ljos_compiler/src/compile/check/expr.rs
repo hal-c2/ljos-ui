@@ -1202,12 +1202,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 _ => self.known(name).unwrap_or(local.ty),
             };
         }
+        // A module has no QML scope to have anything of the project's.
+        let shadowed = self.module.is_none() && self.c.types.shadows_global(name);
         match name {
             "undefined" => return Ty::UNDEFINED,
             "NaN" | "Infinity" => return Ty::NUMBER,
             "eval" => return self.forbidden(name, "write the code it would run", id.span),
-            "Symbol" => return self.forbidden(name, SYMBOL_RULE, id.span),
-            "XMLHttpRequest" => return self.forbidden(name, "use `fetch`", id.span),
+            "Symbol" if !shadowed => return self.forbidden(name, SYMBOL_RULE, id.span),
+            "XMLHttpRequest" if !shadowed => {
+                return self.forbidden(name, "use `fetch`", id.span);
+            }
             "arguments" => {
                 return self.forbidden(
                     name,
@@ -1226,9 +1230,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.qt_tr(name, id.span) && builtins::global(name).is_none() {
             return Ty::ERROR;
         }
-        // DECISION: the globals TYPES.md lists are these, whatever QML's
-        // scope has of the name.
-        if let Some(global) = builtins::global(name) {
+        // The globals TYPES.md lists, but where the project's own type or
+        // import of the name comes first, as ljos_front resolves it for the
+        // program: never in a file of Ljós's own API, which is told of the
+        // clash (`Code::GlobalShadow`).
+        if let Some(global) = builtins::global(name)
+            && !shadowed
+        {
             return self.arena.intern(Kind::Global(global));
         }
         // DECISION: `fetch` and its classes are the page's, so a name of
@@ -2427,6 +2435,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .or_else(|| self.arena.object_given(name)),
             Kind::Type(o) => self.type_member(o, name),
             Kind::Namespace(namespace) => {
+                // `S.Prices`, a script the module's `qmldir` lists, is what
+                // an import of its file would be.
+                if let Some(key) = self.c.types.listed_script(Some(&namespace), name) {
+                    return Some(if crate::script::is_module(key) {
+                        match self.module_at(key) {
+                            Some(index) => self.module_value(index),
+                            None => Ty::ERROR,
+                        }
+                    } else {
+                        self.javascript_value(key)
+                    });
+                }
                 let Some(found) = self.c.types.find(&[&namespace, name]) else {
                     // `LjosCore.rgba`: what `Ljos.Core` gives, through the
                     // name the file imports it under.

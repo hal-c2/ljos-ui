@@ -418,7 +418,13 @@ impl Engine {
 
     /// The object `import "path" as Name` is in `file`, for the instance of
     /// it whose context is `ctx`.
-    fn script_in(&self, s: &Scope<'_>, file: &LoadedFile, ctx: ContextId, path: &str) -> JsValue {
+    pub(super) fn script_in(
+        &self,
+        s: &Scope<'_>,
+        file: &LoadedFile,
+        ctx: ContextId,
+        path: &str,
+    ) -> JsValue {
         let Some(script) = file.ir.scripts.iter().find(|sc| sc.path == path) else {
             self.log(
                 LogLevel::Warning,
@@ -458,14 +464,18 @@ impl Engine {
             Some(self.type_face(s, &meta, Some(&file.url), file.is_ljos_ui()))
         };
         let Some(import) = named(name) else {
-            // One of all the types behind an import the script keeps, or
+            // One of all that is behind an import the script keeps, or
             // reads by a name it works out.
             let (alias, ty) = name.split_once('.')?;
-            let types = match &named(alias)?.arg {
-                Arg::Types { types, .. } => &types[..],
-                Arg::Namespace { .. } => &[],
+            let (types, scripts) = match &named(alias)?.arg {
+                Arg::Types { types, scripts, .. } => (&types[..], &scripts[..]),
+                Arg::Namespace { .. } => (&[][..], &[][..]),
                 _ => return None,
             };
+            if let Ok(at) = scripts.binary_search_by(|t| t.name.as_str().cmp(ty)) {
+                let script = self.script_in(s, &file, ctx, &scripts[at].path);
+                return Some(Imported::Value(script));
+            }
             let Ok(at) = types.binary_search_by(|t| t.name.as_str().cmp(ty)) else {
                 let url = crate::loader::join_url(&file.url, &script.path);
                 return self

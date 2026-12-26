@@ -829,6 +829,32 @@ Feature: A program built from a directory carries only what its files reach
         | file         |
         | img/used.png |
 
+    Scenario: A picture named in a script a module's `qmldir` lists is carried
+      Given the file "Shop/qmldir":
+        """
+        module Shop
+        Icons 1.0 icons.js
+        Spare 1.0 spare.js
+        """
+      And the file "Shop/icons.js":
+        """
+        var used = "img/used.png"
+        """
+      And the file "Shop/spare.js":
+        """
+        var unused = "img/unused.png"
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Shop
+        Image { source: Icons.used }
+        """
+      When the project is packed shaken
+      Then the pack carries the files:
+        | file         |
+        | img/used.png |
+
     Scenario: A picture whose path is computed is carried by the pattern its written parts make
       Given the file "Main.qml":
         """qml
@@ -969,6 +995,50 @@ Feature: A program built from a directory carries only what its files reach
       When the packed application runs
       Then the packed application's errors mention "debug: card 10"
 
+    Scenario Outline: A script a module's `qmldir` lists is there for the <where> that reads it
+      Given the file "Shop/qmldir":
+        """
+        module Shop
+        Prices 1.0 prices.js
+        """
+      And the file "Shop/prices.js":
+        """
+        function vat(n) { return n * 2 }
+        """
+      And the file "total.js":
+        """
+        function read(shop) { return shop.Prices.vat(3) }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Shop
+        import Shop as S
+        import "total.js" as Total
+        Item {
+          id: root
+          property int bound: <bound>
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("total", <read>)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "debug: total 6"
+
+      Examples:
+        | where                          | bound           | read            |
+        | binding                        | Prices.vat(3)   | root.bound      |
+        | binding, by the import's name  | S.Prices.vat(3) | root.bound      |
+        | handler                        | 0               | Prices.vat(3)   |
+        | handler, by the import's name  | 0               | S.Prices.vat(3) |
+        | function handed the import     | 0               | Total.read(S)   |
+
     Scenario: An export nothing reads is left out of its module, and the one read stays
       Given the file "Main.qml":
         """qml
@@ -989,6 +1059,31 @@ Feature: A program built from a directory carries only what its files reach
       Then the pack's module "logic.lts" exports "square"
       When the packed application runs
       Then the packed application's errors mention "debug: width 9"
+
+    Scenario Outline: An export nothing reads is left out of a module a `qmldir` lists, read <how>
+      Given the file "Maths/qmldir":
+        """
+        module Maths
+        Logic 1.0 ../logic.lts
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Maths
+        import Maths as M
+        Item { width: <read> }
+        """
+      When the project is packed shaken
+      Then the pack's module "logic.lts" exports "<exports>"
+
+      Examples:
+        | how                         | read                                          | exports      |
+        | by its name                 | Logic.square(3)                               | square       |
+        | by the import's name        | M.Logic.square(3)                             | square       |
+        | by a name in a string       | M.Logic["square"](3)                          | square       |
+        | in brackets                 | (M.Logic).square(3)                           | square       |
+        | both ways                   | Logic.square(3) + M.Logic.cube(3)             | cube, square |
+        | as a whole                  | { const l = M.Logic; return l.square(3) }     | cube, square |
 
     Scenario: An export imported under another name is read
       Given the file "Main.ljos":
