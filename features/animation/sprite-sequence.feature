@@ -80,6 +80,83 @@ Feature: SpriteSequence
       And 300 milliseconds pass
       Then the property "currentSprite" of "seq" is "go"
 
+  Rule: Other sprites while one plays
+
+    Scenario Outline: <act> starts the sequence over with the first sprite
+      Given the sprite sheet "strip.png"
+      And the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          objectName: "root"
+          width: 64; height: 64; color: "black"
+          property string seen: ""
+          component Cut: Sprite { source: "strip.png"; frameCount: 1; frameWidth: 16; frameHeight: 16 }
+          SpriteSequence {
+            id: seq
+            objectName: "seq"
+            width: 64; height: 64
+            interpolate: false
+            Cut { id: a; name: "a" }
+            Cut { id: b; name: "b"; frameX: 16 }
+          }
+          Cut { id: c; name: "c"; frameX: 32 }
+          function act() { <act>; seen = seq.currentSprite }
+        }
+        """
+      When 50 milliseconds pass
+      And the method "jumpTo" of "seq" is called with "b"
+      And 50 milliseconds pass
+      Then the property "currentSprite" of "seq" is "b"
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is "b"
+      When 50 milliseconds pass
+      Then the property "currentSprite" of "seq" is "<plays>"
+      And the pixel at 32, 32 of the window is "<color>"
+
+      Examples:
+        | act                                      | plays | color   |
+        | seq.sprites[1] = c                       | a     | #ff0000 |
+        | seq.sprites[0] = c                       | c     | #0000ff |
+        | seq.sprites.reverse()                    | b     | #00ff00 |
+        | seq.sprites.push(c)                      | a     | #ff0000 |
+        | seq.sprites.unshift(c)                   | c     | #0000ff |
+        | seq.sprites.shift()                      | b     | #00ff00 |
+        | seq.sprites = [c, a]                     | c     | #0000ff |
+        | (seq.running = false, seq.sprites = [c]) | c     | #0000ff |
+
+    Scenario: A sequence that lost its sprites shows nothing until it has one again
+      Given the sprite sheet "strip.png"
+      And the QML:
+        """qml
+        import QtQuick
+        Rectangle {
+          objectName: "root"
+          width: 64; height: 64; color: "black"
+          component Cut: Sprite { source: "strip.png"; frameCount: 1; frameWidth: 16; frameHeight: 16 }
+          SpriteSequence {
+            id: seq
+            objectName: "seq"
+            width: 64; height: 64
+            interpolate: false
+            Cut { name: "a" }
+          }
+          Cut { id: c; name: "c"; frameX: 32 }
+          function empty() { seq.sprites = [] }
+          function fill() { seq.sprites = [c] }
+        }
+        """
+      When 50 milliseconds pass
+      Then the pixel at 32, 32 of the window is "#ff0000"
+      When the method "empty" of "root" is called
+      And 50 milliseconds pass
+      Then the property "currentSprite" of "seq" is "a"
+      And the pixel at 32, 32 of the window is "#000000"
+      When the method "fill" of "root" is called
+      And 50 milliseconds pass
+      Then the property "currentSprite" of "seq" is "c"
+      And the pixel at 32, 32 of the window is "#0000ff"
+
   Rule: A goal
 
     @api-QtQuick.SpriteSequence.goalSprite
@@ -119,13 +196,13 @@ Feature: SpriteSequence
       Then the property "<property>" of "seq" is <value>
 
       Examples:
-        | property       | value |
-        | running        | true  |
-        | interpolate    | true  |
-        | goalSprite     | ""    |
-        | currentSprite  | ""    |
-        | width          | 0     |
-        | implicitWidth  | 0     |
+        | property      | value |
+        | running       | true  |
+        | interpolate   | true  |
+        | goalSprite    | ""    |
+        | currentSprite | ""    |
+        | width         | 0     |
+        | implicitWidth | 0     |
 
     Scenario Outline: A new sprite's <property> is <value>
       Given the QML:
