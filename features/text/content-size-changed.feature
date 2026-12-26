@@ -90,8 +90,8 @@ Feature: A text tells once that its content size changed
       | TextArea |
 
   Scenario Outline: A change while the document is made is told once, shown <shown> then
-    A text not on screen is laid out when a size is read or a frame shows
-    it, which changes nothing any more.
+    A text not on screen is laid out when a size is read or when it comes
+    to be shown, which changes nothing any more.
 
     Given the QML:
       """qml
@@ -119,7 +119,7 @@ Feature: A text tells once that its content size changed
       | true  |
       | false |
 
-  Scenario Outline: The first frame tells of no implicit size again, shown <shown> before
+  Scenario Outline: A text that comes to be shown tells of no implicit size again, shown <shown> before
     Given the QML:
       """qml
       import QtQuick
