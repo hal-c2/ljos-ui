@@ -452,86 +452,163 @@ mod tests {
         ]
     }
 
+    /// Runs `ops` against a model: a binding a resource fault cut short
+    /// keeps its value, is run again (when read) once the wait is over and
+    /// not before, always has a try ahead of it no further off than
+    /// [`LONGEST_WAIT`], and gives its value once there is room.
+    fn runs_again_as_the_model_says(ops: &[Op]) -> Result<(), TestCaseError> {
+        use alloc::rc::Rc;
+
+        use ljos_runtime::{Clock, MAX_TIMER_SLACK, VirtualClock};
+
+        let e = Engine::new();
+        let clock = VirtualClock::new();
+        e.set_clock(Rc::new(clock.clone()));
+        let full = Rc::new(Cell::new(false));
+        let runs = Rc::new(Cell::new(0u32));
+        let g = &e.inner.graph;
+        let (f, r, me) = (full.clone(), runs.clone(), e.clone());
+        // Cut short, it reads nothing: what a binding whose script did
+        // not load does.
+        let b = g
+            .binding(g.root(), Value::Int(0), move |_| {
+                r.set(r.get() + 1);
+                if f.get() {
+                    me.run_again_after(None, &[], &Fault::JsOutOfMemory);
+                    Value::Int(-1)
+                } else {
+                    Value::Int(1)
+                }
+            })
+            .unwrap();
+        let (mut m_full, mut stale, mut value, mut m_runs) = (false, true, 0, 0);
+        // When the try is due, by the waits `Backoff` is tested for above.
+        // Not read off `next_timer_deadline`: that is when the host must
+        // wake at the latest, up to `MAX_TIMER_SLACK` after a timer is due,
+        // and a turn made in between fires it.
+        let (mut m_backoff, mut m_try) = (Backoff::default(), None::<Time>);
+        for (i, op) in ops.iter().enumerate() {
+            match *op {
+                Op::Fill => {
+                    full.set(true);
+                    m_full = true;
+                }
+                Op::Free => {
+                    full.set(false);
+                    m_full = false;
+                }
+                Op::Wait(ms) => {
+                    let to = clock.now() + Duration::from_millis(ms);
+                    clock.set(to);
+                    e.advance_timers(to);
+                    if m_try.is_some_and(|at| at <= to) {
+                        m_try = None;
+                        m_backoff.trying(to);
+                        stale = true;
+                    }
+                }
+                Op::Read => {
+                    let v = g.get(b);
+                    if stale {
+                        m_runs += 1;
+                        value = if m_full { -1 } else { 1 };
+                        stale = false;
+                        if m_full {
+                            let now = clock.now();
+                            m_try = Some(now + m_backoff.fault(now));
+                        }
+                    }
+                    prop_assert_eq!(v, Value::Int(value), "op {}, {:?}", i, op);
+                    prop_assert_eq!(runs.get(), m_runs, "op {}, {:?}", i, op);
+                }
+            }
+            // What a failure here needs to be read by: shrinking may stop
+            // before it dropped the ops that come after the one that failed.
+            let wake = e.next_timer_deadline();
+            let saw = || {
+                let r = e.extension::<RunAgain>();
+                format!(
+                    "after op {i}, {op:?}, at {:?}: the model's try is at {m_try:?}, the \
+                     engine wakes at {wake:?}, with its timer {:?}, {:?} and {} observers \
+                     of the run-again node",
+                    clock.now(),
+                    r.timer.get(),
+                    r.backoff.get(),
+                    r.node.get().map_or(0, |n| g.observers(n).len()),
+                )
+            };
+            match m_try {
+                // Never given up on, never put off past a minute.
+                Some(at) => {
+                    prop_assert!(
+                        wake.is_some_and(|w| at <= w && w <= at + MAX_TIMER_SLACK),
+                        "a binding cut short has no try ahead when it is due, {}",
+                        saw()
+                    );
+                    prop_assert!(
+                        at.saturating_since(clock.now()) <= LONGEST_WAIT,
+                        "a try is too far off, {}",
+                        saw()
+                    );
+                }
+                None => prop_assert!(wake.is_none(), "a try nothing waits for, {}", saw()),
+            }
+        }
+        // Room again: at the next try, it gives its value.
+        full.set(false);
+        if let Some(due) = e.next_timer_deadline() {
+            clock.set(due);
+            e.advance_timers(clock.now());
+        }
+        prop_assert_eq!(g.get(b), Value::Int(1));
+        Ok(())
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(64))]
 
-        /// Run against a model: a binding a resource fault cut short keeps
-        /// its value, is run again (when read) once the wait is over and
-        /// not before, always has a try ahead of it no further off than
-        /// [`LONGEST_WAIT`], and gives its value once there is room.
         #[test]
         fn a_binding_cut_short_runs_again_as_the_model_says(
             ops in proptest::collection::vec(op(), 1..40),
         ) {
-            use alloc::rc::Rc;
+            runs_again_as_the_model_says(&ops)?;
+        }
+    }
 
-            use ljos_runtime::{Clock, VirtualClock};
+    /// A turn the host makes for something else, between when a try is due
+    /// and when the host would have woken for it, makes the try.
+    #[test]
+    fn a_try_is_made_by_any_turn_once_it_is_due() {
+        for ms in 998..=1006 {
+            let ops = [
+                Op::Fill,
+                Op::Read,
+                Op::Wait(0),
+                Op::Read,
+                // The second try is due 1000 ms after the first.
+                Op::Wait(ms),
+                Op::Read,
+            ];
+            if let Err(e) = runs_again_as_the_model_says(&ops) {
+                panic!("a turn {ms} ms after the first try: {e}");
+            }
+        }
+    }
 
-            let e = Engine::new();
-            let clock = VirtualClock::new();
-            e.set_clock(Rc::new(clock.clone()));
-            let full = Rc::new(Cell::new(false));
-            let runs = Rc::new(Cell::new(0u32));
-            let g = &e.inner.graph;
-            let (f, r, me) = (full.clone(), runs.clone(), e.clone());
-            // Cut short, it reads nothing: what a binding whose script did
-            // not load does.
-            let b = g
-                .binding(g.root(), Value::Int(0), move |_| {
-                    r.set(r.get() + 1);
-                    if f.get() {
-                        me.run_again_after(None, &[], &Fault::JsOutOfMemory);
-                        Value::Int(-1)
-                    } else {
-                        Value::Int(1)
-                    }
-                })
-                .unwrap();
-            let (mut m_full, mut stale, mut value, mut m_runs) = (false, true, 0, 0);
-            for op in ops {
-                match op {
-                    Op::Fill => {
-                        full.set(true);
-                        m_full = true;
-                    }
-                    Op::Free => {
-                        full.set(false);
-                        m_full = false;
-                    }
-                    Op::Wait(ms) => {
-                        let to = clock.now() + Duration::from_millis(ms);
-                        let fires = e.next_timer_deadline().is_some_and(|d| d <= to);
-                        clock.set(to);
-                        e.advance_timers(clock.now());
-                        if fires && value == -1 {
-                            stale = true;
-                        }
-                    }
-                    Op::Read => {
-                        let v = g.get(b);
-                        if stale {
-                            m_runs += 1;
-                            value = if m_full { -1 } else { 1 };
-                            stale = false;
-                        }
-                        prop_assert_eq!(v, Value::Int(value));
-                        prop_assert_eq!(runs.get(), m_runs);
-                    }
-                }
-                // Never given up on, never put off past a minute.
-                if value == -1 && !stale {
-                    let due = e.next_timer_deadline();
-                    prop_assert!(due.is_some(), "a binding cut short has no try ahead");
-                    prop_assert!(due.unwrap().saturating_since(clock.now()) <= LONGEST_WAIT);
-                }
+    /// What fails every time is tried a minute apart in the end, by any
+    /// turn made from then on.
+    #[test]
+    fn a_try_is_made_a_minute_after_the_last_at_the_longest() {
+        let mut ops = Vec::from([Op::Fill, Op::Read]);
+        for s in [0, 1, 2, 4, 8, 16, 32, 60, 60] {
+            if s > 0 {
+                ops.extend([Op::Wait(s * 1000 - 1), Op::Read, Op::Wait(1), Op::Read]);
+            } else {
+                ops.extend([Op::Wait(0), Op::Read]);
             }
-            // Room again: at the next try, it gives its value.
-            full.set(false);
-            if let Some(due) = e.next_timer_deadline() {
-                clock.set(due);
-                e.advance_timers(clock.now());
-            }
-            prop_assert_eq!(g.get(b), Value::Int(1));
+        }
+        if let Err(e) = runs_again_as_the_model_says(&ops) {
+            panic!("{e}");
         }
     }
 

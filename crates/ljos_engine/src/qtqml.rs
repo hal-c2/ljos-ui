@@ -1115,7 +1115,10 @@ impl Engine {
     }
 
     /// When [`Engine::advance_timers`] must next run; `None` while nothing
-    /// is scheduled (sleep until input).
+    /// is scheduled (sleep until input). This is the latest a host may wake,
+    /// not when the next timer is due: timers near each other share a wake,
+    /// so one may be due up to [`MAX_TIMER_SLACK`](ljos_runtime::MAX_TIMER_SLACK)
+    /// before it, and a turn made in between fires it.
     pub fn next_timer_deadline(&self) -> Option<Time> {
         // Promise jobs are due at once, and only until they ran.
         if self.has_pending_js_jobs() {
