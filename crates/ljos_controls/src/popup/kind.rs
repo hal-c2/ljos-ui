@@ -12,7 +12,7 @@ use ljos_engine::{Cx, Engine, EngineError, ObjectId, PropIndex};
 use ljos_quick::KeyEvent;
 
 use super::{POPUP, Popup, PopupState, state_of};
-use crate::containers::{content_size, host_append, host_insert, own_size};
+use crate::containers::{content_size, host_append, host_children_append, host_insert, own_size};
 use crate::util::is_a;
 
 /// The kind of a popup.
@@ -58,6 +58,14 @@ impl PopupKind {
             // What is declared in a menu becomes one of its items.
             Self::Menu => crate::menu::append(cx, child),
             _ => host_append(cx, child, POPUP),
+        }
+    }
+
+    /// The same for what is put in its `contentChildren`.
+    pub(super) fn append_child(self, cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+        match self {
+            Self::Menu => crate::menu::append(cx, child),
+            _ => host_children_append(cx, child, POPUP),
         }
     }
 

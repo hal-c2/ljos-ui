@@ -265,7 +265,7 @@ pub struct Popup {
     pub content_item: Option<ObjectId>,
     #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove, replaces)]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = popup_append, insert = popup_insert, remove = popup_remove, replaces)]
+    #[ljos(notify, list, append = popup_children_append, insert = popup_insert, remove = popup_remove, replaces)]
     pub content_children: LjosList,
     /// The item the popup is placed from: the one that declares it until
     /// another is given. Always an item, which the type table says so a
@@ -404,6 +404,10 @@ pub(crate) const POPUP: Host = Host {
 
 fn popup_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     kind_of(cx.engine, cx.this).append(cx, child)
+}
+
+fn popup_children_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
+    kind_of(cx.engine, cx.this).append_child(cx, child)
 }
 
 fn popup_insert(cx: &Cx, child: ObjectId, anchor: ObjectId) -> Result<(), EngineError> {
