@@ -87,9 +87,14 @@ The rest is in `git log`.
   room for one and an error in the others. A script may make a list longer
   (`length = n`) and use `push`, `splice`, `shift`, `unshift` and `sort` where
   Qt lets it, and a write past the end of a native list does nothing.
+  A length over 16,777,216 is a `RangeError`, and a `ButtonGroup` and an
+  `ActionGroup` keep their checked member through `sort`, `reverse`, `splice`
+  and a write to an entry.
   A `list` property of a Rust type must say what it `holds`
-  (`#[ljos(list, holds = "Item")]`), and says `nulls`, `takes_any` or
-  `replaces` where that is so.
+  (`#[ljos(list, holds = "Item")]`, or `"QtQuick.Item"` in a type of another
+  module), and says `nulls`, `takes_any` or `replaces` where that is so.
+- Changing the `sprites` of a `SpriteSequence` starts it over with the first
+  one, as on Qt.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.
