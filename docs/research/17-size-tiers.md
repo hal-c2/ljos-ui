@@ -29,7 +29,7 @@ what keeps it from existing, and how an author picks a point without knowing any
 - **The toolkit grew as fast as shaking cut it.** Picture readers by reach (note 14, S5b) took about
   1.1 MB of symbols out of hello after 2026-12-16, and the engine, Quick and the controls put 1.1 MB back
   in ten days, so the program weighs what it did. The smartwatch, which uses no control, gained 1.4 MB
-  (section 1).
+  and gave back 1.5 when it stopped linking them (section 1).
 - **Dropping the GPU does not make a small program.** It is worth about 7 % of the file (estimated)
   and about 26 MiB of memory (measured, section 2.2). The step from 33 MB to 10 comes from the other
   end: giving the device path a window.
@@ -92,11 +92,16 @@ by 227,261 and `ljos_quick` by 189,129. By module path, the largest part is `ljo
 not yet there. Why it grew is #1999's question.
 
 **The smartwatch grew by 1,396,720 B in the same days,** from 32,130,728, and most of that is the
-controls. It uses none, and it links as much of `ljos_controls` as hello does: 1,552,761 B, where it
-linked 550,025. It uses `Ljos.Design`'s `Motion`, which since `62b79a72a` (2026-12-20) reads
-`Application.styleHints`. `Application` is registered by the controls' part, and a part is kept whole
-(ARCHITECTURE.md §5.5). So a program that reads `Application` links every control, and since that
-commit so does one that uses `Motion`. No build without this was made.
+controls. It uses none, and it linked as much of `ljos_controls` as hello does: 1,552,761 B, where it
+had linked 550,025. It uses `Ljos.Design`'s `Motion`, which since `62b79a72a` (2026-12-20) reads
+`Application.styleHints`. `Application` was registered by the controls' part, and a part is kept whole
+(ARCHITECTURE.md §5.5). So a program that read `Application` linked every control, and since that
+commit so did one that uses `Motion`.
+
+**Built, #2063:** `Application`, `Screen` and the window types are a part of their own, which every
+program has, and the controls come with a control. The smartwatch weighs 32,015,032 B on x86-64, of
+which `ljos_controls` is 694,787, and 28,505,264 B on aarch64 (2026-12-26). The tables of this
+section are of the build before it.
 
 Two things in hello were not expected:
 
@@ -364,14 +369,15 @@ counter, tier app, x86_64 Linux                                     (sizes are m
 | `device` | `examples/smartwatch`, board image | the last measurement + 2 % | no size budget. The heap has one (`bench/baseline/esp32-heap.json`) |
 | `panel`, `compact` | `examples/smartwatch` | set by the first build | no program |
 | `app` | `bench/hello` | the last measurement + 2 % | 33,175,304 B, hello at `dc3b40ccd` |
+| `app`, with no control | `examples/smartwatch` | the same | 32,015,032 B, 2026-12-26 |
 | `full` | the runtime, and each module | the same | no budget |
 
-**No CI job runs any of them.** `bench:size` needs a fat-LTO build, and the few runners are shared by
-everything.
+**The nightly check runs the two of `app`** (`size-budgets` in `ci.yml`, since #2063), and nothing runs
+the others yet. `bench:size` needs a fat-LTO build, and the few runners are shared by everything.
 
-- **DECISION: the budgets run in the nightly check, as steps of one job that already builds there,**
-  and never on a pull request. A break opens the `main-check` issue as any other does. #2017 measures
-  what the steps add before it adds them, and the ones that do not fit run weekly.
+- **DECISION: the budgets run in the nightly check, in one job,** and never on a pull request. A break
+  opens the `main-check` issue as any other does. #2017 adds the other tiers to that job, measures what
+  each adds first, and the ones that do not fit run weekly.
 - `bench:size --from <report> --check` compares without building, so a lane that has built a program
   for another reason can hold it to the budget for nothing.
 - A step that makes a program smaller lowers the budget in the same change.

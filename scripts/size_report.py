@@ -542,9 +542,17 @@ def render_total(report: dict) -> str:
 
 # ---------------------------------------------------------------- budget
 
-# The minimal app's budget. bench:size names its other budgets' own (--cli, --budget).
+# The minimal app's budget. bench:size names its other budgets' own (--app, --cli, --budget).
 UPDATE_WITH = "mise run bench:size --update"
 
+
+def another_programs(report: dict, report_path: str, budget: dict, budget_path: str) -> str | None:
+    """What to say of a report of a program other than the budget's: two applications built for one
+    profile and target differ in nothing else that a budget records."""
+    app, name = budget.get("app"), report.get("name")
+    if app is None or name is None or os.path.basename(app) == name:
+        return None
+    return f"{budget_path} is a budget for {app}, and {report_path} is a report of {name}"
 
 
 def check(report_path: str, budget_path: str, update_with: str = UPDATE_WITH) -> tuple[bool, str]:
@@ -554,6 +562,9 @@ def check(report_path: str, budget_path: str, update_with: str = UPDATE_WITH) ->
     budget = load(budget_path, "budget")
     size = stripped_bytes(report, report_path)
     name = report.get("name", report_path)
+    another = another_programs(report, report_path, budget, budget_path)
+    if another:
+        return False, f"{another}: the two do not compare"
     for key in ("profile", "target"):
         if budget.get(key) is not None and report.get(key) != budget.get(key):
             return False, (
@@ -593,6 +604,9 @@ def update(report_path: str, budget_path: str) -> str:
         if os.path.exists(budget_path):
             raise
         budget = {}
+    another = another_programs(report, report_path, budget, budget_path)
+    if another:
+        raise Failure(f"{another}: change the budget's app by hand if that is meant")
     for key in ("profile", "target"):
         if budget.get(key) is not None and report.get(key) != budget.get(key):
             raise Failure(

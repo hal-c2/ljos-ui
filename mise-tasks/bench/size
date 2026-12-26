@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-#MISE description="What a program weighs: build the minimal app (bench/hello) and two corpus apps (calqlatr's controls, alarms' lists and text input) with `bundle --report` at the small profile, stripped, and print their sizes, sections, what .rodata holds and symbols by crate; --check holds the minimal app to its budget (bench/baseline/size.json, at most 2 % of growth); --cli weighs the ljos command instead, as cargo install builds it, against bench/baseline/cli-size.json"
+#MISE description="What a program weighs: build the minimal app (bench/hello) and two corpus apps (calqlatr's controls, alarms' lists and text input) with `bundle --report` at the small profile, stripped, and print their sizes, sections, what .rodata holds and symbols by crate; --check holds the minimal app and the smartwatch, which has no control, each to its budget (bench/baseline/size.json and smartwatch-size.json, at most 2 % of growth); --cli weighs the ljos command instead, as cargo install builds it, against bench/baseline/cli-size.json"
 #USAGE flag "--cli" help="Weigh the ljos command (release, as mise run install builds it) instead of the applications; with --check or --update, against its own budget"
-#USAGE flag "--check" help="Build the minimal app (or, with --cli, the ljos command) alone and fail if its stripped size grew past what the budget allows"
-#USAGE flag "--update" help="Build the minimal app (or, with --cli, the ljos command) alone and write its stripped size into the budget (say why in the commit)"
-#USAGE flag "--budget <file>" help="The budget (default: bench/baseline/size.json, with --cli bench/baseline/cli-size.json)"
-#USAGE flag "--from <report>" help="Read a size.json a run wrote instead of building: with --check or --update, compare it with the budget or write it there; alone, print it as a table"
+#USAGE flag "--app <name>" help="The application with a budget to weigh: hello (bench/hello, the minimal one) or smartwatch (examples/smartwatch, which has no control)"
+#USAGE flag "--check" help="Build the applications with a budget (or the one --app names or, with --cli, the ljos command) and fail if a stripped size grew past what its budget allows"
+#USAGE flag "--update" help="Build the minimal app (or the one --app names or, with --cli, the ljos command) alone and write its stripped size into its budget (say why in the commit)"
+#USAGE flag "--budget <file>" help="The budget (default: bench/baseline/size.json, with --app smartwatch bench/baseline/smartwatch-size.json, with --cli bench/baseline/cli-size.json)"
+#USAGE flag "--from <report>" help="Read a size.json a run wrote instead of building: with --check or --update, compare it with the budget (the minimal app's, or the one --app or --cli names) or write it there; alone, print it as a table"
 #USAGE flag "--dry" help="Say what would be built and measured, and build nothing"
 set -euo pipefail
 # The runtime benches (bench, bench:egui) measure release builds in a
@@ -15,11 +16,13 @@ set -euo pipefail
 . "$(dirname "$0")/../_lib/env.sh"
 # Not cd'd to the checkout: a budget or a report named on the command line
 # is where the author is (from_asked).
-check=false update=false dry=false cli=false budget="" from=""
+check=false update=false dry=false cli=false app="" budget="" from=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) check=true ;;
     --cli) cli=true ;;
+    --app) app="${2:?--app needs a name}"; shift ;;
+    --app=*) app="${1#*=}" ;;
     --update) update=true ;;
     --dry) dry=true ;;
     --budget) budget="${2:?--budget needs a file}"; shift ;;
@@ -32,11 +35,35 @@ while [ $# -gt 0 ]; do
 done
 [ "$check" = false ] || [ "$update" = false ] ||
   die "$(task_name): --check compares with the budget and --update rewrites it: one or the other"
+[ -z "$app" ] || [ "$cli" = false ] ||
+  die "$(task_name): --app names an application and --cli the ljos command: one or the other"
+# The applications with a budget. The minimal one has a control and a
+# window; the smartwatch has no control, so that what a program links of
+# the controls without one shows (#2063).
+case "$app" in
+  "" | hello | smartwatch) ;;
+  *) die "$(task_name): no application $app has a budget: hello or smartwatch" ;;
+esac
+# --check holds every one to its budget: this task again for each, so that
+# one past its budget does not hide the next.
+if [ "$check" = true ] && [ "$cli" = false ] && [ -z "$app$budget$from" ]; then
+  again=(--check)
+  [ "$dry" = false ] || again+=(--dry)
+  failed=()
+  for each in hello smartwatch; do
+    "$0" --app "$each" "${again[@]}" || failed+=("$each")
+    echo
+  done
+  [ ${#failed[@]} -eq 0 ] || die "$(task_name): the check of ${failed[*]} failed (above)"
+  exit 0
+fi
 asked_budget="$budget"
 if [ -n "$budget" ]; then
   budget="$(from_asked "$budget")"
 elif [ "$cli" = true ]; then
   budget="$ljos_root/bench/baseline/cli-size.json"
+elif [ "$app" = smartwatch ]; then
+  budget="$ljos_root/bench/baseline/smartwatch-size.json"
 else
   budget="$ljos_root/bench/baseline/size.json"
 fi
@@ -45,6 +72,7 @@ tool="$ljos_root/scripts/size_report.py"
 # not the minimal app's.
 update_with="mise run bench:size"
 [ "$cli" = false ] || update_with+=" --cli"
+[ "$app" != smartwatch ] || update_with+=" --app smartwatch"
 update_with+=" --update"
 [ -z "$asked_budget" ] || update_with+=" --budget $(printf '%q' "$budget")"
 verdict=()
@@ -108,10 +136,15 @@ if [ "$cli" = true ]; then
   exit 0
 fi
 
-# The budget is the minimal app's alone: the corpus apps change with the
-# corpus, and say where a change went rather than whether it is allowed.
-apps=("$ljos_root/bench/hello")
-if [ ${#verdict[@]} -eq 0 ]; then
+# The corpus apps have no budget: they change with the corpus, and say
+# where a change went rather than whether it is allowed.
+if [ "$app" = smartwatch ]; then
+  apps=("$ljos_root/examples/smartwatch")
+else
+  apps=("$ljos_root/bench/hello")
+fi
+budgeted="$(basename "${apps[0]}")"
+if [ ${#verdict[@]} -eq 0 ] && [ -z "$app" ]; then
   if [ -d "$ljos_root/corpus/qtdoc/examples" ]; then
     # calqlatr is mostly controls (a pad of buttons in layouts); alarms is
     # a list, a dialog, a text field, a tumbler and switches.
@@ -124,28 +157,28 @@ out="$(checkout_dir bench-size)"
 bundle="$ljos_root/mise-tasks/bundle"
 
 if [ "$dry" = true ]; then
-  for app in "${apps[@]}"; do
-    "$bundle" "$app" --profile small --report --dry --out "$out/$(basename "$app")"
+  for dir in "${apps[@]}"; do
+    "$bundle" "$dir" --profile small --report --dry --out "$out/$(basename "$dir")"
   done
   if [ ${#verdict[@]} -gt 0 ]; then
-    echo "then: python3 scripts/size_report.py ${verdict[*]} $out/hello.size.json --budget $budget"
+    echo "then: python3 scripts/size_report.py ${verdict[*]} $out/$budgeted.size.json --budget $budget"
   fi
   exit 0
 fi
 
 need_python3
 reports=()
-for app in "${apps[@]}"; do
-  name="$(basename "$app")"
-  "$bundle" "$app" --profile small --report --out "$out/$name" ||
+for dir in "${apps[@]}"; do
+  name="$(basename "$dir")"
+  "$bundle" "$dir" --profile small --report --out "$out/$name" ||
     die "$(task_name): $name did not build"
   reports+=("$out/$name.size.json")
   echo
 done
 if [ ${#verdict[@]} -gt 0 ]; then
-  exec python3 -I "$tool" "${verdict[@]}" "$out/hello.size.json" --budget "$budget"
+  exec python3 -I "$tool" "${verdict[@]}" "$out/$budgeted.size.json" --budget "$budget"
 fi
 python3 -I "$tool" table "${reports[@]}"
 echo
 # Said, not enforced: --check is the gate.
-python3 -I "$tool" check "$out/hello.size.json" --budget "$budget" --update-with "$update_with" || true
+python3 -I "$tool" check "$out/$budgeted.size.json" --budget "$budget" --update-with "$update_with" || true
