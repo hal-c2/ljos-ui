@@ -150,10 +150,14 @@ impl Builder<'_> {
             b = b.enumeration(&e.name, &keys);
         }
         for p in &entry.properties {
-            b = match p.kind {
-                PropertyKind::Group => self.group(b, p),
-                _ => b.property(&p.name, p.type_tag(), flags_of(p), p.notify.is_some()),
-            };
+            if p.kind == PropertyKind::Group {
+                b = self.group(b, p);
+                continue;
+            }
+            b = b.property(&p.name, p.type_tag(), flags_of(p), p.notify.is_some());
+            if let Some(name) = &p.notify {
+                b = b.change_signal(name);
+            }
         }
         for s in &entry.signals {
             // A write says it through the property's own change signal.
