@@ -22,8 +22,8 @@ use ljos_syntax::ast::{
     LjosQualifiedName, LjosTypeName,
 };
 use oxc_ast::ast::{
-    Comment, CommentKind, Expression, IdentifierReference, StaticMemberExpression, TSQualifiedName,
-    TSTypeName,
+    Comment, CommentKind, Expression, IdentifierReference, StaticMemberExpression, TSAsExpression,
+    TSQualifiedName, TSTypeName,
 };
 use oxc_ast_visit::{Visit, walk};
 use qt_types::{Module, Type};
@@ -798,6 +798,7 @@ impl Walk<'_> {
             walk: self,
             own: Bindings::of(node),
             kept: Vec::new(),
+            reads_type: false,
         };
         node.visit(&mut script);
         for kept in std::mem::take(&mut script.kept) {
@@ -814,6 +815,9 @@ struct Script<'s, 'w> {
     /// What keeps the file, in the script's order: the walk stops at the
     /// first unless asked for every reason ([`Walk::no`]).
     kept: Vec<Kept>,
+    /// Whether the name being visited is one the running script reads, and
+    /// not only the type a parameter or a variable says it has.
+    reads_type: bool,
 }
 
 impl Script<'_, '_> {
@@ -831,6 +835,16 @@ impl Script<'_, '_> {
             return false;
         }
         let qualifier_name = qualifier.name.clone();
+        if self.reads_type && name.starts_with(|c: char| c.is_ascii_lowercase()) {
+            self.keep(
+                Aliased::ValueType {
+                    qualifier: qualifier_name,
+                    name: name.to_owned(),
+                },
+                q.span.start,
+            );
+            return true;
+        }
         let Some(ty) = qualifier.ty(name) else {
             self.keep(
                 Aliased::NotAType {
@@ -860,12 +874,24 @@ impl Script<'_, '_> {
 
 impl<'a> Visit<'a> for Script<'_, '_> {
     fn visit_static_member_expression(&mut self, it: &StaticMemberExpression<'a>) {
-        if let Expression::Identifier(q) = &it.object
-            && self.qualified(q, &it.property.name, it.property.span.start)
-        {
-            return;
+        if let Expression::Identifier(q) = &it.object {
+            let around = std::mem::replace(&mut self.reads_type, true);
+            let done = self.qualified(q, &it.property.name, it.property.span.start);
+            self.reads_type = around;
+            if done {
+                return;
+            }
         }
         walk::walk_static_member_expression(self, it);
+    }
+
+    /// The type of a cast is one the running program reads. The type a
+    /// parameter says it has is not.
+    fn visit_ts_as_expression(&mut self, it: &TSAsExpression<'a>) {
+        self.visit_expression(&it.expression);
+        let around = std::mem::replace(&mut self.reads_type, true);
+        self.visit_ts_type(&it.type_annotation);
+        self.reads_type = around;
     }
 
     fn visit_ts_qualified_name(&mut self, it: &TSQualifiedName<'a>) {

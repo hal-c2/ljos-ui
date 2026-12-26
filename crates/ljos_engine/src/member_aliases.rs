@@ -127,7 +127,7 @@ impl Engine {
     }
 
     /// The type of `obj`'s `prop`, which has a member `member`.
-    fn check_member(
+    pub(crate) fn check_member(
         &self,
         obj: ObjectId,
         prop: PropIndex,
@@ -168,7 +168,7 @@ impl Engine {
 
     /// The value of `obj`'s `prop` that a write of one member changes:
     /// under a cover ([`Engine::push_cover`]) not the one that shows.
-    fn value_written_on(&self, obj: ObjectId, prop: PropIndex) -> Value {
+    pub(crate) fn value_written_on(&self, obj: ObjectId, prop: PropIndex) -> Value {
         let node = self.node_if_any(obj, prop);
         let covered = node.is_some_and(|n| self.inner.graph.is_covered(n));
         let under = covered.then(|| {

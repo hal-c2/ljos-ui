@@ -33,7 +33,7 @@ use crate::value::{GivenMembers, Value};
 
 /// How many properties are noted before those whose binding is gone are
 /// first swept out.
-const FIRST_SWEEP: usize = 64;
+pub(crate) const FIRST_SWEEP: usize = 64;
 
 /// How many bindings one run of a value may give its members before what
 /// they still give each other waits for the next.
@@ -49,6 +49,8 @@ pub(crate) enum Give {
     Code(Code),
     /// Through an alias of the member, or `Qt.binding`.
     Fn(Rc<RefCell<BindingFn>>),
+    /// What a state gives it for a while, and where that is written.
+    Lent(Rc<RefCell<BindingFn>>, Rc<str>),
 }
 
 /// What the members are put on.
@@ -78,7 +80,7 @@ impl Start {
     }
 }
 
-struct Bound {
+pub(crate) struct Bound {
     /// Which it is among all the property has had.
     id: u32,
     name: Atom,
@@ -188,6 +190,28 @@ fn own_name<'n>(ty: &TypeTag, name: &'n str) -> &'n str {
     }
 }
 
+/// What a member had of its own when another took its place for a while
+/// (`lent_members.rs`).
+pub(crate) enum Own {
+    Given(Value),
+    Bound(Bound),
+    /// Nothing: it was the whole binding's, which gave it this.
+    OfWhole(Value),
+}
+
+impl Own {
+    /// Whether it is what `by` gives, lent to the member before.
+    pub(crate) fn is_by(&self, by: &Rc<RefCell<BindingFn>>) -> bool {
+        matches!(self, Own::Bound(b) if b.is_by(by))
+    }
+}
+
+impl Bound {
+    fn is_by(&self, by: &Rc<RefCell<BindingFn>>) -> bool {
+        matches!(&self.give, Give::Lent(f, _) if Rc::ptr_eq(f, by))
+    }
+}
+
 pub(crate) type SharedMembers = Rc<RefCell<ValueMembers>>;
 type WeakMembers = Weak<RefCell<ValueMembers>>;
 
@@ -234,16 +258,8 @@ impl ValueMembers {
         if let Some(at) = self.bound.iter().position(|b| b.name == name) {
             last = self.bound.remove(at).last.or(last);
         }
-        let id = self.next_id;
-        self.next_id = id.wrapping_add(1);
-        self.bound.push(Bound {
-            id,
-            name: Atom::new(name),
-            give,
-            last,
-            refused: None,
-            ran: false,
-        });
+        let bound = self.binding(name, give);
+        self.bound.push(Bound { last, ..bound });
     }
 
     fn given(&self) -> Given {
@@ -272,6 +288,80 @@ impl ValueMembers {
         }
     }
 
+    /// `give` as the member `name` has it for its own.
+    fn binding(&mut self, name: &str, give: Give) -> Bound {
+        let id = self.next_id;
+        self.next_id = id.wrapping_add(1);
+        Bound {
+            id,
+            name: Atom::new(own_name(&self.ty, name)),
+            give,
+            last: None,
+            refused: None,
+            ran: false,
+        }
+    }
+
+    /// The member `name` is what `give` gives, in the place of what it has
+    /// of its own, which is the caller's to keep. It shows `shown` now, and
+    /// stays that until `give` gives a value it takes.
+    pub(crate) fn lend(&mut self, name: &str, give: Give, shown: Value) -> Own {
+        let own = self.take(name, &shown);
+        let bound = self.binding(name, give);
+        self.bound.push(Bound {
+            last: Some(shown),
+            ..bound
+        });
+        own
+    }
+
+    /// Whether the member `name` is lent to `by`, and nothing has taken it
+    /// from that since.
+    pub(crate) fn is_lent_to(&self, name: &str, by: &Rc<RefCell<BindingFn>>) -> bool {
+        let name = own_name(&self.ty, name);
+        self.bound.iter().any(|b| b.name == name && b.is_by(by))
+    }
+
+    /// Whether the member `name` follows anything of its own.
+    pub(crate) fn binds(&self, name: &str) -> bool {
+        let name = own_name(&self.ty, name);
+        self.bound.iter().any(|b| b.name == name)
+    }
+
+    /// Takes out what the member `name`, which shows `shown`, has of its
+    /// own.
+    fn take(&mut self, name: &str, shown: &Value) -> Own {
+        self.going.edited = true;
+        let name = own_name(&self.ty, name);
+        if let Some(at) = self.bound.iter().position(|b| b.name == name) {
+            return Own::Bound(self.bound.remove(at));
+        }
+        match &self.start {
+            Start::Value(v) => {
+                let own = v.clone().into_value().member(name);
+                Own::Given(own.unwrap_or(Value::Undefined))
+            }
+            Start::Whole(_) => match self.fixed.iter().position(|(n, _)| *n == name) {
+                Some(at) => Own::Given(self.fixed.remove(at).1),
+                None => Own::OfWhole(shown.clone()),
+            },
+        }
+    }
+
+    /// The member `name` has `own` for its own again.
+    pub(crate) fn put_back(&mut self, name: &str, own: Own) {
+        let whole = matches!(self.start, Start::Whole(_));
+        match own {
+            Own::Given(v) => self.fix(name, v),
+            Own::OfWhole(v) if !whole => self.fix(name, v),
+            Own::OfWhole(_) => self.clear(name),
+            Own::Bound(b) => {
+                self.clear(name);
+                self.bound.push(Bound { ran: false, ..b });
+            }
+        }
+    }
+
     /// The value as its last run left it, which nothing shows under a
     /// cover. None where the whole has given none yet.
     pub(crate) fn stands(&self) -> Option<GivenMembers> {
@@ -291,6 +381,13 @@ impl ValueMembers {
             v.give(&self.ty, name, last);
         }
         v
+    }
+
+    fn clear(&mut self, name: &str) {
+        self.going.edited = true;
+        let name = own_name(&self.ty, name);
+        self.fixed.retain(|(n, _)| *n != name);
+        self.bound.retain(|b| b.name != name);
     }
 
     /// What was bound whole is `v` from now on; the bound members stay.
@@ -423,7 +520,7 @@ impl ValueMembers {
                 let (i, expr) = code.get();
                 e.eval_expr(&i, expr, &TypeTag::Var, &[])
             }
-            Give::Fn(f) => f.try_borrow_mut().ok().and_then(|mut f| (*f)(e)),
+            Give::Fn(f) | Give::Lent(f, _) => f.try_borrow_mut().ok().and_then(|mut f| (*f)(e)),
         };
         let mv = mv.map(|mv| e.plain_member(ty, &name, &mv));
         let read_it = e.graph().take_self_read();
@@ -480,6 +577,7 @@ impl ValueMembers {
             let place = match &give {
                 Give::Code(code) => bound_at(code),
                 Give::Fn(_) => e.binding_place(obj, prop),
+                Give::Lent(_, at) => Some(at.to_string()),
             };
             let msg = match place {
                 Some(at) => format!("{at}: {why}"),
@@ -534,7 +632,7 @@ impl ValueMembers {
 }
 
 /// A property, and the override of it where it is not its own layer.
-type LayerOf = (ObjectId, PropIndex, Option<OverrideId>);
+pub(crate) type LayerOf = (ObjectId, PropIndex, Option<OverrideId>);
 
 /// The members of each property that has some bound, and of each override
 /// of it that has: what is given while a state is on goes on the state's
@@ -642,6 +740,33 @@ impl Engine {
         self.own_members_bound(obj, prop)
             .map(|members| members.borrow().given())
             .unwrap_or_default()
+    }
+
+    /// [`Engine::members_bound`] for the property's own layer, whatever is
+    /// over it.
+    pub(crate) fn members_under(&self, obj: ObjectId, prop: PropIndex) -> Option<SharedMembers> {
+        self.members_on((obj, prop, None))
+    }
+
+    /// [`Engine::members_bound`] for the layer `at`, whatever is over it.
+    pub(crate) fn members_on(&self, at: LayerOf) -> Option<SharedMembers> {
+        let (obj, prop, over) = at;
+        if over.is_none() && !self.base_is_bound(obj, prop) {
+            return None;
+        }
+        let node = self.node_if_any(obj, prop)?;
+        let members = self
+            .extension::<BoundMembers>()
+            .of
+            .borrow()
+            .get(&at)?
+            .upgrade()?;
+        // As in `members_bound`.
+        let g = &self.inner.graph;
+        let replaced = members.borrow().going.on
+            && g.written_override(node) == over
+            && !g.written_is_running(node);
+        (!replaced).then_some(members)
     }
 
     /// The override `id` let go of `at`: members bound over its value go
@@ -763,7 +888,7 @@ impl Engine {
                 own.insert(RefCell::new(ValueMembers::new(ty.clone(), start)))
             }
         };
-        let (gave, first) = self.give_members(inst, obj, m, path, &ty, members);
+        let (gave, first) = self.give_members(inst, (obj, prop), m, path, &ty, members);
         if !gave && whole.is_none() {
             return true;
         }
@@ -815,7 +940,7 @@ impl Engine {
     fn give_members<'m>(
         &self,
         inst: &Rc<Instance>,
-        obj: ObjectId,
+        (obj, prop): (ObjectId, PropIndex),
         m: &'m Members,
         path: &[ljos_ir::Text],
         ty: &TypeTag,
@@ -843,7 +968,9 @@ impl Engine {
                     continue;
                 }
                 gave = true;
-                members.borrow_mut().fix(&a.name, v);
+                if let Some(own) = self.give_lent(obj, prop, &a.name, Own::Given(v)) {
+                    members.borrow_mut().put_back(&a.name, own);
+                }
             } else {
                 self.no_member(inst, a.span, path, ty, &a.name);
             }
@@ -852,7 +979,12 @@ impl Engine {
         for pb in &m.bindings {
             if Value::has_member(ty, &pb.name) {
                 let code = self.reload_code(inst, pb.expr);
-                members.borrow_mut().follow(&pb.name, Give::Code(code));
+                if self.is_lent(obj, prop, &pb.name) {
+                    let own = members.borrow_mut().binding(&pb.name, Give::Code(code));
+                    self.give_lent(obj, prop, &pb.name, Own::Bound(own));
+                } else {
+                    members.borrow_mut().follow(&pb.name, Give::Code(code));
+                }
                 first.get_or_insert(pb);
             } else {
                 let b = inst.file.ir.expr(pb.expr);

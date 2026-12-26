@@ -241,6 +241,20 @@ fn a_member_of_qt_does_not_hide_another() {
     assert_eq!(reasons[1].at, source.find("Qt.application").unwrap());
 }
 
+/// `rect` is a type to the scripts of such a file, and a function of
+/// Ljós's API in any other.
+#[test]
+fn a_file_whose_scripts_name_the_value_types_is_kept() {
+    let source = "pragma ValueTypeBehavior: Addressable\nimport QtQuick\nItem { property var a: 1 as rect }\n";
+    let reasons = reasons(source, None, &no_locals);
+    assert!(
+        reasons
+            .iter()
+            .any(|reason| matches!(reason.cause, Cause::ValueTypesNamed)),
+        "{reasons:?}"
+    );
+}
+
 /// An inline component, an object a property holds and the objects of a
 /// list are read as the other objects are: a type the pass cannot read is
 /// a reason, and what is inside it is read on.

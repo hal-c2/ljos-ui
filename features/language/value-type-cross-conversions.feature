@@ -46,6 +46,29 @@ Feature: What a value type makes of a value of another type
       | color    | ({})                      | {'r':0,'g':0,'b':0,'a':1,'hsvHue':0,'hsvSaturation':0,'hsvValue':0,'hslHue':0,'hslSaturation':0,'hslLightness':0,'valid':false} |
       | color    | Qt.size(1, 2)             | {'r':0,'g':0,'b':0,'a':1,'hsvHue':0,'hsvSaturation':0,'hsvValue':0,'hslHue':0,'hslSaturation':0,'hslLightness':0,'valid':false} |
 
+  Scenario Outline: A <type> given an object <how> takes the parts it has
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property var o: (<object>)
+        property <type> v: <given>
+        property string seen: String(v)
+      }
+      """
+    Then the property "seen" of "root" is "<seen>"
+    And the log has no warning matching "assign"
+
+    Examples:
+      | type     | how             | object             | given        | seen                |
+      | point    | written out     | null               | ({ x: 7 })   | QPointF(7, 0)       |
+      | point    | a variable has  | { x: 7, y: 8 }     | o            | QPointF(7, 8)       |
+      | point    | a member has    | { p: { y: 8 } }    | o.p          | QPointF(0, 8)       |
+      | size     | a variable has  | { width: 7 }       | o            | QSizeF(7, -1)       |
+      | rect     | a variable has  | { x: 7, width: 3 } | o            | QRectF(7, 0, 3, 0)  |
+      | vector2d | a variable has  | { x: 7 }           | o            | QVector2D(7, 0)     |
+
   Scenario Outline: A <type> given <value> is its empty value and warned about
     Given the QML:
       """qml

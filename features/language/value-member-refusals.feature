@@ -539,6 +539,30 @@ Feature: What a member of a value does not take leaves it as it was
       Then the property "is" of "root" is "#ff0000"
       And the log has a warning matching ":7:.*Cannot assign JavaScript function to value-type property"
 
+    Scenario: A script file gives a member of a property of the file that imports it a function
+      Given the file "names.js":
+        """js
+        function write() { face.pixelSize = () => 1 }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "names.js" as Names
+        Item {
+          objectName: "root"
+          property font face
+          face.pixelSize: 11
+          property int is: face.pixelSize
+          property string said
+          property bool go
+          // What is thrown is a text on Qt and an Error on Ljós.
+          onGoChanged: try { Names.write() } catch (e) { said = e.message ?? e }
+        }
+        """
+      When the property "go" of "root" is set to true
+      Then the property "said" of "root" is "Cannot assign JavaScript function to value-type property"
+      And the property "is" of "root" is 11
+
     Scenario: A value of a script's own, and one in a var, make a number of a function
       Given the QML:
         """qml

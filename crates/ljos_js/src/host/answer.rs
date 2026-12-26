@@ -88,6 +88,29 @@ unsafe fn slot(
     }
 }
 
+/// The property `atom` is of `v` to the running script, if `v` is a wrapper
+/// and it is one. An error is pending as [`slot`] says.
+///
+/// # Safety
+/// A live context, and `class` is the wrapper class of its runtime.
+pub(super) unsafe fn property(
+    ctx: *mut qjs::JSContext,
+    class: qjs::JSClassID,
+    v: qjs::JSValue,
+    atom: qjs::JSAtom,
+) -> Result<Option<u32>, ()> {
+    // SAFETY: as the caller's; what is of the class is a wrapper.
+    unsafe {
+        if qjs::JS_GetOpaque(v, class).is_null() {
+            return Ok(None);
+        }
+        Ok(match slot(ctx, v, atom)? {
+            Some((Slot::Prop { prop, .. }, _)) => Some(prop),
+            _ => None,
+        })
+    }
+}
+
 /// What the wrapper `obj` holds.
 ///
 /// # Safety
