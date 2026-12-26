@@ -165,6 +165,8 @@ impl Repeater3D {
         let me = cx.this;
         let delegates = Delegates::new(me, Rc::new(Host(me)), RemovalOrder::LastToFirst);
         cx.with_mut::<Repeater3D, _>(|r| r.delegates = Some(delegates.clone()))?;
+        cx.engine
+            .warn_if_read_back(me, Repeater3D::MODEL.index, Repeater3D::COUNT.index);
         let seen = ModelSeen::default();
         cx.engine.effect_in(me, move |e| {
             let model = e.get(me, Repeater3D::MODEL).unwrap_or_default();

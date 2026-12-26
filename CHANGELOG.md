@@ -423,6 +423,11 @@ The rest is in `git log`.
   model is another one, and no longer a `bool`. A view makes the delegates
   in `Fresh::remake`. `ljos_reactive`: `Diagnostic::RerunLimit` has
   `changed`, the sources that kept running the node.
+- A `model` whose binding reads the view's own count is reported as a
+  binding loop also when the rows settle at once (`model: count`,
+  `model: Math.max(count, 2)`), as on Qt: in a Repeater, Repeater3D,
+  ListView, GridView, ComboBox and SearchField. The rows are the same as
+  before. Keep the number of rows in a property of its own.
 - `ljos_engine`: `Engine::list_push`, and a write of a whole list with
   `write_internal` or `write_derived`, no longer put an item in the
   `children` of one that is not its visual parent. A push is refused with
