@@ -182,7 +182,7 @@ impl Projective {
 
 /// The base of the transforms an item lists. Qt does not name it in QML.
 #[derive(Debug, Default, LjosObject)]
-#[ljos(name = "Transform")]
+#[ljos(module = "QtQuick", name = "Transform")]
 pub struct Transform {
     #[ljos(base)]
     pub object: QtObject,

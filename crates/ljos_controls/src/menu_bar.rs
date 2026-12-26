@@ -211,7 +211,7 @@ pub struct MenuBar {
     pub control: Control,
     #[ljos(notify, list, append = bar_append, holds = "QtObject")]
     pub content_data: LjosList,
-    #[ljos(notify, list, append = bar_append, holds = "Item")]
+    #[ljos(notify, list, append = bar_append, holds = "QtQuick.Item")]
     pub content_children: LjosList,
     /// How many items the bar has.
     #[ljos(notify, readonly)]

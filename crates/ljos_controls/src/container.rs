@@ -69,7 +69,7 @@ pub struct Container {
         append = container_append,
         insert = container_insert,
         remove = container_child_remove,
-        holds = "Item"
+        holds = "QtQuick.Item"
     )]
     pub content_children: LjosList,
     /// The items as a model: an `ObjectModel`, for a view to show.

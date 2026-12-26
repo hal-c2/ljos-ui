@@ -280,7 +280,7 @@ pub struct Popup {
         insert = popup_insert,
         remove = popup_remove,
         replaces,
-        holds = "Item"
+        holds = "QtQuick.Item"
     )]
     pub content_children: LjosList,
     /// The item the popup is placed from: the one that declares it until

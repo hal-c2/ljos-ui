@@ -1549,7 +1549,7 @@ pub struct ApplicationWindow {
         insert = window_insert,
         remove = window_remove,
         replaces,
-        holds = "Item"
+        holds = "QtQuick.Item"
     )]
     pub content_children: LjosList,
 }

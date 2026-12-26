@@ -69,6 +69,34 @@ Feature: The list of a native type holds objects of its type
         | ButtonGroup         | buttons           | Button          | QQuickAbstractButton    | [] [] [] [] [] [it] |
         | ActionGroup         | actions           | Action          | QQuickAction            | [] [] [] [] [] [it] |
 
+    @api-Qt.labs.platform.MenuBar.menus
+    Scenario: A type of the same name in another module is another type
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        import Qt.labs.platform as P
+        Item {
+          id: root
+          objectName: "root"
+          property string seen: ""
+          P.MenuBar { id: bar }
+          Menu { id: other }
+          P.Menu { id: own }
+          function act() {
+            for (const given of [[other], [own]]) {
+              bar.menus = given
+              seen += Array.from(bar.menus, m => m === own ? "own" : "other").join("") + " "
+            }
+            bar.menus.push(other)
+            seen += bar.menus.length
+          }
+        }
+        """
+      When the method "act" of "root" is called
+      Then the property "seen" of "root" is " own 1"
+      And the log has 2 warnings matching "Cannot append .* to a QML list of QQuickLabsPlatformMenu\*"
+
     Scenario Outline: <type>.<list> takes any object, and <null>
       Given the QML:
         """qml

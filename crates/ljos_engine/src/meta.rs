@@ -338,6 +338,9 @@ pub struct PropertyInfo {
     /// For the list a native type keeps, the type of its entries: an object
     /// of another type is not let in, and `QtObject` is any.
     pub holds: Option<Atom>,
+    /// The module that type is in, `None` for a type of no module: a list
+    /// takes no object of a type of the same name in another one.
+    pub holds_in: Option<Atom>,
     /// What is told when the property is given a value, a binding or an
     /// override.
     pub given: Option<GivenHook>,
@@ -843,6 +846,18 @@ impl MetaObject {
         self.chain().any(|m| m.is_called(name))
     }
 
+    /// Whether this type is, or derives from, the native type `name` of
+    /// `module`. A type a document declares, and one of another module, may
+    /// be called the same and is not it.
+    pub(crate) fn is_native_type(&self, module: Option<&Atom>, name: &Atom) -> bool {
+        self.chain().any(|m| {
+            m.native.is_some()
+                && m.declared.is_none()
+                && m.name == *name
+                && m.module.as_ref() == module
+        })
+    }
+
     /// Whether QML calls this type `name`. A type written in `Name.ui.qml`
     /// keeps `Name.ui` as its class name, as Qt's does, and is `Name` to
     /// the files that use it.
@@ -1262,6 +1277,7 @@ impl MetaBuilder {
             list_field: None,
             reset: None,
             holds: None,
+            holds_in: None,
             given: None,
             change: None,
         }));
@@ -1513,11 +1529,17 @@ impl MetaBuilder {
     }
 
     /// Says what class of object the property just added is described as
-    /// holding, and for a list lets in ([`PropertyInfo::holds`]).
+    /// holding, and for a list lets in ([`PropertyInfo::holds`]): a type of
+    /// the module this one is in, or `Module.Name` of another.
     #[inline(never)]
     pub fn holds(mut self, class: &str) -> Self {
+        let (module, name) = match class.rsplit_once('.') {
+            Some((module, name)) => (Some(Atom::intern(module)), name),
+            None => (self.meta.module.clone(), class),
+        };
         if let Some(p) = self.last_property() {
-            p.holds = Some(Atom::intern(class));
+            p.holds = Some(Atom::intern(name));
+            p.holds_in = module;
         }
         self
     }
