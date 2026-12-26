@@ -1,6 +1,36 @@
 //! What a document's pragmas say, for the tools that act on them.
 
-use crate::ast::LjosDocument;
+use crate::{Diagnostic, ast::LjosDocument};
+
+/// The errors of a document that says one behavior in two pragmas, at each
+/// after the first.
+pub(crate) fn said_again(document: &LjosDocument<'_>) -> Vec<Diagnostic> {
+    // Qt 6.11: such a file is refused, also where both say the same. Two
+    // lines of any other pragma (`Translator`, `Strict`) load.
+    let behavior = |name: &str| match name {
+        "ComponentBehavior" => Some("component behavior"),
+        "FunctionSignatureBehavior" => Some("function signature behavior"),
+        "ListPropertyAssignBehavior" => Some("list property assign behavior"),
+        "NativeMethodBehavior" => Some("native method behavior"),
+        "ValueTypeBehavior" => Some("value type behavior"),
+        _ => None,
+    };
+    let pragmas = &document.pragmas;
+    pragmas
+        .iter()
+        .enumerate()
+        .filter(|(at, pragma)| {
+            pragmas[..*at]
+                .iter()
+                .any(|before| before.name == pragma.name)
+        })
+        .filter_map(|(_, pragma)| {
+            let what = behavior(pragma.name)?;
+            let message = format!("Multiple {what} pragmas found");
+            Some(Diagnostic::new(message, pragma.span))
+        })
+        .collect()
+}
 
 /// Whether `document` has the pragma `name` with the value `value`: a name
 /// or a string (`ComponentBehavior: Bound`, `ComponentBehavior: "Bound"`).
@@ -17,9 +47,12 @@ pub fn pragma_says(document: &LjosDocument<'_>, name: &str, value: &str) -> bool
 /// takes back (`Addressable` and `Inaddressable` of `ValueTypeBehavior`).
 pub fn pragma_sets(document: &LjosDocument<'_>, name: &str, on: &str, off: &str) -> bool {
     // Qt 6.11: the later of the two counts, whatever else the list says.
-    let pragma = document.pragmas.iter().find(|pragma| pragma.name == name);
-    let mut said = pragma.into_iter().flat_map(|pragma| &pragma.values);
-    said.rfind(|value| value.text == on || value.text == off)
+    document
+        .pragmas
+        .iter()
+        .filter(|pragma| pragma.name == name)
+        .flat_map(|pragma| &pragma.values)
+        .rfind(|value| value.text == on || value.text == off)
         .is_some_and(|value| value.text == on)
 }
 

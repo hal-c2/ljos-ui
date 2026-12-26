@@ -232,6 +232,7 @@ fn parse_first<'a>(
         Scripts::Typed => parser.parse_typed_qml(),
     };
     imports::lower(&mut parsed.document);
+    let again = pragmas::said_again(&parsed.document);
     (
         Parsed {
             document: parsed.document,
@@ -240,6 +241,7 @@ fn parse_first<'a>(
                 .diagnostics
                 .into_iter()
                 .map(Diagnostic::from)
+                .chain(again)
                 .collect(),
             panicked: parsed.panicked,
         },

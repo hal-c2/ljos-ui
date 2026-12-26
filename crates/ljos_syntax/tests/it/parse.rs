@@ -184,6 +184,45 @@ fn what_the_pragmas_say() {
     }
 }
 
+/// Qt refuses a second pragma of the same behavior, whatever the two say.
+#[test]
+fn a_behavior_is_said_in_one_pragma() {
+    let allocator = Allocator::default();
+    for (behavior, first, second) in [
+        ("ValueTypeBehavior", "Addressable", "Inaddressable"),
+        ("ValueTypeBehavior", "Inaddressable", "Addressable"),
+        ("ValueTypeBehavior", "Copy", "Addressable"),
+        ("ValueTypeBehavior", "Addressable", "Addressable"),
+        ("ComponentBehavior", "Unbound", "Bound"),
+        ("FunctionSignatureBehavior", "Ignored", "Enforced"),
+        ("ListPropertyAssignBehavior", "Append", "Replace"),
+        (
+            "NativeMethodBehavior",
+            "AcceptThisObject",
+            "RejectThisObject",
+        ),
+    ] {
+        let source = format!(
+            "pragma {behavior}: {first}\npragma Strict\npragma {behavior}: {second}\nItem {{}}\n"
+        );
+        let parsed = ljos_syntax::parse(&allocator, &source);
+        let [error] = parsed.diagnostics.as_slice() else {
+            panic!("{source}: {:?}", parsed.diagnostics);
+        };
+        assert_eq!(error.position(&source), (3, 1), "{source}");
+        assert!(error.message.starts_with("Multiple "), "{error}");
+        assert_eq!(parsed.document.pragmas.len(), 3, "{source}");
+    }
+    for twice in [
+        "pragma Strict\npragma Strict",
+        "pragma Singleton\npragma Singleton",
+        "pragma Translator: A\npragma Translator: A",
+        "pragma ComponentBehavior: Bound\npragma ValueTypeBehavior: Copy",
+    ] {
+        parse(&allocator, &format!("{twice}\nItem {{}}\n"));
+    }
+}
+
 #[test]
 fn a_string_of_a_pragma_over_two_lines_is_a_literal() {
     let allocator = Allocator::default();
