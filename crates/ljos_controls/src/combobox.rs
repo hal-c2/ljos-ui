@@ -31,7 +31,7 @@ use std::sync::Arc;
 use ljos_a11y::NodeData;
 use ljos_engine::{
     Atom, ConnectionId, Cx, DelegateSource, Engine, EngineError, Font, LjosObject, LjosType,
-    MetaRef, ModelChange, ObjectId, PropIndex, Value, WriteKind, ljos_impl,
+    MetaRef, ModelChange, ObjectId, PropIndex, TextMatch, Value, WriteKind, ljos_impl,
 };
 use ljos_quick::flickable::{WheelItem, register_wheel_item};
 use ljos_quick::focus::{
@@ -55,18 +55,6 @@ use crate::util::{
     bind_default, check, flag, is_a, is_unset, num, object, on_model_made, set_computed,
     set_derived, warn,
 };
-
-/// `Qt.MatchFlag`, as `find` reads it.
-mod match_flag {
-    pub const CONTAINS: i32 = 1;
-    pub const STARTS_WITH: i32 = 2;
-    pub const ENDS_WITH: i32 = 3;
-    pub const REGULAR_EXPRESSION: i32 = 4;
-    pub const WILDCARD: i32 = 5;
-    /// The bits that say how to compare.
-    pub const HOW: i32 = 0x0f;
-    pub const CASE_SENSITIVE: i32 = 16;
-}
 
 /// `ComboBox.implicitContentWidthPolicy`.
 mod width_policy {
@@ -315,7 +303,7 @@ impl ComboBox {
             f => f.to_number() as i32,
         };
         let wanted = e.to_js_string(&text);
-        Value::Int(find(e, combo, wanted.as_str(), flags))
+        Value::Int(find(e, combo, wanted, flags))
     }
 
     /// The row whose value is `value`; -1 when none has it.
@@ -472,45 +460,21 @@ fn index_of_value(engine: &Engine, combo: ObjectId, value: &Value) -> i32 {
         .map_or(-1, |row| row as i32)
 }
 
-/// Whether `text` matches `pattern`, in which `*` stands for any run of
-/// characters and `?` for any one.
-fn wildcard(pattern: &[char], text: &[char]) -> bool {
-    match pattern.split_first() {
-        None => text.is_empty(),
-        Some(('*', rest)) => (0..=text.len()).any(|skip| wildcard(rest, &text[skip..])),
-        Some(('?', rest)) => !text.is_empty() && wildcard(rest, &text[1..]),
-        Some((c, rest)) => text.first() == Some(c) && wildcard(rest, &text[1..]),
-    }
-}
-
-fn find(engine: &Engine, combo: ObjectId, wanted: &str, flags: i32) -> i32 {
-    let how = flags & match_flag::HOW;
-    if how == match_flag::REGULAR_EXPRESSION {
-        warn(
-            engine,
-            "ComboBox.find: Qt.MatchRegularExpression is not supported",
-        );
-        return -1;
-    }
-    // Looking exactly compares the strings as they are, whatever the
-    // flag for the case says (checked on qml6).
-    let fold = how != 0 && flags & match_flag::CASE_SENSITIVE == 0;
-    let cased = |s: &str| if fold { s.to_lowercase() } else { s.to_owned() };
-    let wanted = cased(wanted);
-    let pattern: Vec<char> = wanted.chars().collect();
-    let rows = rows(engine, combo);
-    (0..rows)
-        .find(|row| {
-            let text = cased(text_of(engine, combo, *row).as_str());
-            match how {
-                match_flag::CONTAINS => text.contains(&wanted),
-                match_flag::STARTS_WITH => text.starts_with(&wanted),
-                match_flag::ENDS_WITH => text.ends_with(&wanted),
-                match_flag::WILDCARD => wildcard(&pattern, &text.chars().collect::<Vec<char>>()),
-                // Exactly (0) and as a fixed string (8): the whole text.
-                _ => text == wanted,
-            }
-        })
+fn find(engine: &Engine, combo: ObjectId, wanted: Atom, flags: i32) -> i32 {
+    let wanted = Value::String(wanted);
+    let looked_for = match TextMatch::new(engine, flags, &wanted, true) {
+        Ok(l) => l,
+        Err(why) => {
+            let wanted = engine.to_js_string(&wanted);
+            warn(
+                engine,
+                format!("ComboBox.find: \"{wanted}\" is no pattern: {why}"),
+            );
+            return -1;
+        }
+    };
+    (0..rows(engine, combo))
+        .find(|row| looked_for.fits(engine, text_of(engine, combo, *row).as_str()))
         .map_or(-1, |row| row as i32)
 }
 
