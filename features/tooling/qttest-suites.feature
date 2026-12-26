@@ -930,3 +930,126 @@ Feature: Test files, test cases and what they import
         """
         PASS   : Hour::test_wait()
         """
+
+  # A worker's thread runs on the machine's time and not on the application's. The clock of
+  # a test stands still while a worker has something to answer, so how fast its thread is
+  # started and scheduled decides nothing.
+  Rule: A wait gives a worker the time it needs, up to as long as the wait is
+
+    Background:
+      Given the file "slow.js":
+        """js
+        WorkerScript.onMessage = function (n) {
+          const until = Date.now() + 300
+          while (Date.now() < until) { }
+          WorkerScript.sendMessage(n * 2)
+        }
+        """
+
+    @qt-parity
+    Scenario Outline: <wait> sees what a worker says after 300 ms of work
+      Given the file "tst_slow.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item {
+          id: root
+          property int shown: 0
+          WorkerScript { id: worker; source: "slow.js"; onMessage: (n) => root.shown = n }
+          SignalSpy { id: spy; target: worker; signalName: "message" }
+          TestCase {
+            name: "Slow"
+            function test_it() { worker.sendMessage(4); <wait>; compare(root.shown, 8) }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Slow::test_it()
+        """
+
+      Examples:
+        | wait                              |
+        | tryCompare(root, "shown", 8)      |
+        | tryVerify(() => root.shown === 8) |
+        | spy.wait()                        |
+        | wait(3000)                        |
+
+    @qt-parity
+    Scenario: What a timer sends a worker in the middle of a wait is answered in it
+      Given the file "tst_later.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item {
+          id: root
+          property int shown: 0
+          WorkerScript { id: worker; source: "slow.js"; onMessage: (n) => root.shown = n }
+          Timer { id: timer; interval: 100; onTriggered: worker.sendMessage(4) }
+          TestCase {
+            name: "Later"
+            function test_it() { timer.start(); tryCompare(root, "shown", 8) }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Later::test_it()
+        """
+
+    @qt-parity
+    Scenario: A test case whose "when" a worker brings about is run
+      Given the file "tst_when.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item {
+          id: root
+          property int shown: 0
+          WorkerScript { id: worker; source: "slow.js"; onMessage: (n) => root.shown = n }
+          Component.onCompleted: worker.sendMessage(4)
+          TestCase { name: "When"; when: root.shown === 8; function test_it() { compare(root.shown, 8) } }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : When::test_it()
+        """
+
+    # A script that says something and goes on is not waited for once it has said it.
+    @ljos-only
+    Scenario: A wait that ran out while a worker was at work says so
+      Given the file "endless.js":
+        """js
+        WorkerScript.onMessage = function (n) { WorkerScript.sendMessage(n); for (;;) { } }
+        """
+      And the file "tst_endless.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item {
+          id: root
+          property int shown: 0
+          WorkerScript { id: worker; source: "endless.js"; onMessage: (n) => root.shown = n }
+          TestCase {
+            name: "Endless"
+            function test_it() {
+              worker.sendMessage(4)
+              tryCompare(root, "shown", 4)
+              tryCompare(root, "shown", 5, 50)
+            }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        FAIL!  : Endless::test_it() property shown
+           Actual   (): 4
+           Expected (): 5
+           Loc: [tst_endless.qml(12)]
+        INFO   : Endless::test_it() A Worker was still at work after the 50 ms waited
+        """
