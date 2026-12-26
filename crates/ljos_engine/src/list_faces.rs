@@ -27,7 +27,7 @@ crate::float::float_methods!();
 use alloc::format;
 #[cfg(feature = "js")]
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -53,7 +53,7 @@ use crate::ids::{ObjectId, PropIndex};
 use crate::js::{JsState, obj_to_u64, u64_to_obj};
 use crate::log::LogLevel;
 use crate::meta::{MetaObject, PropertyAccess, PropertyFlags, PropertyInfo};
-use crate::types::TypeTag;
+use crate::types::{ConvertError, TypeTag, describe};
 use crate::value::Value;
 
 #[cfg(feature = "js")]
@@ -127,7 +127,8 @@ fn entry_kind(elem: &Atom) -> (Entry, TypeTag) {
         | TypeTag::Vector2d
         | TypeTag::Vector3d
         | TypeTag::Vector4d
-        | TypeTag::Quaternion => Entry::Typed,
+        | TypeTag::Quaternion
+        | TypeTag::Date => Entry::Typed,
         TypeTag::Object(None) => Entry::Object,
         // A type of objects by QML's own rule for their names. What is
         // left (`matrix4x4`, an enum written `Text.WrapMode`) names values.
@@ -292,28 +293,40 @@ fn entries_of_one(e: &Engine, kind: Entry, ty: &TypeTag, v: &Value) -> Option<Ve
     }
     match v {
         Value::Undefined | Value::List(_) => None,
-        Value::String(s) if !matches!(kind, Entry::Url | Entry::Typed) => Some(
+        // Qt 6.11: one url, or no entry at all.
+        v if kind == Entry::Url => Some(match v {
+            Value::String(_) | Value::Url(_) => vec![entry(e, kind, ty, Origin::Put, v)],
+            _ => Vec::new(),
+        }),
+        Value::String(s) => Some(
             s.encode_utf16()
                 .map(|unit| match kind {
                     Entry::Int => Value::Int(i32::from(unit)),
                     Entry::Real => Value::Real(0.0),
                     Entry::Bool => Value::Bool(true),
+                    // No one character is a value of these.
+                    Entry::Typed => ty.default_value(),
                     _ => Value::String(Atom::from(String::from_utf16_lossy(&[unit]))),
                 })
                 .collect(),
         ),
         one => Some(vec![match (kind, one) {
-            // A value a list of reals cannot take as a number is a zero,
-            // as qml6 converts the one value assigned; what is pushed is
-            // made a number as JavaScript makes it.
-            (Entry::Real, v)
+            // What is no number and no bool is a zero or a false, as qml6
+            // converts the one value assigned; what is pushed is made one
+            // as JavaScript makes it.
+            (Entry::Real | Entry::Bool, v)
                 if !matches!(
                     v,
                     Value::Int(_) | Value::Real(_) | Value::Enum(_) | Value::Bool(_)
                 ) =>
             {
-                Value::Real(0.0)
+                ty.default_value()
             }
+            // A Date is its text here as well.
+            (Entry::String, Value::Js(_)) => match e.typed(one.clone(), &TypeTag::String) {
+                text @ Value::String(_) => text,
+                _ => Value::String(Atom::EMPTY),
+            },
             _ => entry(e, kind, ty, Origin::Put, one),
         }]),
     }
@@ -344,6 +357,28 @@ impl Engine {
     ) -> Option<(ObjectId, PropIndex)> {
         let (obj, prop) = self.redirect(obj, prop);
         self.list_entries(obj, prop).map(|_| (obj, prop))
+    }
+
+    /// Whether the `list<T>` declared in QML that the property `prop` of
+    /// `obj` is makes its entries of `v`, or how it refuses it, in qml6's
+    /// words. `None`: the property is no such list.
+    pub fn list_takes(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        v: &Value,
+    ) -> Option<Result<(), String>> {
+        let (obj, prop) = self.script_list(obj, prop)?;
+        // A list and an object are taken as they are; what is wrong with an
+        // object is said when it is put in.
+        if matches!(v, Value::List(_) | Value::Object(_))
+            || matches!(self.for_list(obj, prop, v.clone()), Value::List(_))
+        {
+            return Some(Ok(()));
+        }
+        let ty = TypeTag::List(self.list_entries(obj, prop));
+        let to = self.qt_type(&ty);
+        Some(Err(ConvertError::new(describe(v), to).to_string()))
     }
 
     /// Whether a `.ljos` file declares the list property `prop` (the

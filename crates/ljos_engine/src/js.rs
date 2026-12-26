@@ -2262,6 +2262,7 @@ impl Engine {
             | TypeTag::Vector3d
             | TypeTag::Vector4d
             | TypeTag::Quaternion
+            | TypeTag::Date
             | TypeTag::Url => {
                 let taken = match a {
                     JsValue::Undefined => None,

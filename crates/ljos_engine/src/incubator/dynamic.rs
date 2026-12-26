@@ -264,7 +264,8 @@ impl Engine {
             | TypeTag::Vector3d
             | TypeTag::Vector4d
             | TypeTag::Quaternion
-            | TypeTag::Url => return ty.qt_name(),
+            | TypeTag::Url
+            | TypeTag::Date => return ty.qt_name(),
             TypeTag::Custom(n) => return n.to_string(),
             TypeTag::Void => "void",
             TypeTag::Object(None) => "QObject*",

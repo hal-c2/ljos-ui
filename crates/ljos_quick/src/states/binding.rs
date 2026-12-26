@@ -546,9 +546,38 @@ fn given(engine: &Engine, me: ObjectId, place: &Place) -> Option<Value> {
         return Some(v);
     }
     let ty = place.ty(engine);
-    // A script's object is the number JavaScript makes of it.
+    let function = engine.is_callable(&v);
     let v = match &ty {
+        TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise | TypeTag::Bool => v,
+        TypeTag::Real if function => Value::Real(f64::NAN),
+        // A script's object is the number JavaScript makes of it.
         TypeTag::Real => engine.js_number(&v).map_or(v, Value::Real),
+        // Qt 6.11: a function is null to a value type, and so are it and
+        // `undefined` to a list declared in QML, which has one entry then;
+        // a script and a state are refused both.
+        TypeTag::List(Some(of)) if function || matches!(v, Value::Undefined) => {
+            engine
+                .list_takes(place.target, place.prop, &Value::Null)?
+                .ok()?;
+            match of.as_str() {
+                "var" => Value::list(vec![v]),
+                _ => Value::Null,
+            }
+        }
+        TypeTag::Color
+        | TypeTag::Font
+        | TypeTag::Point
+        | TypeTag::Size
+        | TypeTag::Rect
+        | TypeTag::Vector2d
+        | TypeTag::Vector3d
+        | TypeTag::Vector4d
+        | TypeTag::Quaternion
+            if function =>
+        {
+            Value::Null
+        }
+        _ if function => return None,
         _ => v,
     };
     match &place.member {

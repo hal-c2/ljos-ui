@@ -63,7 +63,7 @@ pub use objects::{
     HostError, HostObjects, HostTypeId, MethodDef, MethodFace, PlainValue, PropDef, Seen,
     SignalDef, TypeDef,
 };
-pub use value::{JsRef, JsValue, ValueKind};
+pub use value::{DateAt, JsRef, JsValue, ValueKind};
 
 /// The stack size to give QuickJS on the calling thread, for a most of
 /// `given` (`None`: all the thread has, less a reserve for native code).

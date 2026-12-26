@@ -34,7 +34,7 @@ use crate::{
         HostWrapper, JS_SetComparedAsFirst, new_wrapper, register_wrapper_class, wrapper_id,
         wrapper_named,
     },
-    value::{Pending, WeakRef},
+    value::{DateAt, Pending, WeakRef},
 };
 
 unsafe extern "C" {
@@ -832,6 +832,7 @@ impl<'js> Scope<'js> {
                 let list = self.state.host()?.held_list(self, obj, prop);
                 self.to_value(&list)
             }
+            Pending::Date(at) => self.date_at(*at),
         })();
         let v = match made {
             Ok(v) => v,
@@ -861,6 +862,38 @@ impl<'js> Scope<'js> {
         Ok(v)
     }
 
+    /// A new Date at `at`.
+    fn date_at(&self, at: DateAt) -> rquickjs::Result<Value<'js>> {
+        let ms = match at {
+            DateAt::Utc(ms) => ms,
+            DateAt::Local { .. } => 0.0,
+        };
+        // SAFETY: the context is entered; the new Date is owned by the
+        // Value made of it.
+        let date = unsafe {
+            Value::from_raw(
+                self.ctx.clone(),
+                rquickjs::qjs::JS_NewDate(self.ctx.as_raw().as_ptr(), ms),
+            )
+        };
+        if let DateAt::Local {
+            year,
+            month,
+            day,
+            ms,
+        } = at
+            && let Some(o) = date.as_object()
+        {
+            // Not `new Date(year, …)`, which takes a year before 100 for
+            // one of the 1900s.
+            let day_of: Function<'js> = o.get("setFullYear")?;
+            day_of.call::<_, f64>((This(o.clone()), year, month - 1, day))?;
+            let time_of: Function<'js> = o.get("setHours")?;
+            time_of.call::<_, f64>((This(o.clone()), 0, 0, 0, ms))?;
+        }
+        Ok(date)
+    }
+
     fn next_key(&self) -> u64 {
         let key = self.state.next_handle.get();
         self.state.next_handle.set(key + 1);
@@ -884,6 +917,8 @@ impl<'js> Scope<'js> {
         let key = self.next_key();
         // A proxy answers as what it stands for; it is not that array.
         let array = !v.is_proxy() && v.is_array();
+        // SAFETY: the live object `v` holds; its class is all that is read.
+        let date = unsafe { rquickjs::qjs::JS_IsDate(v.as_raw()) };
         self.state.handles.borrow_mut().insert(
             key,
             Held {
@@ -891,7 +926,7 @@ impl<'js> Scope<'js> {
                 object: at,
             },
         );
-        let r = JsRef::new(key, self.state.handle_release.clone(), array);
+        let r = JsRef::new(key, self.state.handle_release.clone(), array, date);
         if let Some(at) = at {
             self.state
                 .by_object
@@ -1100,41 +1135,38 @@ impl<'js> Scope<'js> {
 
     /// `String(value)` for a Date, None for any other value.
     pub fn date_text(&self, r: &JsRef) -> Option<String> {
-        self.text_of_a(r, "Date")
+        if !r.is_date() {
+            return None;
+        }
+        self.text_of(r)
     }
 
     /// The address a `URL` holds, None for any other value: an object with
     /// an `href` is not one.
     pub fn url_text(&self, r: &JsRef) -> Option<String> {
-        self.text_of_a(r, "URL")
-    }
-
-    /// `String(value)` for one the global `class` made.
-    fn text_of_a(&self, r: &JsRef, class: &str) -> Option<String> {
-        if !self.is_a(r, class) {
+        if !self.is_a(r, "URL") {
             return None;
         }
+        self.text_of(r)
+    }
+
+    /// `String(value)` for what a script holds.
+    fn text_of(&self, r: &JsRef) -> Option<String> {
         let v = self.restore(r).ok()?;
         v.get::<rquickjs::convert::Coerced<String>>()
             .ok()
             .map(|c| c.0)
     }
 
-    /// Whether `r` is a Date.
-    pub fn is_date(&self, r: &JsRef) -> bool {
-        self.is_a(r, "Date")
-    }
-
     /// The class Qt keeps a Date, a `URL` or a RegExp as, by which it names
     /// one it refuses; None for any other value.
     pub fn qt_class(&self, r: &JsRef) -> Option<&'static str> {
-        [
-            ("Date", "QDateTime"),
-            ("URL", "QUrl"),
-            ("RegExp", "QRegularExpression"),
-        ]
-        .into_iter()
-        .find_map(|(class, qt)| self.is_a(r, class).then_some(qt))
+        if r.is_date() {
+            return Some("QDateTime");
+        }
+        [("URL", "QUrl"), ("RegExp", "QRegularExpression")]
+            .into_iter()
+            .find_map(|(class, qt)| self.is_a(r, class).then_some(qt))
     }
 
     /// Whether the global `class` made `r`.

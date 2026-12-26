@@ -347,6 +347,14 @@ The rest is in `git log`.
   size, a colour, a font or another value (`{ at: { x: 1, y: 2 } }`), as an
   assignment does; they refused every one. A quaternion is made of
   `{ scalar, x, y, z }` wherever such an object is given for one.
+- A `date` property is always a `Date`, as on Qt: an invalid one until it is
+  given one, and the day a text names (`"2020-06-01"`). It refuses anything
+  else and keeps what it has; it held whatever it was given.
+- A `Binding` and a state convert a value as a script's write does, as on Qt:
+  `width` given `NaN` stays what it is, a `vector4d` and a `quaternion` take
+  null, text and an object with their parts, and a `list<int>` given `5` or
+  `"ab"` is `[5]` or `[97, 98]`. A state given a function warns and leaves the
+  property as it is.
 - Under `pragma ValueTypeBehavior: Addressable`, `"text" as int` and
   `Qt.point(1, 2) as size` make a value of the type or give null, with Qt's
   warning, and `v instanceof point` asks; under `Assertable` nothing is

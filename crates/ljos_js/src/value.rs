@@ -127,6 +127,7 @@ pub(crate) struct RefSlot {
     /// What a value made on the Rust side holds until a script gets it.
     pending: Mutex<Option<Pending>>,
     array: bool,
+    date: bool,
     /// What [`JsRef::array_of_kind`] was given.
     kind: Option<Arc<str>>,
     /// What [`JsRef::list`] was given.
@@ -139,6 +140,23 @@ pub(crate) enum Pending {
     Object(Vec<(String, JsValue)>),
     /// The list object of [`JsRef::list`], which says itself what it names.
     List,
+    Date(DateAt),
+}
+
+/// The time of a Date made on the Rust side ([`JsRef::date`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DateAt {
+    /// Milliseconds since 1970 in UTC; NaN is the Invalid Date.
+    Utc(f64),
+    /// `ms` after the start of a day where the program runs. JavaScript
+    /// works out when that is, as it does for `new Date(y, m, d)`.
+    Local {
+        year: i32,
+        /// 1 to 12.
+        month: u32,
+        day: u32,
+        ms: u32,
+    },
 }
 
 struct Live {
@@ -170,13 +188,14 @@ impl WeakRef {
 }
 
 impl JsRef {
-    pub(crate) fn new(key: u64, release: Arc<Mutex<Vec<u64>>>, array: bool) -> Self {
+    pub(crate) fn new(key: u64, release: Arc<Mutex<Vec<u64>>>, array: bool, date: bool) -> Self {
         let live = OnceLock::new();
         let _ = live.set(Live { key, release });
         Self(Arc::new(RefSlot {
             live,
             pending: Mutex::new(None),
             array,
+            date,
             kind: None,
             list: None,
         }))
@@ -189,6 +208,20 @@ impl JsRef {
             live: OnceLock::new(),
             pending: Mutex::new(Some(Pending::Array(items))),
             array: true,
+            date: false,
+            kind: None,
+            list: None,
+        }))
+    }
+
+    /// A Date that no script has seen yet: as [`JsRef::array`], every clone
+    /// is the same object.
+    pub fn date(at: DateAt) -> Self {
+        Self(Arc::new(RefSlot {
+            live: OnceLock::new(),
+            pending: Mutex::new(Some(Pending::Date(at))),
+            array: false,
+            date: true,
             kind: None,
             list: None,
         }))
@@ -203,6 +236,7 @@ impl JsRef {
             live: OnceLock::new(),
             pending: Mutex::new(Some(Pending::Array(items))),
             array: true,
+            date: false,
             kind: Some(kind.into()),
             list: None,
         }))
@@ -215,6 +249,7 @@ impl JsRef {
             live: OnceLock::new(),
             pending: Mutex::new(Some(Pending::Object(fields))),
             array: false,
+            date: false,
             kind: None,
             list: None,
         }))
@@ -229,6 +264,7 @@ impl JsRef {
             live: OnceLock::new(),
             pending: Mutex::new(Some(Pending::List)),
             array: false,
+            date: false,
             kind: None,
             list: Some((obj, prop)),
         }))
@@ -245,6 +281,11 @@ impl JsRef {
         self.0.array
     }
 
+    /// Whether this is a Date (and not a proxy of one).
+    pub fn is_date(&self) -> bool {
+        self.0.date
+    }
+
     /// The kind of array this is to the host ([`JsRef::array_of_kind`]).
     pub fn kind(&self) -> Option<&str> {
         self.0.kind.as_deref()
@@ -258,7 +299,7 @@ impl JsRef {
         }
         match self.0.pending.lock().ok()?.as_ref()? {
             Pending::Array(items) => Some(items.clone()),
-            Pending::Object(_) | Pending::List => None,
+            Pending::Object(_) | Pending::List | Pending::Date(_) => None,
         }
     }
 
@@ -270,7 +311,7 @@ impl JsRef {
         }
         match self.0.pending.lock().ok()?.as_ref()? {
             Pending::Array(items) => Some(f(items)),
-            Pending::Object(_) | Pending::List => None,
+            Pending::Object(_) | Pending::List | Pending::Date(_) => None,
         }
     }
 
@@ -289,7 +330,7 @@ impl JsRef {
         let first: Box<dyn Iterator<Item = &JsValue> + '_> = match pending.as_ref() {
             Some(Pending::Array(items)) => Box::new(items.iter()),
             Some(Pending::Object(fields)) => Box::new(fields.iter().map(|(_, v)| v)),
-            Some(Pending::List) | None => return true,
+            Some(Pending::List | Pending::Date(_)) | None => return true,
         };
         let mut open = vec![first];
         while let Some(rest) = open.last_mut() {

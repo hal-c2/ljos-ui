@@ -172,3 +172,105 @@ Feature: A function or a Date given to a property of another type
       """
     When the method "write" of "root" is called
     Then the property "seen" of "root" is "Cannot assign QDateTime to int;Cannot assign QDateTime to QPointF;ok;Cannot assign JavaScript function to QPointF;Cannot assign JavaScript function to double;3;1;5000"
+
+  # https://github.com/hal-c2/ljos-ui/issues/2052
+  Scenario: A date property is a Date, whichever way it is given a text that names one
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        component Day: Item { property date d }
+        property date unset
+        property date written: "2020-06-01"
+        property string words: "2020-06-01"
+        property date bound: words
+        property date scripted
+        property string seen
+        Component { id: day; Day {} }
+        Day { id: held }
+        Binding { target: held; property: "d"; value: "2020-06-01" }
+        Day { id: changed }
+        states: State { name: "on"; PropertyChanges { changed.d: "2020-06-01" } }
+        function at(d) { return d instanceof Date ? [d.getFullYear(), d.getMonth(), d.getDate(), d.getHours()].join("-") : typeof d }
+        function run() {
+          scripted = "2020-06-01"
+          state = "on"
+          const made = day.createObject(root, { d: "2020-06-01" })
+          seen = [unset, written, bound, scripted, held.d, changed.d, made.d].map(at).join(" ")
+        }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "NaN-NaN-NaN-NaN 2020-5-1-0 2020-5-1-0 2020-5-1-0 2020-5-1-0 2020-5-1-0 2020-5-1-0"
+
+  Scenario Outline: The text <text> given to a date is <seen>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property date d: new Date(NaN)
+        property string seen
+        function pad(n, to) { return String(n).padStart(to, "0") }
+        function here(d) {
+          return [d.getFullYear(), pad(d.getMonth() + 1, 2), pad(d.getDate(), 2)].join("-") + " "
+            + [pad(d.getHours(), 2), pad(d.getMinutes(), 2), pad(d.getSeconds(), 2)].join(":") + "." + pad(d.getMilliseconds(), 3)
+        }
+        function run() {
+          try { d = "<text>"; seen = <read> } catch (e) { seen = e.message }
+        }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "<seen>"
+
+    Examples:
+      | text                      | read            | seen                               |
+      | 2020-06-01T10:20:30       | here(d)         | 2020-06-01 10:20:30.000            |
+      | 2020-06-01 10:20          | here(d)         | 2020-06-01 10:20:00.000            |
+      | 2020-06-01T10:20:30.1256  | here(d)         | 2020-06-01 10:20:30.126            |
+      | 2020-06-01T24:00          | here(d)         | 2020-06-02 00:00:00.000            |
+      | 2020/06/01                | here(d)         | 2020-06-01 00:00:00.000            |
+      | 2020-06-01T10:20:30Z      | d.toISOString() | 2020-06-01T10:20:30.000Z           |
+      | 2020-06-01T10:20:30+02:00 | d.toISOString() | 2020-06-01T08:20:30.000Z           |
+      | 2020-06-01T10:20:30-0130  | d.toISOString() | 2020-06-01T11:50:30.000Z           |
+      | 2020-06-01T10:20:30+ 2:30 | d.toISOString() | 2020-06-01T07:50:30.000Z           |
+      | 2020-06-01T10:20:30+02:   | d.toISOString() | 2020-06-01T08:20:30.000Z           |
+      | 2020-02-30                | here(d)         | Cannot assign QString to QDateTime |
+      | 2020-6-1                  | here(d)         | Cannot assign QString to QDateTime |
+      | 2020-06-01T25:00          | here(d)         | Cannot assign QString to QDateTime |
+      | June 1, 2020              | here(d)         | Cannot assign QString to QDateTime |
+      |                           | here(d)         | Cannot assign QString to QDateTime |
+
+  Scenario: The date a signal takes is a Date, and an invalid one of what is none
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        signal told(date when)
+        property string seen
+        onTold: when => seen += (when instanceof Date ? when.getTime() : typeof when) + ";"
+        function run() { told(new Date(5)); told("2020-06-01T00:00:00Z"); told(5); told(null) }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "5;1590969600000;NaN;NaN;"
+    And the log has a warning matching "Could not convert argument 0 from 5 to QDateTime"
+
+  Scenario: A list of dates has a Date for every entry
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property list<date> days: [new Date(5), "2020-06-01T00:00:00Z", 7]
+        property string seen
+        function run() { seen = Array.from(days).map(d => d instanceof Date ? d.getTime() : typeof d).join() }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "5,1590969600000,NaN"

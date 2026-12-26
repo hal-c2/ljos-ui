@@ -4006,8 +4006,21 @@ impl Engine {
         let value = match content {
             OverrideContent::Value(v) => {
                 let v = self.for_slot(obj, prop, v);
-                let v = coerce_for(&self.inner.store.borrow(), Some(obj), &ty, &v)?;
-                OverrideValue::Value(v)
+                let v = {
+                    let store = self.inner.store.borrow();
+                    let v = coerce_for(&store, Some(obj), &ty, &v)?;
+                    // A size and a position are never NaN: what is taken
+                    // over is what they show.
+                    let refused = is_nan(&v)
+                        && store.objects.get(obj).is_some_and(|h| {
+                            matches!(filter_in(h, prop, v.clone()), Ok(Filtered::Done(None)))
+                        });
+                    (!refused).then_some(v)
+                };
+                OverrideValue::Value(match v {
+                    Some(v) => v,
+                    None => g.untrack(|| g.try_get(n)).unwrap_or_default(),
+                })
             }
             OverrideContent::Binding(mut f) => {
                 let last = g.untrack(|| g.try_get(n)).unwrap_or_default();

@@ -73,6 +73,8 @@ mod collections;
 mod components;
 mod context;
 mod cx;
+#[cfg(feature = "js")]
+mod dates;
 mod delayed_errors;
 mod delegates;
 mod describe;

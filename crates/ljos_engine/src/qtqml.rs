@@ -1858,10 +1858,11 @@ impl Engine {
         let Value::Js(h) = v else {
             return None;
         };
-        let r = h.0.clone();
-        self.run_js("date", |s| {
-            Ok(s.is_date(&r).then(|| s.number(&JsValue::Handle(r.clone()))))
-        })?
+        if !h.0.is_date() {
+            return None;
+        }
+        let r = JsValue::Handle(h.0.clone());
+        self.run_js("date", |s| Ok(s.number(&r)))
     }
 
     /// The C++ class of a Date, a `URL` or a RegExp; `None` for any other

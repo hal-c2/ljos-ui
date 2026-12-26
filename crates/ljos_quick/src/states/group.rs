@@ -408,13 +408,17 @@ fn text(engine: &Engine, obj: ObjectId, prop: PropIndex) -> String {
 
 /// How a state's change gives `v` to a property of type `ty` where Qt
 /// converts it otherwise than an assignment does (measured on qml6): a
-/// colour given a bool, a number, an array or an object is an invalid
-/// colour, without a warning, but one given a function is refused; and an
-/// int given an array or an object is refused, with a warning. `None` for
-/// what converts as an assignment does.
+/// function is refused by every type but a `var` and a bool; a colour given
+/// a bool, a number, an array or another object is an invalid colour,
+/// without a warning; and an int given an array or an object is refused,
+/// with a warning. `None` for what converts as an assignment does.
 fn converted(engine: &Engine, ty: &TypeTag, v: &Value) -> Option<Result<Value, &'static str>> {
+    let takes_functions = matches!(
+        ty,
+        TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Bool
+    );
     match (ty, v) {
-        (TypeTag::Color, Value::Js(_)) if engine.is_callable(v) => Some(Err(
+        (_, Value::Js(_)) if !takes_functions && engine.is_callable(v) => Some(Err(
             "Unable to assign a function to a property of any type other than var.",
         )),
         (
@@ -442,28 +446,39 @@ fn asked(ty: &TypeTag) -> TypeTag {
     }
 }
 
-/// What an expression of a state's change gives `ty`: `None`, keeping what
-/// the property has, for what fails or is refused.
-fn given_as(engine: &Engine, at: &str, ty: &TypeTag, v: Option<Value>) -> Option<Value> {
+/// The property a change gives a value to; `None` for a member of one.
+type Slot = Option<(ObjectId, PropIndex)>;
+
+/// What an expression of a state's change gives `slot`, of the type `ty`:
+/// `None`, keeping what the property has, for what fails or is refused.
+fn given_as(
+    engine: &Engine,
+    at: &str,
+    slot: Slot,
+    ty: &TypeTag,
+    v: Option<Value>,
+) -> Option<Value> {
     let v = engine.typed(v?, ty);
-    match converted(engine, ty, &v) {
-        Some(Ok(v)) => Some(v),
-        Some(Err(why)) => {
+    // Refused here rather than where the property takes it, so that the
+    // warning is the change's and is held with its binding's.
+    let refused = match converted(engine, ty, &v) {
+        Some(Ok(v)) => return Some(v),
+        Some(Err(why)) => Some(why.to_owned()),
+        None => match (ty, slot) {
+            (TypeTag::Enum(_) | TypeTag::Flags(_) | TypeTag::Object(_), _) => None,
+            (TypeTag::List(_), Some((obj, prop))) => match engine.list_takes(obj, prop, &v) {
+                Some(taken) => taken.err(),
+                None => ty.coerce(&v).err().map(|why| why.to_string()),
+            },
+            _ => ty.coerce(&v).err().map(|why| why.to_string()),
+        },
+    };
+    match refused {
+        None => Some(v),
+        Some(why) => {
             engine.warn(format!("{at}: {why}"));
             None
         }
-        // Refused here rather than where the property takes it, so that
-        // the warning is the change's and is held with its binding's.
-        None => match ty {
-            TypeTag::Enum(_) | TypeTag::Flags(_) | TypeTag::Object(_) => Some(v),
-            _ => match ty.coerce(&v) {
-                Ok(_) => Some(v),
-                Err(why) => {
-                    engine.warn(format!("{at}: {why}"));
-                    None
-                }
-            },
-        },
     }
 }
 
@@ -476,13 +491,13 @@ fn asked_once(ty: &TypeTag) -> TypeTag {
     }
 }
 
-/// What a plain value of a state's change gives `ty`: one written out, or
-/// one an `explicit` change worked out once. `None` keeps what the property
-/// has.
+/// What a plain value of a state's change gives `slot`, of the type `ty`:
+/// one written out, or one an `explicit` change worked out once. `None`
+/// keeps what the property has.
 // Qt 6.12: such a value is a variant, and a number, a bool, a text or a url
 // that cannot be made of it stays what it was without a word, where a binding
 // makes a real NaN or warns.
-fn variant_as(engine: &Engine, at: &str, ty: &TypeTag, v: Value) -> Option<Value> {
+fn variant_as(engine: &Engine, at: &str, slot: Slot, ty: &TypeTag, v: Value) -> Option<Value> {
     let number = matches!(
         v,
         Value::Int(_) | Value::Real(_) | Value::Enum(_) | Value::Bool(_)
@@ -508,10 +523,11 @@ fn variant_as(engine: &Engine, at: &str, ty: &TypeTag, v: Value) -> Option<Value
             | TypeTag::Vector2d
             | TypeTag::Vector3d
             | TypeTag::Vector4d
-            | TypeTag::Quaternion,
+            | TypeTag::Quaternion
+            | TypeTag::Date,
             Value::String(_),
         ) => ty.coerce(&v).is_ok(),
-        _ => return given_as(engine, at, ty, ty.from_variant(v)),
+        _ => return given_as(engine, at, slot, ty, ty.from_variant(v)),
     };
     if taken { ty.from_variant(v) } else { None }
 }
@@ -537,7 +553,7 @@ pub(super) fn lent_of(
         ForeignValue::Value(v) => v,
     };
     // A member reads an array a script holds as the list it is.
-    variant_as(engine, at, ty, engine.plain(&v)).map(Lent::Value)
+    variant_as(engine, at, None, ty, engine.plain(&v)).map(Lent::Value)
 }
 
 /// Whether a value written out is an expression to Qt, which converts it as
@@ -1643,6 +1659,7 @@ impl Group {
                 continue;
             }
             let mut held = BindingLayer::OWN;
+            let slot = Some((target, prop));
             let content = match value {
                 // `undefined` takes the property back to what it is
                 // without a value, which only a binding's value does.
@@ -1650,19 +1667,19 @@ impl Group {
                     OverrideContent::Binding(Box::new(|_| Value::Undefined))
                 }
                 ForeignValue::Value(v) if !explicit && is_expression(&v) => {
-                    match given_as(engine, &at, &ty, Some(v)) {
+                    match given_as(engine, &at, slot, &ty, Some(v)) {
                         Some(v) => OverrideContent::Value(v),
                         None => continue,
                     }
                 }
                 // A plain value, and one worked out once, is a variant.
-                ForeignValue::Value(v) => match variant_as(engine, &at, &ty, v) {
+                ForeignValue::Value(v) => match variant_as(engine, &at, slot, &ty, v) {
                     Some(v) => OverrideContent::Value(v),
                     None => continue,
                 },
                 ForeignValue::Binding(f) if explicit => {
                     let v = engine.untrack(|| f(engine, &asked_once(&ty)));
-                    match v.and_then(|v| variant_as(engine, &at, &ty, v)) {
+                    match v.and_then(|v| variant_as(engine, &at, slot, &ty, v)) {
                         Some(v) => OverrideContent::Value(v),
                         None => continue,
                     }
@@ -1679,7 +1696,7 @@ impl Group {
                     held = layer;
                     OverrideContent::Binding(Box::new(move |e| {
                         let v = e.run_layer_binding(target, prop, layer, || {
-                            given_as(e, &at, &ty, f(e, &ask))
+                            given_as(e, &at, slot, &ty, f(e, &ask))
                         });
                         if let Some(v) = v {
                             last = Some(v);

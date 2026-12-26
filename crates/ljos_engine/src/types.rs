@@ -18,11 +18,12 @@
 //! | `point` | points, `"x,y"`, a vector's or a rect's x and y | |
 //! | `size` | sizes, `"WxH"`, a rect's | |
 //! | `rect` | rects, `"x,y,WxH"`, a size at the origin, a point with no size | |
-//! | `vector2d`/`vector3d` | the same, numbers in a string, another vector's or a point's parts | |
-//! | `vector4d`/`quaternion` | the same, numbers in a string | |
+//! | `vector2d`/`vector3d`/`vector4d` | the same, numbers in a string, another vector's or a point's parts | |
+//! | `quaternion` | the same, numbers in a string, a vector's or a point's parts with a scalar of 1 | |
 //! | `font` | fonts, a family's name | |
+//! | `date` | a script's Date, text that is a day or a day and a time | |
 //!
-//! A point, size, rect, `vector2d`, `vector3d` or font refuses a number, a
+//! A point, size, rect, vector, quaternion or font refuses a number, a
 //! bool and a url; anything else it cannot be made from (a list, an
 //! object, a colour) is its empty value, without a word, as in qml6.
 //! | object types | objects, `null` | the engine checks the class |
@@ -81,6 +82,10 @@ pub enum TypeTag {
     Vector4d,
     Quaternion,
     Url,
+    /// A script's Date, or text that is one, never without a value: the
+    /// Invalid Date until it is given one. An engine without a JS host has
+    /// no such type ([`TypeTag::parse`]).
+    Date,
     /// An object reference. `Some(name)` restricts it to a QML type (and
     /// what derives from it).
     Object(Option<Atom>),
@@ -143,6 +148,7 @@ impl TypeTag {
             TypeTag::Vector4d => "vector4d".into(),
             TypeTag::Quaternion => "quaternion".into(),
             TypeTag::Url => "url".into(),
+            TypeTag::Date => "date".into(),
             TypeTag::Object(None) => "QtObject".into(),
             TypeTag::Object(Some(n))
             | TypeTag::Enum(n)
@@ -173,6 +179,7 @@ impl TypeTag {
             TypeTag::Vector4d => "QVector4D",
             TypeTag::Quaternion => "QQuaternion",
             TypeTag::Url => "QUrl",
+            TypeTag::Date => "QDateTime",
             _ => return self.name(),
         }
         .into()
@@ -185,7 +192,9 @@ impl TypeTag {
         match s.trim() {
             // `unknown` is the Ljós API's `var`: any value, which a checked
             // script narrows before it uses it (docs/DIALECT.md).
-            "var" | "variant" | "date" | "unknown" => TypeTag::Var,
+            "var" | "variant" | "unknown" => TypeTag::Var,
+            "date" if cfg!(feature = "js") => TypeTag::Date,
+            "date" => TypeTag::Var,
             "bool" => TypeTag::Bool,
             "int" => TypeTag::Int,
             "real" | "double" | "number" => TypeTag::Real,
@@ -241,6 +250,10 @@ impl TypeTag {
             TypeTag::Vector4d => Value::Vector4d(Arc::default()),
             TypeTag::Quaternion => Value::Quaternion(Arc::default()),
             TypeTag::Url => Value::Url(Atom::EMPTY),
+            #[cfg(feature = "js")]
+            TypeTag::Date => crate::dates::invalid(),
+            #[cfg(not(feature = "js"))]
+            TypeTag::Date => Value::Undefined,
             TypeTag::Object(_) => Value::Null,
             TypeTag::List(_) => Value::List(Arc::default()),
             TypeTag::Enum(_) | TypeTag::Flags(_) => Value::Enum(EnumValue::default()),
@@ -512,9 +525,13 @@ impl TypeTag {
                 Value::Vector4d(_) => v.clone(),
                 Value::String(s) => match list(s) {
                     Some([x, y, z, w]) => Value::vector4d(x as f32, y as f32, z as f32, w as f32),
-                    None => return fail(),
+                    None => self.default_value(),
                 },
-                _ => return fail(),
+                _ if refused_as_value(v) => return fail(),
+                _ => match spread(v) {
+                    Some([x, y, z]) => Value::vector4d(x as f32, y as f32, z as f32, 0.0),
+                    None => self.default_value(),
+                },
             },
             TypeTag::Quaternion => match v {
                 Value::Quaternion(_) => v.clone(),
@@ -522,10 +539,21 @@ impl TypeTag {
                     Some([scalar, x, y, z]) => {
                         Value::quaternion(scalar as f32, x as f32, y as f32, z as f32)
                     }
-                    None => return fail(),
+                    None => self.default_value(),
                 },
-                _ => return fail(),
+                _ if refused_as_value(v) => return fail(),
+                _ => match spread(v) {
+                    Some([x, y, z]) => Value::quaternion(1.0, x as f32, y as f32, z as f32),
+                    None => self.default_value(),
+                },
             },
+            #[cfg(feature = "js")]
+            TypeTag::Date => match crate::dates::from_value(v) {
+                Some(date) => date,
+                None => return fail(),
+            },
+            #[cfg(not(feature = "js"))]
+            TypeTag::Date => v.clone(),
             TypeTag::Font => match v {
                 Value::Font(f) if f.is_unwritten() => Value::Font(Arc::new(Font {
                     unwritten: Default::default(),
@@ -1355,7 +1383,17 @@ mod tests {
             to("quaternion", text("5,6,7,8")).unwrap(),
             "QQuaternion(5, 6, 7, 8)"
         );
-        assert_eq!(to("quaternion", Value::Null).ok(), None);
+        // Null is the empty value of each, as an object without the fields is.
+        assert_eq!(
+            to("quaternion", Value::Null).unwrap(),
+            "QQuaternion(1, 0, 0, 0)"
+        );
+        assert_eq!(
+            to("vector4d", Value::Null).unwrap(),
+            "QVector4D(0, 0, 0, 0)"
+        );
+        assert!(to("quaternion", Value::Int(5)).is_err());
+        assert!(to("vector4d", Value::Bool(true)).is_err());
         assert_eq!(
             to("point", text("nope")).unwrap_err().to_string(),
             "Unable to assign QString to QPointF"
