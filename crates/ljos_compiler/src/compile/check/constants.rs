@@ -3,7 +3,7 @@
 //! operators and templates. A key written as a template names a member only
 //! by them (`` { a: 1, [`${key}`]: 2 } ``), whatever its holes' types are.
 
-use ljos_front::TypeOracle;
+use ljos_front::{TypeOracle, names::Target, project::Source};
 use ljos_syntax::js::{BinaryOperator, Expression, UnaryOperator};
 
 use super::Checker;
@@ -60,16 +60,47 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         Some(Constant { value, literal })
     }
 
-    /// What the `const` that `e` names is worth.
-    ///
-    /// DECISION: TypeScript follows an imported `const` as well. One is not
-    /// known here, so a key made of it is let by.
+    /// What the `const` that `e` names is worth: one of the script, one it
+    /// imports by name, or one of a module it imports as a namespace.
     pub(super) fn constant_name(&self, e: &Expression<'a>) -> Option<Constant> {
-        let Expression::Identifier(id) = e else {
+        match e.without_parentheses() {
+            Expression::Identifier(id) => {
+                let name = id.name.as_str();
+                if let Some(local) = self.local(name) {
+                    return self.constants.get(&local.id).cloned();
+                }
+                match self.imported(name, id.span.start)? {
+                    Target::Imported { specifier, name } => {
+                        self.exported_constant(self.script_read(&specifier)?, &name)
+                    }
+                    _ => None,
+                }
+            }
+            Expression::StaticMemberExpression(member) => {
+                let Expression::Identifier(id) = member.object.without_parentheses() else {
+                    return None;
+                };
+                let name = id.name.as_str();
+                let module = match self.local(name) {
+                    Some(local) => self.module_of(local.ty)?,
+                    None => match self.imported(name, id.span.start)? {
+                        Target::Namespace(Source::Path(path)) => self.script_read(&path)?,
+                        _ => return None,
+                    },
+                };
+                self.exported_constant(module, member.property.name.as_str())
+            }
+            _ => None,
+        }
+    }
+
+    /// What `name` is in the file whose script is walked. A module's script
+    /// sees none of a file's names.
+    fn imported(&self, name: &str, at: u32) -> Option<Target<O::Type>> {
+        if self.module.is_some() {
             return None;
-        };
-        let local = self.local(id.name.as_str())?;
-        self.constants.get(&local.id).cloned()
+        }
+        self.c.lookup(name, at)?.target
     }
 
     /// The string or number `e` is worth, as TypeScript works it out.
@@ -80,6 +111,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Expression::NumericLiteral(n) => Value::Number(n.value),
             Expression::ParenthesizedExpression(inner) => return self.constant(&inner.expression),
+            Expression::StaticMemberExpression(_) => self.constant_name(e)?.value,
             Expression::Identifier(id) => match self.constant_name(e) {
                 Some(constant) => constant.value,
                 None if self.local(id.name.as_str()).is_some() => return None,

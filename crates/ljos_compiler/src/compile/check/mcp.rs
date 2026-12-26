@@ -81,7 +81,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             let input = match sig.params.first() {
                 Some(param) => {
                     let ty = self.arena.without_undefined(param.ty);
-                    self.schema(ty, 0, Side::Argument)
+                    self.schema(ty, Side::Argument)
                 }
                 None => None,
             };
@@ -125,28 +125,79 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         ) {
             return None;
         }
-        self.schema(ty, 0, Side::Answer)
+        self.schema(ty, Side::Answer)
     }
 
     /// The JSON Schema of `ty`; `None` where the types say nothing (any
-    /// value fits). `depth` stops a type that holds itself. An argument's
-    /// lets by only what the checker takes, an answer's all of it (`Side`).
-    fn schema(&mut self, ty: Ty, depth: u32, side: Side) -> Option<Literal> {
-        if depth > 16 {
+    /// value fits). An argument's lets by only what the checker takes, an
+    /// answer's all of it (`Side`). One of a type that refers to itself
+    /// names it in `$defs`, at its top.
+    fn schema(&mut self, ty: Ty, side: Side) -> Option<Literal> {
+        let mut told = Told {
+            side,
+            under: Vec::new(),
+            named: Vec::new(),
+            defs: Vec::new(),
+        };
+        let schema = self.schema_in(ty, &mut told)?;
+        // The type itself is written out, so that the schema says at its
+        // top what a value is.
+        let own = told.named.iter().find(|(named, _)| *named == ty);
+        let mut schema = match own {
+            Some((_, name)) => told
+                .defs
+                .iter()
+                .find(|(def, _)| def == name)
+                .map_or(schema, |(_, body)| body.clone()),
+            None => schema,
+        };
+        if let Literal::Object(members) = &mut schema
+            && !told.defs.is_empty()
+        {
+            members.push(("$defs".into(), Literal::Object(told.defs)));
+        }
+        Some(schema)
+    }
+
+    /// The schema of `ty` where it stands in one: a `$ref` for a type that
+    /// refers to itself.
+    fn schema_in(&mut self, ty: Ty, told: &mut Told) -> Option<Literal> {
+        if told.under.contains(&ty) && !told.named.iter().any(|(named, _)| *named == ty) {
+            let name = told.name(&self.arena.display(ty, &|o| self.obj_name(o)));
+            told.named.push((ty, name));
+        }
+        if let Some((_, name)) = told.named.iter().find(|(named, _)| *named == ty) {
+            return Some(reference(name));
+        }
+        if told.under.len() > MOST_NESTED {
             return None;
         }
+        told.under.push(ty);
+        let schema = self.schema_of(ty, told);
+        told.under.pop();
+        let Some((_, name)) = told.named.iter().find(|(named, _)| *named == ty) else {
+            return schema;
+        };
+        let refers = reference(name);
+        let anything = Literal::Object(Vec::new());
+        told.defs.push((name.clone(), schema.unwrap_or(anything)));
+        Some(refers)
+    }
+
+    /// The schema of `ty`, written out.
+    fn schema_of(&mut self, ty: Ty, told: &mut Told) -> Option<Literal> {
         let of = |name: &str| Some(Literal::Object(vec![("type".into(), text(name))]));
         match self.arena.kind(ty).clone() {
             Kind::String | Kind::Color => of("string"),
             Kind::Template(pattern) if pattern.open_holes().next().is_some() => {
                 let written = self.arena.written_template(&pattern);
-                self.schema(written, depth + 1, side)
+                self.schema_in(written, told)
             }
             Kind::Template(pattern) => Some(Literal::Object(vec![
                 ("type".into(), text("string")),
                 (
                     "pattern".into(),
-                    text(&match side {
+                    text(&match told.side {
                         Side::Argument => pattern.sure_regex(),
                         Side::Answer => pattern.regex(),
                     }),
@@ -176,7 +227,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 for field in fields.iter().filter(|field| !field.symbol) {
                     let ty = self.arena.without_undefined(field.ty);
                     let schema = self
-                        .schema(ty, depth + 1, side)
+                        .schema_in(ty, told)
                         .unwrap_or_else(|| Literal::Object(Vec::new()));
                     properties.push((field.name.to_string(), schema));
                     if !field.optional {
@@ -218,12 +269,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // - of a template's other cased hole, a text with a letter
                 //   outside ASCII (`cased_regex`).
                 let anything = || Literal::Object(Vec::new());
-                let string_value = string.map(|index| self.schema(index.value, depth + 1, side));
+                let string_value = string.map(|index| self.schema_in(index.value, told));
                 let mut patterns: Vec<(String, Literal)> = Vec::new();
                 if let Some(number) = number {
-                    let value = self
-                        .schema(number.value, depth + 1, side)
-                        .unwrap_or_else(anything);
+                    let value = self.schema_in(number.value, told).unwrap_or_else(anything);
                     patterns.push((NUMBER_KEY.into(), value));
                 }
                 if let Kind::Indexed(indexed) = &kind {
@@ -236,9 +285,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         if open && string_value.is_some() {
                             continue;
                         }
-                        let value = self
-                            .schema(index.value, depth + 1, side)
-                            .unwrap_or_else(anything);
+                        let value = self.schema_in(index.value, told).unwrap_or_else(anything);
                         let keys = if open {
                             self.arena.written_keys(pattern)
                         } else {
@@ -253,7 +300,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 // Every member of an answer fits its string index, as tsc
                 // holds each member, each index and each member of a
                 // record it is given to; with none, any member is let by.
-                let rest = match (string_value, side) {
+                let rest = match (string_value, told.side) {
                     (Some(value), _) => Some(value.unwrap_or(Literal::Bool(true))),
                     (None, Side::Argument) => Some(Literal::Bool(false)),
                     (None, Side::Answer) => None,
@@ -265,7 +312,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             Kind::Array { elem, .. } => {
                 let mut schema = vec![("type".into(), text("array"))];
-                if let Some(items) = self.schema(elem, depth + 1, side) {
+                if let Some(items) = self.schema_in(elem, told) {
                     schema.push(("items".into(), items));
                 }
                 Some(Literal::Object(schema))
@@ -275,7 +322,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // are not only members, all of them at once: a string of
             // `string & { unit: "px" }` crosses without its `unit`.
             Kind::Meet(parts) => {
-                let mut told = Vec::new();
+                let mut all = Vec::new();
                 for part in parts.iter().copied() {
                     if matches!(
                         self.arena.kind(part),
@@ -283,15 +330,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     ) {
                         continue;
                     }
-                    told.extend(self.schema(part, depth + 1, side));
+                    all.extend(self.schema_in(part, told));
                 }
-                match told.len() {
+                match all.len() {
                     0 => {
                         let object = self.arena.object_part(ty)?;
-                        self.schema(object, depth + 1, side)
+                        self.schema_in(object, told)
                     }
-                    1 => told.pop(),
-                    _ => Some(Literal::Object(vec![("allOf".into(), Literal::List(told))])),
+                    1 => all.pop(),
+                    _ => Some(Literal::Object(vec![("allOf".into(), Literal::List(all))])),
                 }
             }
             // DECISION: a JavaScript `Map` is no JSON: it is written as
@@ -305,7 +352,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .filter(|&p| !matches!(self.arena.kind(p), Kind::Undefined | Kind::Void))
                     .collect();
                 if parts.len() == 1 {
-                    return self.schema(parts[0], depth, side);
+                    return self.schema_in(parts[0], told);
                 }
                 let strings: Option<Vec<Literal>> = parts
                     .iter()
@@ -329,7 +376,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut options = Vec::new();
                 for part in parts {
                     // A part that says nothing lets anything by.
-                    options.push(self.schema(part, depth + 1, side)?);
+                    options.push(self.schema_in(part, told)?);
                 }
                 Some(Literal::Object(vec![(
                     "anyOf".into(),
@@ -383,6 +430,48 @@ const NUMBER_KEY: &str = concat!(
 enum Side {
     Argument,
     Answer,
+}
+
+/// How many types may stand in one another before what is deeper lets by
+/// anything.
+const MOST_NESTED: usize = 16;
+
+/// What is told of the types in a schema while it is written.
+struct Told {
+    side: Side,
+    /// The types being written, each in the one before it.
+    under: Vec<Ty>,
+    /// Those met in themselves, and the names they have in `$defs`.
+    named: Vec<(Ty, String)>,
+    /// The schemas of those that are written.
+    defs: Vec<(String, Literal)>,
+}
+
+impl Told {
+    /// A name for the type written `text` that no other has: of letters,
+    /// digits and `_`, as a `$ref` is a URI, which takes no `<`.
+    fn name(&self, text: &str) -> String {
+        let mut name = String::new();
+        for part in text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
+            if !part.is_empty() && !name.is_empty() {
+                name.push('_');
+            }
+            name.push_str(part);
+        }
+        let free = |name: &str| !self.named.iter().any(|(_, taken)| taken == name);
+        if !name.is_empty() && free(&name) {
+            return name;
+        }
+        (2..)
+            .map(|count| format!("{name}_{count}"))
+            .find(|name| free(name))
+            .expect("one of all numbers")
+    }
+}
+
+/// The schema that is `name` of `$defs`.
+fn reference(name: &str) -> Literal {
+    Literal::Object(vec![("$ref".into(), text(&format!("#/$defs/{name}")))])
 }
 
 fn text(s: &str) -> Literal {

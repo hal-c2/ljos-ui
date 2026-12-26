@@ -704,6 +704,258 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 2 errors
         """
 
+    # TypeScript 7.0.2: TS2322 at 3, 4, 6, 8, 10, 12 and 13, and TS2559 at 15.
+    Scenario: What the library makes goes where an object type wants its methods and constants
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Ages = Map<string, number>;
+        export const reads = (ages: Ages): { get: (name: string) => number | undefined } => ages;
+        export const asks = (ages: Ages): { get: (name: number) => number | undefined } => ages;
+        export const gives = (ages: Ages): { get: (name: string) => string | undefined } => ages;
+        export const sized = (ages: Ages): { size: number, has: (name: string) => boolean } => ages;
+        export const lacks = (ages: Ages): { size: number, first: () => number } => ages;
+        export const waits = (made: Promise<number>): { catch: (failed: (why: unknown) => number) => Promise<number> } => made;
+        export const never = (made: Promise<number>): { catch: (failed: (why: unknown) => number) => string } => made;
+        export const bytes = (made: Uint8Array): { length: number, at: (index: number) => number | undefined } => made;
+        export const texts = (made: Uint8Array): { length: number, at: (index: number) => string } => made;
+        export const maths = (): { PI: number, sqrt: (count: number) => number } => Math;
+        export const wrong = (): { PI: string } => Math;
+        export const inner = (ages: Ages): { ages: { get: (name: string) => string } } => ({ ages });
+        export const maybe = (ages: Ages): { get?: (name: string) => number | undefined } => ages;
+        export const alone = (ages: Ages): { first?: number } => ages;
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:84: error: this function returns `{ get: (name: number) => number | undefined }`; this gives it a Map [ts-assign-type]
+        objects.ts:4:85: error: this function returns `{ get: (name: string) => string | undefined }`; this gives it a Map [ts-assign-type]
+        objects.ts:6:77: error: this function returns `{ size: number; first: () => number }`; this gives it a Map [ts-assign-type]
+        objects.ts:8:106: error: this function returns `{ catch: (failed: (why: unknown) => number) => string }`; this gives it a Promise<number> [ts-assign-type]
+        objects.ts:10:95: error: this function returns `{ length: number; at: (index: number) => string }`; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:12:44: error: this function returns `{ PI: string }`; this gives it Math [ts-assign-type]
+        objects.ts:13:86: error: `ages` is `{ get: (name: string) => string }`; this gives it a Map [ts-assign-type]
+        objects.ts:15:58: error: this function returns `{ first?: number }`; this gives it a Map [ts-assign-type]
+        2 files, 8 errors, 0 warnings
+        ljos: 8 errors
+        """
+
+  Rule: A member of a library value has the type TypeScript's es2024 library gives it
+
+    # TypeScript 7.0.2: TS2322 at 2 to 14, TS2345 at 8 too, and TS2339 at 15.
+    Scenario: An array's methods give what they take of its items
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Row = { id: number, tags: string[] };
+        export const last = (rows: Row[]): string => rows.at(-1);
+        export const where = (rows: Row[]): string => rows.findIndex(row => row.id === 2);
+        export const from = (ids: number[]): string => ids.lastIndexOf(2);
+        export const again = (ids: number[]): string => ids.includes(3, 1);
+        export const sorted = (ids: readonly number[]): string => ids.toSorted((a, b) => b - a);
+        export const turned = (ids: readonly number[]): string => ids.toReversed();
+        export const other = (ids: readonly number[]): string => ids.with(0, "a");
+        export const tags = (rows: Row[]): string => rows.flatMap(row => row.tags);
+        export const flat = (nested: number[][]): string => nested.flat();
+        export const deep = (nested: number[][][]): string => nested.flat(2);
+        export const sum = (ids: number[]): string => ids.reduceRight((a, b) => a + b);
+        export const pairs = (ids: string[]): string => [...ids.entries()];
+        export const found = (ids: number[]): string => ids.findLast((id, at, all) => id > at + all.length);
+        export const none = (ids: number[]): number => ids.first();
+        export const good = (rows: Row[]): number => rows.findLastIndex((row, at) => row.id > at);
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:2:46: error: this function returns a string; this gives it `{ id: number; tags: string[] }` or undefined [ts-assign-type]
+        objects.ts:3:47: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:4:48: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:5:49: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:6:59: error: this function returns a string; this gives it a number[] [ts-assign-type]
+        objects.ts:7:59: error: this function returns a string; this gives it a number[] [ts-assign-type]
+        objects.ts:8:58: error: this function returns a string; this gives it a number[] [ts-assign-type]
+        objects.ts:8:70: error: `value` is a number; this gives it a string [ts-assign-type]
+        objects.ts:9:46: error: this function returns a string; this gives it a string[] [ts-assign-type]
+        objects.ts:10:53: error: this function returns a string; this gives it a number[] [ts-assign-type]
+        objects.ts:11:55: error: this function returns a string; this gives it a number[] [ts-assign-type]
+        objects.ts:12:47: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:13:49: error: this function returns a string; this gives it a [number, string][] [ts-assign-type]
+        objects.ts:14:49: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        objects.ts:15:52: error: `first` has no type: a number[] has no member of that name [ts-no-any]
+        2 files, 15 errors, 0 warnings
+        ljos: 15 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 1 to 13, and TS2339 at 14.
+    Scenario: A string's, a number's and a boolean's methods, and the functions beside them
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const lower = (text: string): number => text.toLocaleLowerCase();
+        export const where = (text: string): string => text.search(/a/);
+        export const point = (text: string): string => text.codePointAt(0);
+        export const shape = (text: string): string => text.isWellFormed();
+        export const order = (a: string, b: string): string => a.localeCompare(b, "is", { numeric: true });
+        export const small = (count: number): number => count.toExponential(2);
+        export const plain = (count: number): string => count.valueOf();
+        export const said = (on: boolean): number => on.toString();
+        export const raw = (name: string): number => String.raw`a\n${name}`;
+        export const made = (): number => String.fromCodePoint(65, 66);
+        export const sign = (count: number): string => Math.sign(Math.fround(count));
+        export const own = (row: { id: number }): string => Object.hasOwn(row, "id");
+        export const frozen = (row: { id: number }): string => Object.isFrozen(row);
+        export const none = (text: string): number => text.count;
+        export const good = (text: string): string => text.normalize().toLocaleUpperCase().at(-1) ?? "";
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:48: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:2:48: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:3:48: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        objects.ts:4:48: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:5:56: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:6:49: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:7:49: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:8:46: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:9:46: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:10:35: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:11:48: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:12:53: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:13:56: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:14:52: error: `count` has no type: a string has no member of that name [ts-no-any]
+        2 files, 14 errors, 0 warnings
+        ljos: 14 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 1 to 6 and 8 to 12, TS2375 at 7, TS2740 at 13, and TS2339 at 14.
+    Scenario: A Map is gone over by its keys, its values or both, and bytes are an array of numbers
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const each = (ages: Map<string, number>): void => ages.forEach((age, name) => { const back: string = age; });
+        export const keys = (ages: Map<string, number>): number[] => [...ages.keys()];
+        export const values = (ages: Map<string, number>): string[] => Array.from(ages.values());
+        export const pairs = (ages: Map<string, number>): string => { for (const [name, age] of ages.entries()) { return age; } return ""; };
+        export const whole = (ages: Map<string, number>): number => { for (const [name] of ages) { return name; } return 0; };
+        export const doubled = (ages: Map<string, number>): string[] => Array.from(ages.values(), (age, at) => age * at);
+        export const walked = (ages: Map<string, number>): IterableIterator<string> => ages.values();
+        export const part = (bytes: Uint8Array): number => bytes.slice(1, 2);
+        export const first = (bytes: Uint8Array): string => bytes.subarray(1).at(0);
+        export const every = (bytes: Uint8Array): string => bytes.every(byte => byte > 1);
+        export const total = (bytes: Uint8Array): string => bytes.reduce((a, b) => a + b, 0);
+        export const more = (bytes: Uint8Array): void => bytes.set(["a"], 1);
+        export const cut = (buffer: ArrayBuffer): Uint8Array => buffer.slice(1);
+        export const none = (ages: Map<string, number>): number => ages.length;
+        export const good = (ages: Map<string, number>): string[] => [...ages.keys()].toSorted();
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:94: error: `back` is a string; this gives it a number [ts-assign-type]
+        objects.ts:2:62: error: this function returns a number[]; this gives it a string[] [ts-assign-type]
+        objects.ts:3:64: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:4:107: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:5:92: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:6:65: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:7:80: error: this function returns an IterableIterator<string>; this gives it a MapIterator<number> [ts-assign-type]
+        objects.ts:8:52: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:9:53: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        objects.ts:10:53: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:11:53: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:12:61: error: `from[0]` is a number; this gives it a string [ts-assign-type]
+        objects.ts:13:57: error: this function returns an Uint8Array; this gives it an ArrayBuffer [ts-assign-type]
+        objects.ts:14:65: error: `length` has no type: a Map has no member of that name [ts-no-any]
+        2 files, 14 errors, 0 warnings
+        ljos: 14 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 1 to 6 and 8 to 19, and TS2740 at 7.
+    Scenario: A Uint8Array has the methods of an array of numbers, and those that make one give a Uint8Array
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const made = (): string => Uint8Array.from([1, 2], byte => byte * 2);
+        export const listed = (): string => Uint8Array.of(1, 2);
+        export const size = (bytes: Uint8Array): string => Uint8Array.BYTES_PER_ELEMENT;
+        export const starts = (bytes: Uint8Array): string => bytes.byteOffset;
+        export const moved = (bytes: Uint8Array): number => bytes.copyWithin(0, 1, 2);
+        export const filled = (bytes: Uint8Array): number => bytes.fill(0, 1);
+        export const mapped = (bytes: Uint8Array): number[] => bytes.map(byte => byte + 1);
+        export const words = (bytes: Uint8Array): Uint8Array => bytes.map(byte => `${byte}`);
+        export const some = (bytes: Uint8Array): number => bytes.filter(byte => byte > 1);
+        export const found = (bytes: Uint8Array): string => bytes.find(byte => byte > 1);
+        export const place = (bytes: Uint8Array): string => bytes.findIndex(byte => byte > 1);
+        export const keys = (bytes: Uint8Array): string[] => [...bytes.keys()];
+        export const values = (bytes: Uint8Array): string[] => [...bytes.values()];
+        export const pairs = (bytes: Uint8Array): number[] => [...bytes.entries()];
+        export const sorted = (bytes: Uint8Array): number => bytes.sort((a, b) => b - a);
+        export const back = (bytes: Uint8Array): number => bytes.toReversed();
+        export const order = (bytes: Uint8Array): number => bytes.toSorted();
+        export const other = (bytes: Uint8Array): number => bytes.with(0, 1);
+        export const total = (bytes: Uint8Array): string => bytes.reduceRight((a, b) => a + b, 0);
+        export const good = (bytes: Uint8Array): Uint8Array => bytes.map(byte => byte + 1).with(0, 1).toSorted((a, b) => a - b);
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:35: error: this function returns a string; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:2:37: error: this function returns a string; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:3:52: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:4:54: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:5:53: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:6:54: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:7:56: error: this function returns a number[]; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:8:75: error: this function returns a number; this gives it a string [ts-assign-type]
+        objects.ts:9:52: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:10:53: error: this function returns a string; this gives it a number or undefined [ts-assign-type]
+        objects.ts:11:53: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:12:54: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:13:56: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+        objects.ts:14:55: error: this function returns a number[]; this gives it a [number, number][] [ts-assign-type]
+        objects.ts:15:54: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:16:52: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:17:53: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:18:53: error: this function returns a number; this gives it an Uint8Array [ts-assign-type]
+        objects.ts:19:53: error: this function returns a string; this gives it a number [ts-assign-type]
+        2 files, 19 errors, 0 warnings
+        ljos: 19 errors
+        """
+
+    # TypeScript 7.0.2: TS2322 at 1 to 4 and 6 to 8, TS2540 at 5 and 10, and TS2345 at 9.
+    Scenario: An ArrayBuffer says how long it may grow, and is resized or moved to a new one
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const view = (value: unknown): string => ArrayBuffer.isView(value);
+        export const most = (buffer: ArrayBuffer): string => buffer.maxByteLength;
+        export const gone = (buffer: ArrayBuffer): string => buffer.detached;
+        export const grows = (buffer: ArrayBuffer): string => buffer.resizable;
+        export const held = (bytes: Uint8Array, buffer: ArrayBuffer): void => { bytes.buffer = buffer; };
+        export const resized = (buffer: ArrayBuffer): string => buffer.resize(8);
+        export const passed = (buffer: ArrayBuffer): string => buffer.transfer();
+        export const fixed = (buffer: ArrayBuffer): string => buffer.transferToFixedLength(8);
+        export const wrong = (buffer: ArrayBuffer): void => buffer.resize("8");
+        export const write = (buffer: ArrayBuffer): void => { buffer.maxByteLength = 8; };
+        export const good = (buffer: ArrayBuffer): number => new Uint8Array(buffer.transfer(8)).byteOffset;
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:1:49: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:2:54: error: this function returns a string; this gives it a number [ts-assign-type]
+        objects.ts:3:54: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:4:55: error: this function returns a string; this gives it a boolean [ts-assign-type]
+        objects.ts:5:79: error: `buffer` is readonly: a script reads it and never writes it [ts-readonly]
+        objects.ts:6:57: error: this function returns a string; this gives it undefined [ts-assign-type]
+        objects.ts:7:56: error: this function returns a string; this gives it an ArrayBuffer [ts-assign-type]
+        objects.ts:8:55: error: this function returns a string; this gives it an ArrayBuffer [ts-assign-type]
+        objects.ts:9:67: error: `length` is a number; this gives it a string [ts-assign-type]
+        objects.ts:10:62: error: `maxByteLength` is readonly: a script reads it and never writes it [ts-readonly]
+        2 files, 10 errors, 0 warnings
+        ljos: 10 errors
+        """
+
   Rule: A library type over a call's type parameter is the type a call puts in its place
 
     # TypeScript: TS2322 at 4, 11 and 20, TS2741 at 5, 7 and 13, TS2540 at 16; 3, 6, 8, 10, 15, 19

@@ -7,7 +7,7 @@
 //! A module is read once, the first time it is reached, in the checker of
 //! the file that reaches it, so its types are of the file's own arena.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use ljos_front::{
     TypeOracle,
@@ -20,16 +20,19 @@ use ljos_syntax::{
     ast::{LjosDocument, LjosImportSource},
     js::{
         BindingPattern, Class, Declaration, ImportDeclaration, ImportDeclarationSpecifier,
-        ImportOrExportKind, Program, PropertyKey, Statement, TSEnumDeclaration,
-        TSInterfaceDeclaration, TSNamespaceDeclaration, TSSignature, TSType,
-        TSTypeAliasDeclaration, TSTypeName, TSTypeParameter, VariableDeclarationKind,
+        ImportOrExportKind, Program, Statement, TSEnumDeclaration, TSInterfaceDeclaration,
+        TSNamespaceDeclaration, TSTypeAliasDeclaration, TSTypeName, TSTypeParameter, TSTypeQuery,
+        TSTypeQueryExprName, VariableDeclarationKind,
     },
 };
 
 use oxc_ast_visit::{Visit, walk};
 use oxc_span::SourceType;
 
-use super::ty::{Field, Index, Indexed, Keys, Kind, Ty, number_key};
+use super::constants::Constant;
+use super::flow::Writes;
+use super::signatures::Places;
+use super::ty::{Field, Index, Indexed, Keys, Kind, Ty};
 use super::{Binding, Checker};
 use crate::{
     CONTEXT_DECLARATIONS, Code, Project,
@@ -81,6 +84,9 @@ impl Module<'_> {
 pub(super) struct Exports<'a> {
     values: Vec<(&'a str, Ty)>,
     types: Vec<(&'a str, Ty)>,
+    /// What those of the values that are untyped `const`s are worth, where
+    /// it is known: a key made of one names a member.
+    constants: Vec<(&'a str, Constant)>,
     own: Vec<(&'a str, &'static str)>,
     /// The values an ambient file (the context's declarations) declares,
     /// each with the word that declares it: whether a script may assign it.
@@ -454,11 +460,17 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// The module the script the file imports as `path` is read as: the
     /// module itself, or the declarations beside a JavaScript file.
     pub(super) fn script_module(&mut self, path: &str) -> Option<usize> {
+        let key = self.script_key(path)?;
+        self.module_at(&key)
+    }
+
+    /// The key of the module the script the file imports as `path` is read
+    /// as.
+    fn script_key(&self, path: &str) -> Option<String> {
         let key = self.c.project.front().import_dir(self.c.key, path);
-        if erase::is_module(path) {
-            self.module_at(&key)
-        } else {
-            self.module_at(&erase::declarations_of(&key)?)
+        match erase::is_module(path) {
+            true => Some(key),
+            false => erase::declarations_of(&key),
         }
     }
 
@@ -623,6 +635,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         (find(&exports.values), find(&exports.types))
     }
 
+    /// What the `const` the module at `index` exports as `name` is worth.
+    pub(super) fn exported_constant(&self, index: usize, name: &str) -> Option<Constant> {
+        let Read::Done(exports) = &self.read[index] else {
+            return None;
+        };
+        let found = exports.constants.iter().find(|(own, _)| *own == name)?;
+        Some(found.1.clone())
+    }
+
+    /// `script_module` of a script that is read already.
+    pub(super) fn script_read(&self, path: &str) -> Option<usize> {
+        let key = self.script_key(path)?;
+        let index = self.modules.iter().position(|module| module.key == key)?;
+        matches!(self.read[index], Read::Done(_)).then_some(index)
+    }
+
     /// The type the module at `index` exports as `name`, written at
     /// `span`: an error, reported, when it exports none.
     pub(super) fn exported_type(&mut self, index: usize, name: &str, span: Span) -> Ty {
@@ -637,6 +665,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// when its first part names a module the file imports
     /// (`property Logic.Row picked`).
     pub(super) fn module_type(&mut self, parts: &[&str], span: Span) -> Option<Ty> {
+        let ty = self.declared_module_type(parts, span)?;
+        Some(self.arena.instantiate(ty, &[]))
+    }
+
+    /// `module_type` as the module declares it: a generic one still takes
+    /// its type arguments.
+    pub(super) fn declared_module_type(&mut self, parts: &[&str], span: Span) -> Option<Ty> {
         let (index, name, at) = match parts {
             [namespace, name] => (
                 self.imported_module(namespace, span.start)?,
@@ -707,9 +742,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let this = self.this.take();
         let reading = self.module.replace(index);
         let quiet = std::mem::take(&mut self.quiet);
+        let circles = self.arena.set_aside();
         let locals = std::mem::take(&mut self.locals);
         let facts = std::mem::take(&mut self.facts);
         let floor = std::mem::take(&mut self.floor);
+        let hoisted = std::mem::take(&mut self.hoisted);
+        let inside = std::mem::take(&mut self.inside);
+        let writes = self.writes.take();
+        let frames = std::mem::take(&mut self.frames);
+        let labels = std::mem::take(&mut self.labels);
+        let laps = std::mem::take(&mut self.laps);
+        let dead = std::mem::take(&mut self.dead);
+        let inline = std::mem::take(&mut self.inline);
+        let ended = self.ended.take();
         let assigned = std::mem::take(&mut self.assigned);
         let fns = std::mem::take(&mut self.fns);
         let fresh = std::mem::take(&mut self.fresh);
@@ -734,9 +779,19 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.this = this;
         self.module = reading;
         self.quiet = quiet;
+        self.arena.take_up(circles);
         self.locals = locals;
         self.facts = facts;
         self.floor = floor;
+        self.hoisted = hoisted;
+        self.inside = inside;
+        self.writes = writes;
+        self.frames = frames;
+        self.labels = labels;
+        self.laps = laps;
+        self.dead = dead;
+        self.inline = inline;
+        self.ended = ended;
         self.assigned = assigned;
         self.fns = fns;
         self.fresh = fresh;
@@ -762,6 +817,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     fn module_body(&mut self, module: &'c Module<'a>) -> Exports<'a> {
         let directory = project::directory(&module.key);
         let body = &module.program.body;
+        self.writes = Some(Writes::of(|writes| {
+            for statement in body {
+                writes.visit_statement(statement);
+            }
+        }));
         for statement in body {
             // A value re-exported from JavaScript is imported all the
             // same: the erased module ships the file with it.
@@ -826,12 +886,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let mut pending = Vec::new();
         let from = self.locals.len();
         self.bind_values_ahead(&ahead);
-        for &declaration in &ahead {
-            if !is_value(declaration) && self.bind_ahead_reading(declaration) {
-                pending.push(declaration);
+        for ahead in &ahead {
+            if !is_value(ahead.declaration) && self.bind_ahead_reading(ahead) {
+                pending.push(ahead);
             }
             if module.declarations {
-                self.bind_declared(declaration);
+                self.bind_declared(ahead.declaration);
             }
         }
         // What an `is` at the top declares is the module's, beside what it
@@ -921,7 +981,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     self.bind(local, ty, Binding::Type);
                 }
                 if !types_only && it.import_kind != ImportOrExportKind::Type {
-                    self.bind(local, value.unwrap_or(Ty::ERROR), Binding::Import);
+                    let id = self.bind(local, value.unwrap_or(Ty::ERROR), Binding::Import);
+                    self.keep_constant(id, self.exported_constant(from, imported.as_str()));
                 }
             }
         }
@@ -1020,10 +1081,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// Binds each `let` and `const` of `ahead` as not yet a value, before
     /// any of its types: a type may read `typeof` one written after it,
     /// as tsc reads `interface I { v: typeof n }` before `const n = 1`.
-    pub(super) fn bind_values_ahead(&mut self, ahead: &[&Declaration<'a>]) {
-        for &declaration in ahead {
-            if is_value(declaration) {
-                self.bind_ahead(declaration);
+    pub(super) fn bind_values_ahead(&mut self, ahead: &[Ahead<'_, 'a>]) {
+        for ahead in ahead {
+            if is_value(ahead.declaration) {
+                self.bind_ahead(ahead);
             }
         }
     }
@@ -1032,11 +1093,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// or `const` not yet bound, which is bound again once that is
     /// (`rebind_ahead`): tsc reads `type T = typeof value` as `value`'s
     /// type wherever `value` is declared in the scope.
-    pub(super) fn bind_ahead_reading(&mut self, declaration: &Declaration<'a>) -> bool {
+    pub(super) fn bind_ahead_reading(&mut self, ahead: &Ahead<'_, 'a>) -> bool {
         let before = std::mem::replace(&mut self.dead_query, false);
-        self.bind_ahead(declaration);
+        self.bind_ahead(ahead);
         let reads = std::mem::replace(&mut self.dead_query, before);
-        reads && is_type(declaration)
+        reads && is_type(ahead.declaration)
     }
 
     /// Binds again each type of `pending` (`bind_ahead_reading`), now that
@@ -1046,22 +1107,22 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// that still read one not yet bound stay. What a type says once it
     /// reads the value is said (tsc's TS2411 for `{ v: typeof n; [k:
     /// string]: string }`), but not again what it said when first bound.
-    pub(super) fn rebind_ahead<'b>(
+    pub(super) fn rebind_ahead<'b, 'd>(
         &mut self,
-        pending: &mut Vec<&'b Declaration<'a>>,
-        ahead: &[&'b Declaration<'a>],
+        pending: &mut Vec<&'b Ahead<'d, 'a>>,
+        ahead: &'b [Ahead<'d, 'a>],
     ) {
         if pending.is_empty() {
             return;
         }
         let said = (self.found.len(), self.module_found.len());
         let before = pending.len();
-        pending.retain(|declaration| self.bind_ahead_reading(declaration));
+        pending.retain(|ahead| self.bind_ahead_reading(ahead));
         if pending.len() < before {
             pending.clear();
-            for declaration in ahead {
-                if is_type(declaration) && self.bind_ahead_reading(declaration) {
-                    pending.push(declaration);
+            for ahead in ahead {
+                if is_type(ahead.declaration) && self.bind_ahead_reading(ahead) {
+                    pending.push(ahead);
                 }
             }
         }
@@ -1075,11 +1136,20 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         once_since(&mut self.module_found, module_found);
     }
 
-    /// Binds what `declaration` declares before it runs, as a block does:
-    /// a function by its signature, a type by what it names, a `let` or
+    /// Binds what `ahead` declares before it runs, as a block does: a
+    /// function by its signature, a type by what it names, a `let` or
     /// `const` as not yet a value.
-    pub(super) fn bind_ahead(&mut self, declaration: &Declaration<'a>) {
-        match declaration {
+    fn bind_ahead(&mut self, ahead: &Ahead<'_, 'a>) {
+        if let Some(with) = &ahead.with {
+            let circle: Vec<_> = std::iter::once(ahead).chain(with).collect();
+            return self.bind_circle(&circle);
+        }
+        self.bind_alone(ahead);
+    }
+
+    /// `bind_ahead`, apart from the types that go round in a circle with it.
+    pub(super) fn bind_alone(&mut self, ahead: &Ahead<'_, 'a>) {
+        match ahead.declaration {
             Declaration::VariableDeclaration(declaration)
                 if declaration.kind != VariableDeclarationKind::Var =>
             {
@@ -1098,21 +1168,15 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                 }
             }
             Declaration::TSTypeAliasDeclaration(alias) => {
-                let locals = self.locals.len();
-                let (params, defaults) = self.declared_generics(alias.type_parameters.as_deref());
-                let ty = self.annot(&alias.type_annotation);
-                self.locals.truncate(locals);
-                self.arena.generic_alias(ty, params, defaults);
+                let ((params, defaults), alike) = self.type_generics(ahead);
+                let ty = self.type_body(ahead, alike.then_some(&params[..]));
+                let ty = self.arena.generic_alias(ty, params, defaults);
                 self.bind(alias.id.name.as_str(), ty, Binding::Type);
             }
-            Declaration::TSInterfaceDeclaration(interface) => {
-                let locals = self.locals.len();
-                let (params, defaults) =
-                    self.declared_generics(interface.type_parameters.as_deref());
-                let own = self.record(&interface.body.body);
-                let ty = self.extended(own, interface);
-                self.locals.truncate(locals);
-                let name = interface.id.name.as_str();
+            Declaration::TSInterfaceDeclaration(first) => {
+                let ((params, defaults), alike) = self.type_generics(ahead);
+                let ty = self.type_body(ahead, alike.then_some(&params[..]));
+                let name = first.id.name.as_str();
                 let ty = self.arena.generic_interface(ty, name, params, defaults);
                 self.bind(name, ty, Binding::Type);
             }
@@ -1120,12 +1184,18 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
-    /// The members of an interface whose own are `own`: those of each
-    /// interface it `extends`, and its own, which take the place of one of
-    /// the same name. A base is read as declared, wherever in the scope it
-    /// is: `bases_first` binds it before what extends it.
-    fn extended(&mut self, own: Ty, interface: &TSInterfaceDeclaration<'a>) -> Ty {
-        let extends = &interface.extends;
+    /// The members of `interface`, whose own are `own`, written at `places`:
+    /// those of each of `extends`, which it and the other declarations of it
+    /// name, and its own, which take the place of one of the same name. A
+    /// base is read as declared, wherever in the scope it is: `bases_first`
+    /// binds it before what extends it.
+    pub(super) fn extended(
+        &mut self,
+        own: Ty,
+        places: &Places,
+        extends: &[Ty],
+        interface: &TSInterfaceDeclaration<'a>,
+    ) -> Ty {
         if extends.is_empty() {
             return own;
         }
@@ -1136,12 +1206,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let mut fields: Vec<Field> = Vec::new();
         let mut bases = Vec::new();
         let mut base_types = Vec::new();
-        for heritage in extends {
-            let arguments: &[TSType<'a>] = match &heritage.type_arguments {
-                Some(arguments) => &arguments.params,
-                None => &[],
-            };
-            let base = self.reference(&heritage.type_name, arguments);
+        for &base in extends {
             // DECISION: a base whose members the checker does not list
             // (a name it does not know, #969, or a class of the web) gives
             // nothing, and the interface's own members are still held to,
@@ -1165,8 +1230,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if !self.heritage_fit(&members, &own, (&base_types, &bases), interface) {
             return self.arena.object(members);
         }
-        self.inherited_fit(&members, &own, &bases, interface);
-        self.inherited_index_fit(&members, &own, &bases, interface);
+        self.inherited_fit(&members, &own, &bases, (interface, places));
+        self.inherited_index_fit(&members, &own, &bases, (interface, places));
         self.arena.object(members)
     }
 
@@ -1231,7 +1296,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         members: &Indexed,
         own: &Indexed,
         bases: &[Indexed],
-        interface: &TSInterfaceDeclaration<'a>,
+        (interface, places): (&TSInterfaceDeclaration<'a>, &Places),
     ) {
         for field in &members.fields {
             let local = own.fields.iter().any(|f| f.same_key(field));
@@ -1253,9 +1318,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     && self.covering(base, field).iter().any(|(at, _)| *at == key)
             });
             let span = if local {
-                self.member_span(&interface.body.body, field)
+                places.field(field)
             } else if owned.iter().any(|(own, _)| *own == key) {
-                self.index_span(&interface.body.body, &key)
+                places.index(&key)
             } else if said {
                 continue;
             } else {
@@ -1281,7 +1346,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         members: &Indexed,
         own: &Indexed,
         bases: &[Indexed],
-        interface: &TSInterfaceDeclaration<'a>,
+        (interface, places): (&TSInterfaceDeclaration<'a>, &Places),
     ) {
         let keyed = members.keyed_indexes();
         let owned: Vec<Keys<'_>> = own.keyed_indexes().into_iter().map(|(k, _)| k).collect();
@@ -1296,9 +1361,9 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     continue;
                 }
                 let span = if own_narrow {
-                    self.index_span(&interface.body.body, &self.keys_text(narrow))
+                    places.index(&self.keys_text(narrow))
                 } else if own_wide {
-                    self.index_span(&interface.body.body, &self.keys_text(wide))
+                    places.index(&self.keys_text(wide))
                 } else if bases.iter().any(|base| {
                     // tsc's rule, not a claim that the pair is that base's:
                     // tsc says no TS2413 here even where the two signatures
@@ -1318,50 +1383,6 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             }
         }
         self.say_index_misfits(found);
-    }
-
-    /// Where the interface body `body` writes the member `field`: by its
-    /// name, or, for a member keyed by a well-known symbol, by that symbol,
-    /// never by a name spelled as it is.
-    fn member_span(&self, body: &[TSSignature<'a>], field: &Field) -> Option<Span> {
-        body.iter().find_map(|member| {
-            let (key, span) = match member {
-                TSSignature::TSPropertySignature(property) => (&property.key, property.span),
-                TSSignature::TSMethodSignature(method) => (&method.key, method.span),
-                _ => return None,
-            };
-            if field.symbol {
-                return (self.symbol_key(key) == Some(&*field.name)).then_some(span);
-            }
-            let name = match key {
-                PropertyKey::StaticIdentifier(id) => id.name.to_string(),
-                PropertyKey::StringLiteral(s) => s.value.to_string(),
-                PropertyKey::NumericLiteral(n) => number_key(n.value),
-                _ => return None,
-            };
-            (*name == *field.name).then_some(span)
-        })
-    }
-
-    /// Where the interface body `body` writes the index signature whose
-    /// key is said as `key` (`string`, `` `data-${string}` ``), by the keys
-    /// it reads as: an alias or a union of keys is the signature of each.
-    fn index_span(&mut self, body: &[TSSignature<'a>], key: &str) -> Option<Span> {
-        body.iter().find_map(|member| {
-            let TSSignature::TSIndexSignature(index) = member else {
-                return None;
-            };
-            let written = &index.parameter.type_annotation.type_annotation;
-            let mut keys = Vec::new();
-            // Read once more only to be named, so said nothing of again.
-            self.quiet += 1;
-            let typed = self.index_keys(written, &mut keys);
-            self.quiet -= 1;
-            let named = keys
-                .iter()
-                .any(|keys| self.index_key_text(keys).is_some_and(|name| name == key));
-            (named || (!typed && self.text(written.span()) == key)).then_some(index.span)
-        })
     }
 
     /// Walks what an `export` declares. What does not erase is the
@@ -1437,6 +1458,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                             && specifier.export_kind != ImportOrExportKind::Type;
                         if let Some(value) = value.filter(|_| values) {
                             exports.values.push((exported, value));
+                            let constant = self.exported_constant(from, local.as_str());
+                            exports
+                                .constants
+                                .extend(constant.map(|worth| (exported, worth)));
                         }
                         if let Some(ty) = ty {
                             exports.types.push((exported, ty));
@@ -1477,6 +1502,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
         if values && let Some(found) = self.local(local) {
             exports.values.push((name, found.ty));
+            let constant = self.constants.get(&found.id).cloned();
+            exports
+                .constants
+                .extend(constant.map(|worth| (name, worth)));
         }
     }
 }
@@ -1513,21 +1542,14 @@ fn declared<'a>(declaration: &Declaration<'a>) -> Vec<(&'a str, &'static str)> {
     }
 }
 
-/// `declarations` in the order they are bound ahead: each in its place,
-/// but an interface after the interfaces and type aliases of the same
-/// scope it `extends`, so that it reads them as declared whichever comes
-/// first in the file. A base moved ahead of its place takes along the
-/// interfaces and type aliases written before it that it names, which in
-/// its place it read as declared. A cycle, which TypeScript refuses for
-/// `extends`, is broken where it closes.
-/// Whether `declaration` declares a type: one `bind_ahead` binds again
-/// (`Checker::rebind_ahead`).
 /// Whether `declaration` declares a `let` or `const`, which
 /// `bind_values_ahead` binds.
 pub(super) fn is_value(declaration: &Declaration<'_>) -> bool {
     matches!(declaration, Declaration::VariableDeclaration(it) if it.kind != VariableDeclarationKind::Var)
 }
 
+/// Whether `declaration` declares a type: one `bind_ahead` binds again
+/// (`Checker::rebind_ahead`).
 fn is_type(declaration: &Declaration<'_>) -> bool {
     matches!(
         declaration,
@@ -1535,78 +1557,254 @@ fn is_type(declaration: &Declaration<'_>) -> bool {
     )
 }
 
-pub(super) fn bases_first<'d, 'a>(
-    declarations: Vec<&'d Declaration<'a>>,
-) -> Vec<&'d Declaration<'a>> {
-    fn named<'a>(declaration: &Declaration<'a>) -> Option<&'a str> {
-        match declaration {
-            Declaration::TSInterfaceDeclaration(interface) => Some(interface.id.name.as_str()),
-            Declaration::TSTypeAliasDeclaration(alias) => Some(alias.id.name.as_str()),
+/// A declaration bound ahead, and those after it of the same interface,
+/// which are one type with it.
+pub(super) struct Ahead<'d, 'a> {
+    pub(super) declaration: &'d Declaration<'a>,
+    pub(super) again: Vec<&'d TSInterfaceDeclaration<'a>>,
+    /// Where it is a type that names itself, on its own or through others:
+    /// those others, which are bound with it, all at once.
+    with: Option<Vec<Ahead<'d, 'a>>>,
+}
+
+impl<'d, 'a> Ahead<'d, 'a> {
+    /// The declarations of the interface it is; none for any other.
+    pub(super) fn interfaces(&self) -> impl Iterator<Item = &'d TSInterfaceDeclaration<'a>> {
+        let first = match self.declaration {
+            Declaration::TSInterfaceDeclaration(first) => Some(&**first),
             _ => None,
+        };
+        first.into_iter().chain(self.again.iter().copied())
+    }
+}
+
+/// Each of `declarations`, those of one interface as one.
+fn merged<'d, 'a>(declarations: Vec<&'d Declaration<'a>>) -> Vec<Ahead<'d, 'a>> {
+    let mut merged: Vec<Ahead<'d, 'a>> = Vec::with_capacity(declarations.len());
+    let mut interfaces: HashMap<&str, usize> = HashMap::new();
+    for declaration in declarations {
+        if let Declaration::TSInterfaceDeclaration(interface) = declaration {
+            match interfaces.entry(interface.id.name.as_str()) {
+                Entry::Occupied(first) => {
+                    merged[*first.get()].again.push(interface);
+                    continue;
+                }
+                Entry::Vacant(first) => _ = first.insert(merged.len()),
+            }
+        }
+        merged.push(Ahead {
+            declaration,
+            again: Vec::new(),
+            with: None,
+        });
+    }
+    merged
+}
+
+/// `declarations` in the order they are bound ahead: each after the types
+/// and functions of the same scope it names, so that it reads them as
+/// declared whichever comes first in the file, and else in its place.
+/// Those that name each other in a circle have no such order: they stand
+/// together, after all that any of them names. Of them an interface comes
+/// after what it `extends`, and any other after those it names that are
+/// written before it; and the types are one, bound at once (`Ahead::with`).
+/// Those of one interface are one too.
+pub(super) fn bases_first<'d, 'a>(declarations: Vec<&'d Declaration<'a>>) -> Vec<Ahead<'d, 'a>> {
+    let declarations = merged(declarations);
+    // Each declaration of a name: a function has one for each overload.
+    let mut types: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut functions: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (at, ahead) in declarations.iter().enumerate() {
+        let (space, name) = match ahead.declaration {
+            Declaration::TSInterfaceDeclaration(it) => (&mut types, it.id.name.as_str()),
+            Declaration::TSTypeAliasDeclaration(it) => (&mut types, it.id.name.as_str()),
+            Declaration::FunctionDeclaration(it) => match &it.id {
+                Some(id) => (&mut functions, id.name.as_str()),
+                None => continue,
+            },
+            _ => continue,
+        };
+        space.entry(name).or_default().push(at);
+    }
+    if types.is_empty() {
+        return declarations;
+    }
+    let mut bases: Vec<Vec<usize>> = Vec::with_capacity(declarations.len());
+    let mut named: Vec<Vec<usize>> = Vec::with_capacity(declarations.len());
+    for ahead in &declarations {
+        let mut extended = Vec::new();
+        for heritage in ahead.interfaces().flat_map(|it| &it.extends) {
+            if let TSTypeName::IdentifierReference(base) = &heritage.type_name {
+                extended.extend(types.get(base.name.as_str()).into_iter().flatten());
+            }
+        }
+        let names = Names::of(ahead);
+        let read = names.types.iter().filter_map(|name| types.get(name));
+        let queried = names.values.iter().filter_map(|name| functions.get(name));
+        bases.push(extended);
+        named.push(read.chain(queried).flatten().copied().collect());
+    }
+    let all: Vec<Vec<usize>> = bases
+        .iter()
+        .zip(&named)
+        .map(|(bases, named)| bases.iter().chain(named).copied().collect())
+        .collect();
+    let circles = circles(&all);
+    // A circle goes by the first of it: `names` are the circles each names,
+    // `inside` what each names of its own that comes before it.
+    let mut first: HashMap<usize, usize> = HashMap::new();
+    let of: Vec<usize> = circles
+        .iter()
+        .enumerate()
+        .map(|(at, circle)| *first.entry(*circle).or_insert(at))
+        .collect();
+    let mut names: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+    let mut inside: Vec<Vec<usize>> = Vec::with_capacity(all.len());
+    for (at, to) in all.iter().enumerate() {
+        names[of[at]].extend(to.iter().map(|&to| of[to]).filter(|&to| to != of[at]));
+        let own = |to: &&usize| of[**to] == of[at] && **to != at;
+        // Following one written later could bind what is extended after
+        // what extends it.
+        let before = named[at].iter().filter(|&&to| to < at);
+        inside.push(
+            bases[at]
+                .iter()
+                .chain(before)
+                .filter(own)
+                .copied()
+                .collect(),
+        );
+    }
+    let mut together: Vec<Vec<usize>> = vec![Vec::new(); all.len()];
+    for at in depth_first(&inside) {
+        together[of[at]].push(at);
+    }
+    let mut declarations: Vec<_> = declarations.into_iter().map(Some).collect();
+    let mut order = Vec::with_capacity(declarations.len());
+    for circle in depth_first(&names) {
+        let members = std::mem::take(&mut together[circle]);
+        let circular = members.len() > 1 || members.iter().any(|at| all[*at].contains(at));
+        let mut types: Option<usize> = None;
+        for ahead in members.into_iter().filter_map(|at| declarations[at].take()) {
+            if !circular || !is_type(ahead.declaration) {
+                order.push(ahead);
+                continue;
+            }
+            match types {
+                None => {
+                    types = Some(order.len());
+                    order.push(Ahead {
+                        with: Some(Vec::new()),
+                        ..ahead
+                    });
+                }
+                Some(first) => order[first].with.get_or_insert_default().push(ahead),
+            }
         }
     }
-    fn visit<'d, 'a>(
-        at: usize,
-        declarations: &[&'d Declaration<'a>],
-        seen: &mut [bool],
-        order: &mut Vec<&'d Declaration<'a>>,
-    ) {
-        if seen[at] {
-            return;
+    order
+}
+
+/// The names a declaration's types refer to: those of types, and those
+/// it asks the type of (`typeof name`).
+#[derive(Default)]
+struct Names<'a> {
+    types: Vec<&'a str>,
+    values: Vec<&'a str>,
+}
+
+impl<'a> Names<'a> {
+    fn of(ahead: &Ahead<'_, 'a>) -> Self {
+        let mut names = Names::default();
+        for interface in ahead.interfaces() {
+            names.visit_ts_interface_declaration(interface);
         }
-        seen[at] = true;
-        let position = |name: &str| declarations.iter().position(|d| named(d) == Some(name));
-        if let Declaration::TSInterfaceDeclaration(interface) = declarations[at] {
-            for heritage in &interface.extends {
-                let TSTypeName::IdentifierReference(base) = &heritage.type_name else {
-                    continue;
-                };
-                if let Some(base) = position(base.name.as_str()) {
-                    visit(base, declarations, seen, order);
+        match ahead.declaration {
+            Declaration::TSTypeAliasDeclaration(it) => names.visit_ts_type_alias_declaration(it),
+            // What its body names it reads once it is walked.
+            Declaration::FunctionDeclaration(it) => {
+                if let Some(generics) = &it.type_parameters {
+                    names.visit_ts_type_parameter_declaration(generics);
                 }
-            }
-        }
-        // Only those written before it: one written after was not
-        // declared yet in its place either, and following it could turn
-        // a cycle of members, which TypeScript allows, the other way.
-        let mut names = Names(Vec::new());
-        match declarations[at] {
-            Declaration::TSInterfaceDeclaration(interface) => {
-                names.visit_ts_interface_body(&interface.body);
-            }
-            Declaration::TSTypeAliasDeclaration(alias) => {
-                names.visit_ts_type(&alias.type_annotation);
+                names.visit_formal_parameters(&it.params);
+                if let Some(returned) = &it.return_type {
+                    names.visit_ts_type_annotation(returned);
+                }
             }
             _ => {}
         }
-        for name in names.0 {
-            if let Some(earlier) = position(name).filter(|earlier| *earlier < at) {
-                visit(earlier, declarations, seen, order);
+        names
+    }
+}
+
+impl<'a> Visit<'a> for Names<'a> {
+    fn visit_ts_type_name(&mut self, it: &TSTypeName<'a>) {
+        if let TSTypeName::IdentifierReference(name) = it {
+            self.types.push(name.name.as_str());
+        }
+        walk::walk_ts_type_name(self, it);
+    }
+
+    fn visit_ts_type_query(&mut self, it: &TSTypeQuery<'a>) {
+        if let TSTypeQueryExprName::IdentifierReference(name) = &it.expr_name {
+            self.values.push(name.name.as_str());
+        }
+        if let Some(arguments) = &it.type_arguments {
+            self.visit_ts_type_parameter_instantiation(arguments);
+        }
+    }
+}
+
+/// Every node of the graph `edges`, each after those its edges lead to,
+/// but where they lead back round to it. The walk keeps its own stack: a
+/// chain of declarations may be any length.
+fn depth_first(edges: &[Vec<usize>]) -> Vec<usize> {
+    let mut seen = vec![false; edges.len()];
+    let mut order = Vec::with_capacity(edges.len());
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for start in 0..edges.len() {
+        if std::mem::replace(&mut seen[start], true) {
+            continue;
+        }
+        stack.push((start, 0));
+        while let Some((at, next)) = stack.last_mut() {
+            match edges[*at].get(*next) {
+                Some(&to) => {
+                    *next += 1;
+                    if !std::mem::replace(&mut seen[to], true) {
+                        stack.push((to, 0));
+                    }
+                }
+                None => {
+                    order.push(*at);
+                    stack.pop();
+                }
             }
         }
-        order.push(declarations[at]);
-    }
-    /// The names a declaration's types refer to.
-    struct Names<'a>(Vec<&'a str>);
-    impl<'a> Visit<'a> for Names<'a> {
-        fn visit_ts_type_name(&mut self, it: &TSTypeName<'a>) {
-            if let TSTypeName::IdentifierReference(name) = it {
-                self.0.push(name.name.as_str());
-            }
-            walk::walk_ts_type_name(self, it);
-        }
-    }
-    if !declarations.iter().any(|declaration| {
-        matches!(declaration, Declaration::TSInterfaceDeclaration(interface) if !interface.extends.is_empty())
-    }) {
-        return declarations;
-    }
-    let mut seen = vec![false; declarations.len()];
-    let mut order = Vec::with_capacity(declarations.len());
-    for at in 0..declarations.len() {
-        visit(at, &declarations, &mut seen, &mut order);
     }
     order
+}
+
+/// The circle each node of the graph `edges` is in, as a number: two
+/// nodes have the same where each leads to the other.
+fn circles(edges: &[Vec<usize>]) -> Vec<usize> {
+    let mut back: Vec<Vec<usize>> = vec![Vec::new(); edges.len()];
+    for (at, to) in edges.iter().enumerate() {
+        for &to in to {
+            back[to].push(at);
+        }
+    }
+    let mut circles = vec![usize::MAX; edges.len()];
+    for start in depth_first(edges).into_iter().rev() {
+        let mut stack = vec![start];
+        while let Some(at) = stack.pop() {
+            if circles[at] == usize::MAX {
+                circles[at] = start;
+                stack.extend(&back[at]);
+            }
+        }
+    }
+    circles
 }
 
 /// The type names `program` declares anywhere: an interface, a type
@@ -1840,5 +2038,32 @@ fn once_since<T: PartialEq>(list: &mut Vec<T>, since: usize) {
         } else {
             at += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{circles, depth_first};
+
+    #[test]
+    fn what_a_declaration_names_comes_before_it_and_a_circle_is_told_apart() {
+        // 0 names 2, 2 names 1; 3 and 4 name each other, and 4 names 0.
+        let edges = [vec![2], vec![], vec![1], vec![4], vec![3, 0]];
+        assert_eq!(depth_first(&edges), [1, 2, 0, 4, 3]);
+        let circles = circles(&edges);
+        assert_eq!(circles[3], circles[4]);
+        for (one, other) in [(0, 1), (0, 2), (1, 2), (0, 3), (2, 4)] {
+            assert_ne!(circles[one], circles[other], "{one} and {other}");
+        }
+    }
+
+    #[test]
+    fn a_long_chain_of_declarations_is_followed_without_the_stack() {
+        let last = 200_000;
+        let edges: Vec<Vec<usize>> = (0..=last)
+            .map(|at| if at < last { vec![at + 1] } else { vec![] })
+            .collect();
+        assert_eq!(depth_first(&edges).first(), Some(&last));
+        assert_eq!(circles(&edges).len(), last + 1);
     }
 }
