@@ -144,6 +144,9 @@ The rest is in `git log`.
   after its rows were laid out anew, and the end of its content is a place to
   rest at too. A `GridView` keeps its `cellWidth` and `cellHeight` when they are
   given 0 or less (#1951).
+- `itemAtIndex`, `itemAt` and `indexAt` of a `ListView` or `GridView` answer
+  only for rows the view has laid out, not for a current row it was scrolled
+  away from; `currentItem` still has that one (#1952).
 - `ljos::accessible::register_accessible_defaults::<T>` gives a native type
   its role, name and description for an assistive technology, with no
   dependency on `ljos_quick`. What the author says with `Accessible` wins.

@@ -770,6 +770,22 @@ impl ViewState {
         self.bounds.set((b.min, b.max, beside));
     }
 
+    /// Whether `item` is a delegate the last pass kept away from the rows it
+    /// laid out: the current row's is there however far the view is from it.
+    pub fn is_aside(&self, item: ObjectId) -> bool {
+        let placed = self.placed.borrow();
+        let Some(row) = placed.iter().find(|p| p.1 == item).map(|p| p.0) else {
+            return false;
+        };
+        let line = self.laid_by.get().map_or(row, |g| g.line_of(row));
+        let slots = self.slots.borrow();
+        // A view with no length lays out no row, and has the current one.
+        matches!(
+            (slots.first(), slots.last()),
+            (Some(first), Some(last)) if !(first.line..=last.line).contains(&line)
+        )
+    }
+
     /// The view is at `position`, and its own code put it there or has
     /// taken in that something else did.
     pub fn leave(&self, g: &Geo, position: f64) {

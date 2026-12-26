@@ -265,7 +265,7 @@ pub(crate) fn index_at(e: &Engine, view: ObjectId, x: f64, y: f64) -> Option<usi
                 [g.cell_main, g.cell_cross]
             };
             let inside = x >= at[0] && x < at[0] + size[0] && y >= at[1] && y < at[1] + size[1];
-            inside.then_some(row)
+            (inside && !st.is_aside(o)).then_some(row)
         })
     })
 }
