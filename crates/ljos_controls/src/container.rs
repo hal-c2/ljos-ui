@@ -713,6 +713,8 @@ pub(crate) fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectI
     } else {
         cur
     };
+    // The buttons left are put in order, and the current one stays so.
+    let now = arrange(e, me, now).unwrap_or(now);
     changed(e, me, Change::Removed)?;
     if now != cur {
         set_current(e, me, now);
@@ -737,14 +739,15 @@ pub(crate) enum Change {
 /// The items changed: their number or their order.
 pub(crate) fn changed(e: &Engine, me: ObjectId, change: Change) -> Result<(), EngineError> {
     // Moving a button by hand puts it out of order, and it stays there
-    // until the next one comes; taking one out moves none (qml6).
+    // until another comes or goes (qml6).
     let now = match change {
-        Change::Added | Change::Sorted => arrange(e, me),
+        Change::Added | Change::Sorted => arrange(e, me, current_index(e, me)),
         // An index that was declared is one of the row as it is shown.
         Change::Declared => {
-            arrange(e, me);
+            arrange(e, me, -1);
             None
         }
+        // [`take`] knows which item is current now.
         Change::Moved | Change::Removed => None,
     };
     sync(e, me)?;
@@ -766,10 +769,10 @@ pub(crate) fn changed(e: &Engine, me: ObjectId, change: Change) -> Result<(), En
 }
 
 /// Puts the buttons of a button box in the order of its platform. Where the
-/// one at the current index is then: it stays the current one (qml6).
-fn arrange(e: &Engine, me: ObjectId) -> Option<i32> {
+/// one at the index `current` is then: it stays the current one (qml6).
+fn arrange(e: &Engine, me: ObjectId, current: i32) -> Option<i32> {
     let row = crate::dialog::in_order(e, me)?;
-    let current = usize::try_from(current_index(e, me))
+    let current = usize::try_from(current)
         .ok()
         .and_then(|i| each(e, me).nth(i));
     let now = current.and_then(|c| row.iter().position(|i| *i == c));

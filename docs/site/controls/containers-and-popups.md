@@ -163,6 +163,8 @@ Column {
 
 `MenuBar` creates a `MenuBarItem` for each `Menu` added to it (`addMenu()`, `removeMenu()`, `count`), matching the height of its items and opening a menu as soon as the pointer presses its `MenuBarItem` (Escape or pressing outside closes it).
 
+A `MenuBar` and a `DialogButtonBox` are `Container`s, as a `TabBar` and a `SwipeView` are: `insertItem()`, `moveItem()`, `takeItem()`, `currentIndex` and `contentModel` work on their items. The items of a `DialogButtonBox` are in the order the platform shows the buttons in, by `buttonLayout` and the role of each.
+
 On macOS a `MenuBar` is the system's menu bar: it takes no room in its window, and the active window's bar is the one shown. Items titled "About…", "Settings…" or "Preferences…", and "Quit" or "Exit", move to the application menu. macOS lists the application's windows in the menu titled "Window". When that title is translated, say which menu it is with `SystemMenu.role` from `import Ljos`; such a menu is shown even when it has no items of its own:
 
 ```ljos
