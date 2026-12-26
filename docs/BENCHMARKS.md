@@ -364,7 +364,8 @@ mise run bundle path/to/app --report --profile release
 mise run bundle path/to/app --report --dylib     # a set: the program, the shared runtime, libstd
 mise run bundle path/to/app --dylib --with lottie # and lib/ljos/libljos_lottie.so, loaded on import
 mise run bench:size                              # the minimal app and two corpus apps, as a table
-mise run bench:size --check                      # the minimal app against its budget
+mise run bench:size --check                      # the minimal app and the smartwatch, each against its budget
+mise run bench:size --app smartwatch --check     # the smartwatch alone (--update for its new budget)
 mise run bench:size --update                     # write a new budget (say why in the commit)
 mise run bench:size --from report.size.json      # a report already written, as a table
 mise run bench:size --cli                        # the ljos command, as mise run install builds it
@@ -422,13 +423,18 @@ The reports and programs are in the checkout's `bench-size` directory in the tar
 
 **The budget.** Unlike the runtime benches, this one has a floor. `bench/baseline/size.json` holds
 the minimal application's stripped size, for the profile and target it was measured on, and the
-growth it allows: 2 %. `mise run bench:size --check` builds `bench/hello` alone and fails when the
+growth it allows: 2 %. `mise run bench:size --check` builds `bench/hello` and fails when the
 program is more than 2 % larger than the budget, naming the budget, the size and the growth. A
-report for another profile or target is refused rather than compared. When the compiler differs
+report for another program, profile or target is refused rather than compared. When the compiler differs
 from the budget's, the message says so: a new Rust moves sizes by itself, and the bytes still
 count. A program that shrinks passes, and the budget stays where it was until someone updates it,
 so the 2 % is measured from the last size someone meant. Growth that is meant (a feature every
 application needs, a new compiler) is written with `--update`, in a commit that says why.
+
+**The budget of a program without controls.** `bench/hello` has a `Button`, so it links the controls
+whatever a build does, and cannot show that a program without one does too. `examples/smartwatch`
+has none, and `bench/baseline/smartwatch-size.json` holds it to a budget of its own with the same
+2 %. `--check` weighs both; `--app smartwatch` one of them, and its `--update`.
 
 **The `ljos` command's budget.** The command is what an author installs, and what the users of a
 malleable application run to change it. It carries what no bundled application does: the
@@ -442,8 +448,8 @@ weighed 160.63 MB stripped; its `.rodata` was 21.05 MB, and the styles' pack
 (`ljos_styles::PACK`) was the largest object in it at 5.25 MB, a quarter of it.
 
 CI checks the report and the budget's logic (`scripts/size_report_test.py` in `ci:test`, and
-`bench:size --check --dry` in `tasks:smoke`). The budget itself needs a fat-LTO build, which no
-CI job runs yet.
+`bench:size --check --dry` in `tasks:smoke`). The two applications' budgets need a fat-LTO build
+each, which the nightly run makes (`size-budgets`) and a pull request's does not.
 
 **Against other toolkits.** The cross-toolkit comparison of 2026-11 listed Ljós at 139 MB stripped:
 the whole `ljos` command, because no build for one application existed then. The bundled minimal
@@ -537,9 +543,11 @@ The picture readers it does not reach are gone, and on x86-64 `ljos_engine`, `lj
 `ljos_quick` grew by 1.00 MB of symbols meanwhile (note 17, section 1). `bench:size --update`
 wrote the budget from this build.
 
-The smartwatch gained 1,396,720 B on x86-64 and 1,553,224 B on aarch64. `Ljos.Design`'s `Motion`
-reads `Application` now, which the controls' part registers, so the program links every control and
-uses none (note 17, section 1).
+The smartwatch gained 1,396,720 B on x86-64 and 1,553,224 B on aarch64, because it linked every
+control and used none: `Ljos.Design`'s `Motion` reads `Application`, which the controls' part
+registered. Since #2063 the application, the screen and the window are a part of their own
+(`controls::WINDOW`), and the same program weighs 32,015,032 B on x86-64 and 28,505,264 B on aarch64
+(2026-12-26). Its budget is the x86-64 size.
 
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"

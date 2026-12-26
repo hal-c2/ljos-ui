@@ -739,6 +739,27 @@ jobs:
       - run: df -h /
         if: always()
 
+  size-budgets:
+    # What a bundled program weighs against its budget (bench/baseline/size.json and
+    # smartwatch-size.json): two fat-LTO builds, too long for a pull request's run.
+    if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: false
+      # Not by the checkout, which ends the job at the first fetch refused.
+      - run: scripts/ci-submodule.sh third_party/filmcraft
+      - run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: jdx/mise-action@v3
+      - uses: Swatinem/rust-cache@v2
+      # What the bundled program links: fontconfig and ALSA, as in the other jobs.
+      - run: scripts/ci-apt-install.sh libfontconfig1-dev libasound2-dev pkg-config
+      - run: mise run bench:size --check
+      - run: df -h /
+        if: always()
+
   gallery:
     # Needs the corpus/qtdoc submodule and qml6 (a black box, offscreen). See corpus/README.md.
     if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')
@@ -823,7 +844,7 @@ jobs:
   # The gallery stays out of the verdict: its fuzzing explores and its ratchet waits on qml6,
   # neither is a commit of main breaking, and a red nightly run still shows it.
   main-check:
-    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types, qt-types-features]
+    needs: [changes, docs, tasks-smoke, clippy, android-bindings, test, features-build, lint, features, acceptance, phone, qt-types, qt-types-features, size-budgets]
     if: ${{ !cancelled() && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')) && github.ref == 'refs/heads/main' && needs.changes.outputs.skip != 'true' }}
     # Reports one at a time, none cancelled: each reads `verified` and the open issue after the
     # last one wrote them, so a rerun of an older run never files what a newer pass fixed. Only

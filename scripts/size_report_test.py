@@ -289,6 +289,19 @@ class Budget(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("do not compare", said)
 
+    def test_another_applications_report_does_not_compare(self):
+        # Both applications are built for one profile and target.
+        watch = self.report(900_000, name="smartwatch")
+        ok, said = check(watch, self.budget(1_000_000))
+        self.assertFalse(ok)
+        self.assertIn("bench/hello", said)
+        self.assertIn("smartwatch", said)
+        self.assertIn("do not compare", said)
+        with self.assertRaisesRegex(Failure, "by hand"):
+            update(watch, self.budget(None))
+        ok, said = check(watch, self.budget(1_000_000, app="examples/smartwatch"))
+        self.assertTrue(ok, said)
+
     def test_another_compiler_is_said(self):
         ok, said = check(self.report(900_000, rustc="rustc 1.99.0"), self.budget(1_000_000, rustc="rustc 1.98.1"))
         self.assertTrue(ok)
