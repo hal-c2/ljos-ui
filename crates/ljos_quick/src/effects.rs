@@ -738,8 +738,9 @@ pub(crate) fn picture_at(snap: &ljos_render::FrameSnapshot, scale: f32) -> Optio
 enum Picture {
     /// A picture read from its own paint.
     Own(ImageHandle),
-    /// The scene draws it from its subtree: it has items in it, or its
-    /// own paint is no picture of it.
+    /// The scene draws it from its subtree: it has items in it, its own
+    /// paint is no picture of it, or what it paints follows the scale of
+    /// the display, which only the scene knows.
     FromScene,
     /// An `Image` or a `Canvas` with nothing to show yet.
     NotYet,
@@ -747,6 +748,14 @@ enum Picture {
 
 fn own_picture(e: &Engine, item: ObjectId) -> Picture {
     if !e.visual_children(item).is_empty() {
+        return Picture::FromScene;
+    }
+    // One with no parent is in no scene (a source written in the effect
+    // itself), and is drawn here for a display of one pixel to the logical.
+    if is_a::<Rectangle>(e, item)
+        && e.visual_parent(item).is_some()
+        && RectanglePaint::read(e, item).follows_scale()
+    {
         return Picture::FromScene;
     }
     if let Some(img) = read_item_image(e, item) {
