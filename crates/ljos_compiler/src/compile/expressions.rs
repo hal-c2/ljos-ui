@@ -135,6 +135,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         if self.casts == js::As::Assertion {
             return None;
         }
+        let types = self.value_types();
         // Several imports may share the one name.
         let through = free.chain.first().filter(|name| {
             self.types.namespaces(&free.name).any(
@@ -146,20 +147,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             // Qt 6.11: the name is the type wherever it is read, over an id
             // or a property of the name, and the property where it is
             // written.
-            None if self.addressable
-                && !free.written
-                && ["QtQml", "QtQuick", "QtQuick.Window"].iter().any(|module| {
-                    has_value_type(module, &free.name) && self.types.imports(module)
-                }) =>
-            {
-                (&free.name, 0)
-            }
+            None if !free.written && self.is_value_type(&free.name) => (&free.name, 0),
             None => return None,
-        };
-        let types = if self.assertable {
-            VALUE_TYPES_ASSERTED
-        } else {
-            VALUE_TYPES
         };
         Some(Plan {
             resolved: Resolved::Global { is_qml: true },
@@ -167,6 +156,25 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             rewrite: None,
             replace: Some((format!("{types}.{name}"), members)),
         })
+    }
+
+    /// Whether the file's `pragma ValueTypeBehavior` makes `name`, read on
+    /// its own, a value type.
+    fn is_value_type(&self, name: &str) -> bool {
+        self.addressable
+            && self.casts != js::As::Assertion
+            && ["QtQml", "QtQuick", "QtQuick.Window"]
+                .iter()
+                .any(|module| has_value_type(module, name) && self.types.imports(module))
+    }
+
+    /// What has the value types for a script of the file.
+    fn value_types(&self) -> &'static str {
+        if self.assertable {
+            VALUE_TYPES_ASSERTED
+        } else {
+            VALUE_TYPES
+        }
     }
 
     /// The names of `Ljos.Core`'s macros that the script names where the
@@ -238,16 +246,22 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             })
             .map(|free| free.span.start)
             .collect();
+        // All that a plan is made of and one place of the script can have
+        // otherwise than the next: a name is one thing where it is read and
+        // may be another where it is written.
         let key = |free: &js::Free| {
             (
                 free.name.clone(),
                 free.chain.clone(),
-                free.first_is_key,
-                free.instance_type,
-                messages.contains(&free.span.start),
+                [
+                    free.first_is_key,
+                    free.instance_type,
+                    free.written,
+                    messages.contains(&free.span.start),
+                ],
             )
         };
-        let mut plans: HashMap<(String, Vec<String>, bool, bool, bool), Plan> = HashMap::new();
+        let mut plans: HashMap<(String, Vec<String>, [bool; 4]), Plan> = HashMap::new();
         let taken =
             |made: &str| text.contains(made) || args.iter().flatten().any(|arg| arg.contains(made));
         let mut core_names: HashSet<String> = HashSet::new();
@@ -270,36 +284,31 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         for free in &analysis.free {
             let offset = span.start + free.span.start;
             // A signal's parameter is a name of the script's own.
-            let value_type = (!args.iter().flatten().any(|arg| *arg == free.name))
-                .then(|| self.value_type(free))
-                .flatten();
-            let named = value_type.is_some();
-            let plan = value_type.unwrap_or_else(|| {
-                plans
-                    .entry(key(free))
-                    .or_insert_with(|| {
-                        let is_written = written.contains(free.name.as_str());
-                        let read = Read {
-                            name: &free.name,
-                            offset,
-                            chain: &free.chain,
-                            first_ends: free.chain_ends.first().map(|end| span.start + end),
-                            first_is_key: free.first_is_key,
-                            is_written,
-                        };
-                        let plan = self.resolve(read, scope, &taken);
-                        let plan = if free.instance_type {
-                            the_type(plan)
-                        } else {
-                            plan
-                        };
-                        if is_written { held(plan) } else { plan }
-                    })
-                    .clone()
-            });
-            if named {
-                plans.insert(key(free), plan.clone());
-            }
+            let own = args.iter().flatten().any(|arg| *arg == free.name);
+            let plan = plans
+                .entry(key(free))
+                .or_insert_with(|| {
+                    if !own && let Some(plan) = self.value_type(free) {
+                        return plan;
+                    }
+                    let is_written = written.contains(free.name.as_str());
+                    let read = Read {
+                        name: &free.name,
+                        offset,
+                        chain: &free.chain,
+                        first_ends: free.chain_ends.first().map(|end| span.start + end),
+                        first_is_key: free.first_is_key,
+                        is_written,
+                    };
+                    let plan = self.resolve(read, scope, &taken);
+                    let plan = if free.instance_type {
+                        the_type(plan)
+                    } else {
+                        plan
+                    };
+                    if is_written { held(plan) } else { plan }
+                })
+                .clone();
             if let Some(param) = &plan.param
                 && !params.iter().any(|p| p.name == param.name)
             {
@@ -366,7 +375,23 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 refs.push(r);
             }
             let value_base = value_bases.contains(&free.span.start);
-            if let Some(through) = &plan.rewrite {
+            if free.changed && !own && plan.replace.is_none() && self.is_value_type(&free.name) {
+                // Qt 6.11: `size += 1` adds to the type and writes the
+                // property. It starts with `new` so that no line before it
+                // without a semicolon goes on into it.
+                let name = &free.name;
+                let types = self.value_types();
+                let to = match &plan.rewrite {
+                    Some(through) => format!("{through}.{name}"),
+                    None => name.clone(),
+                };
+                edits.push(js::Edit {
+                    span: free.span,
+                    text: format!(
+                        "new class {{ get v() {{ return {types}.{name} }} set v($v) {{ {to} = $v }} }}().v"
+                    ),
+                });
+            } else if let Some(through) = &plan.rewrite {
                 let text = if free.shorthand {
                     format!("{0}: {through}.{0}", free.name)
                 } else if value_base {

@@ -99,6 +99,8 @@ pub(crate) struct Free {
     pub first_is_key: bool,
     /// The script assigns to the name (`n = 1`, `n++`).
     pub written: bool,
+    /// The script reads the name to assign to it (`n += 1`, `n++`).
+    pub changed: bool,
     /// `{ name }` in an object literal or a destructuring: a rewrite has to
     /// spell the key out.
     pub shorthand: bool,
@@ -995,6 +997,7 @@ impl Reader<'_, '_> {
             chain_ends,
             first_is_key: false,
             written: false,
+            changed: false,
             shorthand: false,
             asked: false,
             constructed: false,
@@ -1064,15 +1067,19 @@ impl Reader<'_, '_> {
     }
 
     /// Whether the identifier is one nothing in the script declares, and
-    /// then whether the script assigns to it there.
-    fn free(&mut self, it: &IdentifierReference<'_>) -> Option<bool> {
+    /// then whether the script assigns to it there, and whether it reads it
+    /// for that.
+    fn free(&mut self, it: &IdentifierReference<'_>) -> Option<(bool, bool)> {
         let id = it.reference_id.get()?;
         let reference = self.scoping.get_reference(id);
         if !reference.is_value() {
             return None;
         }
         match reference.symbol_id() {
-            None => Some(reference.is_write()),
+            None => Some((
+                reference.is_write(),
+                reference.is_write() && reference.is_read(),
+            )),
             Some(symbol) => {
                 self.uses(symbol, &it.name);
                 None
@@ -1085,7 +1092,7 @@ impl Reader<'_, '_> {
         if it.span.start < self.offset {
             return;
         }
-        let Some(written) = self.free(it) else {
+        let Some((written, changed)) = self.free(it) else {
             return;
         };
         if it.name == "arguments" {
@@ -1105,6 +1112,7 @@ impl Reader<'_, '_> {
             chain_ends: ends.iter().map(|e| e - self.offset).collect(),
             first_is_key,
             written,
+            changed,
             shorthand,
             asked: self.asked.contains(&it.span.start),
             constructed: self.constructed.contains(&it.span.start),
@@ -2373,6 +2381,24 @@ mod tests {
             .map(|free| free.name.clone())
             .collect();
         assert_eq!(made, ["A", "C"]);
+    }
+
+    #[test]
+    fn a_name_changed_by_what_it_was_is_told_from_one_only_given_a_value() {
+        let text = "{ a = a; b += 1; c++; --d; [e] = [1]; ({ f, g: g } = o); for (h of o); i ??= 1; k.l += 1 }";
+        let analysis = analyze(text, Form::Statement, &[]).unwrap();
+        let of = |is: fn(&Free) -> bool| {
+            let mut names: Vec<&str> = analysis
+                .free
+                .iter()
+                .filter(|free| is(free))
+                .map(|free| free.name.as_str())
+                .collect();
+            names.sort_unstable();
+            names.concat()
+        };
+        assert_eq!(of(|free| free.written), "abcdefghi");
+        assert_eq!(of(|free| free.changed), "bcdi");
     }
 
     #[test]
