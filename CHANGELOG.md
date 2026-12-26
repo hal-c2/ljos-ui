@@ -438,6 +438,15 @@ The rest is in `git log`.
 - Code compiled ahead of time runs as a script where a function or a handler
   reads a property its own write or emit may have changed. It threw when it
   came to an operation it does not have after that.
+- `ListModel` and `SortFilterProxyModel` have the functions of Qt's item
+  models: `data`, `setData`, `match`, `rowCount`, `columnCount`, `hasIndex`,
+  `hasChildren`, `sibling`, `parent` and `flags`, and the proxy `index`,
+  `mapToSource` and `mapFromSource`. A role may be given by its name, which
+  Qt takes for the first role.
+- `ComboBox.find` takes `Qt.MatchRegularExpression`, and sets of characters
+  (`[a-c]`) in a wildcard pattern.
+- A `SortFilterProxyModel` sorts and filters rows that are values: an array
+  of objects, of texts or of numbers.
 - A ComboBox whose `valueRole` is `modelData` gives the one field of a row
   that has one, as its `textRole` does.
 - `Text.fontInfo` tells the font a text is shown in, and `ljos check` types

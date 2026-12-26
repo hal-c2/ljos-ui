@@ -7480,6 +7480,16 @@ module QtQml.Models
 		signal columnsAboutToBeMoved sourceParent:var sourceStart:int sourceEnd:int destinationParent:var destinationColumn:int
 		signal columnsMoved sourceParent:var sourceStart:int sourceEnd:int destinationParent:var destinationColumn:int
 		method index
+		method hasIndex returns:bool
+		method parent
+		method sibling
+		method rowCount returns:int
+		method columnCount returns:int
+		method hasChildren returns:bool
+		method data
+		method setData returns:bool
+		method flags returns:int
+		method match
 		method get
 		method append
 		method insert
@@ -7531,7 +7541,19 @@ module QtQml.Models
 		method invalidate
 		method invalidateSorter
 		method setPrimarySorter
+		method mapToSource
+		method mapFromSource
+		method index
+		method hasIndex returns:bool
+		method parent
+		method sibling
 		method rowCount returns:int
+		method columnCount returns:int
+		method hasChildren returns:bool
+		method data
+		method setData returns:bool
+		method flags returns:int
+		method match
 	type QtQml.Models.SorterBase SorterBase
 		prototype QtQml.QtObject named
 		is uncreatable

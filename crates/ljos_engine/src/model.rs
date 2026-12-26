@@ -129,6 +129,12 @@ pub trait ItemModel {
         false
     }
 
+    /// [`ItemModel::set_data`] for a script's `setData`, for a model that
+    /// makes a value of another type into one the role takes.
+    fn set_converted(&self, engine: &Engine, row: usize, role: &str, value: &Value) -> bool {
+        self.set_data(engine, row, role, value)
+    }
+
     /// The model this one has its rows from, for one that shows another's
     /// in its own way, as a `SortFilterProxyModel` or a `DelegateModel`
     /// does. That one is asked for more rows when this one is.

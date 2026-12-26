@@ -104,6 +104,7 @@ mod incubate;
 mod incubator;
 mod instantiator;
 mod introspect;
+mod item_model;
 mod item_selection;
 #[cfg(feature = "js")]
 mod js;
@@ -178,6 +179,7 @@ mod sort_filter;
 mod stand_in;
 mod synchronizer;
 mod table_model;
+mod text_match;
 mod timing;
 mod trace;
 mod tree;
@@ -300,6 +302,7 @@ pub use sort_filter::{
 };
 pub use stand_in::{StandInError, StandIns};
 pub use table_model::TableModel;
+pub use text_match::TextMatch;
 pub use timing::EngineTimes;
 pub use trace::{TraceSink, Traced};
 pub use tree::{ItemTree, TreeChange, TreeListener, TreeListeners, tree_model};
