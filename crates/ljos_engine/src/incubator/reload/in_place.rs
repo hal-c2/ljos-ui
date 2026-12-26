@@ -727,6 +727,9 @@ impl Engine {
                     if let Some(p) = od.properties.iter().find(|p| p.name == *name)
                         && self.is_alive(id)
                     {
+                        if let Some(alias) = self.alias_index(&now, *j, id, p) {
+                            self.note_left_layers(id, alias);
+                        }
                         if let Some(way) = self.wire_alias(&now, *j, id, p) {
                             self.tell_lost_way(&now, id, way, p.span);
                         }

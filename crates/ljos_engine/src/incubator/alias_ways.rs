@@ -71,14 +71,25 @@ pub(crate) struct Ways {
     /// place or to another way meanwhile; and here, as hardly any object
     /// has some.
     held: RefCell<FxHashMap<ObjectId, Vec<HeldLayer>>>,
+    /// The layers on the places aliases stood for when a reload wired them
+    /// anew: one held through such an alias is taken off there. Nobody
+    /// notes the layers of an alias that stands for a fixed place, so this
+    /// has all there were, whoever put them there.
+    left: RefCell<Vec<HeldLayer>>,
 }
 
 /// A layer held through an alias, and the property it is on.
 type HeldLayer = (OverrideId, ObjectId, PropIndex);
 
 impl Ways {
-    /// Forgets what is held through the aliases of objects destroyed.
+    /// Forgets what is held through the aliases of objects destroyed, and
+    /// what was on them.
     pub(crate) fn forget(&self, gone: &[ObjectId]) {
+        let mut left = self.left.borrow_mut();
+        if !left.is_empty() {
+            left.retain(|(_, on, _)| !gone.contains(on));
+        }
+        drop(left);
         let mut held = self.held.borrow_mut();
         if held.is_empty() {
             return;
@@ -553,6 +564,25 @@ impl Engine {
         held.entry(obj).or_default().push((id, on.0, on.1));
     }
 
+    /// Notes the layers on what the alias `prop` of `obj` stands for, which
+    /// a reload is about to wire anew.
+    pub(super) fn note_left_layers(&self, obj: ObjectId, prop: PropIndex) {
+        let (on, prop) = self.redirect(obj, prop);
+        let node = {
+            let store = self.inner.store.borrow();
+            store.objects.get(on).and_then(|h| h.node(prop))
+        };
+        let Some(n) = node else {
+            return;
+        };
+        let mut left = self.inner.ways.left.borrow_mut();
+        for id in self.inner.graph.override_ids(n) {
+            if left.iter().all(|l| l.0 != id) {
+                left.push((id, on, prop));
+            }
+        }
+    }
+
     /// The property the layer `id`, put on `prop` of `obj`, is on. It is
     /// being taken off, and forgotten here.
     pub(crate) fn layer_place(
@@ -566,8 +596,19 @@ impl Engine {
     }
 
     /// Where the layer `id` is, if it is held through an alias of `obj`
-    /// that went by a way then; it is held no more.
+    /// that went by a way then, or one was wired anew since; it is held no
+    /// more.
     fn take_layer(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
+        let left = {
+            let mut left = self.inner.ways.left.borrow_mut();
+            let at = left.iter().position(|l| l.0 == id);
+            at.map(|at| left.swap_remove(at))
+        };
+        let noted = self.take_held(obj, id);
+        noted.or(left.map(|(_, on, prop)| (on, prop)))
+    }
+
+    fn take_held(&self, obj: ObjectId, id: OverrideId) -> Option<(ObjectId, PropIndex)> {
         let mut held = self.inner.ways.held.borrow_mut();
         if held.is_empty() {
             return None;
