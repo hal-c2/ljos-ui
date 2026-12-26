@@ -194,6 +194,19 @@ impl Default for PlatformMenuSeparator {
     }
 }
 
+/// [`crate::registration::PLATFORM_MENUS`]. Ljós's API has them in a module
+/// of their own: a `Menu` is a control too, and a file that imports
+/// `Ljos.Platform` for its settings must not get this one in its place
+/// (docs/DIALECT.md §4.1).
+pub(crate) fn register(engine: &Engine) {
+    engine.register_module(ljos_engine::module!("Qt.labs.platform" 1.0 => [
+        PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
+    ]));
+    engine.register_module(ljos_engine::module!("Ljos.Platform.Menus" 1.0 => [
+        PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
+    ]));
+}
+
 /// The user chose `item` in the system's menu bar: a checkable one is
 /// turned over, then it is triggered. A disabled one is not.
 pub(crate) fn trigger(e: &Engine, item: ObjectId) -> Result<(), EngineError> {

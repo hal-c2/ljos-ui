@@ -21,7 +21,7 @@ use crate::dialog::{BOX, DialogButtonBox};
 use crate::parts::{PartKind, manage_part};
 use crate::popup::{POPUP, Popup};
 use crate::util::{bind_default, check, flag, is_a, num, object};
-use crate::window::{ApplicationWindow, HOST, Window};
+use crate::window::{ApplicationWindow, HOST, Window, own_content_item};
 
 /// Where a type that holds content keeps it.
 #[derive(Clone, Copy, Debug)]
@@ -389,12 +389,7 @@ pub(crate) fn content_item_reached(engine: &Engine, obj: ObjectId) -> Result<(),
     } else if is_a::<ApplicationWindow>(engine, obj) {
         make_content_item(engine, obj, HOST)
     } else if is_a::<Window>(engine, obj) {
-        engine.write_internal(
-            obj,
-            Window::CONTENT_ITEM.index,
-            Value::Object(obj),
-            WriteKind::Initial,
-        )
+        own_content_item(engine, obj)
     } else {
         Ok(())
     }

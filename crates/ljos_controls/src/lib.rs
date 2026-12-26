@@ -172,11 +172,13 @@ const BASIC_MODULE: &str = "QtQuick.Controls.Basic";
 /// It is one part, [`registration::CONTROLS`]: a control's template, its
 /// style's file and the popups it opens reach one another through the
 /// style's QML, which a build cannot follow type by type, so a program
-/// that names a control keeps them all. Ljós's design module and Design
-/// Studio's are parts of their own ([`registration::DESIGN`],
-/// [`registration::STUDIO`]) it registers after itself. A shaken build
-/// registers [`registration::BUILT`] in its place, with only the style
-/// files its QML reaches ([`registration::register_built`]).
+/// that names a control keeps them all. The window's types, Ljós's design
+/// module, Design Studio's and the system's menus are parts of their own
+/// ([`registration::WINDOW`], [`registration::DESIGN`],
+/// [`registration::STUDIO`], [`registration::PLATFORM_MENUS`]) it registers
+/// with itself. A shaken build registers [`registration::BUILT`] in its
+/// place, with only the style files its QML reaches
+/// ([`registration::register_built`]).
 pub fn register(engine: &Engine) {
     engine.register_part(&registration::CONTROLS);
 }
@@ -191,13 +193,14 @@ fn register_controls(engine: &Engine) {
     // Design Studio's output is built on the controls' modules as often as
     // not, and a host with those can run it.
     engine.register_part(&registration::STUDIO);
+    engine.register_part(&registration::PLATFORM_MENUS);
 }
 
 /// The controls as a shaken build registers them: the same native types,
 /// and of the styles only the files of `pack`, the ones the program's QML
-/// reaches. Ljós's design module and Design Studio's are registered by
-/// the build's own registration when they are reached, as parts of their
-/// own.
+/// reaches. Ljós's design module, Design Studio's and the system's menus
+/// are registered by the build's own registration when they are reached, as
+/// parts of their own.
 fn register_built_controls(engine: &Engine, pack: &'static [u8]) {
     register_natives(engine);
     let (libraries, undecoded) = StyleLibrary::from_pack(pack, style::URL_PREFIX);
@@ -217,22 +220,10 @@ fn register_natives(engine: &Engine) {
         ToolTip,
         ComboBox, ItemDelegate, ContextMenu,
     ]));
-    // Replaces the attached-only `Window` of `ljos_quick` with one that can
-    // also be a root; the attached properties are the same type. Ljós's API
-    // has it as it is (docs/DIALECT.md §4.14).
-    for (uri, version) in [
-        ("QtQuick", Version::new(2, 15)),
-        ("QtQuick.Window", Version::new(2, 15)),
-        (ljos_quick::ljos_ui::MODULE, Version::new(1, 0)),
-    ] {
-        engine.register_type(uri, version, MetaRef::Static(Window::static_meta()));
-    }
-    // A file that imports `QtQuick.Window` has what `QtQuick` has.
-    engine.register_import("QtQuick.Window", "QtQuick");
-    // The button's hooks after the control's: the later registration is
-    // the one a button gets.
-    inherit::register(engine);
-    window::register(engine);
+    // The window's hooks before the controls': the later registration is
+    // the one an object gets, and an `ApplicationWindow` is a control's
+    // kind of window. The button's after the control's for the same reason.
+    engine.register_part(&registration::WINDOW);
     control::register(engine);
     button::register(engine);
     label::register(engine);
@@ -245,20 +236,12 @@ fn register_natives(engine: &Engine) {
     combobox::register(engine);
     menu_bar::register(engine);
     taking::register(engine);
-    // Qt.labs.platform's menus: the system's menu bar, for any window.
-    // Ljós's API has them in a module of their own: a `Menu` is a control
-    // too, and a file that imports `Ljos.Platform` for its settings must
-    // not get this one in its place (docs/DIALECT.md §4.1).
-    engine.register_module(ljos_engine::module!("Qt.labs.platform" 1.0 => [
-        PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
-    ]));
-    engine.register_module(ljos_engine::module!("Ljos.Platform.Menus" 1.0 => [
-        PlatformMenuBar, PlatformMenu, PlatformMenuItem, PlatformMenuSeparator,
-    ]));
     system_menu::register(engine);
     system_toolbar::register(engine);
     // Only asked while a reload is tracked (`ljos run --watch`).
     engine.register_migrate::<StackView>();
+    // `Window` again, after the `ApplicationWindow` that is one: the first
+    // of these that an object is makes its parts.
     parts::register(
         engine,
         &[
