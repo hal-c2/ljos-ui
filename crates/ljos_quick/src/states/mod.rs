@@ -13,6 +13,7 @@
 //!   state to the next, with the transition that shows it
 //!   ([`crate::animation`]).
 //! - [`binding`]: `Binding`, one override that lasts while `when` is true.
+//! - [`place`]: what the dotted name of either leads to.
 //!
 //! Documentation: doc.qt.io/qt-6/qtquick-statesanimations-states.html,
 //! qml-qtquick-state.html, qml-qtquick-propertychanges.html,
@@ -20,6 +21,7 @@
 
 pub(crate) mod binding;
 pub(crate) mod group;
+mod place;
 pub(crate) mod types;
 
 use std::cell::Cell;
@@ -82,21 +84,7 @@ pub(crate) fn register(engine: &Engine) {
     // was, and a state in force puts it on its target.
     engine.register_foreign_members(PropertyChanges::static_meta(), |e, obj, member| {
         let again = e
-            .with_mut::<PropertyChanges, _>(obj, |pc| {
-                let at = pc.members.iter().position(|m| {
-                    m.object == member.object
-                        && m.name == member.name
-                        && match (&m.attached, &member.attached) {
-                            (Some(a), Some(b)) => ljos_engine::MetaRef::ptr_eq(a, b),
-                            (a, b) => a.is_none() && b.is_none(),
-                        }
-                });
-                match at {
-                    Some(i) => pc.members[i] = member,
-                    None => pc.members.push(member),
-                }
-                at.is_some()
-            })
+            .with_mut::<PropertyChanges, _>(obj, |pc| place::keep_member(&mut pc.members, member))
             .unwrap_or(false);
         if again {
             group::changed(e, obj);

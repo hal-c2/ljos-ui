@@ -3,7 +3,7 @@
 //! may go through objects (`button.opacity`) and end at a member of a value
 //! (`font.pixelSize`).
 
-use ljos_engine::{Engine, ObjectId, PropIndex, Value};
+use ljos_engine::{Engine, ObjectId, PropIndex, TypeTag, Value};
 
 /// A name followed through the objects on its way, as the file that gives
 /// it sees them ([`Engine::property_index_for`]).
@@ -57,11 +57,27 @@ impl<'n> Named<'n> {
 
     /// The property that holds the value it names a member of.
     fn holder(&self, engine: &Engine) -> Option<PropIndex> {
+        self.member(engine).map(|(p, _)| p)
+    }
+
+    /// The property that holds the value it names a member of, and which.
+    pub fn member(&self, engine: &Engine) -> Option<(PropIndex, &'n str)> {
         let (whole, member) = self.name.rsplit_once('.')?;
         let p = engine
             .property_index_for(self.writer, self.object, whole)
             .ok()?;
-        let ty = engine.meta_of(self.object)?.property(p)?.ty.clone();
-        Value::has_member(&ty, member).then_some(p)
+        Value::has_member(&type_of(engine, self.object, p), member).then_some((p, member))
     }
+}
+
+/// The type of the property, past an alias of it, which has none of its own.
+pub(crate) fn type_of(engine: &Engine, obj: ObjectId, prop: PropIndex) -> TypeTag {
+    let (obj, prop) = match engine.member_place(obj, prop) {
+        (place, None) => place,
+        (_, Some(_)) => (obj, prop),
+    };
+    engine
+        .meta_of(obj)
+        .and_then(|m| m.property(prop).map(|p| p.ty.clone()))
+        .unwrap_or(TypeTag::Var)
 }

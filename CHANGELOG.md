@@ -294,6 +294,15 @@ The rest is in `git log`.
   Before, adding a property to a derived file could change what its base
   file computed. A native type that takes the name of another object's
   property asks `Engine::property_index_for`.
+- A `Binding` takes one member of a value (`property: "font.pixelSize"`, or
+  `label.font.pixelSize: …` in it), a path through an object a property holds
+  (`sub.width`) and an alias of a member. A state that changes one member
+  leaves the others alone too: they go on following what they are bound to,
+  and keep what a script gives them.
+- A value a state gives that the property cannot take (`PropertyChanges {
+  target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
+  became NaN. An object of a script's given to a point, a size, a rectangle
+  or a vector (`area = { x: 1, y: 2 }`) is read for its fields.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.
