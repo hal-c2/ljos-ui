@@ -203,6 +203,26 @@ impl TableState {
         brings != self.brought.get()
     }
 
+    /// The rows are other ones after `change`: what was measured of them
+    /// is measured again, by a pass.
+    fn rows_changed(&self, e: &Engine, change: &ModelChange) {
+        if matches!(
+            change,
+            ModelChange::RowsInserted { .. }
+                | ModelChange::RowsRemoved { .. }
+                | ModelChange::RowsMoved { .. }
+                | ModelChange::ModelReset
+        ) {
+            self.heights.borrow_mut().clear();
+        }
+        // What gives the heights may go by what the model has.
+        layout::ask_hidden_rows(self);
+        if matches!(change, ModelChange::ModelReset) {
+            self.widths.borrow_mut().clear();
+        }
+        layout::bump(e, self);
+    }
+
     pub(crate) fn delegates(&self) -> Option<CellDelegates> {
         Some(CellDelegates {
             all: self.delegates.borrow().clone()?,
@@ -490,20 +510,6 @@ impl ViewHost for Host {
         let Some(st) = state_of(e, self.0) else {
             return;
         };
-        if matches!(
-            change,
-            ModelChange::RowsInserted { .. }
-                | ModelChange::RowsRemoved { .. }
-                | ModelChange::RowsMoved { .. }
-                | ModelChange::ModelReset
-        ) {
-            st.heights.borrow_mut().clear();
-        }
-        // What gives the heights may go by what the model has.
-        layout::ask_hidden_rows(&st);
-        if matches!(change, ModelChange::ModelReset) {
-            st.widths.borrow_mut().clear();
-        }
         for (_, obj) in gone {
             if st.hidden.borrow_mut().remove(obj) {
                 crate::views::cull::pool(e, *obj, false);
@@ -511,7 +517,7 @@ impl ViewHost for Host {
         }
         st.leaving.borrow_mut().extend(gone.iter().map(|(_, o)| *o));
         edit::follow(e, &st);
-        layout::bump(e, &st);
+        st.rows_changed(e, change);
     }
 
     fn destroying(&self, e: &Engine, object: ObjectId) {
@@ -577,10 +583,17 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
     let others = e.graph().property(scope, Value::Int(0))?;
     let told = Rc::downgrade(&st);
     st.cells.subscribe(Rc::new(move |e: &Engine, change| {
-        let reset = matches!(change, ModelChange::ModelReset);
-        let st = told.upgrade().filter(|_| reset);
-        if st.is_some_and(|st| st.read_again()) {
+        let Some(st) = told.upgrade() else {
+            return;
+        };
+        if matches!(change, ModelChange::ModelReset) && st.read_again() {
             crate::item::bump_node(e, others);
+        }
+        // With nothing to make delegates there is no source that tells the
+        // host, and the view still says how many rows there are.
+        let bare = st.delegates().is_none_or(|d| d.all.model().is_none());
+        if bare && !matches!(change, ModelChange::DataChanged { .. }) {
+            st.rows_changed(e, change);
         }
     }));
     let taking = e.effect_in(me, move |e| {
