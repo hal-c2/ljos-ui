@@ -918,6 +918,39 @@ fn effects_no_binding_ties_together_are_dropped_at_the_cap() {
 }
 
 #[test]
+fn a_cap_of_no_runs_drops_each_effect_and_says_so() {
+    let g: Graph<i64> = Graph::with_options(Options {
+        max_reruns_per_flush: 0,
+        ..Options::default()
+    });
+    let ran = Rc::new(Cell::new(0));
+    for _ in 0..2 {
+        let count = ran.clone();
+        let effect = g
+            .effect(g.root(), move |_| count.set(count.get() + 1))
+            .unwrap();
+        let found = g.take_diagnostics();
+        let [
+            Diagnostic::RerunLimit {
+                node,
+                runs: 0,
+                changed,
+            },
+        ] = &found[..]
+        else {
+            panic!("{found:?}");
+        };
+        assert_eq!(*node, effect);
+        assert!(changed.is_empty(), "{changed:?}");
+    }
+    assert_eq!(ran.get(), 0);
+    // A plain value is none of it.
+    let [a] = props(&g);
+    g.set(a, 3);
+    assert_eq!(g.get(a), 3);
+}
+
+#[test]
 fn a_panic_while_a_loop_is_held_leaves_its_binding_free() {
     let g = graph(false);
     let [spacing, height, start] = props(&g);

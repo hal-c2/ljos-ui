@@ -222,7 +222,9 @@ pub enum Diagnostic {
     RerunLimit {
         /// The node that hit the cap.
         node: NodeId,
-        /// The cap that was hit.
+        /// The limit that was hit: [`Options::max_reruns_per_flush`], and
+        /// the runs more that every node was given where another loop of
+        /// the flush was ended.
         runs: u32,
         /// Those of its sources that changed in the rounds before the cap:
         /// what kept running it, of all it reads.
