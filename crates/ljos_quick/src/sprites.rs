@@ -5,7 +5,8 @@
 //! sprite-sequence.feature`): it shows nothing and has no `currentSprite`
 //! until its first frame, a turn after it is made, and then plays the
 //! first sprite; a `jumpTo()` before that is lost, and one after it lands
-//! on the next frame, running or not. A sprite whose frames are done goes
+//! on the next frame, running or not. A change of `sprites` starts it over
+//! with the first of them, also a turn later. A sprite whose frames are done goes
 //! to one of its `to` sprites, chosen by weight, or plays again when it
 //! has none; with a `goalSprite` it takes the shortest way there instead,
 //! whatever the weights. A frame not given a size is the image's height
@@ -121,7 +122,7 @@ impl Sprite {}
 pub struct SpriteSequence {
     #[ljos(base)]
     pub item: Item,
-    #[ljos(list, nulls, holds = "Sprite")]
+    #[ljos(list, nulls, holds = "Sprite", change = sprites_changed)]
     pub sprites: LjosList,
     #[ljos(notify)]
     pub running: bool,
@@ -161,6 +162,9 @@ struct Run {
     /// When the frame shown now was due: the next is due from it, so a
     /// late wake does not push every frame after it.
     due: Time,
+    /// The start, or the start over after a change of `sprites`, while it
+    /// is due.
+    start: Option<TimerId>,
     /// The next frame's deadline, when there is one.
     next: Option<TimerId>,
     /// A `jumpTo()` waiting for the next frame.
@@ -182,6 +186,7 @@ impl Default for Run {
             sprite: 0,
             frame: 0,
             due: Time::ZERO,
+            start: None,
             next: None,
             jump: None,
             picture: None,
@@ -234,7 +239,7 @@ impl SpriteSequence {
                 schedule(e, me, true);
             }
         })?;
-        e.call_at(e.now() + TURN, move |e| start(e, me));
+        start_soon(e, me);
         Ok(())
     }
 
@@ -308,26 +313,55 @@ fn find(e: &Engine, all: &[ObjectId], name: &str) -> Option<usize> {
     all.iter().position(|s| name_of(e, *s).as_str() == name)
 }
 
-/// The first frame: the first sprite, when it has a picture to show.
+// Qt 6.11: any change of `sprites` starts the sequence over with the first
+// of them a turn later, running or not, also when the sprite that plays was
+// not touched.
+fn sprites_changed(cx: &Cx<'_>, _: PropIndex) {
+    let (e, me) = (cx.engine, cx.this);
+    // Before it completed there is nothing to start over.
+    if with_run(e, me, |r| r.picture.is_some()) == Some(true) {
+        start_soon(e, me);
+    }
+}
+
+fn start_soon(e: &Engine, me: ObjectId) {
+    let id = e.call_at(e.now() + TURN, move |e| start(e, me));
+    if let Some(Some(old)) = with_run(e, me, |r| r.start.replace(id)) {
+        e.cancel_call(old);
+    }
+}
+
+/// The first frame: the first sprite, when it has a picture to show. With
+/// none, what was shown goes and no frame is waited for, and `currentSprite`
+/// stays as it was, as on Qt.
 fn start(e: &Engine, me: ObjectId) {
     if !e.is_alive(me) {
         return;
     }
-    let all = sprites(e, me);
-    if !all.first().is_some_and(|s| has_source(e, *s)) {
-        return;
+    let jump = with_run(e, me, |r| {
+        r.start = None;
+        r.sheets.clear();
+        r.jump.take()
+    });
+    if let Some(Some((jump, _))) = jump {
+        e.cancel_call(jump);
     }
+    cancel_next(e, me);
+    let all = sprites(e, me);
+    let starts = all.first().is_some_and(|s| has_source(e, *s));
     let now = e.now();
     with_run(e, me, |r| {
-        r.started = true;
+        r.started = starts;
         r.due = now;
     });
-    enter(e, me, &all, 0);
-    take_in(e, me, &all);
+    if starts {
+        enter(e, me, &all, 0);
+        take_in(e, me, &all);
+    }
     if let Some(p) = with_run(e, me, |r| r.picture).flatten() {
         warn(
             e,
-            write_computed(e, p, Item::VISIBLE.index, Value::Bool(true)),
+            write_computed(e, p, Item::VISIBLE.index, Value::Bool(starts)),
         );
     }
     schedule(e, me, false);
