@@ -2275,7 +2275,7 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
   done
   printf 'pub fn it() -> &%sstatic str { return "two"; }\n' "'" >"$real/both/two/lib/src/lib.rs"
   find "$real/both/two" -exec touch -t 202001010000 {} +
-  # built_by <checkout> <cargo args…>
+  # built_by <checkout> <cargo args…>, with built_with (VAR=value) exported.
   built_by() {
     (
       toolchain="${RUSTUP_TOOLCHAIN-}" rustup_home="${RUSTUP_HOME-}"
@@ -2284,6 +2284,7 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
       [ -z "$toolchain" ] || export RUSTUP_TOOLCHAIN="$toolchain"
       [ -z "$rustup_home" ] || export RUSTUP_HOME="$rustup_home"
       export CARGO_HOME="$real/cargo-home" CARGO_TARGET_DIR="$real/both/target"
+      [ -z "${built_with-}" ] || export "${built_with?}"
       cd "$real/both/$1" && shift && bash -c '. mise-tasks/_lib/env.sh && cargo "$@"' task "$@" 2>&1
     )
   }
@@ -2315,6 +2316,14 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
       "4|4|"*".fingerprint 4|"*"incremental 3|"*) ok "each checkout's own builds are written down, their incremental files and the build script's output too" ;;
       *) bad "of two checkouts' own builds were written down: ${#first[@]} and ${#second[@]}, with these files: $(left_of "${first[@]}")" ;;
     esac
+    # The same in a build directory of its own, beside the target.
+    for c in one two; do built_with="CARGO_BUILD_BUILD_DIR=$real/both/inner" built_by "$c" build --quiet --offline; done
+    inner_of() { (cd "$real/both/inner/debug/ljos-units" && grep -hxF "$real/both/$1" -- * | wc -l | tr -d ' '); }
+    inner="$(inner_of one)|$(inner_of two)"
+    # A task marks its checkout as used whoever names the wrapper.
+    rm -f "$real/both/target/ljos-checkouts"/*
+    built_with="RUSTC_WORKSPACE_WRAPPER=$real/both/two/scripts/workspace-rustc" built_by two build --quiet --offline
+    if grep -qxF "$real/both/two" "$real/both/target/ljos-checkouts"/*; then ok "a checkout is marked as used where the wrapper is named from outside"; else bad "a checkout whose wrapper was named from outside was not marked as used"; fi
     rm -r "$real/both/one"
     rm -f "$real/both/target/ljos-checkouts/.swept"
     out="$(CARGO_INCREMENTAL=1 built_by two build --offline)"
@@ -2325,6 +2334,13 @@ if cargo -V >/dev/null 2>&1 && cargo clippy -V >/dev/null 2>&1; then
     esac
     out="$(left_of "${first[@]}")"
     if [ -z "$out" ] && [ "$(left_of "${second[@]}")" = "$before" ]; then ok "nothing is left of the checkout that is gone, and everything of the other"; else bad "after a checkout's builds were removed there were left of it: $out" "of the other: $(left_of "${second[@]}"), before: $before"; fi
+    rm -f "$real/both/target/ljos-checkouts/.swept"
+    out="$(built_with="CARGO_BUILD_BUILD_DIR=$real/both/inner" built_by two build --offline)"
+    case "$inner|$(inner_of one)|$(inner_of two)|$out" in
+      "4|4|0|4|"*Compiling*) bad "removing a checkout's builds from a build directory had others made again:" "$out" ;;
+      "4|4|0|4|removed the builds of 1 checkout"*"$real/both/inner"*Finished*) ok "a build directory apart from the target loses the builds of a checkout that is gone" ;;
+      *) bad "in a build directory apart from the target, two checkouts' builds before and after one was deleted: $inner|$(inner_of one)|$(inner_of two)" "$out" ;;
+    esac
   fi
   rm -r "$real/both"
 else

@@ -105,6 +105,7 @@ if [ "$checkout" = "$project" ]; then
 else
   main_settings="$(cargo_config "$checkout")" || exit 1
 fi
+remove_old_builds "$target" "$checkout" "$main_settings"
 config_args "$main_settings" "$settings"
 # The build is put together here, for that checkout: env.sh's cargo adds the
 # script's own checkout's settings.
@@ -138,7 +139,6 @@ else
   say "building ljos with cargo alone into $target; LJOS_BUILD_WRAPPER names a build wrapper to go through instead"
 fi
 
-remove_old_builds "$target"
 cd "$checkout"
 # The build's stdout is read here, never passed on: its JSON messages say
 # where the program is (under a target triple when a build target is set).

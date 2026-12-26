@@ -1194,31 +1194,40 @@ export_settings "$ljos_cargo_config"
 # developer or in cargo's settings, is left as it is.
 own_crates() {
   case "$2/" in "$1"/*) return 0 ;; esac
-  [ -z "${RUSTC_WORKSPACE_WRAPPER+set}" ] || return 0
   [ -x "$1/scripts/workspace-rustc" ] || return 0
-  ! grep -qs rustc-workspace-wrapper "$1/.cargo/config" "$1/.cargo/config.toml" || return 0
-  noted_export RUSTC_WORKSPACE_WRAPPER "$1/scripts/workspace-rustc"
   # That a task ran here today: remove_old_builds keeps this checkout's. Not
   # in a target that is not there yet, as cargo marks one it makes itself as
-  # a cache (CACHEDIR.TAG).
-  [ -d "$2" ] || return 0
-  { mkdir -p "$2/ljos-checkouts" &&
-    printf '%s\n' "$1" >"$2/ljos-checkouts/$(printf '%s' "$1" | cksum | tr ' ' '-')"; } 2>/dev/null || true
+  # a cache (CACHEDIR.TAG). Whoever names the wrapper below, it may be ours.
+  if [ -d "$2" ]; then
+    { mkdir -p "$2/ljos-checkouts" &&
+      printf '%s\n' "$1" >"$2/ljos-checkouts/$(printf '%s' "$1" | cksum | tr ' ' '-')"; } 2>/dev/null || true
+  fi
+  [ -z "${RUSTC_WORKSPACE_WRAPPER+set}" ] || return 0
+  ! grep -qs rustc-workspace-wrapper "$1/.cargo/config" "$1/.cargo/config.toml" || return 0
+  noted_export RUSTC_WORKSPACE_WRAPPER "$1/scripts/workspace-rustc"
 }
 own_crates "$(physical "$ljos_root")" "$CARGO_TARGET_DIR"
 
-# remove_old_builds <target>: once a day, removes from a target several
-# checkouts build into the own crates of those that are gone, or in which no
-# task ran for LJOS_SETS_KEPT_DAYS days (14; off keeps them all). What it
-# removed is said on stderr; a build goes on whether or not it could.
+# remove_old_builds <target> [<checkout> <its settings>]: once a day, removes
+# from a target several checkouts build into the own crates of those that are
+# gone, or in which no task ran for LJOS_SETS_KEPT_DAYS days (14; off keeps
+# them all). It looks in the build directory too, where this checkout, or the
+# one named, has cargo keep its intermediate files apart. What it removed is
+# said on stderr; a build goes on whether or not it could.
 # DECISION: 14 days. A set is 3 to 10 GB, and what it costs to have removed
 # one is a build of the workspace's crates in a checkout nobody was in for
 # two weeks.
 remove_old_builds() {
+  local sweep="$ljos_root/scripts/checkout_sets.py" build
+  # build_dir runs `cargo`, which comes here again.
+  [ -z "${ljos_removing-}" ] || return 0
+  local ljos_removing=1 ljos_root="${2-$ljos_root}" ljos_cargo_config="${3-$ljos_cargo_config}"
   [ -d "$1/ljos-checkouts" ] && [ "${LJOS_SETS_KEPT_DAYS-}" != off ] || return 0
   [ -z "$(find "$1/ljos-checkouts/.swept" -mtime -1 2>/dev/null)" ] || return 0
   command -v python3 >/dev/null 2>&1 || return 0
-  python3 "$ljos_root/scripts/checkout_sets.py" "$1" >&2 || true
+  # Where cargo cannot say, the build after this says why.
+  build="$(CARGO_TARGET_DIR="$1" build_dir 2>/dev/null)" || return 0
+  python3 "$sweep" "$1" "$build" >&2 || true
 }
 
 # lint_args <cargo args…>: them in lint_args, with the checkout's name among

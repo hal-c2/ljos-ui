@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Removes, from a target directory several checkouts build into, the builds of the workspace's own
-crates that a checkout has no more use for: python3 scripts/checkout_sets.py <target>
+crates that a checkout has no more use for:
+python3 scripts/checkout_sets.py <target> [<build directory>]
 
 Each checkout has its own there (own_crates, mise-tasks/_lib/env.sh), and cargo removes none. A
 checkout's are removed when it is gone, or when no task ran in it for LJOS_SETS_KEPT_DAYS days (14).
-They are a cache: a checkout that comes back builds those crates once more.
+They are a cache: a checkout that comes back builds those crates once more. Where cargo keeps the
+intermediate files apart from the target (build.build-dir), they are what is removed, there.
 
 What it goes by, both written while building:
   <profile>/ljos-units/<hash>    the checkout (its path) whose build cargo gave that hash, by
@@ -36,6 +38,8 @@ PLACES = (".fingerprint", "deps", "examples", "build", "incremental")
 HASH = re.compile(r"[0-9a-f]{16}")
 IN_NAME = re.compile(r"-([0-9a-f]{16})(?=\.|$)")
 DAY = 24 * 60 * 60
+# When a checkout was used that nothing here says it of: no number of days ago.
+NOT_KNOWN = float("inf")
 
 
 def kept_days(text: str | None) -> float:
@@ -61,6 +65,26 @@ def written(directory: Path) -> dict[str, tuple[str, float]]:
         except (OSError, UnicodeDecodeError):
             continue
     return said
+
+
+def last_used(target: Path, build: Path) -> dict[str, float]:
+    """When each checkout was last used: a task ran there, or built something."""
+    used: dict[str, float] = {}
+    marks = marked(target)
+    for said in [marks, *(written(profile / UNITS) for profile in profiles(target))]:
+        for checkout, when in said.values():
+            used[checkout] = max(when, used.get(checkout, 0))
+    if build != target:
+        ours = {checkout for checkout, _ in marks.values()}
+        for profile in profiles(build):
+            for checkout, when in written(profile / UNITS).values():
+                # One that is not marked here may build into another target, and be marked in that.
+                used[checkout] = max(when, used.get(checkout, 0)) if checkout in ours else NOT_KNOWN
+    return used
+
+
+def marked(target: Path) -> dict[str, tuple[str, float]]:
+    return {name: said for name, said in written(target / CHECKOUTS).items() if name != SWEPT}
 
 
 def is_gone(checkout: str) -> bool:
@@ -104,7 +128,8 @@ def remove_builds(profile: Path, hashes: set[str]) -> int:
     """Removes the builds with these hashes from `profile`, and says how many bytes that freed."""
     freed = 0
     for place in PLACES:
-        if not (profile / place).is_dir():
+        # What a link leads to is not this directory's to remove from.
+        if (profile / place).is_symlink() or not (profile / place).is_dir():
             continue
         with os.scandir(profile / place) as entries:
             doomed = [e for e in entries if (m := IN_NAME.search(e.name)) and m[1] in hashes]
@@ -115,54 +140,62 @@ def remove_builds(profile: Path, hashes: set[str]) -> int:
     return freed
 
 
-def sweep(target: Path, days: float, now: float) -> tuple[set[str], int, bool]:
+def sweep(target: Path, build: Path, days: float, now: float) -> tuple[set[str], int, bool]:
     """The checkouts whose builds were removed, the bytes freed, and whether no cargo was building in
     any of the directories."""
-    owners = {
-        profile: {name: said for name, said in written(profile / UNITS).items() if HASH.fullmatch(name)}
-        for profile in profiles(target)
-    }
-    marks = written(target / CHECKOUTS)
-    marks.pop(SWEPT, None)
-    used: dict[str, float] = {}
-    for said in [marks, *owners.values()]:
-        for checkout, when in said.values():
-            used[checkout] = max(when, used.get(checkout, 0))
-    done_with = {c for c, when in used.items() if is_gone(c) or now - when > days * DAY}
+
+    def done_with() -> dict[str, bool]:
+        used = last_used(target, build)
+        return {checkout: is_gone(checkout) or now - when > days * DAY for checkout, when in used.items()}
+
+    def doomed(profile: Path) -> dict[str, str]:
+        done = done_with()
+        return {
+            name: checkout
+            for name, (checkout, _) in written(profile / UNITS).items()
+            if HASH.fullmatch(name) and done.get(checkout)
+        }
+
     removed, freed, all_free = set(), 0, True
-    for profile, builds in owners.items():
-        hashes = {name for name, (checkout, _) in builds.items() if checkout in done_with}
-        if not hashes:
+    for profile in dict.fromkeys([*profiles(target), *profiles(build)]):
+        if not doomed(profile):
             continue
         try:
             with locked(profile) as ours:
                 if not ours:
                     all_free = False
                     continue
-                freed += remove_builds(profile, hashes)
-                removed |= {builds[name][0] for name in hashes}
+                # Again: until now a task could run in one of them, and build. One that starts from
+                # here on waits for the lock, and makes its builds again.
+                builds = doomed(profile)
+                freed += remove_builds(profile, set(builds))
+                removed |= set(builds.values())
         except OSError as error:
             # Another user's, say. It is no reason to look again at the next build: that would find
             # the same, where a cargo that holds a lock is done by then.
             print(f"left the builds in {profile}: {error}", file=sys.stderr)
-    if all_free:
-        for name, (checkout, _) in marks.items():
-            if checkout in done_with:
-                os.unlink(target / CHECKOUTS / name)
+    # A mark goes last: it says of what is left in `build` that its checkout is idle.
+    left = {c for p in [*profiles(target), *profiles(build)] for c, _ in written(p / UNITS).values()}
+    done = done_with()
+    for name, (checkout, _) in marked(target).items():
+        if done.get(checkout) and checkout not in left:
+            os.unlink(target / CHECKOUTS / name)
     return removed, freed, all_free
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        print("usage: checkout_sets.py <target>", file=sys.stderr)
+    if len(argv) not in (2, 3):
+        print("usage: checkout_sets.py <target> [<build directory>]", file=sys.stderr)
         return 2
-    target = Path(argv[1])
+    if os.environ.get("LJOS_SETS_KEPT_DAYS") == "off":
+        return 0
+    target, build = Path(argv[1]).resolve(), Path(argv[-1]).resolve()
     days = kept_days(os.environ.get("LJOS_SETS_KEPT_DAYS"))
-    removed, freed, all_free = sweep(target, days, time.time())
+    removed, freed, all_free = sweep(target, build, days, time.time())
     if removed:
         checkouts = "1 checkout" if len(removed) == 1 else f"{len(removed)} checkouts"
         print(
-            f"removed the builds of {checkouts} gone or unused for {days:g} days from {target}: "
+            f"removed the builds of {checkouts} gone or unused for {days:g} days from {build}: "
             f"{freed / 1e9:.1f} GB (LJOS_SETS_KEPT_DAYS sets the days, or off)"
         )
     if all_free:
