@@ -372,27 +372,13 @@ impl Engine {
         let js = self.inner.js.borrow().clone()?;
         let written = js.lines.borrow().written_in(script)?;
         let meta = match written {
-            WrittenIn::Qml(file) => self.selected_native(&file, None, name)?,
-            WrittenIn::Script(url) => {
-                let importers: Vec<_> = {
-                    let loader = self.inner.loader.borrow();
-                    loader
-                        .files
-                        .values()
-                        .chain(loader.qml_types.loaded())
-                        .filter(|file| {
-                            file.ir.scripts.iter().any(|script| {
-                                script.sees_its_importer()
-                                    && crate::loader::join_url(&file.url, &script.path) == url
-                            })
-                        })
-                        .map(|file| file.ir.clone())
-                        .collect()
-                };
-                importers
-                    .iter()
-                    .find_map(|file| self.selected_native(file, None, name))?
+            WrittenIn::Qml(file) | WrittenIn::Text(file) => {
+                self.selected_native(&file, None, name)?
             }
+            WrittenIn::Script(url, _) => self
+                .importers_of(&url, ljos_ir::Script::sees_its_importer)
+                .iter()
+                .find_map(|file| self.selected_native(&file.ir, None, name))?,
         };
         self.attached_by_type(obj, &meta)
     }

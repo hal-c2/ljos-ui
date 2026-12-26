@@ -36,18 +36,29 @@ fn app_first(engine: &Engine) {
     engine.register_singleton::<OtherTheme>("Other", Version::new(1, 0));
 }
 
-fn write(main: &str) -> tempfile::TempDir {
+/// The files of a program, `Main.qml` among them.
+type Files<'a> = [(&'a str, &'a str)];
+
+fn write(files: &Files<'_>) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir(dir.path().join("qml")).unwrap();
-    std::fs::write(dir.path().join("qml/Main.qml"), main).unwrap();
+    for (name, text) in files {
+        std::fs::write(dir.path().join("qml").join(name), text).unwrap();
+    }
     dir
+}
+
+/// The property `seen` of the root, once what it put off is done.
+fn seen(engine: &Engine, root: ObjectId) -> String {
+    engine.run_pending_calls();
+    engine.read_by_name(root, "seen").to_js_string().to_string()
 }
 
 /// The property `seen` of `main`, of a pack built against the type dump of
 /// an application that has `described`, and run by one that registers
 /// `registered`.
-fn ahead_of_time(main: &str, described: fn(&Engine), registered: fn(&Engine)) -> String {
-    let dir = write(main);
+fn ahead_of_time(files: &Files<'_>, described: fn(&Engine), registered: fn(&Engine)) -> String {
+    let dir = write(files);
     let types = dir.path().join("ljostypes.json");
     std::fs::write(&types, ljos::types::dump(described).to_json()).unwrap();
     let pack = dir.path().join("qml.pack");
@@ -58,12 +69,12 @@ fn ahead_of_time(main: &str, described: fn(&Engine), registered: fn(&Engine)) ->
         .root("Main")
         .build()
         .unwrap();
-    engine.read_by_name(root, "seen").to_js_string().to_string()
+    seen(&engine, root)
 }
 
 /// The same of a pack that carries only what the program reaches.
-fn shaken(main: &str, registered: fn(&Engine)) -> String {
-    let dir = write(main);
+fn shaken(files: &Files<'_>, registered: fn(&Engine)) -> String {
+    let dir = write(files);
     let pack = dir.path().join("qml.pack");
     ljos::build::Options::new()
         .without_sources()
@@ -76,17 +87,17 @@ fn shaken(main: &str, registered: fn(&Engine)) -> String {
         .root("Main")
         .build()
         .unwrap();
-    engine.read_by_name(root, "seen").to_js_string().to_string()
+    seen(&engine, root)
 }
 
 /// The same of a file compiled as the program runs.
-fn as_it_loads(main: &str, registered: fn(&Engine)) -> String {
-    let dir = write(main);
+fn as_it_loads(files: &Files<'_>, registered: fn(&Engine)) -> String {
+    let dir = write(files);
     let engine = ljos::engine();
     registered(&engine);
     let source = ljos::dev::compile_dir_with(&dir.path().join("qml"), &engine).unwrap();
     let root = ljos::create_root(&engine, source, "Main").unwrap();
-    engine.read_by_name(root, "seen").to_js_string().to_string()
+    seen(&engine, root)
 }
 
 /// `seen` is which of the three a `Theme` read as `name` is. Its members are
@@ -108,11 +119,12 @@ Item {{
 
 fn every_way(imports: &str, name: &str, expected: &str) {
     let main = main(imports, name);
+    let main = &[("Main.qml", main.as_str())];
     for registered in [app_last as fn(&Engine), app_first] {
-        assert_eq!(as_it_loads(&main, registered), expected, "{imports}");
-        assert_eq!(shaken(&main, registered), expected, "{imports}");
+        assert_eq!(as_it_loads(main, registered), expected, "{imports}");
+        assert_eq!(shaken(main, registered), expected, "{imports}");
         assert_eq!(
-            ahead_of_time(&main, registered, registered),
+            ahead_of_time(main, registered, registered),
             expected,
             "{imports}"
         );
@@ -131,7 +143,8 @@ fn a_module_nothing_imports_does_not_give_the_name() {
 #[test]
 fn a_type_the_build_did_not_know_does_not_take_the_name() {
     let main = main("import Ljos.Controls", "Theme");
-    assert_eq!(ahead_of_time(&main, |_| {}, app_last), "controls");
+    let main = &[("Main.qml", main.as_str())];
+    assert_eq!(ahead_of_time(main, |_| {}, app_last), "controls");
 }
 
 #[test]
@@ -171,6 +184,7 @@ Item {
     readonly property string seen: [read(), C[key].loaded === undefined, C[key] === Theme].join()
 }
 "#;
+    let main = &[("Main.qml", main)];
     for registered in [app_last as fn(&Engine), app_first] {
         assert_eq!(as_it_loads(main, registered), "true,true,true");
         assert_eq!(
@@ -185,7 +199,7 @@ Item {
 #[test]
 fn a_name_looked_up_as_the_program_runs_is_of_the_files_imports() {
     let read = |imports, name| {
-        let dir = write(&main(imports, name));
+        let dir = write(&[("Main.qml", &main(imports, name))]);
         let source = ljos::dev::compile_dir(&dir.path().join("qml")).unwrap();
         [app_last as fn(&Engine), app_first].map(|registered| {
             let engine = ljos::engine();
@@ -212,8 +226,7 @@ fn a_name_looked_up_as_the_program_runs_is_of_the_files_imports() {
 /// file that imports it.
 #[test]
 fn a_file_of_functions_finds_a_name_behind_its_importer_s_import() {
-    let dir = write(
-        r#"import QtQuick
+    let main = r#"import QtQuick
 import Other as O
 import App as A
 import "look.js" as Look
@@ -221,23 +234,83 @@ import "look.js" as Look
 Item {
     readonly property string seen: Look.seen()
 }
-"#,
-    );
-    std::fs::write(
-        dir.path().join("qml/look.js"),
-        r#"function seen() {
+"#;
+    let look = r#"function seen() {
     const spare = key => O[key].spare
     return [A.Theme.loaded, A.Theme.spare, O.Theme.spare, spare("Theme"), typeof A.Missing].join()
 }
-"#,
-    )
-    .unwrap();
+"#;
+    let dir = write(&[("Main.qml", main), ("look.js", look)]);
     let engine = ljos::engine();
     app_last(&engine);
     let source = ljos::dev::compile_dir(&dir.path().join("qml")).unwrap();
     let root = ljos::create_root(&engine, source, "Main").unwrap();
-    assert_eq!(
-        engine.read_by_name(root, "seen").to_js_string().to_string(),
-        "false,,false,false,undefined"
-    );
+    assert_eq!(seen(&engine, root), "false,,false,false,undefined");
+}
+
+/// A name in a string goes by the file the running function is written in:
+/// called later, called in a file without the import, and in a script that
+/// has the imports of its importer or a line of its own.
+#[test]
+fn a_name_given_to_create_object_is_of_the_file_of_the_function() {
+    let files = &[
+        (
+            "Main.qml",
+            r#"import QtQuick
+import QtQuick.Layouts
+import "plain.js" as Plain
+import "own.js" as Own
+
+Item {
+    id: root
+    property string seen
+    Maker { id: maker }
+    Other { id: other }
+    function show(o) { seen += (o === null ? "nothing" : o.Layout.preferredWidth) + " " }
+    Component.onCompleted: {
+        const bare = { "Layout.preferredWidth": 40 }
+        show(other.cell.createObject(root, bare))
+        show(other.call(maker, root, bare))
+        show(Plain.create(other.cell, root, bare))
+        show(Own.create(other.cell, root, bare))
+        show(Own.create(other.cell, root, { "L.Layout.preferredWidth": 40 }))
+        Qt.callLater(() => show(other.cell.createObject(root, bare)))
+    }
+}
+"#,
+        ),
+        (
+            "Maker.qml",
+            r#"import QtQuick
+import QtQuick.Layouts
+
+Item {
+    function make(c: Component, p: Item, d: var): var { return c.createObject(p, d) }
+    Layout.fillWidth: true
+}
+"#,
+        ),
+        (
+            "Other.qml",
+            r#"import QtQuick
+
+Item {
+    readonly property Component cell: Component { Item { } }
+    function call(maker, p, d) { return [cell].map((c) => maker.make(c, p, d))[0] }
+}
+"#,
+        ),
+        (
+            "plain.js",
+            "function create(c, p, d) { return c.createObject(p, d) }\n",
+        ),
+        (
+            "own.js",
+            ".import QtQuick.Layouts as L\nfunction create(c, p, d) { return c.createObject(p, d) }\n",
+        ),
+    ];
+    let expected = "40 40 40 nothing 40 40 ";
+    assert_eq!(as_it_loads(files, |_| {}), expected);
+    assert_eq!(ahead_of_time(files, |_| {}, |_| {}), expected);
+    assert_eq!(shaken(files, |_| {}), expected);
 }

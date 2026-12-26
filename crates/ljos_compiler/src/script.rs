@@ -583,14 +583,7 @@ fn with_imports(
 /// The modules a compiled script imports (`.import Module as Name`), by the
 /// name each has in it: the IR keeps only the imports of other scripts.
 pub(crate) fn module_names(compiled: &str) -> HashMap<&str, &str> {
-    compiled
-        .match_indices(Script::MODULE_OF)
-        .filter_map(|(at, _)| {
-            let alias = compiled[..at].rsplit(' ').next()?;
-            let (module, _) = compiled[at + Script::MODULE_OF.len()..].split_once('"')?;
-            Some((alias, module))
-        })
-        .collect()
+    Script::modules_in(compiled).collect()
 }
 
 /// The paths of the scripts `source`'s `.import` lines import, as written:

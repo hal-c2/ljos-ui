@@ -108,6 +108,10 @@ struct ModuleLines {
 
 enum Source {
     Qml(Arc<CompiledFile>),
+    /// A text made into an object (`Qt.createQmlObject`), which may be given
+    /// the address of a file: neither takes the other's place. It is
+    /// the object's, and goes with it.
+    Text(alloc::sync::Weak<CompiledFile>),
     /// A script file's text as it runs, which keeps the file's lines.
     Script(Rc<str>),
 }
@@ -115,8 +119,10 @@ enum Source {
 /// The file a function is written in ([`LineTable::written_in`]).
 pub(crate) enum WrittenIn {
     Qml(Arc<CompiledFile>),
-    /// A script file, by its address.
-    Script(String),
+    /// A text made into an object, whatever address it was given.
+    Text(Arc<CompiledFile>),
+    /// A script file, by its address, and its text as it runs.
+    Script(String, Rc<str>),
 }
 
 impl LineTable {
@@ -128,17 +134,19 @@ impl LineTable {
             self.modules
                 .values()
                 .filter(|m| m.url == found.url)
-                .find_map(|m| m.file.as_ref())
+                .filter_map(|m| m.file.as_ref())
+                .find(|file| !matches!(file, Source::Text(_)))
         })?;
         Some(match file {
             Source::Qml(file) => WrittenIn::Qml(file.clone()),
-            Source::Script(_) => WrittenIn::Script(found.url.clone()),
+            Source::Text(file) => WrittenIn::Text(file.upgrade()?),
+            Source::Script(text) => WrittenIn::Script(found.url.clone(), text.clone()),
         })
     }
 
     /// Reads the `// File.qml:L:C` comment the compiler writes above every
-    /// function.
-    pub(crate) fn add(&mut self, module: &str, url: &str, file: &Arc<CompiledFile>) {
+    /// function. `is_text` of a text made into an object.
+    pub(crate) fn add(&mut self, module: &str, url: &str, file: &Arc<CompiledFile>, is_text: bool) {
         let source = &file.js.source;
         let mut lines = Vec::new();
         let mut methods = Vec::new();
@@ -192,18 +200,23 @@ impl LineTable {
                 lines.push((first as u32, line, column));
             }
         }
-        for m in self.modules.values_mut() {
-            if m.url == url {
-                m.file = None;
+        let written = if is_text {
+            Source::Text(Arc::downgrade(file))
+        } else {
+            for m in self.modules.values_mut() {
+                if m.url == url && !matches!(m.file, Some(Source::Text(_))) {
+                    m.file = None;
+                }
             }
-        }
+            Source::Qml(file.clone())
+        };
         self.modules.insert(
             module.to_owned(),
             ModuleLines {
                 url: url.to_owned(),
                 lines,
                 methods,
-                file: Some(Source::Qml(file.clone())),
+                file: Some(written),
             },
         );
     }
@@ -261,7 +274,12 @@ impl LineTable {
         moves: &crate::collections::FxHashMap<(u32, u32), (u32, u32)>,
     ) {
         for m in self.modules.values_mut() {
-            if m.url != url || matches!(&m.file, Some(Source::Qml(f)) if Arc::ptr_eq(f, now)) {
+            let of_another = match &m.file {
+                Some(Source::Qml(file)) => Arc::ptr_eq(file, now),
+                Some(Source::Text(_)) => true,
+                Some(Source::Script(..)) | None => false,
+            };
+            if m.url != url || of_another {
                 continue;
             }
             for (_, line, column) in &mut m.lines {
@@ -274,12 +292,13 @@ impl LineTable {
 
     /// Line `js_line` (1-based) of a module's source.
     pub(crate) fn line(&self, module: &str, js_line: u32) -> Option<String> {
-        let source = match self.modules.get(module)?.file.as_ref()? {
-            Source::Qml(file) => &*file.js.source,
-            Source::Script(text) => text,
-        };
         let i = usize::try_from(js_line.checked_sub(1)?).ok()?;
-        source.lines().nth(i).map(str::to_owned)
+        let line = |source: &str| source.lines().nth(i).map(str::to_owned);
+        match self.modules.get(module)?.file.as_ref()? {
+            Source::Qml(file) => line(&file.js.source),
+            Source::Text(file) => line(&file.upgrade()?.js.source),
+            Source::Script(text) => line(text),
+        }
     }
 }
 

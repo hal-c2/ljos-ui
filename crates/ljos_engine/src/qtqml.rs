@@ -207,10 +207,11 @@ impl Component {
             cx.engine.warn(EngineError::InvalidContext.to_string());
             return Value::Null;
         }
+        let how = Initial::created_here(cx.engine, &props);
         let made = cx.engine.make(
             Request::component_from(cx.this, template)
                 .parent(parent)
-                .props(props, Initial::Created(None))
+                .props(props, how)
                 .by(By::Script),
         );
         let ended = made.as_ref().map(|_| ()).into();

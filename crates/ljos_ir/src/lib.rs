@@ -213,6 +213,23 @@ impl Script {
             && self.imports.is_empty()
             && !self.source.contains(Self::MODULE_OF)
     }
+
+    /// The modules the compiled script `source` imports itself (`.import
+    /// Module as Name`), each after the name it has there.
+    pub fn modules_in(source: &str) -> impl Iterator<Item = (&str, &str)> {
+        source
+            .match_indices(Self::MODULE_OF)
+            .filter_map(move |(at, _)| {
+                let name = source[..at].rsplit(' ').next()?;
+                let (module, _) = source[at + Self::MODULE_OF.len()..].split_once('"')?;
+                Some((name, module))
+            })
+    }
+
+    /// Whether it is a TypeScript module (`.ts`, `.lts`).
+    pub fn is_typescript(&self) -> bool {
+        self.key.ends_with(".ts") || self.key.ends_with(".lts")
+    }
 }
 
 /// One `.import "path" as Name` line of a script.
