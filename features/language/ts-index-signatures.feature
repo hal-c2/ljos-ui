@@ -228,6 +228,58 @@ Feature: Index signatures and number keys in a TypeScript module's object types
       ljos: 7 errors
       """
 
+  # TypeScript 7.0.2: TS2322 at 3:39, 4:39, 10:79; TS2542 at 5:41; TS2365 at 6:39. The other lines are
+  # accepted.
+  Scenario: A write in brackets to a member of JavaScript's Object is held to the member, as reading it is
+    Given the file "keys.ts" without its indentation:
+      """ts
+      type Fixed = { readonly [k: string]: number; a: number }
+      type Open = { [k: string]: number; a: number }
+      export function put(x: Fixed): void { x["toString"] = 1 }
+      export function open(x: Open): void { x["toString"] = 1 }
+      export function other(x: Fixed): void { x["other"] = 1 }
+      export function plus(x: Open): void { x["toString"] += 1 }
+      export function good(x: Open): void { x["toString"] = () => "" }
+      export function dotted(x: Fixed): void { x.toString = () => "" }
+      export function pure(x: { [k: string]: number }): void { x["toString"] = 1 }
+      export function to(x: { [k: string]: number; [k: `to${string}`]: 1 }): void { x["toString"] = 1 }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:3:39: error: `x["toString"]` is a function; this gives it a number [ts-assign-type]
+      keys.ts:4:39: error: `x["toString"]` is a function; this gives it a number [ts-assign-type]
+      keys.ts:5:41: error: `x["other"]` is readonly: build a new object with the value it should have [ts-readonly]
+      keys.ts:6:39: error: `+` needs numbers or a string, and this is a function [ts-assign-type]
+      keys.ts:10:79: error: `x["toString"]` is a function; this gives it a number [ts-assign-type]
+      2 files, 5 errors, 0 warnings
+      ljos: 5 errors
+      """
+
+  # TypeScript 7.0.2: TS2322 at 1:70, 2:76, 3:60, 4:75, and TS2542 at the first three; the array or
+  # the string is what is said here. Line 5 is accepted.
+  Scenario: A key that may be an element of a readonly array or of a string is refused there, whatever else it may be
+    Given the file "keys.ts" without its indentation:
+      """ts
+      export function put(a: readonly number[], k: 0 | "toString"): void { a[k] = 1 }
+      export function many(a: readonly number[], k: number | "toString"): void { a[k] = 1 }
+      export function text(s: string, k: 0 | "toString"): void { s[k] = "a" }
+      export function named(a: readonly number[], k: "at" | "toString"): void { a[k] = 1 }
+      export function good(a: readonly number[]): void { a["toString"] = () => "" }
+      export const count: number = 0
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      keys.ts:1:70: error: `a` is a readonly number[]: build a new array rather than change it [ts-readonly]
+      keys.ts:2:76: error: `a` is a readonly number[]: build a new array rather than change it [ts-readonly]
+      keys.ts:3:60: error: `s` is a string: build a new string rather than change it [ts-readonly]
+      keys.ts:4:75: error: `a[k]` is a function; this gives it a number [ts-assign-type]
+      2 files, 4 errors, 0 warnings
+      ljos: 4 errors
+      """
+
   # TypeScript: TS2322 at 6, 9, 10, 11, 12 and 13, TS2532 at 7. Without
   # `--noUncheckedIndexedAccess` only 11 and 13 are accepted: an optional member is undefined
   # where it is missing whatever the flag says.
