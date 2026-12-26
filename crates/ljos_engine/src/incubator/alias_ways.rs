@@ -24,7 +24,7 @@ use core::cell::{Cell, RefCell};
 use ljos_ir::{Members, SourceSpan, Text};
 use ljos_reactive::{NodeId, OverrideId};
 
-use super::{Creation, Instance, ValueFields, whole_binding};
+use super::{Creation, Instance, ValueFields, dotted, whole_binding};
 use crate::Provenance;
 use crate::atom::Atom;
 use crate::engine::{Engine, Tracking};
@@ -236,6 +236,18 @@ impl Engine {
                 held = self.held_object(cur, p)?;
             }
             match held {
+                Held::Object(o) if o == cur => {
+                    let member = (i + 1 == way.path.len()).then_some(&*way.name);
+                    if self.refuses_through_itself(cur, &group, member) {
+                        return Err(EngineError::UnknownProperty {
+                            ty: self
+                                .meta_of(cur)
+                                .map(|m| m.name.to_string())
+                                .unwrap_or_default(),
+                            name: format!("{group}.{}", dotted(&way.path[i + 1..], &way.name)),
+                        });
+                    }
+                }
                 Held::Object(o) => cur = o,
                 Held::Nothing => return Ok(None),
                 // A value (`font`): its member is where the way ends.
