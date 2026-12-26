@@ -107,6 +107,9 @@ FULL = (
     # How every job installs its Ubuntu packages.
     "scripts/ci-apt-install.sh",
     "scripts/ci_apt_install_test.py",
+    # How every job that builds fetches FilmCraft.
+    "scripts/ci-submodule.sh",
+    "scripts/ci_submodule_test.py",
     # The tasks CI runs.
     "mise-tasks/check/",
     "mise-tasks/test",
