@@ -204,6 +204,21 @@ The rest is in `git log`.
   error, as on Qt, unless the value is its own or a `var`'s.
   `Value::with_member` gives `None` for a value
   the member does not take; `Engine::give_member` says why.
+- A script that writes one member of a value (`label.font.italic = true`, or
+  through an alias, a script file or a variable that holds the font) ends the
+  binding of that member alone, as on Qt; it ended the bindings of all of
+  them. `label.font.pixelSize = Qt.binding(…)` binds the member.
+- `rect.border === rect.border`: a script gets one object for a grouped or an
+  attached property at every read, so it works as a key of a `Map` or a
+  `WeakMap`.
+- Under `pragma ValueTypeBehavior: Addressable`, `"text" as int` and
+  `Qt.point(1, 2) as size` make a value of the type or give null, with Qt's
+  warning, and `v instanceof point` asks; under `Assertable` nothing is
+  converted. They gave the value as it was.
+- A file that says a behavior in two pragmas (`pragma ValueTypeBehavior: Copy`,
+  then `pragma ValueTypeBehavior: Addressable`) is refused at the second, as on
+  Qt; the first counted. Write one: `pragma ValueTypeBehavior: Copy,
+  Addressable`.
 - A tap is one only when it is let go over the item its `TapHandler` is in
   (or within the handler's `margin` of it), whatever the `gesturePolicy`.
   `DragThreshold`, the default, used to tap wherever it was let go within
@@ -283,6 +298,15 @@ The rest is in `git log`.
   Before, adding a property to a derived file could change what its base
   file computed. A native type that takes the name of another object's
   property asks `Engine::property_index_for`.
+- A `Binding` takes one member of a value (`property: "font.pixelSize"`, or
+  `label.font.pixelSize: …` in it), a path through an object a property holds
+  (`sub.width`) and an alias of a member. A state that changes one member
+  leaves the others alone too: they go on following what they are bound to,
+  and keep what a script gives them.
+- A value a state gives that the property cannot take (`PropertyChanges {
+  target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
+  became NaN. An object of a script's given to a point, a size, a rectangle
+  or a vector (`area = { x: 1, y: 2 }`) is read for its fields.
 - `destroy()` throws `Invalid attempt to destroy() an indestructible
   object` for what a script does not own: the root of a file, a Loader's
   `item`, a view's delegates, `Qt.application`. Before, it destroyed them.

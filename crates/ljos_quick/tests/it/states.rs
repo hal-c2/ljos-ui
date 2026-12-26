@@ -350,3 +350,33 @@ fn a_script_writes_nothing_through_a_read_only_alias() {
     assert!(got.is_err(), "{got:?}");
     assert_eq!(rig.num("inner", "size"), 10.0);
 }
+
+const REFUSED: &str = r#"import QtQuick
+Item {
+  id: root; objectName: "root"
+  property real r: 1
+  property int i: 1
+  property bool b: true
+  property real e: 1
+  property real taken: 1
+  states: State {
+    name: "s"
+    PropertyChanges { target: root; r: "x"; i: "x"; b: "0"; taken: "7.6" }
+    PropertyChanges { target: root; explicit: true; e: "x" + "" }
+  }
+}
+"#;
+
+#[test]
+fn a_plain_value_a_property_cannot_take_leaves_it_as_it_is() {
+    let r = Rig::new(REFUSED);
+    r.set("root", "state", "s".into());
+    assert_eq!(r.num("root", "r"), 1.0);
+    assert_eq!(r.num("root", "i"), 1.0);
+    assert_eq!(r.num("root", "e"), 1.0);
+    assert_eq!(r.num("root", "taken"), 7.6);
+    assert_eq!(get(&r.e, r.obj("root"), "b"), Value::Bool(false));
+    r.set("root", "state", "".into());
+    assert_eq!(r.num("root", "taken"), 1.0);
+    assert_eq!(get(&r.e, r.obj("root"), "b"), Value::Bool(true));
+}

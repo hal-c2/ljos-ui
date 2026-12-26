@@ -226,8 +226,8 @@ pub(crate) fn from_js(kind: ValueKind, fields: &[JsValue]) -> Value {
 }
 
 /// Defines `__ljos_faces` (one `{ make, proto, fields }` per kind, and `qt`:
-/// the constructors that go on `Qt`), `__ljos_vt`, `__ljos_vl`, `__ljos_place`
-/// and `__ljos_vp`.
+/// the constructors that go on `Qt`), `__ljos_vt`, `__ljos_vl`, `__ljos_place`,
+/// `__ljos_placeOf` and `__ljos_vp`.
 pub(crate) const FACES: &str = r##"
 (function () {
   "use strict";
@@ -689,6 +689,7 @@ pub(crate) const FACES: &str = r##"
     "pixelSize", "letterSpacing", "wordSpacing", "scaleWithSystem", "capitalization",
     "hintingPreference", "styleName", "overline", "kerning", "preferShaping", "features", "variableAxes",
     "contextFontMerging", "preferTypoLineMetrics"];
+  font.keys = fontKeys;
   // The screen's logical DPI a point is taken at: 72 on macOS, 96
   // elsewhere. The engine sets it before any font is made.
   font.dpi = 96;
@@ -750,45 +751,103 @@ pub(crate) const FACES: &str = r##"
     },
   };
 
+  // The object of the engine's that `object.name` is a property of, and
+  // which of its properties that is, by number or by name: what a script
+  // file's own names (incubator/scripts.rs) and a grouped property
+  // (`icon.color.r`) stand for are the object they are of. Nothing where
+  // `object` is none of the engine's.
+  const placeOf = (object, name) => {
+    if (object === null || typeof object !== "object" || typeof name !== "string") return undefined;
+    if (Object.hasOwn(object, "__ljosHolder")) {
+      const holder = object.__ljosHolder(name);
+      return holder && placeOf(holder, name);
+    }
+    if (g.__ljos_isGroup(object) || g.__ljos_isValueGroup(object)) {
+      return [object.__ljosGroupOf, object.__ljosGroupPrefix + name];
+    }
+    const property = g.__ljos_propertyOf(object, name);
+    return property === undefined ? undefined : [object, property];
+  };
+  const refusesFunction = (object, name) => {
+    const place = placeOf(object, name);
+    return place !== undefined && g.__ljos_refusesFunction(place[0], place[1]);
+  };
+
   // `object.name.member = v`, compiled: what `object.name` is, or, for a
   // value, a stand-in whose writes go back to `object.name`. The stand-in
   // is not the value itself, which is frozen and shared. `at` is the
   // property the value was read from, if one was: that takes no function,
   // where a value of a script's own makes what it can of one (Qt 6.12.1).
-  const standIn = (first, put, at) => {
+  // `put` is given the whole value with the member changed, and which one
+  // that is; `giveMember` gives the place it came from that member alone,
+  // and answers whether it could.
+  const standIn = (first, put, at, giveMember) => {
     let now = first;
     return new Proxy({}, {
       get(_, member) { return now[member]; },
+      // What a cast (value_casts.rs) and `instanceof` know a value by.
+      getPrototypeOf() { return Object.getPrototypeOf(now); },
       set(_, member, v) {
         if (typeof v === "function" && at
           // What is no member is passed over, whatever it is given.
           && !["undefined", "function"].includes(typeof now[member])
-          && g.__ljos_refusesFunction(at.object, at.name)) {
-          // Qt throws the text alone, which has no place in a file.
+          && refusesFunction(at.object, at.name)) {
+          // Qt throws the text alone, which has no place in a file. The
+          // member's binding goes on (Qt 6.12.1).
           throw new Error("Cannot assign JavaScript function to value-type property");
         }
-        const next = now.__ljos_with(member, v, true);
-        if (next !== undefined && put(next) !== false) now = next;
+        if (giveMember !== undefined && v !== null && typeof v === "object"
+          && v.__ljosBinding !== undefined && giveMember(member, v)) return true;
+        let next;
+        try {
+          next = now.__ljos_with(member, v, true);
+        } catch (e) {
+          // Qt 6.11: a write that is refused has ended the member's binding.
+          if (giveMember !== undefined) giveMember(member, now[member]);
+          throw e;
+        }
+        if (next === undefined) return true;
+        // A point size is told as it was given: beside a pixel size it
+        // reads as that in points.
+        const given = member === "pointSize" && Number(v) > 0 ? Number(v) : next[member];
+        if (put(next, member, given) !== false) now = next;
         return true;
       },
     });
   };
   const isValue = (v) => v !== null && typeof v === "object" && v.__ljos_with !== undefined;
+  // A member written ends the binding of that member alone. Only the
+  // engine knows the others, and it takes the member when `object` is one
+  // of its own and `name` has members bound; anything else is given the
+  // whole value.
+  const giverOf = (object, name) => (member, v) => {
+    if (typeof member !== "string") return false;
+    const place = placeOf(object, name);
+    if (place === undefined) return false;
+    // Qt 6.11: a value in a value (`button.icon.color.r`) takes no binding.
+    if (g.__ljos_isValueGroup(object) && v !== null && typeof v === "object" && v.__ljosBinding !== undefined) {
+      throw new Error("Cannot create binding on nested value type property");
+    }
+    return g.__ljos_giveMember(place[0], place[1], member, v);
+  };
   g.__ljos_vt = function (object, name) {
     const now = object[name];
+    if (!isValue(now)) return now;
+    const giveMember = giverOf(object, name);
     // A member of a read-only property is not written, and nothing is thrown.
-    return isValue(now) ? standIn(now, (next) => {
+    return standIn(now, (next, member, v) => {
+      if (giveMember(member, v)) return;
       try {
         object[name] = next;
       } catch (e) {
         if (e instanceof TypeError && e.message.startsWith("Cannot assign to read-only property")) return false;
         throw e;
       }
-    }, { object, name }) : now;
+    }, { object, name }, giveMember);
   };
   // The same for a variable, which only its own script can assign to.
   g.__ljos_vl = function (now, put) {
-    return isValue(now) ? standIn(now, put) : now;
+    return isValue(now) ? standIn(now, (next) => put(next)) : now;
   };
   // `const p = object.name`, where the script writes a member of `p`: in Qt
   // `p` names the place, so a write starts from what is there now and goes
@@ -797,17 +856,27 @@ pub(crate) const FACES: &str = r##"
   g.__ljos_place = function (object, name) {
     return { object, name, v: object[name] };
   };
+  // `const q = p`, of a `p` that names a place: `q` names it too, and has
+  // what is there now. What is no value has no other place than `q`.
+  g.__ljos_placeOf = function (now, at) {
+    if (isValue(now) && at !== undefined && at.v === now) {
+      const place = g.__ljos_place(at.object, at.name);
+      if (isValue(place.v)) return place;
+    }
+    return g.__ljos_place({ v: now }, "v");
+  };
   g.__ljos_vp = function (now, at, put) {
     if (!isValue(now)) return now;
-    if (at === null || at === undefined || at.v !== now) return standIn(now, put);
+    if (at === null || at === undefined || at.v !== now) return standIn(now, (next) => put(next));
     const there = at.object[at.name];
-    return standIn(isValue(there) ? there : now, (next) => {
-      at.object[at.name] = next;
+    const giveMember = giverOf(at.object, at.name);
+    return standIn(isValue(there) ? there : now, (next, member, v) => {
+      if (!giveMember(member, v)) at.object[at.name] = next;
       // What the place made of it, as a property may change what it is given.
       const back = at.object[at.name];
       at.v = isValue(back) ? back : next;
       put(at.v);
-    }, at);
+    }, at, giveMember);
   };
 })();
 "##;

@@ -8,7 +8,9 @@
 //! Entering a state pushes every change onto the override layer of its
 //! property and remembers the layer; leaving takes the layers off in the
 //! opposite order. The property's own value or binding was never touched,
-//! so it is what shows again.
+//! so it is what shows again. A change of one member of a value
+//! (`label.font.italic`) is no layer: the state's takes the place of that
+//! member alone, and leaving gives back what the member had.
 //!
 //! A change of state that one of the object's transitions is for is shown
 //! by that transition. The properties are in the new state at once, as
@@ -24,12 +26,13 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, BindingLayer, Color, ConnectionId, CoveredList, Engine, ForeignMember, ForeignValue,
-    GivenMembers, Interception, LogLevel, ObjectId, OverrideContent, OverrideId, PropIndex,
-    RestoreMode, TypeTag, Value, handler_name,
+    GivenMembers, Interception, Lent, LogLevel, ObjectId, OverrideContent, OverrideId, OwnMember,
+    PropIndex, RestoreMode, TypeTag, Value, handler_name,
 };
 use ljos_reactive::WriteKind;
 use ljos_render::kurbo::{Affine, Point};
 
+use super::place::{Place, member_type, place_of};
 use super::types::{
     AnchorChanges, ParentChange, PropertyChanges, State, StateChangeScript, StateGroup,
 };
@@ -39,7 +42,7 @@ use crate::animation::driver;
 use crate::animation::timeline::{Change, ChangeKind, Changes, Timed, action_values, script_names};
 use crate::animation::transition;
 use crate::item::{AnchorProps, Item, init_item, is_a, is_item, is_unset, scene_transform};
-use crate::named::Named;
+use crate::named::{Named, type_of};
 
 /// The groups by the object each belongs to.
 #[derive(Default)]
@@ -116,6 +119,16 @@ enum Applied {
         what: Layer,
         /// Where a binding of the change holds what it says.
         held: BindingLayer,
+    },
+    /// One member of a value (`font.italic`), and what it had of its own.
+    Member {
+        /// The property the change names: `whole`, or an alias.
+        at: (ObjectId, PropIndex),
+        /// The property that holds the value.
+        whole: (ObjectId, PropIndex),
+        member: Atom,
+        own: OwnMember,
+        restore: RestoreMode,
     },
     /// The parent `target` had before a `ParentChange`.
     Parent {
@@ -431,7 +444,7 @@ fn asked(ty: &TypeTag) -> TypeTag {
 /// What an expression of a state's change gives `ty`: `None`, keeping what
 /// the property has, for what fails or is refused.
 fn given_as(engine: &Engine, at: &str, ty: &TypeTag, v: Option<Value>) -> Option<Value> {
-    let v = v?;
+    let v = engine.typed(v?, ty);
     match converted(engine, ty, &v) {
         Some(Ok(v)) => Some(v),
         Some(Err(why)) => {
@@ -453,11 +466,96 @@ fn given_as(engine: &Engine, at: &str, ty: &TypeTag, v: Option<Value>) -> Option
     }
 }
 
-fn type_of(engine: &Engine, obj: ObjectId, prop: PropIndex) -> TypeTag {
-    engine
-        .meta_of(obj)
-        .and_then(|m| m.property(prop).map(|p| p.ty.clone()))
-        .unwrap_or(TypeTag::Var)
+/// The type an `explicit` change asks its expression for: as [`asked`], but
+/// what [`variant_as`] converts itself is asked for as it comes.
+fn asked_once(ty: &TypeTag) -> TypeTag {
+    match ty {
+        TypeTag::Real | TypeTag::Bool | TypeTag::String | TypeTag::Url => TypeTag::Var,
+        _ => asked(ty),
+    }
+}
+
+/// What a plain value of a state's change gives `ty`: one written out, or
+/// one an `explicit` change worked out once. `None` keeps what the property
+/// has.
+// Qt 6.12: such a value is a variant, and a number, a bool, a text or a url
+// that cannot be made of it stays what it was without a word, where a binding
+// makes a real NaN or warns.
+pub(super) fn variant_as(engine: &Engine, at: &str, ty: &TypeTag, v: Value) -> Option<Value> {
+    let number = matches!(
+        v,
+        Value::Int(_) | Value::Real(_) | Value::Enum(_) | Value::Bool(_)
+    );
+    let taken = match (ty, &v) {
+        (TypeTag::Real, Value::String(s)) => return number_of(s).map(Value::Real),
+        (TypeTag::Bool, Value::String(s)) => {
+            let no = s.is_empty() || s.as_str() == "0" || s.eq_ignore_ascii_case("false");
+            return Some(Value::Bool(!no));
+        }
+        (TypeTag::Real | TypeTag::Bool, _) => number,
+        (TypeTag::Int, Value::String(_)) => ty.coerce(&v).is_ok(),
+        (TypeTag::Int, _) => number,
+        (TypeTag::String, Value::Undefined | Value::List(_) | Value::Map(_) | Value::Js(_)) => {
+            false
+        }
+        (TypeTag::String | TypeTag::Url, _) => ty.coerce(&v).is_ok(),
+        (
+            TypeTag::Point
+            | TypeTag::Size
+            | TypeTag::Rect
+            | TypeTag::Font
+            | TypeTag::Vector2d
+            | TypeTag::Vector3d
+            | TypeTag::Vector4d
+            | TypeTag::Quaternion,
+            Value::String(_),
+        ) => ty.coerce(&v).is_ok(),
+        _ => return given_as(engine, at, ty, ty.from_variant(v)),
+    };
+    if taken { ty.from_variant(v) } else { None }
+}
+
+/// What a state's change lends a member of the type `ty`
+/// ([`member_type`]): `None` where it leaves the member as it is.
+pub(super) fn lent_of(
+    engine: &Engine,
+    at: &str,
+    ty: &TypeTag,
+    value: ForeignValue,
+    explicit: bool,
+) -> Option<Lent> {
+    let v = match value {
+        ForeignValue::Handler(_) => return None,
+        ForeignValue::Binding(f) if explicit => engine.untrack(|| f(engine, &TypeTag::Var))?,
+        ForeignValue::Binding(f) => {
+            return Some(Lent::Binding(Box::new(move |e| f(e, &TypeTag::Var))));
+        }
+        ForeignValue::Value(v) if !explicit && is_expression(&v) => {
+            return Some(Lent::Binding(Box::new(move |_| Some(v.clone()))));
+        }
+        ForeignValue::Value(v) => v,
+    };
+    // A member reads an array a script holds as the list it is.
+    variant_as(engine, at, ty, engine.plain(&v)).map(Lent::Value)
+}
+
+/// Whether a value written out is an expression to Qt, which converts it as
+/// a binding's value is.
+fn is_expression(v: &Value) -> bool {
+    matches!(
+        v,
+        Value::Undefined | Value::List(_) | Value::Map(_) | Value::Js(_)
+    )
+}
+
+/// The number a text is as a variant: a decimal one, `inf` or `nan`. Not
+/// what a script makes of it, to which `""` is 0 and `0x10` is 16.
+fn number_of(text: &str) -> Option<f64> {
+    let text = text.trim();
+    let n: f64 = text.parse().ok()?;
+    let word = text.trim_start_matches(['+', '-']);
+    let named = word.eq_ignore_ascii_case("inf") || word.eq_ignore_ascii_case("nan");
+    (n.is_finite() || named).then_some(n)
 }
 
 /// The members of one value (`font`) that the changes of a state give.
@@ -469,7 +567,7 @@ struct Part {
 }
 
 struct PartMember {
-    name: String,
+    name: Atom,
     value: ForeignValue,
     /// Where it is written: `url:line:column`.
     at: String,
@@ -484,7 +582,7 @@ struct PartMember {
 #[derive(Clone, Copy, PartialEq)]
 enum Tell {
     // Qt 6.12: an `explicit` change leaves such a member as it is and says
-    // nothing.
+    // nothing, and so does a value written out.
     None,
     /// Those that are not told of yet.
     New,
@@ -507,6 +605,15 @@ fn with_members(
             ForeignValue::Binding(f) => f(engine, &TypeTag::Var),
             ForeignValue::Handler(_) => None,
         };
+        let plain = tell == Tell::None || matches!(m.value, ForeignValue::Value(_));
+        let given = if plain {
+            let shown = value.clone().into_value().member(&m.name);
+            let ty = member_type(ty, &m.name, shown.as_ref());
+            // A member reads an array a script holds as the list it is.
+            given.and_then(|v| variant_as(engine, &m.at, &ty, engine.plain(&v)))
+        } else {
+            given
+        };
         let taken = given
             .as_ref()
             .map(|v| engine.give_member(&mut value, ty, &m.name, v));
@@ -518,7 +625,7 @@ fn with_members(
             }
             Some(Ok(false)) => m.refused = None,
             Some(Err(why)) if tell == Tell::All || m.refused != given => {
-                if tell != Tell::None {
+                if !plain {
                     engine.warn(format!("{}: {why}", m.at));
                 }
                 m.refused = given;
@@ -555,7 +662,40 @@ struct Round {
     later: Vec<ObjectId>,
     /// The properties the state left was to give back, and how: a state
     /// entered that would not give one back gives it back so (qml6).
-    restoring: Vec<(ObjectId, PropIndex, RestoreMode)>,
+    restoring: Vec<(ObjectId, PropIndex, Option<Atom>, RestoreMode)>,
+    /// The changes of one member of a value, put in place with `pending`.
+    lent: Vec<PendingMember>,
+}
+
+/// A change of one member of a value that is on its way in.
+struct PendingMember {
+    /// The property the change names: `whole`, or an alias.
+    at: (ObjectId, PropIndex),
+    /// The property that holds the value.
+    whole: (ObjectId, PropIndex),
+    member: Atom,
+    lent: Lent,
+    /// Where it is written: `url:line:column`.
+    written: String,
+    restore: RestoreMode,
+}
+
+impl PendingMember {
+    fn is_value(&self) -> bool {
+        matches!(self.lent, Lent::Value(_))
+    }
+
+    fn is_of(&self, other: &PendingMember) -> bool {
+        (self.whole, &self.member) == (other.whole, &other.member)
+    }
+}
+
+/// Members of one value on their way back to what they had of their own.
+struct GivenBack {
+    whole: (ObjectId, PropIndex),
+    /// Keeps the value from showing them until every other is back too.
+    hold: OverrideId,
+    own: Vec<(Atom, OwnMember)>,
 }
 
 /// Holds every changed property at the value it had, so that an animation
@@ -618,6 +758,50 @@ impl Round {
         behavior::release(engine, obj, prop);
         self.before.retain(|(o, p, ..)| !(*o == obj && *p == prop));
         self.before.push((obj, prop, v, kind));
+    }
+
+    /// Adds a change of a whole property. The members of it that a change
+    /// before it gives are gone with the value they were of.
+    fn give(&mut self, engine: &Engine, p: Pending) {
+        if let (whole, None) = engine.member_place(p.target, p.prop) {
+            self.lent.retain(|m| m.whole != whole);
+        }
+        self.pending.push(p);
+    }
+
+    /// What the changes so far give the whole of the property `whole`.
+    fn whole_given(
+        &self,
+        engine: &Engine,
+        whole: (ObjectId, PropIndex),
+    ) -> Option<&OverrideContent> {
+        let mut last = None;
+        for p in &self.pending {
+            if engine.member_place(p.target, p.prop) == (whole, None) {
+                if !matches!(p.content, OverrideContent::Value(_)) {
+                    return Some(&p.content);
+                }
+                last = Some(&p.content);
+            }
+        }
+        last
+    }
+
+    /// How a change that would not give back what it is `restore`d to does
+    /// it after all: as the state left was to (qml6).
+    fn restored(
+        &self,
+        restore: RestoreMode,
+        (obj, prop): (ObjectId, PropIndex),
+        member: Option<&Atom>,
+    ) -> RestoreMode {
+        if restore != RestoreMode::None {
+            return restore;
+        }
+        self.restoring
+            .iter()
+            .find(|(o, p, m, _)| (*o, *p, m.as_ref()) == (obj, prop, member))
+            .map_or(restore, |(.., r)| *r)
     }
 }
 
@@ -785,6 +969,11 @@ impl Group {
                     prop: p,
                     restore,
                     ..
+                }
+                | Applied::Member {
+                    at: (o, p),
+                    restore,
+                    ..
                 } if *o == obj && *p == prop => Some(*restore),
                 _ => None,
             })
@@ -927,22 +1116,39 @@ impl Group {
     fn leave(&self, engine: &Engine, round: &mut Round) {
         let applied = std::mem::take(&mut *self.applied.borrow_mut());
         for a in &applied {
-            if let Applied::Layer {
-                obj,
-                prop,
-                what,
-                restore,
-                ..
-            } = a
-            {
-                if *what == Layer::Property && *restore != RestoreMode::None {
-                    round.restoring.push((*obj, *prop, *restore));
+            match a {
+                Applied::Layer {
+                    obj,
+                    prop,
+                    what,
+                    restore,
+                    ..
+                } => {
+                    if *what == Layer::Property && *restore != RestoreMode::None {
+                        round.restoring.push((*obj, *prop, None, *restore));
+                    }
+                    match what {
+                        Layer::Property => round.note(engine, *obj, *prop, ChangeKind::Property),
+                        Layer::Anchor if !round.anchored.contains(obj) => {
+                            round.anchored.push(*obj);
+                        }
+                        Layer::Anchor | Layer::Parent => {}
+                    }
                 }
-                match what {
-                    Layer::Property => round.note(engine, *obj, *prop, ChangeKind::Property),
-                    Layer::Anchor if !round.anchored.contains(obj) => round.anchored.push(*obj),
-                    Layer::Anchor | Layer::Parent => {}
+                Applied::Member {
+                    at,
+                    whole,
+                    member,
+                    restore,
+                    ..
+                } => {
+                    if *restore != RestoreMode::None {
+                        let member = Some(member.clone());
+                        round.restoring.push((whole.0, whole.1, member, *restore));
+                    }
+                    round.note(engine, at.0, at.1, ChangeKind::Property);
                 }
+                Applied::List { .. } | Applied::Parent { .. } | Applied::Handler(_) => {}
             }
         }
         // Every property the state changed is held at what it shows while
@@ -951,6 +1157,24 @@ impl Group {
         // bindings, so that a binding given back sees what the others give
         // back. No property tells a change it does not keep (qml6).
         let mut holds: Vec<(ObjectId, PropIndex, OverrideId, RestoreMode)> = Vec::new();
+        // A value whose members go back is held so that what is given to it
+        // goes under the hold.
+        let mut lent: Vec<GivenBack> = Vec::new();
+        for a in &applied {
+            if let Applied::Member { whole, restore, .. } = a
+                && *restore != RestoreMode::None
+                && !lent.iter().any(|b| b.whole == *whole)
+            {
+                let now = engine.untrack(|| engine.peek(whole.0, whole.1));
+                if let Ok(hold) = engine.push_hold(whole.0, whole.1, OverrideContent::Value(now)) {
+                    lent.push(GivenBack {
+                        whole: *whole,
+                        hold,
+                        own: Vec::new(),
+                    });
+                }
+            }
+        }
         for a in &applied {
             if let Applied::Layer {
                 obj,
@@ -960,6 +1184,7 @@ impl Group {
                 ..
             } = *a
                 && !holds.iter().any(|h| (h.0, h.1) == (obj, prop))
+                && !lent.iter().any(|b| b.whole == (obj, prop))
             {
                 let now = engine.untrack(|| engine.peek(obj, prop));
                 if let Ok(id) =
@@ -969,13 +1194,28 @@ impl Group {
                 }
             }
         }
-        if holds.len() < 2 {
+        if holds.len() + lent.len() < 2 {
             for (obj, prop, id, _) in holds.drain(..) {
                 let _ = engine.remove_override(obj, prop, id, RestoreMode::None);
             }
         }
         for a in applied.into_iter().rev() {
             match a {
+                // Qt 6.12: a member that is not given back keeps the state's
+                // binding too, which goes on being followed.
+                Applied::Member {
+                    whole,
+                    member,
+                    own,
+                    restore,
+                    ..
+                } => {
+                    if restore != RestoreMode::None
+                        && let Some(back) = lent.iter_mut().find(|b| b.whole == whole)
+                    {
+                        back.own.push((member, own));
+                    }
+                }
                 Applied::Layer {
                     obj,
                     prop,
@@ -1013,12 +1253,56 @@ impl Group {
                 }
             }
         }
+        for GivenBack { whole, hold, own } in lent {
+            let _ = engine.give_back_members(whole.0, whole.1, own);
+            holds.push((whole.0, whole.1, hold, RestoreMode::BindingOrValue));
+        }
         let (bindings, values): (Vec<_>, Vec<_>) = holds
             .into_iter()
             .partition(|&(o, p, _, r)| r != RestoreMode::None && engine.base_is_bound(o, p));
         for (obj, prop, id, restore) in values.into_iter().chain(bindings) {
             let _ = engine.remove_override(obj, prop, id, restore);
         }
+    }
+
+    /// Gives one member of a value what the state says, and keeps what it
+    /// had of its own.
+    fn lend(&self, engine: &Engine, p: PendingMember) {
+        let PendingMember {
+            at,
+            whole,
+            member,
+            lent,
+            written,
+            restore,
+        } = p;
+        // A plain value the member does not take leaves it as it is.
+        let Ok(own) = engine.lend_member(whole.0, whole.1, &member, lent, &written) else {
+            return;
+        };
+        let mut applied = self.applied.borrow_mut();
+        // A later change of the same member takes the place of the earlier
+        // one, which has what the member had before the state.
+        let earlier = applied.iter_mut().find_map(|a| match a {
+            Applied::Member {
+                whole: w,
+                member: m,
+                restore,
+                ..
+            } if *w == whole && *m == member => Some(restore),
+            _ => None,
+        });
+        if let Some(earlier) = earlier {
+            *earlier = restore;
+            return;
+        }
+        applied.push(Applied::Member {
+            at,
+            whole,
+            member,
+            own,
+            restore,
+        });
     }
 
     fn push(
@@ -1113,14 +1397,11 @@ impl Group {
             round.note(engine, p.target, p.prop, ChangeKind::Property);
         }
         for p in &mut pending {
-            if p.restore == RestoreMode::None
-                && let Some((.., r)) = round
-                    .restoring
-                    .iter()
-                    .find(|(o, q, _)| (*o, *q) == (p.target, p.prop))
-            {
-                p.restore = *r;
-            }
+            p.restore = round.restored(p.restore, (p.target, p.prop), None);
+        }
+        let mut lent = std::mem::take(&mut round.lent);
+        for m in &mut lent {
+            m.restore = round.restored(m.restore, m.whole, Some(&m.member));
         }
         // A value a later value replaces shows nothing; a binding a later
         // one replaces is still made first, for that one may read it. The
@@ -1143,6 +1424,18 @@ impl Group {
                 i += 1;
             }
         }
+        let mut i = 0;
+        while i < lent.len() {
+            let (m, others) = (&lent[i], &lent[i + 1..]);
+            let replaced = others.iter().any(|o| o.is_of(m) && o.is_value());
+            if m.is_value() && (replaced || lent.iter().any(|o| o.is_of(m) && !o.is_value())) {
+                lent.remove(i);
+            } else {
+                i += 1;
+            }
+        }
+        let (member_values, member_exprs): (Vec<_>, Vec<_>) =
+            lent.into_iter().partition(PendingMember::is_value);
         let (values, exprs): (Vec<_>, Vec<_>) = pending
             .into_iter()
             .partition(|p| matches!(p.content, OverrideContent::Value(_)));
@@ -1155,8 +1448,9 @@ impl Group {
         // which reads another the state changes sees what it shows, is no
         // loop through its own binding, and tells no change it does not
         // keep (qml6).
-        let holds: Vec<_> = if bind && (exprs.len() > 1 || !values.is_empty() && !exprs.is_empty())
-        {
+        let binds = exprs.len() + member_exprs.len();
+        let held = bind && binds > 0 && binds + values.len() + member_values.len() > 1;
+        let holds: Vec<_> = if held {
             exprs
                 .iter()
                 .filter_map(|p| {
@@ -1170,22 +1464,44 @@ impl Group {
         } else {
             Vec::new()
         };
+        let mut member_holds: Vec<((ObjectId, PropIndex), OverrideId)> = Vec::new();
+        for m in member_exprs.iter().filter(|_| held) {
+            if member_holds.iter().any(|(whole, _)| *whole == m.whole) {
+                continue;
+            }
+            let (obj, prop) = m.whole;
+            let now = engine.untrack(|| engine.peek(obj, prop));
+            if let Ok(id) = engine.push_hold(obj, prop, OverrideContent::Value(now)) {
+                member_holds.push((m.whole, id));
+            }
+        }
         for p in values {
             let at = (p.target, p.prop);
             self.push(engine, at, p.content, p.restore, Layer::Property, p.held);
         }
+        for m in member_values {
+            self.lend(engine, m);
+        }
         if !bind {
             round.pending = exprs;
             round.pending.extend(waiting);
+            round.lent = member_exprs;
             return;
         }
         round.bound.extend(exprs.iter().map(|p| (p.target, p.prop)));
+        round.bound.extend(member_exprs.iter().map(|m| m.at));
         for p in exprs {
             let at = (p.target, p.prop);
             self.push(engine, at, p.content, p.restore, Layer::Property, p.held);
         }
+        for m in member_exprs {
+            self.lend(engine, m);
+        }
         for (obj, prop, id) in holds {
             let _ = engine.remove_override(obj, prop, id, RestoreMode::None);
+        }
+        for ((obj, prop), id) in member_holds {
+            let _ = engine.remove_override(obj, prop, id, RestoreMode::BindingOrValue);
         }
     }
 
@@ -1285,10 +1601,9 @@ impl Group {
                 }
                 continue;
             }
-            let written = name;
             // `button.opacity` where `button` holds an object (an alias of
             // a child, say): the change is to that object's property.
-            let named = Named::of(engine, change, target, &written);
+            let named = Named::of(engine, change, target, &name);
             // What a file may not assign a state does not take over: the
             // target works it out itself (qml6 warns and leaves it).
             if named.is_read_only(engine) {
@@ -1296,59 +1611,82 @@ impl Group {
                     LogLevel::Warning,
                     "qml",
                     format!(
-                        "{at}: QML PropertyChanges: Cannot assign to read-only property \"{written}\""
+                        "{at}: QML PropertyChanges: Cannot assign to read-only property \"{name}\""
                     ),
                 );
                 continue;
             }
-            let (target, name) = (named.object, named.name);
-            let Ok(prop) = engine.property_index_for(change, target, name) else {
-                // `font.pixelSize`, `sourceSize.height`: one member of a
-                // value. Members of one value go in together, below.
-                if let Some((head, member)) = name.rsplit_once('.')
-                    && let Ok(whole) = engine.property_index_for(change, target, head)
-                {
-                    let ty = type_of(engine, target, whole);
-                    if Value::has_member(&ty, member) {
-                        let slot = match parts
-                            .iter()
-                            .position(|p| p.target == target && p.prop == whole)
-                        {
-                            Some(i) => i,
-                            None => {
-                                parts.push(Part {
-                                    target,
-                                    prop: whole,
-                                    ty,
-                                    members: Vec::new(),
-                                });
-                                parts.len() - 1
-                            }
-                        };
-                        parts[slot].members.push(PartMember {
-                            name: member.to_owned(),
-                            value,
-                            at,
-                            last: None,
-                            refused: None,
-                        });
-                        continue;
-                    }
-                }
+            let Some(place) = place_of(engine, &named) else {
                 engine.log(
                     LogLevel::Warning,
                     "qml",
                     format!(
-                        "{at}: QML PropertyChanges: Cannot assign to non-existent property \"{written}\""
+                        "{at}: QML PropertyChanges: Cannot assign to non-existent property \"{name}\""
                     ),
                 );
                 continue;
             };
+            let Place { target, prop, .. } = place;
+            // Members of one value go in together, below.
+            if let Some(member) = place.member {
+                let slot = match parts
+                    .iter()
+                    .position(|p| p.target == target && p.prop == prop)
+                {
+                    Some(i) => i,
+                    None => {
+                        parts.push(Part {
+                            target,
+                            prop,
+                            ty: type_of(engine, target, prop),
+                            members: Vec::new(),
+                        });
+                        parts.len() - 1
+                    }
+                };
+                let value = match value {
+                    ForeignValue::Value(v) if !explicit && is_expression(&v) => {
+                        ForeignValue::Binding(Rc::new(move |_, _| Some(v.clone())))
+                    }
+                    value => value,
+                };
+                parts[slot].members.push(PartMember {
+                    name: member,
+                    value,
+                    at,
+                    last: None,
+                    refused: None,
+                });
+                continue;
+            }
             if is_item(engine, target) {
                 let _ = init_item(engine, target);
             }
             let ty = type_of(engine, target, prop);
             let at = at.to_string();
+            // An alias of one member of a value (`property alias px:
+            // label.font.pixelSize`) changes that member alone too.
+            if let (whole, Some(member)) = engine.member_place(target, prop) {
+                round.note(engine, target, prop, ChangeKind::Property);
+                if round.whole_given(engine, whole).is_none()
+                    && engine.can_lend_members(whole.0, whole.1)
+                {
+                    let shown = engine.untrack(|| engine.read(target, prop));
+                    let holds = type_of(engine, whole.0, whole.1);
+                    let ty = member_type(&holds, &member, Some(&shown));
+                    if let Some(lent) = lent_of(engine, &at, &ty, value, explicit) {
+                        round.lent.push(PendingMember {
+                            at: (target, prop),
+                            whole,
+                            member,
+                            lent,
+                            written: at,
+                            restore,
+                        });
+                    }
+                    continue;
+                }
+            }
             let mut held = BindingLayer::OWN;
             let content = match value {
                 // `undefined` takes the property back to what it is
@@ -1356,14 +1694,20 @@ impl Group {
                 ForeignValue::Value(Value::Undefined) => {
                     OverrideContent::Binding(Box::new(|_| Value::Undefined))
                 }
+                ForeignValue::Value(v) if !explicit && is_expression(&v) => {
+                    match given_as(engine, &at, &ty, Some(v)) {
+                        Some(v) => OverrideContent::Value(v),
+                        None => continue,
+                    }
+                }
                 // A plain value, and one worked out once, is a variant.
-                ForeignValue::Value(v) => match given_as(engine, &at, &ty, ty.from_variant(v)) {
+                ForeignValue::Value(v) => match variant_as(engine, &at, &ty, v) {
                     Some(v) => OverrideContent::Value(v),
                     None => continue,
                 },
                 ForeignValue::Binding(f) if explicit => {
-                    let v = engine.untrack(|| f(engine, &asked(&ty)));
-                    match given_as(engine, &at, &ty, v.and_then(|v| ty.from_variant(v))) {
+                    let v = engine.untrack(|| f(engine, &asked_once(&ty)));
+                    match v.and_then(|v| variant_as(engine, &at, &ty, v)) {
                         Some(v) => OverrideContent::Value(v),
                         None => continue,
                     }
@@ -1391,13 +1735,16 @@ impl Group {
                 // Put in place above.
                 ForeignValue::Handler(_) => continue,
             };
-            round.pending.push(Pending {
-                target,
-                prop,
-                content,
-                restore,
-                held,
-            });
+            round.give(
+                engine,
+                Pending {
+                    target,
+                    prop,
+                    content,
+                    restore,
+                    held,
+                },
+            );
         }
         for Part {
             target,
@@ -1409,7 +1756,35 @@ impl Group {
             if is_item(engine, target) {
                 let _ = init_item(engine, target);
             }
-            let base = engine.untrack(|| engine.read(target, prop));
+            // Ends an animation of the value that is on its way, which has
+            // the whole of it.
+            round.note(engine, target, prop, ChangeKind::Property);
+            let (whole, _) = engine.member_place(target, prop);
+            let shown = || engine.untrack(|| engine.read(target, prop));
+            let base = match round.whole_given(engine, whole) {
+                Some(OverrideContent::Value(v)) => v.clone(),
+                // Qt 6.12: what a state binds a whole value to has the last
+                // word over its members, whichever comes first.
+                Some(_) => continue,
+                None if engine.can_lend_members(whole.0, whole.1) => {
+                    let shown = shown();
+                    for m in members {
+                        let ty = member_type(&ty, &m.name, shown.member(&m.name).as_ref());
+                        if let Some(lent) = lent_of(engine, &m.at, &ty, m.value, explicit) {
+                            round.lent.push(PendingMember {
+                                at: (target, prop),
+                                whole,
+                                member: m.name,
+                                lent,
+                                written: m.at,
+                                restore,
+                            });
+                        }
+                    }
+                    continue;
+                }
+                None => shown(),
+            };
             let mut held = BindingLayer::OWN;
             let content = if explicit
                 || members
@@ -1435,13 +1810,16 @@ impl Group {
                     })
                 }))
             };
-            round.pending.push(Pending {
-                target,
-                prop,
-                content,
-                restore,
-                held,
-            });
+            round.give(
+                engine,
+                Pending {
+                    target,
+                    prop,
+                    content,
+                    restore,
+                    held,
+                },
+            );
         }
     }
 

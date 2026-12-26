@@ -44,6 +44,7 @@ mod scope;
 mod tables;
 mod unalias;
 mod unnamed;
+mod value_types;
 mod words;
 
 use std::{
@@ -601,10 +602,15 @@ fn lower_parsed(
     every: Option<&mut Vec<Kept>>,
 ) -> (Outcome, Vec<group::Fills>) {
     let Read {
-        outcome,
-        reasons,
+        mut outcome,
+        mut reasons,
         fills,
     } = lower_parsed_once(source, parsed, stem, locals, named, every.is_some());
+    if let Some(named) = value_types::named(&parsed.document)
+        && let Outcome::Kept(kept) = std::mem::replace(&mut outcome, Outcome::Kept(named))
+    {
+        reasons.push(kept);
+    }
     if let Some(every) = every {
         every.extend(reasons);
         if let Outcome::Kept(kept) = &outcome {

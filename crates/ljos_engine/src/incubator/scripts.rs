@@ -219,9 +219,18 @@ const SCOPE: &str = r#"(() => {
       const v = imported(name);
       return v === undefined ? undefined : [false, v];
     };
-    const scope = new Proxy(Object.create(null), {
+    // What asks for the object that has a name, to write a member of what
+    // it holds there (value_faces.rs), finds this on the scope.
+    const holderOf = (name) => {
+      const found = find(ctx, name);
+      return found !== undefined && found[0] ? found[1] : undefined;
+    };
+    const target = Object.create(null);
+    Object.defineProperty(target, "__ljosHolder", { value: holderOf });
+    const scope = new Proxy(target, {
       get(_, name) {
         if (typeof name !== "string") return undefined;
+        if (name === "__ljosHolder") return holderOf;
         const early = capital(name);
         const type = early ? imported(name) : undefined;
         if (type !== undefined) return type;

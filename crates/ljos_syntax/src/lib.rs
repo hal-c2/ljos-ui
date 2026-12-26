@@ -106,7 +106,7 @@ mod sugar;
 
 pub use globals::JS_GLOBALS;
 pub use literals::multiline_literals;
-pub use pragmas::{pragma_says, translator};
+pub use pragmas::{pragma_says, pragma_sets, translator};
 pub use sugar::{Desugared, Lowered, SpanMap, desugar, parse_lowered, parse_lowered_as};
 
 /// What [`parse`] gives back.
@@ -232,6 +232,7 @@ fn parse_first<'a>(
         Scripts::Typed => parser.parse_typed_qml(),
     };
     imports::lower(&mut parsed.document);
+    let again = pragmas::said_again(&parsed.document);
     (
         Parsed {
             document: parsed.document,
@@ -240,6 +241,7 @@ fn parse_first<'a>(
                 .diagnostics
                 .into_iter()
                 .map(Diagnostic::from)
+                .chain(again)
                 .collect(),
             panicked: parsed.panicked,
         },

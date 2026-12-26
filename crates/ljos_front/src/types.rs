@@ -808,12 +808,16 @@ impl<'p, O: TypeOracle> Types<'p, O> {
 
     /// What the file imports `as` `name`, if anything.
     pub fn namespace(&self, name: &str) -> Option<&'p Source> {
-        let summary = self.project.summary(self.file)?;
+        self.namespaces(name).next()
+    }
+
+    /// Everything the file imports `as` `name`, the last import first.
+    pub fn namespaces(&self, name: &str) -> impl Iterator<Item = &'p Source> {
+        let summary = self.project.summary(self.file);
         summary
-            .imports
-            .iter()
-            .rev()
-            .find(|import| import.alias.as_deref() == Some(name))
+            .into_iter()
+            .flat_map(|summary| summary.imports.iter().rev())
+            .filter(move |import| import.alias.as_deref() == Some(name))
             .map(|import| &import.source)
     }
 

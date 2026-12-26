@@ -325,6 +325,11 @@ pub enum Cause {
     QtFormatNotText {
         member: String,
     },
+    /// A script of a file of `pragma ValueTypeBehavior: Addressable` names a
+    /// value type, which Ljós's API has no names for.
+    ValueTypeNamed {
+        name: String,
+    },
     /// `Qt.application` handed on whole, as a target or a value: `App` is
     /// the application read member by member, not the object.
     QtApplicationWhole,
@@ -973,6 +978,10 @@ impl fmt::Display for Cause {
                 f,
                 "`Qt.{member}` given a format that is not a string has no home in Ljós's API yet"
             ),
+            Cause::ValueTypeNamed { name } => write!(
+                f,
+                "`{name}` is a value type here, as the file's `pragma ValueTypeBehavior: Addressable` says, and Ljós's API has no names for the value types"
+            ),
             Cause::QtApplicationWhole => f.write_str(
                 "`Qt.application` handed on whole has no home in Ljós's API yet: `App` is read member by member",
             ),
@@ -1588,6 +1597,9 @@ pub enum Aliased {
     /// `Q.Name` where none of the modules imported as `Q` has a type
     /// `Name`.
     NotAType { qualifier: String, name: String },
+    /// A script reads the value type `Q.name` (`v as Q.color`), which
+    /// Ljós's API has no name for.
+    ValueType { qualifier: String, name: String },
     /// `Q` read other than as `Q.Type`: as a value, `Q[…]`, `Q.A.B`.
     Read { qualifier: String },
     /// A script binds `name`, which `Q.Name` would read once written
@@ -1630,6 +1642,10 @@ pub enum Aliased {
 impl std::fmt::Display for Aliased {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Aliased::ValueType { qualifier, name } => write!(
+                f,
+                "a script reads the value type `{qualifier}.{name}`, and Ljós's API has no names for the value types"
+            ),
             Aliased::NotAType { qualifier, name } => {
                 write!(
                     f,

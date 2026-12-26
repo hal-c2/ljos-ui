@@ -141,6 +141,18 @@ fn a_use_the_name_cannot_be_taken_from_keeps_the_file() {
             name: "Nope".into()
         }
     );
+    // A value type the running script reads; one that only says what a
+    // parameter is has no such name to find.
+    for read in ["m as Q.color", "Q.color"] {
+        let source = format!("import QtQuick as Q\nQ.Item {{ property var m: {read} }}\n");
+        assert_eq!(
+            aliased_cause(&source).0,
+            Aliased::ValueType {
+                qualifier: "Q".into(),
+                name: "color".into()
+            }
+        );
+    }
     assert_eq!(
         aliased_cause("import QtQuick as Q\nQ.Item { property var m: Q }\n").0,
         Aliased::Read {

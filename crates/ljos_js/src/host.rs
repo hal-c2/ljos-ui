@@ -2645,6 +2645,18 @@ impl JsHost {
         })
     }
 
+    /// Gives scripts the function `name`, which says which property of a
+    /// host object a name is to the script that runs, by the host's number
+    /// for it, and nothing of any other value. It is asked here, as a host
+    /// function is told the object alone: not whether a view of it was
+    /// named, nor who asks ([`TypeDef::shadowed`]).
+    pub fn set_property_test(&self, name: &str) -> Result<(), JsFault> {
+        self.enter("set_property_test", self.cfg.load_slice, |scope| {
+            let f = property_test(&scope.ctx, scope.state.wrapper_class)?;
+            scope.ctx.globals().set(name, f)
+        })
+    }
+
     /// Calls an exported function under the default slice.
     pub fn call(&self, f: FnId, args: &[JsValue]) -> Result<JsValue, JsFault> {
         let label = self
@@ -4305,6 +4317,34 @@ fn is_shadowed(
         qjs::JS_FreeAtom(raw, atom);
         Ok(shadowed)
     }
+}
+
+/// The function of [`JsHost::set_property_test`].
+fn property_test<'js>(
+    ctx: &Ctx<'js>,
+    class: rquickjs::qjs::JSClassID,
+) -> rquickjs::Result<Function<'js>> {
+    use rquickjs::qjs;
+    Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'js>, v: Value<'js>, name: Value<'js>| -> rquickjs::Result<Option<u32>> {
+            if !name.is_string() {
+                return Ok(None);
+            }
+            let raw = ctx.as_raw().as_ptr();
+            // SAFETY: the context is alive and entered, and the class its
+            // runtime's; the atom is freed after its use.
+            unsafe {
+                let atom = qjs::JS_ValueToAtom(raw, name.as_raw());
+                if atom == qjs::JS_ATOM_NULL {
+                    return Err(rquickjs::Error::Exception);
+                }
+                let prop = answer::property(raw, class, v.as_raw(), atom);
+                qjs::JS_FreeAtom(raw, atom);
+                prop.map_err(|()| rquickjs::Error::Exception)
+            }
+        },
+    )
 }
 
 /// A method bound to the object `id`: plain C, as a global host function

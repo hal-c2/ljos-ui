@@ -6,15 +6,16 @@ use std::collections::{HashMap, HashSet};
 use ljos_front::{
     TypeOracle,
     names::{Global, Resolution, Target},
+    project::Source,
     types::{Found, Kind, Origin},
 };
 use ljos_ir::*;
 use ljos_syntax::Span;
 
 use super::{
-    Compiler, HELD, PLACE, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, block, held,
-    import_source, is_key_name, is_script_source, or_throw, read_or_throw, the_type, type_name,
-    value_in,
+    Compiler, HELD, PLACE, PLACE_OF, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
+    VALUE_TYPES_ASSERTED, block, held, import_source, is_key_name, is_script_source, or_throw,
+    read_or_throw, the_type, type_name, value_in,
 };
 use crate::{
     Code, Diagnostic,
@@ -127,6 +128,55 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .push(Diagnostic::error(Code::QtGlobal, message, span));
     }
 
+    /// The plan of a name that is a value type to the script: `Q.int` where
+    /// `Q` is a module of Qt's that has it, in any file of Qt's QML, and
+    /// `int` in one whose `pragma ValueTypeBehavior` says so.
+    fn value_type(&self, free: &js::Free) -> Option<Plan> {
+        if self.casts == js::As::Assertion {
+            return None;
+        }
+        let types = self.value_types();
+        // Several imports may share the one name.
+        let through = free.chain.first().filter(|name| {
+            self.types.namespaces(&free.name).any(
+                |source| matches!(source, Source::Module(module) if qt_types::has_value_type(module, name)),
+            )
+        });
+        let (name, members) = match through {
+            Some(name) => (name, 1),
+            // Qt 6.11: the name is the type wherever it is read, over an id
+            // or a property of the name, and the property where it is
+            // written.
+            None if !free.written && self.is_value_type(&free.name) => (&free.name, 0),
+            None => return None,
+        };
+        Some(Plan {
+            resolved: Resolved::Global { is_qml: true },
+            param: None,
+            rewrite: None,
+            replace: Some((format!("{types}.{name}"), members)),
+        })
+    }
+
+    /// Whether the file's `pragma ValueTypeBehavior` makes `name`, read on
+    /// its own, a value type.
+    fn is_value_type(&self, name: &str) -> bool {
+        self.addressable
+            && self.casts != js::As::Assertion
+            && ["QtQml", "QtQuick", "QtQuick.Window"]
+                .iter()
+                .any(|module| qt_types::has_value_type(module, name) && self.types.imports(module))
+    }
+
+    /// What has the value types for a script of the file.
+    fn value_types(&self) -> &'static str {
+        if self.assertable {
+            VALUE_TYPES_ASSERTED
+        } else {
+            VALUE_TYPES
+        }
+    }
+
     /// The names of `Ljos.Core`'s macros that the script names where the
     /// document binds them itself: a call of one, outer or nested, is the
     /// document's, not a message or a form of the message around it, so
@@ -196,16 +246,22 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             })
             .map(|free| free.span.start)
             .collect();
+        // All that a plan is made of and one place of the script can have
+        // otherwise than the next: a name is one thing where it is read and
+        // may be another where it is written.
         let key = |free: &js::Free| {
             (
                 free.name.clone(),
                 free.chain.clone(),
-                free.first_is_key,
-                free.instance_type,
-                messages.contains(&free.span.start),
+                [
+                    free.first_is_key,
+                    free.instance_type,
+                    free.written,
+                    messages.contains(&free.span.start),
+                ],
             )
         };
-        let mut plans: HashMap<(String, Vec<String>, bool, bool, bool), Plan> = HashMap::new();
+        let mut plans: HashMap<(String, Vec<String>, [bool; 4]), Plan> = HashMap::new();
         let taken =
             |made: &str| text.contains(made) || args.iter().flatten().any(|arg| arg.contains(made));
         let mut core_names: HashSet<String> = HashSet::new();
@@ -227,9 +283,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             .collect();
         for free in &analysis.free {
             let offset = span.start + free.span.start;
+            // A signal's parameter is a name of the script's own.
+            let own = args.iter().flatten().any(|arg| *arg == free.name);
             let plan = plans
                 .entry(key(free))
                 .or_insert_with(|| {
+                    if !own && let Some(plan) = self.value_type(free) {
+                        return plan;
+                    }
                     let is_written = written.contains(free.name.as_str());
                     let read = Read {
                         name: &free.name,
@@ -314,7 +375,23 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 refs.push(r);
             }
             let value_base = value_bases.contains(&free.span.start);
-            if let Some(through) = &plan.rewrite {
+            if free.changed && !own && plan.replace.is_none() && self.is_value_type(&free.name) {
+                // Qt 6.11: `size += 1` adds to the type and writes the
+                // property. It starts with `new` so that no line before it
+                // without a semicolon goes on into it.
+                let name = &free.name;
+                let types = self.value_types();
+                let to = match &plan.rewrite {
+                    Some(through) => format!("{through}.{name}"),
+                    None => name.clone(),
+                };
+                edits.push(js::Edit {
+                    span: free.span,
+                    text: format!(
+                        "new class {{ get v() {{ return {types}.{name} }} set v($v) {{ {to} = $v }} }}().v"
+                    ),
+                });
+            } else if let Some(through) = &plan.rewrite {
                 let text = if free.shorthand {
                     format!("{0}: {through}.{0}", free.name)
                 } else if value_base {
@@ -394,7 +471,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     .any(|edit| edit.span.start < at && edit.span.end > at)
             };
             let held = format!("{}{HELD}", place.name);
-            let rest = format!(", {} = {held}.v", place.name);
+            let rest = place.given(&held);
             let made = match &place.source {
                 js::ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
                     js::Edit {
@@ -442,9 +519,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                         None => Vec::new(),
                     }
                 }
+                js::ValueSource::Local { span, name, symbol } if placed.contains(symbol) => {
+                    vec![js::Edit {
+                        span: Span::new(place.binding.start, span.end),
+                        text: format!("{held} = {PLACE_OF}({name}, {name}{HELD}){rest}"),
+                    }]
+                }
                 _ => Vec::new(),
             };
             if !made.is_empty() {
+                place.move_cast(&mut edits);
                 edits.extend(made);
                 placed.insert(place.symbol);
             }

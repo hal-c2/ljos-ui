@@ -28,7 +28,7 @@ use ljos_js::{
 };
 
 use crate::atom::Atom;
-use crate::engine::{Engine, Inner};
+use crate::engine::{Engine, Free, Inner};
 use crate::error::EngineError;
 use crate::ids::{ConnectionId, MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::js_common::PARENT_ID;
@@ -312,8 +312,8 @@ struct KnownType {
     /// script.
     named: bool,
     /// What makes each group of its that a script has read
-    /// (`__ljos_groupKind`): a group is made each time it is read, and all
-    /// of it but the object is the type's.
+    /// (`__ljos_groupKind`): each object has a group of its own, and all of
+    /// it but the object is the type's.
     groups: Vec<(PropIndex, JsRef)>,
 }
 
@@ -1613,7 +1613,8 @@ fn connect_args(scope: &Scope<'_>, args: &[JsValue]) -> Result<(JsValue, JsRef),
 }
 
 /// `rect.border` from JS: an object whose accessors reach the flattened
-/// `border.*` properties, so `rect.border.width = 2` writes through.
+/// `border.*` properties, so `rect.border.width = 2` writes through. It is
+/// the same object at each read, kept by the wrapper of the one it is of.
 fn group_proxy<'js>(
     scope: &Scope<'js>,
     engine: &Engine,
@@ -1622,6 +1623,11 @@ fn group_proxy<'js>(
 ) -> rquickjs::Result<JsValue> {
     // First, as a script may meet the object's type by it.
     let wrapper = scope.wrapper(obj_to_u64(obj))?;
+    let kept: rquickjs::Function = scope.globals().get("__ljos_groupKept")?;
+    let v: rquickjs::Value = kept.call((wrapper.clone(), name))?;
+    if !v.is_undefined() {
+        return scope.from_value(&v);
+    }
     let js = engine.inner.js.borrow().clone();
     let (Some(js), Some(meta)) = (js, engine.meta_of(obj)) else {
         return Ok(JsValue::Undefined);
@@ -1698,6 +1704,81 @@ impl Engine {
                 .starts_with("Qt")
                 .then(|| qt_attached_class(attacher))
         })
+    }
+
+    /// The property that `placeOf` of value_faces.rs tells of, a script's
+    /// `object` and the number or the name of one, now that a reload may
+    /// have replaced the object.
+    fn script_place(
+        &self,
+        scope: &Scope<'_>,
+        object: &JsValue,
+        property: &JsValue,
+    ) -> Option<(ObjectId, PropIndex)> {
+        let obj = u64_to_obj(scope.object_of(object)?);
+        match property {
+            JsValue::Number(prop) => {
+                let (obj, prop) = forwarded_prop(self, obj, *prop as u32);
+                Some((obj, PropIndex(prop)))
+            }
+            JsValue::String(name) => {
+                let obj = self.reload_forwarded(obj).map_or(obj, |(new, _)| new);
+                Some((obj, self.find_property(obj, name)?))
+            }
+            _ => None,
+        }
+    }
+
+    /// A script's write of one `member` of the value the property holds, or
+    /// its `Qt.binding` of it. False when that is no different from
+    /// writing the whole value, which is left to the script: no member of
+    /// it has a binding of its own, or it cannot be written.
+    fn give_script_member(
+        &self,
+        scope: &Scope<'_>,
+        (obj, prop): (ObjectId, PropIndex),
+        member: &str,
+        value: &JsValue,
+    ) -> Result<bool, EngineError> {
+        // An alias of a member is a value of its own.
+        if self.alias_member(obj, prop).is_some() {
+            return Ok(false);
+        }
+        let (to, tp) = self.redirect(obj, prop);
+        let at = (to, tp, Atom::new(member));
+        let given = if let JsValue::Handle(r) = value
+            && let Ok(JsValue::Handle(f)) = scope.get_field(r, "__ljosBinding")
+            && scope.is_function(&f)
+        {
+            self.note_written(obj);
+            let this = JsValue::Object(obj_to_u64(to));
+            let f = move |e: &Engine| {
+                e.run_js("Qt.binding", |s| {
+                    let out = s.call_ref(&f, &this, &[])?;
+                    Ok(e.js_to_value_kept(s, out, &TypeTag::Var))
+                })
+            };
+            self.bind_member(at, Box::new(f), false, Free::Never)
+        } else {
+            if self.members_bound(to, tp).is_none() {
+                return Ok(false);
+            }
+            self.note_written(obj);
+            let v = self.js_to_value_kept(scope, value.clone(), &TypeTag::Var);
+            let _nested = self.aot_nested();
+            self.write_member(at, &v, crate::WriteKind::Imperative, false)
+        };
+        match given {
+            Ok(()) => {}
+            Err(EngineError::ReadOnly(_) | EngineError::UnknownProperty { .. }) => {
+                return Ok(false);
+            }
+            Err(e) => return Err(e),
+        }
+        if self.inner.reload.tracking.get() {
+            self.reload_note_assigned(obj, prop);
+        }
+        Ok(true)
     }
 }
 
@@ -2742,6 +2823,24 @@ impl Engine {
                 name,
             )))
         });
+        // `object.name.member = value` (value_faces.rs), where the object
+        // has the members of `name` bound one by one.
+        let w = Rc::downgrade(&self.inner);
+        let give_member: HostFn = Rc::new(move |scope, args| {
+            let (Some(inner), [object, property, JsValue::String(member), value]) =
+                (w.upgrade(), args)
+            else {
+                return Ok(JsValue::Bool(false));
+            };
+            let engine = Engine::from_inner(inner);
+            let Some(at) = engine.script_place(scope, object, property) else {
+                return Ok(JsValue::Bool(false));
+            };
+            engine
+                .give_script_member(scope, at, member, value)
+                .map(JsValue::Bool)
+                .map_err(host_err)
+        });
         // The file and line of the first frame of a stack that is a place
         // in a file, as `[url, line]`: where an error was made.
         let table = js.lines.clone();
@@ -2774,6 +2873,9 @@ impl Engine {
             .set_global_function("__ljos_instanceOf", instance_of)
             .map_err(EngineError::js)?;
         js.host
+            .set_global_function("__ljos_giveMember", give_member)
+            .map_err(EngineError::js)?;
+        js.host
             .eval_script("types", crate::incubator::types::TYPE_FACES)
             .map_err(EngineError::js)?;
         js.host
@@ -2796,6 +2898,9 @@ impl Engine {
             .map_err(EngineError::js)?;
         js.host
             .set_object_test("__ljos_isObject")
+            .map_err(EngineError::js)?;
+        js.host
+            .set_property_test("__ljos_propertyOf")
             .map_err(EngineError::js)?;
         js.host
             .set_signal_reader("__ljos_signalOf")
@@ -2828,29 +2933,13 @@ impl Engine {
         // Whether the property a value was read from refuses a function, and
         // each member of the value with it (value_faces.rs).
         let refuses_function: HostFn = Rc::new(move |scope, args| {
-            let (Some(inner), [object, JsValue::String(name)]) = (w.upgrade(), args) else {
+            let (Some(inner), [object, property]) = (w.upgrade(), args) else {
                 return Ok(JsValue::Bool(false));
             };
             let engine = Engine::from_inner(inner);
-            let place = match object {
-                // `color` of `border` is its object's `border.color`.
-                JsValue::Handle(r) if scope.wrapped(r).is_none() => {
-                    match (
-                        scope.get_field(r, "__ljosGroupOf"),
-                        scope.get_field(r, "__ljosGroupPrefix"),
-                    ) {
-                        (Ok(JsValue::Object(of)), Ok(JsValue::String(prefix))) => {
-                            Some((of, format!("{}{}", prefix.as_str(), name.as_str())))
-                        }
-                        _ => None,
-                    }
-                }
-                v => scope.object_of(v).map(|o| (o, name.as_str().to_owned())),
-            };
-            let refuses = place.and_then(|(o, name)| {
-                let o = u64_to_obj(o);
-                engine.takes_no_function(o, engine.find_property(o, &name)?)
-            });
+            let refuses = engine
+                .script_place(scope, object, property)
+                .and_then(|(o, p)| engine.takes_no_function(o, p));
             Ok(JsValue::Bool(refuses.is_some()))
         });
         js.host
@@ -2877,6 +2966,9 @@ impl Engine {
         js.host
             .eval_script("colors", value_faces::COLORS)
             .map_err(EngineError::js)?;
+        js.host
+            .eval_script("value-casts", crate::value_casts::TYPES)
+            .map_err(EngineError::js)?;
         // `qsTr` and its family, `String.prototype.arg`, `Qt.uiLanguage`,
         // `Qt.locale()`: see i18n.rs.
         self.install_i18n_globals(js)?;
@@ -2899,10 +2991,11 @@ impl Engine {
 }
 
 /// `__ljos_module(module)`: the types of a module a script imports under a
-/// name.
+/// name, its value types too.
 const MODULES: &str = r#"
 globalThis.__ljos_module = (module) => {
-  const type = (name) => (typeof name === "string" ? __ljos_type(module, name) : undefined);
+  const type = (name) => (typeof name === "string"
+    ? __ljos_valueTypeIn(module, name) ?? __ljos_type(module, name) : undefined);
   return new Proxy(Object.freeze({}), {
     get: (none, name) => type(name) ?? none[name],
     has: (none, name) => type(name) !== undefined || name in none,
@@ -2923,6 +3016,7 @@ pub(crate) fn compile_globals_ahead() {
             ("value-types", value_faces::FACES),
             ("prelude", PRELUDE),
             ("colors", value_faces::COLORS),
+            ("value-casts", crate::value_casts::TYPES),
             ("i18n", crate::i18n::PRELUDE),
             ("qt-object", crate::qt_global::PRELUDE),
             ("dynamic", crate::incubator::dynamic::PRELUDE),
@@ -3178,7 +3272,24 @@ const PRELUDE: &str = r##"
   });
 
   // A grouped property (`rect.border`): accessors over the flat
-  // `border.width` names.
+  // `border.width` names. A script compares it and has it for a key, so
+  // an object has one for each group, made when a script first reads it.
+  // The object's wrapper keeps them: a WeakMap from the wrapper would not
+  // let go of one whose group leads back to it, and this ring the
+  // collector sees. In a private field, which no listing of the object's
+  // own keys has; the base class gives the wrapper itself to be given it.
+  class Groups extends (function (obj) { return obj; }) {
+    #kept = new Map();
+    static kept(obj, name) { return #kept in obj ? obj.#kept.get(name) : undefined; }
+    static keep(obj, name, group) {
+      if (!(#kept in obj)) {
+        // A sealed object takes no field: its group is made at each read.
+        if (!Object.isExtensible(obj)) return;
+        new Groups(obj);
+      }
+      obj.#kept.set(name, group);
+    }
+  }
   const groupStays = function destroy() {
     throw new Error("Invalid attempt to destroy() an indestructible object");
   };
@@ -3188,6 +3299,10 @@ const PRELUDE: &str = r##"
   Object.defineProperty(g, "__ljos_objects", { value: objects });
   // Asked of the set, as an object of a script's own may have any member.
   g.__ljos_isGroup = (v) => objects.has(v);
+  // The groups that are values to Qt, as a button's `icon` is.
+  const values = new WeakSet();
+  g.__ljos_isValueGroup = (v) => values.has(v);
+  g.__ljos_groupKept = Groups.kept;
   // What reads a member of a group's, and what reads a signal, are the
   // same functions for every type's group that has one so named. The object
   // is the one the group read is of.
@@ -3249,13 +3364,14 @@ const PRELUDE: &str = r##"
     for (let i = 0; i < signals.length; i += 2) {
       own[signals[i]] = signal(signals[i], signals[i + 1]);
     }
+    const group = prefix.slice(0, -1);
     return function (obj, address) {
       const under = Object.create(kind);
       hidden(under, "__ljosGroupOf", obj);
-      if (value) return Object.create(under, own);
-      hidden(under, "__ljosGroupAddress", address);
+      if (!value) hidden(under, "__ljosGroupAddress", address);
       const o = Object.create(under, own);
-      objects.add(o);
+      (value ? values : objects).add(o);
+      Groups.keep(obj, group, o);
       return o;
     };
   };

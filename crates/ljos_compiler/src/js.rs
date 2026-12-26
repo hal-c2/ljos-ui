@@ -82,23 +82,6 @@ pub(crate) enum As {
     /// Qt's QML: the value where it is of the type, else null, so the
     /// running program asks ([`Analysis::casts`]).
     Cast,
-    /// [`As::Cast`] in a file whose `pragma ValueTypeBehavior: Addressable`
-    /// lets it name value types (`5 as int`), which are the types of a small
-    /// letter: those casts leave the value as it is.
-    CastToObjects,
-}
-
-impl As {
-    /// What `as` is in a file of Qt's QML whose `pragma ValueTypeBehavior`
-    /// is `behavior`.
-    pub fn in_file(behavior: Option<&str>) -> As {
-        match behavior {
-            // Qt 6.11: `Assertable` alone names none: `5 as int` is a
-            // ReferenceError there, as with no pragma.
-            Some(b) if b.contains("Addressable") => As::CastToObjects,
-            _ => As::Cast,
-        }
-    }
 }
 
 /// A free name, as written.
@@ -116,6 +99,8 @@ pub(crate) struct Free {
     pub first_is_key: bool,
     /// The script assigns to the name (`n = 1`, `n++`).
     pub written: bool,
+    /// The script reads the name to assign to it (`n += 1`, `n++`).
+    pub changed: bool,
     /// `{ name }` in an object literal or a destructuring: a rewrite has to
     /// spell the key out.
     pub shorthand: bool,
@@ -248,9 +233,39 @@ pub(crate) struct Place {
     pub name: String,
     /// From the variable's name to where its value starts (`p = `).
     pub binding: Span,
-    /// Where the value is read from: [`ValueSource::Member`],
-    /// [`ValueSource::Element`] or [`ValueSource::Free`].
+    /// Where the value is read from. A [`ValueSource::Local`] is a variable
+    /// that has a place, which comes before this one in
+    /// [`Analysis::places`].
     pub source: ValueSource,
+    /// Where the value starts, when it is cast (`p = o.font as font`): the
+    /// place is what the cast's value was read from.
+    pub cast: Option<u32>,
+}
+
+impl Place {
+    /// What follows the place in the declaration: the variable, given what
+    /// `held`, the place kept beside it, has.
+    pub fn given(&self, held: &str) -> String {
+        match self.cast {
+            // The rest of the cast, its type, is written where it stands.
+            Some(_) => format!(", {} = {CAST}({held}.v", self.name),
+            None => format!(", {} = {held}.v", self.name),
+        }
+    }
+
+    /// Takes the start of the cast out of `edits`: [`Place::given`] writes
+    /// it past the place.
+    pub fn move_cast(&self, edits: &mut Vec<Edit>) {
+        let opens = format!("{CAST}(");
+        let start = self.cast.and_then(|at| {
+            edits
+                .iter()
+                .position(|edit| edit.span == Span::new(at, at) && edit.text == opens)
+        });
+        if let Some(start) = start {
+            edits.remove(start);
+        }
+    }
 }
 
 /// A literal argument of a call, as far as a translation needs one.
@@ -390,6 +405,8 @@ struct Declarator {
     binding_start: u32,
     /// Where the value is read from, and where the value starts.
     init: Option<(ValueSource, u32)>,
+    /// The value is cast: [`Place::cast`].
+    cast: bool,
 }
 
 /// The names of the functions a translatable string is marked with.
@@ -884,7 +901,7 @@ impl Reader<'_, '_> {
         while let TSType::TSParenthesizedType(inner) = ty {
             ty = &inner.type_annotation;
         }
-        let to = match ty {
+        match ty {
             // `const` is no name, though it is parsed as one.
             TSType::TSTypeReference(named)
                 if named.type_arguments.is_none() && !named.type_name.is_const() =>
@@ -927,10 +944,33 @@ impl Reader<'_, '_> {
                 })
             }
             _ => None,
-        }?;
+        }
+    }
+
+    /// The value of a cast that may be to a value type, whose names start
+    /// with a small letter: `o.font` of `o.font as font`. In Qt the cast
+    /// gives the value it was given, still of the place it was read from.
+    fn cast_value<'b, 'a>(&self, on: &'b Expression<'a>) -> Option<&'b Expression<'a>> {
+        let Expression::TSAsExpression(cast) = on else {
+            return None;
+        };
+        let to = self.cast_to(cast)?;
+        // Small and large letters are the name's, not its escapes'.
         let (named, _) = to.member.as_ref().unwrap_or(&to.name);
-        let small = named.starts_with(char::is_lowercase);
-        (self.casts != As::CastToObjects || !small).then_some(to)
+        named
+            .starts_with(char::is_lowercase)
+            .then_some(&cast.expression)
+    }
+
+    /// The value of what only TypeScript reads (`o.font as Font`, `o.font!`),
+    /// which is gone when the script runs.
+    fn asserted<'b, 'a>(&self, on: &'b Expression<'a>) -> Option<&'b Expression<'a>> {
+        match on {
+            Expression::TSAsExpression(it) if self.cast_to(it).is_none() => Some(&it.expression),
+            Expression::TSSatisfiesExpression(it) => Some(&it.expression),
+            Expression::TSNonNullExpression(it) => Some(&it.expression),
+            _ => None,
+        }
     }
 
     /// The name of a cast's type, which the running program reads as a
@@ -957,6 +997,7 @@ impl Reader<'_, '_> {
             chain_ends,
             first_is_key: false,
             written: false,
+            changed: false,
             shorthand: false,
             asked: false,
             constructed: false,
@@ -1026,15 +1067,19 @@ impl Reader<'_, '_> {
     }
 
     /// Whether the identifier is one nothing in the script declares, and
-    /// then whether the script assigns to it there.
-    fn free(&mut self, it: &IdentifierReference<'_>) -> Option<bool> {
+    /// then whether the script assigns to it there, and whether it reads it
+    /// for that.
+    fn free(&mut self, it: &IdentifierReference<'_>) -> Option<(bool, bool)> {
         let id = it.reference_id.get()?;
         let reference = self.scoping.get_reference(id);
         if !reference.is_value() {
             return None;
         }
         match reference.symbol_id() {
-            None => Some(reference.is_write()),
+            None => Some((
+                reference.is_write(),
+                reference.is_write() && reference.is_read(),
+            )),
             Some(symbol) => {
                 self.uses(symbol, &it.name);
                 None
@@ -1047,7 +1092,7 @@ impl Reader<'_, '_> {
         if it.span.start < self.offset {
             return;
         }
-        let Some(written) = self.free(it) else {
+        let Some((written, changed)) = self.free(it) else {
             return;
         };
         if it.name == "arguments" {
@@ -1067,6 +1112,7 @@ impl Reader<'_, '_> {
             chain_ends: ends.iter().map(|e| e - self.offset).collect(),
             first_is_key,
             written,
+            changed,
             shorthand,
             asked: self.asked.contains(&it.span.start),
             constructed: self.constructed.contains(&it.span.start),
@@ -1076,11 +1122,16 @@ impl Reader<'_, '_> {
 
     /// `on.member = v`: notes what `on` is, where a write to a value it
     /// holds could be taken back to.
-    fn written_on(&mut self, on: &Expression<'_>) {
-        let mut parens = Vec::new();
-        let mut on = self.unwrap(on, &mut parens);
-        while let Expression::TSTypeAssertion(asserted) = on {
-            on = self.unwrap(&asserted.expression, &mut parens);
+    fn written_on(&mut self, mut on: &Expression<'_>) {
+        loop {
+            on = match on {
+                Expression::ParenthesizedExpression(inner) => &inner.expression,
+                Expression::TSTypeAssertion(asserted) => &asserted.expression,
+                _ => match self.cast_value(on).or_else(|| self.asserted(on)) {
+                    Some(value) => value,
+                    None => break,
+                },
+            };
         }
         if on.span().start < self.offset {
             return;
@@ -1140,8 +1191,9 @@ impl Reader<'_, '_> {
     }
 
     /// Where a variable's first value is read from, when that is somewhere a
-    /// changed value can be written back to: `object.name`, `object[key]`
-    /// or a name nothing in the script declares.
+    /// changed value can be written back to: `object.name`, `object[key]`,
+    /// a name nothing in the script declares, or another variable, which
+    /// may have a place of its own.
     fn place_of(&self, init: &Expression<'_>) -> Option<ValueSource> {
         if init.span().start < self.offset {
             return None;
@@ -1175,14 +1227,62 @@ impl Reader<'_, '_> {
             }
             Expression::Identifier(id) => {
                 let reference = id.reference_id.get()?;
-                if self.scoping.get_reference(reference).symbol_id().is_some() {
-                    return None;
+                match self.scoping.get_reference(reference).symbol_id() {
+                    Some(symbol) => ValueSource::Local {
+                        span: self.local(id.span),
+                        name: id.name.to_string(),
+                        symbol: symbol.index() as u32,
+                    },
+                    None => ValueSource::Free(id.span.start - self.offset),
                 }
-                ValueSource::Free(id.span.start - self.offset)
             }
             _ => return None,
         };
         Some(source)
+    }
+
+    /// Adds the place of the variable `symbol` to `places`, after that of
+    /// the variable it was given (`const q = p`), if it has one.
+    fn keep_place(&self, symbol: u32, name: &str, places: &mut Vec<Place>) -> bool {
+        if places.iter().any(|place| place.symbol == symbol) {
+            return true;
+        }
+        let of = |symbol: u32| {
+            let mut declared = self
+                .declarators
+                .iter()
+                .filter(move |d| d.symbol.index() as u32 == symbol);
+            declared.next().filter(|_| declared.next().is_none())
+        };
+        let Some(only) = of(symbol) else {
+            return false;
+        };
+        let assigned = self
+            .scoping
+            .get_resolved_references(only.symbol)
+            .any(|r| r.is_write());
+        let (false, Some((source, start))) = (assigned, &only.init) else {
+            return false;
+        };
+        if let ValueSource::Local {
+            name: from, symbol, ..
+        } = source
+        {
+            // One declared further down has nothing yet where this one is
+            // given it, and two could be given each other.
+            let before = of(*symbol).is_some_and(|d| d.binding_start < only.binding_start);
+            if !before || !self.keep_place(*symbol, from, places) {
+                return false;
+            }
+        }
+        places.push(Place {
+            symbol,
+            name: name.to_owned(),
+            binding: Span::new(only.binding_start, *start),
+            source: source.clone(),
+            cast: only.cast.then_some(*start),
+        });
+        true
     }
 
     /// After the visit: a `const` whose members are written becomes `let`,
@@ -1191,6 +1291,7 @@ impl Reader<'_, '_> {
     fn hold_written_locals(&mut self) {
         let mut seen: Vec<u32> = Vec::new();
         let mut constants: Vec<Span> = Vec::new();
+        let mut places: Vec<Place> = Vec::new();
         for write in &self.analysis.member_writes {
             let ValueSource::Local { symbol, name, .. } = write else {
                 continue;
@@ -1199,34 +1300,17 @@ impl Reader<'_, '_> {
                 continue;
             }
             seen.push(*symbol);
-            let declared: Vec<&Declarator> = self
-                .declarators
-                .iter()
-                .filter(|d| d.symbol.index() as u32 == *symbol)
-                .collect();
-            for d in &declared {
-                if let Some(span) = d.constant
+            for d in &self.declarators {
+                if d.symbol.index() as u32 == *symbol
+                    && let Some(span) = d.constant
                     && !constants.contains(&span)
                 {
                     constants.push(span);
                 }
             }
-            let [only] = declared[..] else {
-                continue;
-            };
-            let assigned = self
-                .scoping
-                .get_resolved_references(only.symbol)
-                .any(|r| r.is_write());
-            if let (false, Some((source, start))) = (assigned, &only.init) {
-                self.analysis.places.push(Place {
-                    symbol: *symbol,
-                    name: name.clone(),
-                    binding: Span::new(only.binding_start, *start),
-                    source: source.clone(),
-                });
-            }
+            self.keep_place(*symbol, name, &mut places);
         }
+        self.analysis.places = places;
         for span in constants {
             self.analysis.edits.push(Edit {
                 span,
@@ -1514,7 +1598,9 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
                 let Some(symbol) = id.symbol_id.get() else {
                     continue;
                 };
-                let init = d.init.as_ref().and_then(|init| {
+                let cast = d.init.as_ref().and_then(|init| self.cast_value(init));
+                let asserted = d.init.as_ref().and_then(|init| self.asserted(init));
+                let init = cast.or(asserted).or(d.init.as_ref()).and_then(|init| {
                     let source = self.place_of(init)?;
                     Some((source, init.span().start - self.offset))
                 });
@@ -1523,6 +1609,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
                     constant,
                     binding_start: id.span.start - self.offset,
                     init,
+                    cast: cast.is_some(),
                 });
             }
         }
@@ -2247,24 +2334,36 @@ mod tests {
             analysis.optional_chains[0].links[0].kind,
             LinkKind::Call(None)
         );
-        // A file that casts to value types, which are left as they are.
-        for behavior in [None, Some("Copy"), Some("Reference"), Some("Assertable")] {
-            assert_eq!(As::in_file(behavior), As::Cast, "{behavior:?}");
-        }
-        for behavior in ["Addressable", "Addressable, Assertable"] {
-            assert_eq!(As::in_file(Some(behavior)), As::CastToObjects);
-        }
-        let mode = As::in_file(Some("Addressable"));
-        let analysis =
-            analyze_with("[5 as int, a as Item]", Form::Expression, &[], &[], mode).unwrap();
-        assert_eq!(analysis.casts.len(), 1);
-        // Small and large letters are the name's, not its escapes'.
+        // A type is the name it reads as, whatever escapes it has.
         let escaped = r"[5 as \u0069nt, a as \u0049tem, a as Q.\u0049tem]";
-        let analysis = analyze_with(escaped, Form::Expression, &[], &[], mode).unwrap();
-        assert_eq!(analysis.casts.len(), 2);
+        let analysis = analyze_with(escaped, Form::Expression, &[], &[], As::Cast).unwrap();
+        assert_eq!(analysis.casts.len(), 3);
         // TypeScript's own `as` asks nothing.
         let analysis = analyze("a as Item", Form::Expression, &[]).unwrap();
         assert!(analysis.casts.is_empty() && analysis.free.len() == 1);
+    }
+
+    #[test]
+    fn a_member_written_through_a_cast_is_of_the_value_the_cast_was_given() {
+        let written = |text: &str| {
+            let analysis = analyze_with(text, Form::Statement, &[], &[], As::Cast).unwrap();
+            let places: Vec<Option<u32>> = analysis.places.iter().map(|place| place.cast).collect();
+            (analysis.member_writes, places)
+        };
+        let (on, _) = written("{ ((o.font) as Q.font).bold = true }");
+        let [ValueSource::Member { name, end, .. }] = &on[..] else {
+            panic!("{on:?}");
+        };
+        assert_eq!((name.as_str(), *end), ("font", 10));
+        let (_, places) = written("{ const f = o.font as font; f.bold = true }");
+        assert_eq!(places, [Some(12)]);
+        let (_, places) = written("{ const f = o.font; f.bold = true }");
+        assert_eq!(places, [None]);
+        // An object's cast is no place, and what it gives has its own members.
+        let (on, places) =
+            written("{ (o.child as Item).x = 1; const c = o.child as Item; c.y = 2 }");
+        assert!(matches!(&on[..], [ValueSource::Local { .. }]), "{on:?}");
+        assert!(places.is_empty());
     }
 
     #[test]
@@ -2282,6 +2381,24 @@ mod tests {
             .map(|free| free.name.clone())
             .collect();
         assert_eq!(made, ["A", "C"]);
+    }
+
+    #[test]
+    fn a_name_changed_by_what_it_was_is_told_from_one_only_given_a_value() {
+        let text = "{ a = a; b += 1; c++; --d; [e] = [1]; ({ f, g: g } = o); for (h of o); i ??= 1; k.l += 1 }";
+        let analysis = analyze(text, Form::Statement, &[]).unwrap();
+        let of = |is: fn(&Free) -> bool| {
+            let mut names: Vec<&str> = analysis
+                .free
+                .iter()
+                .filter(|free| is(free))
+                .map(|free| free.name.as_str())
+                .collect();
+            names.sort_unstable();
+            names.concat()
+        };
+        assert_eq!(of(|free| free.written), "abcdefghi");
+        assert_eq!(of(|free| free.changed), "bcdi");
     }
 
     #[test]
@@ -2493,8 +2610,10 @@ mod tests {
         ] {
             assert_eq!(written_on(text, &[]), [on], "{text}");
         }
-        // What a cast gives is read from no member.
-        assert!(written_on("{ (a.b as point).x = 1 }", &[]).is_empty());
+        // A cast to a value type gives the value it was given, still of its
+        // place; an object that a cast gives has members of its own.
+        assert_eq!(written_on("{ (a.b as point).x = 1 }", &[]), ["a|.b|b"]);
+        assert!(written_on("{ (a.b as Item).x = 1 }", &[]).is_empty());
     }
 
     #[test]
@@ -2533,6 +2652,31 @@ mod tests {
                 "t|t = |free g"
             ]
         );
+    }
+
+    #[test]
+    fn a_variable_given_a_placed_one_keeps_a_place_after_it() {
+        let places = |text: &str| -> Vec<String> {
+            let analysis = analyze(text, Form::Statement, &[]).unwrap();
+            let places = analysis.places.iter();
+            places
+                .map(|place| match &place.source {
+                    ValueSource::Local { name, .. } => format!("{} of {name}", place.name),
+                    _ => place.name.clone(),
+                })
+                .collect()
+        };
+        // Only the last one's member is written: the others are kept for it.
+        assert_eq!(
+            places("{ const p = a.b, q = p, r = q as font; r.x = 1 }"),
+            ["p", "q of p", "r of q"]
+        );
+        assert_eq!(places("{ const p = a.b as Font; p!.x = 1 }"), ["p"]);
+        // What the first one holds is its own, was replaced, or is not
+        // there yet.
+        assert!(places("{ const p = f(); const q = p; q.x = 1 }").is_empty());
+        assert!(places("{ let p = a.b; p = c; const q = p; q.x = 1 }").is_empty());
+        assert!(places("{ var q = p; var p = q; q.x = 1; p.x = 1 }").is_empty());
     }
 
     #[test]

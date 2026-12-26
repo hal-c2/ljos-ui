@@ -346,9 +346,11 @@ fn compile_alone<O: TypeOracle>(
     compiler.ljos_ui = ljos_ui;
     compiler.dialect = compiler.ljos_ui && !check::scripts_are_javascript(&parsed.document);
     if !compiler.dialect {
-        let pragmas = &parsed.document.pragmas;
-        let behavior = pragmas.iter().find(|p| p.name == "ValueTypeBehavior");
-        compiler.casts = js::As::in_file(behavior.and_then(|p| p.value));
+        let says =
+            |on, off| ljos_syntax::pragma_sets(&parsed.document, "ValueTypeBehavior", on, off);
+        compiler.casts = js::As::Cast;
+        compiler.addressable = says("Addressable", "Inaddressable");
+        compiler.assertable = says("Assertable", "Inassertable");
     }
     if let Some(context) = ljos_syntax::translator(&parsed.document) {
         compiler.context = context.to_string();
@@ -619,6 +621,12 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     dialect: bool,
     /// What `as` is in the file's scripts.
     casts: js::As,
+    /// `pragma ValueTypeBehavior: Addressable`: the file's scripts name the
+    /// value types its imports bring (`v as int`).
+    addressable: bool,
+    /// `pragma ValueTypeBehavior: Assertable`: a cast to a value type makes
+    /// no value of another.
+    assertable: bool,
     /// The file imports `Ljos.Ui`, whatever its scripts are.
     ljos_ui: bool,
     /// The TypeScript modules the file reaches, checked.
@@ -697,6 +705,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             warned: HashSet::new(),
             dialect: false,
             casts: js::As::Assertion,
+            addressable: false,
+            assertable: false,
             ljos_ui: false,
             modules: Vec::new(),
             stood_in: Vec::new(),
@@ -3475,6 +3485,10 @@ pub(crate) const VALUE_HELD: &str = "__ljos_vp";
 /// value it read (`.v`).
 pub(crate) const PLACE: &str = "__ljos_place";
 
+/// `(value, place)`: the place of a variable given the value of another
+/// one, which keeps `place` beside it.
+pub(crate) const PLACE_OF: &str = "__ljos_placeOf";
+
 /// What the variable that keeps a variable's place is named after it.
 pub(crate) const HELD: &str = "$ljos";
 
@@ -3519,6 +3533,15 @@ fn or_throw(free: &js::Free) -> String {
 /// `value as Type`, compiled: the value where it is one of the type, else
 /// null. The engine defines it.
 pub(crate) const CAST: &str = "__ljos_as";
+
+/// The value types by name, as a script reads them (`v as int`). A cast to
+/// one of these makes a value of the type of what is none. The engine
+/// defines it.
+pub(crate) const VALUE_TYPES: &str = "__ljos_valueTypes";
+
+/// [`VALUE_TYPES`] in a file of `pragma ValueTypeBehavior: Assertable`: a
+/// cast to one of these gives a value of the type or nothing.
+pub(crate) const VALUE_TYPES_ASSERTED: &str = "__ljos_valueTypesAsserted";
 
 /// The global that gives what a type attached to an object. The engine
 /// defines it.
@@ -3573,9 +3596,24 @@ const TR_IN: &str = "__ljos_qsTr";
 /// one scope: a module's export ([`AT`]) shadows a global of the same name
 /// ([`PLACE`]) in that module alone, so two of them alike would break only
 /// the files that use both.
-const HELPERS: [&str; 14] = [
-    VALUE_AT, VALUE_IN, VALUE_HELD, PLACE, NAMED, KNOWN, CAST, ATTACHED, SINGLETON, AT, QT_AT,
-    TR_IN, CORE, FILE_QT,
+const HELPERS: [&str; 17] = [
+    VALUE_AT,
+    VALUE_IN,
+    VALUE_HELD,
+    PLACE,
+    PLACE_OF,
+    NAMED,
+    KNOWN,
+    CAST,
+    VALUE_TYPES,
+    VALUE_TYPES_ASSERTED,
+    ATTACHED,
+    SINGLETON,
+    AT,
+    QT_AT,
+    TR_IN,
+    CORE,
+    FILE_QT,
 ];
 
 const _: () = assert!(
