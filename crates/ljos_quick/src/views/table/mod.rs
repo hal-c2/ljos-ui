@@ -171,6 +171,10 @@ pub(crate) struct TableState {
     /// The content position this view and its `syncView` last shared,
     /// across and down; tells which of the two moved since.
     pub synced_at: Cell<(f64, f64)>,
+    /// The `syncView` it was given last, and whether the view told of a
+    /// ring it closed: it does so once.
+    pub synced_with: Cell<Option<ObjectId>>,
+    pub told_ring: Cell<bool>,
     /// What selects its cells with the pointer, and how far it got.
     pub select: select::SelectState,
     /// The sizes given its columns and rows, and the press resizing one.
@@ -276,7 +280,7 @@ pub struct TableView {
     /// that enter it.
     #[ljos(notify)]
     pub reuse_items: bool,
-    #[ljos(notify, object = "TableView")]
+    #[ljos(notify, object = "TableView", change = sync_view_changed)]
     pub sync_view: Option<ObjectId>,
     #[ljos(notify, flags = "Qt.Orientations")]
     pub sync_direction: i32,
@@ -436,18 +440,12 @@ pub(crate) fn state_of(e: &Engine, view: ObjectId) -> Option<Rc<TableState>> {
     e.with(view, |v: &TableView| v.state.clone()).ok()
 }
 
-/// Warns as the view `view`, by the name its type has in the document.
+/// Warns as the view `view`, with its place and the name its type has in
+/// the document.
 fn warn_of(e: &Engine, view: ObjectId, what: &str) {
-    let name = if is_a::<TreeView>(e, view) {
-        "TreeView"
-    } else {
-        "TableView"
-    };
-    e.log(
-        LogLevel::Warning,
-        "qml",
-        format!("QML {}: {what}", e.warning_type_name(view, name)),
-    );
+    let at = e.declared_at(view).unwrap_or_default();
+    let ty = e.warning_type_name(view, &crate::grab::native_name(e, view));
+    e.log(LogLevel::Warning, "qml", format!("{at}QML {ty}: {what}"));
 }
 
 /// What the engine's delegates call on a table view.
@@ -735,6 +733,14 @@ fn in_range(st: &TableState, row: i64, column: i64) -> Option<(usize, usize)> {
 fn row_heights_changed(cx: &Cx<'_>, _: PropIndex) {
     if let Some(st) = state_of(cx.engine, cx.this) {
         layout::ask_hidden_rows(&st);
+    }
+}
+
+/// The change hook of `syncView`: the view that closes a ring is the one
+/// that was given its view last.
+fn sync_view_changed(cx: &Cx<'_>, _: PropIndex) {
+    if let Some(st) = state_of(cx.engine, cx.this) {
+        layout::tell_ring(cx.engine, cx.this, &st);
     }
 }
 

@@ -173,6 +173,34 @@ fn synced_to(e: &Engine, view: ObjectId) -> Option<(ObjectId, std::rc::Rc<TableS
     Some((sync, state_of(e, sync)?))
 }
 
+/// Warns of a view whose new `syncView` leads back to it, once for each
+/// view. The views of a ring stay synced, whichever of them is scrolled
+/// (observed on qml6).
+pub(crate) fn tell_ring(e: &Engine, view: ObjectId, st: &TableState) {
+    let sync = e.untrack(|| e.read(view, TableView::SYNC_VIEW.index).as_object());
+    st.synced_with.set(sync);
+    if st.told_ring.get() {
+        return;
+    }
+    // By what each of them took: one that is still to take its own view
+    // closes the ring itself.
+    let mut met = Vec::new();
+    let mut at = sync;
+    while let Some(next) = at.filter(|v| !met.contains(v)) {
+        if next == view {
+            st.told_ring.set(true);
+            super::warn_of(
+                e,
+                view,
+                "TableView: recursive syncView connection detected!",
+            );
+            return;
+        }
+        met.push(next);
+        at = state_of(e, next).and_then(|other| other.synced_with.get());
+    }
+}
+
 /// What a view takes from the view it is synced to.
 struct Sync {
     across: Option<(Vec<f64>, f64, f64)>,

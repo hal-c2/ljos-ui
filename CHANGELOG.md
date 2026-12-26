@@ -286,6 +286,8 @@ The rest is in `git log`.
 - A `TableView` or `TreeView` without a delegate follows its model: `rows` and
   `columns` change with it, also for a view synced to it. They stayed as they
   were when the view was made.
+- A `TableView` whose `syncView` leads back to it, through other tables or at
+  once, says so in a warning with its place, as on Qt. The tables stay synced.
 - A `TableView` hides a row whose height is given as 0, by its
   `rowHeightProvider`, `setRowHeight` or the view it is synced to, as on Qt:
   the row gets no delegates and does not count in the average that stands

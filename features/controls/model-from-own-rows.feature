@@ -112,13 +112,14 @@ Feature: A control whose model has its rows from the control
         """
       When 100 milliseconds pass
       Then the log has <warnings> warnings matching "the model of its syncView has its rows from this one, so it is not used"
-      And the log has <warnings> warnings matching "."
+      And the log has <warnings> warnings matching "recursive syncView connection detected!"
+      And the log has <all> warnings matching "."
 
       Examples:
-        | how          | first  | second | warnings |
-        | itself       | across | null   | 1        |
-        | both itself  | across | down   | 2        |
-        | each other   | down   | across | 1        |
+        | how          | first  | second | warnings | all |
+        | itself       | across | null   | 1        | 2   |
+        | both itself  | across | down   | 2        | 4   |
+        | each other   | down   | across | 1        | 2   |
 
     # Qt 6.11.2 ends with a segmentation fault when the view is shown.
     @qt-diverges
