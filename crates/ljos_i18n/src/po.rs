@@ -9,7 +9,10 @@
 //! `#. js-lingui-explicit-id` and `#. Default: <message>`, so a translator
 //! sees the text and Lingui's tools read the file the same way.
 //!
-//! The writer is deterministic: a fixed header without dates, entries in
+//! The file is the translator's too, so what Ljós has no use for (the
+//! header's other fields, gettext's plural forms) is read and written back.
+//!
+//! The writer is deterministic: it dates nothing, and writes entries in
 //! bytewise `(msgid, msgctxt)` order and obsolete (`#~`) ones last, so that
 //! extracting twice from the same sources gives the same bytes.
 
@@ -43,6 +46,11 @@ pub struct PoEntry {
     pub id: String,
     /// Empty when nobody translated it yet.
     pub translation: String,
+    /// `msgid_plural`: a message of gettext's, which Ljós shows by its
+    /// first form, the `translation`.
+    pub plural: Option<String>,
+    /// `msgstr[1]` and on: the other forms of a message of gettext's.
+    pub plural_forms: Vec<String>,
     /// `# ` lines: what translators wrote.
     pub translator_comments: Vec<String>,
     /// `#.` lines other than the explicit id's two: the comment the
@@ -55,6 +63,9 @@ pub struct PoEntry {
     pub origins: Vec<String>,
     /// `#,` flags (`fuzzy`).
     pub flags: Vec<String>,
+    /// `#|` lines: what msgmerge says the message was when it was last
+    /// translated.
+    pub previous: Vec<String>,
     /// `#~`: kept for translators, not used.
     pub obsolete: bool,
     /// The line `msgid` is on, counting from 1; 0 for an entry not read
@@ -67,13 +78,68 @@ impl PoEntry {
     pub fn is_fuzzy(&self) -> bool {
         self.flags.iter().any(|f| f == "fuzzy")
     }
+
+    /// Whether a translator wrote any of its forms, one Ljós does not show
+    /// included.
+    fn has_translation(&self) -> bool {
+        !self.translation.is_empty() || self.plural_forms.iter().any(|form| !form.is_empty())
+    }
+
+    /// Takes what translators wrote of `old`, the same message before.
+    fn translated_as(&mut self, old: Self) {
+        self.translation = old.translation;
+        self.plural = old.plural;
+        self.plural_forms = old.plural_forms;
+        self.translator_comments = old.translator_comments;
+        self.flags = old.flags;
+        self.previous = old.previous;
+    }
+
+    /// Takes the place of `old`, the entry a file has of the same message,
+    /// with a translation that is settled. What else the file says of the
+    /// message stays; that its translation was a guess (`fuzzy`, and the
+    /// message it was guessed from) does not.
+    pub fn replace(&mut self, old: Self) {
+        for (said, before) in [
+            (&mut self.translator_comments, old.translator_comments),
+            (&mut self.comments, old.comments),
+            (&mut self.origins, old.origins),
+            (&mut self.flags, old.flags),
+        ] {
+            let new = core::mem::replace(said, before);
+            add_missing(said, new);
+        }
+        self.flags.retain(|flag| flag != "fuzzy");
+        self.plural = self.plural.take().or(old.plural);
+        if self.plural_forms.is_empty() {
+            self.plural_forms = old.plural_forms;
+        }
+    }
+
+    /// Leaves the message without a translation, as a template has it.
+    pub fn untranslate(&mut self) {
+        self.translation.clear();
+        self.plural_forms.iter_mut().for_each(String::clear);
+    }
 }
 
-/// A `.po` file: its language and its messages, the header left out.
+/// Puts those of `more` that `into` lacks at its end.
+fn add_missing(into: &mut Vec<String>, more: Vec<String>) {
+    for line in more {
+        if !into.contains(&line) {
+            into.push(line);
+        }
+    }
+}
+
+/// A `.po` file: its header and its messages.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PoFile {
     /// The header's `Language:`.
     pub language: Option<String>,
+    /// The entry of the empty `msgid`: its translation is a field a line,
+    /// and its comments are those above the file.
+    pub header: PoEntry,
     pub entries: Vec<PoEntry>,
 }
 
@@ -83,9 +149,8 @@ enum Field {
     Id,
     Plural,
     Str,
-    /// `msgstr[1]` and on: gettext's plural forms, which a message of
-    /// Ljós's does not have and which are read past.
-    Other,
+    /// `msgstr[1]` and on.
+    Form,
 }
 
 /// The bytes of a quoted string. A field's strings are joined before they
@@ -165,9 +230,6 @@ fn settle(
     let Some(field) = field else {
         return Ok(());
     };
-    if matches!(field, Field::Plural | Field::Other) {
-        return Ok(());
-    }
     let text = String::from_utf8(bytes).map_err(|_| PoError {
         line,
         reason: "the escaped bytes are not UTF-8".to_owned(),
@@ -176,7 +238,8 @@ fn settle(
         Field::Context => entry.context = Some(text),
         Field::Id => entry.id = text,
         Field::Str => entry.translation = text,
-        Field::Plural | Field::Other => {}
+        Field::Plural => entry.plural = Some(text),
+        Field::Form => entry.plural_forms.push(text),
     }
     Ok(())
 }
@@ -194,12 +257,15 @@ impl PoFile {
         // What the field has so far, and the line it started on.
         let mut bytes: Vec<u8> = Vec::new();
         let mut field_line = 0;
+        // Whether the entry has a keyword. Comments with none after them
+        // are of no message, and go as they do in gettext.
         let mut started = false;
         let finish = |entry: &mut PoEntry, started: &mut bool, file: &mut Self| {
             if *started {
                 let done = core::mem::take(entry);
                 if done.id.is_empty() && done.context.is_none() && !done.obsolete {
                     file.language = header_language(&done.translation);
+                    file.header = done;
                 } else {
                     file.entries.push(done);
                 }
@@ -214,22 +280,20 @@ impl PoFile {
                 Some(rest) => (rest.trim_start(), true),
                 None => (raw, false),
             };
+            // A blank line ends nothing, as in gettext: an entry ends where
+            // the next one starts.
             if body.is_empty() {
-                if !obsolete {
-                    settle(field, &mut bytes, field_line, &mut entry)?;
-                    finish(&mut entry, &mut started, &mut file);
-                    field = None;
-                }
                 continue;
             }
-            if let Some(comment) = body.strip_prefix('#') {
+            // `#~|`: what an obsolete message was, with one `#` for both.
+            let previous = obsolete && body.starts_with('|');
+            if let Some(comment) = body.strip_prefix('#').or(previous.then_some(body)) {
                 // A comment after the keywords starts the next entry.
                 if field.is_some() {
                     settle(field, &mut bytes, field_line, &mut entry)?;
                     finish(&mut entry, &mut started, &mut file);
                     field = None;
                 }
-                started = true;
                 let (kind, rest) =
                     comment.split_at(comment.chars().next().map_or(0, char::len_utf8));
                 let rest = rest.strip_prefix(' ').unwrap_or(rest);
@@ -249,14 +313,14 @@ impl PoFile {
                     ":" => entry
                         .origins
                         .extend(rest.split_whitespace().map(str::to_owned)),
-                    "," => entry.flags.extend(
+                    // gettext 1.0 reads `#=` as flags too, and writes `#,`.
+                    "," | "=" => entry.flags.extend(
                         rest.split(',')
                             .map(str::trim)
                             .filter(|f| !f.is_empty())
                             .map(str::to_owned),
                     ),
-                    // Previous messages (`#|`) are msgmerge's, and go.
-                    "|" => {}
+                    "|" => entry.previous.push(rest.to_owned()),
                     _ => entry
                         .translator_comments
                         .push(comment.strip_prefix(' ').unwrap_or(comment).to_owned()),
@@ -282,7 +346,7 @@ impl PoFile {
                 "msgid" => Field::Id,
                 "msgid_plural" => Field::Plural,
                 "msgstr" | "msgstr[0]" => Field::Str,
-                k if k.starts_with("msgstr[") => Field::Other,
+                k if k.starts_with("msgstr[") => Field::Form,
                 k => {
                     return Err(PoError {
                         line,
@@ -291,9 +355,19 @@ impl PoFile {
                 }
             };
             settle(field, &mut bytes, field_line, &mut entry)?;
-            // `msgctxt` or `msgid` after the translation starts the next entry.
-            if matches!(next, Field::Context | Field::Id)
-                && matches!(field, Some(Field::Str | Field::Other | Field::Plural))
+            // The forms are kept by their place, so one left out would make
+            // the next the wrong form.
+            if next == Field::Form && keyword != format!("msgstr[{}]", entry.plural_forms.len() + 1)
+            {
+                return Err(PoError {
+                    line,
+                    reason: format!("`{keyword}` is not the next plural form"),
+                });
+            }
+            // `msgctxt`, or a `msgid` that no `msgctxt` goes with, starts the
+            // next entry.
+            if next == Field::Context && field.is_some()
+                || next == Field::Id && field.is_some_and(|field| field != Field::Context)
             {
                 finish(&mut entry, &mut started, &mut file);
             }
@@ -339,27 +413,21 @@ impl PoFile {
         catalog
     }
 
-    /// Writes the file: the fixed header, then the entries sorted by
-    /// `msgid` and `msgctxt`, obsolete ones last. Writing what was read
-    /// gives the same file back, up to that order and header. A template
-    /// (`.pot`) has no language, and its header says none.
+    /// Writes the file: the header, then the entries sorted by `msgid` and
+    /// `msgctxt`, obsolete ones last. Writing what was read gives the same
+    /// file back, up to that order, to where a string is broken over lines
+    /// and to the header's `Content-Type` and `Language`, which say what is
+    /// written. A header without them, or without another field Ljós's own
+    /// has, gets it. A template (`.pot`) has no language, and its header
+    /// says none.
     #[must_use]
     pub fn write(&self, language: Option<&str>) -> String {
         let mut out = String::new();
-        out.push_str("msgid \"\"\nmsgstr \"\"\n");
-        let language = language.map(|language| format!("Language: {language}"));
-        for line in [
-            Some("MIME-Version: 1.0".to_owned()),
-            Some("Content-Type: text/plain; charset=UTF-8".to_owned()),
-            Some("Content-Transfer-Encoding: 8bit".to_owned()),
-            language,
-            Some("X-Generator: ljos i18n extract".to_owned()),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            let _ = writeln!(out, "\"{}\\n\"", escape(&line));
-        }
+        let header = PoEntry {
+            translation: header_fields(&self.header.translation, language),
+            ..self.header.clone()
+        };
+        write_entry(&mut out, &header);
         let mut entries: Vec<&PoEntry> = self.entries.iter().collect();
         entries.sort_by(|a, b| {
             (
@@ -399,7 +467,7 @@ fn renamed(
         return None;
     }
     let now = Message::parse(&entry.id).ok()?;
-    let mut found: Option<(Key, String)> = None;
+    let mut found: Option<(Key, PoEntry)> = None;
     for (k, old) in before.iter() {
         if old.explicit_id
             || old.translation.is_empty()
@@ -421,18 +489,25 @@ fn renamed(
                 .find(|(old, _)| old == name)
                 .map(|(_, new)| new.as_str())
         };
-        if let Ok(translation) = crate::message::rename_arguments(&old.translation, to) {
-            found = Some((k.clone(), translation));
+        let rename = |text: &str| crate::message::rename_arguments(text, to);
+        let Ok(translation) = rename(&old.translation) else {
+            continue;
+        };
+        let mut carried = old.clone();
+        carried.translation = translation;
+        // Ljós shows none of these, so one it cannot read stays as it is.
+        for text in carried.plural.iter_mut().chain(&mut carried.plural_forms) {
+            if let Ok(renamed) = rename(text) {
+                *text = renamed;
+            }
         }
+        found = Some((k.clone(), carried));
     }
-    let (k, translation) = found?;
-    let mut old = if whole {
-        before.remove(&k)?
-    } else {
-        before.get(&k)?.clone()
-    };
-    old.translation = translation;
-    Some(old)
+    let (k, carried) = found?;
+    if whole {
+        before.remove(&k);
+    }
+    Some(carried)
 }
 
 /// What [`PoFile::merge`] did.
@@ -501,16 +576,8 @@ impl PoFile {
             match at.get(&key(&entry)) {
                 Some(&index) => {
                     let into: &mut PoEntry = &mut sources[index];
-                    for origin in entry.origins {
-                        if !into.origins.contains(&origin) {
-                            into.origins.push(origin);
-                        }
-                    }
-                    for comment in entry.comments {
-                        if !into.comments.contains(&comment) {
-                            into.comments.push(comment);
-                        }
-                    }
+                    add_missing(&mut into.origins, entry.origins);
+                    add_missing(&mut into.comments, entry.comments);
                     into.explicit_id |= entry.explicit_id;
                     if into.default.is_none() {
                         into.default = entry.default;
@@ -547,9 +614,9 @@ impl PoFile {
         for mut entry in sources {
             let k = key(&entry);
             match before.remove(&k) {
-                Some(old) => {
+                Some(mut old) => {
                     if let Some(read) = read {
-                        for origin in old.origins {
+                        for origin in core::mem::take(&mut old.origins) {
                             let file = origin.rsplit_once(':').map_or(&*origin, |(file, _)| file);
                             if !read.iter().any(|name| name == file)
                                 && !entry.origins.contains(&origin)
@@ -557,28 +624,21 @@ impl PoFile {
                                 entry.origins.push(origin);
                             }
                         }
-                        let said = core::mem::replace(&mut entry.comments, old.comments);
-                        for comment in said {
-                            if !entry.comments.contains(&comment) {
-                                entry.comments.push(comment);
-                            }
-                        }
-                        entry.default = entry.default.or(old.default);
+                        let before = core::mem::take(&mut old.comments);
+                        let said = core::mem::replace(&mut entry.comments, before);
+                        add_missing(&mut entry.comments, said);
+                        entry.default = entry.default.or(old.default.take());
                         entry.explicit_id |= old.explicit_id;
                     }
-                    entry.translation = old.translation;
-                    entry.translator_comments = old.translator_comments;
-                    entry.flags = old.flags;
+                    entry.translated_as(old);
                     if !was_live.contains(&k) {
                         report.new += 1;
                     }
                 }
                 None => match renamed(&entry, &mut before, &wanted, whole) {
                     Some(old) => {
-                        report.renamed.push((old.id, entry.id.clone()));
-                        entry.translation = old.translation;
-                        entry.translator_comments = old.translator_comments;
-                        entry.flags = old.flags;
+                        report.renamed.push((old.id.clone(), entry.id.clone()));
+                        entry.translated_as(old);
                     }
                     None => report.new += 1,
                 },
@@ -604,7 +664,7 @@ impl PoFile {
             if !entry.obsolete {
                 report.gone += 1;
             }
-            if entry.translation.is_empty() {
+            if !entry.has_translation() {
                 continue;
             }
             // Where it was, and what its author said of it, left with it.
@@ -639,6 +699,57 @@ fn header_language(header: &str) -> Option<String> {
     })
 }
 
+/// The header `header` as Ljós writes it, a field a line. `Content-Type`
+/// says what the writer writes and `Language` what the file is told to be;
+/// the other fields are the translator's, and stay as they are, where they
+/// are. What Ljós's own header has and this one lacks is added.
+fn header_fields(header: &str, language: Option<&str>) -> String {
+    let named = |line: &str, name: &str| {
+        line.split_once(':')
+            .is_some_and(|(key, _)| key.trim().eq_ignore_ascii_case(name))
+    };
+    let mut fields: Vec<String> = header.lines().map(str::to_owned).collect();
+    if language.is_none() {
+        fields.retain(|line| !named(line, "Language") || header_language(line).is_none());
+    }
+    // Each with whether it is Ljós's to set where the header has it already.
+    let own = [
+        ("MIME-Version", Some("1.0"), false),
+        ("Content-Type", Some("text/plain; charset=UTF-8"), true),
+        ("Content-Transfer-Encoding", Some("8bit"), false),
+        ("Language", language, true),
+        ("X-Generator", Some("ljos i18n extract"), false),
+    ];
+    for (index, (name, value, set)) in own.into_iter().enumerate() {
+        let Some(value) = value else { continue };
+        let field = format!("{name}: {value}");
+        let at = |name: &str| fields.iter().position(|line| named(line, name));
+        if let Some(at) = at(name) {
+            if set {
+                fields[at] = field;
+            }
+            continue;
+        }
+        // A new one goes after the one Ljós writes before it, else before
+        // the first it writes after it. The generator is not part of that
+        // block, and ends the header.
+        let place = if name == "X-Generator" {
+            None
+        } else {
+            let after = own[..index].iter().rev().find_map(|(name, ..)| at(name));
+            let before = || own[index..].iter().find_map(|(name, ..)| at(name));
+            after.map(|at| at + 1).or_else(before)
+        };
+        fields.insert(place.unwrap_or(fields.len()), field);
+    }
+    let mut out = String::new();
+    for field in fields {
+        out.push_str(&field);
+        out.push('\n');
+    }
+    out
+}
+
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -669,13 +780,11 @@ fn keyword(out: &mut String, prefix: &str, name: &str, text: &str) {
 }
 
 fn write_entry(out: &mut String, entry: &PoEntry) {
-    // A comment cannot span lines, so each line of one is a line of its own.
-    let lines = |text: &str| text.lines().map(str::to_owned).collect::<Vec<_>>();
-    for comment in entry.translator_comments.iter().flat_map(|c| lines(c)) {
-        let _ = writeln!(out, "# {comment}");
+    for comment in &entry.translator_comments {
+        write_comment(out, "#", comment);
     }
-    for comment in entry.comments.iter().flat_map(|c| lines(c)) {
-        let _ = writeln!(out, "#. {comment}");
+    for comment in &entry.comments {
+        write_comment(out, "#.", comment);
     }
     if entry.explicit_id {
         let _ = writeln!(out, "#. {EXPLICIT_ID}");
@@ -693,12 +802,37 @@ fn write_entry(out: &mut String, entry: &PoEntry) {
     if !entry.flags.is_empty() {
         let _ = writeln!(out, "#, {}", entry.flags.join(", "));
     }
+    for line in &entry.previous {
+        write_comment(out, if entry.obsolete { "#~|" } else { "#|" }, line);
+    }
     let prefix = if entry.obsolete { "#~ " } else { "" };
     if let Some(context) = &entry.context {
         keyword(out, prefix, "msgctxt", context);
     }
     keyword(out, prefix, "msgid", &entry.id);
-    keyword(out, prefix, "msgstr", &entry.translation);
+    if entry.plural.is_none() && entry.plural_forms.is_empty() {
+        keyword(out, prefix, "msgstr", &entry.translation);
+        return;
+    }
+    if let Some(plural) = &entry.plural {
+        keyword(out, prefix, "msgid_plural", plural);
+    }
+    let forms = core::iter::once(&entry.translation).chain(&entry.plural_forms);
+    for (index, form) in forms.enumerate() {
+        keyword(out, prefix, &format!("msgstr[{index}]"), form);
+    }
+}
+
+/// A comment, each line of it a line of the file, and an empty one the bare
+/// `mark` that sets paragraphs apart.
+fn write_comment(out: &mut String, mark: &str, comment: &str) {
+    if comment.is_empty() {
+        let _ = writeln!(out, "{mark}");
+    }
+    for line in comment.lines() {
+        let space = if line.is_empty() { "" } else { " " };
+        let _ = writeln!(out, "{mark}{space}{line}");
+    }
 }
 
 /// The last component of a path, as the platform splits it; without
@@ -855,18 +989,162 @@ msgstr "Tvær\nlínur"
         assert_eq!(gone.translation, "Farið");
     }
 
+    /// A file of gettext's own, with one of everything a translator's tools
+    /// write.
+    const GETTEXT: &str = r#"# Icelandic translation of the app.
+#
+# Copyright (C) 2026 The translators
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: app 1.2\n"
+"Language: is\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: Poedit 3.4\n"
+"Plural-Forms: nplurals=2; plural=(n%10!=1 || n%100==11);\n"
+
+#, fuzzy, c-format
+#| msgid "%d filed"
+#| msgid_plural "%d fileds"
+msgid "%d file"
+msgid_plural "%d files"
+msgstr[0] "%d skrá"
+msgstr[1] "%d skrár"
+
+# Counted by hand
+msgid "%d row"
+msgid_plural "%d rows"
+msgstr[0] ""
+msgstr[1] "%d raðir"
+
+#, fuzzy
+#~| msgid "%d paged"
+#~ msgid "%d page"
+#~ msgid_plural "%d pages"
+#~ msgstr[0] "%d síða"
+#~ msgstr[1] "%d síður"
+"#;
+
+    #[test]
+    fn a_file_of_gettexts_comes_back_as_it_was() {
+        let po = PoFile::parse(GETTEXT).unwrap();
+        assert_eq!(po.write(Some("is")), GETTEXT);
+        let file = &po.entries[0];
+        assert_eq!(file.translation, "%d skrá");
+        assert_eq!(file.plural.as_deref(), Some("%d files"));
+        assert_eq!(file.plural_forms, ["%d skrár"]);
+        assert!(po.header.is_fuzzy() && po.language.as_deref() == Some("is"));
+    }
+
+    #[test]
+    fn a_merge_keeps_every_plural_form() {
+        let mut po = PoFile::parse(GETTEXT).unwrap();
+        // One is still in the sources, and one that has only a form Ljós
+        // does not show is not.
+        let report = po.merge([found("%d file", None, "Main.ljos:3")]);
+        assert_eq!((report.new, report.gone, report.obsolete), (0, 1, 2));
+        let after = GETTEXT
+            .replace(
+                "#| msgid \"%d filed\"",
+                "#: Main.ljos:3\n#| msgid \"%d filed\"",
+            )
+            .replace(
+                "msgid \"%d row\"\nmsgid_plural \"%d rows\"\nmsgstr[0] \"\"\nmsgstr[1]",
+                "#~ msgid \"%d row\"\n#~ msgid_plural \"%d rows\"\n#~ msgstr[0] \"\"\n#~ msgstr[1]",
+            );
+        let mut entries = PoFile::parse(&after).unwrap();
+        for entry in &mut entries.entries {
+            entry.line = 0;
+        }
+        for entry in &mut po.entries {
+            entry.line = 0;
+        }
+        entries.entries.sort_by(|a, b| a.id.cmp(&b.id));
+        po.entries.sort_by(|a, b| a.id.cmp(&b.id));
+        assert_eq!(po.entries, entries.entries);
+        assert_eq!(po.header, entries.header);
+    }
+
+    #[test]
+    fn a_renamed_argument_is_renamed_in_every_form() {
+        let mut old = translated("{n} row", "{n} röð");
+        old.plural = Some("{n} rows".to_owned());
+        // Ljós cannot read the last, which it does not show either.
+        old.plural_forms = vec!["{n} raðir".to_owned(), "{n raðir".to_owned()];
+        let mut po = file(vec![old]);
+        po.merge([found("{count} row", None, "Main.ljos:3")]);
+        let now = &po.entries[0];
+        assert_eq!(now.translation, "{count} röð");
+        assert_eq!(now.plural.as_deref(), Some("{count} rows"));
+        assert_eq!(now.plural_forms, ["{count} raðir", "{n raðir"]);
+    }
+
+    #[test]
+    fn a_header_keeps_its_fields_where_they_are() {
+        let header = |text: &str, language| {
+            let fields: String = text
+                .lines()
+                .map(|line| format!("\"{line}\\n\"\n"))
+                .collect();
+            let po = PoFile::parse(&format!("msgid \"\"\nmsgstr \"\"\n{fields}")).unwrap();
+            PoFile::parse(&po.write(language))
+                .unwrap()
+                .header
+                .translation
+        };
+        // What the file is written in is Ljós's to say, and what is missing
+        // goes where Ljós writes it, beside what is there.
+        assert_eq!(
+            header(
+                "Last-Translator: A\nlanguage: de\ncontent-type: text/plain; charset=ISO-8859-1\nX-Mine: a: b",
+                Some("is")
+            ),
+            "Last-Translator: A\nLanguage: is\nMIME-Version: 1.0\n\
+             Content-Type: text/plain; charset=UTF-8\n\
+             Content-Transfer-Encoding: 8bit\nX-Mine: a: b\n\
+             X-Generator: ljos i18n extract\n"
+        );
+        // A template says no language, but may leave room for one.
+        let template = |text: &str| header(text, None).contains("Language:");
+        assert!(!template("Language: is"));
+        assert!(template("Language: "));
+    }
+
+    #[test]
+    fn a_blank_line_ends_no_entry() {
+        // As gettext reads it: a note above a blank line is of the message
+        // below it, and only an entry's keywords make it one.
+        let text = "msgid \"\"\nmsgstr \"Language: is\\n\"\n\n# Ask Jón\n\n#. The menu\n\
+            msgid \"Open\"\n\nmsgstr \"Opna\"\n\n# The end\n";
+        let po = PoFile::parse(text).unwrap();
+        assert_eq!(po.language.as_deref(), Some("is"));
+        let [open] = po.entries.as_slice() else {
+            panic!("{:?}", po.entries);
+        };
+        assert_eq!(open.translation, "Opna");
+        assert_eq!(open.translator_comments, ["Ask Jón"]);
+        assert_eq!(open.comments, ["The menu"]);
+    }
+
+    #[test]
+    fn a_plural_form_left_out_is_an_error() {
+        let error =
+            PoFile::parse("msgid \"a\"\nmsgid_plural \"b\"\nmsgstr[0] \"x\"\nmsgstr[2] \"y\"\n")
+                .unwrap_err();
+        assert_eq!(error.line, 4);
+    }
+
     #[test]
     fn a_default_of_many_lines_reads_back_whole() {
         for default in ["First\nSecond", "First\n\nThird", "Last line\n"] {
-            let po = PoFile {
-                language: None,
-                entries: vec![PoEntry {
-                    id: "greeting".into(),
-                    explicit_id: true,
-                    default: Some(default.into()),
-                    ..PoEntry::default()
-                }],
-            };
+            let po = file(vec![PoEntry {
+                id: "greeting".into(),
+                explicit_id: true,
+                default: Some(default.into()),
+                ..PoEntry::default()
+            }]);
             let read = PoFile::parse(&po.write(Some("is"))).unwrap();
             assert_eq!(read.entries[0].default.as_deref(), Some(default));
         }
@@ -879,10 +1157,7 @@ msgstr "Tvær\nlínur"
             id: "Open".into(),
             ..PoEntry::default()
         };
-        let po = PoFile {
-            language: None,
-            entries: vec![entry(Some("menu")), entry(None), entry(Some("file"))],
-        };
+        let po = file(vec![entry(Some("menu")), entry(None), entry(Some("file"))]);
         let written = po.write(Some("en"));
         let file = written.find("\"file\"").unwrap();
         let menu = written.find("\"menu\"").unwrap();

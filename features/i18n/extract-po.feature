@@ -11,6 +11,8 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
   with where it is used, its context and the note its author left.
   Extracting again keeps every translation, and keeps a translated message
   that left the sources as obsolete, so nothing a translator did is lost.
+  The file is the translator's too: what their tools write in it that Ljós
+  has no use for, the header's fields and gettext's plural forms, comes back.
 
   Background:
     Given the file "Main.ljos":
@@ -120,6 +122,225 @@ Feature: ljos i18n extract writes the messages to a PO catalogue
 
       #~ msgid "Save"
       #~ msgstr "Vista"
+      """
+
+  Scenario: What a translator's tools wrote in the header comes back
+    Ljós sets the language and the character set, which say what it writes,
+    and adds what its own header has. The rest is the translator's.
+    Given the file "is.po":
+      """po
+      # Icelandic translation of the app.
+      #
+      # Copyright (C) 2026 The translators
+      msgid ""
+      msgstr ""
+      "Project-Id-Version: app 1.2\n"
+      "PO-Revision-Date: 2026-12-01 10:00+0000\n"
+      "Last-Translator: A Translator\n"
+      "Language-Team: Icelandic\n"
+      "Language: is\n"
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Plural-Forms: nplurals=2; plural=(n%10!=1 || n%100==11);\n"
+
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the file "is.po" is:
+      """po
+      # Icelandic translation of the app.
+      #
+      # Copyright (C) 2026 The translators
+      msgid ""
+      msgstr ""
+      "Project-Id-Version: app 1.2\n"
+      "PO-Revision-Date: 2026-12-01 10:00+0000\n"
+      "Last-Translator: A Translator\n"
+      "Language-Team: Icelandic\n"
+      "Language: is\n"
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Plural-Forms: nplurals=2; plural=(n%10!=1 || n%100==11);\n"
+      "X-Generator: ljos i18n extract\n"
+
+      #: Main.ljos:5
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+
+      #. The File menu
+      #: Main.ljos:6
+      msgctxt "menu"
+      msgid "Open"
+      msgstr ""
+      """
+    When the author runs "ljos i18n extract . -o is.po --check"
+    Then the command exits with status 0
+
+  Scenario: The plural forms of gettext's messages come back
+    Whether the message is in the sources or left them.
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item { property string rows: t`%d row` }
+      """
+    And the file "is.po":
+      """po
+      msgid "%d file"
+      msgid_plural "%d files"
+      msgstr[0] "%d skrá"
+      msgstr[1] "%d skrár"
+
+      #, c-format
+      msgid "%d row"
+      msgid_plural "%d rows"
+      msgstr[0] "%d röð"
+      msgstr[1] "%d raðir"
+      """
+    When the author runs "ljos i18n extract . -o is.po --language is"
+    Then the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      #: Main.ljos:3
+      #, c-format
+      msgid "%d row"
+      msgid_plural "%d rows"
+      msgstr[0] "%d röð"
+      msgstr[1] "%d raðir"
+
+      #~ msgid "%d file"
+      #~ msgid_plural "%d files"
+      #~ msgstr[0] "%d skrá"
+      #~ msgstr[1] "%d skrár"
+      """
+    When the author runs "ljos i18n extract . -o is.po --check"
+    Then the command exits with status 0
+
+  Scenario: The words a fuzzy translation was made for come back
+    Given the file "Main.ljos":
+      """ljos
+      import Ljos.Ui
+      import Ljos.Core
+      Item { property string rows: t`%d row` }
+      """
+    And the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      #, fuzzy, c-format
+      #| msgid "%d line"
+      msgid "%d row"
+      msgid_plural "%d rows"
+      msgstr[0] "%d röð"
+      msgstr[1] "%d raðir"
+
+      #, fuzzy
+      #~| msgid "%d paged"
+      #~ msgid "%d page"
+      #~ msgid_plural "%d pages"
+      #~ msgstr[0] "%d síða"
+      #~ msgstr[1] "%d síður"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      #: Main.ljos:3
+      #, fuzzy, c-format
+      #| msgid "%d line"
+      msgid "%d row"
+      msgid_plural "%d rows"
+      msgstr[0] "%d röð"
+      msgstr[1] "%d raðir"
+
+      #, fuzzy
+      #~| msgid "%d paged"
+      #~ msgid "%d page"
+      #~ msgid_plural "%d pages"
+      #~ msgstr[0] "%d síða"
+      #~ msgstr[1] "%d síður"
+      """
+    When the author runs "ljos i18n extract . -o is.po --check"
+    Then the command exits with status 0
+
+  Scenario: A blank line in a catalogue ends no message, as gettext reads it
+    Given the file "is.po":
+      """po
+      msgid ""
+      msgstr ""
+      "Language: is\n"
+
+      # Ask before changing this one
+
+      msgid "Hello {name}"
+
+      msgstr "Halló {name}"
+
+      # The end of the file
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command prints:
+      """
+      is.po: 2 messages, 1 new, 1 translated, 0 obsolete
+      """
+    And the file "is.po" is:
+      """po
+      msgid ""
+      msgstr ""
+      "MIME-Version: 1.0\n"
+      "Content-Type: text/plain; charset=UTF-8\n"
+      "Content-Transfer-Encoding: 8bit\n"
+      "Language: is\n"
+      "X-Generator: ljos i18n extract\n"
+
+      # Ask before changing this one
+      #: Main.ljos:5
+      msgid "Hello {name}"
+      msgstr "Halló {name}"
+
+      #. The File menu
+      #: Main.ljos:6
+      msgctxt "menu"
+      msgid "Open"
+      msgstr ""
+      """
+
+  Scenario: A catalogue that leaves out a plural form is not written over
+    Given the file "is.po":
+      """po
+      msgid "%d file"
+      msgid_plural "%d files"
+      msgstr[0] "%d skrá"
+      msgstr[2] "%d skrár"
+      """
+    When the author runs "ljos i18n extract . -o is.po"
+    Then the command exits with status 1
+    And the command's output mentions "`msgstr[2]` is not the next plural form"
+    And the file "is.po" is:
+      """po
+      msgid "%d file"
+      msgid_plural "%d files"
+      msgstr[0] "%d skrá"
+      msgstr[2] "%d skrár"
       """
 
   Scenario: A renamed placeholder keeps its translation, and extracting says so

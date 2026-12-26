@@ -192,7 +192,7 @@ impl Extract {
             // translations, and so nothing obsolete.
             after.entries.retain(|entry| !entry.obsolete);
             for entry in &mut after.entries {
-                entry.translation.clear();
+                entry.untranslate();
             }
             None
         } else {

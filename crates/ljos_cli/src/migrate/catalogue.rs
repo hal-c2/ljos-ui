@@ -402,9 +402,9 @@ impl Catalogue {
     }
 
     /// The `.po` file of the calls of the files written as Ljós's, put over
-    /// what `xx.po` holds already: an entry of the same context and id is
-    /// replaced (`kept` kept the files that would change its translation),
-    /// the others stay.
+    /// what `xx.po` holds already: an entry of the same context and id takes
+    /// the translation (`kept` kept the files that would change one), the
+    /// others stay.
     pub(super) fn po(&self, lowering: &Lowering, shown: &BTreeMap<String, &PathBuf>) -> String {
         let mut po = self.po.clone();
         let mut written: BTreeMap<Key, PoEntry> = BTreeMap::new();
@@ -416,8 +416,12 @@ impl Catalogue {
                     .or_insert(entry);
             }
         }
-        po.entries
-            .retain(|e| !written.contains_key(&(e.context.clone(), e.id.clone())));
+        for old in std::mem::take(&mut po.entries) {
+            match written.get_mut(&(old.context.clone(), old.id.clone())) {
+                Some(entry) => entry.replace(old),
+                None => po.entries.push(old),
+            }
+        }
         po.entries.extend(written.into_values());
         po.write(Some(&self.language))
     }
