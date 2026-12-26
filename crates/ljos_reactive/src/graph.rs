@@ -337,6 +337,16 @@ impl<V> Prop<V> {
             .is_some_and(|over| over.cover || over.hold)
     }
 
+    /// The override `id`, where its owner will let go of it and someone
+    /// took the property after that: a write goes to theirs now.
+    fn taken_after(&mut self, id: OverrideId) -> Option<&mut Over<V>> {
+        let idx = self.overrides.position(id)?;
+        let taken = self.written_at().is_some_and(|at| at > idx);
+        self.overrides
+            .get_mut(idx)
+            .filter(|over| taken && over.giver != Giver::Any)
+    }
+
     /// The layer at a place among the overrides, the base for `None`.
     fn layer(&self, at: Option<usize>) -> &Layer<V> {
         at.map_or(&self.base, |idx| &self.overrides[idx].layer)
@@ -2632,6 +2642,20 @@ impl<V: Clone + 'static> Graph<V> {
             let Kind::Property(p) = &mut node.kind else {
                 unreachable!()
             };
+            // Of several that hold a property the last to write counts: an
+            // owner that will let go writes over whoever took it later,
+            // and its own layer keeps what comes back when that one goes.
+            let how = match how {
+                WriteKind::Override(id) => match p.taken_after(id) {
+                    Some(over) => {
+                        over.giver = Giver::Other;
+                        last = over.last.replace(Box::new(v.clone()));
+                        WriteKind::Imperative
+                    }
+                    None => how,
+                },
+                _ => how,
+            };
             match how {
                 WriteKind::Imperative => {
                     let (at, covered) = (p.written_at(), p.is_covered());
@@ -3366,12 +3390,18 @@ impl<V: Clone + 'static> Graph<V> {
     /// give, since it does not run while it is covered. Over a cover or a
     /// hold the property is not the layer's to leave anything on. Returns
     /// whether anything was left, and where.
+    ///
+    /// An owner that wrote over a later one's value, which still stands,
+    /// brings back what it took over in its place.
     pub fn let_go_override(
         &self,
         n: NodeId,
         id: OverrideId,
         mode: RestoreMode,
     ) -> Result<Leftover, ReactiveError> {
+        if let Some(raised) = self.raise_what_is_beneath(n, id, mode)? {
+            return Ok(raised);
+        }
         // A binding given over the owner's value is compared by what it
         // gives, which it may not have worked out yet.
         if self.is_bound_over_a_value(n, id)? {
@@ -3437,6 +3467,85 @@ impl<V: Clone + 'static> Graph<V> {
         drop(old);
         self.flush_if_idle();
         Ok(Leftover::Left(under))
+    }
+
+    /// Takes off the override `id` whose owner's value stands on one taken
+    /// later ([`Graph::let_go_override`]). What `id` covered goes in that
+    /// value's place, and what `id` had is what the later one gives back.
+    /// `None`, with nothing changed, where that is not so.
+    fn raise_what_is_beneath(
+        &self,
+        n: NodeId,
+        id: OverrideId,
+        mode: RestoreMode,
+    ) -> Result<Option<Leftover>, ReactiveError> {
+        let (raised, old) = {
+            let mut g = self.inner.borrow_mut();
+            let i = &mut *g;
+            let was = provenance_in(i, n);
+            let eq = i.options.equals;
+            let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
+            let Kind::Property(p) = &mut node.kind else {
+                return Err(ReactiveError::NotAProperty(n));
+            };
+            let idx = p
+                .overrides
+                .position(id)
+                .ok_or(ReactiveError::UnknownOverride(n, id))?;
+            let Some(at) = p.written_at().filter(|at| *at > idx) else {
+                return Ok(None);
+            };
+            let covered = p.is_covered();
+            let stands = match &p.overrides[at].content {
+                Content::Value(saved) => saved.as_ref().or(node.value.as_ref()),
+                Content::Binding(_) => None,
+            };
+            let over = &p.overrides[idx];
+            let last = over.last.as_deref();
+            let beneath = idx.checked_sub(1);
+            let below = p.layer(beneath);
+            if !last.zip(stands).is_some_and(|(last, now)| eq(last, now))
+                || !mode.restores(matches!(below.content, Content::Binding(_)))
+                || below.cover
+                || below.hold
+            {
+                return Ok(None);
+            }
+            let removed = p.overrides.remove(idx);
+            let at = at - 1;
+            let from = beneath.map(|idx| p.overrides[idx].id);
+            let to = p.overrides[at].id;
+            if let Some(idx) = beneath {
+                p.overrides[idx].given_over(None);
+            }
+            let below = p.layer_mut(beneath);
+            let content = core::mem::replace(&mut below.content, removed.layer.content);
+            let provenance = core::mem::replace(&mut below.provenance, removed.layer.provenance);
+            let following = core::mem::replace(&mut below.following, removed.layer.following);
+            let above = &mut p.overrides[at].layer;
+            above.provenance = provenance;
+            above.following = following;
+            let old = core::mem::replace(&mut above.content, content);
+            if !covered {
+                p.animated = false;
+                match &mut p.overrides[at].layer.content {
+                    Content::Binding(_) => i.make_bound_dirty(n),
+                    Content::Value(saved) => {
+                        let v = saved.take();
+                        i.make_plain(n);
+                        if let Some(v) = v {
+                            i.set_value(n, v);
+                        }
+                    }
+                }
+            }
+            i.tell_if_set(n, was);
+            (Leftover::Raised { from, to }, (old, removed.last))
+        };
+        // Outside the borrow: dropping a value may run the embedder's code.
+        drop(old);
+        self.flush_if_idle();
+        Ok(Some(raised))
     }
 
     /// Whether the override `id` is on top with a binding someone gave over

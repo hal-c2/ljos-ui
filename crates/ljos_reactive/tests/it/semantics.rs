@@ -1408,6 +1408,56 @@ fn writes_while_overridden() {
     assert_eq!(g.get(x), 7);
 }
 
+/// An owner that will let go writes over whoever took the property later,
+/// and lets go of what it last gave wherever that stands.
+#[test]
+fn of_several_owners_the_last_to_write_counts() {
+    let g = Graph::new();
+    let r = g.root();
+    let own = g.property(r, 5).unwrap();
+    let push = |x, v| {
+        g.push_override_to_let_go(x, OverrideValue::Value(v))
+            .unwrap()
+    };
+
+    // The later goes first: what the first wrote stays, and is its own.
+    let x = g.binding(r, 0, move |g| g.get(own)).unwrap();
+    let (a, b) = (push(x, 10), push(x, 20));
+    g.write(x, 12, WriteKind::Override(a)).unwrap();
+    assert_eq!(g.get(x), 12);
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!(g.get(x), 12);
+    g.write(x, 13, WriteKind::Override(a)).unwrap();
+    assert_eq!(g.get(x), 13);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!((g.get(x), g.is_bound(x)), (5, true));
+
+    // The first goes first: its value goes with it, the other still holds.
+    let (a, b) = (push(x, 10), push(x, 20));
+    g.write(x, 12, WriteKind::Override(a)).unwrap();
+    assert_eq!(
+        g.let_go_override(x, a, LET_GO),
+        Ok(Leftover::Raised { from: None, to: b })
+    );
+    g.set(own, 6);
+    assert_eq!(g.get(x), 6);
+    g.write(x, 22, WriteKind::Override(b)).unwrap();
+    assert_eq!(g.get(x), 22);
+    g.let_go_override(x, b, LET_GO).unwrap();
+    assert_eq!((g.get(x), g.is_bound(x)), (10, false));
+
+    // One that is only taken off, as a state is, gives back what it covered.
+    let x = g.binding(r, 0, move |g| g.get(own)).unwrap();
+    let a = push(x, 10);
+    let state = g.push_override(x, OverrideValue::Value(20)).unwrap();
+    g.write(x, 12, WriteKind::Override(a)).unwrap();
+    assert_eq!(g.get(x), 12);
+    g.remove_override(x, state, LET_GO).unwrap();
+    assert_eq!(g.get(x), 10);
+    g.let_go_override(x, a, LET_GO).unwrap();
+    assert_eq!((g.get(x), g.is_bound(x)), (10, false));
+}
+
 #[test]
 fn frozen_scope_defers_and_coalesces_effects() {
     let g = Graph::new();

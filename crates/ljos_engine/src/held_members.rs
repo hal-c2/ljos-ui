@@ -135,14 +135,46 @@ impl Engine {
         self.give_member(&mut whole, ty, member, v) == Ok(true)
     }
 
-    /// Whether the member is still what `held` gives, or will be when what
-    /// took it later lets go.
+    /// Whether the member is still what `held` gives.
     fn still_held(&self, held: &HeldMember) -> bool {
-        let later = self.lent_after(held.at, &held.own);
-        later.is_some_and(|own| own.borrow().is_by(&held.by))
-            || self
-                .members_on(held.at)
-                .is_some_and(|m| m.borrow().is_lent_to(&held.member, &held.by))
+        self.members_on(held.at)
+            .is_some_and(|m| m.borrow().is_lent_to(&held.member, &held.by))
+    }
+
+    /// `held` gives its member `v` though another took that later: the
+    /// last to write counts. The other gives back, if anything, the value
+    /// it took the member from. Whether there is such another.
+    fn give_over_later(&self, held: &HeldMember, value: &RefCell<Value>, v: &Value) -> bool {
+        let (obj, prop, over) = held.at;
+        let Some(later) = self.lent_after(held.at, &held.own) else {
+            return false;
+        };
+        let to_it = later.borrow().is_by(&held.by);
+        let node = self.node_if_any(obj, prop);
+        if node.and_then(|n| self.graph().written_override(n)) != over {
+            // Something else decides the whole value: it is for later.
+            if to_it {
+                value.replace(v.clone());
+            }
+            return to_it;
+        }
+        let was = value.replace(v.clone());
+        if to_it {
+            // Outside the borrow: dropping what it kept may run a type's code.
+            let kept = later.replace(Own::Given(was));
+            drop(kept);
+        }
+        let Ok(ty) = self.check_member(obj, prop, &held.member) else {
+            return true;
+        };
+        let live = self.members_on(held.at);
+        let members = live.clone().unwrap_or_else(|| {
+            let now = self.value_written_on(obj, prop);
+            Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
+        });
+        members.borrow_mut().fix(&held.member, v.clone());
+        let _ = self.members_are(held.at, members, live.is_some());
+        true
     }
 
     /// The value `held` holds its member at is `v` from now on. A member
@@ -161,6 +193,9 @@ impl Engine {
         if self.still_held(held) {
             *value.borrow_mut() = v;
             self.members_changed(obj, prop);
+            return;
+        }
+        if self.give_over_later(held, value, &v) {
             return;
         }
         let again = self.hold_member(obj, prop, &held.member, Lent::Value(v), &held.written);
@@ -192,12 +227,13 @@ impl Engine {
             return;
         };
         let last = value.map(|v| v.borrow().clone());
-        if let Some(later) = later {
-            let mut kept = later.borrow_mut();
-            if kept.is_by(&by)
-                && let Some(own) = left_with(own, mode, last)
-            {
-                *kept = own;
+        // Where it has not, the later one was written over (`give_over_later`),
+        // and what stands may be the value this one gave.
+        if let Some(later) = later
+            && later.borrow().is_by(&by)
+        {
+            if let Some(own) = left_with(own, mode, last) {
+                *later.borrow_mut() = own;
             }
             return;
         }

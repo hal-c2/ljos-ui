@@ -771,10 +771,21 @@ impl Engine {
     pub(crate) fn members_let_go(&self, at: (ObjectId, PropIndex), id: OverrideId, left: Leftover) {
         let all = self.extension::<BoundMembers>();
         let mut of = all.of.borrow_mut();
-        if let Some(members) = of.remove(&(at.0, at.1, Some(id)))
-            && let Leftover::Left(to) = left
-        {
-            of.insert((at.0, at.1, to), members);
+        let on = |layer| (at.0, at.1, layer);
+        let members = of.remove(&on(Some(id)));
+        let to = match left {
+            Leftover::Gone => return,
+            Leftover::Left(to) => to,
+            Leftover::Raised { from, to } => {
+                match of.remove(&on(from)) {
+                    Some(raised) => of.insert(on(Some(to)), raised),
+                    None => of.remove(&on(Some(to))),
+                };
+                from
+            }
+        };
+        if let Some(members) = members {
+            of.insert(on(to), members);
         }
     }
 

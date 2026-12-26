@@ -46,6 +46,12 @@ pub enum Leftover {
     /// It is now what the layer beneath holds: that override, or `None` for
     /// the property's own.
     Left(Option<OverrideId>),
+    /// It is now what the layer `from` beneath holds (`None` for the
+    /// property's own), and what was there is what `to`, taken later, holds.
+    Raised {
+        from: Option<OverrideId>,
+        to: OverrideId,
+    },
 }
 
 /// The colour of a node in the push-pull algorithm.
