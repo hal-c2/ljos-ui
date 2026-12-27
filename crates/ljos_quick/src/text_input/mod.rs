@@ -237,6 +237,25 @@ pub fn pointer_hooks() -> PointerItem {
     }
 }
 
+/// For a type that keeps a press from the hooks above until it knows what
+/// it is: the editor holds on to it against a Flickable as it would with
+/// the press its own, and says whether the press is the second of a double
+/// click, which selects while it is down.
+pub fn press_kept_back(
+    engine: &Engine,
+    obj: ljos_engine::ObjectId,
+    ev: &crate::PointerEvent,
+    at: ljos_render::kurbo::Point,
+) -> bool {
+    pointer::kept_back(engine, obj, ev, at)
+}
+
+/// The press the editor holds selects no more, wherever it goes; what it
+/// has selected stays.
+pub fn stop_selecting(engine: &Engine, obj: ljos_engine::ObjectId) {
+    pointer::stop_selecting(engine, obj);
+}
+
 /// The editor types that say themselves how large they would like to be.
 #[derive(Default)]
 struct OwnImplicitSize {

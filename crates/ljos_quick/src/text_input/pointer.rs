@@ -27,7 +27,25 @@ pub(crate) struct PointerState {
     /// the word a double click selected. `None` while it selects nothing
     /// (`selectByMouse: false`).
     anchor: Option<(usize, usize)>,
+    /// Where the press the editor holds landed.
+    from: kurbo::Point,
     how: Drag,
+}
+
+impl PointerState {
+    /// Which of the presses that came quickly one after the other in one
+    /// place a press at `at` is.
+    fn count(&self, ev: &PointerEvent, at: kurbo::Point) -> u8 {
+        match self.last {
+            Some((t, p, n))
+                if ev.time.saturating_since(t) <= DOUBLE_CLICK_INTERVAL
+                    && (at - p).hypot() <= DRAG_THRESHOLD =>
+            {
+                n + 1
+            }
+            _ => 1,
+        }
+    }
 }
 
 /// How a drag selects, measured on Qt 6.11.
@@ -45,6 +63,33 @@ enum Drag {
 
 fn at_point(st: &SharedState, at: kurbo::Point) -> usize {
     position_at(st, at, cursor_position::BETWEEN_CHARACTERS)
+}
+
+/// What [`super::press_kept_back`] says.
+pub(super) fn kept_back(
+    engine: &Engine,
+    obj: ObjectId,
+    ev: &PointerEvent,
+    at: kurbo::Point,
+) -> bool {
+    let Some(st) = ops::ready(engine, obj) else {
+        return false;
+    };
+    keep_from_flickables(engine, obj, &st, ev);
+    st.borrow().pointer.count(ev, at) == 2
+}
+
+/// A TextEdit that selects keeps the mouse's press, so a Flickable round it
+/// never takes a drag up or down the lines. A TextInput has one line: it
+/// keeps only a press that has gone sideways ([`moved`]), and a drag up or
+/// down flicks, as in Qt. A touch still flicks.
+fn keep_from_flickables(engine: &Engine, obj: ObjectId, st: &SharedState, ev: &PointerEvent) {
+    if ev.id == PointerId::default()
+        && st.borrow().multi
+        && flag(engine, obj, TextEditor::SELECT_BY_MOUSE.index)
+    {
+        flickable::keep_pointer_grab(engine, obj, true);
+    }
 }
 
 pub(super) fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) -> bool {
@@ -67,15 +112,7 @@ pub(super) fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo
         .untrack(|| engine.read(obj, TextEditor::MOUSE_SELECTION_MODE.index))
         .to_number() as i32
         == selection_mode::SELECT_WORDS;
-    let clicks = match st.borrow().pointer.last {
-        Some((t, p, n))
-            if ev.time.saturating_since(t) <= DOUBLE_CLICK_INTERVAL
-                && (at - p).hypot() <= DRAG_THRESHOLD =>
-        {
-            n + 1
-        }
-        _ => 1,
-    };
+    let clicks = st.borrow().pointer.count(ev, at);
     let double = clicks == 2;
     let triple = clicks == 3;
     let pos = at_point(&st, at);
@@ -126,21 +163,15 @@ pub(super) fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo
             // A fourth press starts over.
             last: (!triple).then_some((ev.time, at, clicks)),
             anchor: selects.then_some(base),
+            from: at,
             how,
         };
     });
-    // A TextEdit that selects keeps the mouse's press, so a Flickable
-    // round it never takes a drag up or down the lines. A TextInput has
-    // one line: a drag across it selects before the Flickable's threshold
-    // is passed sideways, and a drag up or down flicks, as in Qt. A touch
-    // still flicks.
-    if selects && st.borrow().multi && ev.id == PointerId::default() {
-        flickable::keep_pointer_grab(engine, obj, true);
-    }
+    keep_from_flickables(engine, obj, &st, ev);
     true
 }
 
-pub(super) fn moved(engine: &Engine, obj: ObjectId, _ev: &PointerEvent, at: kurbo::Point) {
+pub(super) fn moved(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) {
     let Some(st) = ops::ready(engine, obj) else {
         return;
     };
@@ -148,6 +179,13 @@ pub(super) fn moved(engine: &Engine, obj: ObjectId, _ev: &PointerEvent, at: kurb
     let Some((start, end)) = pointer.anchor else {
         return;
     };
+    // The mouse that drags across the one line of a TextInput goes on
+    // selecting, wherever it goes next: no Flickable takes it any more.
+    if ev.id == PointerId::default()
+        && (at.x - pointer.from.x).abs() > crate::system_prefs::start_drag_distance(engine)
+    {
+        flickable::keep_pointer_grab(engine, obj, true);
+    }
     let pos = if pointer.how == Drag::WordsUnder {
         let found = character_at(&st, at).and_then(|c| st.borrow().model.word_of_character(c));
         // Over a space, punctuation, past a line's end or above the text
@@ -212,6 +250,11 @@ pub(super) fn release(engine: &Engine, obj: ObjectId, _ev: &PointerEvent, at: ku
 
 pub(super) fn cancel(engine: &Engine, obj: ObjectId) {
     flickable::keep_pointer_grab(engine, obj, false);
+    stop_selecting(engine, obj);
+}
+
+/// What [`super::stop_selecting`] says.
+pub(super) fn stop_selecting(engine: &Engine, obj: ObjectId) {
     if let Some(st) = super::base::state_of(engine, obj) {
         let mut s = st.borrow_mut();
         s.pointer.anchor = None;

@@ -4,14 +4,20 @@
 //! hold they tell of.
 //!
 //! The press is the part that differs from a plain editor. A field keeps
-//! a press to itself until it knows what it is: a press that moves or
-//! ends is the editor's (it takes the keyboard, puts the cursor, selects),
-//! a press that stays for `Qt.styleHints.mousePressAndHoldInterval` is a
-//! press and hold and never reaches the editor. So a long press does not
-//! take the keyboard, which is what `features/controls/text-field.feature` shows of Qt.
-//! A move selects only once it has gone farther sideways than the drag
-//! threshold: a drag straight up or down a TextArea selects nothing,
-//! as `features/text-input/select-past-line-end.feature` shows of Qt.
+//! a press to itself until it knows what it is. One that goes farther
+//! sideways than the drag threshold is a drag and the editor's: it takes
+//! the keyboard, puts the cursor and selects. One that ends before that is
+//! a click, which the editor hears of after `released` was told. One that
+//! stays for `Qt.styleHints.mousePressAndHoldInterval`, trembling or not,
+//! is a press and hold and never reaches the editor, so a long press does
+//! not take the keyboard. A move up or down alone decides nothing: a drag
+//! straight down a TextArea selects nothing, and one on a TextField may
+//! become a Flickable's without the field having taken the keyboard. Only
+//! the second press of a double click is the editor's at once: it selects
+//! the word while the button is still down.
+//! `features/controls/text-control-press.feature` shows all this of Qt, with
+//! `text-field.feature` and `text-area.feature` beside it and
+//! `features/text-input/select-past-line-end.feature`.
 
 use std::cell::Cell;
 
@@ -33,12 +39,37 @@ use crate::util::{bind_default, check, flag, is_a, num, object, set_computed};
 /// What a field remembers of the pointer.
 #[derive(Debug, Default)]
 pub(crate) struct FieldState {
-    /// The press the field has told of and not yet given to its editor.
-    held: Cell<Option<(PointerEvent, kurbo::Point)>>,
-    /// Where the press the editor has landed, until a move has gone
-    /// sideways far enough to select.
-    still: Cell<Option<kurbo::Point>>,
+    /// The press the field has told of, until it is known to be a click, a
+    /// drag or a press and hold.
+    held: Cell<Option<Held>>,
     timer: Cell<Option<ObjectId>>,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Held {
+    ev: PointerEvent,
+    /// Where it landed, in the field.
+    at: kurbo::Point,
+    /// It is the second of a double click, which the editor was given as it
+    /// landed.
+    given: bool,
+}
+
+impl Held {
+    /// Whether the pointer at `at` has gone so far sideways that the press
+    /// is a drag.
+    fn dragged_to(&self, engine: &Engine, at: kurbo::Point) -> bool {
+        (at.x - self.at.x).abs() > ljos_quick::start_drag_distance(engine)
+    }
+
+    /// Gives the editor the press as it was when it landed: the editor
+    /// tells a double click by its time. A handler that was told of the
+    /// press may have destroyed the field.
+    fn give(&self, engine: &Engine, obj: ObjectId) {
+        if engine.is_alive(obj) {
+            (text_input::pointer_hooks().press)(engine, obj, &self.ev, self.at);
+        }
+    }
 }
 
 /// The properties the two types have under the same names.
@@ -163,15 +194,6 @@ fn tell(
     engine.destroy_now(me);
 }
 
-/// Gives the editor the press the field kept, as it was when it landed:
-/// the editor tells a double click by its time.
-fn hand_over(engine: &Engine, obj: ObjectId, st: &FieldState) -> Option<kurbo::Point> {
-    let (ev, at) = st.held.take()?;
-    ticker::stop(engine, &st.timer);
-    (text_input::pointer_hooks().press)(engine, obj, &ev, at);
-    Some(at)
-}
-
 fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) -> bool {
     if ev.button != Some(MouseButtons::LEFT) || !enabled(engine, obj) {
         return false;
@@ -179,8 +201,12 @@ fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) ->
     let Some(st) = state(engine, obj) else {
         return false;
     };
-    st.held.set(Some((*ev, at)));
-    st.still.set(Some(at));
+    let held = Held {
+        ev: *ev,
+        at,
+        given: text_input::press_kept_back(engine, obj, ev, at),
+    };
+    st.held.set(Some(held));
     ticker::start(
         engine,
         obj,
@@ -189,42 +215,41 @@ fn press(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) ->
         held_long,
     );
     tell(engine, obj, "pressed", ev, at, false);
+    // Unless the handler took the press away.
+    if held.given && st.held.get().is_some() {
+        held.give(engine, obj);
+    }
     true
 }
 
-/// The press stayed: it is a press and hold, and the editor never hears
-/// of it.
+/// The press stayed: it is a press and hold. The editor never hears of
+/// it, or no more of it when it was the second of a double click.
 fn held_long(engine: &Engine, obj: ObjectId) {
     let Some(st) = state(engine, obj) else {
         return;
     };
     ticker::stop(engine, &st.timer);
-    if let Some((ev, at)) = st.held.take() {
-        tell(engine, obj, "pressAndHold", &ev, at, true);
+    if let Some(held) = st.held.take() {
+        if held.given {
+            text_input::stop_selecting(engine, obj);
+        }
+        tell(engine, obj, "pressAndHold", &held.ev, held.at, true);
     }
-}
-
-/// The pointer has not yet gone farther sideways from the press than the
-/// drag threshold since the press landed; past it, it never is again.
-fn still(engine: &Engine, st: &FieldState, at: kurbo::Point) -> bool {
-    let threshold = ljos_quick::start_drag_distance(engine);
-    let near = st
-        .still
-        .get()
-        .is_some_and(|from| (at.x - from.x).abs() <= threshold);
-    if !near {
-        st.still.set(None);
-    }
-    near
 }
 
 fn moved(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) {
     let Some(st) = state(engine, obj) else {
         return;
     };
-    hand_over(engine, obj, &st);
-    if still(engine, &st, at) {
-        return;
+    if let Some(held) = st.held.get() {
+        if !held.dragged_to(engine, at) {
+            return;
+        }
+        st.held.set(None);
+        ticker::stop(engine, &st.timer);
+        if !held.given {
+            held.give(engine, obj);
+        }
     }
     (text_input::pointer_hooks().moved)(engine, obj, ev, at);
 }
@@ -234,20 +259,33 @@ fn release(engine: &Engine, obj: ObjectId, ev: &PointerEvent, at: kurbo::Point) 
         return;
     };
     let hooks = text_input::pointer_hooks();
-    if hand_over(engine, obj, &st).is_some() && !still(engine, &st, at) {
-        // Released somewhere else with no move in between: it selected
-        // on its way all the same.
-        (hooks.moved)(engine, obj, ev, at);
-    }
     ticker::stop(engine, &st.timer);
+    let held = st.held.take();
+    let dragged = held.is_none_or(|h| h.dragged_to(engine, at));
+    if !dragged {
+        // A click is told before it is one: `onReleased` still finds the
+        // keyboard and the cursor where they were, as on Qt.
+        tell(engine, obj, "released", ev, at, false);
+    }
+    if let Some(held) = held {
+        if !held.given {
+            held.give(engine, obj);
+        }
+        if dragged {
+            // Released somewhere else with no move in between: it selected
+            // on its way all the same.
+            (hooks.moved)(engine, obj, ev, at);
+        }
+    }
     (hooks.release)(engine, obj, ev, at);
-    tell(engine, obj, "released", ev, at, false);
+    if dragged {
+        tell(engine, obj, "released", ev, at, false);
+    }
 }
 
 fn cancel(engine: &Engine, obj: ObjectId) {
     if let Some(st) = state(engine, obj) {
         st.held.set(None);
-        st.still.set(None);
         ticker::stop(engine, &st.timer);
     }
     (text_input::pointer_hooks().cancel)(engine, obj);
