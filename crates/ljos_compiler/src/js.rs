@@ -9,7 +9,7 @@
 //! apply.
 
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -23,7 +23,7 @@ use oxc_ast::ast::{
 };
 use oxc_ast_visit::{Visit, walk};
 
-use crate::compile::CAST;
+use crate::compile::{CAST, HELD, PLACE, PLACE_OF, VALUE_AT};
 use crate::i18n::message::{self, MessageCall, MessageError};
 use oxc_parser::Parser;
 use oxc_semantic::{Scoping, SemanticBuilder};
@@ -222,6 +222,40 @@ pub(crate) enum ValueSource {
     },
 }
 
+impl ValueSource {
+    /// The edits that make `object.name` and `object[key]` the call that has
+    /// a change of the value written back there. A name's need to know what
+    /// the name is, so the caller makes those.
+    pub fn edits(&self, text: &str) -> Vec<Edit> {
+        let (object, key, end) = match self {
+            Self::Member { object, name, end } => (object, Err(name), *end),
+            Self::Element { object, key, end } => (object, Ok(key), *end),
+            Self::Free(_) | Self::Local { .. } => return Vec::new(),
+        };
+        let mut edits = vec![Edit {
+            span: Span::new(object.start, object.start),
+            text: format!("{VALUE_AT}("),
+        }];
+        match key {
+            Ok(key) => edits.extend([
+                Edit {
+                    span: Span::new(object.end, key.start),
+                    text: format!(", {}", breaks(text, object.end, key.start)),
+                },
+                Edit {
+                    span: Span::new(key.end, end),
+                    text: format!("{})", breaks(text, key.end, end)),
+                },
+            ]),
+            Err(name) => edits.push(Edit {
+                span: Span::new(object.end, end),
+                text: format!(", {name:?}{})", breaks(text, object.end, end)),
+            }),
+        }
+        edits
+    }
+}
+
 /// `p = spot` of `const p = spot`: a variable whose members the script
 /// writes, given a value read from somewhere. In Qt the variable names
 /// that place, and a write to one of its members goes back there, so the
@@ -231,40 +265,85 @@ pub(crate) enum ValueSource {
 pub(crate) struct Place {
     pub symbol: u32,
     pub name: String,
-    /// From the variable's name to where its value starts (`p = `).
+    /// From the variable's name to where the place is written (`p = `, and
+    /// `p = (` of `p = (o.font as font)`).
     pub binding: Span,
     /// Where the value is read from. A [`ValueSource::Local`] is a variable
     /// that has a place, which comes before this one in
     /// [`Analysis::places`].
     pub source: ValueSource,
-    /// Where the value starts, when it is cast (`p = o.font as font`): the
-    /// place is what the cast's value was read from.
-    pub cast: Option<u32>,
+    /// What opens around the value and is closed after it: the parentheses
+    /// it is in and the casts it is given to, outermost first.
+    pub opens: String,
 }
 
 impl Place {
-    /// What follows the place in the declaration: the variable, given what
-    /// `held`, the place kept beside it, has.
-    pub fn given(&self, held: &str) -> String {
-        match self.cast {
-            // The rest of the cast, its type, is written where it stands.
-            Some(_) => format!(", {} = {CAST}({held}.v", self.name),
-            None => format!(", {} = {held}.v", self.name),
-        }
-    }
-
-    /// Takes the start of the cast out of `edits`: [`Place::given`] writes
-    /// it past the place.
-    pub fn move_cast(&self, edits: &mut Vec<Edit>) {
-        let opens = format!("{CAST}(");
-        let start = self.cast.and_then(|at| {
+    /// Adds to `edits` those that declare the place before the variable,
+    /// which is given what the place has, in the parentheses and the casts
+    /// its value is written in. A name nothing in the script declares is
+    /// where `through` says, from where it starts: its span, what it is a
+    /// member of and what it is called there. `false` where the variable
+    /// can have no place: a name with nothing to go back through, or a place
+    /// an edit already made runs across.
+    pub fn keep(
+        &self,
+        text: &str,
+        edits: &mut Vec<Edit>,
+        placed: &HashSet<u32>,
+        through: impl FnOnce(u32) -> Option<(Span, String, String)>,
+    ) -> bool {
+        let crosses = |at: u32| {
             edits
                 .iter()
-                .position(|edit| edit.span == Span::new(at, at) && edit.text == opens)
-        });
-        if let Some(start) = start {
-            edits.remove(start);
-        }
+                .any(|edit| edit.span.start < at && edit.span.end > at)
+        };
+        let from = self.binding.start;
+        let held = format!("{}{HELD}", self.name);
+        let given = format!(", {} = {}{held}.v", self.name, self.opens);
+        let edit = |start: u32, end: u32, before: &str, after: &str| Edit {
+            span: Span::new(start, end),
+            text: format!("{before}{}{after}", breaks(text, start, end)),
+        };
+        let place = format!("{held} = {PLACE}(");
+        let made = match &self.source {
+            ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
+                edit(from, object.start, &place, ""),
+                edit(object.end, *end, &format!(", {name:?})"), &given),
+            ],
+            ValueSource::Element { object, key, end }
+                if !crosses(object.end) && !crosses(key.start) && !crosses(key.end) =>
+            {
+                vec![
+                    edit(from, object.start, &place, ""),
+                    edit(object.end, key.start, ", ", ""),
+                    edit(key.end, *end, ")", &given),
+                ]
+            }
+            // It covers the edit made for the name itself.
+            ValueSource::Free(start) => match through(*start) {
+                Some((span, object, name)) => vec![edit(
+                    from,
+                    span.end,
+                    &place,
+                    &format!("{object}, {name:?}){given}"),
+                )],
+                None => return false,
+            },
+            ValueSource::Local { span, name, symbol } if placed.contains(symbol) => vec![edit(
+                from,
+                span.end,
+                &format!("{held} = {PLACE_OF}("),
+                &format!("{name}, {name}{HELD}){given}"),
+            )],
+            _ => return false,
+        };
+        // A cast that starts where the place does is in `opens`, and the
+        // edits made for those before it are covered.
+        let cast = format!("{CAST}(");
+        let at = Span::new(self.binding.end, self.binding.end);
+        edits.retain(|edit| edit.span != at || edit.text != cast);
+        edits.extend(made);
+        true
     }
 }
 
@@ -403,10 +482,16 @@ struct Declarator {
     /// The `const` the declaration starts with.
     constant: Option<Span>,
     binding_start: u32,
-    /// Where the value is read from, and where the value starts.
-    init: Option<(ValueSource, u32)>,
-    /// The value is cast: [`Place::cast`].
-    cast: bool,
+    init: Option<Init>,
+}
+
+/// The value of a [`Declarator`].
+struct Init {
+    /// Where it is read from, and where that starts.
+    source: ValueSource,
+    start: u32,
+    /// [`Place::opens`].
+    opens: String,
 }
 
 /// The names of the functions a translatable string is marked with.
@@ -962,14 +1047,37 @@ impl Reader<'_, '_> {
             .then_some(&cast.expression)
     }
 
-    /// The value of what only TypeScript reads (`o.font as Font`, `o.font!`),
-    /// which is gone when the script runs.
+    /// The value of what only TypeScript reads (`o.font as Font`, `o.font!`,
+    /// `<Font>o.font`), which is gone when the script runs.
     fn asserted<'b, 'a>(&self, on: &'b Expression<'a>) -> Option<&'b Expression<'a>> {
         match on {
             Expression::TSAsExpression(it) if self.cast_to(it).is_none() => Some(&it.expression),
             Expression::TSSatisfiesExpression(it) => Some(&it.expression),
             Expression::TSNonNullExpression(it) => Some(&it.expression),
+            Expression::TSTypeAssertion(it) => Some(&it.expression),
             _ => None,
+        }
+    }
+
+    /// `on` as it is read, without what leaves a value the one of its place:
+    /// the parentheses around it, what only TypeScript reads and a cast to a
+    /// value type, however they are nested. Beside it is what opens around
+    /// it when the script runs, outermost first.
+    fn read_as<'b, 'a>(&self, mut on: &'b Expression<'a>) -> (&'b Expression<'a>, String) {
+        let mut opens = String::new();
+        loop {
+            on = if let Expression::ParenthesizedExpression(inner) = on {
+                opens.push('(');
+                &inner.expression
+            } else if let Some(value) = self.cast_value(on) {
+                opens.push_str(CAST);
+                opens.push('(');
+                value
+            } else if let Some(value) = self.asserted(on) {
+                value
+            } else {
+                return (on, opens);
+            };
         }
     }
 
@@ -1122,17 +1230,8 @@ impl Reader<'_, '_> {
 
     /// `on.member = v`: notes what `on` is, where a write to a value it
     /// holds could be taken back to.
-    fn written_on(&mut self, mut on: &Expression<'_>) {
-        loop {
-            on = match on {
-                Expression::ParenthesizedExpression(inner) => &inner.expression,
-                Expression::TSTypeAssertion(asserted) => &asserted.expression,
-                _ => match self.cast_value(on).or_else(|| self.asserted(on)) {
-                    Some(value) => value,
-                    None => break,
-                },
-            };
-        }
+    fn written_on(&mut self, on: &Expression<'_>) {
+        let (on, _) = self.read_as(on);
         if on.span().start < self.offset {
             return;
         }
@@ -1261,12 +1360,12 @@ impl Reader<'_, '_> {
             .scoping
             .get_resolved_references(only.symbol)
             .any(|r| r.is_write());
-        let (false, Some((source, start))) = (assigned, &only.init) else {
+        let (false, Some(init)) = (assigned, &only.init) else {
             return false;
         };
         if let ValueSource::Local {
             name: from, symbol, ..
-        } = source
+        } = &init.source
         {
             // One declared further down has nothing yet where this one is
             // given it, and two could be given each other.
@@ -1278,9 +1377,9 @@ impl Reader<'_, '_> {
         places.push(Place {
             symbol,
             name: name.to_owned(),
-            binding: Span::new(only.binding_start, *start),
-            source: source.clone(),
-            cast: only.cast.then_some(*start),
+            binding: Span::new(only.binding_start, init.start),
+            source: init.source.clone(),
+            opens: init.opens.clone(),
         });
         true
     }
@@ -1598,18 +1697,19 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
                 let Some(symbol) = id.symbol_id.get() else {
                     continue;
                 };
-                let cast = d.init.as_ref().and_then(|init| self.cast_value(init));
-                let asserted = d.init.as_ref().and_then(|init| self.asserted(init));
-                let init = cast.or(asserted).or(d.init.as_ref()).and_then(|init| {
-                    let source = self.place_of(init)?;
-                    Some((source, init.span().start - self.offset))
+                let init = d.init.as_ref().and_then(|init| {
+                    let (value, opens) = self.read_as(init);
+                    Some(Init {
+                        source: self.place_of(value)?,
+                        start: value.span().start - self.offset,
+                        opens,
+                    })
                 });
                 self.declarators.push(Declarator {
                     symbol,
                     constant,
                     binding_start: id.span.start - self.offset,
                     init,
-                    cast: cast.is_some(),
                 });
             }
         }
@@ -2347,7 +2447,8 @@ mod tests {
     fn a_member_written_through_a_cast_is_of_the_value_the_cast_was_given() {
         let written = |text: &str| {
             let analysis = analyze_with(text, Form::Statement, &[], &[], As::Cast).unwrap();
-            let places: Vec<Option<u32>> = analysis.places.iter().map(|place| place.cast).collect();
+            let places = analysis.places.iter();
+            let places: Vec<String> = places.map(|place| place.opens.clone()).collect();
             (analysis.member_writes, places)
         };
         let (on, _) = written("{ ((o.font) as Q.font).bold = true }");
@@ -2356,9 +2457,9 @@ mod tests {
         };
         assert_eq!((name.as_str(), *end), ("font", 10));
         let (_, places) = written("{ const f = o.font as font; f.bold = true }");
-        assert_eq!(places, [Some(12)]);
+        assert_eq!(places, ["__ljos_as("]);
         let (_, places) = written("{ const f = o.font; f.bold = true }");
-        assert_eq!(places, [None]);
+        assert_eq!(places, [""]);
         // An object's cast is no place, and what it gives has its own members.
         let (on, places) =
             written("{ (o.child as Item).x = 1; const c = o.child as Item; c.y = 2 }");
@@ -2675,8 +2776,91 @@ mod tests {
         // What the first one holds is its own, was replaced, or is not
         // there yet.
         assert!(places("{ const p = f(); const q = p; q.x = 1 }").is_empty());
+        assert!(places("{ const p = (f())!; p.x = 1 }").is_empty());
         assert!(places("{ let p = a.b; p = c; const q = p; q.x = 1 }").is_empty());
         assert!(places("{ var q = p; var p = q; q.x = 1; p.x = 1 }").is_empty());
+    }
+
+    #[test]
+    fn a_member_write_keeps_the_lines_it_is_written_over() {
+        for (write, made) in [
+            ("a.b.x = 5", r#"__ljos_at(a, "b").x = 5"#),
+            ("a\n.b\n.x = 5", "__ljos_at(a, \"b\"\n)\n.x = 5"),
+            ("a /* 1\n2 */ . b.x = 5", "__ljos_at(a, \"b\"\n).x = 5"),
+            ("a[k].x = 5", "__ljos_at(a, k).x = 5"),
+            ("a[\nk\n]\n.x = 5", "__ljos_at(a, \nk\n)\n.x = 5"),
+        ] {
+            let analysis = analyze_with(write, Form::Statement, &[], &[], As::Cast).unwrap();
+            let [source] = &analysis.member_writes[..] else {
+                panic!("{write}: {:?}", analysis.member_writes);
+            };
+            let made = made.replace("__ljos_at", VALUE_AT);
+            assert_eq!(apply(write, &source.edits(write)), made, "{write}");
+        }
+    }
+
+    #[test]
+    fn a_variable_keeps_the_place_its_value_is_read_from_however_it_is_written() {
+        // The script's text once the place is kept, `d` being a member of `S`.
+        let kept = |init: &str| {
+            let text = format!("{{ let p = {init}; p.x = 5 }}");
+            let analysis = analyze_with(&text, Form::Statement, &[], &[], As::Cast).unwrap();
+            let [place] = &analysis.places[..] else {
+                panic!("{init}: {:?}", analysis.places);
+            };
+            let mut edits = analysis.edits.clone();
+            edits.extend(analysis.casts.iter().flat_map(|cast| cast.edits(&text)));
+            assert!(place.keep(&text, &mut edits, &HashSet::new(), |start| {
+                let span = Span::new(start, start + 1);
+                Some((span, "S".to_owned(), "d".to_owned()))
+            }));
+            let made = apply(&text, &edits);
+            let made = made.strip_prefix("{ let p$ljos = __ljos_place(");
+            let made = made.and_then(|made| made.strip_suffix("; p.x = 5 }"));
+            made.expect(init).to_owned()
+        };
+        for (init, made) in [
+            ("a.b", r#"a, "b"), p = p$ljos.v"#),
+            ("(a.b)", r#"a, "b"), p = (p$ljos.v)"#),
+            ("((a.b))", r#"a, "b"), p = ((p$ljos.v))"#),
+            ("(a).b", r#"(a), "b"), p = p$ljos.v"#),
+            ("(a[k])", r#"a, k), p = (p$ljos.v)"#),
+            ("(d)", r#"S, "d"), p = (p$ljos.v)"#),
+            // What only TypeScript reads.
+            ("a.b!", r#"a, "b"), p = p$ljos.v"#),
+            ("a.b satisfies point", r#"a, "b"), p = p$ljos.v"#),
+            ("(a.b satisfies point)", r#"a, "b"), p = (p$ljos.v)"#),
+            ("(a.b)!", r#"a, "b"), p = (p$ljos.v)"#),
+            ("((a.b!) satisfies point)!", r#"a, "b"), p = ((p$ljos.v))"#),
+            ("<point>a.b", r#"a, "b"), p = p$ljos.v"#),
+            ("<point>(a[k])", r#"a, k), p = (p$ljos.v)"#),
+            ("(a.b as point[])", r#"a, "b"), p = (p$ljos.v)"#),
+            // A cast the running program makes.
+            ("a.b as point", r#"a, "b"), p = __ljos_as(p$ljos.v, point)"#),
+            (
+                "(a.b as point)",
+                r#"a, "b"), p = (__ljos_as(p$ljos.v, point))"#,
+            ),
+            (
+                "(a.b) as point",
+                r#"a, "b"), p = __ljos_as((p$ljos.v), point)"#,
+            ),
+            (
+                "(d as point)!",
+                r#"S, "d"), p = (__ljos_as(p$ljos.v, point))"#,
+            ),
+            (
+                "(a.b as point) as Q.point",
+                r#"a, "b"), p = __ljos_as((__ljos_as(p$ljos.v, point)), Q.point)"#,
+            ),
+            // What comes after it stays on its line.
+            ("(\n a.b\n)", "\na, \"b\"), p = (p$ljos.v\n)"),
+            ("(a\n .b)", "a, \"b\")\n, p = (p$ljos.v)"),
+            ("(a[\nk\n])", "a, \nk)\n, p = (p$ljos.v)"),
+            ("( // d\n d)", "\nS, \"d\"), p = (p$ljos.v)"),
+        ] {
+            assert_eq!(kept(init), made, "{init}");
+        }
     }
 
     #[test]

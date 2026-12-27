@@ -28,7 +28,10 @@ Feature: Writing a member of a value through a type assertion
     Then the property "out" of "root" is "true,24"
 
     Examples:
-      | text                        | write                                                             |
-      | an assertion                | (label.font satisfies font).italic = true                         |
-      | a variable given one        | const f = label.font satisfies font; f.italic = true              |
-      | a second variable given one | const f = label.font; const g = f satisfies font; g.italic = true |
+      | text                        | write                                                                   |
+      | an assertion                | (label.font satisfies font).italic = true                               |
+      | a variable given one        | const f = label.font satisfies font; f.italic = true                    |
+      | a second variable given one | const f = label.font; const g = f satisfies font; g.italic = true       |
+      | one in parentheses          | const f = (label.font satisfies font); f.italic = true                  |
+      | one of a value in some      | const f = (label.font) satisfies font; f.italic = true                  |
+      | one of another              | const f = ((label.font satisfies font) satisfies font); f.italic = true |
