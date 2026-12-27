@@ -1065,7 +1065,7 @@ Item {
     // The overlay is in the window's items, not the top item's.
     let window = find(&e, root, "window");
     let content = e.read_by_name(window, "contentItem").as_object();
-    assert!(content.is_some_and(|c| c != overlay));
+    assert!(content.is_some_and(|c| c != overlay && c != window));
     assert_eq!(e.read_by_name(overlay, "parent").as_object(), content);
     assert_eq!(ljos_quick::layer_of(&e, root), None);
     assert_eq!(warnings(&e), Vec::<String>::new(), "while made");
