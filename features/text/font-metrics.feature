@@ -114,6 +114,67 @@ Feature: FontMetrics
       Then the property "nothing.width" of "root" is 0
       And the property "nothing.height" of "root" is 0
 
+  # LjosEvenTest and LjosTallTest (features/text/fonts, made by
+  # make-symbols-test.py there) have two symbols and no letter, not even the x.
+  Rule: A font without letters is measured by its own numbers
+
+    Background:
+      Given the font file "LjosEvenTest-Regular.ttf"
+      And the font file "LjosTallTest-Regular.ttf"
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property string sym: String.fromCharCode(0xF8F0)
+          property rect evenSymbol: even.boundingRect(sym)
+          property rect tallSymbol: tall.boundingRect(sym)
+          property rect tallLetters: tall.boundingRect("abc")
+          property rect tallMixed: tall.boundingRect(sym + "abc")
+          property bool lettersAreLower: tallLetters.height < 80
+          FontLoader { source: "LjosEvenTest-Regular.ttf" }
+          FontLoader { source: "LjosTallTest-Regular.ttf" }
+          FontMetrics { id: even; objectName: "Even"; font { family: "Ljos Even Test"; pixelSize: 40 } }
+          FontMetrics { id: tall; objectName: "Tall"; font { family: "Ljos Tall Test"; pixelSize: 40 } }
+        }
+        """
+      When 100 milliseconds pass
+
+    Scenario Outline: The <property> of <font> is <value>
+      Then the property "<property>" of "<font>" is <value>
+
+      Examples:
+        | font | property              | value |
+        | Even | ascent                | 32    |
+        | Even | descent               | 8     |
+        | Even | height                | 40    |
+        | Even | lineSpacing           | 40    |
+        | Even | averageCharacterWidth | 24    |
+        | Even | maximumCharacterWidth | 24    |
+        | Even | xHeight               | 20    |
+        | Even | underlinePosition     | 4     |
+        | Even | overlinePosition      | 33    |
+        | Even | lineWidth             | 2     |
+        | Tall | ascent                | 80    |
+        | Tall | descent               | 40    |
+        | Tall | height                | 120   |
+
+    @api-QtQuick.FontMetrics.boundingRect
+    Scenario Outline: The box of a text is as tall as the fonts it is set in
+      Then the property "<box>.y" of "root" is <y>
+      And the property "<box>.height" of "root" is <height>
+
+      Examples:
+        | box        | y   | height |
+        | evenSymbol | -32 | 40     |
+        | tallSymbol | -80 | 120    |
+        | tallMixed  | -80 | 120    |
+
+    # The letters are set in another font, whose box is lower.
+    @api-QtQuick.FontMetrics.boundingRect
+    Scenario: Letters the font lacks do not make the box as tall as the font
+      Then the property "lettersAreLower" of "root" is true
+
   Rule: Eliding text
 
     Background:

@@ -9,8 +9,9 @@ use ljos_render::kurbo::{Rect, Vec2};
 use parley::{BaseDirection, PositionedLayoutItem};
 
 use super::{
-    BreakClass, OwnedRanged, RawLine, Shape, ShapedEntry, TextEngine, Vertical, break_lines,
-    ceil64, extract, key_hash, reported_width, shape_unbroken, snapped, snapped_widths_kept,
+    BreakClass, NamedFonts, OwnedRanged, RawLine, Shape, ShapedEntry, TextEngine, Vertical,
+    break_lines, ceil64, extract, key_hash, reported_width, shape_unbroken, snapped,
+    snapped_widths_kept,
 };
 use crate::direction::in_right_to_left_block;
 use crate::edit::{
@@ -407,7 +408,12 @@ impl TextEngine {
         let max = max_advance.filter(|w| natural > *w);
         break_lines(&mut shape, max, false);
         let known = max.is_none().then_some(&advances);
-        let lines = extract(&shape, fallback, None, ranged.objects, known);
+        let lacking = self.lacking(text, style, ranged.spans);
+        let named = NamedFonts {
+            base: fallback,
+            spans: &lacking,
+        };
+        let lines = extract(&shape, named, None, ranged.objects, known);
         let places = carets(&shape, text);
         let lines: Vec<_> = lines.into_iter().zip(places).collect();
         let entry = ParagraphEntry {
@@ -959,6 +965,11 @@ impl TextEngine {
                 }
                 (raw, natural, false)
             } else {
+                let lacking = self.lacking(text, style, ranged.spans);
+                let named = NamedFonts {
+                    base: fallback,
+                    spans: &lacking,
+                };
                 let entry = self.shaped_whole(text, style, ranged, class);
                 let ShapedEntry {
                     shape,
@@ -980,7 +991,7 @@ impl TextEngine {
                     *broken = (max_advance, false);
                 }
                 let known = (*broken == (None, false)).then_some(&*advances);
-                let lines = extract(shape, fallback, None, ranged.objects, known);
+                let lines = extract(shape, named, None, ranged.objects, known);
                 let places = carets(shape, text);
                 (
                     lines.into_iter().zip(places).collect(),

@@ -25,6 +25,10 @@ Also writes LjosLetterTest-Regular.ttf, the same characters and an "x" of
 600 units in family "Ljos Letter Test": a font of letters, for what is
 measured by them.
 
+Also writes LjosTallTest-Regular.ttf, the same characters in family "Ljos
+Tall Test" with an ascent of 2000 units and a descent of 1000: a font without
+letters whose lines are taller than those of any font a letter falls back to.
+
 Run it from this directory: `python3 make-symbols-test.py`. Only the standard
 library is used, so the file can be made again anywhere.
 """
@@ -137,7 +141,15 @@ def cmap_table(glyphs):
     return header + f4 + f12
 
 
-def build(family, advance=None, tracked=False, advances=None, glyphs=GLYPHS) -> bytes:
+def build(
+    family,
+    advance=None,
+    tracked=False,
+    advances=None,
+    glyphs=GLYPHS,
+    ascent=800,
+    descent=200,
+) -> bytes:
     # `glyphs` in the order of their code points.
     glyf = b""
     loca = [0]
@@ -161,7 +173,7 @@ def build(family, advance=None, tracked=False, advances=None, glyphs=GLYPHS) -> 
     )
     tables[b"hhea"] = struct.pack(
         ">IhhhHhhhhhhhhhhhH",
-        0x00010000, 800, -200, 0, max(advances), 0, 0, x_max,
+        0x00010000, ascent, -descent, 0, max(advances), 0, 0, x_max,
         1, 0, 0, 0, 0, 0, 0, 0, num,
     )
     tables[b"maxp"] = struct.pack(
@@ -180,7 +192,7 @@ def build(family, advance=None, tracked=False, advances=None, glyphs=GLYPHS) -> 
         ">HhHHHhhhhhhhhhhh10sIIII4sHHHhhhHHII",
         4, 600, 400, 5, 0, 650, 700, 0, 140, 650, 700, 0, 480, 50, 250, 0,
         b"\0" * 10, 0, 1 << 28, 0, 0, b"LJOS", 0x40,
-        glyphs[0][0], 0xFFFF, 800, -200, 0, 800, 200, 1, 0,
+        glyphs[0][0], 0xFFFF, ascent, -descent, 0, ascent, descent, 1, 0,
     )
     tables[b"OS/2"] += struct.pack(">hhHHH", 500, 700, 0, 0x20, 0)
 
@@ -213,3 +225,5 @@ if __name__ == "__main__":
         f.write(build("Ljos Even Test", advances=[600, 601]))
     with open("LjosLetterTest-Regular.ttf", "wb") as f:
         f.write(build("Ljos Letter Test", glyphs=[LETTER_X, *GLYPHS]))
+    with open("LjosTallTest-Regular.ttf", "wb") as f:
+        f.write(build("Ljos Tall Test", advances=[600, 601], ascent=2000, descent=1000))
