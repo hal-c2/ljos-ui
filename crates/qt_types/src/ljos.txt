@@ -7774,6 +7774,7 @@ module QtQuick
 	YAnimator QtQuick.YAnimator
 	color QtQuick.color
 	font QtQuick.font
+	matrix4x4 QtQuick.matrix4x4
 	quaternion QtQuick.quaternion
 	vector2d QtQuick.vector2d
 	vector3d QtQuick.vector3d
@@ -7837,6 +7838,35 @@ module QtQuick
 		prop x QtQml.real named
 		prop y QtQml.real named
 		prop z QtQml.real named
+	type QtQuick.matrix4x4 matrix4x4
+		is value
+		prop m11 QtQml.real named
+		prop m12 QtQml.real named
+		prop m13 QtQml.real named
+		prop m14 QtQml.real named
+		prop m21 QtQml.real named
+		prop m22 QtQml.real named
+		prop m23 QtQml.real named
+		prop m24 QtQml.real named
+		prop m31 QtQml.real named
+		prop m32 QtQml.real named
+		prop m33 QtQml.real named
+		prop m34 QtQml.real named
+		prop m41 QtQml.real named
+		prop m42 QtQml.real named
+		prop m43 QtQml.real named
+		prop m44 QtQml.real named
+		method times
+		method plus
+		method minus
+		method row
+		method column
+		method determinant
+		method inverted
+		method transposed
+		method map
+		method mapRect
+		method fuzzyEquals
 	type QtQuick.Accessible Accessible
 		attached QtQuick.AccessibleAttached
 		is uncreatable
@@ -8646,7 +8676,7 @@ module QtQuick
 		method setSource
 	type QtQuick.Matrix4x4 Matrix4x4
 		prototype QtQuick.Transform
-		prop matrix QtQml.var named
+		prop matrix QtQuick.matrix4x4 named
 		signal matrixChanged
 	type QtQuick.MouseArea MouseArea
 		prototype QtQuick.Item named
@@ -15380,7 +15410,7 @@ module QtQuick.Shapes
 		prop dashPattern QtQml.var named list
 		prop fillGradient QtQml.QtObject named pointer reset
 		prop fillItem QtQml.QtObject named pointer
-		prop fillTransform QtQml.var named
+		prop fillTransform QtQuick.matrix4x4 named
 		signal strokeColorChanged
 		signal strokeWidthChanged
 		signal fillColorChanged
@@ -17185,7 +17215,7 @@ module QtQuick3D
 		prototype QtQuick3D.Texture named
 	type QtQuick3D.CustomCamera CustomCamera
 		prototype QtQuick3D.Camera named
-		prop projection QtQml.var named
+		prop projection QtQuick.matrix4x4 named
 		signal projectionChanged
 	type QtQuick3D.CustomMaterial CustomMaterial
 		prototype QtQuick3D.Material named
@@ -17582,7 +17612,7 @@ module QtQuick3D
 		prop forward QtQuick.vector3d named readonly
 		prop up QtQuick.vector3d named readonly
 		prop right QtQuick.vector3d named readonly
-		prop sceneTransform QtQml.var named readonly
+		prop sceneTransform QtQuick.matrix4x4 named readonly
 		signal xChanged
 		signal yChanged
 		signal zChanged

@@ -2,6 +2,7 @@
 //! `FrustumCamera`) and `DebugSettings`, what a scene environment draws in
 //! place of its shading.
 
+use ljos::item::Matrix;
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
 
@@ -17,38 +18,13 @@ use crate::node::{Camera, PerspectiveCamera, SceneEnvironment};
 pub struct CustomCamera {
     #[ljos(base)]
     pub camera: Camera,
-    /// A `matrix4x4`; the identity until one is given, as in Qt.
+    /// The identity until one is given, as in Qt.
     #[ljos(notify)]
-    pub projection: Value,
+    pub projection: Matrix,
 }
 
 #[ljos_impl]
-impl CustomCamera {
-    #[ljos(on_complete)]
-    fn completed(cx: &Cx) -> Result<(), EngineError> {
-        // Made only when read, and only where QML gave no matrix: most
-        // cameras are given theirs.
-        let p = CustomCamera::PROJECTION.index;
-        let given = !matches!(
-            cx.engine.provenance(cx.this, p),
-            Some(ljos::ljos_engine::Provenance::Default) | None
-        );
-        if given {
-            return Ok(());
-        }
-        cx.engine.bind_on_read(cx.this, p, |e, obj, prop| {
-            e.bind_initial(obj, prop, identity)
-        })
-    }
-}
-
-fn identity(e: &Engine) -> Value {
-    let mut rows = [0.0; 16];
-    for i in 0..4 {
-        rows[i * 5] = 1.0;
-    }
-    ljos::item::matrix_value(e, rows)
-}
+impl CustomCamera {}
 
 /// `FrustumCamera`: a perspective camera whose near plane is bounded by
 /// `left`, `right`, `top` and `bottom`, so the view can be off centre.

@@ -21,7 +21,7 @@
 use std::sync::Arc;
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Value, WriteKind, ljos_impl,
+    Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Value, ljos_impl,
 };
 use ljos_render::kurbo::{Affine, BezPath, Cap, Join, Stroke};
 use ljos_render::{Brush, FillRule, ImageBrush, ShaderTexture};
@@ -29,6 +29,7 @@ use ljos_render::{Brush, FillRule, ImageBrush, ShaderTexture};
 use super::path::{Path, PathGeometry, geometry};
 use crate::enums::EnumTable;
 use crate::item::num;
+use crate::matrix::{Matrix, matrix_of};
 use crate::rectangle::to_rgba;
 use crate::shader_effect::Texture;
 
@@ -134,10 +135,10 @@ pub struct ShapePath {
     /// unlike `fillGradient`: it is cleared by assigning `null`.
     #[ljos(notify)]
     pub fill_item: Option<ObjectId>,
-    /// A `matrix4x4` from the fill's picture or gradient to the Shape; the
-    /// identity until one is given.
+    /// From the fill's picture or gradient to the Shape; the identity
+    /// until one is given.
     #[ljos(notify)]
-    pub fill_transform: Value,
+    pub fill_transform: Matrix,
 }
 
 impl Default for ShapePath {
@@ -156,7 +157,7 @@ impl Default for ShapePath {
             dash_pattern: vec![Value::Real(4.0), Value::Real(2.0)],
             fill_gradient: None,
             fill_item: None,
-            fill_transform: Value::Undefined,
+            fill_transform: Matrix::default(),
         }
     }
 }
@@ -166,20 +167,6 @@ impl ShapePath {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let obj = cx.this;
-        // A matrix is a script value, which a default cannot be.
-        let unset = matches!(
-            cx.engine.read(obj, ShapePath::FILL_TRANSFORM.index),
-            Value::Undefined
-        );
-        if unset && !cx.engine.is_bound(obj, ShapePath::FILL_TRANSFORM.index) {
-            let identity = crate::transform::matrix_value(cx.engine, IDENTITY);
-            cx.engine.write(
-                obj,
-                ShapePath::FILL_TRANSFORM.index,
-                identity,
-                WriteKind::Host,
-            )?;
-        }
         // Here and not where the stroke is built: once for each pattern,
         // however often it is painted.
         cx.engine.effect_in(obj, move |e| {
@@ -279,10 +266,6 @@ fn stroke_of(engine: &Engine, obj: ObjectId) -> Option<(Arc<Stroke>, Brush)> {
     Some((Arc::new(stroke), Brush::Solid(to_rgba(ink))))
 }
 
-const IDENTITY: [f64; 16] = [
-    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
-];
-
 /// What a path is filled with.
 #[derive(Clone, Debug)]
 pub(crate) enum Fill {
@@ -293,10 +276,9 @@ pub(crate) enum Fill {
 }
 
 /// The fill's transform (tracked): the plane part of its `matrix4x4`, as
-/// it maps x and y; the identity when it is not a matrix.
+/// it maps x and y; the identity when that is no such map.
 fn fill_transform(engine: &Engine, obj: ObjectId) -> Affine {
-    let v = engine.read(obj, ShapePath::FILL_TRANSFORM.index);
-    match crate::transform::matrix_of(engine, &v) {
+    match matrix_of(&engine.read(obj, ShapePath::FILL_TRANSFORM.index)) {
         Some(m) => {
             let a = Affine::new([m[0], m[4], m[1], m[5], m[3], m[7]]);
             if a.as_coeffs().iter().all(|c| c.is_finite()) {

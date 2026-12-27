@@ -129,6 +129,7 @@ impl Engine {
                 | TypeTag::Vector4d
                 | TypeTag::Quaternion
                 | TypeTag::Font
+                | TypeTag::Custom(_)
         ) || crate::group_objects::takes_objects(ty);
         // `[3]` is the number 3, and an array is nothing else here.
         if !made || (h.0.is_array() && !matches!(ty, TypeTag::Real)) {

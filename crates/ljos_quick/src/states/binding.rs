@@ -32,6 +32,7 @@ use ljos_reactive::WriteKind;
 use crate::animation::driver;
 use crate::enums::EnumTable;
 use crate::item::{init_item, is_item};
+use crate::matrix::MATRIX;
 use crate::named::{Named, type_of};
 
 use super::group::lent_of;
@@ -315,6 +316,9 @@ fn ends_own(ty: &TypeTag, v: &Value) -> bool {
         TypeTag::Vector3d => matches!(v, Value::Vector3d(_)),
         TypeTag::Vector4d => matches!(v, Value::Vector4d(_)),
         TypeTag::Quaternion => matches!(v, Value::Quaternion(_)),
+        TypeTag::Custom(name) => {
+            matches!(v, Value::Custom(c) if c.ty().name() == name.as_str())
+        }
         _ => return false,
     };
     // `undefined` and a script's own object that got here are refused.
@@ -581,18 +585,20 @@ fn given(engine: &Engine, me: ObjectId, place: &Place) -> Option<Value> {
     let ty = place.ty(engine);
     let function = engine.is_callable(&v);
     let class = engine.js_qt_class(&v);
-    let is_value = matches!(
-        ty,
-        TypeTag::Color
-            | TypeTag::Font
-            | TypeTag::Point
-            | TypeTag::Size
-            | TypeTag::Rect
-            | TypeTag::Vector2d
-            | TypeTag::Vector3d
-            | TypeTag::Vector4d
-            | TypeTag::Quaternion
-    );
+    let matrix = matches!(&ty, TypeTag::Custom(name) if name.as_str() == MATRIX.name());
+    let is_value = matrix
+        || matches!(
+            ty,
+            TypeTag::Color
+                | TypeTag::Font
+                | TypeTag::Point
+                | TypeTag::Size
+                | TypeTag::Rect
+                | TypeTag::Vector2d
+                | TypeTag::Vector3d
+                | TypeTag::Vector4d
+                | TypeTag::Quaternion
+        );
     let v = match &ty {
         // As a url the engine holds.
         TypeTag::Real | TypeTag::Bool if class == Some("QUrl") => return None,

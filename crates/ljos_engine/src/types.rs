@@ -180,6 +180,7 @@ impl TypeTag {
             TypeTag::Quaternion => "QQuaternion",
             TypeTag::Url => "QUrl",
             TypeTag::Date => "QDateTime",
+            TypeTag::Custom(name) => return crate::value_custom::class_name(name),
             _ => return self.name(),
         }
         .into()
@@ -327,6 +328,7 @@ impl TypeTag {
                 }
                 Value::Font(Arc::new(f))
             }
+            TypeTag::Custom(name) => return crate::value_custom::from_fields(name, &field),
             _ => return None,
         })
     }
@@ -570,13 +572,6 @@ impl TypeTag {
                 _ if refused_as_value(v) => return fail(),
                 _ => Value::Font(Arc::default()),
             },
-            // A `matrix4x4` is no object of the program: `Qt.matrix4x4()` makes
-            // a script's value with the members `m11` to `m44`.
-            TypeTag::Object(Some(t))
-                if t.as_str() == "matrix4x4" && matches!(v, Value::Js(_) | Value::Map(_)) =>
-            {
-                v.clone()
-            }
             TypeTag::Object(_) => match v {
                 Value::Object(_) | Value::Null => v.clone(),
                 _ => return fail(),
@@ -684,7 +679,7 @@ pub(crate) fn describe(v: &Value) -> String {
         Value::List(_) | Value::Map(_) => "QJSValue".into(),
         Value::Enum(_) => "int".into(),
         Value::Js(_) => "QJSValue".into(),
-        Value::Custom(c) => c.ty().name().into(),
+        Value::Custom(c) => c.ty().class_name().into(),
     }
 }
 

@@ -2303,7 +2303,7 @@ impl Engine {
                     let store = self.inner.store.borrow();
                     crate::engine::coerce_for(&store, None, ty, &given).is_ok()
                 };
-                // A name nothing goes by (`matrix4x4`) names no objects.
+                // A name nothing goes by names no objects.
                 let known = |name: &Atom| self.lookup_type_any(name).is_some();
                 if taken {
                     // An object by the name of a type stays that.
@@ -2409,6 +2409,7 @@ impl Engine {
                         | TypeTag::Quaternion
                         | TypeTag::Font
                         | TypeTag::Color
+                        | TypeTag::Custom(_)
                 );
                 if value_type {
                     match scope.qt_class(&r) {
@@ -2423,7 +2424,12 @@ impl Engine {
                 }
                 let made = ty.of_fields(|k| {
                     (scope.get_field(&r, k)).map_or(Value::Undefined, |v| {
-                        self.js_to_value(scope, v, &TypeTag::Var)
+                        // A module's type is told what the member is where it
+                        // is one, so that a real is what JavaScript makes a
+                        // number of; a bool it is to see as one.
+                        let member = crate::value_custom::member_type(ty, k)
+                            .filter(|_| !matches!(v, JsValue::Undefined | JsValue::Bool(_)));
+                        self.js_to_value(scope, v, &member.unwrap_or(TypeTag::Var))
                     })
                 });
                 if let Some(made) = made {

@@ -131,7 +131,7 @@ fn entry_kind(elem: &Atom) -> (Entry, TypeTag) {
         | TypeTag::Date => Entry::Typed,
         TypeTag::Object(None) => Entry::Object,
         // A type of objects by QML's own rule for their names. What is
-        // left (`matrix4x4`, an enum written `Text.WrapMode`) names values.
+        // left (an enum written `Text.WrapMode`) names values.
         TypeTag::Object(Some(ref name))
             if name.starts_with(char::is_uppercase) && !name.contains('.') =>
         {

@@ -298,6 +298,7 @@ pub use registry::{
     BlockEntry, EnumEntry, MethodEntry, ModuleDef, ModuleDump, ParamEntry, PropertyEntry,
     PropertyKind, Registry, SignalEntry, TypeDump, TypeDumpError, TypeEntry, TypeSignals, Version,
 };
+pub use role_text::double_text as number_to_shortest;
 pub use script_owned::ScriptMemory;
 pub use signal::Handler;
 pub use slow::SlowCall;

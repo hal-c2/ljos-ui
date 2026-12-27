@@ -360,6 +360,13 @@ The rest is in `git log`.
   null, text and an object with their parts, and a `list<int>` given `5` or
   `"ab"` is `[5]` or `[97, 98]`. A state given a function warns and leaves the
   property as it is.
+- A `matrix4x4` property always holds a matrix, as on Qt: the identity until it
+  is given one, `{ m14: 5 }` over the identity, or a text of sixteen numbers. A
+  number, a bool, a url and a date are refused; it held whatever object it was
+  given, and was null at first. The members are single-precision numbers, a
+  file can write them (`m.m12: 3`), `===` compares two matrices by value, and
+  `Qt.matrix4x4(1, 2)` throws. In Rust, `ShapePath::fill_transform`,
+  `Matrix4x4::matrix` and the matrices of `ljos_quick3d` are a `Matrix`.
 - Under `pragma ValueTypeBehavior: Addressable`, `"text" as int` and
   `Qt.point(1, 2) as size` make a value of the type or give null, with Qt's
   warning, and `v instanceof point` asks; under `Assertable` nothing is

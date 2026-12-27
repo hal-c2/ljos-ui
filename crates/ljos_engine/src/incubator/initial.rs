@@ -457,7 +457,8 @@ impl Engine {
             | TypeTag::Vector3d
             | TypeTag::Vector4d
             | TypeTag::Quaternion
-            | TypeTag::Font => created || incubated,
+            | TypeTag::Font
+            | TypeTag::Custom(_) => created || incubated,
             _ => false,
         };
         if !read {
@@ -656,7 +657,7 @@ impl Engine {
             Value::Js(_) if self.is_callable(v) => "JavaScript function",
             Value::Js(_) => self.js_qt_class(v).unwrap_or("QJSValue"),
             Value::List(_) | Value::Map(_) => "QJSValue",
-            Value::Custom(c) => c.ty().name(),
+            Value::Custom(c) => c.ty().class_name(),
         }
     }
 

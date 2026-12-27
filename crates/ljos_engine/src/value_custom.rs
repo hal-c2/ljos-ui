@@ -126,6 +126,17 @@ pub trait CustomType: Send + Sync + 'static {
     fn coerce(&self, _v: &Value) -> Option<Value> {
         None
     }
+    /// What a property of the type makes of a script's object, `field`
+    /// reading one of its fields, `undefined` where it has none; `None`
+    /// refuses the object.
+    fn from_fields(&self, _field: &dyn Fn(&str) -> Value) -> Option<Value> {
+        None
+    }
+    /// What an error calls the type: the C++ class Qt names where that is
+    /// not [`CustomType::name`].
+    fn class_name(&self) -> &'static str {
+        self.name()
+    }
 }
 
 fn stored_index(members: &[CustomMember], name: &str) -> Option<usize> {
@@ -311,8 +322,22 @@ pub(crate) fn coerce(name: &Atom, v: &Value) -> Option<Value> {
     let ty = find(name)?;
     match v {
         Value::Custom(c) if c.is(ty) => Some(v.clone()),
+        // The record compiled code has for a script's object.
+        Value::Map(_) => ty
+            .from_fields(&|k| v.record_member(k).unwrap_or_default())
+            .or_else(|| ty.coerce(v)),
         _ => ty.coerce(v),
     }
+}
+
+/// What the type `name` is made of an object's fields.
+pub(crate) fn from_fields(name: &Atom, field: &dyn Fn(&str) -> Value) -> Option<Value> {
+    find(name)?.from_fields(field)
+}
+
+/// What an error calls the type `name`.
+pub(crate) fn class_name(name: &Atom) -> String {
+    find(name).map_or_else(|| name.to_string(), |ty| ty.class_name().into())
 }
 
 #[cfg(feature = "js")]

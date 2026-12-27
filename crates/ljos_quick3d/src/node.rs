@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use ljos::item::Matrix;
 use ljos::item::ljos_3d::math::{Quat, Vec3};
 use ljos::item::ljos_3d::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 use ljos::ljos_engine::WriteKind;
@@ -119,9 +120,9 @@ pub struct Node {
     pub up: Vector3d,
     #[ljos(notify, readonly)]
     pub right: Vector3d,
-    /// Everything of the above as one `matrix4x4`, for a script.
+    /// Everything of the above as one matrix, for a script.
     #[ljos(notify, readonly)]
-    pub scene_transform: Value,
+    pub scene_transform: Matrix,
 }
 
 fn node_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
@@ -168,7 +169,7 @@ impl Default for Node {
                 y: 0.0,
                 z: 0.0,
             },
-            scene_transform: Value::Undefined,
+            scene_transform: Matrix::default(),
         }
     }
 }

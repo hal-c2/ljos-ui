@@ -62,6 +62,7 @@ mod ljos_layout;
 pub mod ljos_ui;
 pub mod loader;
 mod long_press;
+pub mod matrix;
 pub mod mcp;
 mod metrics;
 mod mirroring;

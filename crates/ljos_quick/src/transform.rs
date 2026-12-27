@@ -16,12 +16,13 @@
 //! y axis the parallelogram nearest the trapezoid Qt draws.
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, QtObject, Value,
-    Vector3d, Version, ljos_impl, ljos_singleton,
+    Engine, EngineError, LjosObject, LjosType, LjosValue, LogLevel, MetaRef, ObjectId, QtObject,
+    Value, Vector3d, Version, ljos_impl, ljos_singleton,
 };
 use ljos_render::kurbo::{Affine, Point};
 
 use crate::item::{Item, compose_transform, is_a, num};
+use crate::matrix::{MATRIX, Matrix, ROWS, matrix_of, matrix_value};
 
 /// What `Rotation` divides by when it says nothing else.
 pub const DEFAULT_DISTANCE_TO_PLANE: f64 = 1024.0;
@@ -277,42 +278,19 @@ pub struct Translate {
 #[ljos_impl]
 impl Translate {}
 
-/// `matrix` holds what `Qt.matrix4x4()` makes: an object with the members
-/// `m11` to `m44`, row by row; the identity until one is given, as in Qt.
+/// `matrix` is a `matrix4x4`, with the members `m11` to `m44`, row by row;
+/// the identity until one is given, as in Qt.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick", name = "Matrix4x4", extends = Transform)]
 pub struct Matrix4x4 {
     #[ljos(base)]
     pub transform: Transform,
     #[ljos(notify)]
-    pub matrix: Value,
+    pub matrix: Matrix,
 }
 
 #[ljos_impl]
-impl Matrix4x4 {
-    #[ljos(on_complete)]
-    fn completed(cx: &Cx) -> Result<(), EngineError> {
-        // Made only when read, and only where QML gave no matrix, so that
-        // a script can write one member of it.
-        let p = Matrix4x4::MATRIX.index;
-        let given = !matches!(
-            cx.engine.provenance(cx.this, p),
-            Some(ljos_engine::Provenance::Default) | None
-        );
-        if given {
-            return Ok(());
-        }
-        cx.engine.bind_on_read(cx.this, p, |e, obj, prop| {
-            e.bind_initial(obj, prop, |e| {
-                let mut rows = [0.0; 16];
-                for i in 0..4 {
-                    rows[i * 5] = 1.0;
-                }
-                matrix_value(e, rows)
-            })
-        })
-    }
-}
+impl Matrix4x4 {}
 
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick", name = "Shear", extends = Transform)]
@@ -394,27 +372,6 @@ fn about(origin: Vector3d, m: Projective) -> Projective {
         .then_after(&Projective::translate(-ox, -oy))
 }
 
-/// The members `m11`..`m44` of a matrix value; `None` when it is not one.
-pub(crate) fn matrix_of(e: &Engine, v: &Value) -> Option<[f64; 16]> {
-    let mut m = [0.0; 16];
-    match v {
-        Value::List(l) if l.len() == 16 => {
-            for (i, x) in l.iter().enumerate() {
-                m[i] = x.to_number();
-            }
-        }
-        Value::Js(_) | Value::Map(_) => {
-            for r in 0..4 {
-                for c in 0..4 {
-                    m[r * 4 + c] = e.js_member(v, &format!("m{}{}", r + 1, c + 1))?.to_number();
-                }
-            }
-        }
-        _ => return None,
-    }
-    Some(m)
-}
-
 /// The map one entry of a `transform` list makes; `None` for an object
 /// that is not a transform.
 pub fn of_transform(e: &Engine, t: ObjectId) -> Option<Projective> {
@@ -454,8 +411,7 @@ pub fn of_transform(e: &Engine, t: ObjectId) -> Option<Projective> {
         ));
     }
     if meta.inherits(Matrix4x4::static_meta()) {
-        let v = e.read(t, Matrix4x4::MATRIX.index);
-        let Some(m) = matrix_of(e, &v) else {
+        let Some(m) = matrix_of(&e.read(t, Matrix4x4::MATRIX.index)) else {
             return Some(Projective::IDENTITY);
         };
         // `(x, y, 0, 1)`: the third row and column drop out.
@@ -564,146 +520,25 @@ pub(crate) fn scene_map(e: &Engine, obj: ObjectId) -> Projective {
     t
 }
 
-/// `Qt.matrix4x4()`: what `Matrix4x4.matrix` takes. With no arguments the
-/// identity; with sixteen numbers (or an array of them) row by row. Its
-/// methods are the `matrix4x4` value type's, on a shared prototype so that
-/// the members are still just `m11` to `m44`; as in Qt, a matrix that has
-/// no inverse inverts to the identity.
-const INSTALL: &str = r#"(function () {
+/// `Qt.matrix4x4()`, given the identity: with no arguments that; with
+/// sixteen numbers, or an array of them, the matrix they are row by row.
+/// The words of its errors are Qt 6.11's, one for any other argument and
+/// one for any other count.
+const INSTALL: &str = r#"(function (identity, rows) {
   if ("matrix4x4" in Qt) return;
-  const names = [];
-  for (let r = 1; r <= 4; r++) for (let c = 1; c <= 4; c++) names.push("m" + r + c);
-  const values = (m) => names.map((n) => m[n]);
-  function minor(v, r, c) {
-    const a = [];
-    for (let i = 0; i < 4; i++) {
-      if (i === r) continue;
-      for (let j = 0; j < 4; j++) if (j !== c) a.push(v[i * 4 + j]);
-    }
-    return a[0] * (a[4] * a[8] - a[5] * a[7])
-      - a[1] * (a[3] * a[8] - a[5] * a[6])
-      + a[2] * (a[3] * a[7] - a[4] * a[6]);
-  }
-  const cofactor = (v, r, c) => ((r + c) % 2 ? -1 : 1) * minor(v, r, c);
-  const determinant = (v) => {
-    let d = 0;
-    for (let c = 0; c < 4; c++) d += v[c] * cofactor(v, 0, c);
-    return d;
-  };
-  const isVector3d = (o) => typeof o === "object" && o !== null
-    && "x" in o && "y" in o && "z" in o && !("w" in o);
-  const isVector4d = (o) => typeof o === "object" && o !== null && "w" in o;
-  const prototype = {
-    toString() {
-      return "QMatrix4x4(" + values(this).join(", ") + ")";
-    },
-    times(o) {
-      const v = values(this);
-      if (typeof o === "number") return make(v.map((x) => x * o));
-      if (isVector3d(o) || isVector4d(o)) {
-        const h = [o.x, o.y, o.z, isVector4d(o) ? o.w : 1];
-        const out = [0, 0, 0, 0];
-        for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) out[r] += v[r * 4 + c] * h[c];
-        if (isVector4d(o)) return Qt.vector4d(out[0], out[1], out[2], out[3]);
-        return Qt.vector3d(out[0] / out[3], out[1] / out[3], out[2] / out[3]);
-      }
-      const w = values(o);
-      const out = new Array(16).fill(0);
-      for (let r = 0; r < 4; r++)
-        for (let c = 0; c < 4; c++)
-          for (let k = 0; k < 4; k++) out[r * 4 + c] += v[r * 4 + k] * w[k * 4 + c];
-      return make(out);
-    },
-    plus(o) {
-      const w = values(o);
-      return make(values(this).map((x, i) => x + w[i]));
-    },
-    minus(o) {
-      const w = values(o);
-      return make(values(this).map((x, i) => x - w[i]));
-    },
-    row(i) {
-      const v = values(this);
-      return Qt.vector4d(v[i * 4], v[i * 4 + 1], v[i * 4 + 2], v[i * 4 + 3]);
-    },
-    column(i) {
-      const v = values(this);
-      return Qt.vector4d(v[i], v[4 + i], v[8 + i], v[12 + i]);
-    },
-    determinant() {
-      return determinant(values(this));
-    },
-    inverted() {
-      const v = values(this);
-      const d = determinant(v);
-      if (d === 0) return make([]);
-      const out = new Array(16);
-      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) out[c * 4 + r] = cofactor(v, r, c) / d;
-      return make(out);
-    },
-    transposed() {
-      const v = values(this);
-      const out = new Array(16);
-      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) out[c * 4 + r] = v[r * 4 + c];
-      return make(out);
-    },
-    map(p) {
-      const v = values(this);
-      const w = v[12] * p.x + v[13] * p.y + v[15];
-      return Qt.point((v[0] * p.x + v[1] * p.y + v[3]) / w, (v[4] * p.x + v[5] * p.y + v[7]) / w);
-    },
-    mapRect(r) {
-      const corners = [[r.x, r.y], [r.x + r.width, r.y], [r.x, r.y + r.height],
-        [r.x + r.width, r.y + r.height]].map(([x, y]) => this.map(Qt.point(x, y)));
-      const xs = corners.map((c) => c.x);
-      const ys = corners.map((c) => c.y);
-      const x = Math.min(...xs);
-      const y = Math.min(...ys);
-      return Qt.rect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
-    },
-    fuzzyEquals(o, epsilon) {
-      const e = epsilon === undefined ? 0.00001 : epsilon;
-      const w = values(o);
-      return values(this).every((x, i) => Math.abs(x - w[i]) <= e);
-    },
-    // `item.matrix.m13 = v`: a copy with the member changed, which the
-    // write-back assigns to the property, so that the property changes as
-    // it does for any other value type, notifying what reads it.
-    __ljos_with(member, value) {
-      const i = names.indexOf(member);
-      if (i < 0) return undefined;
-      const v = values(this);
-      v[i] = Number(value);
-      return make(v);
-    },
-  };
-  for (const name of Object.keys(prototype))
-    Object.defineProperty(prototype, name, { enumerable: false });
-  function make(v) {
-    if (v.length !== 16) v = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
-    const m = Object.create(prototype);
-    for (let i = 0; i < 16; i++) m[names[i]] = Number(v[i]);
-    return m;
-  }
+  const of = (numbers) => identity.__ljos_with(rows, numbers.map((n) => Number(n)));
   Object.defineProperty(Qt, "matrix4x4", {
     enumerable: true,
-    value: function () {
-      return make(arguments.length === 1 && Array.isArray(arguments[0])
-        ? arguments[0] : Array.prototype.slice.call(arguments));
+    value: function (...given) {
+      if (given.length === 16) return of(given);
+      if (given.length > 1) throw new Error("Too many arguments");
+      const [numbers] = given;
+      if (numbers === undefined) return identity;
+      if (Array.isArray(numbers) && numbers.length === 16) return of(Array.from(numbers));
+      throw new Error("Qt.matrix4x4(): Invalid argument: not a valid matrix4x4 values array");
     },
   });
 })"#;
-
-/// A `matrix4x4` value of the sixteen numbers `rows`, row by row, for a
-/// property a script reads as one: what `Qt.matrix4x4` makes, methods and
-/// all. Undefined before the engine's script runtime has started.
-pub fn matrix_value(e: &Engine, rows: [f64; 16]) -> Value {
-    let list = rows.iter().map(|x| Value::Real(*x)).collect();
-    e.eval_js("Qt.matrix4x4")
-        .ok()
-        .and_then(|make| e.call_js(&make, &[Value::List(std::sync::Arc::new(list))]))
-        .unwrap_or_default()
-}
 
 /// `PlanarTransform` (`QtQuick`): makers of the 2D matrices that
 /// `ShapePath.fillTransform` takes. Measured on Qt 6.12
@@ -747,16 +582,13 @@ fn optional(v: &Value) -> f64 {
 
 /// The 4×4 rows of the 2D affine map `x' = a·x + c·y + e`,
 /// `y' = b·x + d·y + f`.
-fn planar(cx: &Cx, [a, b, c, d, e, f]: [f64; 6]) -> Value {
-    matrix_value(
-        cx.engine,
-        [
-            a, c, 0.0, e, //
-            b, d, 0.0, f, //
-            0.0, 0.0, 1.0, 0.0, //
-            0.0, 0.0, 0.0, 1.0,
-        ],
-    )
+fn planar([a, b, c, d, e, f]: [f64; 6]) -> Value {
+    matrix_value([
+        a, c, 0.0, e, //
+        b, d, 0.0, f, //
+        0.0, 0.0, 1.0, 0.0, //
+        0.0, 0.0, 0.0, 1.0,
+    ])
 }
 
 /// `m` about `(ox, oy)`: moved there, applied, and moved back.
@@ -768,13 +600,12 @@ fn about_point(m: Affine, ox: f64, oy: f64) -> [f64; 6] {
 #[ljos_impl]
 impl PlanarTransform {
     #[ljos(invokable)]
-    fn identity(cx: &Cx) -> Value {
-        planar(cx, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+    fn identity() -> Value {
+        planar([1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
     }
 
     #[ljos(invokable, name = "fromAffineMatrix")]
     fn from_affine_matrix(
-        cx: &Cx,
         a: Value,
         b: Value,
         c: Value,
@@ -790,32 +621,26 @@ impl PlanarTransform {
             needed(&e, None)?,
             needed(&f, None)?,
         ];
-        Ok(planar(cx, n))
+        Ok(planar(n))
     }
 
     #[ljos(invokable, name = "fromTranslate")]
-    fn from_translate(cx: &Cx, x: Value, y: Value) -> Result<Value, EngineError> {
+    fn from_translate(x: Value, y: Value) -> Result<Value, EngineError> {
         let (x, y) = (needed(&x, None)?, needed(&y, None)?);
-        Ok(planar(cx, [1.0, 0.0, 0.0, 1.0, x, y]))
+        Ok(planar([1.0, 0.0, 0.0, 1.0, x, y]))
     }
 
     #[ljos(invokable, name = "fromScale")]
-    fn from_scale(
-        cx: &Cx,
-        sx: Value,
-        sy: Value,
-        ox: Value,
-        oy: Value,
-    ) -> Result<Value, EngineError> {
+    fn from_scale(sx: Value, sy: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
         let m = Affine::scale_non_uniform(
             needed(&sx, Some(("fromScale", 2)))?,
             needed(&sy, Some(("fromScale", 2)))?,
         );
-        Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
+        Ok(planar(about_point(m, optional(&ox), optional(&oy))))
     }
 
     #[ljos(invokable, name = "fromRotate")]
-    fn from_rotate(cx: &Cx, degrees: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
+    fn from_rotate(degrees: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
         // y points down, so a positive turn goes clockwise on screen.
         let degrees = needed(&degrees, Some(("fromRotate", 1)))?;
         // Qt 6.12: a quarter turn is exact, with no 6e-17 left where a
@@ -828,27 +653,22 @@ impl PlanarTransform {
             _ => degrees.to_radians().sin_cos(),
         };
         let m = Affine::new([cos, sin, -sin, cos, 0.0, 0.0]);
-        Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
+        Ok(planar(about_point(m, optional(&ox), optional(&oy))))
     }
 
     #[ljos(invokable, name = "fromShear")]
-    fn from_shear(
-        cx: &Cx,
-        sh: Value,
-        sv: Value,
-        ox: Value,
-        oy: Value,
-    ) -> Result<Value, EngineError> {
+    fn from_shear(sh: Value, sv: Value, ox: Value, oy: Value) -> Result<Value, EngineError> {
         let (sh, sv) = (
             needed(&sh, Some(("fromShear", 2)))?,
             needed(&sv, Some(("fromShear", 2)))?,
         );
         let m = Affine::new([1.0, sv, sh, 1.0, 0.0, 0.0]);
-        Ok(planar(cx, about_point(m, optional(&ox), optional(&oy))))
+        Ok(planar(about_point(m, optional(&ox), optional(&oy))))
     }
 }
 
 pub(crate) fn register(engine: &Engine) {
+    engine.register_value_type(&MATRIX);
     for meta in [
         Rotation::static_meta(),
         Scale::static_meta(),
@@ -860,7 +680,8 @@ pub(crate) fn register(engine: &Engine) {
     }
     engine.register_singleton::<PlanarTransform>("QtQuick", Version::new(2, 15));
     engine.on_js_started(|e| {
-        let r = e.eval_js(INSTALL).map(|f| e.call_js(&f, &[]));
+        let given = [Matrix::default().to_value(), Value::String(ROWS.into())];
+        let r = e.eval_js(INSTALL).map(|f| e.call_js(&f, &given));
         if let Err(err) = r {
             e.log(
                 LogLevel::Warning,

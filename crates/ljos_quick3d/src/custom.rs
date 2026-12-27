@@ -424,7 +424,7 @@ impl Cache {
 /// One of an object's own properties, as a snippet reads it.
 pub(crate) enum Input {
     Uniform(String, UniformKind, PropIndex),
-    /// A `matrix4x4`, which the engine holds as a script's object.
+    /// A `matrix4x4`.
     Matrix(String, PropIndex),
     Texture(String, PropIndex),
 }
@@ -453,7 +453,7 @@ pub(crate) fn inputs(e: &Engine, obj: ObjectId, native: u32) -> Vec<Input> {
                 out.push(Input::Texture(name, index));
                 continue;
             }
-            TypeTag::Object(Some(t)) if t.as_str() == "matrix4x4" => {
+            TypeTag::Custom(t) if t.as_str() == "matrix4x4" => {
                 out.push(Input::Matrix(name, index));
                 continue;
             }

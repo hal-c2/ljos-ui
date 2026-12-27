@@ -110,11 +110,15 @@ pub struct Joint {
     pub skeleton_root: Option<ObjectId>,
 }
 
-/// A `Qt.matrix4x4` value (members `m11`..`m44`, row by row, or sixteen
-/// numbers); the identity for anything else.
+/// A `matrix4x4`, or a script's object with its members or sixteen numbers
+/// row by row; the identity for anything else.
 pub(crate) fn matrix(e: &Engine, v: &Value) -> Mat4 {
     let mut rows = [0.0f32; 16];
     match v {
+        Value::Custom(_) => match ljos::item::matrix_of(v) {
+            Some(m) => rows = m.map(|n| n as f32),
+            None => return Mat4::IDENTITY,
+        },
         Value::List(l) if l.len() == 16 => {
             for (o, x) in rows.iter_mut().zip(l.iter()) {
                 *o = x.to_number() as f32;

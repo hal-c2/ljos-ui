@@ -121,7 +121,7 @@ fn property_text(v: &Value) -> Atom {
 
 /// A double in the fewest digits that give it back, as `1e+06` or as
 /// `1000000`: whichever is shorter, and the second when they are as long.
-pub(crate) fn double_text(n: f64) -> String {
+pub fn double_text(n: f64) -> String {
     if n.is_nan() {
         return "nan".into();
     }

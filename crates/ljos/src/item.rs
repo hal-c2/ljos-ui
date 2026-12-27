@@ -120,6 +120,8 @@ pub use ljos_quick::LoadError as ImageLoadError;
 pub use ljos_quick::focus::{FocusReason, active_focus_item, force_active_focus};
 pub use ljos_quick::keys::{KeyItem, key};
 pub use ljos_quick::keys::{Surrounding, TextInputClient};
+/// The `matrix4x4` value type, for a module crate with a property of it.
+pub use ljos_quick::matrix::{Matrix, matrix_of, matrix_value};
 /// For a module crate with an item that places objects of the crate by
 /// their `parent`, as items are placed (a 3D view and its nodes).
 pub use ljos_quick::placed_by_parent;
@@ -130,7 +132,6 @@ pub use ljos_quick::text_input::{
 /// A touch screen's points, which reach what takes fingers but not the
 /// mouse (`MultiPointTouchArea { mouseEnabled: false }`).
 pub use ljos_quick::touch::{TouchEvent, TouchPhase};
-pub use ljos_quick::transform::matrix_value;
 /// For a module crate with animations of its own (`QtQuick.Timeline`).
 pub use ljos_quick::{
     Animation, EasingGroup, NumberAnimation, PropertyAnimation, between, curve_of, easing,
