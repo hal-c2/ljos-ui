@@ -8,7 +8,9 @@
 
 use ljos_engine::{Engine, ObjectId, Value};
 
-use super::state::{Geo, Sent, Slot, ViewState, position_mode, position_target, snap_target};
+use super::state::{
+    Geo, Sent, Slot, ViewState, asked_snap, position_mode, position_target, snap_target,
+};
 use super::{GridView, ItemView, ListView, pass, put, state_of};
 use crate::flickable::{self, Flickable, Y};
 use crate::item::Item;
@@ -43,6 +45,64 @@ pub(crate) fn at_end(e: &Engine, view: ObjectId, end: bool) {
         flickable::scroll_to(e, view, g.main, edge_of(&g, (b.min, b.max), end));
     });
     pass::refresh(e, view);
+}
+
+/// What the view does with a row it is asked for: with a highlight range,
+/// `SnapPosition` puts it where the range begins, and a view that snaps
+/// goes to the nearest place it can rest at (Qt 6.11.2, which does so with
+/// `StrictlyEnforceRange` also without a `snapMode`).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Stand {
+    /// Where the range begins; 0 without one.
+    begin: f64,
+    snaps: bool,
+}
+
+impl Stand {
+    pub(crate) fn read(e: &Engine, view: ObjectId, grid: bool) -> Self {
+        let range = pass::rd(e, view, ItemView::HIGHLIGHT_RANGE_MODE.index) as i32;
+        let begin = if range == 0 {
+            0.0
+        } else {
+            pass::rd(e, view, ItemView::PREFERRED_HIGHLIGHT_BEGIN.index)
+        };
+        Self {
+            begin,
+            snaps: range == STRICT_RANGE || snap_mode(e, view, grid) != 0,
+        }
+    }
+
+    /// [`position_target`] in this view.
+    pub(crate) fn target(self, mode: i32, pos: f64, size: f64, v0: f64, view: f64) -> Option<f64> {
+        let to = position_target(mode, pos, size, v0, view)?;
+        Some(if mode == position_mode::SNAP_POSITION {
+            to - self.begin
+        } else {
+            to
+        })
+    }
+
+    /// Where the view rests when it is asked to go `to`, of `lines` lines
+    /// in all; `None` while the rows around there are not laid out.
+    pub(crate) fn settled<'a>(
+        self,
+        slots: impl Iterator<Item = &'a Slot>,
+        lines: usize,
+        to: f64,
+        ends: (f64, f64),
+    ) -> Option<f64> {
+        if self.snaps {
+            asked_snap(slots, lines, self.begin, to, ends)
+        } else {
+            Some(to)
+        }
+    }
+}
+
+/// The first and the last place the view can be at, logically.
+pub(crate) fn ends_of(g: &Geo, b: &flickable::AxisState) -> (f64, f64) {
+    let (min, max) = (g.viewport(b.min), g.viewport(b.max));
+    if g.reversed { (max, min) } else { (min, max) }
 }
 
 /// The end of the content, or its beginning: rows that run against the
@@ -95,6 +155,8 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             };
             (found.measured || !measured).then_some(span)
         };
+        let stand = Stand::read(e, view, g.grid);
+        let lines = g.lines(d.count());
         let mut guessed = false;
         let mut unmeasured = false;
         // Qt 6.12: a grid that is to begin with its first row, and does not
@@ -137,7 +199,7 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
             };
             st.anchor.set((line, guess));
             let around = if g.sized() {
-                position_target(mode, guess, st.avg.get(), v0, g.view_main)
+                stand.target(mode, guess, st.avg.get(), v0, g.view_main)
             } else {
                 None
             };
@@ -151,16 +213,21 @@ fn go(e: &Engine, view: ObjectId, index: i32, mode: i32, edge: Option<bool>) {
         let Some((pos, size)) = span else {
             return;
         };
-        let to = position_target(mode, pos, size, v0, g.view_main);
+        let to = stand.target(mode, pos, size, v0, g.view_main);
         let Some(to) = to.or(edge.map(|_| v0)) else {
             return;
         };
         // Where the view goes if the content keeps its length: the rows
         // are laid out for what it will show, not for a place past the
-        // ends of the content it cannot go to.
-        let place = |b: &flickable::AxisState| match edge {
-            Some(end) => edge_of(&g, (b.min, b.max), end),
-            None => g.content_position(to).clamp(b.min.min(b.max), b.max),
+        // ends of the content it cannot go to. A view that snaps knows
+        // where it rests by the rows laid out there.
+        let place = |b: &flickable::AxisState| {
+            if let Some(end) = edge {
+                return edge_of(&g, (b.min, b.max), end);
+            }
+            let rests = stand.settled(st.slots.borrow().iter(), lines, to, ends_of(&g, b));
+            g.content_position(rests.unwrap_or(to))
+                .clamp(b.min.min(b.max), b.max)
         };
         let b0 = flickable::bounds(e, view, g.main);
         st.positioned.set(true);
@@ -305,15 +372,19 @@ pub(crate) fn snap_laid(
     }
 }
 
-fn snaps(e: &Engine, view: ObjectId, grid: bool) -> bool {
+fn snap_mode(e: &Engine, view: ObjectId, grid: bool) -> i32 {
     let mode = if grid {
         GridView::SNAP_MODE.index
     } else {
         ListView::SNAP_MODE.index
     };
+    pass::rd(e, view, mode) as i32
+}
+
+fn snaps(e: &Engine, view: ObjectId, grid: bool) -> bool {
     // A view that keeps its current row in one place rests by that row.
     let strict = pass::rd(e, view, ItemView::HIGHLIGHT_RANGE_MODE.index) as i32 == STRICT_RANGE;
-    pass::rd(e, view, mode) as i32 != 0 && !strict
+    snap_mode(e, view, grid) != 0 && !strict
 }
 
 /// Brings the view to the nearest place it can rest at. It stays where that
@@ -327,13 +398,7 @@ fn rest(
 ) {
     let b = flickable::bounds(e, view, g.main);
     let v0 = g.viewport(b.position);
-    let ends = [b.min, b.max].map(|at| g.viewport(at));
-    let ends = if g.reversed {
-        (ends[1], ends[0])
-    } else {
-        (ends[0], ends[1])
-    };
-    let Some(to) = snap_target(tops, v0, ends) else {
+    let Some(to) = snap_target(tops, v0, ends_of(g, &b)) else {
         return;
     };
     let shows = |v: f64| whole.is_some_and(|(at, size)| at >= v && at + size <= v + g.view_main);

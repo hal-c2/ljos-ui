@@ -27,7 +27,7 @@ use ljos_engine::{
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::fetch::{self, Reads as _};
-use super::state::{Extra, Geo, OnWay, Sent, Slot, Steady, ViewState, average, position_target};
+use super::state::{Extra, Geo, OnWay, Sent, Slot, Steady, ViewState, average};
 use super::{
     GridView, ItemView, ListView, Part, ViewAttached, attached_of, changes, current, enrol,
     grid_flow, orientation, position, put, section_criteria, stack, state_of, strike,
@@ -1302,28 +1302,38 @@ pub(crate) fn current_row(e: &Engine, view: ObjectId, st: &ViewState) -> i64 {
 }
 
 /// Writes the `currentIndex` a change of rows left for the layout,
-/// unless a script gave it one since.
+/// unless a script gave it one since. The layout between two changes of a
+/// turn leaves it for the last one.
 fn tell_current(e: &Engine, view: ObjectId, st: &ViewState) {
-    let Some(i) = st.current_due.take() else {
+    let Some(i) = st.current_due.get() else {
         return;
     };
     let p = ItemView::CURRENT_INDEX.index;
     let read = e.untrack(|| rd(e, view, p)) as i32;
-    if st.seen_index.get() == Some(read) && read != i {
+    let own = st.seen_index.get() == Some(read);
+    if own && st.between.get() {
+        return;
+    }
+    st.current_due.set(None);
+    if own && read != i {
         st.seen_index.set(Some(i));
         put(e, view, p, Value::Int(i));
     }
 }
 
-/// Writes `count`, or tells of the one the model gave it already.
+/// Writes `count`, or tells of the one the model gave it already, unless
+/// that is the one told before.
 fn tell_count(e: &Engine, view: ObjectId, st: &ViewState, rows: usize) {
     let v = Value::Int(rows.min(i32::MAX as usize) as i32);
     let p = ItemView::COUNT.index;
     of_new_model(e, view, ItemView::MODEL.index, &st.new_model, || {
-        if st.count_untold.replace(false) && e.untrack(|| e.read(view, p)).change_equals(&v) {
-            warn(e, "count", e.notify(view, p));
-        } else {
-            put(e, view, p, v);
+        match st.count_told.take() {
+            Some(told) if e.untrack(|| e.read(view, p)).change_equals(&v) => {
+                if !Value::Int(told).change_equals(&v) {
+                    warn(e, "count", e.notify(view, p));
+                }
+            }
+            _ => put(e, view, p, v),
         }
     });
 }
@@ -1875,8 +1885,11 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
             put_beside_cells(e, &g, f);
         }
         // After the delegates are made and before the content is long
-        // enough for them, as qml6 tells.
-        tell_count(e, view, st, rows);
+        // enough for them, as qml6 tells. Between two changes of a turn
+        // nobody is told how many there are.
+        if !st.between.get() {
+            tell_count(e, view, st, rows);
+        }
         let (lo, hi) = (start0 - head, end + foot);
         let origin = if g.reversed { -hi } else { lo };
         if over.is_some() {
@@ -1943,9 +1956,15 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
                     known.unwrap_or(avg),
                 ),
             };
-            let to = position_target(sent.mode, top, block, sent.from, sent.length);
-            let to = g.content_position(to.unwrap_or(sent.from));
-            at = to.clamp(b.min.min(b.max), b.max);
+            let stand = position::Stand::read(e, view, g.grid);
+            let to = stand
+                .target(sent.mode, top, block, sent.from, sent.length)
+                .unwrap_or(sent.from);
+            let ends = position::ends_of(&g, &b);
+            let rests = stand.settled(slots.iter(), lines, to, ends);
+            at = g
+                .content_position(rests.unwrap_or(to))
+                .clamp(b.min.min(b.max), b.max);
             if at != b.position {
                 flickable::scroll_to(e, view, g.main, at);
                 st.bound(&b);
@@ -2053,7 +2072,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
     if over.is_none() {
         st.leave(&g, rd(e, view, dir.position));
     }
-    let current = current_index(e, view);
+    let current = current_row(e, view, st);
     for &(row, o, ..) in &items {
         if let Some(att) = attached_of(e, view, o) {
             tell(e, st, &d, sections.as_mut(), o, att, current);
@@ -2328,11 +2347,6 @@ fn tell(
     let _ = e.with_mut(att, |a: &mut ViewAttached| a.told = told);
 }
 
-/// The view's `currentIndex`, untracked, as [`tell`] compares it.
-fn current_index(e: &Engine, view: ObjectId) -> i64 {
-    e.untrack(|| rd(e, view, ItemView::CURRENT_INDEX.index)) as i64
-}
-
 /// What the attached object of one delegate says, for a delegate that
 /// asks after the view placed it.
 pub(crate) fn tell_row(e: &Engine, view: ObjectId, st: &ViewState, item: ObjectId, att: ObjectId) {
@@ -2340,6 +2354,6 @@ pub(crate) fn tell_row(e: &Engine, view: ObjectId, st: &ViewState, item: ObjectI
         return;
     };
     let mut sections = Sections::read(e, view, st);
-    let current = current_index(e, view);
+    let current = current_row(e, view, st);
     tell(e, st, &d, sections.as_mut(), item, att, current);
 }

@@ -363,7 +363,7 @@ impl ViewHost for Host {
                             without
                         }
                     };
-                    set_current(e, view, &st, now);
+                    move_current_later(&st, now);
                 }
                 *st.pending.borrow_mut() = Some(PendingOp {
                     kind: OpKind::Move,
@@ -387,11 +387,11 @@ impl ViewHost for Host {
                 forget(e, view, &st);
                 st.slots_stale.set(true);
                 untold_count(e, view, &st, rows);
-                if laid_out {
-                    // The first row is the current one again, unless the
-                    // author said there is none.
-                    st.auto_index.set(!st.cleared.get());
-                    set_current(e, view, &st, -1);
+                // The first row is the current one again, unless the author
+                // said there is none.
+                if laid_out && !st.cleared.get() {
+                    st.auto_index.set(true);
+                    move_current_later(&st, first_of(rows));
                 }
             }
         }
@@ -587,6 +587,7 @@ fn follow_first_line(st: &ViewState, change: impl FnOnce(&mut FirstLine)) {
 /// `countChanged` comes after their `Component.onCompleted`, as in qml6.
 fn untold_count(e: &Engine, view: ObjectId, st: &ViewState, rows: i64) {
     let n = rows.clamp(0, i64::from(i32::MAX)) as i32;
+    let told = e.with(view, |v: &ItemView| v.count).unwrap_or(n);
     let g = e.graph();
     // A binding that read it keeps what it read until it is told; the
     // field is what a read sees in the meantime.
@@ -595,8 +596,11 @@ fn untold_count(e: &Engine, view: ObjectId, st: &ViewState, rows: i64) {
         .is_ok_and(|node| g.replace_quietly(node, Value::Int(n)).unwrap_or(false));
     if quiet {
         let _ = e.with_mut(view, |v: &mut ItemView| v.count = n);
-        st.count_untold.set(true);
+        if st.count_told.get().is_none() {
+            st.count_told.set(Some(told));
+        }
     } else {
+        st.count_told.set(None);
         put(e, view, ItemView::COUNT.index, Value::Int(n));
     }
 }
@@ -608,8 +612,39 @@ fn move_current_later(st: &ViewState, index: i64) {
         .set(Some(index.clamp(-1, i64::from(i32::MAX)) as i32));
 }
 
-/// Writes `currentIndex` as the view's own doing: the row is the same,
-/// its number is another, and the view does not go anywhere for it.
+/// The number of the first row, where there are any.
+fn first_of(rows: i64) -> i64 {
+    if rows > 0 { 0 } else { -1 }
+}
+
+/// The view was given another model and has its rows. The first of them is
+/// current, and its number is told as part of the change of `model`, before
+/// that is told: `onModelChanged` finds it and may choose another (qml6).
+/// An index the author gave with the model stays, and so does an author's
+/// -1.
+pub(crate) fn of_another_model(e: &Engine, view: ObjectId, st: &ViewState) {
+    st.current_due.set(None);
+    let rows = st.delegates().map_or(0, |d| d.count()) as i64;
+    untold_count(e, view, st, rows);
+    let read = pass::rd(e, view, ItemView::CURRENT_INDEX.index) as i32;
+    let own = st.seen_index.get() == Some(read) && !st.cleared.get();
+    if own {
+        st.auto_index.set(true);
+        st.follow.set(false);
+    }
+    // The rows are laid out once, for the model and the index.
+    e.as_change_of(view, ItemView::MODEL.index, || {
+        e.batch(|| {
+            if own {
+                set_current(e, view, st, first_of(rows));
+            }
+            pass::bump(e, st);
+        });
+    });
+}
+
+/// Writes `currentIndex` as the view's own doing: the view does not go
+/// anywhere for it.
 fn set_current(e: &Engine, view: ObjectId, st: &ViewState, index: i64) {
     let index = index.clamp(-1, i64::from(i32::MAX)) as i32;
     st.current_due.set(None);

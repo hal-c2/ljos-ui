@@ -214,25 +214,37 @@ pub(crate) fn interrupt(e: &Engine, view: ObjectId, st: &State) {
 pub(crate) fn sourced(e: &Engine, view: ObjectId, st: &State) {
     let later = st.sourced.replace(true);
     let n = rows(st);
-    if n == 0 {
-        return;
-    }
     if later {
-        interrupt(e, view, st);
-        write_offset(e, view, st, 0.0);
-        write_current(e, view, st, 0);
-        return;
+        start_over(e, view, st);
+    } else if n > 0 {
+        settle_now(e, view, st, n);
     }
-    settle_now(e, view, st, n);
+}
+
+/// The first row is current, at its place. Its number is 0 also while
+/// there is no row (qml6).
+fn start_over(e: &Engine, view: ObjectId, st: &State) {
+    interrupt(e, view, st);
+    write_offset(e, view, st, 0.0);
+    write_current(e, view, st, 0);
 }
 
 /// Rows came or went.
 pub(crate) fn rows_changed(e: &Engine, view: ObjectId, st: &State, change: &ModelChange, n: usize) {
-    if n == 0 {
-        return;
+    if n == 0 || matches!(change, ModelChange::ModelReset) {
+        // An index declared before there were rows waits for them.
+        if rd(e, view, PathView::COUNT.index) > 0.0 {
+            start_over(e, view, st);
+            return;
+        }
+        if n == 0 {
+            return;
+        }
     }
     let c = current(e, view);
     let adjusted = match *change {
+        // The first rows there are push none on.
+        ModelChange::RowsInserted { count, .. } if count >= n => c,
         ModelChange::RowsInserted { first, count } if c >= first as i64 => c + count as i64,
         ModelChange::RowsRemoved { first, count } if c >= (first + count) as i64 => {
             c - count as i64

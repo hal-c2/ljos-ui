@@ -700,10 +700,10 @@ impl DelegateModel {
             if let (false, Some(rows)) = (about, counted.upgrade())
                 && e.is_alive(me)
             {
-                let _ = e.set_internal(me, DelegateModel::COUNT, rows.row_count() as i32);
+                tell_count(e, me, &rows);
             }
         }));
-        let _ = e.set_internal(me, DelegateModel::COUNT, rows.row_count() as i32);
+        tell_count(e, me, &rows);
         // What the rows were last read from: a new delegate alone is no
         // new model.
         let mut shown: Option<(Value, u64)> = None;
@@ -804,6 +804,16 @@ impl DelegateModel {
         })?;
         Ok(())
     }
+}
+
+/// `count` is how many delegates the model has to give: none without a
+/// `delegate` (Qt 6.11.2). A native control that drives the model makes
+/// them itself.
+fn tell_count(e: &Engine, dm: ObjectId, rows: &DelegateRows) {
+    let gives =
+        rows.component().is_some() || e.with(dm, |m: &DelegateModel| m.driven).unwrap_or(false);
+    let n = if gives { rows.row_count() as i32 } else { 0 };
+    let _ = e.set_internal(dm, DelegateModel::COUNT, n);
 }
 
 /// What remakes a view's delegates besides its model, for

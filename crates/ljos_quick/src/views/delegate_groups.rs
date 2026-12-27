@@ -397,6 +397,19 @@ fn renumbered(
     Some((first, last - first + 1))
 }
 
+/// What changes the entries, which is what the views are told of it.
+enum By {
+    /// The groups: the rows a view shows are told for what they are.
+    Groups,
+    /// The model's rows, whose keys were these: the views are also told of
+    /// the rows that are elsewhere in the model and still where they were
+    /// for a view.
+    Rows(Vec<RowKey>),
+    /// Another model, or the model anew. What the views had is gone, also
+    /// where the rows look the same, and they are told that once.
+    Reset,
+}
+
 impl GroupState {
     pub(crate) fn bind_dm(&self, dm: ObjectId) {
         self.inner.borrow_mut().dm = Some(dm);
@@ -419,18 +432,11 @@ impl GroupState {
     /// filtered model, and each group whose members are other than they
     /// were.
     fn mutate(self: &Rc<Self>, e: &Engine, f: impl FnOnce(&mut Inner)) {
-        self.mutate_from(e, None, f);
+        self.mutate_as(e, By::Groups, f);
     }
 
-    /// [`GroupState::mutate`] for a change of the model's rows, whose keys
-    /// were `rows` before it: the views are also told of the rows that are
-    /// elsewhere in the model and still where they were for a view.
-    fn mutate_from(
-        self: &Rc<Self>,
-        e: &Engine,
-        rows: Option<Vec<RowKey>>,
-        f: impl FnOnce(&mut Inner),
-    ) {
+    /// [`GroupState::mutate`] for what `by` says.
+    fn mutate_as(self: &Rc<Self>, e: &Engine, by: By, f: impl FnOnce(&mut Inner)) {
         let before = self.snapshot();
         {
             let mut inner = self.inner.borrow_mut();
@@ -439,12 +445,15 @@ impl GroupState {
         }
         let after = self.snapshot();
         self.sync_counts(e);
-        let change = filtered_change(&before.filtered, &after.filtered);
+        let change = match by {
+            By::Reset => Some(ModelChange::ModelReset),
+            _ => filtered_change(&before.filtered, &after.filtered),
+        };
         // Read now: what the views do about the first change may change
         // the rows again.
-        let renumbered = match (&change, rows) {
-            (Some(ModelChange::ModelReset), _) | (_, None) => None,
-            (_, Some(rows)) => {
+        let renumbered = match (&change, by) {
+            (Some(ModelChange::ModelReset), _) | (_, By::Groups | By::Reset) => None,
+            (_, By::Rows(rows)) => {
                 let inner = self.inner.borrow();
                 let keys: Vec<Option<RowKey>> = inner
                     .filtered()
@@ -608,7 +617,7 @@ impl GroupState {
         if let (Some(m), id) = old {
             m.unsubscribe(id);
         }
-        self.mutate(e, move |inner| {
+        self.mutate_as(e, By::Reset, move |inner| {
             let synthetic: Vec<Entry> = inner
                 .entries
                 .drain(..)
@@ -634,13 +643,11 @@ impl GroupState {
             }
             inner.entries.extend(synthetic);
         });
-        // What the views had is gone either way.
-        self.listeners.emit(e, &ModelChange::ModelReset);
     }
 
-    /// The keys of the model's rows before the change it tells of now.
-    fn rows_were(&self) -> Option<Vec<RowKey>> {
-        Some(self.inner.borrow().last_keys.clone())
+    /// A change of the model's rows, by the keys they had before it.
+    fn rows_were(&self) -> By {
+        By::Rows(self.inner.borrow().last_keys.clone())
     }
 
     fn on_underlying_change(self: &Rc<Self>, e: &Engine, change: &ModelChange) {
@@ -666,7 +673,7 @@ impl GroupState {
             }
             ModelChange::RowsInserted { first, count } => {
                 let (first, count) = (*first, *count);
-                self.mutate_from(e, self.rows_were(), move |inner| {
+                self.mutate_as(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let Some(m) = inner.underlying.clone() else {
                         return;
@@ -707,7 +714,7 @@ impl GroupState {
             }
             ModelChange::RowsRemoved { first, count } => {
                 let (first, count) = (*first, *count);
-                self.mutate_from(e, self.rows_were(), move |inner| {
+                self.mutate_as(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let gone: FxHashSet<RowKey> = match inner.pending_removed.take() {
                         Some(keys) if !keys.is_empty() => keys.into_iter().collect(),
@@ -729,7 +736,7 @@ impl GroupState {
             }
             ModelChange::RowsMoved { from, to, count } => {
                 let (from, to, count) = (*from, *to, *count);
-                self.mutate_from(e, self.rows_were(), move |inner| {
+                self.mutate_as(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let moved: Vec<RowKey> = inner
                         .last_keys
@@ -805,7 +812,7 @@ impl GroupState {
             ModelChange::RolesChanged => self.listeners.emit(e, &ModelChange::RolesChanged),
             ModelChange::ModelReset => {
                 let model = self.inner.borrow().underlying.clone();
-                self.mutate(e, move |inner| {
+                self.mutate_as(e, By::Reset, move |inner| {
                     inner.model_map = None;
                     inner.pending_removed = None;
                     let was: FxHashMap<RowKey, FxHashSet<String>> = inner
@@ -839,7 +846,6 @@ impl GroupState {
                     }
                     inner.entries.extend(synthetic);
                 });
-                self.listeners.emit(e, &ModelChange::ModelReset);
             }
         }
     }

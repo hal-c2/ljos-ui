@@ -806,21 +806,29 @@ impl ObjectRows {
     /// Puts `object` in as row `row`, or as the last one when there are
     /// fewer rows.
     pub fn insert(&self, engine: &Engine, row: usize, object: ObjectId) {
-        let row = {
+        self.insert_run(engine, row, &[object]);
+    }
+
+    /// Puts `objects` in from row `row` on, as one change.
+    fn insert_run(&self, engine: &Engine, row: usize, objects: &[ObjectId]) {
+        let first = {
             let mut rows = self.rows.borrow_mut();
-            let row = row.min(rows.len());
-            let key = self.next_key.get() + 1;
-            self.next_key.set(key);
-            rows.insert(row, (key, object));
-            row
+            let first = row.min(rows.len());
+            let key = self.next_key.get();
+            self.next_key.set(key + objects.len() as RowKey);
+            let keyed = (key + 1..).zip(objects.iter().copied());
+            rows.splice(first..first, keyed);
+            first
         };
         self.edited();
-        let (first, count) = (row, 1);
+        let count = objects.len();
         self.listeners
             .emit(engine, &ModelChange::RowsInserted { first, count });
-        // One that was taken out and is back while a view held it still.
-        if self.is_held(engine, object) {
-            self.heard.emit(engine, &DelegateNews::Made(object));
+        for object in objects {
+            // One that was taken out and is back while a view held it still.
+            if self.is_held(engine, *object) {
+                self.heard.emit(engine, &DelegateNews::Made(*object));
+            }
         }
     }
 
@@ -906,7 +914,9 @@ impl ObjectRows {
 
     /// Makes `change`, the last [`ObjectRows::difference`]: the rows it has
     /// no use for go, from the last on, and then each of the others is
-    /// moved or put in. A view is told of each step.
+    /// moved or put in. A view is told of each step, but of rows that come
+    /// where there are none as one: the row it has as its current one stays
+    /// that, where the second of them would move it on.
     ///
     /// An object may be in several rows. Only the rows `change` names are
     /// used for what it puts in: one after them stays the row it is.
@@ -944,7 +954,13 @@ impl ObjectRows {
                 }
             }
         }
-        for (i, object) in change.put.iter().enumerate() {
+        let mut put = change.put.as_slice();
+        if self.is_empty() && !put.is_empty() && self.asked.get() == asked {
+            self.insert_run(engine, 0, put);
+            edits += 1;
+            put = &[];
+        }
+        for (i, object) in put.iter().enumerate() {
             if self.asked.get() != asked {
                 break;
             }

@@ -300,6 +300,15 @@ impl Container {
         }
     }
 
+    #[ljos(on_create)]
+    fn created(cx: &Cx) -> Result<(), EngineError> {
+        let model = own_model(cx)?;
+        cx.with_mut(|c: &mut Container| {
+            c.state.model.set(Some(model));
+            c.content_model = Value::Object(model);
+        })
+    }
+
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         begin(cx.engine, cx.this)
@@ -308,6 +317,15 @@ impl Container {
 
 pub(crate) fn state_of(engine: &Engine, me: ObjectId) -> Option<Rc<ContainerState>> {
     engine.with::<Container, _>(me, |c| c.state.clone()).ok()
+}
+
+/// Makes the `contentModel` of a container or a menu: there from its
+/// creation, as on Qt. A view declared inside is complete before the
+/// container is, and one that found its model only then would have it for
+/// another model, which starts at the first row again.
+pub(crate) fn own_model(cx: &Cx) -> Result<ObjectId, EngineError> {
+    cx.engine
+        .create_native(ObjectModel::default(), Some(cx.this))
 }
 
 /// The items, in order.
@@ -391,12 +409,6 @@ pub(crate) fn begin(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
 }
 
 fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
-    let model = e.create_native_incomplete(ObjectModel::default(), Some(me))?;
-    e.complete(model)?;
-    if let Some(st) = state_of(e, me) {
-        st.model.set(Some(model));
-    }
-    set_computed(e, me, Container::CONTENT_MODEL.index, Value::Object(model))?;
     // When a method begins it the style's is still the component it is made
     // from, which holds no items: on qml6 the content item is there from
     // when it is first asked for.
@@ -693,11 +705,7 @@ fn move_rows(e: &Engine, me: ObjectId, from: i64, to: i64) -> Result<(), EngineE
     } else {
         cur
     };
-    changed(e, me, Change::Moved)?;
-    if now != cur {
-        set_current(e, me, now as i32);
-    }
-    Ok(())
+    changed(e, me, Change::Moved((now != cur).then_some(now as i32)))
 }
 
 /// Takes the `at`-th item out: it is no child of the content item any
@@ -721,7 +729,7 @@ pub(crate) fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectI
     crate::dialog::left(e, me, item)?;
     crate::menu_bar::left(e, me, item)?;
     // While the item is alive: a view lets go of its row.
-    sync(e, me)?;
+    sync(e, me, Change::Removed(None))?;
     crate::swipe_view::left(e, me, item);
     if e.untrack(|| e.visual_parent(item)).is_some() {
         set_parent_item(e, item, None)?;
@@ -740,12 +748,7 @@ pub(crate) fn take(e: &Engine, me: ObjectId, at: usize) -> Result<Option<ObjectI
     };
     // The buttons left are put in order, and the current one stays so.
     let now = arrange(e, me, now).unwrap_or(now);
-    changed(e, me, Change::Removed)?;
-    if now != cur {
-        set_current(e, me, now);
-    } else {
-        current_changed(e, me)?;
-    }
+    changed(e, me, Change::Removed((now != cur).then_some(now)))?;
     Ok(Some(item))
 }
 
@@ -755,8 +758,12 @@ pub(crate) enum Change {
     /// What was declared in the container is in it.
     Declared,
     Added,
-    Moved,
-    Removed,
+    /// The index the current item has now, if it is another. The items are
+    /// told of first, and then the index once, with that item (qml6).
+    Moved(Option<i32>),
+    /// As for one that moved; another item is current when it was the
+    /// current one that left.
+    Removed(Option<i32>),
     /// A button box has another order for the same buttons.
     Sorted,
 }
@@ -772,11 +779,10 @@ pub(crate) fn changed(e: &Engine, me: ObjectId, change: Change) -> Result<(), En
             arrange(e, me, -1);
             None
         }
-        // [`take`] knows which item is current now.
-        Change::Moved | Change::Removed => None,
+        Change::Moved(now) | Change::Removed(now) => now,
     };
-    sync(e, me)?;
-    if change == Change::Moved && !makes_its_content_item(e, me) {
+    sync(e, me, change)?;
+    if matches!(change, Change::Moved(_)) && !makes_its_content_item(e, me) {
         restack(e, me)?;
     }
     let was_empty = state_of(e, me).is_some_and(|st| st.was_empty.get());
@@ -806,8 +812,8 @@ fn arrange(e: &Engine, me: ObjectId, current: i32) -> Option<i32> {
 }
 
 /// Brings `count`, `contentChildren` and the rows of `contentModel` in step
-/// with the items.
-fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
+/// with the items, after `what` happened to them.
+fn sync(e: &Engine, me: ObjectId, what: Change) -> Result<(), EngineError> {
     let Some(st) = state_of(e, me) else {
         return Ok(());
     };
@@ -836,9 +842,16 @@ fn sync(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         let edit = rows.follow(e, &change);
         object_model_changed(e, model, &edit);
         // The container says which item is current, whatever rows the
-        // view saw arrive or go before it: a repeater's items come one by
-        // one, after the view has laid out its first.
-        if let Some(view) = view {
+        // view saw arrive before it: a repeater's items come one by one,
+        // after the view has laid out its first. Where one moves or leaves,
+        // both follow the item that is current: a view whose index nobody
+        // bound does so by itself, and one bound to the container's hears
+        // of it from there, once.
+        let follows = |view| {
+            matches!(what, Change::Moved(_) | Change::Removed(_))
+                && !e.is_bound(view, ItemView::CURRENT_INDEX.index)
+        };
+        if let Some(view) = view.filter(|v| !follows(*v)) {
             ljos_quick::view_keep_current(e, view);
         }
         if let Some((view, held)) = view.zip(held) {

@@ -199,7 +199,7 @@ pub type GroupGetMut = fn(&mut dyn LjosObject) -> &mut dyn LjosObject;
 /// A native method: arguments in, result out. JS calls it through the same
 /// pointer.
 pub type MethodThunk = fn(&Cx<'_>, &[Value]) -> Result<Value, EngineError>;
-/// A native `on_complete` hook.
+/// A native `on_create` or `on_complete` hook.
 pub type CompleteThunk = fn(&Cx<'_>) -> Result<(), EngineError>;
 /// Intercepts appends to a list property (`Item.data` sorts children into
 /// `children` and `resources`). `cx.this` is the list's object.
@@ -632,6 +632,9 @@ pub struct MetaObject {
     pub attached: Option<fn() -> MetaRef>,
     /// Makes the native part of a new object. Inherited by QML types.
     pub create: Option<fn() -> Box<dyn LjosObject>>,
+    /// Told of each new object of the type, before anything is written in
+    /// it. Inherited, unless the type has one of its own.
+    pub on_create: Option<CompleteThunk>,
     /// This type's own completion hook; the engine runs the chain base
     /// first.
     pub on_complete: Option<CompleteThunk>,
@@ -1521,6 +1524,7 @@ pub struct MethodDecl {
 pub struct ImplInfo {
     pub signals: Vec<SignalDecl>,
     pub methods: Vec<MethodDecl>,
+    pub on_create: Option<CompleteThunk>,
     pub on_complete: Option<CompleteThunk>,
 }
 
@@ -1602,6 +1606,7 @@ impl MetaBuilder {
                 default_property: None,
                 attached: None,
                 create: None,
+                on_create: None,
                 on_complete: None,
                 enums: Vec::new(),
                 required_at: Vec::new(),
@@ -1660,6 +1665,7 @@ impl MetaBuilder {
         m.method_offset = m.methods.len() as u32;
         m.dynamic_slots = base.dynamic_slots;
         m.create = base.create;
+        m.on_create = base.on_create;
         m.enums = base.enums.clone();
         m.base = Some(base);
         self
@@ -2359,6 +2365,9 @@ impl MetaBuilder {
             if m.reads_only {
                 self = self.reads_only();
             }
+        }
+        if let Some(f) = info.on_create {
+            self.meta.on_create = Some(f);
         }
         if let Some(f) = info.on_complete {
             self.meta.on_complete = Some(f);
