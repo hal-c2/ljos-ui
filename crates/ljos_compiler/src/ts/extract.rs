@@ -12,15 +12,16 @@
 //! The scripts are written as they are in the file, each line on a line of
 //! its own, so that what TypeScript says of a line is said of the file's.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use ljos_front::names::Names;
 use ljos_front::{
-    QtType,
+    QtType, TypeOracle,
+    imports::{self, Resolved},
     names::Target,
     scope::{Tree, handled, is_group},
-    types::{Kind, Types},
+    types::{Kind, Origin as FoundIn, Types},
 };
 use ljos_syntax::{
     Allocator, GetSpan,
@@ -33,7 +34,8 @@ use ljos_syntax::{
 
 use super::{
     components::{self, Components},
-    dts::{Api, Written},
+    dts::{self, Api, Written},
+    names::{self, Mentioned},
 };
 use crate::{
     Project,
@@ -95,6 +97,24 @@ impl Extracted {
         self.text.push_str(text);
         self.text.push('\n');
         self.origins.push(origin);
+    }
+
+    /// Says the global names in the lines written for the file, those `at`
+    /// is true of, as `globalThis`'s where the module hides them.
+    fn qualify(&mut self, hidden: &HashSet<String>, at: impl Fn(usize) -> bool) {
+        if hidden.is_empty() {
+            return;
+        }
+        let mut text = String::with_capacity(self.text.len());
+        for (i, (line, origin)) in self.text.lines().zip(&self.origins).enumerate() {
+            if at(i) && !origin.is_some_and(|origin| origin.verbatim) {
+                text.push_str(&names::qualified(line, hidden));
+            } else {
+                text.push_str(line);
+            }
+            text.push('\n');
+        }
+        self.text = text;
     }
 
     /// The file's text from `start`, each of its lines on one of these.
@@ -215,11 +235,14 @@ pub fn extract(
         tasks: HashMap::new(),
         kept: crate::compile::parents::kept_children(&parsed.document.root, &tree, &types),
         ljos_file: project.dialect(key) == ljos_ir::files::Dialect::Ljos,
+        mentioned: Mentioned::default(),
     };
     // A module the file imports is imported as it is named, so that its
     // values and its types are TypeScript's to check. The names are known
     // before any declaration's type is written.
-    let mut imports = Vec::new();
+    let mut imported = Vec::new();
+    // What the module has by an import, whose name it is not to declare.
+    let mut bound: HashSet<String> = HashSet::new();
     let mut named: Vec<(String, String, _)> = Vec::new();
     for import in &parsed.document.imports {
         if let LjosImportSource::Path(path) = &import.source
@@ -227,7 +250,8 @@ pub fn extract(
         {
             let script = project.front.import_dir(key, path);
             if !ljos_front::project::is_script(&script) {
-                // A directory: what is behind its name is told below.
+                // A directory: what is behind its name is declared with
+                // the names the scripts say.
                 continue;
             }
             let origin = writer.origin(import.span.start);
@@ -247,28 +271,8 @@ pub fn extract(
             named.push((name, script.to_owned(), None));
         }
     }
-    // What an import has behind its name: the scripts as an import of each
-    // would name them. A type there is the checker's to check, and `any` to
-    // TypeScript.
-    let mut behind = Vec::new();
-    for alias in types.qualifiers() {
-        if named.iter().any(|(name, ..)| name == alias) || !source.contains(alias) {
-            continue;
-        }
-        let mut members = String::new();
-        for (name, script) in types.scripts_behind(alias) {
-            let through = writer.fresh("script");
-            let _ = write!(members, "readonly {name:?}: typeof {through}; ");
-            named.push((through, script.to_owned(), None));
-        }
-        behind.push(format!(
-            "declare const {alias}: {{ {members}readonly [name: string]: any }};"
-        ));
-    }
     for (name, script, origin) in named {
-        if !crate::script::module::is_module(&script)
-            && !crate::script::module::is_javascript(&script)
-        {
+        if !components::is_script(&script) {
             continue;
         }
         // A JavaScript file is TypeScript's through its declarations.
@@ -281,12 +285,51 @@ pub fn extract(
         } else {
             format!("declare const {name}: any;")
         };
-        imports.push((line, origin));
+        imported.push((line, origin));
+        bound.insert(name.clone());
         if typed {
             writer.namespaces.push(name);
         }
     }
-    imports.extend(behind.into_iter().map(|line| (line, None)));
+    // `import { first } from "./rows.lts"`. A component imported by name is
+    // declared with the rest of the names the scripts say.
+    for import in &parsed.document.module_imports {
+        let Resolved::Script(script) = imports::resolve(&project.front, key, import.specifier)
+        else {
+            continue;
+        };
+        if import.names.is_empty() || !components::is_script(&script) {
+            continue;
+        }
+        let origin = writer.origin(import.span.start);
+        let locals = import.names.iter().map(|name| name.local_name());
+        bound.extend(locals.clone().map(str::to_string));
+        if !components::is_typed(project, &script) {
+            for name in locals {
+                let line = format!("declare const {name}: any; type {name} = any;");
+                imported.push((line, origin));
+            }
+            continue;
+        }
+        let names: Vec<String> = import
+            .names
+            .iter()
+            .map(|name| {
+                let only = if name.type_only && !import.type_only {
+                    "type "
+                } else {
+                    ""
+                };
+                format!("{only}{} as {}", name.imported.name, name.local_name())
+            })
+            .collect();
+        let only = if import.type_only { "type " } else { "" };
+        let line = format!(
+            "import {only}{{ {} }} from \"{modules}/{script}\";",
+            names.join(", ")
+        );
+        imported.push((line, origin));
+    }
     writer.collect_signals(&parsed.document.root);
     writer
         .out
@@ -296,19 +339,35 @@ pub fn extract(
         None,
     );
     writer.out.line("export {};", None);
-    for (line, origin) in imports {
+    for (line, origin) in imported {
         writer.out.line(&line, origin);
     }
+    let body = writer.out.origins.len();
     writer.object(&parsed.document.root);
     let objects = std::mem::take(&mut writer.objects);
     for object in objects {
         writer.declare(object);
     }
     let first = writer.out.origins.len();
+    let (lines, declared) = names::declarations(
+        &writer.mentioned,
+        &bound,
+        &writer.names,
+        api,
+        &writer.components,
+    );
+    for line in lines {
+        writer.out.line(&line, None);
+    }
+    let said = first..writer.out.origins.len();
     for line in writer.components.interfaces() {
         writer.out.line(&line, None);
     }
     writer.out.others = first..writer.out.origins.len();
+    bound.extend(declared);
+    writer
+        .out
+        .qualify(&bound, |line| line >= body && !said.contains(&line));
     if back.is_some() {
         super::declare_sugar(&mut writer.out.text);
     } else {
@@ -367,6 +426,8 @@ struct Writer<'w, 'a, 'p> {
     /// The file is a `.ljos` file, whose object properties declared with no
     /// value may hold none (`undefined`), as the checker types them.
     ljos_file: bool,
+    /// The words the scripts written so far say that may name a type.
+    mentioned: Mentioned<'a>,
 }
 
 impl<'a> Writer<'_, 'a, '_> {
@@ -433,27 +494,43 @@ impl<'a> Writer<'_, 'a, '_> {
         } else if let Some(found) = self.components.named(&self.names.types, &name) {
             found
         } else {
-            match self.api.written_type(&name) {
-                Some(Written::Declared(ts)) => ts,
-                // A type the declarations do not have but the file finds is
-                // one of a module they leave out, the checker's to type.
-                // Nothing else finds it: written as it is, TypeScript cannot
-                // either.
-                Some(Written::Unnamed(word)) => {
-                    if self.names.types.find(&[&word]).is_some() {
-                        "unknown".to_string()
-                    } else {
-                        word
-                    }
+            // What the file finds by the name comes before what the
+            // declarations have under it.
+            self.found_type(&ty.name).unwrap_or_else(|| {
+                match self.api.written_type(&name) {
+                    // Nothing finds an unnamed one: written as it is,
+                    // TypeScript cannot either.
+                    Some(Written::Declared(ts) | Written::Unnamed(ts)) => ts,
+                    None => "never".to_string(),
                 }
-                None => "never".to_string(),
-            }
+            })
         };
         if ty.is_list {
             format!("readonly {mapped}[]")
         } else {
             mapped
         }
+    }
+
+    /// The type of the table the file finds as `name`, as TypeScript's: one
+    /// read through the name of an import (`T.Popup`) too. None for a
+    /// primitive and a date, which are no type of a module.
+    fn found_type(&self, name: &LjosQualifiedName<'_>) -> Option<String> {
+        let written = name.to_string();
+        if dts::primitive(&written).is_some() || dts::is_date(&written) {
+            return None;
+        }
+        let found = self.names.types.find(&name.parts)?;
+        let Kind::Builtin(ty) = found.kind else {
+            return None;
+        };
+        // Of a type that stands in for a module's the runtime lacks nothing
+        // is known, and the checker lets by what is read from it.
+        if matches!(found.origin, FoundIn::StandIn(_)) {
+            return Some("any".to_string());
+        }
+        let known = self.api.object_type(ty.0);
+        Some(known.unwrap_or_else(|| "unknown".to_string()))
     }
 
     /// The signals the file declares, which a handler written before its
@@ -618,7 +695,10 @@ impl<'a> Writer<'_, 'a, '_> {
                     format!("{binding} {name_str} = __o{object}.{member};")
                 }
                 Some(Target::Context { name: role, .. }) => {
-                    let ty = if role == "index" { "number" } else { "unknown" };
+                    let ty = match self.given(role, free, start) {
+                        Given::Role(ty) => ty,
+                        Given::Module => continue,
+                    };
                     format!("const {name_str} = undefined as unknown as {ty};")
                 }
                 Some(
@@ -632,6 +712,41 @@ impl<'a> Writer<'_, 'a, '_> {
                 }
             };
             self.out.line(&format!("    {line}"), origin);
+        }
+    }
+
+    /// What the script at `start`, whose free names are `free`, reads as
+    /// `name`, which no object in sight has and the model of a delegate may.
+    fn given(&self, name: &str, free: &[js::Free], start: u32) -> Given {
+        if name == "index" {
+            return Given::Role("number");
+        }
+        if ljos_front::names::global(name).is_some() {
+            return Given::Module;
+        }
+        let types = &self.names.types;
+        let is_modules = types.namespace(name).is_some()
+            || types
+                .project
+                .summary(types.file)
+                .is_some_and(|summary| summary.named(name).is_some())
+            || (ljos_front::names::CORE_GLOBALS.contains(&name)
+                && types.imports(ljos_front::names::CORE));
+        if !is_modules {
+            return Given::Role("unknown");
+        }
+        // Called, or asked for a member, it is what the module has: a role
+        // is read for its value. Read so, it may be either, and the checker
+        // lets it by.
+        let is_used = |free: &js::Free| {
+            let after = &self.source[(start + free.span.end) as usize..];
+            let after = after.trim_start();
+            !free.shorthand && (after.starts_with(['(', '`', '.']) || after.starts_with("?."))
+        };
+        if free.iter().filter(|free| free.name == name).all(is_used) {
+            Given::Module
+        } else {
+            Given::Role("any")
         }
     }
 
@@ -674,11 +789,9 @@ impl<'a> Writer<'_, 'a, '_> {
         if group == ["Component"] && matches!(signal, "completed" | "destruction") {
             return Some(String::new());
         }
-        let is_connections = self
-            .native_type(owner)
-            .is_some_and(|ty| ty.name == "Connections");
-        let (object, kind) = if group.is_empty() && is_connections {
-            self.object_and_kind(self.tree.target(owner)?)?
+        let (object, kind) = if group.is_empty() && self.is_connections(owner) {
+            let (object, held) = self.names.connected(owner)?;
+            self.held(object, &held, 0)?
         } else {
             self.held(owner, group, 0)?
         };
@@ -699,6 +812,11 @@ impl<'a> Writer<'_, 'a, '_> {
             }
         }
         self.components.signal(&kind?, signal)
+    }
+
+    fn is_connections(&self, object: usize) -> bool {
+        self.native_type(object)
+            .is_some_and(|ty| ty.name == "Connections")
     }
 
     fn object_and_kind(&self, object: usize) -> Option<Held> {
@@ -733,7 +851,11 @@ impl<'a> Writer<'_, 'a, '_> {
                 self.names.types.find(&parts)?.kind
             }
             Some(_) => return None,
-            None if is_type(first) => self.attached(first)?,
+            None if is_type(first) => {
+                let (attaching, member) = self.names.types.attached_path(group)?;
+                rest = member;
+                self.attached(attaching)?
+            }
             None => {
                 let kind = self.tree.objects[owner].kind.as_ref()?;
                 self.names.types.property_kind(kind, first)?
@@ -741,7 +863,7 @@ impl<'a> Writer<'_, 'a, '_> {
         };
         while let Some((name, after)) = rest.split_first() {
             kind = if is_type(name) {
-                self.attached(name)?
+                self.attached(&[*name])?
             } else {
                 self.names.types.property_kind(&kind, name)?
             };
@@ -750,18 +872,26 @@ impl<'a> Writer<'_, 'a, '_> {
         Some((None, Some(kind)))
     }
 
-    fn attached(&self, name: &str) -> Option<Kind<QtType>> {
-        Some(Kind::Builtin(QtType(self.api.named(name)?.attached()?)))
+    /// What the type the file writes as `name` attaches.
+    fn attached(&self, name: &[&str]) -> Option<Kind<QtType>> {
+        let types = &self.names.types;
+        let ty = types.base(&types.find(name)?.kind)?;
+        types.oracle.attached(ty).map(Kind::Builtin)
     }
 
     /// Whether a property of the type `name` holds a reference to an object.
     fn names_object(&self, name: &LjosQualifiedName<'_>) -> bool {
-        self.api.names_object(&name.to_string())
-            || self
-                .names
-                .types
-                .find(&name.parts)
-                .is_some_and(|found| matches!(found.kind, Kind::Component(_)))
+        let found = self.names.types.find(&name.parts);
+        found.is_some_and(|found| match found.kind {
+            Kind::Builtin(ty) => !ty.0.is_value && dts::primitive(&name.to_string()).is_none(),
+            Kind::Component(_) => true,
+        })
+    }
+
+    /// Writes the script `text`, which is at `at` in the file.
+    fn script(&mut self, text: &'a str, at: (u32, u32)) {
+        self.mentioned.read(text);
+        self.out.verbatim(text, at);
     }
 
     fn objects_signal(&self, object: usize, signal: &str) -> Option<String> {
@@ -808,16 +938,19 @@ impl<'a> Writer<'_, 'a, '_> {
                             .collect()
                     })
                     .unwrap_or_default();
-                let Ok(analysis) = js::analyze(text, form, &names) else {
-                    return;
-                };
-                let function = self.fresh("h");
                 let is_function = matches!(
                     value,
                     LjosBindingValue::Expression(
                         Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
                     )
                 );
+                // A function names its own parameters: the signal's name is
+                // then one the file reads, a property's perhaps.
+                let given: &[String] = if is_function { &[] } else { &names };
+                let Ok(analysis) = js::analyze(text, form, given) else {
+                    return;
+                };
+                let function = self.fresh("h");
                 // A function on a signal nothing here knows is given no type,
                 // so that a parameter that says its own keeps it and one
                 // that does not is told, as the checker tells it.
@@ -832,7 +965,7 @@ impl<'a> Writer<'_, 'a, '_> {
                     self.locals(&analysis.free, span.start, &[]);
                     self.out
                         .line(&format!("    const handler{ty} = ("), name_at);
-                    self.out.verbatim(text, at);
+                    self.script(text, at);
                     self.out.line(");", name_at);
                     self.out.line("    void handler;", name_at);
                 } else {
@@ -843,10 +976,10 @@ impl<'a> Writer<'_, 'a, '_> {
                     self.locals(&analysis.free, span.start, &names);
                     if form == Form::Expression {
                         self.out.line("    void (", name_at);
-                        self.out.verbatim(text, at);
+                        self.script(text, at);
                         self.out.line(");", name_at);
                     } else {
-                        self.out.verbatim(text, at);
+                        self.script(text, at);
                     }
                 }
                 self.out.line("}", name_at);
@@ -862,7 +995,7 @@ impl<'a> Writer<'_, 'a, '_> {
                     .line(&format!("const {constant} = (() => {{"), name_at);
                 self.locals(&analysis.free, span.start, &[]);
                 self.out.line("    return (", name_at);
-                self.out.verbatim(text, at);
+                self.script(text, at);
                 self.out.line(");", name_at);
                 self.out.line("})();", name_at);
             }
@@ -880,10 +1013,10 @@ impl<'a> Writer<'_, 'a, '_> {
                 self.locals(&analysis.free, span.start, &[]);
                 if form == Form::Expression {
                     self.out.line("    return (", name_at);
-                    self.out.verbatim(text, at);
+                    self.script(text, at);
                     self.out.line(");", name_at);
                 } else {
-                    self.out.verbatim(text, at);
+                    self.script(text, at);
                 }
                 self.out.line("}", name_at);
             }
@@ -898,7 +1031,15 @@ impl<'a> Writer<'_, 'a, '_> {
         let Ok(analysis) = js::analyze(text, Form::Function, &[]) else {
             return;
         };
-        let _ = owner;
+        // A function of a Connections is held to the signal it handles, which
+        // types the parameters that say no type, as a handler is. It stays a
+        // function of its own type: a script may call it for what it returns.
+        let name = id.name.as_str();
+        let held = handled(name)
+            .filter(|_| self.is_connections(owner))
+            .and_then(|signal| self.handler_params(owner, &[name], &signal))
+            .map(|params| format!(" satisfies ({params}) => void"))
+            .unwrap_or_default();
         let constant = self.fresh("f");
         let at = self.at(function.span.start);
         let origin = self.origin(function.span.start);
@@ -906,8 +1047,8 @@ impl<'a> Writer<'_, 'a, '_> {
             .line(&format!("const {constant} = (() => {{"), origin);
         self.locals(&analysis.free, function.span.start, &[]);
         self.out.line("    return (", origin);
-        self.out.verbatim(text, at);
-        self.out.line(");", origin);
+        self.script(text, at);
+        self.out.line(&format!("){held};"), origin);
         self.out.line("})();", origin);
         declared.functions.push((id.name.to_string(), constant));
     }
@@ -928,8 +1069,8 @@ impl<'a> Writer<'_, 'a, '_> {
             (Some(made_of), None) => made_of,
             (None, _) => "QtObject".to_string(),
         };
-        // A type the declarations lack, of which nothing is known, or one of
-        // the project's, which may have more than its interface says.
+        // A type nothing finds, or one of the project's, which may have more
+        // than its interface says.
         let open = self.made_of(index).is_none() || matches!(kind, Some(Kind::Component(_)));
         // A member the object declares again shadows the one its type has,
         // whatever that one holds (`property Card top` beside Qt's table,
@@ -949,17 +1090,16 @@ impl<'a> Writer<'_, 'a, '_> {
         // An object written in an item that keeps its children reads that one
         // as its `parent`, and a script still sets any Item there, as the
         // checker reads it: TypeScript's accessors may differ in type.
-        // The getter is that object and an Item too: an object whose type the
-        // declarations lack is open, every member but its own `unknown`, and
-        // is still an Item there.
+        // The getter is that object and an Item too: an object of a type
+        // nothing finds is open, every member but its own `unknown`, and is
+        // still an Item there.
         let parent = match (self.kept.get(&index), self.made_of(index)) {
             (Some(parent), Some(made_of))
                 if !declared
                     .properties
                     .iter()
                     .any(|(name, ..)| name == "parent")
-                    // A component may be built on a type the declarations
-                    // lack (a control), of which nothing is known.
+                    // A component may be built on a type nothing finds.
                     && kind.is_none_or(|kind| self.components.has_member(kind, "parent")) =>
             {
                 shadowed.push(format!("{:?}", "parent"));
@@ -1021,6 +1161,14 @@ impl<'a> Writer<'_, 'a, '_> {
 /// An object: which of the file's it is, where the file says, and what it is
 /// made of.
 type Held = (Option<usize>, Option<Kind<QtType>>);
+
+/// What a name is that the model of a delegate may have a role by.
+enum Given {
+    /// The role, of the type written.
+    Role(&'static str),
+    /// What the module has by the name.
+    Module,
+}
 
 /// How many aliases of aliases a group is followed through.
 const ALIASES: usize = 16;

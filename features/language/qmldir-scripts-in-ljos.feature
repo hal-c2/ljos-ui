@@ -89,6 +89,7 @@ Feature: A `.ljos` file reads the scripts a qmldir lists wherever it finds the t
         <import>
         Item {
           property string said: <name>.Prices.label(6)
+          function count(badge: <name>.Badge): number { return badge.count }
           <name>.Badge { }
         }
         """

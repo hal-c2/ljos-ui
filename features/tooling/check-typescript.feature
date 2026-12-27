@@ -406,6 +406,165 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Gauge.ljos:7:71: error: Type 'number' is not assignable to type 'string'. [TS2322]
         """
 
+    # What a file reads of a type is typed whichever module it imports it from, not only as the
+    # prelude's: the members of a control, a model and a singleton were `unknown`.
+    Scenario: The types of every module a file imports have their members for TypeScript
+      Given the file "Gauge.ljos":
+        """ljos
+        Item { property real level: 0 }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Controls
+        import Ljos.Design
+        import Ljos.Models
+        Item {
+          TabBar { id: tabs }
+          Gauge { level: tabs.currentIndex }
+          JsonListModel { id: rows }
+          property bool empty: rows.count === 0
+          property real first: rows.count + 1
+          property real spring: Motion.enterPanel
+          property string said: tabs.currentIndex
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:11:33: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # The same types under an alias, and the one a file sees first where two modules have the
+    # name: `Button` is Ljos.Controls' own, and `T.Button` the bare one below it.
+    Scenario: A type imported under an alias has its members for TypeScript
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Controls
+        import QtQuick.Templates as T
+        Item {
+          Button { id: styled; text: "Go" }
+          T.Button { id: bare; text: "Stop" }
+          function hovered(one: Button, other: T.Button): boolean { return one.hovered || other.hovered }
+          property bool over: hovered(styled, bare)
+          property string said: styled.hovered
+          property string told: bare.hovered
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:8:33: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        Main.ljos:9:33: error: Type 'boolean' is not assignable to type 'string'. [TS2322]
+        """
+
+    Scenario: A value a file imports by its name has its module's type for TypeScript
+      Given the file "tsconfig.json":
+        """json
+        { "extends": "./.ljos/tsconfig.base.json" }
+        """
+      And the file "rows.lts":
+        """ts
+        export type Row = { size: number };
+        export const first = 1;
+        export function twice(n: number): number { return n * 2; }
+        export function sized(row: Row): number { return row.size; }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import { first, twice as doubled, sized, type Row } from "./rows.lts"
+        Item {
+          id: root
+          property real wide: doubled(first)
+          function size(row: Row): number { return sized(row) }
+          Item { width: doubled(root.wide) }
+          property string said: doubled(first)
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:7:33: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # The times, the platform's hints and `list` are the checker's own; TypeScript has them in
+    # the declarations.
+    Scenario: The clock, an instant, the platform's hints and a list are known to TypeScript
+      Given the file "Main.ljos":
+        """ljos
+        Item {
+          property real hour: Clock.now(Clock.Minute).local.hours
+          property real past: Instant.of(0).ms
+          property bool dark: App.hints.colorScheme === ColorScheme.Dark
+          function longest(rows: list<string>): number { return rows.length }
+          property string said: Instant.of(0).ms
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:6:33: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # A delegate that requires a property reads the rest by name, and what it does not find there
+    # is the global: `plural` and `t` hid behind an `unknown` of their name.
+    Scenario: A delegate with a required property calls the globals of Ljos.Core for TypeScript
+      Given the file "Main.ljos":
+        """ljos
+        Item {
+          Repeater {
+            model: 3
+            delegate: Text {
+              required property int index
+              text: plural(index, { one: "# row", other: "# rows" })
+              visible: t`Row` !== ""
+              width: t`Row`
+            }
+          }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:8:22: error: Type 'string' is not assignable to type 'number'. [TS2322]
+        """
+
+    # A component is a type by its file's name, a singleton a value by it, and the keys of a
+    # component's enum are read through it.
+    Scenario: A script names the project's own components for TypeScript
+      Given the file "Dial.ljos":
+        """ljos
+        Item {
+          enum Kind { Round, Flat }
+          property real level: 0
+        }
+        """
+      And the file "Look.ljos":
+        """ljos
+        pragma Singleton
+        Item { readonly property real gap: 4 }
+        """
+      And the file "kit/Knob.ljos":
+        """ljos
+        Item { property real turn: 0 }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import "kit" as Kit
+        Item {
+          function level(dial: Dial): number { return dial.level }
+          function turn(knob: Kit.Knob): number { return knob.turn }
+          property int kind: Dial.Kind.Flat
+          property int key: Dial.Flat
+          property real gap: Look.gap
+          property string said: Look.gap
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:8:33: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
     # `font`, `point` and the like are written without an import; a file's own signals and
     # properties of them have their members, as those of another file have.
     Scenario: A value type a file declares something with has its members for TypeScript too
@@ -466,9 +625,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         """
       And TypeScript reports nothing
 
-    # Which signal it is cannot be read off a target that is a property, so the parameter has
-    # to say its type; one that does keeps it.
-    Scenario: A handler in a Connections on a property has the types it writes
+    # The target says whose signal it is, as a property that holds the object too.
+    Scenario: A handler in a Connections on a property has its signal's types
       Given the file "Watch.ljos":
         """ljos
         import Ljos.Ui
@@ -479,19 +637,56 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
           property PointerArea area: PointerArea { Accessible.name: "press" }
           Connections { target: root.area; onClicked: (event: MouseEvent) => { root.x = event.x } }
           Connections { target: root.area; onClicked: (event: MouseEvent) => { root.word = event.x } }
-          Connections { target: root.area; onClicked: (event) => { root.x = 1 } }
+          Connections { target: root.area; onClicked: (event) => { root.word = event.x } }
         }
         """
       When the files are checked with TypeScript
       Then the check reports the lines:
         """
         Watch.ljos:8:80: error: `word` is a string; this gives it a number [ts-assign-type]
-        Watch.ljos:9:56: error: `event` has no type: write its type (`event: number`, say) [ts-no-any]
+        Watch.ljos:9:68: error: `word` is a string; this gives it a number [ts-assign-type]
         """
       And TypeScript reports only the lines:
         """
         Watch.ljos:8:80: error: Type 'number' is not assignable to type 'string'. [TS2322]
-        Watch.ljos:9:56: error: Parameter 'event' implicitly has an 'any' type. [TS7006]
+        Watch.ljos:9:68: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # A component of the project's own is one too, by its property's name or through the id.
+    Scenario: A handler in a Connections on a property that holds a component has its signal's types
+      Given the file "Dial.ljos":
+        """ljos
+        Item {
+          property real level: 0
+          signal turned(by: number)
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        Item {
+          id: root
+          property Dial dial: Dial {}
+          property string word: ""
+          Connections { target: root.dial; function onTurned(by) { root.width = by } }
+          Connections { target: dial; onTurned: (by) => { root.width = by } }
+          Connections { target: root.dial; onTurned: (by) => { root.word = by } }
+          Connections { target: dial; function onTurned(by) { root.word = by } }
+          Connections { id: twice; target: dial; function onTurned(by) { return by * 2 } }
+          function press(): void { root.width = twice.onTurned(1); root.word = twice.onTurned(2) }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Main.ljos:7:64: error: `word` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:8:63: error: `word` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:10:68: error: `word` is a string; this gives it a number [ts-assign-type]
+        """
+      And TypeScript reports only the lines:
+        """
+        Main.ljos:7:64: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Main.ljos:8:63: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Main.ljos:10:68: error: Type 'number' is not assignable to type 'string'. [TS2322]
         """
 
     # A `.ljos` file sees Ljos.Ui, Ljos.Layout and Ljos.Core without importing them, its

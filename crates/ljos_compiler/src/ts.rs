@@ -5,13 +5,17 @@
 
 use std::path::{Path, PathBuf};
 
-use ljos_front::QtTypeOracle;
+use ljos_front::{
+    QtTypeOracle,
+    project::{ControlsStyle, Source},
+};
 
 use crate::Project;
 
 mod components;
 pub mod dts;
 pub mod extract;
+mod names;
 pub mod tsc;
 
 pub use dts::Api;
@@ -112,25 +116,86 @@ pub fn check_dir(dir: &Path, checker: Option<Checker>) -> Result<Outcome, TsErro
     check_project(&project, checker)
 }
 
-/// The modules of Ljós's API the file `key` sees: those it imports and, in
-/// a `.ljos` file that does not say `pragma Prelude: none`, its prelude's,
-/// as the checker finds a type the file writes. Without the prelude's, a
-/// type of `Ljos.Core` a file writes (`property Timer held`) is one the
-/// checker finds and TypeScript would have no declaration of.
+/// The modules of the type table the file `key` sees by their types' own
+/// names, the one the checker looks for a name in first at the front: its
+/// imports, the last one first, and then, in a `.ljos` file that does not
+/// say `pragma Prelude: none`, its prelude's. Without the prelude's, a type
+/// of `Ljos.Core` a file writes (`property Timer held`) is one the checker
+/// finds and TypeScript would have no declaration of.
 fn modules_seen(project: &Project<QtTypeOracle>, key: &str) -> Vec<&'static str> {
-    let imported = project.source(key).map(dts::modules_of).unwrap_or_default();
-    if !project
-        .front()
-        .summary(key)
-        .is_some_and(ljos_front::project::Summary::prelude)
-    {
-        return imported;
+    let Some(summary) = project.front().summary(key) else {
+        return Vec::new();
+    };
+    let mut seen = Vec::new();
+    for import in summary.imports.iter().rev() {
+        if import.alias.is_none()
+            && let Source::Module(uri) = &import.source
+        {
+            table_modules(project, uri, &mut seen);
+        }
     }
-    dts::MODULES
-        .iter()
-        .copied()
-        .filter(|uri| imported.contains(uri) || ljos_front::imports::PRELUDE.contains(uri))
-        .collect()
+    if summary.prelude() {
+        for uri in ljos_front::imports::PRELUDE {
+            table_modules(project, uri, &mut seen);
+        }
+    }
+    seen
+}
+
+/// Every module of the type table some file of the project imports, under a
+/// name of its own or not: a file reaches the types of one it does not
+/// import itself through a component of the project's that is built on them
+/// (`Gauge.ljos`, a `Slider`) and through the name it imports one as.
+fn modules_reached(project: &Project<QtTypeOracle>) -> Vec<&'static str> {
+    let mut reached = Vec::new();
+    for summary in project
+        .files()
+        .filter_map(|key| project.front().summary(key))
+    {
+        for import in &summary.imports {
+            if let Source::Module(uri) = &import.source {
+                table_modules(project, uri, &mut reached);
+            }
+        }
+    }
+    reached.sort_unstable();
+    reached
+}
+
+/// Adds the modules of the type table that `import uri` names to `modules`:
+/// none for a module of the project's own, whose types are files, and the
+/// chosen style's before `QtQuick.Controls`.
+fn table_modules(project: &Project<QtTypeOracle>, uri: &str, modules: &mut Vec<&'static str>) {
+    let front = project.front();
+    if front.has_module(uri) {
+        return;
+    }
+    let style = front.controls_style().filter(|_| uri == "QtQuick.Controls");
+    let style = style.map(|style| {
+        ControlsStyle::builtin_module(if front.has_module(&style.name) {
+            style.fallback.as_deref().unwrap_or("Basic")
+        } else {
+            &style.name
+        })
+    });
+    for uri in style.as_deref().into_iter().chain([uri]) {
+        if let Some(module) = qt_types::module(uri)
+            && !modules.contains(&module.uri)
+        {
+            modules.push(module.uri);
+        }
+    }
+}
+
+/// Whether the file `key` has `Ljos.Ui`, under a name of its own or not.
+fn has_api(project: &Project<QtTypeOracle>, key: &str) -> bool {
+    project.front().summary(key).is_some_and(|summary| {
+        summary.prelude()
+            || summary
+                .imports
+                .iter()
+                .any(|import| matches!(&import.source, Source::Module(uri) if uri == dts::API))
+    })
 }
 
 pub fn check_project(
@@ -203,35 +268,49 @@ pub fn check_project(
         }
         scripts.push(key.to_owned());
     }
-    // A file sees the modules of Ljós's API it imports and its prelude's, and
-    // no others, so the files that see the same ones are given to TypeScript
-    // together, with declarations of those alone.
+    // A file names the types of the modules it imports and of its prelude's,
+    // and no others, so the files whose names mean the same are given to
+    // TypeScript together. What the rest of the project imports is declared
+    // too, under names no file writes.
+    let reached = modules_reached(project);
     let mut sets: Vec<Set> = Vec::new();
     let mut modules = Vec::new();
     let mut keys: Vec<&str> = project.files().collect();
     keys.sort_unstable();
     for key in keys {
-        let imported = modules_seen(project, key);
-        if !imported.contains(&dts::API) {
+        if !has_api(project, key) {
             continue;
         }
-        let set = match sets.iter().position(|set| set.modules == imported) {
+        let seen = modules_seen(project, key);
+        let set = match sets.iter().position(|set| set.seen.contains(&seen)) {
             Some(set) => set,
             None => {
-                let api = Api::of_all(&imported).ok_or(TsError::NoApi(dts::API))?;
-                let declarations = match sets.len() {
-                    0 => DECLARATIONS.to_owned(),
-                    n => format!("ljos{n}.d.ts"),
-                };
-                let path = scratch.path().join(&declarations);
-                std::fs::write(&path, api.declarations())
-                    .map_err(|source| TsError::Io { path, source })?;
-                sets.push(Set {
-                    modules: imported,
-                    api,
-                    declarations,
-                });
-                sets.len() - 1
+                let api = Api::of_modules(&seen, &reached).ok_or(TsError::NoApi(dts::API))?;
+                let text = api.declarations();
+                // The order of two imports says something only where both
+                // have a type of one name.
+                match sets.iter().position(|set| set.text == text) {
+                    Some(set) => {
+                        sets[set].seen.push(seen);
+                        set
+                    }
+                    None => {
+                        let declarations = match sets.len() {
+                            0 => DECLARATIONS.to_owned(),
+                            n => format!("ljos{n}.d.ts"),
+                        };
+                        let path = scratch.path().join(&declarations);
+                        std::fs::write(&path, &text)
+                            .map_err(|source| TsError::Io { path, source })?;
+                        sets.push(Set {
+                            seen: vec![seen],
+                            api,
+                            text,
+                            declarations,
+                        });
+                        sets.len() - 1
+                    }
+                }
             }
         };
         let Some(extracted) = extract(
@@ -264,7 +343,8 @@ pub fn check_project(
     // stock `tsc` showed a body without them refusing `console.log`.
     if !bodies.is_empty() {
         let runtime = [dts::API];
-        let declared = match sets.iter().find(|set| set.modules == runtime) {
+        let alone = |set: &&Set| set.seen.iter().any(|seen| *seen == runtime);
+        let declared = match sets.iter().find(alone) {
             Some(set) => set.declarations.clone(),
             None => {
                 let api = Api::of_all(&runtime).ok_or(TsError::NoApi(dts::API))?;
@@ -439,11 +519,14 @@ fn write_in(path: &Path, text: &str) -> Result<(), TsError> {
     })
 }
 
-/// The files that import the same modules of Ljós's API, and the
-/// declarations they are given.
+/// The files in which a name means the same type, and the declarations they
+/// are given.
 struct Set {
-    modules: Vec<&'static str>,
+    /// What the files see, each as [`modules_seen`] has it.
+    seen: Vec<Vec<&'static str>>,
     api: Api,
+    text: String,
+    /// The name `text` is written under.
     declarations: String,
 }
 
