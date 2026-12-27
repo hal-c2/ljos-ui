@@ -328,6 +328,32 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Use.ljos:7:68: error: Type 'number' is not assignable to type 'string'. [TS2322]
         """
 
+    Scenario: A component's own enum is a number to who handles its signal
+      Given the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          enum Mode { Off, On }
+          signal switched(mode: Dial.Mode)
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property int last: 0
+          property string word: ""
+          Dial { onSwitched: (mode) => { root.last = mode } }
+          Dial { onSwitched: (mode) => { root.word = mode } }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Gauge.ljos:7:42: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
     Scenario: A component's signal and function are called with the types they declare
       Given the file "Dial.ljos":
         """ljos
