@@ -656,10 +656,12 @@ The rest is in `git log`.
   attaches `index`, `isCurrentItem` and `layout`, and `ljos migrate` makes
   them `Pages`' own; `Material` has every colour and size the style draws
   with, and `Material.touchTarget` and `Material.textFieldHeight` are 44 in
-  the dense variant (they were 40 and 48). `Drag.imageSourceSize` is -1 by -1
-  and `Drag.mimeData` an empty object; `DelegateModel.itemsIndex` is -1 on an
-  item of no model. `Layout.useDefaultSizePolicy` and `EnterKey.type`, which
-  `Ljos.Ui` has too, are kept and read back. (#1967)
+  the dense variant (they were 40 and 48). `Material.shade()` steps a colour
+  that is not a predefined one as Qt does, from shade 200 in the dark theme.
+  `Drag.imageSourceSize` is -1 by -1 and `Drag.mimeData` an empty object;
+  `DelegateModel.itemsIndex` is -1 on an item of no model.
+  `Layout.useDefaultSizePolicy` and `EnterKey.type`, which `Ljos.Ui` has too,
+  are kept and read back. (#1967)
 - No row of a `ListView`, `GridView` or `PathView` is the current one while
   its `Component.onCompleted` runs, as on Qt: `onIsCurrentItemChanged` tells
   the first current row afterwards. (#1967)
