@@ -4,4 +4,5 @@
 mod aot;
 mod computes;
 mod rows;
+mod shaken;
 mod types;

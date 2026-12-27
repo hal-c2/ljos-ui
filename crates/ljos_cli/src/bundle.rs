@@ -88,12 +88,13 @@ pub struct Bundle {
     no_title_bar: bool,
     /// Leave the JavaScript engine out whatever the QML needs: a file that
     /// needs it is refused when it loads. Without --no-js or --js, a
-    /// static program is built without it when every file it carries is
-    /// lowered.
+    /// static program is built without it when nothing it carries needs it:
+    /// its bindings and scripts are lowered by the compiler, or built into
+    /// it as Rust.
     #[arg(long)]
     no_js: bool,
-    /// Keep the JavaScript engine even when every file the program carries
-    /// is lowered: for a program that will be given QML it does not carry
+    /// Keep the JavaScript engine even when nothing the program carries
+    /// needs it: for a program that will be given QML it does not carry
     /// yet.
     #[arg(long)]
     js: bool,
@@ -186,7 +187,9 @@ pub struct Bundle {
     update_for: Option<PathBuf>,
     /// The program takes only updates signed with this key: the public key
     /// file `ljos update --new-key` wrote (app.key.pub) or its 64 hex
-    /// digits.
+    /// digits. An update brings no Rust, so such a program keeps the
+    /// JavaScript engine unless the compiler lowered every file (--js and
+    /// --no-js decide otherwise).
     #[arg(long, value_name = "KEY")]
     update_key: Option<String>,
     /// With --update-for: sign the update with this key file of `ljos
@@ -478,7 +481,7 @@ impl Bundle {
             ""
         };
 
-        let report = self.reach(app, shake, &asked)?;
+        let report = self.reach(app, shake, &asked, update_key.as_deref())?;
         for line in report.summary(Lists {
             styles: self.list_styles,
             files: self.list_files,
@@ -588,7 +591,13 @@ impl Bundle {
     }
 
     /// What the QML reaches, as `ljos check --reaches` prints it.
-    fn reach(&self, app: &Path, shake: &str, asked: &[String]) -> anyhow::Result<Report> {
+    fn reach(
+        &self,
+        app: &Path,
+        shake: &str,
+        asked: &[String],
+        update_key: Option<&str>,
+    ) -> anyhow::Result<Report> {
         let mut words = vec![
             "--reaches".to_owned(),
             format!("--root={}", self.root),
@@ -609,6 +618,7 @@ impl Bundle {
             }
             words.extend(self.keep_style.iter().map(|s| format!("--keep-style={s}")));
         }
+        words.extend(update_key.map(|key| format!("--update-key={key}")));
         words.extend(self.locale.iter().map(|l| format!("--locale={l}")));
         words.extend(
             self.subset_font
@@ -648,9 +658,7 @@ impl Bundle {
                 "keeps the JS engine: a set's runtime is every program's of the set (--no-js leaves it out)"
             );
         } else if report.runs_without_js() {
-            outln!(
-                "builds without the JS engine: every file it carries is lowered (--js keeps it)"
-            );
+            outln!("builds without the JS engine: nothing it carries needs it (--js keeps it)");
             return true;
         } else {
             outln!(

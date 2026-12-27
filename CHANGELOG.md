@@ -907,6 +907,13 @@ The rest is in `git log`.
   `ljos/bundle/` of your cache directory, and no longer in each one's
   `target/ljos/`, which you can delete. A target directory your cargo
   settings name is used as before.
+- `ljos bundle` builds a program that imports modules (`.ts`, or `.js` with an
+  export) without the JavaScript engine when the build can write them as Rust,
+  with the bindings the compiler does not lower. An update carries no Rust: a
+  program built this way refuses one whose own files import a script, so give
+  `--js` to a program that will be sent one. With `--update-key` it keeps the
+  engine for its own scripts. A program with a build script of its own gets
+  the Rust in its `modules.rs` when it calls `Options::without_js` and shakes.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

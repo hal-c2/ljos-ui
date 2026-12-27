@@ -45,10 +45,11 @@
 //! whole (it has colour glyphs)`, `subsets no fonts`, or `keeps every
 //! font whole` for a build that does not shake. Then whether its program
 //! needs the JS engine (features/tooling/no-js-engine.feature): `runs
-//! without the JS engine` when every file it carries is lowered and
-//! imports no script, else `needs the JS engine: Main.qml:4:11: binding`,
-//! the first place a program without it refuses (and how many more), or
-//! why it cannot tell.
+//! without the JS engine` when the compiler lowered all of every file it
+//! carries or the build writes the rest as Rust, else `needs the JS engine:
+//! Main.qml:4:11: binding`, the first place a program without it refuses
+//! (and how many more), or why it cannot tell. With `--update-key` no Rust
+//! counts for the directory's own files, as an update brings none.
 //! With `--kept FILE` it writes what the program would keep there, as the
 //! build's `kept.json`, for `ljos update --for` (§7, S9): compiled against
 //! the toolkit's modules as the build compiles, linking what the QML needs
@@ -246,6 +247,10 @@ pub fn report(check: &Check, say: &mut dyn FnMut(String)) -> anyhow::Result<()> 
         .compile_against_quietly(&dirs, &engine)
         .with_context(|| format!("{} does not compile", dir.display()))?;
     let reach = options.reach(&source, &dirs, &oracle);
+    let options = match &check.update_key {
+        Some(key) => options.with_update_key(&crate::update::public_key(key)?)?,
+        None => options,
+    };
     let js = options.js_engine(&source, &engine, &reach, &oracle);
     say_line!("{}", js.line());
     if let Some(kept) = &check.kept {
@@ -260,12 +265,8 @@ pub fn report(check: &Check, say: &mut dyn FnMut(String)) -> anyhow::Result<()> 
                 .map(String::as_str)
                 .filter_map(Need::from_feature),
         );
-        let options = match &check.update_key {
-            Some(key) => options.with_update_key(&crate::update::public_key(key)?)?,
-            None => options,
-        };
-        // As the bundle decides: without the JS engine when every file it
-        // carries is lowered, unless its users change it (it carries its
+        // As the bundle decides: without the JS engine when nothing it
+        // carries needs it, unless its users change it (it carries its
         // sources, or `--with user-qml`: a user's edit may need it) or
         // `--with js` keeps it, as the bundle's `--js`.
         let options = options.linking(linked);

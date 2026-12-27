@@ -1,14 +1,20 @@
 //! Whether a shaken build's program needs the JS engine (QuickJS)
 //! (features/tooling/no-js-engine.feature): a program built without it
 //! refuses, when the file loads, a file with a binding, handler or function
-//! the compiler lowered to neither tier 0 nor tier 1, or one that imports
-//! a script. So a build can leave the engine out only when no file it
-//! carries has one: the QML its root reaches, as its pack carries it, and
-//! the toolkit's own files it carries (a control's style file is QML too).
-//! A packed program registers no AOT code, so only the two tiers count.
+//! that nothing but the engine runs. Tier 0 and tier 1 run what they can;
+//! for the rest, the scripts a file imports among it, the build of such a
+//! program writes Rust ([`rust_for`]), which its `modules.rs` registers. So
+//! a build can leave the engine out only when every file it carries is
+//! covered: the QML its root reaches, as its pack carries it, and the
+//! toolkit's own files it carries (a control's style file is QML too).
+//!
+//! An update brings a pack and no Rust, so the two tiers alone cover its
+//! own files ([`Runs::Tiers`]). The toolkit's files it uses are those the
+//! program kept, with the Rust the program registers for them.
 
 use std::fmt;
 
+use ljos_aot::{Generated, Outcome};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::{BindingKind, CompiledFile};
 
@@ -24,13 +30,75 @@ pub enum JsEngine {
     Keeps(&'static str),
 }
 
+/// What runs the expressions of an application's own files when the JS
+/// engine does not. The toolkit's files have the Rust their program was
+/// built with either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Runs {
+    /// Tier 0 and tier 1, and the Rust the program's build writes for the
+    /// rest.
+    TiersAndRust,
+    /// Tier 0 and tier 1 alone: the files come in an update, which
+    /// carries no Rust.
+    Tiers,
+}
+
+/// The Rust a program without the JS engine registers for `file`: that of
+/// the scripts it imports, and of the expressions neither tier 0 nor tier 1
+/// runs. Those the tiers run have none, as it would only add to the
+/// program's size. `None` for a file that needs none.
+pub(crate) fn rust_for<O: ljos_front::TypeOracle>(
+    file: &CompiledFile,
+    oracle: &O,
+) -> Option<Generated> {
+    let lowered = ljos_engine::lowered(file);
+    if file.scripts.is_empty() && !lowered.contains(&false) {
+        return None;
+    }
+    let generated = ljos_compiler::aot::generate_without(file, oracle, super::RUNTIME, &lowered);
+    (generated.compiled() > 0 || !generated.scripts.is_empty()).then_some(generated)
+}
+
+/// The table of the Rust a program without the JS engine registers
+/// (`ljos_aot::assemble`): of the files of `own`, its pack read back, that
+/// `reach` reaches, which are those [`JsEngine`] counts, and of the toolkit's
+/// files `library` of `engine`. Each is read as the program loads it, for
+/// code is matched to a file by its content. `None` when none needs any.
+pub(crate) fn rust_of<O: ljos_front::TypeOracle>(
+    own: Option<&ljos_engine::MapSource>,
+    reach: &super::Reach,
+    engine: &ljos_engine::Engine,
+    library: &std::collections::BTreeSet<String>,
+    oracle: &O,
+) -> Option<String> {
+    let own = own.into_iter().flat_map(|pack| {
+        pack.keys().filter_map(move |key| {
+            let file = pack.load(key)?;
+            let reached = reach.files.contains(&file.dialect.file_name(key));
+            Some((key, reached.then(|| rust_for(&file, oracle))??))
+        })
+    });
+    let library = library.iter().filter_map(|key| {
+        let file = engine.library_compiled(key)?;
+        Some((key.as_str(), rust_for(&file, oracle)?))
+    });
+    let generated: Vec<_> = own.chain(library).collect();
+    if generated.is_empty() {
+        return None;
+    }
+    let named: Vec<_> = generated.iter().map(|(key, rust)| (*key, rust)).collect();
+    Some(ljos_aot::assemble(super::RUNTIME, &named))
+}
+
 impl JsEngine {
-    /// Of `files`, each with the name a place is given under, the places
-    /// that need the JS engine.
-    pub(crate) fn of<'a>(files: impl IntoIterator<Item = (String, &'a CompiledFile)>) -> Self {
+    /// Of `files`, each with the name a place is given under and the Rust
+    /// its program registers for it, the places that need the JS engine.
+    pub(crate) fn of<'a>(
+        files: impl IntoIterator<Item = (String, &'a CompiledFile, Option<Generated>)>,
+    ) -> Self {
         let mut places = Vec::new();
-        for (name, file) in files {
-            places.extend(places_of(&name, file));
+        for (name, file, rust) in files {
+            places.extend(places_of(&name, file, rust.as_ref()));
         }
         if places.is_empty() {
             JsEngine::Without
@@ -70,15 +138,17 @@ impl fmt::Display for JsEngine {
 }
 
 /// The places of `file` a program without the JS engine refuses, as the
-/// engine reads them when the file loads.
-fn places_of(name: &str, file: &CompiledFile) -> Vec<String> {
+/// engine reads them when the file loads. `rust` is what the program
+/// registers for it.
+fn places_of(name: &str, file: &CompiledFile, rust: Option<&Generated>) -> Vec<String> {
     let mut places = Vec::new();
-    // A script is run by the JS engine whatever its file's tiers are.
+    // A script runs without the JS engine only when all of it is Rust.
+    let whole = |key: &str| rust.is_some_and(|rust| rust.scripts.iter().any(|s| s == key));
     let mut named_once = std::collections::HashSet::new();
     for script in file
         .scripts
         .iter()
-        .filter(|s| named_once.insert(s.key.as_str()))
+        .filter(|s| !whole(&s.key) && named_once.insert(s.key.as_str()))
     {
         let named = if script.path.is_empty() {
             &script.key
@@ -88,8 +158,11 @@ fn places_of(name: &str, file: &CompiledFile) -> Vec<String> {
         places.push(format!("{name}: script \"{named}\""));
     }
     let lowered = ljos_engine::lowered(file);
-    for (expr, lowered) in file.exprs.iter().zip(lowered) {
-        if lowered {
+    let in_rust = |at: usize| {
+        rust.is_some_and(|rust| matches!(rust.outcomes.get(at), Some(Outcome::Compiled)))
+    };
+    for (at, (expr, lowered)) in file.exprs.iter().zip(lowered).enumerate() {
+        if lowered || in_rust(at) {
             continue;
         }
         let kind = match expr.kind {
@@ -113,12 +186,36 @@ impl super::Options {
     /// QML was compiled against, and `source` is compiled against it, as
     /// the program's build compiles. A build that does not shake may load
     /// any file of the toolkit, and keeps the engine.
+    ///
+    /// What the program's build writes Rust for
+    /// ([`without_js`](Self::without_js)) needs no engine. A program that
+    /// takes signed updates ([`with_update_key`](Self::with_update_key))
+    /// has its own files held to tier 0 and tier 1 all the same: an update
+    /// brings no Rust, so one like the program itself would need the engine.
     pub fn js_engine<O: ljos_front::TypeOracle>(
         &self,
         source: &ljos_engine::MapSource,
         engine: &ljos_engine::Engine,
         reach: &super::Reach,
         oracle: &O,
+    ) -> JsEngine {
+        let runs = if self.update_key.is_some() {
+            Runs::Tiers
+        } else {
+            Runs::TiersAndRust
+        };
+        self.js_engine_beside(source, engine, reach, oracle, runs)
+    }
+
+    /// [`js_engine`](Self::js_engine), for own files whose expressions
+    /// `runs` runs.
+    pub(crate) fn js_engine_beside<O: ljos_front::TypeOracle>(
+        &self,
+        source: &ljos_engine::MapSource,
+        engine: &ljos_engine::Engine,
+        reach: &super::Reach,
+        oracle: &O,
+        runs: Runs,
     ) -> JsEngine {
         if self.shake() == super::Shake::None {
             return JsEngine::Keeps(
@@ -138,15 +235,21 @@ impl super::Options {
         let own = keys.iter().filter_map(|key| {
             let file = carried.load(key)?;
             let name = file.dialect.file_name(key);
-            reach.files.contains(&name).then_some((name, file))
+            reach.files.contains(&name).then_some((name, file, runs))
         });
         let closure = self.closure(engine, reach, oracle);
         let library = closure.files.iter().filter_map(|key| {
             let file = engine.library_compiled(key)?;
-            Some((file.dialect.file_name(key), file))
+            Some((file.dialect.file_name(key), file, Runs::TiersAndRust))
         });
         let files: Vec<_> = own.chain(library).collect();
-        JsEngine::of(files.iter().map(|(name, file)| (name.clone(), &**file)))
+        JsEngine::of(files.iter().map(|(name, file, runs)| {
+            let rust = match runs {
+                Runs::TiersAndRust => rust_for(file, oracle),
+                Runs::Tiers => None,
+            };
+            (name.clone(), &**file, rust)
+        }))
     }
 }
 

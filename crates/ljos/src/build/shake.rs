@@ -641,14 +641,21 @@ impl Registration {
     /// was left out. A part is named by its path under
     /// [`crate::registration`].
     pub fn modules_rs(&self, crates: &[Crate]) -> String {
-        self.modules_rs_with(crates, None)
+        self.modules_rs_with(crates, None, None)
     }
 
     /// [`modules_rs`](Self::modules_rs), registering the controls and
     /// their styles from `packs`, the style files a shaken build carries,
     /// in place of `controls::CONTROLS` and `styles::STYLES`: the program
-    /// then names neither crate's whole pack.
-    pub(crate) fn modules_rs_with(&self, crates: &[Crate], packs: Option<&Packs>) -> String {
+    /// then names neither crate's whole pack. `compiled` is the Rust the
+    /// build wrote for what the program carries (`ljos_aot::assemble`), a
+    /// module of the file, registered with the parts.
+    pub(crate) fn modules_rs_with(
+        &self,
+        crates: &[Crate],
+        packs: Option<&Packs>,
+        compiled: Option<&str>,
+    ) -> String {
         let mut out = String::new();
         let _ = writeln!(
             out,
@@ -676,12 +683,27 @@ impl Registration {
         for krate in crates {
             let _ = writeln!(out, "    {}(engine);", krate.path);
         }
+        if compiled.is_some() {
+            // Refused only after a file of these has run without its Rust.
+            out.push_str(
+                "    engine\n\
+                 \x20       .register_compiled(compiled::COMPILED)\n\
+                 \x20       .expect(\"the modules are registered before any file loads\");\n",
+            );
+        }
         if self.shake != Shake::None {
             let _ = writeln!(out, "    engine.set_shaken({:?});", self.left_out_table());
         } else if self.parts.is_empty() && crates.is_empty() {
             out.push_str("    let _ = engine;\n");
         }
         out.push_str("}\n");
+        if let Some(compiled) = compiled {
+            let _ = write!(
+                out,
+                "\n/// What this program runs as Rust in place of the JS engine.\n\
+                 mod compiled {{\n{compiled}}}\n"
+            );
+        }
         out
     }
 }
@@ -1000,7 +1022,7 @@ mod tests {
             controls: "/out/style.pack".into(),
             styles_pack: "/out/styles.pack".into(),
         };
-        let rs = shaken.modules_rs_with(&[], Some(&packs));
+        let rs = shaken.modules_rs_with(&[], Some(&packs), None);
         let body = rs
             .split_once("pub fn register(engine: &::ljos::Engine) {\n")
             .unwrap()
@@ -1029,6 +1051,26 @@ mod tests {
             "{plain}"
         );
         assert!(plain.contains("registration::styles::STYLES);"), "{plain}");
+    }
+
+    #[test]
+    fn the_rust_a_build_wrote_is_registered_and_carried() {
+        let shaken = Registration {
+            shake: Shake::Types,
+            parts: vec!["quick::QUICK"],
+            left_out: BTreeMap::new(),
+        };
+        let rs = shaken.modules_rs_with(&[], None, Some("pub static COMPILED: &[u8] = &[];\n"));
+        let (register, module) = rs.split_once("\nmod compiled {\n").expect("its module");
+        assert!(
+            register.contains(
+                "    engine\n\
+                 \x20       .register_compiled(compiled::COMPILED)\n"
+            ),
+            "{rs}"
+        );
+        assert_eq!(module, "pub static COMPILED: &[u8] = &[];\n}\n");
+        assert!(!shaken.modules_rs(&[]).contains("compiled"));
     }
 
     #[test]

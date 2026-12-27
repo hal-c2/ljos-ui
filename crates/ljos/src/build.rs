@@ -762,7 +762,9 @@ impl Options {
     /// into its `.pub` file (ARCHITECTURE §12.2): its kept set
     /// ([`Installed::update_key`]) says so, and `ljos update` refuses up
     /// front to make an update for it that is not signed with the key.
-    /// Fails on what is not a key.
+    /// Such a program needs the JS engine for what tier 0 and tier 1 do
+    /// not run of its own files ([`js_engine`](Self::js_engine)), as its
+    /// updates will. Fails on what is not a key.
     pub fn with_update_key(mut self, hex: &str) -> Result<Self, BuildError> {
         use ljos_engine::update::signed;
         let key = signed::from_hex(hex).ok_or_else(|| BuildError::UpdateKey {
@@ -851,9 +853,13 @@ impl Options {
     }
 
     /// The program is built without the JS engine (`ljos`'s `js` feature
-    /// off; features/tooling/no-js-engine.feature): a kept set of a
-    /// [`linking`](Self::linking) build says so, and an update that needs
-    /// the engine is refused, its places named, before it is written. As
+    /// off; features/tooling/no-js-engine.feature). What its QML and
+    /// scripts would need the engine for, a build that shakes writes as
+    /// Rust into its `modules.rs` ([`compile_dirs`](Self::compile_dirs)),
+    /// where the generator can ([`js_engine`](Self::js_engine) names what
+    /// it cannot). A kept set of a [`linking`](Self::linking) build says
+    /// the engine is left out, and an update that needs it is refused, its
+    /// places named, before it is written: an update brings no Rust. As
     /// with [`linking`](Self::linking), the build script says it of the
     /// program, as its own `ljos` is not the program's.
     #[must_use]
@@ -1631,7 +1637,7 @@ impl Options {
             register,
             self.controls_style(dirs),
         )?;
-        self.write_pack(&source, dirs, &engine, &oracle, out)
+        self.write_pack(&source, dirs, &engine, &oracle, out, OwnRust::Beside)
             .map(drop)
     }
 
@@ -1649,7 +1655,7 @@ impl Options {
             register,
             self.controls_style(dirs),
         )?;
-        let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
+        let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out, OwnRust::Apart)?;
         write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
 
@@ -1667,7 +1673,7 @@ impl Options {
             &self.compiled_against(),
             self.controls_style(dirs),
         )?;
-        self.write_pack(&source, dirs, &engine, &oracle, out)
+        self.write_pack(&source, dirs, &engine, &oracle, out, OwnRust::Beside)
             .map(drop)
     }
 
@@ -1685,14 +1691,16 @@ impl Options {
             &self.compiled_against(),
             self.controls_style(dirs),
         )?;
-        let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out)?;
+        let (pack, dead) = self.write_pack(&source, dirs, &engine, &oracle, out, OwnRust::Apart)?;
         write_rust(&pack, &dead, &oracle, &out.with_extension("rs"))
     }
 
     /// Writes the pack `out`, its reach ([`reach_path`]) and its
     /// registration ([`modules_path`]), and hands back the pack's files
     /// with what it dropped of them. `engine` has every module the QML
-    /// was compiled against.
+    /// was compiled against. For a program without the JS engine that
+    /// shakes, the registration holds the Rust of what only the engine
+    /// would run: of the toolkit's files, and of the pack's as `own` says.
     fn write_pack(
         &self,
         source: &MapSource,
@@ -1700,6 +1708,7 @@ impl Options {
         engine: &Engine,
         oracle: &EngineOracle,
         out: &Path,
+        own: OwnRust,
     ) -> Result<(MapSource, DeadCode), BuildError> {
         let reach = self.reach(source, dirs, oracle);
         self.drawn_without_gpu(&reach)?;
@@ -1781,9 +1790,20 @@ impl Options {
         };
         let installed = self.installed_from(engine, &reach, &closure);
         write_file(kept_path(out), installed.to_json())?;
-        let mut modules_rs = closure
-            .registration
-            .modules_rs_with(&self.crates, packs.as_ref());
+        // A program with the engine has none: the engine runs all of it.
+        let compiled = if self.js || shake == Shake::None {
+            None
+        } else {
+            let own = match own {
+                OwnRust::Beside => Some(&packed),
+                OwnRust::Apart => None,
+            };
+            js_engine::rust_of(own, &reach, engine, &closure.files, oracle)
+        };
+        let mut modules_rs =
+            closure
+                .registration
+                .modules_rs_with(&self.crates, packs.as_ref(), compiled.as_deref());
         modules_rs.push_str(&kept_rs(&installed));
         write_file(modules_path(out), &modules_rs)?;
         Ok((packed, dead))
@@ -2028,7 +2048,7 @@ impl Options {
         // One that cannot tell (it does not shake, or has a worker) needs
         // it, with no place to name.
         let js = if self.update_names_js {
-            self.js_engine(source, engine, &reach, oracle)
+            self.js_engine_beside(source, engine, &reach, oracle, js_engine::Runs::Tiers)
         } else {
             JsEngine::Without
         };
@@ -2636,6 +2656,17 @@ pub struct CompiledFile {
     pub compiled: usize,
     /// Those that run dynamically, each with why: `(expression, reason)`.
     pub refused: Vec<(u32, String)>,
+}
+
+/// Where the Rust of a pack's own files goes.
+#[derive(Clone, Copy, Debug)]
+enum OwnRust {
+    /// Into `modules.rs`, that of what a program without the JS engine
+    /// would refuse.
+    Beside,
+    /// Into a file of its own, all of it, which the program registers
+    /// ([`Options::compile_dirs_to_rust`]).
+    Apart,
 }
 
 /// Compiles the files of `source` to Rust as `out`. An expression of a

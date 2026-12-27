@@ -80,7 +80,7 @@ ljos run --watch --mcp=inspect,input,mutate Main.ljos -- -style Basic
 
 ## `ljos bundle`
 
-Builds a directory of `.ljos` and `.qml` files into one program that needs neither `ljos` nor the files. The program carries the QML compiled, only the parts of the toolkit its QML reaches, no parser, and no JavaScript engine when every file it carries is lowered. One that can be changed while it runs (`--with user-qml`, `--inspector`) has the parser and the engine, and `--js` and `--dylib` keep the engine.
+Builds a directory of `.ljos` and `.qml` files into one program that needs neither `ljos` nor the files. The program carries the QML compiled, only the parts of the toolkit its QML reaches, no parser, and no JavaScript engine when nothing it carries needs it: the compiler lowers most bindings, and the build writes others, and the modules they import (`.ts`, or `.js` with an `export`), as Rust. A script without an `export` needs the engine. A program that can be changed while it runs (`--with user-qml`, `--inspector`) has the parser and the engine, and `--js` and `--dylib` keep the engine.
 
 ```sh
 ljos bundle [OPTIONS] [DIR]
