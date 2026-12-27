@@ -202,6 +202,25 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         ljos: 12 errors
         """
 
+    # TypeScript: TS2322 at 3 and 4; at 2 the method's `v` has the type of what it is written to.
+    Scenario: A pattern gives a method to what takes a function, and to nothing else
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export function good(): number { let a: (() => number) | string = "x"; ({ a } = { a() { return 1 } }); return a() }
+        export function typed(): number { let a: ((v: number) => number) | string = "x"; ({ a } = { a(v) { return v } }); return a(1) }
+        export function wrong(): void { let n = 1; ({ n } = { n() { return 1 } }) }
+        export function wide(): void { let o: { x: number } | string = ""; ({ m: o } = { m() { return 1 } }) }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:3:47: error: `n` is a number; this gives it a function [ts-assign-type]
+        objects.ts:4:74: error: `o` is a string or `{ x: number }`; this gives it a function [ts-assign-type]
+        2 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # TypeScript: TS2322 at 5, 6, 7, 8, 9, 11, 13 and 14, TS7015 at 10 and 12, TS2493 at 15.
     Scenario: An array, a tuple or a string read by a string key reads the member of that name
       Given the file "objects.ts" without its indentation:

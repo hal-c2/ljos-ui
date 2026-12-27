@@ -2293,6 +2293,14 @@ impl Engine {
             let before = self.whole_let_go(inst, obj, name);
             self.in_place_reset_to_new(&at);
             self.in_place_beside(inst, obj, new, name, None, before);
+            let (o, p) = self.redirect(at.obj, at.prop);
+            if self.is_whole_group(o, p) {
+                // The group went with its members, some of which the file
+                // gives on their own.
+                for member in given_names(new).filter(|n| n != name && is_or_under(n, name)) {
+                    self.in_place_give(inst, obj, new, &member, None);
+                }
+            }
             self.reload_forget_assigned(&at);
             if let Some(c) = template.filter(|c| self.is_alive(*c)) {
                 self.destroy_now(c);
@@ -2329,7 +2337,12 @@ impl Engine {
     /// Puts `t` as a new object of its type has it, with no binding.
     fn in_place_reset_to_new(&self, t: &Target) {
         self.under_lent(t.obj, t.prop, || {
-            let r = self.reset_own(t.obj, t.prop, true);
+            let (o, p) = self.redirect(t.obj, t.prop);
+            let r = if self.is_whole_group(o, p) {
+                self.ungive_group(o, p)
+            } else {
+                self.reset_own(o, p, true)
+            };
             // A native type follows something of its own when not given it.
             let r = r.and_then(|()| match self.reload_default_of(t.obj, t.prop) {
                 Some(f) => {

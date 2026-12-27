@@ -60,6 +60,14 @@ struct Layer<V> {
     from: BoundBy,
 }
 
+impl<V> Layer<V> {
+    /// Whether it is a binding someone gave, which is what a
+    /// [`RestoreMode`] asks. What only follows stands for no value given.
+    fn has_binding(&self) -> bool {
+        matches!(self.content, Content::Binding(_)) && self.from != BoundBy::Following
+    }
+}
+
 /// Whose a binding is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum BoundBy {
@@ -239,12 +247,23 @@ impl<V: Clone> Over<V> {
 /// property with an override has: a node holds a pointer, and nearly none
 /// has an override. The first is kept in the box itself: a property
 /// overridden at all nearly always has one.
-struct Overrides<V>(Option<Box<SmallVec<[Over<V>; 1]>>>);
+struct Overrides<V>(Option<Box<Overridden<V>>>);
+
+/// What a property has only while an override is over it.
+struct Overridden<V> {
+    /// The last value the base had before the binding it has now, or that
+    /// binding gave before it was covered ([`Graph::base_last`]).
+    base_last: Option<V>,
+    /// Never empty: the box goes with the last of them.
+    list: SmallVec<[Over<V>; 1]>,
+}
 
 impl<V> Overrides<V> {
     const NONE: Self = Overrides(None);
 
-    fn push(&mut self, id: OverrideId, layer: Layer<V>) {
+    /// `base_last`: what a binding of the base gave last, for when this is
+    /// the first override.
+    fn push(&mut self, id: OverrideId, layer: Layer<V>, base_last: Option<V>) {
         let idx = if layer.cover {
             self.len()
         } else {
@@ -258,7 +277,13 @@ impl<V> Overrides<V> {
             layer,
         };
         self.0
-            .get_or_insert_with(|| Box::new(SmallVec::new()))
+            .get_or_insert_with(|| {
+                Box::new(Overridden {
+                    base_last,
+                    list: SmallVec::new(),
+                })
+            })
+            .list
             .insert(idx, over);
     }
 
@@ -266,13 +291,29 @@ impl<V> Overrides<V> {
         self.iter().position(|over| over.id == id)
     }
 
-    fn remove(&mut self, idx: usize) -> Over<V> {
-        let list = self.0.as_mut().expect("an override to remove");
-        let removed = list.remove(idx);
-        if list.is_empty() {
+    /// Takes the override at `idx` off. What was kept of the base goes with
+    /// the last one, and is handed back to be dropped outside the borrow.
+    fn remove(&mut self, idx: usize) -> (Over<V>, Option<V>) {
+        let held = self.0.as_mut().expect("an override to remove");
+        let removed = held.list.remove(idx);
+        let mut base_last = None;
+        if held.list.is_empty() {
+            base_last = held.base_last.take();
             self.0 = None;
         }
-        removed
+        (removed, base_last)
+    }
+
+    /// The base got a binding in the place of `old`: the value that had is
+    /// the last there is of the base until the binding runs. Hands back what
+    /// was kept until now, to be dropped outside the borrow.
+    fn keep_base_last(&mut self, old: &mut Content<V>) -> Option<V> {
+        match (&mut self.0, old) {
+            (Some(held), Content::Value(v)) if v.is_some() => {
+                core::mem::replace(&mut held.base_last, v.take())
+            }
+            _ => None,
+        }
     }
 }
 
@@ -293,13 +334,15 @@ impl<V> core::ops::Deref for Overrides<V> {
     type Target = [Over<V>];
 
     fn deref(&self) -> &[Over<V>] {
-        self.0.as_deref().map_or(&[], |l| l.as_slice())
+        self.0.as_deref().map_or(&[], |held| held.list.as_slice())
     }
 }
 
 impl<V> core::ops::DerefMut for Overrides<V> {
     fn deref_mut(&mut self) -> &mut [Over<V>] {
-        self.0.as_deref_mut().map_or(&mut [], |l| l.as_mut_slice())
+        self.0
+            .as_deref_mut()
+            .map_or(&mut [], |held| held.list.as_mut_slice())
     }
 }
 
@@ -3117,12 +3160,16 @@ impl<V: Clone + 'static> Graph<V> {
             let layer = p.layer_mut(at);
             layer.provenance = Provenance::Bound;
             layer.from = from;
-            let dropped = core::mem::replace(&mut layer.content, Content::Binding(Some(f)));
+            let mut old = core::mem::replace(&mut layer.content, Content::Binding(Some(f)));
+            let kept = match at {
+                None => p.overrides.keep_base_last(&mut old),
+                Some(_) => None,
+            };
             if !covered {
                 i.make_bound_dirty(n);
             }
             i.tell_if_set(n, was);
-            dropped
+            (old, kept)
         };
         // Outside the borrow: dropping a binding may run the embedder's code.
         drop(dropped);
@@ -3369,6 +3416,9 @@ impl<V: Clone + 'static> Graph<V> {
             if !covered && let Content::Value(saved) = &mut p.top_mut().content {
                 *saved = node.value.clone();
             }
+            // A binding covered keeps no value of its own.
+            let bound = p.overrides.is_empty() && matches!(p.base.content, Content::Binding(_));
+            let base_last = if bound { node.value.clone() } else { None };
             match value {
                 OverrideValue::Value(v) => {
                     let (content, active) = if covered {
@@ -3386,6 +3436,7 @@ impl<V: Clone + 'static> Graph<V> {
                             giver,
                             from: BoundBy::Author,
                         },
+                        base_last,
                     );
                     if let Some(v) = active {
                         i.make_plain(n);
@@ -3403,6 +3454,7 @@ impl<V: Clone + 'static> Graph<V> {
                             giver,
                             from: BoundBy::Author,
                         },
+                        base_last,
                     );
                     if !covered {
                         i.make_bound_dirty(n);
@@ -3447,9 +3499,10 @@ impl<V: Clone + 'static> Graph<V> {
             } else {
                 p.animated = false;
                 let below = p.top_mut();
-                if !mode.restores(matches!(below.content, Content::Binding(_))) {
+                if !mode.restores(below.has_binding()) {
                     let old = core::mem::replace(&mut below.content, Content::Value(None));
                     below.provenance = Provenance::Assigned;
+                    below.from = BoundBy::Author;
                     i.make_plain(n);
                     drop(old);
                 } else if let Content::Value(saved) = &mut below.content {
@@ -3525,11 +3578,11 @@ impl<V: Clone + 'static> Graph<V> {
                     .zip(has)
                     .is_some_and(|(last, has)| eq(last, has));
             let below = p.layer(beneath);
-            let goes = owners && mode.restores(matches!(below.content, Content::Binding(_)));
+            let goes = owners && mode.restores(below.has_binding());
             if goes || below.cover || below.hold {
                 None
             } else {
-                let removed = p.overrides.remove(idx);
+                let (removed, base_last) = p.overrides.remove(idx);
                 if let Some(idx) = beneath {
                     p.overrides[idx].given_over(None);
                 }
@@ -3543,7 +3596,7 @@ impl<V: Clone + 'static> Graph<V> {
                 // node, and it goes on living there.
                 let old = core::mem::replace(&mut below.content, removed.layer.content);
                 i.tell_if_set(n, was);
-                Some((under, (old, removed.last)))
+                Some((under, (old, removed.last, base_last)))
             }
         };
         let Some((under, old)) = left else {
@@ -3741,6 +3794,24 @@ impl<V: Clone + 'static> Graph<V> {
             Content::Value(_) if p.overrides.is_empty() => node.value.clone(),
             Content::Value(v) => v.clone(),
             Content::Binding(_) => None,
+        }
+    }
+
+    /// The last value the base layer had, whatever override is over it:
+    /// [`Graph::base_value`], or what its binding gave last. A binding given
+    /// under an override has not run yet, so there it is what the base had
+    /// before that. `None` when the base never had a value.
+    pub fn base_last(&self, n: NodeId) -> Option<V> {
+        let g = self.inner.borrow();
+        let node = g.nodes.get(n)?;
+        let Kind::Property(p) = &node.kind else {
+            return None;
+        };
+        match (&p.overrides.0, &p.base.content) {
+            // The top layer's value is the node's own.
+            (None, _) => node.value.clone(),
+            (Some(_), Content::Value(v)) => v.clone(),
+            (Some(held), Content::Binding(_)) => held.base_last.clone(),
         }
     }
 

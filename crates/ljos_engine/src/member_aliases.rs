@@ -26,6 +26,8 @@ use crate::object::AliasTarget;
 use crate::types::{ConvertError, TypeTag, describe};
 use crate::value::{GivenMembers, Value};
 
+use ljos_reactive::NodeId;
+
 /// Why a value of the type `ty` does not take `v` as its member `member`.
 pub(crate) fn member_refusal(ty: &TypeTag, member: &str, v: &Value) -> ConvertError {
     let of = match (ty, member) {
@@ -190,13 +192,22 @@ impl Engine {
                 let bound = self.members_under(obj, prop);
                 let stands = bound.and_then(|members| members.borrow().stands());
                 let stands = stands.map(GivenMembers::into_value);
-                stands.or_else(|| g.base_value(n)).or_else(|| {
-                    let reset = self.reset_of(obj, prop)?;
-                    self.own_is_following(obj, prop)
-                        .then(|| self.untrack(|| self.reset_value(obj, prop, reset)))
-                })
+                stands.or_else(|| self.last_own(obj, prop, n))
             });
         under.unwrap_or_else(|| self.untrack(|| self.read(obj, prop)))
+    }
+
+    /// The last value of `n`, the node of `obj`'s `prop`, that is not an
+    /// override's: one a state holds is gone once the state is.
+    pub(crate) fn last_own(&self, obj: ObjectId, prop: PropIndex, n: NodeId) -> Option<Value> {
+        let g = &self.inner.graph;
+        g.base_value(n)
+            .or_else(|| {
+                let reset = self.reset_of(obj, prop)?;
+                self.own_is_following(obj, prop)
+                    .then(|| self.untrack(|| self.reset_value(obj, prop, reset)))
+            })
+            .or_else(|| g.base_last(n))
     }
 
     /// The value of `obj`'s `prop` that a write of one member changes:

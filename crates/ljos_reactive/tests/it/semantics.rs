@@ -2403,3 +2403,67 @@ fn a_base_that_only_follows_says_so_under_an_override() {
     g.bind_base(x, Box::new(move |g| g.get(n) + 1)).unwrap();
     assert!(!g.is_base_following(x));
 }
+
+#[test]
+fn the_last_value_of_a_base_is_never_an_overrides() {
+    let g = Graph::new();
+    let r = g.root();
+    let n = g.property(r, 5).unwrap();
+    let x = g.property(r, 1).unwrap();
+    assert_eq!(g.base_last(x), Some(1));
+    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
+    assert_eq!(g.base_last(x), Some(1));
+    g.bind_base(x, Box::new(move |g| g.get(n))).unwrap();
+    g.bind_base(x, Box::new(move |g| g.get(n) + 1)).unwrap();
+    assert_eq!(g.base_last(x), Some(1), "neither binding has run");
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), 6);
+    assert_eq!(g.base_last(x), Some(6));
+
+    // Now the base is a binding that ran before it was covered.
+    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
+    let second = g.push_override(x, OverrideValue::Value(60)).unwrap();
+    assert_eq!(g.base_last(x), Some(6));
+    g.bind_base(x, Box::new(move |g| g.get(n) + 2)).unwrap();
+    g.remove_override(x, second, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!((g.get(x), g.base_last(x)), (50, Some(6)));
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!((g.get(x), g.base_last(x)), (7, Some(7)));
+}
+
+#[test]
+fn a_base_that_only_follows_counts_as_a_value_to_what_gives_it_back() {
+    for (mode, back, later) in [
+        (RestoreMode::BindingOrValue, 5, 6),
+        (RestoreMode::Value, 5, 6),
+        (RestoreMode::Binding, 50, 50),
+        (RestoreMode::None, 50, 50),
+    ] {
+        for lets_go in [false, true] {
+            let g = Graph::new();
+            let r = g.root();
+            let n = g.property(r, 5).unwrap();
+            let x = g.property(r, 1).unwrap();
+            let over = OverrideValue::Value(50);
+            let state = if lets_go {
+                g.push_override_to_let_go(x, over).unwrap()
+            } else {
+                g.push_override(x, over).unwrap()
+            };
+            g.bind_base(x, Box::new(move |g| g.get(n))).unwrap();
+            g.mark_base_following(x).unwrap();
+            if lets_go {
+                g.let_go_override(x, state, mode).unwrap();
+            } else {
+                g.remove_override(x, state, mode).unwrap();
+            }
+            assert_eq!(g.get(x), back, "{mode:?}, lets go: {lets_go}");
+            assert_eq!(g.is_following(x), back == 5, "{mode:?}");
+            g.set(n, 6);
+            assert_eq!(g.get(x), later, "{mode:?}, lets go: {lets_go}");
+        }
+    }
+}

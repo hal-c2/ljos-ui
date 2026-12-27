@@ -90,6 +90,57 @@ Feature: An edit of what a state or a Binding holds
         | font: root.face | font: Qt.font({ pixelSize: root.n * 4 }) | font.italic: true | label.font.pixelSize + " " + label.font.italic + " " + label.font.bold | 15 true false | 20 false false | 40 false false |
         | font: root.face | font.pixelSize: root.n * 4               | font.italic: true | label.font.pixelSize + " " + label.font.italic + " " + label.font.bold | 15 true false | 20 false false | 40 false false |
 
+    Scenario Outline: `<was>` is edited to `<now>`, which fails when the state is left
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          property var nothing
+          property font face: Qt.font({ pixelSize: root.n * 3 })
+          readonly property string is: <read>
+          Text { id: label; <was> }
+          states: State { name: "on"; PropertyChanges { label.<state> } }
+        }
+        """
+      When the property "state" of "root" is set to "on"
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          property var nothing
+          property font face: Qt.font({ pixelSize: root.n * 3 })
+          readonly property string is: <read>
+          Text { id: label; <now> }
+          states: State { name: "on"; PropertyChanges { label.<state> } }
+        }
+        """
+      And a reload happens
+      Then there is no reload error
+      And the property "is" of "root" is "<on>"
+      When the property "state" of "root" is set to ""
+      Then the property "is" of "root" is "<back>"
+      And the log has a warning matching "Scenario.qml:9:.*TypeError: Cannot read property 'z' of undefined"
+      When the property "n" of "root" is set to 10
+      Then the property "is" of "root" is "<back>"
+
+      Examples: The property has what it last had of its own, as after the same edit with no state on
+        | was                        | now                                | state                  | read                                                                   | on            | back           |
+        | width: 5                   | width: root.nothing.z              | width: 50              | label.width + ""                                                       | 50            | 5              |
+        | width: root.n              | width: root.nothing.z              | width: 50              | label.width + ""                                                       | 50            | 5              |
+        | width: root.n              | width: root.nothing.z              | width: root.n * 9      | label.width + ""                                                       | 45            | 5              |
+        | opacity: 0.5               | opacity: root.nothing.z            | opacity: 0.25          | label.opacity + ""                                                     | 0.25          | 0.5            |
+        | anchors.leftMargin: root.n | anchors.leftMargin: root.nothing.z | anchors.leftMargin: 50 | label.anchors.leftMargin + ""                                          | 50            | 5              |
+        | font.pixelSize: 5          | font.pixelSize: root.nothing.z     | font.pixelSize: 33     | label.font.pixelSize + ""                                              | 33            | 5              |
+        | font.pixelSize: root.n     | font.pixelSize: root.nothing.z     | font.pixelSize: 33     | label.font.pixelSize + ""                                              | 33            | 5              |
+        | font.italic: true          | font.italic: root.nothing.z        | font.italic: false     | label.font.italic + ""                                                 | false         | true           |
+        | font: root.face            | font: root.nothing.z               | font.italic: true      | label.font.pixelSize + " " + label.font.italic + " " + label.font.bold | 15 true false | 15 false false |
+
   Rule: What is taken out of the file while the state holds it is as if it had never been given
 
     Scenario Outline: `<property>: <was>` is taken out while the state gives `<state>`
@@ -183,6 +234,61 @@ Feature: An edit of what a state or a Binding holds
       Then the property "same" of "root" is true
       And the property "slanted" of "root" is false
 
+    Scenario Outline: `<was>` is edited to `<now>` in the state "<state>"
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Item {
+          id: root
+          objectName: "root"
+          property color tint: "#111111"
+          readonly property string is: <read>
+          Button { id: a; palette.active.button: "#aa0000"; palette.active.text: "#aa0001" }
+          Button { id: b; palette.active.button: "#cc0000" }
+          Button { id: held; <was> }
+          states: State { name: "on"; PropertyChanges { <gives> } }
+        }
+        """
+      When the property "state" of "root" is set to "<state>"
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        Item {
+          id: root
+          objectName: "root"
+          property color tint: "#111111"
+          readonly property string is: <read>
+          Button { id: a; palette.active.button: "#aa0000"; palette.active.text: "#aa0001" }
+          Button { id: b; palette.active.button: "#cc0000" }
+          Button { id: held; <now> }
+          states: State { name: "on"; PropertyChanges { <gives> } }
+        }
+        """
+      And a reload happens
+      Then there is no reload error
+      And the property "is" of "root" is "<then>"
+      When the property "state" of "root" is set to ""
+      Then the property "is" of "root" is "<back>"
+      When the property "tint" of "root" is set to "#222222"
+      Then the property "is" of "root" is "<later>"
+      And the log has no warnings
+
+      Examples: A group taken out goes with all its members, and what is given beside it stays
+        | was                                                                                         | now                                                       | state | gives                                                                   | read                                                                                                                    | then                            | back                            | later                           |
+        | palette.button: root.tint; palette.active: a.palette.active                                 | palette.button: root.tint                                 |       | held.palette.button: "#0000ff"; held.palette.inactive.button: "#0000ff" | [held.palette.active.button, held.palette.inactive.button, held.palette.disabled.button, held.palette.button].join(" ") | #111111 #111111 #111111 #111111 | #111111 #111111 #111111 #111111 | #222222 #222222 #222222 #222222 |
+        | palette.button: root.tint; palette.active.text: "#bb0000"; palette.active: a.palette.active | palette.button: root.tint; palette.active.text: "#bb0000" |       | held.palette.button: "#0000ff"; held.palette.inactive.button: "#0000ff" | [held.palette.active.text, held.palette.active.button, held.palette.disabled.button].join(" ")                          | #bb0000 #111111 #111111         | #bb0000 #111111 #111111         | #bb0000 #222222 #222222         |
+        | palette: a.palette; palette.text: root.tint                                                 | palette.text: root.tint                                   |       | held.palette.text: "#0000ff"                                            | [held.palette.active.text, held.palette.text].join(" ")                                                                 | #111111 #111111                 | #111111 #111111                 | #222222 #222222                 |
+        | palette.button: root.tint; palette.active: a.palette.active                                 | palette.button: root.tint                                 | on    | held.palette.button: "#0000ff"; held.palette.inactive.button: "#0000ff" | [held.palette.active.button, held.palette.inactive.button, held.palette.disabled.button, held.palette.button].join(" ") | #0000ff #0000ff #0000ff #0000ff | #111111 #111111 #111111 #111111 | #222222 #222222 #222222 #222222 |
+        | palette.button: root.tint; palette.active.text: "#bb0000"; palette.active: a.palette.active | palette.button: root.tint; palette.active.text: "#bb0000" | on    | held.palette.button: "#0000ff"; held.palette.inactive.button: "#0000ff" | [held.palette.active.text, held.palette.active.button, held.palette.disabled.button].join(" ")                          | #bb0000 #0000ff #0000ff         | #bb0000 #111111 #111111         | #bb0000 #222222 #222222         |
+        | palette: a.palette; palette.text: root.tint                                                 | palette.text: root.tint                                   | on    | held.palette.text: "#0000ff"                                            | [held.palette.active.text, held.palette.text].join(" ")                                                                 | #0000ff #0000ff                 | #111111 #111111                 | #222222 #222222                 |
+
+      Examples: Another group in its place
+        | was                                                         | now                                                         | state | gives                                 | read                                                                 | then            | back            | later           |
+        | palette.button: root.tint; palette.active: a.palette.active | palette.button: root.tint; palette.active: b.palette.active |       | held.palette.active.button: "#0000ff" | [held.palette.active.button, held.palette.inactive.button].join(" ") | #cc0000 #111111 | #cc0000 #111111 | #cc0000 #222222 |
+        | palette.button: root.tint; palette.active: a.palette.active | palette.button: root.tint; palette.active: b.palette.active | on    | held.palette.active.button: "#0000ff" | [held.palette.active.button, held.palette.inactive.button].join(" ") | #0000ff #111111 | #cc0000 #111111 | #cc0000 #222222 |
+
   Rule: A Binding holds its value over an edit as a state does
 
     Scenario Outline: `<was>` is edited to `<now>` while the Binding holds the width
@@ -269,6 +375,47 @@ Feature: An edit of what a state or a Binding holds
         | font.pixelSize: 7                    | font: Qt.font({ pixelSize: root.n * 4 }) | 20 true | 20 false | 40 false |
         | font.pixelSize: root.n               | font: Qt.font({ pixelSize: root.n * 4 }) | 20 true | 20 false | 40 false |
         | font.pixelSize: 7; font.italic: true | font.pixelSize: 7                        | 7 true  | 7 false  | 7 false  |
+
+    Scenario Outline: A side margin is taken out while a Binding with `<mode>` holds it
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property bool held: false
+          readonly property real is: label.anchors.leftMargin
+          Item { id: label; anchors.margins: 5; anchors.leftMargin: 3 }
+          Binding { target: label; property: "anchors.leftMargin"; value: 50; when: root.held; restoreMode: Binding.<mode> }
+        }
+        """
+      When the property "held" of "root" is set to true
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property bool held: false
+          readonly property real is: label.anchors.leftMargin
+          Item { id: label; anchors.margins: 5 }
+          Binding { target: label; property: "anchors.leftMargin"; value: 50; when: root.held; restoreMode: Binding.<mode> }
+        }
+        """
+      And a reload happens
+      Then there is no reload error
+      And the property "is" of "root" is 50
+      When the property "held" of "root" is set to false
+      Then the property "is" of "root" is <back>
+
+      # What the edited file gives on Qt 6.11.2 from the start: the margin
+      # has the value of all four, and no binding of its own.
+      Examples:
+        | mode                  | back |
+        | RestoreValue          | 5    |
+        | RestoreBindingOrValue | 5    |
+        | RestoreBinding        | 50   |
+        | RestoreNone           | 50   |
 
     Scenario: A state and a Binding hold it both, and let go one after the other
       Given the QML:

@@ -167,6 +167,9 @@ pub(crate) struct ValueMembers {
 pub(super) struct Given {
     whole: Option<Value>,
     members: Vec<(Atom, Value)>,
+    /// The value without what a state gives of it, where one holds any: a
+    /// binding of the whole that fails would take what shows for its own.
+    held: Option<Value>,
 }
 
 impl Given {
@@ -174,11 +177,19 @@ impl Given {
     pub(super) fn forget(&mut self, ty: &TypeTag, name: &str) {
         let name = Value::member_key(ty, name);
         self.members.retain(|(n, _)| *n != name);
+        self.held = None;
     }
 
     /// The whole value is given no more; its members may be.
     pub(super) fn forget_whole(&mut self) {
         self.whole = None;
+        self.held = None;
+    }
+
+    fn last_of(&self, ty: &TypeTag, name: &str) -> Option<Value> {
+        let name = Value::member_key(ty, name);
+        let (_, last) = self.members.iter().find(|(n, _)| *n == name)?;
+        Some(last.clone())
     }
 }
 
@@ -195,6 +206,17 @@ impl Own {
     /// Whether it is what `by` gives, lent to the member before.
     pub(crate) fn is_by(&self, by: &Rc<RefCell<BindingFn>>) -> bool {
         matches!(self, Own::Bound(b) if b.is_by(by))
+    }
+
+    /// What it last gave the member. None where that is the whole
+    /// binding's to say.
+    fn last(&self) -> Option<&Value> {
+        let last = match self {
+            Own::Given(v) => Some(v),
+            Own::Bound(b) => b.last.as_ref(),
+            Own::OfWhole(_) => None,
+        };
+        last.filter(|v| !matches!(v, Value::Undefined))
     }
 }
 
@@ -263,6 +285,7 @@ impl ValueMembers {
                 Start::Whole(whole) => whole.last.clone(),
             },
             members: self.fixed.iter().cloned().chain(bound).collect(),
+            held: None,
         }
     }
 
@@ -271,7 +294,7 @@ impl ValueMembers {
         if let Start::Whole(whole) = &mut self.start
             && whole.last.is_none()
         {
-            whole.last = before.whole;
+            whole.last = before.whole.or(before.held);
         }
         for (name, v) in before.members {
             if let Some(b) = self.bound.iter_mut().find(|b| b.name == name) {
@@ -733,12 +756,38 @@ impl Engine {
     }
 
     /// What the property's own members of `prop` last gave, for an edit of
-    /// the file that gives them again.
+    /// the file that gives them again. What a state gives is none of that.
     pub(super) fn members_given(&self, obj: ObjectId, prop: PropIndex) -> Given {
         let (obj, prop) = self.redirect(obj, prop);
-        self.members_under(obj, prop)
+        let mut given = self
+            .members_under(obj, prop)
             .map(|members| members.borrow().given())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let lent = self.lent_now((obj, prop, None));
+        let node = self.node_if_any(obj, prop);
+        let covered = node.is_some_and(|n| self.inner.graph.override_count(n) > 0);
+        if lent.is_empty() && !covered {
+            return given;
+        }
+        let mut held = GivenMembers::new(self.own_value(obj, prop));
+        for (name, kept) in lent {
+            given.members.retain(|(n, _)| *n != name);
+            let kept = kept.borrow();
+            let own = match &*kept {
+                Own::OfWhole(v) => Some(v),
+                own => own.last(),
+            };
+            if let Some(v) = own
+                && let Ok(ty) = self.check_member(obj, prop, &name)
+            {
+                held.give(&ty, &name, v);
+            }
+            if let Some(v) = kept.last() {
+                given.members.push((name.clone(), v.clone()));
+            }
+        }
+        given.held = Some(held.into_value());
+        given
     }
 
     /// [`Engine::members_bound`] for the property's own layer, whatever is
@@ -889,7 +938,8 @@ impl Engine {
                 own.insert(RefCell::new(ValueMembers::new(ty.clone(), start)))
             }
         };
-        let (gave, first) = self.give_members(inst, (obj, prop), m, path, &ty, members);
+        let to = (obj, prop, &ty);
+        let (gave, first) = self.give_members(inst, to, m, path, members, before.as_ref());
         if !gave && whole.is_none() {
             return true;
         }
@@ -937,15 +987,16 @@ impl Engine {
     }
 
     /// Puts what `m` gives in `members`, and tells of what the value has no
-    /// member for. Whether it gave any, and the first it binds.
+    /// member for. `before` is what the members last gave, on an edit of the
+    /// file. Whether it gave any, and the first it binds.
     fn give_members<'m>(
         &self,
         inst: &Rc<Instance>,
-        (obj, prop): (ObjectId, PropIndex),
+        (obj, prop, ty): (ObjectId, PropIndex, &TypeTag),
         m: &'m Members,
         path: &[ljos_ir::Text],
-        ty: &TypeTag,
         members: &RefCell<ValueMembers>,
+        before: Option<&Given>,
     ) -> (bool, Option<&'m PropertyBinding>) {
         let mut gave = false;
         for a in &m.assignments {
@@ -980,9 +1031,14 @@ impl Engine {
         for pb in &m.bindings {
             if Value::has_member(ty, &pb.name) {
                 let code = self.reload_code(inst, pb.expr);
-                if self.is_lent(obj, prop, ty, &pb.name) {
-                    let own = members.borrow_mut().binding(&pb.name, Give::Code(code));
-                    self.give_lent(obj, prop, ty, &pb.name, Own::Bound(own));
+                if let Some(kept) = self.own_of_lent(obj, prop, ty, &pb.name) {
+                    let mut own = members.borrow_mut().binding(&pb.name, Give::Code(code));
+                    // It first runs when the member goes back, and one that
+                    // fails then leaves that what it was of its own.
+                    own.last = before
+                        .and_then(|before| before.last_of(ty, &pb.name))
+                        .or_else(|| kept.borrow().last().cloned());
+                    kept.replace(Own::Bound(own));
                 } else {
                     members.borrow_mut().follow(&pb.name, Give::Code(code));
                 }

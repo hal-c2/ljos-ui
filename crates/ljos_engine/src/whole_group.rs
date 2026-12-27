@@ -113,6 +113,27 @@ impl Engine {
         if let Some((outer, own)) = name.rsplit_once('.') {
             self.untrack(|| self.leave_inner_group(obj, outer, own, &members, onto))?;
         }
+        self.reset_members(obj, members, onto)
+    }
+
+    /// The file that gave the group `root` of `obj` no longer does: what it
+    /// gave is taken back, and the group is as if it had never been given.
+    /// Not as `undefined` does, which leaves a group inside another without
+    /// what the outer one was given too.
+    pub(crate) fn ungive_group(&self, obj: ObjectId, root: PropIndex) -> Result<(), EngineError> {
+        self.stop_following(obj, root);
+        match self.members(obj, root) {
+            Some((_, members)) => self.reset_members(obj, members, Onto::Own),
+            None => Ok(()),
+        }
+    }
+
+    fn reset_members(
+        &self,
+        obj: ObjectId,
+        members: Vec<(PropIndex, String)>,
+        onto: Onto,
+    ) -> Result<(), EngineError> {
         for (p, _) in members {
             if self.is_given(obj, p, onto) {
                 self.reset_member(obj, p, onto)?;
@@ -174,6 +195,13 @@ impl Engine {
             self.reset_member(obj, o, onto)?;
         }
         Ok(())
+    }
+
+    /// Whether a state or a `Binding` holds something over the member.
+    fn is_overridden(&self, obj: ObjectId, p: PropIndex) -> bool {
+        let (obj, p) = self.redirect(obj, p);
+        self.node_if_any(obj, p)
+            .is_some_and(|n| self.inner.graph.override_count(n) > 0)
     }
 
     fn reset_member(&self, obj: ObjectId, p: PropIndex, onto: Onto) -> Result<(), EngineError> {
@@ -259,10 +287,14 @@ impl Engine {
             return Err(ConvertError::new(from, ty).into());
         }
         if !follow {
-            return self.untrack(|| self.copy_members(obj, src, &pairs, false));
+            return self.untrack(|| self.copy_members(obj, src, &pairs, false, Onto::Written));
         }
+        // What the file gives is the object's own, under what a state holds.
+        // A change of the source after that shows at once, as on qml6.
+        let mut onto = Onto::Own;
         let effect = self.effect_in(obj, move |e| {
-            if let Err(err) = e.copy_members(obj, src, &pairs, true) {
+            let onto = core::mem::replace(&mut onto, Onto::Written);
+            if let Err(err) = e.copy_members(obj, src, &pairs, true, onto) {
                 e.warn(err.to_string());
             }
         })?;
@@ -321,6 +353,7 @@ impl Engine {
         src: ObjectId,
         pairs: &Pairs,
         tracked: bool,
+        onto: Onto,
     ) -> Result<(), EngineError> {
         if !self.is_alive(obj) {
             return Ok(());
@@ -339,11 +372,15 @@ impl Engine {
             match from {
                 Some(f) => {
                     let v = self.read(src, f);
-                    self.untrack(|| self.write_impl(obj, to, v, WriteKind::Imperative, true))?;
+                    let how = match onto {
+                        Onto::Own if self.is_overridden(obj, to) => WriteKind::Initial,
+                        _ => WriteKind::Imperative,
+                    };
+                    self.untrack(|| self.write_impl(obj, to, v, how, true))?;
                 }
                 None => {
-                    if given(self.provenance(obj, to)) {
-                        self.untrack(|| self.reset_member(obj, to, Onto::Written))?;
+                    if self.is_given(obj, to, onto) {
+                        self.untrack(|| self.reset_member(obj, to, onto))?;
                     }
                 }
             }

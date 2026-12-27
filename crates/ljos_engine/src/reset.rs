@@ -149,28 +149,24 @@ impl Engine {
     }
 
     /// What was over the property is gone: its type takes it back now, if
-    /// that was put off until then ([`Engine::reset_own`]).
-    pub(crate) fn take_back_uncovered(
-        &self,
-        obj: ObjectId,
-        prop: PropIndex,
-        n: NodeId,
-    ) -> Result<(), EngineError> {
+    /// that was put off until then ([`Engine::reset_own`]). An error is told
+    /// here: what lets go of the property has done so.
+    pub(crate) fn take_back_uncovered(&self, obj: ObjectId, prop: PropIndex, n: NodeId) {
         let g = &self.inner.graph;
         // Only a binding that follows was put there, and what the file or
         // a script gave since took its place.
         if !(g.is_following(n) && g.is_bound(n)) || g.override_count(n) > 0 {
-            return Ok(());
+            return;
         }
         let due = self
             .extension::<PutOff>()
             .of
             .borrow_mut()
             .remove(&(obj, prop));
-        if due {
-            self.reset_impl(obj, prop, true)?;
+        if due && let Err(e) = self.reset_impl(obj, prop, true) {
+            let at = self.declared_at(obj).unwrap_or_default();
+            self.warn(format!("{at}{e}"));
         }
-        Ok(())
     }
 
     /// Gives the [`Reset::Absent`], [`Reset::FollowFromCreation`] and
