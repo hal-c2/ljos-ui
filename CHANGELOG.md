@@ -518,6 +518,10 @@ The rest is in `git log`.
   in a build with Qt's type table and warned of in one without, naming the
   type that attaches it (`Layout.fillWidth`). A type written in QML still
   attaches what the type it is made from does.
+- A module registered with an empty list of types
+  (`Engine::register_module`) is there to be imported. It registered nothing
+  before, so a module that only brings another's types
+  (`Engine::register_import`) was not found.
 - A file, a state or an animation that gives a colour its `hsvHue`,
   `hsvSaturation`, `hsvValue`, `hslHue`, `hslSaturation` or `hslLightness`
   keeps the other two, as a script does and as on Qt. One out of range
