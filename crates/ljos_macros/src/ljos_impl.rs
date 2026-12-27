@@ -23,6 +23,8 @@ pub(crate) struct Member {
     pub(crate) name: Option<String>,
     /// `object = "T"`: the object the member takes or gives is a `T`.
     pub(crate) object: Option<String>,
+    /// `reads_only`: the method writes and emits nothing.
+    pub(crate) reads_only: bool,
 }
 
 /// Reads and removes the `#[ljos(...)]` attributes of an impl item.
@@ -36,6 +38,7 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
         let mut kind = None;
         let mut name = None;
         let mut object = None;
+        let mut reads_only = None;
         let r = a.parse_nested_meta(|m| {
             if m.path.is_ident("signal") {
                 kind = Some(Kind::Signal);
@@ -47,10 +50,12 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
                 name = Some(m.value()?.parse::<LitStr>()?.value());
             } else if m.path.is_ident("object") {
                 object = Some(m.value()?.parse::<LitStr>()?.value());
+            } else if m.path.is_ident("reads_only") {
+                reads_only = Some(m.path.span());
             } else {
-                return Err(
-                    m.error("expected one of: signal, invokable, on_complete, name, object")
-                );
+                return Err(m.error(
+                    "expected one of: signal, invokable, reads_only, on_complete, name, object",
+                ));
             }
             Ok(())
         });
@@ -62,7 +67,19 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
                     "expected #[ljos(signal)], #[ljos(invokable)] or #[ljos(on_complete)]",
                 ))
             }
-            (Ok(()), Some(kind)) => out = Some(Member { kind, name, object }),
+            (Ok(()), Some(kind)) => match reads_only {
+                Some(at) if !matches!(kind, Kind::Invokable) => {
+                    err = Some(Error::new(at, "only an invokable is `reads_only`"));
+                }
+                _ => {
+                    out = Some(Member {
+                        kind,
+                        name,
+                        object,
+                        reads_only: reads_only.is_some(),
+                    })
+                }
+            },
         }
         false
     });
@@ -329,6 +346,13 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                 };
                 kept.push(body_item);
                 let s = shape(&sig)?;
+                let reads_only = member.reads_only;
+                if reads_only && matches!(s.receiver, Receiver::Mut) {
+                    return Err(Error::new(
+                        sig.inputs.span(),
+                        "a `reads_only` method takes `&self` or a `&Cx`",
+                    ));
+                }
                 let idents: Vec<Ident> =
                     (0..s.args.len()).map(|i| format_ident!("a{}", i)).collect();
                 let call = call(&fn_ident, &s, &idents, &e);
@@ -403,6 +427,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                         params: #p::Vec::from([#((#names, #p::narrow(<#tys as #e::LjosValue>::type_tag(), #object))),*]),
                         ret: #p::gives(<#value_ty as #e::LjosValue>::type_tag(), #object),
                         thunk: Self::#thunk,
+                        reads_only: #reads_only,
                     }
                 });
             }

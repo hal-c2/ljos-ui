@@ -126,6 +126,7 @@ You can control how fields and methods are exposed to `.ljos` files with `#[ljos
 - `#[ljos(notify)]` adds a change notification signal (`countChanged` for `count`) so bindings track the property.
 - `#[ljos(readonly, notify)]` exposes a property that `.ljos` files can read and bind to, but cannot assign to. Snake-case field names in Rust (such as `painted_width`) are exposed in camelCase (`paintedWidth`).
 - `#[ljos(name = "getFileName")]` overrides the exposed name of a property or invokable method.
+- `#[ljos(invokable, reads_only)]` says that calling the method once more changes nothing a program can tell, as with a lookup. Code compiled ahead of time then goes on with what it gives. A binding that needs what any other invokable gives is run by its script, so that the method is called once.
 - `#[ljos(group)]` embeds a grouped property struct (such as `border: Border`), which is stored inline rather than as a separate `Object`.
 - `#[ljos(skip)]` omits a private Rust field from the `MetaObject`.
 - `#[ljos(reset)]` allows script code or a binding to assign `undefined` to restore the property's default value; without `reset`, assigning `undefined` is rejected with a type error.

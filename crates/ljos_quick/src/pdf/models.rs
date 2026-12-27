@@ -214,7 +214,7 @@ impl Default for PdfSearchModel {
 #[ljos_impl]
 impl PdfSearchModel {
     /// A polygon around each result on `page`.
-    #[ljos(invokable, name = "boundingPolygonsOnPage")]
+    #[ljos(invokable, reads_only, name = "boundingPolygonsOnPage")]
     fn bounding_polygons_on_page(cx: &Cx, page: i32) -> Value {
         let found = cx
             .engine

@@ -400,7 +400,7 @@ impl DialogButtonBox {
     fn reset();
 
     /// The button at `index` of the row.
-    #[ljos(invokable, name = "itemAt", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         usize::try_from(index.to_number() as i64)
             .ok()
@@ -459,7 +459,7 @@ impl DialogButtonBox {
     }
 
     /// The button the box made for a standard button flag.
-    #[ljos(invokable, name = "standardButton")]
+    #[ljos(invokable, reads_only, name = "standardButton")]
     fn standard_button(cx: &Cx, button: Value) -> Value {
         standard_button(cx.engine, cx.this, button.to_number() as i32)
             .map_or(Value::Null, Value::Object)
@@ -1126,7 +1126,7 @@ impl Dialog {
     }
 
     /// The button the footer made for a standard button flag.
-    #[ljos(invokable, name = "standardButton")]
+    #[ljos(invokable, reads_only, name = "standardButton")]
     fn standard_button(cx: &Cx, button: Value) -> Value {
         let e = cx.engine;
         e.untrack(|| object(e, cx.this, Dialog::FOOTER.index))

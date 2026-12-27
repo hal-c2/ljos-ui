@@ -335,7 +335,7 @@ fn or_null(o: Option<ObjectId>) -> Value {
 
 #[ljos_impl]
 impl MenuBar {
-    #[ljos(invokable, name = "itemAt", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         or_null(index_arg(&index).and_then(|i| each(cx.engine, cx.this).nth(i)))
     }
@@ -377,7 +377,7 @@ impl MenuBar {
         Ok(Value::Object(item))
     }
 
-    #[ljos(invokable, name = "menuAt")]
+    #[ljos(invokable, reads_only, name = "menuAt")]
     fn menu_at(cx: &Cx, index: Value) -> Value {
         let e = cx.engine;
         or_null(

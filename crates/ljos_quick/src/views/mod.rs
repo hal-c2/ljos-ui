@@ -835,13 +835,13 @@ impl ItemView {
 
     /// `indexAt(x, y)`: the row shown at a point of the content; -1 when
     /// there is none.
-    #[ljos(invokable, name = "indexAt")]
+    #[ljos(invokable, reads_only, name = "indexAt")]
     fn index_at(cx: &Cx, x: f64, y: f64) -> i32 {
         position::index_at(cx.engine, cx.this, x, y).map_or(-1, |i| i as i32)
     }
 
     /// `itemAt(x, y)`: the delegate shown at a point of the content.
-    #[ljos(invokable, name = "itemAt", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, x: f64, y: f64) -> Value {
         let (e, me) = (cx.engine, cx.this);
         position::index_at(e, me, x, y)
@@ -851,7 +851,7 @@ impl ItemView {
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
     /// has none now.
-    #[ljos(invokable, name = "itemAtIndex", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)

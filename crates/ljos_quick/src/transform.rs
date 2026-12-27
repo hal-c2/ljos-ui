@@ -403,7 +403,7 @@ pub(crate) fn matrix_of(e: &Engine, v: &Value) -> Option<[f64; 16]> {
                 m[i] = x.to_number();
             }
         }
-        Value::Js(_) => {
+        Value::Js(_) | Value::Map(_) => {
             for r in 0..4 {
                 for c in 0..4 {
                     m[r * 4 + c] = e.js_member(v, &format!("m{}{}", r + 1, c + 1))?.to_number();

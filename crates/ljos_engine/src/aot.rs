@@ -24,10 +24,11 @@
 //! stops after an effect there all the same is reported as a script that
 //! throws ([`Stop::Thrown`]).
 //!
-//! One case is left: a binding that has made nothing yet and needs what a
-//! native method gives runs for real from there ([`Stop::Unknown`]). If it
-//! then meets what is the script's, the script evaluates it whole, and the
-//! method is called a second time.
+//! A native method that only looks something up
+//! (`#[ljos(invokable, reads_only)]`) is called as the code runs ahead, and
+//! the code goes on with what it gives. What any other gives is not known
+//! without making its effect, so code that needs it is the script's
+//! ([`Stop::Unknown`]): no method is called by both.
 //!
 //! `LJOS_AOT=0` (or [`Engine::set_aot`]) turns compiled code off. With the
 //! cross-check on (debug builds, or `LJOS_AOT_CHECK=1`), each compiled run
@@ -71,15 +72,13 @@ pub enum Stop {
     /// which is not known without making it: what a call gives, or what a
     /// property holds after an emit, or after a write that something
     /// follows. The value may be of any kind, one compiled code has no
-    /// operation for among them, or lead the code to such an operation: a
-    /// function or a handler, which cannot be run again once it has done
-    /// something, is the script's. So is a binding that is known to do
-    /// something; one that only calls is run for real, and by the script
-    /// if that run is [`Stuck`](Stop::Stuck).
+    /// operation for among them, or lead the code to such an operation, and
+    /// nothing can be run again once it has done something: the expression
+    /// is the script's, a binding as a function or a handler. Without
+    /// JavaScript it runs for real, as far as it can.
     Unknown,
     /// A run for real met something it leaves to the script, after a write,
-    /// an emit or a call. A binding is evaluated again, by the script, as
-    /// it may be at any time; anything else has thrown.
+    /// an emit or a call: it has thrown.
     Stuck,
     /// A loop ran past the slice a script has (`ljos_js::Slice::hard`), and
     /// was cut there as the interrupt cuts a script: the fault is reported

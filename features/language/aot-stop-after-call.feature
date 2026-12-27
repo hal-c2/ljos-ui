@@ -6,9 +6,8 @@
 Feature: Compiled code that has done something never throws where the script runs
   Code compiled ahead of time leaves an operation it does not have to the
   script. It does so whatever it wrote, emitted or called before, and nothing
-  of that is done twice. The exception is a binding that goes on with what a
-  native method gives: the script may evaluate it again, and call the method
-  again. A release build has no cross-check, so these run with it off.
+  of that is done twice. A release build has no cross-check, so these run with
+  it off.
 
   Rule: What a call gives goes on into an operation of any kind
 
@@ -310,4 +309,51 @@ Feature: Compiled code that has done something never throws where the script run
       When "Main.ljos" is loaded
       And the method "go" of "root" is called
       Then the property "text" of "root" is "left 2 #336699"
+      And the log has no warning matching "compiled code stopped"
+
+    Scenario: A binding goes on with what a method that changes something gives
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          objectName: "root"
+          readonly property string text: "took " + String([options.takeItem(0) !== null])
+          Menu {
+            id: options
+            objectName: "options"
+            MenuItem { text: "One" }
+            MenuItem { text: "Two" }
+            MenuItem { text: "Three" }
+          }
+        }
+        """
+      And the files are compiled ahead of time
+      When "Main.ljos" is loaded
+      Then the property "text" of "root" is "took true"
+      And the property "count" of "options" is 2
+      And the log has no warning matching "compiled code stopped"
+
+    Scenario: A binding goes on with what a function that is not compiled gives
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+
+        Item {
+          id: root
+          objectName: "root"
+          property int heard: 0
+          signal told()
+          onTold: root.heard += 1
+          function tell() {
+            root.told()
+            return /x/.test("x") ? "yes" : "no"
+          }
+          readonly property string text: "said " + String([root.tell()])
+        }
+        """
+      And the files are compiled ahead of time
+      When "Main.qml" is loaded
+      Then the property "text" of "root" is "said yes"
+      And the property "heard" of "root" is 1
       And the log has no warning matching "compiled code stopped"

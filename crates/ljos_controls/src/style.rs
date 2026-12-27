@@ -1146,7 +1146,7 @@ impl Default for MaterialAttached {
 impl MaterialAttached {
     /// `Material.color(predefined, shade)`: the predefined colour in
     /// `shade`, `Shade500` when it is left out (the docs).
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     pub fn color(&self, color: i32, shade: Value) -> Color {
         let s = i32::from_value(&shade).unwrap_or(5);
         material_color(color, s)
@@ -1154,7 +1154,7 @@ impl MaterialAttached {
 
     /// `Material.shade(color, shade)`: `color`, a predefined colour or any
     /// colour, in `shade` ([`material_shade`]).
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     pub fn shade(&self, color: Value, shade: Value) -> Color {
         let s = i32::from_value(&shade).unwrap_or(5);
         match color {
@@ -1173,7 +1173,7 @@ impl MaterialAttached {
     /// control `height` tall. Each scale is its radius in dp, capped at
     /// half the height; `FullScale` is half the height, or its own value
     /// when no height is given.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     pub fn rounded_radius(&self, scale: i32, height: Value) -> f64 {
         let half = f64::from_value(&height)
             .ok()
@@ -1190,13 +1190,13 @@ impl MaterialAttached {
     /// its primary colour as Material 3's tonal elevation does (levels at
     /// 1, 3, 6, 8 and 12 dp). Pass `Material.elevation` to draw a pane
     /// that shows its elevation as tone rather than shadow.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     pub fn tonal_surface_color(&self, elevation: i32) -> Color {
         tonal_surface(self.background_color, self.primary_color, elevation)
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     pub fn button_color(
         &self,
         theme: i32,
@@ -2011,33 +2011,33 @@ impl Default for Fusion {
 /// and exact for every one of 1500 random button and highlight colours.
 #[ljos_engine::ljos_impl]
 impl Fusion {
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn highlight(cx: &Cx, palette: Value) -> Color {
         role(cx, &palette, "highlight")
     }
 
-    #[ljos(invokable, name = "highlightedText")]
+    #[ljos(invokable, reads_only, name = "highlightedText")]
     fn highlighted_text(cx: &Cx, palette: Value) -> Color {
         role(cx, &palette, "highlightedText")
     }
 
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn outline(cx: &Cx, palette: Value) -> Color {
         role(cx, &palette, "window").darker(140.0)
     }
 
-    #[ljos(invokable, name = "highlightedOutline")]
+    #[ljos(invokable, reads_only, name = "highlightedOutline")]
     fn highlighted_outline(cx: &Cx, palette: Value) -> Color {
         highlighted_outline(role(cx, &palette, "highlight"))
     }
 
-    #[ljos(invokable, name = "tabFrameColor")]
+    #[ljos(invokable, reads_only, name = "tabFrameColor")]
     fn tab_frame_color(cx: &Cx, palette: Value) -> Color {
         let [h, s, v] = button_hsv(role(cx, &palette, "button"));
         Color::WHITE.with_hsv16(h, s, v).lighter(104.0)
     }
 
-    #[ljos(invokable, name = "buttonColor")]
+    #[ljos(invokable, reads_only, name = "buttonColor")]
     fn button_color(
         cx: &Cx,
         palette: Value,
@@ -2067,7 +2067,7 @@ impl Fusion {
         Color::WHITE.with_hsv16(h, s, v)
     }
 
-    #[ljos(invokable, name = "buttonOutline")]
+    #[ljos(invokable, reads_only, name = "buttonOutline")]
     fn button_outline(cx: &Cx, palette: Value, highlighted: Value, enabled: Value) -> Color {
         let enabled = matches!(enabled, Value::Undefined) || enabled.to_boolean();
         if !enabled {
@@ -2079,21 +2079,21 @@ impl Fusion {
         }
     }
 
-    #[ljos(invokable, name = "gradientStart")]
+    #[ljos(invokable, reads_only, name = "gradientStart")]
     fn gradient_start(color: Value) -> Color {
         Color::from_value(&color)
             .unwrap_or(Color::INVALID)
             .lighter(124.0)
     }
 
-    #[ljos(invokable, name = "gradientStop")]
+    #[ljos(invokable, reads_only, name = "gradientStop")]
     fn gradient_stop(color: Value) -> Color {
         Color::from_value(&color)
             .unwrap_or(Color::INVALID)
             .lighter(102.0)
     }
 
-    #[ljos(invokable, name = "mergedColors")]
+    #[ljos(invokable, reads_only, name = "mergedColors")]
     fn merged_colors(a: Value, b: Value, factor: Value) -> Color {
         let a = Color::from_value(&a).unwrap_or(Color::INVALID);
         let b = Color::from_value(&b).unwrap_or(Color::INVALID);
@@ -2104,7 +2104,7 @@ impl Fusion {
         merged(a, b, factor)
     }
 
-    #[ljos(invokable, name = "grooveColor")]
+    #[ljos(invokable, reads_only, name = "grooveColor")]
     fn groove_color(cx: &Cx, palette: Value) -> Color {
         let [h, s, v] = button_hsv(role(cx, &palette, "button"));
         let v = (f64::from(to8(v)) * 0.9).trunc() * 257.0;
@@ -2424,7 +2424,7 @@ impl Default for UniversalAttached {
 
 #[ljos_engine::ljos_impl]
 impl UniversalAttached {
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     pub fn color(&self, color: i32) -> Color {
         universal_color(color)
     }

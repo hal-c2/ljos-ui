@@ -634,3 +634,55 @@ fn the_local_time_is_read_in_the_pinned_zone_without_quickjs() {
 fn a_value_stays_sixteen_bytes() {
     assert_eq!(std::mem::size_of::<Value>(), 16);
 }
+
+/// Compiled code hands an object literal over as a record, and what it
+/// gives a made object is read from that, with no JS object to ask.
+#[test]
+fn a_record_gives_a_made_object_its_properties() {
+    use ljos_engine::aot::{Frame, Stop, make};
+
+    fn makes(f: &Frame<'_>) -> Result<Value, Stop> {
+        let root = f.param(0)?;
+        let made = f.get(&root, "box")?;
+        let given = make::record([("n", Value::Real(5.0))]);
+        f.call(&made, "createObject", &[root, given], false)?;
+        Ok(Value::Undefined)
+    }
+
+    const MAKES: &str = r#"
+import QtQuick
+
+Item {
+    id: root
+    property Component box: Component { Item { objectName: "made"; property int n: 1 } }
+    function make() { root.box.createObject(root, { n: 5 }) }
+}
+"#;
+    let h = without_js();
+    h.files(&[("Main", MAKES)]);
+    let file = h.engine.component_source().unwrap().load("Main").unwrap();
+    let exprs: Vec<Option<ljos_engine::aot::Code>> = (file.exprs.iter())
+        .map(|b| (b.span.line == 7).then_some(makes as ljos_engine::aot::Code))
+        .collect();
+    let compiled: &'static ljos_engine::aot::File = Box::leak(Box::new(ljos_engine::aot::File {
+        name: "Main.qml",
+        content: ljos_ir::aot::content_key(&file),
+        context: "Main",
+        texts: &[],
+        props: &[],
+        signals: &[],
+        methods: &[],
+        exprs: Box::leak(exprs.into_boxed_slice()),
+        scripts: &[],
+    }));
+    h.engine
+        .register_compiled(Box::leak(Box::new([compiled])))
+        .unwrap();
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.qml creates");
+    h.engine.invoke_by_name(root, "make", &[]).unwrap();
+    let made = h.find(root, "made");
+    assert_eq!(h.num(made, "n"), 5.0, "{:?}", h.warnings());
+}

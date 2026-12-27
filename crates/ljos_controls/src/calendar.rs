@@ -1109,14 +1109,14 @@ impl CalendarModel {
     }
 
     /// The month (0 to 11) of a row.
-    #[ljos(invokable, name = "monthAt")]
+    #[ljos(invokable, reads_only, name = "monthAt")]
     fn month_at(cx: &Cx, row: i32) -> i32 {
         months_of(cx.engine, cx.this)
             .map_or(0, |m| (m.from.get() + i64::from(row)).rem_euclid(12) as i32)
     }
 
     /// The year of a row.
-    #[ljos(invokable, name = "yearAt")]
+    #[ljos(invokable, reads_only, name = "yearAt")]
     fn year_at(cx: &Cx, row: i32) -> i32 {
         months_of(cx.engine, cx.this)
             .map_or(0, |m| (m.from.get() + i64::from(row)).div_euclid(12) as i32)

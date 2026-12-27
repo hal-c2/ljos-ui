@@ -628,7 +628,7 @@ impl<'f> Frame<'f> {
         let o = obj.id;
         enum Callee {
             Signal(crate::ids::SignalIndex),
-            Native(MethodIndex),
+            Native { m: MethodIndex, reads_only: bool },
             Script(MethodIndex),
         }
         let callee = {
@@ -639,7 +639,10 @@ impl<'f> Frame<'f> {
             let meta = &h.meta;
             match meta.member_seen(self.level(obj, meta), name) {
                 Some(MemberIndex::Method(m)) => match meta.method(m) {
-                    Some(info) if info.thunk.is_some() => Callee::Native(m),
+                    Some(info) if info.thunk.is_some() => Callee::Native {
+                        m,
+                        reads_only: info.only_reads(args),
+                    },
                     Some(_) => Callee::Script(m),
                     None => return Err(self.stop()),
                 },
@@ -659,7 +662,17 @@ impl<'f> Frame<'f> {
         };
         match callee {
             Callee::Signal(s) => self.emit(obj, Sig(s), args).map(|()| Value::Undefined),
-            Callee::Native(m) if self.held.is_some() => {
+            Callee::Native {
+                m,
+                reads_only: true,
+            } => {
+                // It would look at what an effect held back has not made.
+                if self.held.is_some() && self.effects.get() {
+                    return Err(Stop::Unknown);
+                }
+                self.invoke(o, m, args, true)
+            }
+            Callee::Native { m, .. } if self.held.is_some() => {
                 if used {
                     // What it gives is not known without running it.
                     return Err(Stop::Unknown);
@@ -673,20 +686,27 @@ impl<'f> Frame<'f> {
             }
             Callee::Script(_) if args.iter().any(holds_signed_zero) => Err(self.stop()),
             Callee::Script(m) if self.held.is_some() => self.dry_call(o, m, &self.held_args(args)),
-            Callee::Native(m) => {
+            Callee::Native { m, .. } => {
                 self.e.aot_spy_call(o, m, args);
                 let nested = self.e.aot_nested();
-                let done = self.invoke(o, m, args);
+                let done = self.invoke(o, m, args, false);
                 drop(nested);
                 done
             }
-            Callee::Script(m) => self.invoke(o, m, &self.held_args(args)),
+            Callee::Script(m) => self.invoke(o, m, &self.held_args(args), false),
         }
     }
 
     /// A call that runs, as a script's: an exception in what it runs is
-    /// this code's, which stops.
-    fn invoke(&self, o: ObjectId, m: MethodIndex, args: &[Value]) -> Result<Value, Stop> {
+    /// this code's, which stops. `reads_only`: a native method that is
+    /// known to make nothing.
+    fn invoke(
+        &self,
+        o: ObjectId,
+        m: MethodIndex,
+        args: &[Value],
+        reads_only: bool,
+    ) -> Result<Value, Stop> {
         // Whether there is anything to run is asked first: an error of
         // the same kind out of the call itself comes after a native
         // method ran, which may have done something.
@@ -707,15 +727,12 @@ impl<'f> Frame<'f> {
         let done = self.e.invoke(o, m, args);
         faults.propagate.set(outer);
         let thrown = faults.thrown.take();
+        if !reads_only {
+            self.made();
+        }
         match done {
-            Ok(v) if !thrown => {
-                self.made();
-                Ok(self.taken_in(v))
-            }
-            _ => {
-                self.made();
-                Err(Stop::Thrown)
-            }
+            Ok(v) if !thrown => Ok(self.taken_in(v)),
+            _ => Err(Stop::Thrown),
         }
     }
 

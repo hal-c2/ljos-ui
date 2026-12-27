@@ -14,7 +14,7 @@ use std::time::Duration;
 use ljos_engine::aot::{
     BinaryOp, Builtin, Code, File, Frame, Kind, PropSite, Stop, UnaryOp, Value, make,
 };
-use ljos_engine::{Engine, ObjectId};
+use ljos_engine::{Engine, LjosObject, ObjectId, QtObject, ljos_impl};
 use ljos_runtime::Fault;
 use support::{Harness, engine};
 
@@ -1525,4 +1525,204 @@ fn a_binding_that_emits_and_goes_to_the_script_emits_once() {
     assert_eq!(h.get(root, "bound"), Value::from("is #336699"));
     assert_eq!(h.num(root, "asked"), 1.0, "{:?}", h.warnings());
     assert_eq!(h.engine.aot_stats().thrown, 0, "{:?}", h.warnings());
+}
+
+/// A native type with a method that changes something and one that only
+/// looks something up, under a name the compiler knows.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "QtQuick", name = "Text", extends = QtObject)]
+struct Till {
+    #[ljos(base)]
+    base: QtObject,
+    /// How often `take` was called.
+    #[ljos(skip)]
+    taken: Cell<u32>,
+    /// How often `peek` was, which nothing tells a program.
+    #[ljos(skip)]
+    looks: Cell<u32>,
+}
+
+#[ljos_impl]
+impl Till {
+    #[ljos(invokable)]
+    fn take(&self) -> f64 {
+        self.taken.set(self.taken.get() + 1);
+        f64::from(self.taken.get())
+    }
+
+    #[ljos(invokable, reads_only)]
+    fn peek(&self) -> f64 {
+        self.looks.set(self.looks.get() + 1);
+        7.0
+    }
+}
+
+/// `scripted` has no compiled code, and compiled code cannot join a colour
+/// to a text.
+const TILL: &str = r##"import QtQuick
+
+Item {
+    id: root
+    property var till: Text {}
+    property color shade: "#336699"
+    property int count: 0
+    property bool on: false
+    property string took: !root.on ? "" : "is " + root.till.take() + root.shade
+    property string asked: !root.on ? "" : "is " + root.scripted() + root.shade
+    property real seen: !root.on ? 0 : root.till.peek() + 1
+    property string told: !root.on ? "" : "is " + root.till.peek() + root.shade
+    function scripted() { return root.till.take() }
+    function after() { root.count = 1; return root.till.peek() }
+    property Component box: Component { Item { objectName: "made"; property int n: 1; property var more } }
+    function make() { root.box.createObject(root, { n: 5, more: { list: [1, 2] } }) }
+}
+"##;
+
+/// `"is " + v + root.shade`.
+fn with_shade(f: &Frame<'_>, v: &Value) -> Result<Value, Stop> {
+    let said = f.bin(BinaryOp::Add, &make::text("is "), v)?;
+    f.bin(BinaryOp::Add, &said, &f.get(&f.param(0)?, "shade")?)
+}
+
+/// What `name` of the till gives.
+fn of_till(f: &Frame<'_>, name: &str) -> Result<Value, Stop> {
+    let till = f.get(&f.param(0)?, "till")?;
+    f.call(&till, name, &[], true)
+}
+
+fn off(f: &Frame<'_>) -> Result<bool, Stop> {
+    Ok(!make::truthy(&f.get(&f.param(0)?, "on")?))
+}
+
+fn took(f: &Frame<'_>) -> Result<Value, Stop> {
+    if off(f)? {
+        return Ok(make::text(""));
+    }
+    with_shade(f, &of_till(f, "take")?)
+}
+
+fn asked(f: &Frame<'_>) -> Result<Value, Stop> {
+    if off(f)? {
+        return Ok(make::text(""));
+    }
+    with_shade(f, &f.call(&f.param(0)?, "scripted", &[], true)?)
+}
+
+fn seen(f: &Frame<'_>) -> Result<Value, Stop> {
+    if off(f)? {
+        return Ok(Value::Real(0.0));
+    }
+    f.bin(BinaryOp::Add, &of_till(f, "peek")?, &Value::Real(1.0))
+}
+
+fn asks_told(f: &Frame<'_>) -> Result<Value, Stop> {
+    if off(f)? {
+        return Ok(make::text(""));
+    }
+    with_shade(f, &of_till(f, "peek")?)
+}
+
+fn after(f: &Frame<'_>) -> Result<Value, Stop> {
+    f.put(&f.param(0)?, "count", Value::Real(1.0))?;
+    of_till(f, "peek")
+}
+
+fn makes(f: &Frame<'_>) -> Result<Value, Stop> {
+    let root = f.param(0)?;
+    let list = make::list([Value::Real(1.0), Value::Real(2.0)]);
+    let given = make::record([
+        ("n", Value::Real(5.0)),
+        ("more", make::record([("list", list)])),
+    ]);
+    let made = f.get(&root, "box")?;
+    f.call(&made, "createObject", &[root, given], false)?;
+    Ok(Value::Undefined)
+}
+
+fn till(line: u32, code: Code) -> (Harness, ObjectId, ObjectId) {
+    let h = engine();
+    h.engine.set_aot_check(false);
+    h.engine
+        .register_module(ljos_engine::module!("QtQuick" 2.0 => [Till]));
+    h.files(&[("Main", TILL)]);
+    register_sites(&h, "Main", &[], &[(line, code)]).unwrap();
+    let root = made(&h);
+    let Value::Object(till) = h.get(root, "till") else {
+        panic!("the Till is made: {:?}", h.warnings());
+    };
+    (h, root, till)
+}
+
+// What such a method gives is not known without what it does, so the
+// binding is the script's before the method is called.
+#[test]
+fn a_binding_the_script_takes_over_calls_a_native_method_once() {
+    for (line, code, name) in [(9, took as Code, "took"), (10, asked as Code, "asked")] {
+        let (h, root, till) = till(line, code);
+        h.set(root, "on", Value::Bool(true));
+        // One of the two is compiled, and either may run first.
+        let mut said =
+            [h.get(root, "took"), h.get(root, "asked")].map(|v| v.to_js_string().to_string());
+        said.sort();
+        assert_eq!(said, ["is 1#336699", "is 2#336699"], "{name}");
+        let taken = h.engine.with::<Till, _>(till, |t| t.taken.get()).unwrap();
+        assert_eq!(taken, 2, "{name}: {:?}", h.warnings());
+        let stats = h.engine.aot_stats();
+        assert_eq!((stats.fallbacks, stats.thrown), (1, 0), "{name}: {stats:?}");
+    }
+}
+
+#[test]
+fn compiled_code_goes_on_with_what_a_method_that_only_reads_gives() {
+    let (h, root, till) = till(11, seen);
+    h.set(root, "on", Value::Bool(true));
+    assert_eq!(h.num(root, "seen"), 8.0);
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.fallbacks, stats.thrown), (0, 0), "{stats:?}");
+    // `told` is the script's here.
+    h.get(root, "told");
+    let looks = h.engine.with::<Till, _>(till, |t| t.looks.get()).unwrap();
+    assert_eq!(looks, 2, "{:?}", h.warnings());
+}
+
+// It may be asked again: that is what `reads_only` says of it.
+#[test]
+fn what_a_method_that_only_reads_gives_can_still_lead_to_the_script() {
+    let (h, root, _) = till(12, asks_told);
+    h.set(root, "on", Value::Bool(true));
+    assert_eq!(h.get(root, "told"), Value::from("is 7#336699"));
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.fallbacks, stats.thrown), (1, 0), "{stats:?}");
+}
+
+// It would look at what the write, held back, has not made yet.
+#[test]
+fn a_method_that_only_reads_is_the_scripts_to_call_after_a_write() {
+    let (h, root, till) = till(14, after);
+    let gave = h.engine.invoke_by_name(root, "after", &[]).unwrap();
+    assert_eq!((gave.to_number(), h.num(root, "count")), (7.0, 1.0));
+    assert_eq!(h.engine.aot_stats().fallbacks, 1);
+    let looks = h.engine.with::<Till, _>(till, |t| t.looks.get()).unwrap();
+    assert_eq!(looks, 1);
+}
+
+#[test]
+fn a_record_gives_a_made_object_its_properties() {
+    let (h, root, _) = till(16, makes);
+    h.engine.invoke_by_name(root, "make", &[]).unwrap();
+    assert_eq!(h.engine.aot_stats().fallbacks, 0, "{:?}", h.warnings());
+    let made = h.find(root, "made");
+    assert_eq!(h.num(made, "n"), 5.0);
+    let more = h.get(made, "more");
+    let list = h
+        .engine
+        .js_member(&more, "list")
+        .map(|l| h.engine.plain(&l));
+    let Some(Value::List(list)) = list else {
+        panic!("the list is there: {more:?}");
+    };
+    assert_eq!(
+        list.iter().map(Value::to_number).collect::<Vec<_>>(),
+        [1.0, 2.0]
+    );
 }

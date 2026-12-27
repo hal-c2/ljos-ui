@@ -89,7 +89,7 @@ pub(crate) fn same(engine: &Engine, host: &Host, a: &Value, b: &Value) -> bool {
                     .zip(y.iter())
                     .all(|(p, q)| same(engine, host, p, q))
         }
-        (Value::Js(_), Value::Js(_)) => host
+        (Value::Js(_) | Value::Map(_), Value::Js(_) | Value::Map(_)) => host
             .call(engine, DEEP_EQUAL, &[a.clone(), b.clone()])
             .is_some_and(|v| v.to_boolean()),
         _ => match (text(a), text(b)) {

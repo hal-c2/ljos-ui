@@ -434,6 +434,26 @@ pub struct MethodInfo {
     pub ret: TypeTag,
     /// `None` for methods declared in QML, which the JS host runs.
     pub thunk: Option<MethodThunk>,
+    /// Calling it once more changes nothing a program can tell
+    /// ([`MethodDecl::reads_only`]).
+    pub reads_only: bool,
+}
+
+impl MethodInfo {
+    /// Whether a call with `args` only looks something up. A script's own
+    /// object may run its code as the method reads it (a getter, a
+    /// `toString`), which may do anything. A record counts as one, for that
+    /// is what the script hands over where compiled code hands a record.
+    pub(crate) fn only_reads(&self, args: &[Value]) -> bool {
+        fn object(v: &Value) -> bool {
+            match v {
+                Value::Js(_) | Value::Map(_) => true,
+                Value::List(items) => items.iter().any(object),
+                _ => false,
+            }
+        }
+        self.reads_only && !args.iter().any(object)
+    }
 }
 
 impl fmt::Debug for MethodInfo {
@@ -443,6 +463,7 @@ impl fmt::Debug for MethodInfo {
             .field("params", &self.params)
             .field("ret", &self.ret)
             .field("native", &self.thunk.is_some())
+            .field("reads_only", &self.reads_only)
             .finish()
     }
 }
@@ -1449,6 +1470,12 @@ pub struct MethodDecl {
     pub params: Vec<(&'static str, TypeTag)>,
     pub ret: TypeTag,
     pub thunk: MethodThunk,
+    /// `#[ljos(invokable, reads_only)]`: the method only looks something
+    /// up, and calling it once more changes nothing a program can tell.
+    /// Compiled code that reads what such a call gives stays compiled
+    /// (`crate::aot`); of any other native method it cannot know what the
+    /// call did, and leaves the expression to the script.
+    pub reads_only: bool,
 }
 
 /// What `#[ljos_impl]` contributes to a type's description.
@@ -1798,7 +1825,18 @@ impl MetaBuilder {
             params,
             ret,
             thunk,
+            reads_only: false,
         }));
+        self
+    }
+
+    /// The method just added only looks something up
+    /// ([`MethodDecl::reads_only`]).
+    #[inline(never)]
+    pub fn reads_only(mut self) -> Self {
+        if let Some(m) = self.meta.methods.last_mut() {
+            Arc::make_mut(m).reads_only = true;
+        }
         self
     }
 
@@ -2247,6 +2285,9 @@ impl MetaBuilder {
         }
         for m in info.methods {
             self = self.method(m.name, named(m.params), m.ret, Some(m.thunk));
+            if m.reads_only {
+                self = self.reads_only();
+            }
         }
         if let Some(f) = info.on_complete {
             self.meta.on_complete = Some(f);

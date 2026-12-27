@@ -301,7 +301,7 @@ impl JsonListModel {
     }
 
     /// The row at `index` as a plain object; `undefined` beyond the rows.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn get(&self, index: Value) -> Value {
         let Some(i) = index
             .as_number()

@@ -81,7 +81,7 @@ impl PropertyMapObject {
     fn value_changed(key: Atom, value: Value);
 
     /// The keys, in the order they were added. A cleared key is listed.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn keys(&self) -> Value {
         Value::list(
             self.state

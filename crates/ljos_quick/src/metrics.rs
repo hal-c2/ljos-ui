@@ -136,28 +136,28 @@ impl FontMetrics {
     }
 
     /// `advanceWidth(text)`: how far `text` moves the pen.
-    #[ljos(invokable, name = "advanceWidth")]
+    #[ljos(invokable, reads_only, name = "advanceWidth")]
     fn advance_width(cx: &Cx, text: Value) -> f64 {
         measure(text.to_js_string().as_str(), &own_style(cx)).advance
     }
 
     /// `boundingRect(text)`: the room `text` takes on a line, relative to
     /// the start of its baseline.
-    #[ljos(invokable, name = "boundingRect")]
+    #[ljos(invokable, reads_only, name = "boundingRect")]
     fn bounding_rect(cx: &Cx, text: Value) -> Rect {
         rect(measure(text.to_js_string().as_str(), &own_style(cx)).bounding)
     }
 
     /// `tightBoundingRect(text)`: the ink of `text`, relative to the start
     /// of its baseline.
-    #[ljos(invokable, name = "tightBoundingRect")]
+    #[ljos(invokable, reads_only, name = "tightBoundingRect")]
     fn tight_bounding_rect(cx: &Cx, text: Value) -> Rect {
         rect(measure(text.to_js_string().as_str(), &own_style(cx)).tight)
     }
 
     /// `elidedText(text, mode, width, flags)`: `text` cut to `width` with an
     /// ellipsis. `flags` is accepted and has no effect.
-    #[ljos(invokable, name = "elidedText")]
+    #[ljos(invokable, reads_only, name = "elidedText")]
     fn elided_text(cx: &Cx, text: Value, mode: Value, width: Value, _flags: Value) -> Atom {
         elided(
             &text.to_js_string(),
