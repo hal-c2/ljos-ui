@@ -3,7 +3,7 @@
 #USAGE arg "[dir]" help="The application's directory (default: the current one)"
 #USAGE flag "--root <name>" help="The root component, a file of the directory without .ljos or .qml (default: Main)"
 #USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
-#USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR)"
+#USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR); only this flag sets up zig, allows pkg-config to cross and checks the sysroot: a build CARGO_BUILD_TARGET sends to another machine brings its own linker and PKG_CONFIG_ALLOW_CROSS, as with bench:size --cli"
 #USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
 #USAGE flag "--no-js" help="Leave out the JavaScript engine (QuickJS) whatever the QML needs: a file that needs it is refused when it loads, and the message names the `js` feature. Without --no-js or --js, a static program is built without it when every file it carries is lowered (each binding, handler and function runs on tier 0 or tier 1, and no file imports a script), and with it otherwise, the first place that needs it named"
 #USAGE flag "--js" help="Keep the JavaScript engine even when every file the program carries is lowered: for a program that will be given QML it does not carry yet (an update with a script)"
