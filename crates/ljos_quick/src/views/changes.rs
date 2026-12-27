@@ -94,18 +94,51 @@ pub(crate) fn polished_later(e: &Engine, view: ObjectId) {
     }
 }
 
-/// The views whose model changed since they last laid their rows out.
+/// Lays out the rows of a view whose model changed, unless something has
+/// since: whether it did.
+pub(crate) type LayOut = fn(&Engine, ObjectId) -> bool;
+
+/// The views of every kind whose model changed since they last laid their
+/// rows out.
 #[derive(Default)]
-struct Changed(RefCell<Vec<ObjectId>>);
+struct Changed(RefCell<Vec<(ObjectId, LayOut)>>);
 
 /// The model of `view` changed: its rows are laid out when the scene is
 /// next polished, once for all that changes until then, as in qml6.
 pub(crate) fn lay_out_later(e: &Engine, view: ObjectId, st: &ViewState) {
-    if st.due.replace(true) {
+    when_polished(e, view, &st.due, |e, view| {
+        let due = state_of(e, view).is_some_and(|st| st.due.get());
+        if due {
+            pass::refresh(e, view);
+        }
+        due
+    });
+}
+
+/// Has the scene call `lay` for `view` when it is next polished. `due`
+/// says that it will, and that the layout is still to come: whatever lays
+/// the rows out clears it.
+pub(crate) fn when_polished(e: &Engine, view: ObjectId, due: &Cell<bool>, lay: LayOut) {
+    if due.replace(true) {
         return;
     }
-    e.extension::<Changed>().0.borrow_mut().push(view);
+    e.extension::<Changed>().0.borrow_mut().push((view, lay));
     e.request_wake();
+}
+
+/// Where the row `row` is once `count` rows moved `from` one place `to`
+/// another, which counts the rows without those that moved.
+pub(crate) fn row_after_move(row: i64, from: usize, to: usize, count: usize) -> i64 {
+    let (from, to, count) = (from as i64, to as i64, count as i64);
+    if (from..from + count).contains(&row) {
+        return to + row - from;
+    }
+    let without = if row < from { row } else { row - count };
+    if without < to {
+        without
+    } else {
+        without + count
+    }
 }
 
 /// The scene has laid its items out: the views that waited for that lay
@@ -114,18 +147,18 @@ pub(crate) fn lay_out_later(e: &Engine, view: ObjectId, st: &ViewState) {
 /// changed say so.
 pub(crate) fn polish_ends(e: &Engine) -> bool {
     let changed = std::mem::take(&mut *e.extension::<Changed>().0.borrow_mut());
-    let mut due = std::mem::take(&mut *e.extension::<Polishing>().0.borrow_mut());
-    for view in changed {
-        // Laid out since by a method that needed the rows at once.
-        if !due.contains(&view) && state_of(e, view).is_some_and(|st| st.due.get()) {
-            due.push(view);
-        }
-    }
+    let measured = std::mem::take(&mut *e.extension::<Polishing>().0.borrow_mut());
     let mut laid = false;
-    for view in due {
+    for view in measured {
         if e.is_alive(view) {
             pass::refresh(e, view);
             laid = true;
+        }
+    }
+    for (view, lay) in changed {
+        // One above, or one a method laid out at once since, is not due.
+        if e.is_alive(view) {
+            laid |= lay(e, view);
         }
     }
     super::table::told::polish_ends(e);
@@ -341,24 +374,11 @@ impl ViewHost for Host {
                         l.insert(to, count);
                     });
                 }
-                let (from, to, count) = (from as i64, to as i64, count as i64);
                 if laid_out && current >= 0 {
-                    let now = if current >= from && current < from + count {
-                        to + (current - from)
-                    } else {
-                        let without = if current >= from + count {
-                            current - count
-                        } else {
-                            current
-                        };
-                        if without >= to {
-                            without + count
-                        } else {
-                            without
-                        }
-                    };
+                    let now = row_after_move(current, from, to, count);
                     move_current_later(&st, now);
                 }
+                let (to, count) = (to as i64, count as i64);
                 *st.pending.borrow_mut() = Some(PendingOp {
                     kind: OpKind::Move,
                     target_keys: (to as usize..(to + count) as usize)

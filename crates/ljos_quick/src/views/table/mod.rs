@@ -138,6 +138,13 @@ pub(crate) struct TableState {
     pub source: Cell<Option<NodeId>>,
     /// How many times the cells were laid out.
     pub passes: Cell<u64>,
+    /// The model changed and the cells are still to be laid out by it,
+    /// which the scene has them do ([`layout::later`]).
+    pub due: Cell<bool>,
+    /// The next pass measures the rows, or the columns, anew. Until then
+    /// they are as tall and wide as they are shown.
+    pub heights_old: Cell<bool>,
+    pub widths_old: Cell<bool>,
     /// The model object, whose model indexes the view's are.
     pub model: Cell<Option<ObjectId>>,
     /// Whether the view is a `TreeView`, which tells delegates their row.
@@ -218,8 +225,8 @@ impl TableState {
     }
 
     /// The rows are other ones after `change`: what was measured of them
-    /// is measured again, by a pass.
-    fn rows_changed(&self, e: &Engine, change: &ModelChange) {
+    /// is measured again, by the pass that comes with the frame.
+    fn rows_changed(&self, e: &Engine, view: ObjectId, change: &ModelChange) {
         if matches!(
             change,
             ModelChange::RowsInserted { .. }
@@ -227,17 +234,16 @@ impl TableState {
                 | ModelChange::RowsMoved { .. }
                 | ModelChange::ModelReset
         ) {
-            self.heights.borrow_mut().clear();
+            self.heights_old.set(true);
             columns::ask_anew(self);
             self.told.other_cells();
         }
         // What gives the heights may go by what the model has.
         layout::ask_hidden_rows(self);
         if matches!(change, ModelChange::ModelReset) {
-            self.widths.borrow_mut().clear();
-            columns::forget(self);
+            self.widths_old.set(true);
         }
-        layout::bump(e, self);
+        layout::later(e, view, self);
     }
 
     pub(crate) fn delegates(&self) -> Option<CellDelegates> {
@@ -531,7 +537,7 @@ impl ViewHost for Host {
         }
         st.leaving.borrow_mut().extend(gone.iter().map(|(_, o)| *o));
         edit::follow(e, &st);
-        st.rows_changed(e, change);
+        st.rows_changed(e, self.0, change);
     }
 
     fn destroying(&self, e: &Engine, object: ObjectId) {
@@ -607,7 +613,7 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
         // host, and the view still says how many rows there are.
         let bare = st.delegates().is_none_or(|d| d.all.model().is_none());
         if bare && !matches!(change, ModelChange::DataChanged { .. }) {
-            st.rows_changed(e, change);
+            st.rows_changed(e, me, change);
         }
     }));
     let taking = e.effect_in(me, move |e| {
@@ -721,7 +727,11 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
         layout::read_inputs(e, me, &lay);
         e.untrack(|| {
             layout::follow(e, me, &lay);
-            layout::pass(e, me, &lay);
+            if layout::waits(&lay) {
+                layout::tell_selection(e, me, &lay);
+            } else {
+                layout::pass(e, me, &lay);
+            }
         });
         layout::read_sizes(e, &lay);
     })?;
@@ -1184,10 +1194,12 @@ fn path_at(e: &Engine, view: ObjectId, row: i32) -> Option<(Rc<TableState>, Vec<
     Some((st, line.path, line.has_children))
 }
 
-/// Shows the rows newly in sight, and lays them out.
-fn settle(e: &Engine, st: &TableState) {
+/// Takes the rows newly in sight, which the scene has laid out. The
+/// delegates there are say at once whether their row is expanded (qml6).
+fn settle(e: &Engine, view: ObjectId, st: &TableState) {
     st.cells.update(e);
-    layout::bump(e, st);
+    layout::tell_expanded(e, st);
+    layout::later(e, view, st);
 }
 
 #[ljos_impl]
@@ -1219,7 +1231,7 @@ impl TreeView {
             return;
         }
         st.cells.fetch_more(e, &path);
-        settle(e, &st);
+        settle(e, me, &st);
         let r = e.emit_by_name(me, "expanded", &[Value::Int(row), Value::Int(1)]);
         warn(e, "expanded", r);
     }
@@ -1234,7 +1246,7 @@ impl TreeView {
         if !st.cells.set_expanded(&path, false) {
             return;
         }
-        settle(e, &st);
+        settle(e, me, &st);
         let r = e.emit_by_name(me, "collapsed", &[Value::Int(row), Value::Bool(false)]);
         warn(e, "collapsed", r);
     }
@@ -1312,7 +1324,7 @@ impl TreeView {
             }
         }
         go(e, &*tree, &st.cells, &mut start.clone(), levels);
-        settle(e, &st);
+        settle(e, me, &st);
         let r = e.emit_by_name(me, "expanded", &[Value::Int(row), Value::Int(depth)]);
         warn(e, "expanded", r);
     }
@@ -1339,7 +1351,7 @@ impl TreeView {
             st.cells.set_expanded(&l.path, false);
             st.cells.collapse_under(&l.path);
         }
-        settle(e, &st);
+        settle(e, me, &st);
         let r = e.emit_by_name(me, "collapsed", &[Value::Int(row), Value::Bool(true)]);
         warn(e, "collapsed", r);
     }
@@ -1371,7 +1383,7 @@ impl TreeView {
             .cells
             .row_of(&path[..root.len() + 1])
             .map_or(-1, |r| r as i32);
-        settle(e, &st);
+        settle(e, me, &st);
         let levels = (above.len() - root.len()) as i32;
         let r = e.emit_by_name(me, "expanded", &[Value::Int(top), Value::Int(levels)]);
         warn(e, "expanded", r);

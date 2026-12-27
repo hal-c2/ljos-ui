@@ -296,6 +296,7 @@ fn first_in_sight(e: &Engine, view: ObjectId, st: &TableState) -> usize {
 
 /// Moves the content as little as it takes to show row `row` whole.
 fn reveal(e: &Engine, view: ObjectId, st: &TableState, row: usize) {
+    layout::catch_up(e, view, st);
     let (Some(top), Some(h)) = (
         st.row_y.borrow().get(row).copied(),
         st.heights.borrow().get(row).copied(),

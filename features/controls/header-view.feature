@@ -159,3 +159,42 @@ Feature: HorizontalHeaderView and VerticalHeaderView
       """
     When 50 milliseconds pass
     Then the property "made" of "root" is [0, 0, 0, 1]
+
+  Scenario Outline: A header measures its own sections while its table has <what>
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls
+      import Qt.labs.qmlmodels
+      Item {
+        id: root; objectName: "root"; width: 300; height: 300
+        property string out: ""
+        component Section: Rectangle { implicitWidth: 10; implicitHeight: 12 }
+        TableModel { id: cells; rows: <rows>; TableModelColumn { display: "a" } TableModelColumn { display: "b" } TableModelColumn { display: "c" } }
+        TableView {
+          id: table; width: <size>; height: <size>; model: cells; delegate: Rectangle { implicitWidth: 30; implicitHeight: 24 }
+          columnWidthProvider: column => column === 0 ? 0 : column === 1 ? 44 : -1
+          rowHeightProvider: row => row === 0 ? 33 : -1
+        }
+        HorizontalHeaderView { id: top; syncView: table; width: 200; height: 50; delegate: Section { } }
+        VerticalHeaderView { id: side; syncView: table; width: 50; height: 100; delegate: Section { } }
+        function fill() { table.width = 150; table.height = 150; cells.appendRow({ a: 1, b: 2, c: 3 }) }
+        function look() {
+          const wide = [0, 1, 2].map(column => top.itemAtCell(column, 0)?.width ?? "-")
+          const tall = Array.from({ length: side.rows }, (_, row) => side.itemAtCell(0, row)?.height ?? "-")
+          out = [...wide, "|", ...tall].join(" ")
+        }
+      }
+      """
+    When 100 milliseconds pass
+    And the method "look" of "root" is called
+    Then the property "out" of "root" is "<own>"
+    When the method "fill" of "root" is called
+    And 100 milliseconds pass
+    And the method "look" of "root" is called
+    Then the property "out" of "root" is "<its>"
+
+    Examples:
+      | what    | rows                                           | size | own               | its                  |
+      | no rows | []                                             | 150  | - 44 10 \|       | - 44 30 \| 33       |
+      | no room | [{ a: 1, b: 2, c: 3 }, { a: 4, b: 5, c: 6 }]   | 0    | - 44 10 \| 33 12 | - 44 30 \| 33 24 24 |

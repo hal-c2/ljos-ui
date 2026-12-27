@@ -63,10 +63,53 @@ impl fetch::Reads for TableState {
     }
 }
 
-/// Makes the layout effect run again.
+/// Has the layout effect lay the cells out, by what the model has now.
 pub(crate) fn bump(e: &Engine, st: &TableState) {
+    st.due.set(false);
     if let Some(n) = st.trigger.get() {
         crate::item::bump_node(e, n);
+    }
+}
+
+/// The model changed: the cells are laid out when the scene is next
+/// polished, once for all that changes until then, and the delegates of
+/// rows that left stay as long (qml6).
+pub(crate) fn later(e: &Engine, view: ObjectId, st: &TableState) {
+    crate::views::when_polished(e, view, &st.due, |e, view| {
+        let due = state_of(e, view).is_some_and(|st| st.due.get());
+        if due {
+            refresh(e, view);
+        }
+        due
+    });
+}
+
+/// Whether the cells wait for the scene still: the model changed, and no
+/// other was given since. A new size, spacing or place to scroll to waits
+/// with it (qml6).
+pub(crate) fn waits(st: &TableState) -> bool {
+    st.due.get() && !st.new_model.get()
+}
+
+/// While the cells wait: which is current and which are selected is told
+/// at once (qml6).
+pub(crate) fn tell_selection(e: &Engine, view: ObjectId, st: &TableState) {
+    let Some(d) = st.delegates() else {
+        return;
+    };
+    let mut live = d.live(e);
+    live.sort_unstable();
+    for (i, obj) in live {
+        decorate(e, view, st, i, obj, false);
+    }
+    put_current(e, view, st);
+}
+
+/// Lays the cells out now if a change of the model waits for that, for
+/// what asks where a row is.
+pub(crate) fn catch_up(e: &Engine, view: ObjectId, st: &TableState) {
+    if st.due.get() {
+        refresh(e, view);
     }
 }
 
@@ -241,16 +284,18 @@ fn sync_of(e: &Engine, view: ObjectId) -> Option<Sync> {
         let content = n(Flickable::CONTENT_HEIGHT.index);
         let ys = other.row_y.borrow();
         let own = other.heights.borrow();
+        let measured = columns::is_measured(&other);
         let heights = ys
             .iter()
             .enumerate()
             .map(|(r, y)| {
                 // One that is hidden there takes no spacing, and is hidden
                 // here. Of one never measured, the place of the next tells
-                // how tall it counts: nothing where that view has measured
-                // no row at all, as it has no delegate or no room.
+                // how tall it counts: nothing where that view never had a
+                // cell, as it has no delegate or no room.
                 match own.get(r) {
                     Some(tall) if !tall.is_nan() => *tall,
+                    _ if !measured => f64::NAN,
                     _ => {
                         let tall = ys.get(r + 1).map_or(content, |next| next - gap) - y;
                         if tall > 0.0 { tall } else { f64::NAN }
@@ -363,6 +408,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         return;
     };
     st.passes.set(st.passes.get() + 1);
+    st.due.set(false);
     st.elsewhere.borrow_mut().clear();
     let rows = st.cells.line_count();
     let cols = st.cells.columns();
@@ -407,6 +453,9 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     }
 
     let mut heights = std::mem::take(&mut *st.heights.borrow_mut());
+    if st.heights_old.take() {
+        heights.clear();
+    }
     heights.resize(rows, f64::NAN);
     for (row, h) in heights.iter_mut().enumerate() {
         if let Some(synced) = synced_height(row) {
@@ -417,6 +466,10 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
 
     let sight = (cx, cx + w.max(0.0));
     let theirs = across.map(|a| &a.0[..]);
+    if st.widths_old.take() {
+        st.widths.borrow_mut().clear();
+        columns::forget(st);
+    }
     let mut columns = Columns::new(e, view, st, &d, theirs, col_gap, sight);
     let bottom = cy + h.max(0.0);
     // A view that had cells and has no height any more keeps its first row
@@ -763,9 +816,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         crate::item::bump_node(e, n);
     }
 
-    let (row, column) = current_cell(e, view, st).map_or((-1, -1), |(r, c)| (r as i32, c as i32));
-    put(e, view, TableView::CURRENT_ROW.index, Value::Int(row));
-    put(e, view, TableView::CURRENT_COLUMN.index, Value::Int(column));
+    put_current(e, view, st);
 
     let now = Laid {
         at: (cx, cy),
@@ -777,6 +828,13 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         sync_forces: synced_to(e, view).map_or(0, |(_, other)| other.told.forces()),
     };
     told::laid(e, view, &st.told, now, moved);
+}
+
+/// Says which row and column the current cell is in.
+fn put_current(e: &Engine, view: ObjectId, st: &TableState) {
+    let (row, column) = current_cell(e, view, st).map_or((-1, -1), |(r, c)| (r as i32, c as i32));
+    put(e, view, TableView::CURRENT_ROW.index, Value::Int(row));
+    put(e, view, TableView::CURRENT_COLUMN.index, Value::Int(column));
 }
 
 /// Makes the cells of the column after those in sight, then of the row
@@ -897,10 +955,9 @@ pub(crate) fn decorate(
         }
         None => (false, false),
     };
-    let editing = st
-        .editing
-        .get()
-        .is_some_and(|ed| ed.cell == (index / cols, index % cols));
+    // By its delegate: once the edited row has left, another is at its cell
+    // before the frame closes the editor.
+    let editing = st.editing.get().is_some_and(|ed| ed.delegate == obj);
     let in_tree = [
         ("treeView", Value::Object(view)),
         ("isTreeNode", Value::Bool(index.is_multiple_of(cols))),
@@ -932,6 +989,24 @@ pub(crate) fn decorate(
         .chain(&views);
     for ((name, v), always) in always.chain(where_required.map(|g| (g, false))) {
         tell(e, obj, name, v.clone(), always, first);
+    }
+}
+
+/// Tells the delegates of a tree whether their row is expanded.
+pub(crate) fn tell_expanded(e: &Engine, st: &TableState) {
+    let Some(d) = st.delegates() else {
+        return;
+    };
+    let cols = st.cells.columns().max(1);
+    let mut live = d.live(e);
+    live.sort_unstable();
+    for (i, obj) in live {
+        if e.is_alive(obj)
+            && let Some(line) = st.cells.line(i / cols)
+        {
+            let on = Value::Bool(st.cells.is_expanded(&line.path));
+            tell(e, obj, "expanded", on, true, false);
+        }
     }
 }
 
@@ -998,6 +1073,7 @@ pub(crate) fn show_row(e: &Engine, view: ObjectId, row: i32) {
     let Some(st) = state_of(e, view) else {
         return;
     };
+    catch_up(e, view, &st);
     let Some(top) = usize::try_from(row)
         .ok()
         .and_then(|r| st.row_y.borrow().get(r).copied())

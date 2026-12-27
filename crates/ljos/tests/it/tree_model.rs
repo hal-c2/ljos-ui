@@ -105,7 +105,9 @@ fn a_tree_view_shows_a_rust_tree_and_follows_it() {
     assert!(engine.object_tree(folders).is_some());
     engine.invoke_by_name(root, "show", &[]).unwrap();
 
+    // The rows change when the scene is next laid out; there is none.
     let names = || {
+        engine.invoke_by_name(view, "forceLayout", &[]).unwrap();
         let v = engine.invoke_by_name(view, "names", &[]).unwrap();
         v.to_js_string().to_string()
     };

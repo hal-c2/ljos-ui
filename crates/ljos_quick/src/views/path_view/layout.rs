@@ -79,9 +79,62 @@ impl ViewHost for Host {
         ) {
             return;
         }
-        super::motion::rows_changed(e, view, &st, change, d.count());
-        super::bump(e, &st);
+        let was = e
+            .untrack(|| e.get(view, PathView::CURRENT_ITEM))
+            .ok()
+            .flatten();
+        let n = d.count();
+        later(e, view, &st);
+        // The numbers are the new ones at once, and the rows follow them
+        // when they are laid out (qml6).
+        st.due_at.set(None);
+        super::motion::rows_changed(e, view, &st, change, n);
+        st.due_at.set(Some(asked(e, view)));
+        if was.is_some_and(|was| gone.iter().any(|g| g.1 == was)) {
+            warn(
+                e,
+                "currentItem",
+                e.set_internal(view, PathView::CURRENT_ITEM, None),
+            );
+        }
+        // A model given just now tells its number with the change of
+        // `model`, in the pass.
+        if !st.new_model.get() {
+            put(e, view, PathView::COUNT.index, Value::Int(n as i32));
+        }
     }
+}
+
+/// `currentIndex`, `offset` and `pathItemCount`.
+pub(crate) type Asked = (f64, f64, f64);
+
+fn asked(e: &Engine, view: ObjectId) -> Asked {
+    e.untrack(|| {
+        (
+            rd(e, view, PathView::CURRENT_INDEX.index),
+            rd(e, view, PathView::OFFSET.index),
+            rd(e, view, PathView::PATH_ITEM_COUNT.index),
+        )
+    })
+}
+
+/// The model changed: the rows are laid out when the scene is next
+/// polished, once for all that changes until then (qml6).
+fn later(e: &Engine, view: ObjectId, st: &State) {
+    crate::views::when_polished(e, view, &st.due, |e, view| {
+        let Some(st) = state_of(e, view).filter(|st| st.due.get()) else {
+            return false;
+        };
+        super::bump(e, &st);
+        true
+    });
+}
+
+/// Whether the rows wait for the scene still: the model changed, and
+/// nothing since asked for another row or another place. A new width does
+/// not (qml6).
+pub(crate) fn waits(e: &Engine, view: ObjectId, st: &State) -> bool {
+    st.due.get() && !st.new_model.get() && st.due_at.get().is_none_or(|at| at == asked(e, view))
 }
 
 /// Gives every delegate back, before the rows they show go.
@@ -200,6 +253,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &State) {
     let Some(d) = st.delegates() else {
         return;
     };
+    st.due.set(false);
     let n = d.count();
     of_new_model(e, view, PathView::MODEL.index, &st.new_model, || {
         put(e, view, PathView::COUNT.index, Value::Int(n as i32));

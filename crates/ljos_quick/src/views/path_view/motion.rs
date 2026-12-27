@@ -217,7 +217,7 @@ pub(crate) fn sourced(e: &Engine, view: ObjectId, st: &State) {
     if later {
         start_over(e, view, st);
     } else if n > 0 {
-        settle_now(e, view, st, n);
+        settle_now(e, view, st, n, false);
     }
 }
 
@@ -229,7 +229,7 @@ fn start_over(e: &Engine, view: ObjectId, st: &State) {
     write_current(e, view, st, 0);
 }
 
-/// Rows came or went.
+/// Rows came, went or moved.
 pub(crate) fn rows_changed(e: &Engine, view: ObjectId, st: &State, change: &ModelChange, n: usize) {
     if n == 0 || matches!(change, ModelChange::ModelReset) {
         // An index declared before there were rows waits for them.
@@ -241,7 +241,8 @@ pub(crate) fn rows_changed(e: &Engine, view: ObjectId, st: &State, change: &Mode
             return;
         }
     }
-    let c = current(e, view);
+    let was = current(e, view);
+    let c = was;
     let adjusted = match *change {
         // The first rows there are push none on.
         ModelChange::RowsInserted { count, .. } if count >= n => c,
@@ -252,6 +253,10 @@ pub(crate) fn rows_changed(e: &Engine, view: ObjectId, st: &State, change: &Mode
         ModelChange::RowsRemoved { first, .. } if c >= first as i64 => {
             (first as i64).min(n as i64 - 1)
         }
+        // The current row is the same row where it is now.
+        ModelChange::RowsMoved { from, to, count } if c >= 0 => {
+            crate::views::row_after_move(c, from, to, count)
+        }
         _ => c,
     };
     if adjusted != c {
@@ -261,12 +266,14 @@ pub(crate) fn rows_changed(e: &Engine, view: ObjectId, st: &State, change: &Mode
     if c >= n as i64 {
         write_current(e, view, st, n as i64 - 1);
     }
-    settle_now(e, view, st, n);
+    let renumbered = current(e, view) != was;
+    settle_now(e, view, st, n, renumbered);
 }
 
 /// Brings `offset` into range and, in strict mode, in step with
-/// `currentIndex` at once.
-fn settle_now(e: &Engine, view: ObjectId, st: &State, n: usize) {
+/// `currentIndex` at once. A `currentIndex` of 0 that nothing gave follows
+/// the `offset`; one the current row came to, `renumbered`, leads it.
+fn settle_now(e: &Engine, view: ObjectId, st: &State, n: usize, renumbered: bool) {
     let c = current(e, view);
     if !(0..n as i64).contains(&c) {
         write_current(e, view, st, c.rem_euclid(n as i64));
@@ -283,7 +290,7 @@ fn settle_now(e: &Engine, view: ObjectId, st: &State, n: usize) {
     if row_at(w, n) == c {
         return;
     }
-    if c != 0 || w == 0.0 {
+    if renumbered || c != 0 || w == 0.0 {
         write_offset(e, view, st, offset_of(c, n));
     } else {
         write_current(e, view, st, row_at(w, n));
@@ -477,6 +484,10 @@ pub(crate) fn position_at(e: &Engine, view: ObjectId, index: i32, mode: i32) {
     };
     let o = offset(e, view);
     write_offset(e, view, &st, wrap(o + place - rel, n));
+    // Asked for by row, the rows are shown at once.
+    if st.due.get() {
+        super::bump(e, &st);
+    }
 }
 
 /// What the engine's [`ScrollPhysics`](crate::flickable::physics::ScrollPhysics)

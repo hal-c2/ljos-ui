@@ -130,7 +130,9 @@ fn a_tree_view_reads_a_folder_when_it_is_expanded() {
         .set_object_tree(files, Rc::new(Lazy(listing.clone())))
         .unwrap();
     engine.invoke_by_name(root, "show", &[]).unwrap();
+    // The rows change when the scene is next laid out; there is none.
     let names = || {
+        engine.invoke_by_name(view, "forceLayout", &[]).unwrap();
         let v = engine.invoke_by_name(view, "names", &[]).unwrap();
         v.to_js_string().to_string()
     };
@@ -184,6 +186,7 @@ fn expanding_every_row_reads_the_folders_not_read_yet() {
     assert_eq!(listing.fetches.get(), 1);
     clock.set(clock.now() + Duration::from_millis(100));
     engine.advance_timers(clock.now());
+    engine.invoke_by_name(view, "forceLayout", &[]).unwrap();
     let v = engine.invoke_by_name(view, "names", &[]).unwrap();
     assert_eq!(v.to_js_string().to_string(), "docs0> a.txt1 b.txt1 bin0");
 }

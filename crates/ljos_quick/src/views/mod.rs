@@ -43,7 +43,9 @@ use crate::flickable::{self, Flickable};
 use crate::item::{is_a, is_item, write_computed};
 
 pub use changes::view_delegate_leaving;
-pub(crate) use changes::{incubation_begins, incubation_ends, polish_ends};
+pub(crate) use changes::{
+    incubation_begins, incubation_ends, polish_ends, row_after_move, when_polished,
+};
 pub use delegate_groups::tell_driven_place;
 pub use models::{
     DelegateModel, DelegateModelAttached, DelegateModelGroup, ObjectModel, drive_delegate_model,
