@@ -224,6 +224,7 @@ fn register_natives(engine: &Engine) {
     // the one an object gets, and an `ApplicationWindow` is a control's
     // kind of window. The button's after the control's for the same reason.
     engine.register_part(&registration::WINDOW);
+    window::register_app_attached(engine);
     control::register(engine);
     button::register(engine);
     label::register(engine);

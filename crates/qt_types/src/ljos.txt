@@ -4610,6 +4610,7 @@ module Ljos.Layout
 		signal verticalItemAlignmentChanged
 	type Ljos.Layout.Pages Pages
 		prototype QtQuick.Layouts.Layout named
+		attached Ljos.Layout.StackLayoutAttached
 		prop currentIndex QtQml.int named
 		prop count QtQml.int named readonly
 		signal currentIndexChanged
@@ -4642,6 +4643,15 @@ module Ljos.Layout
 		signal addChanged
 		signal moveChanged
 		method forceLayout
+	type Ljos.Layout.StackLayoutAttached StackLayoutAttached
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop index QtQml.int named readonly
+		prop isCurrentItem QtQml.bool named readonly
+		prop layout QtQuick.Layouts.StackLayout named pointer readonly
+		signal indexChanged
+		signal isCurrentItemChanged
+		signal layoutChanged
 
 module Ljos.LocalStorage
 	LocalStorage QtQuick.LocalStorage.LocalStorage
@@ -5051,6 +5061,7 @@ module Ljos.Ui
 	Easing QtQuick.Easing
 	Edge Ljos.Ui.Edge
 	Elide Ljos.Ui.Elide
+	EnterKey QtQuick.EnterKey
 	EnterKeyType Ljos.Ui.EnterKeyType
 	FillRule Ljos.Ui.FillRule
 	Flickable QtQuick.Flickable
@@ -7667,6 +7678,7 @@ module QtQuick
 	DragEvent QtQuick.DragEvent
 	DragHandler QtQuick.DragHandler
 	DropArea QtQuick.DropArea
+	EnterKey QtQuick.EnterKey
 	Flickable QtQuick.Flickable
 	Flipable QtQuick.Flipable
 	Flow QtQuick.Flow
@@ -8121,6 +8133,9 @@ module QtQuick
 		prototype QtQml.QtObject named
 		is uncreatable
 		enum Type Linear=0 InQuad=1 OutQuad=2 InOutQuad=3 OutInQuad=4 InCubic=5 OutCubic=6 InOutCubic=7 OutInCubic=8 InQuart=9 OutQuart=10 InOutQuart=11 OutInQuart=12 InQuint=13 OutQuint=14 InOutQuint=15 OutInQuint=16 InSine=17 OutSine=18 InOutSine=19 OutInSine=20 InExpo=21 OutExpo=22 InOutExpo=23 OutInExpo=24 InCirc=25 OutCirc=26 InOutCirc=27 OutInCirc=28 InElastic=29 OutElastic=30 InOutElastic=31 OutInElastic=32 InBack=33 OutBack=34 InOutBack=35 OutInBack=36 InBounce=37 OutBounce=38 InOutBounce=39 OutInBounce=40 InCurve=41 OutCurve=42 SineCurve=43 CosineCurve=44 BezierSpline=45
+	type QtQuick.EnterKey EnterKey
+		attached QtQuick.EnterKeyAttached
+		is uncreatable
 	type QtQuick.Flickable Flickable
 		prototype QtQuick.Item named
 		default flickableData
@@ -10316,6 +10331,11 @@ module QtQuick
 		signal xChanged
 		signal yChanged
 		signal sourceChanged
+	type QtQuick.EnterKeyAttached EnterKeyAttached
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop type Qt::EnterKeyType
+		signal typeChanged
 	type QtQuick.FlickableVisibleArea FlickableVisibleArea
 		is uncreatable
 		prop xPosition QtQml.real named readonly
@@ -12176,6 +12196,35 @@ module QtQuick.Controls.Material
 		prop frameColor QtQuick.color named readonly
 		prop dialogColor QtQuick.color named readonly
 		prop toolBarColor QtQuick.color named readonly
+		prop primaryHighlightedTextColor QtQuick.color named readonly
+		prop toolTextColor QtQuick.color named readonly
+		prop tooltipColor QtQuick.color named readonly
+		prop textSelectionColor QtQuick.color named readonly
+		prop highlightedRippleColor QtQuick.color named readonly
+		prop switchCheckedTrackColor QtQuick.color named readonly
+		prop switchCheckedHandleColor QtQuick.color named readonly
+		prop dropShadowColor QtQuick.color named readonly
+		prop iconColor QtQuick.color named readonly
+		prop iconDisabledColor QtQuick.color named readonly
+		prop rippleColor QtQuick.color named readonly
+		prop switchUncheckedTrackColor QtQuick.color named readonly
+		prop switchUncheckedHandleColor QtQuick.color named readonly
+		prop switchUncheckedHoveredHandleColor QtQuick.color named readonly
+		prop switchDisabledUncheckedTrackColor QtQuick.color named readonly
+		prop switchDisabledCheckedTrackColor QtQuick.color named readonly
+		prop switchDisabledUncheckedTrackBorderColor QtQuick.color named readonly
+		prop switchDisabledUncheckedHandleColor QtQuick.color named readonly
+		prop switchDisabledCheckedHandleColor QtQuick.color named readonly
+		prop switchDisabledCheckedIconColor QtQuick.color named readonly
+		prop switchDisabledUncheckedIconColor QtQuick.color named readonly
+		prop scrollBarColor QtQuick.color named readonly
+		prop scrollBarHoveredColor QtQuick.color named readonly
+		prop scrollBarPressedColor QtQuick.color named readonly
+		prop backgroundDimColor QtQuick.color named readonly
+		prop listHighlightColor QtQuick.color named readonly
+		prop spinBoxDisabledIconColor QtQuick.color named readonly
+		prop sliderDisabledColor QtQuick.color named readonly
+		prop textFieldFilledContainerColor QtQuick.color named readonly
 		prop onPrimaryColor QtQuick.color named readonly
 		prop onAccentColor QtQuick.color named readonly
 		prop outlineColor QtQuick.color named readonly
@@ -12188,6 +12237,22 @@ module QtQuick.Controls.Material
 		prop buttonHeight QtQml.int named readonly
 		prop delegateHeight QtQml.int named readonly
 		prop textFieldHeight QtQml.int named readonly
+		prop buttonVerticalPadding QtQml.int named readonly
+		prop dialogButtonBoxHeight QtQml.int named readonly
+		prop dialogTitleFontPixelSize QtQml.int named readonly
+		prop dialogRoundedScale RoundedScale readonly
+		prop frameVerticalPadding QtQml.int named readonly
+		prop menuItemHeight QtQml.int named readonly
+		prop menuItemVerticalPadding QtQml.int named readonly
+		prop switchIndicatorWidth QtQml.int named readonly
+		prop switchIndicatorHeight QtQml.int named readonly
+		prop switchNormalHandleHeight QtQml.int named readonly
+		prop switchCheckedHandleHeight QtQml.int named readonly
+		prop switchLargestHandleHeight QtQml.int named readonly
+		prop switchDelegateVerticalPadding QtQml.int named readonly
+		prop textFieldHorizontalPadding QtQml.int named readonly
+		prop textFieldVerticalPadding QtQml.int named readonly
+		prop tooltipHeight QtQml.int named readonly
 		signal themeChanged
 		signal primaryChanged
 		signal accentChanged
@@ -12207,6 +12272,35 @@ module QtQuick.Controls.Material
 		signal frameColorChanged
 		signal dialogColorChanged
 		signal toolBarColorChanged
+		signal primaryHighlightedTextColorChanged
+		signal toolTextColorChanged
+		signal tooltipColorChanged
+		signal textSelectionColorChanged
+		signal highlightedRippleColorChanged
+		signal switchCheckedTrackColorChanged
+		signal switchCheckedHandleColorChanged
+		signal dropShadowColorChanged
+		signal iconColorChanged
+		signal iconDisabledColorChanged
+		signal rippleColorChanged
+		signal switchUncheckedTrackColorChanged
+		signal switchUncheckedHandleColorChanged
+		signal switchUncheckedHoveredHandleColorChanged
+		signal switchDisabledUncheckedTrackColorChanged
+		signal switchDisabledCheckedTrackColorChanged
+		signal switchDisabledUncheckedTrackBorderColorChanged
+		signal switchDisabledUncheckedHandleColorChanged
+		signal switchDisabledCheckedHandleColorChanged
+		signal switchDisabledCheckedIconColorChanged
+		signal switchDisabledUncheckedIconColorChanged
+		signal scrollBarColorChanged
+		signal scrollBarHoveredColorChanged
+		signal scrollBarPressedColorChanged
+		signal backgroundDimColorChanged
+		signal listHighlightColorChanged
+		signal spinBoxDisabledIconColorChanged
+		signal sliderDisabledColorChanged
+		signal textFieldFilledContainerColorChanged
 		signal onPrimaryColorChanged
 		signal onAccentColorChanged
 		signal outlineColorChanged
@@ -12219,6 +12313,22 @@ module QtQuick.Controls.Material
 		signal buttonHeightChanged
 		signal delegateHeightChanged
 		signal textFieldHeightChanged
+		signal buttonVerticalPaddingChanged
+		signal dialogButtonBoxHeightChanged
+		signal dialogTitleFontPixelSizeChanged
+		signal dialogRoundedScaleChanged
+		signal frameVerticalPaddingChanged
+		signal menuItemHeightChanged
+		signal menuItemVerticalPaddingChanged
+		signal switchIndicatorWidthChanged
+		signal switchIndicatorHeightChanged
+		signal switchNormalHandleHeightChanged
+		signal switchCheckedHandleHeightChanged
+		signal switchLargestHandleHeightChanged
+		signal switchDelegateVerticalPaddingChanged
+		signal textFieldHorizontalPaddingChanged
+		signal textFieldVerticalPaddingChanged
+		signal tooltipHeightChanged
 		method color returns:color
 		method shade returns:color
 		method roundedRadius returns:real
@@ -14796,6 +14906,7 @@ module QtQuick.Layouts
 		prototype QtQuick.Item named
 		attached QtQuick.Layouts.LayoutAttached
 		is uncreatable
+		enum SizePolicy SizePolicyImplicit=1 SizePolicyExplicit=2
 	type QtQuick.Layouts.LayoutItemProxy LayoutItemProxy
 		prototype QtQuick.Item named
 		prop target QtQuick.Item named pointer
@@ -14810,6 +14921,7 @@ module QtQuick.Layouts
 		signal uniformCellSizesChanged
 	type QtQuick.Layouts.StackLayout StackLayout
 		prototype QtQuick.Layouts.Layout named
+		attached QtQuick.Layouts.StackLayoutAttached
 		prop currentIndex QtQml.int named
 		prop count QtQml.int named readonly
 		signal currentIndexChanged
@@ -14817,6 +14929,7 @@ module QtQuick.Layouts
 	type QtQuick.Layouts.LayoutAttached LayoutAttached
 		prototype QtQml.QtObject named
 		is uncreatable
+		enum SizePolicy SizePolicyImplicit=1 SizePolicyExplicit=2
 		prop fillWidth QtQml.bool named
 		prop fillHeight QtQml.bool named
 		prop preferredWidth QtQml.real named
@@ -14837,6 +14950,7 @@ module QtQuick.Layouts
 		prop bottomMargin QtQml.real named reset
 		prop horizontalStretchFactor QtQml.int named
 		prop verticalStretchFactor QtQml.int named
+		prop useDefaultSizePolicy SizePolicy
 		signal fillWidthChanged
 		signal fillHeightChanged
 		signal preferredWidthChanged
@@ -14857,6 +14971,16 @@ module QtQuick.Layouts
 		signal bottomMarginChanged
 		signal horizontalStretchFactorChanged
 		signal verticalStretchFactorChanged
+		signal useDefaultSizePolicyChanged
+	type QtQuick.Layouts.StackLayoutAttached StackLayoutAttached
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop index QtQml.int named readonly
+		prop isCurrentItem QtQml.bool named readonly
+		prop layout QtQuick.Layouts.StackLayout named pointer readonly
+		signal indexChanged
+		signal isCurrentItemChanged
+		signal layoutChanged
 
 module QtQuick.LocalStorage
 	LocalStorage QtQuick.LocalStorage.LocalStorage
@@ -15651,6 +15775,7 @@ module QtQuick.Templates
 		prop header QtQuick.Item named pointer
 		prop footer QtQuick.Item named pointer
 		prop menuBar QtQuick.Item named pointer
+		prop activeFocusControl QtQuick.Item named pointer readonly
 		prop contentData QtQml.QtObject named list pointer
 		prop contentChildren QtQuick.Item named list pointer
 		signal fontChanged
@@ -15659,6 +15784,7 @@ module QtQuick.Templates
 		signal headerChanged
 		signal footerChanged
 		signal menuBarChanged
+		signal activeFocusControlChanged
 		signal contentDataChanged
 		signal contentChildrenChanged
 	type QtQuick.Templates.BusyIndicator BusyIndicator
@@ -16810,8 +16936,20 @@ module QtQuick.Templates
 		prop group QtQuick.Templates.ActionGroup named pointer
 		signal groupChanged
 	type QtQuick.Templates.ApplicationWindowAttached ApplicationWindowAttached
-		prototype QtQuick.Templates.WindowAttached
+		prototype QtQml.QtObject named
 		is uncreatable
+		prop window QtQuick.Templates.ApplicationWindow named pointer readonly
+		prop contentItem QtQuick.Item named pointer readonly
+		prop activeFocusControl QtQuick.Item named pointer readonly
+		prop header QtQuick.Item named pointer readonly
+		prop footer QtQuick.Item named pointer readonly
+		prop menuBar QtQuick.Item named pointer readonly
+		signal windowChanged
+		signal contentItemChanged
+		signal activeFocusControlChanged
+		signal headerChanged
+		signal footerChanged
+		signal menuBarChanged
 	type QtQuick.Templates.ButtonGroupAttached ButtonGroupAttached
 		prototype QtQml.QtObject named
 		is uncreatable
@@ -17010,24 +17148,6 @@ module QtQuick.Templates
 		prop displacement QtQml.real named readonly
 		signal tumblerChanged
 		signal displacementChanged
-	type QtQuick.Templates.WindowAttached WindowAttached
-		prototype QtQml.QtObject named
-		is uncreatable
-		enum Visibility Hidden=0 AutomaticVisibility=1 Windowed=2 Minimized=3 Maximized=4 FullScreen=5
-		prop activeFocusItem QtQuick.Item named pointer readonly
-		prop active QtQml.bool named readonly
-		prop window QtQuick.Window named pointer readonly
-		prop contentItem QtQuick.Item named pointer readonly
-		prop width QtQml.int named readonly
-		prop height QtQml.int named readonly
-		prop visibility Visibility readonly
-		signal activeFocusItemChanged
-		signal activeChanged
-		signal windowChanged
-		signal contentItemChanged
-		signal widthChanged
-		signal heightChanged
-		signal visibilityChanged
 
 module QtQuick.Timeline
 	Keyframe QtQuick.Timeline.Keyframe

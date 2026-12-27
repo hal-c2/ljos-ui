@@ -112,7 +112,7 @@ impl PaintedItem {}
 
 /// Qt's sizes here are whole pixels: what is written is rounded, as Qt
 /// rounds a `size` it is given.
-fn whole_size(_: &Cx, s: Size) -> Option<Size> {
+pub(crate) fn whole_size(_: &Cx, s: Size) -> Option<Size> {
     Some(Size {
         width: s.width.round(),
         height: s.height.round(),

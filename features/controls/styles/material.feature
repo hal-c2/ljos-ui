@@ -252,9 +252,9 @@ Feature: The Material style, in Qt's API and in Ljós's
         """
       Then the property "variant" of "p" is 1
 
-    # Our assumption: the docs say only "smaller"; M3's density -2 takes
-    # 8 pixels off each height (impl/README.md, DECISION). The variant is
-    # the application's, set at start as Qt sets it, not an item's.
+    # The docs say only "smaller"; the numbers are what Qt 6.11.2 gives, and
+    # every size's are in ../material-attached-values.feature. The variant
+    # is the application's, set at start as Qt sets it, not an item's.
     @api-QtQuick.Controls.Material.buttonHeight @api-QtQuick.Controls.Material.delegateHeight
     @api-QtQuick.Controls.Material.textFieldHeight
     Scenario Outline: A normal <size> is <normal>
@@ -288,7 +288,7 @@ Feature: The Material style, in Qt's API and in Ljós's
         | size            | dense |
         | buttonHeight    | 32    |
         | delegateHeight  | 40    |
-        | textFieldHeight | 48    |
+        | textFieldHeight | 44    |
 
     @api-QtQuick.Controls.Material.color
     Scenario Outline: color() gives <name> in shade <shade>

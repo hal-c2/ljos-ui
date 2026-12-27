@@ -47,7 +47,7 @@ impl ViewHost for Host {
                 && let Some(st) = state_of(e, view)
                 && let Some(row) = st.delegates().and_then(|d| d.index_of(object))
             {
-                tell(e, view, &st, row, att);
+                tell(e, view, &st, row, object, att);
             }
         });
     }
@@ -231,7 +231,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &State) {
             }
             place(e, f, obj, i, owned);
             if let Some(att) = attached_of(e, obj) {
-                tell(e, view, st, i, att);
+                tell(e, view, st, i, obj, att);
             }
             if f.current == Some(i) {
                 current_item = Some(obj);

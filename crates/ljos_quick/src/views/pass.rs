@@ -2311,7 +2311,8 @@ fn tell(
     let Some(row) = d.index_of(item) else {
         return;
     };
-    let is_current = current == row as i64 && st.seen_index.get().is_some();
+    // No row is the current one while it is being made (Qt 6.11.2).
+    let is_current = current == row as i64 && st.seen_index.get().is_some() && d.is_complete(item);
     let names = match sections {
         Some(s) => [
             s.of(e, d, Some(row)),

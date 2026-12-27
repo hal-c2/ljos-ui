@@ -26,6 +26,7 @@ use crate::animation::{
 use crate::backdrop::{BackdropEffect, BackdropGroup};
 use crate::canvas::Canvas;
 use crate::effects::MultiEffect;
+use crate::enter_key::EnterKey;
 use crate::flipable::Flipable;
 use crate::font_enums::FontEnums;
 use crate::handlers::PointerDevice;
@@ -304,7 +305,8 @@ pub(crate) fn register(engine: &Engine) {
     // attached only here; `ljos_controls` gives the one that is a root,
     // and `Screen` with it. `KeyNavigation` is kept as it is (§4.7), and
     // so are an item's transforms. The attached `LayoutMirroring` is how
-    // a file mirrors its anchors and reads that it does. A `FocusScope` is
+    // a file mirrors its anchors and reads that it does, and `EnterKey` how
+    // a text input names the key that ends a line. A `FocusScope` is
     // Qt's explicit scope, while whether every root is one is still open
     // (§18); `StandardKey` names the platform's keys for a `Shortcut`.
     engine.register_module(ljos_engine::module!("Ljos.Ui" 1.0 => [
@@ -312,7 +314,7 @@ pub(crate) fn register(engine: &Engine) {
         TextMetrics, FontMetrics,
         keys::Keys, keys::KeyEventObject, keys::Shortcut, Accessible,
         keys::KeyNavigation, Rotation, Scale, Translate,
-        LayoutMirroring, focus::FocusScope, keys::StandardKey,
+        LayoutMirroring, focus::FocusScope, keys::StandardKey, EnterKey,
     ]));
     // More of what says in Qt Quick the one thing it says in Ljós, under
     // the same name (docs/DIALECT.md §4.14): the attached `SafeArea`, which
@@ -813,6 +815,7 @@ mod tests {
             ("FrameAnimation", FrameAnimation::static_meta()),
             ("FocusScope", focus::FocusScope::static_meta()),
             ("StandardKey", keys::StandardKey::static_meta()),
+            ("EnterKey", EnterKey::static_meta()),
         ] {
             let ours = engine.lookup_type(MODULE, name).expect(name);
             let qt = engine.lookup_type("QtQuick", name).expect(name);

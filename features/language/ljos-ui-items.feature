@@ -192,6 +192,20 @@ Feature: The items Ljós's API has as Qt Quick has them
       When the user presses "Ctrl+F"
       Then the property "finds" of "root" is 1
 
+    # The key's kind is Ljos.Ui's EnterKeyType, whose values are Qt.EnterKeyType's.
+    @ljos-only @api-QtQuick.EnterKey.type
+    Scenario: The kind of Enter key a text input asks for
+      Given the QML:
+        """ljos
+        import Ljos.Ui
+        TextInput {
+          objectName: "root"
+          property bool searches: EnterKey.type === EnterKeyType.Search
+          EnterKey.type: EnterKeyType.Search
+        }
+        """
+      Then the property "searches" of "root" is true
+
   Rule: Mirroring, per-update animations, shadows, effects and the motion preference are Ljos.Ui's
 
     # The numbers are features/layouts/layout-mirroring.feature's: 200 wide, less 40, less 7.

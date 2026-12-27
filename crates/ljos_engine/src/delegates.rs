@@ -2145,6 +2145,13 @@ impl ViewDelegates {
             .and_then(|h| h.index)
     }
 
+    /// Whether `object` is a delegate the view holds that is no longer
+    /// being made: its `Component.onCompleted` ran.
+    pub fn is_complete(&self, object: ObjectId) -> bool {
+        let st = self.shared.state.borrow();
+        st.live.iter().any(|h| h.object == Some(object))
+    }
+
     /// Whether the view still holds `object`, whose row left the model.
     pub fn is_left(&self, object: ObjectId) -> bool {
         let st = self.shared.state.borrow();

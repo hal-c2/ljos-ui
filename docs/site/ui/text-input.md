@@ -174,6 +174,7 @@ During input-method (IME) composition (`inputMethodComposing`), the uncommitted 
 
 - Assigning `text` on a `TextEdit` moves the cursor to the start (`0`), whereas on a `TextInput` it moves the cursor to the end.
 - A validator filters typed and committed characters only; assigning an unacceptable string to `text` from script keeps the string and sets `acceptableInput` to `false`.
+- `EnterKey.type` is kept and read back, and changes nothing yet: an on-screen keyboard shows the Enter key it chooses itself.
 - `TextInput.NoEcho` keeps `text` but draws nothing (`displayText` is `""`, `contentWidth` is `0` and the cursor sits at `0`).
 
 ## See also

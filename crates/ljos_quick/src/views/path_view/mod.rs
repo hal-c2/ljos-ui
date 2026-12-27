@@ -380,8 +380,16 @@ fn attached_type(st: &State, names: &[Atom]) -> MetaRef {
     meta.clone()
 }
 
-/// Tells the attached object of row `row`'s delegate what it is now.
-pub(crate) fn tell(e: &Engine, view: ObjectId, st: &State, row: usize, att: ObjectId) {
+/// Tells `att`, the attached object of row `row`'s delegate `item`, what
+/// it is now.
+pub(crate) fn tell(
+    e: &Engine,
+    view: ObjectId,
+    st: &State,
+    row: usize,
+    item: ObjectId,
+    att: ObjectId,
+) {
     let Some(f) = st.frame() else {
         return;
     };
@@ -402,7 +410,8 @@ pub(crate) fn tell(e: &Engine, view: ObjectId, st: &State, row: usize, att: Obje
     );
     put(
         PathViewAttached::IS_CURRENT_ITEM.index,
-        f.current == Some(row),
+        // No row is the current one while it is being made (Qt 6.11.2).
+        f.current == Some(row) && st.delegates().is_some_and(|d| d.is_complete(item)),
         "currentItemChanged",
     );
     put(
@@ -431,7 +440,7 @@ fn tell_attached(e: &Engine, item: ObjectId, att: ObjectId) {
     let Some(row) = st.delegates().and_then(|d| d.index_of(item)) else {
         return;
     };
-    e.untrack(|| tell(e, view, &st, row, att));
+    e.untrack(|| tell(e, view, &st, row, item, att));
 }
 
 /// Writes a property the view itself computes.

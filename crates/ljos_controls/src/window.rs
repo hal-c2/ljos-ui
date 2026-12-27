@@ -61,8 +61,11 @@ use crate::containers::{
     Host, bar_height, host_append, host_children_append, host_complete, host_insert, host_remove,
     make_content_item,
 };
+use crate::control::Control;
 use crate::inherit::{self, InheritState, Kind};
 use crate::parts::{PartKind, manage_part, settle_parts};
+use crate::text_area::TextArea;
+use crate::text_field::TextField;
 use crate::util::{DEPTH, check, flag, is_a, is_unset, num, object, set_computed};
 
 /// `Window.Windowed`: what `visibility` holds (numbers read off qml6
@@ -1450,17 +1453,7 @@ pub(crate) fn bind_attached(
             })
             .map_or(Value::Null, Value::Object)
     })?;
-    let of_app = is_a::<ApplicationWindowAttached>(e, att);
     e.bind_initial(att, WindowAttached::CONTENT_ITEM.index, move |e| {
-        if of_app {
-            // `ApplicationWindow.contentItem` is that window's own.
-            let win = window_for(e).filter(|w| is_a::<ApplicationWindow>(e, *w));
-            return win.map_or(Value::Null, |w| {
-                let reached = e.untrack(|| content_item_reached(e, w));
-                check(e, "ApplicationWindow", reached);
-                e.read(w, Window::CONTENT_ITEM.index)
-            });
-        }
         // Of an `ApplicationWindow` too it is the item all of it is in, bars
         // and all, and not the window's `contentItem`.
         window_for(e).map_or(Value::Null, |w| {
@@ -1495,6 +1488,102 @@ pub(crate) fn bind_attached(
         })
     })?;
     Ok(())
+}
+
+/// Binds what `ApplicationWindow.` tells of the application window an item
+/// is in: nothing where the nearest window is another kind of one.
+fn bind_app_attached(
+    engine: &Engine,
+    item: impl Fn(&Engine) -> Option<ObjectId> + Copy + 'static,
+    att: ObjectId,
+) -> Result<(), EngineError> {
+    let window = move |e: &Engine| {
+        item(e)
+            .and_then(|i| window_above(e, i))
+            .filter(|w| is_a::<ApplicationWindow>(e, *w))
+    };
+    engine.bind_initial(att, ApplicationWindowAttached::WINDOW.index, move |e| {
+        window(e).map_or(Value::Null, Value::Object)
+    })?;
+    engine.bind_initial(
+        att,
+        ApplicationWindowAttached::CONTENT_ITEM.index,
+        move |e| {
+            window(e).map_or(Value::Null, |w| {
+                // Asked for before the window completes, it is made now.
+                let reached = e.untrack(|| content_item_reached(e, w));
+                check(e, "ApplicationWindow", reached);
+                e.read(w, Window::CONTENT_ITEM.index)
+            })
+        },
+    )?;
+    for (prop, of) in [
+        (
+            ApplicationWindowAttached::ACTIVE_FOCUS_CONTROL.index,
+            ApplicationWindow::ACTIVE_FOCUS_CONTROL.index,
+        ),
+        (
+            ApplicationWindowAttached::HEADER.index,
+            ApplicationWindow::HEADER.index,
+        ),
+        (
+            ApplicationWindowAttached::FOOTER.index,
+            ApplicationWindow::FOOTER.index,
+        ),
+        (
+            ApplicationWindowAttached::MENU_BAR.index,
+            ApplicationWindow::MENU_BAR.index,
+        ),
+    ] {
+        engine.bind_initial(att, prop, move |e| {
+            window(e)
+                .and_then(|w| object(e, w, of))
+                .map_or(Value::Null, Value::Object)
+        })?;
+    }
+    Ok(())
+}
+
+/// The control the keys of `win` go to: the nearest one the item with
+/// active focus is in, which may be the item that draws a popup
+/// (tracked).
+fn active_focus_control(engine: &Engine, win: ObjectId) -> Option<ObjectId> {
+    let mut cur = object(engine, win, Window::ACTIVE_FOCUS_ITEM.index)?;
+    for _ in 0..DEPTH {
+        if is_a::<Control>(engine, cur)
+            || is_a::<TextField>(engine, cur)
+            || is_a::<TextArea>(engine, cur)
+            || crate::popup::popup_of(engine, cur).is_some()
+        {
+            return Some(cur);
+        }
+        if is_a::<Window>(engine, cur) {
+            return None;
+        }
+        cur = engine.visual_parent(cur)?;
+    }
+    None
+}
+
+/// What `ApplicationWindow.` attaches. It reads popups, so it is the
+/// controls' to register and no part of the window's own types.
+pub(crate) fn register_app_attached(engine: &Engine) {
+    engine.on_attached_created_of::<ApplicationWindowAttached>(|e, obj, att| {
+        // A window is in none itself (Qt 6.11.2 reads null of one).
+        if is_a::<Window>(e, obj) {
+            return true;
+        }
+        let bound = if is_item(e, obj) {
+            bind_app_attached(e, move |_| Some(obj), att)
+        } else if is_a::<crate::popup::Popup>(e, obj) {
+            let parent = move |e: &Engine| object(e, obj, crate::popup::Popup::PARENT.index);
+            bind_app_attached(e, parent, att)
+        } else {
+            Ok(())
+        };
+        check(e, "ApplicationWindow", bound);
+        true
+    });
 }
 
 /// [`crate::registration::WINDOW`].
@@ -1579,14 +1668,27 @@ pub(crate) fn register_part(engine: &Engine) {
     app::register(engine);
 }
 
-/// What `ApplicationWindow.` attaches to an item: an object of its own
-/// beside the one `Window.` attaches, which says the same but for the
-/// `contentItem`.
+/// What `ApplicationWindow.` attaches to an item or a popup: the
+/// application window it is in and that window's parts, or null outside
+/// one. Unlike `Window.contentItem`, `contentItem` is the window's own,
+/// between the bars.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ApplicationWindowAttached")]
 pub struct ApplicationWindowAttached {
     #[ljos(base)]
-    pub window: WindowAttached,
+    pub base: QtObject,
+    #[ljos(notify, readonly, object = "ApplicationWindow")]
+    pub window: Option<ObjectId>,
+    #[ljos(notify, readonly, object = "Item")]
+    pub content_item: Option<ObjectId>,
+    #[ljos(notify, readonly, object = "Item")]
+    pub active_focus_control: Option<ObjectId>,
+    #[ljos(notify, readonly, object = "Item")]
+    pub header: Option<ObjectId>,
+    #[ljos(notify, readonly, object = "Item")]
+    pub footer: Option<ObjectId>,
+    #[ljos(notify, readonly, object = "Item")]
+    pub menu_bar: Option<ObjectId>,
 }
 
 /// `ApplicationWindow`: a window with a header, a footer and a
@@ -1616,6 +1718,10 @@ pub struct ApplicationWindow {
     /// Lies across the top of the window, above the header.
     #[ljos(notify, holds = "Item")]
     pub menu_bar: Option<ObjectId>,
+    /// The control the item with active focus is in, or the item that
+    /// draws the popup it is in.
+    #[ljos(notify, readonly, object = "Item")]
+    pub active_focus_control: Option<ObjectId>,
     #[ljos(
         notify,
         list,
@@ -1688,6 +1794,11 @@ impl ApplicationWindow {
         let (e, obj) = (cx.engine, cx.this);
         settle_parts(e, obj);
         host_complete(e, obj, HOST)?;
+        e.bind_initial(
+            obj,
+            ApplicationWindow::ACTIVE_FOCUS_CONTROL.index,
+            move |e| active_focus_control(e, obj).map_or(Value::Null, Value::Object),
+        )?;
         manage_part(
             e,
             obj,
