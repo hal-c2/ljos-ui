@@ -29,26 +29,45 @@ T.Control {
 
     // `chevron` is the button that opens it, whose far edge from the
     // start the menu is set against.
-    function openMenu(chevron) {
-        if (menu) {
-            // The popup that opens here, so a menu given later does not move
-            // this one or leave it bound to nothing.
-            const popup = menu
+    function openMenu(chevron: Item) {
+        if (menu)
+            opened.show(menu, chevron)
+        control.menuRequested()
+    }
+
+    // The menu opened last: under the chevron's end, and kept there as the
+    // button's width changes. The row of the two is set against the start,
+    // so a wider button leaves the chevron short of its end.
+    QtObject {
+        id: opened
+        property T.Popup menu: null
+        property Item chevron: null
+        readonly property real start: chevron ? control.contentItem.x + chevron.x : 0
+        readonly property real end: chevron ? start + chevron.width : control.width
+
+        // `popup` is the one that opens here, so a menu given later does not
+        // move this one or leave it bound to nothing.
+        function show(popup: T.Popup, button: Item) {
             popup.parent = control
-            // Under the chevron's end, and kept there as the button's width
-            // changes: the row of the two is set against the start, so a
-            // wider button leaves the chevron short of its end. A popover
-            // places itself by its edge.
+            // A popover places itself by its edge.
             if (popup.side === undefined) {
-                const content = control.contentItem
-                popup.x = Qt.binding(() => !chevron ? (control.mirrored ? 0 : control.width - popup.width)
-                                     : control.mirrored ? content.x + chevron.x
-                                     : content.x + chevron.x + chevron.width - popup.width)
-                popup.y = Qt.binding(() => control.height)
+                opened.chevron = button
+                opened.menu = popup
             }
             popup.open()
         }
-        control.menuRequested()
+    }
+    Binding {
+        target: opened.menu
+        property: "x"
+        value: !opened.menu ? 0 : control.mirrored ? opened.start : opened.end - opened.menu.width
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: opened.menu
+        property: "y"
+        value: control.height
+        restoreMode: Binding.RestoreNone
     }
 
     contentItem: Component {

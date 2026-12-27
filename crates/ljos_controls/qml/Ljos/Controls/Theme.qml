@@ -77,18 +77,18 @@ QtObject {
 
     // `a` moved `t` of the way to `b`, rounded to 8 bits a channel.
     function mix(a: color, b: color, t: real): color {
-        function ch(x, y) {
-            return Math.max(0, Math.min(255, Math.round((x + (y - x) * t) * 255))) / 255
-        }
-        return Qt.rgba(ch(a.r, b.r), ch(a.g, b.g), ch(a.b, b.b), 1)
+        return Qt.rgba(mixChannel(a.r, b.r, t), mixChannel(a.g, b.g, t), mixChannel(a.b, b.b, t), 1)
+    }
+    function mixChannel(x: real, y: real, t: real): real {
+        return Math.max(0, Math.min(255, Math.round((x + (y - x) * t) * 255))) / 255
     }
 
     // WCAG 2.2's relative luminance and contrast ratio.
     function luminance(c: color): real {
-        function lin(x) {
-            return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
-        }
-        return 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+        return 0.2126 * linearChannel(c.r) + 0.7152 * linearChannel(c.g) + 0.0722 * linearChannel(c.b)
+    }
+    function linearChannel(x: real): real {
+        return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
     }
     function contrast(a: color, b: color): real {
         const la = luminance(a)
@@ -97,15 +97,13 @@ QtObject {
     }
 
     // The first colour from `from` toward `to`, in 40 steps, with `ratio`
-    // against every colour of `against` (one colour or a list); `to` when
-    // none has it.
+    // against every colour of the list `against`; `to` when none has it.
     function reach(from: color, to: color, against: var, ratio: real): color {
-        const list = Array.isArray(against) ? against : [against]
         for (let i = 0; i <= 40; i++) {
             const c = mix(from, to, i / 40)
             let least = Infinity
-            for (let j = 0; j < list.length; j++)
-                least = Math.min(least, contrast(c, list[j]))
+            for (let j = 0; j < against.length; j++)
+                least = Math.min(least, contrast(c, against[j]))
             if (least >= ratio)
                 return c
         }

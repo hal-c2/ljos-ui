@@ -31,20 +31,38 @@ T.Control {
     opacity: enabled ? 1 : 0.64
 
     function openMenu() {
-        if (menu) {
-            // The popup that opens here, so a menu given later does not move
-            // this one or leave it bound to nothing.
-            const popup = menu
+        if (menu)
+            opened.show(menu)
+        control.menuRequested()
+    }
+
+    // The menu opened last: under the chevron's end, and kept there as the
+    // button's width changes.
+    QtObject {
+        id: opened
+        property T.Popup menu: null
+
+        // `popup` is the one that opens here, so a menu given later does not
+        // move this one or leave it bound to nothing.
+        function show(popup: T.Popup) {
             popup.parent = control
-            // Under the chevron's end, and kept there as the button's width
-            // changes. A popover places itself by its edge.
-            if (popup.side === undefined) {
-                popup.x = Qt.binding(() => control.mirrored ? 0 : control.width - popup.width)
-                popup.y = Qt.binding(() => control.height + Theme.spacingSmall)
-            }
+            // A popover places itself by its edge.
+            if (popup.side === undefined)
+                opened.menu = popup
             popup.open()
         }
-        control.menuRequested()
+    }
+    Binding {
+        target: opened.menu
+        property: "x"
+        value: opened.menu && !control.mirrored ? control.width - opened.menu.width : 0
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: opened.menu
+        property: "y"
+        value: control.height + Theme.spacingSmall
+        restoreMode: Binding.RestoreNone
     }
 
     contentItem: Component {

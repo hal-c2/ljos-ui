@@ -715,18 +715,17 @@ fn a_binding_no_rust_is_written_for_needs_the_js_engine_though_it_has_a_program(
 }
 
 #[test]
-fn a_file_only_the_toolkit_s_rust_makes_is_judged_as_one_the_qml_names() {
+fn the_design_module_s_singletons_need_no_js_engine() {
     let dir = tempfile::tempdir().unwrap();
-    // `Colors` is what the palette asks whether it is dark.
+    // `Colors`, among others.
     write(
         dir.path(),
         "Main.qml",
         "import QtQuick\nimport Ljos.Design\nItem {\n  width: Motion.enterSmall\n}\n",
     );
-    let line = says_of_js(&no_js(), dir.path());
-    assert!(
-        line.starts_with("needs the JS engine: Ljos/Design/Colors.qml:"),
-        "{line}"
+    assert_eq!(
+        says_of_js(&no_js(), dir.path()),
+        "runs without the JS engine"
     );
 }
 

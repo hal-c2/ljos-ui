@@ -378,6 +378,13 @@ struct V {
     ty: Ty,
 }
 
+/// Whether the name `name` of the code of `binding` is the type `ty`: a type
+/// read through an import name (`T.Button`) has a parameter of its own, and
+/// the refs have the import's name.
+fn is_type(binding: &Binding, name: &str, ty: &TypeRef) -> bool {
+    (binding.params.iter()).any(|p| p.name == name && matches!(&p.arg, Arg::Type(of) if of == ty))
+}
+
 fn v(code: impl Into<String>, ty: Ty) -> V {
     V {
         code: code.into(),
@@ -922,7 +929,7 @@ impl<'p> Gen<'p> {
         let frame = self.frames.last()?;
         frame.binding.refs.iter().find_map(|r| match &r.resolved {
             Resolved::Enum(e)
-                if r.name == name
+                if (r.name == name || is_type(frame.binding, name, &e.ty))
                     && e.key == key
                     && e.scope.as_deref() == scope.or(e.scope.as_deref()) =>
             {
@@ -1128,6 +1135,10 @@ impl<'p> Gen<'p> {
             Expr::Index(..) => return Err(no("element access", "")),
             Expr::Nullish(..) => return Err(no("operator", "??")),
             Expr::Chain(_) | Expr::Optional(_) => return Err(no("optional chaining", "")),
+            // How `void` comes here (`ljos_compiler::aot`).
+            Expr::Sequence(all) if matches!(all[..], [_, Expr::Undefined]) => {
+                return Err(no("operator", "void"));
+            }
             Expr::Sequence(_) => return Err(no("operator", "comma")),
             Expr::In(..) => return Err(no("operator", "in")),
             Expr::Arrow(_) => return Err(no("closure", "")),

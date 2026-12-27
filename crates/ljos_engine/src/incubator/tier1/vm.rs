@@ -67,6 +67,8 @@ pub(crate) enum Member {
     Parent,
     /// A grouped property: the object itself stands for it.
     Group,
+    /// Nothing the object has: `undefined`.
+    Missing,
 }
 
 /// Where a program names a member: at which instruction, and off which
@@ -433,8 +435,8 @@ impl Run<'_> {
     }
 
     /// What the member named `name` of the object `o` is. `None` for what
-    /// only JavaScript answers: a method, a signal, a name the object
-    /// lacks. For a grouped property `pair` is the name of the property
+    /// only JavaScript answers: a method, a signal, a name something other
+    /// than the object's type may give ([`is_missing`]). For a grouped property `pair` is the name of the property
     /// its member is (`border.width`).
     fn member(&self, site: Site, o: ObjectId, name: u16, pair: Option<&str>) -> Option<Member> {
         let store = self.e.inner.store.borrow();
@@ -511,6 +513,7 @@ impl Run<'_> {
                         // A group on its own is a JS object the engine
                         // makes for the occasion.
                         Member::Group => return None,
+                        Member::Missing => Value::Undefined,
                     }
                 }
                 // The array a script holds: how long it is now.
@@ -549,6 +552,8 @@ impl Run<'_> {
                 _ => None,
             },
             Member::Parent => Some((self.e.visual_parent(o)?, false)),
+            // A member of `undefined` cannot be written: that throws.
+            Member::Missing => None,
         }
     }
 
@@ -785,7 +790,8 @@ pub(crate) fn member_of(
     }
     let p = match meta.member_seen(level, name) {
         Some(found) => found.property()?,
-        None => return (name == "parent").then_some(Member::Parent),
+        None if name == "parent" => return Some(Member::Parent),
+        None => return is_missing(meta, name).then_some(Member::Missing),
     };
     if !meta.property(p)?.flags.contains(PropertyFlags::GROUP) {
         return Some(Member::Read(p));
@@ -798,6 +804,21 @@ pub(crate) fn member_of(
         return None;
     }
     Some(Member::Leaf(leaf))
+}
+
+/// Whether a script reads `undefined` for `name`, which the type `meta`
+/// has no member by. What an object has besides its type's members
+/// (ljos_js's `host/answer.rs`) is told by the name: what every object
+/// inherits, a handler of a signal (`onClicked`), and a name that starts
+/// with a capital, which may be an enum's key or a type that attaches
+/// something. A name of the engine's own starts with `_`, every object has
+/// `destroy`, and `load` is what `Component` has beside its keys.
+fn is_missing(meta: &MetaObject, name: &str) -> bool {
+    !meta.plain_object
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && !name.starts_with("on")
+        && !matches!(name, "destroy" | "load" | "toJSON")
+        && !INHERITED.contains(&name)
 }
 
 /// The property a write to the member `name` of objects of the type
@@ -961,6 +982,22 @@ pub(crate) fn field(v: &Value, name: &str) -> Option<Value> {
     }
 }
 
+/// What every object has from `Object.prototype`.
+const INHERITED: &[&str] = &[
+    "constructor",
+    "hasOwnProperty",
+    "isPrototypeOf",
+    "propertyIsEnumerable",
+    "toLocaleString",
+    "toString",
+    "valueOf",
+    "__proto__",
+    "__defineGetter__",
+    "__defineSetter__",
+    "__lookupGetter__",
+    "__lookupSetter__",
+];
+
 /// The field `name` of a record, as the plain object JavaScript makes of
 /// it reads it: an object literal written in a file, or a row a model
 /// hands out. A name the record lacks is `undefined`, unless every object
@@ -970,20 +1007,6 @@ pub(crate) fn record_field(fields: &[(crate::atom::Atom, Value)], name: &str) ->
     if let Some((_, v)) = fields.iter().rev().find(|(k, _)| k.as_str() == name) {
         return Some(v.clone());
     }
-    const INHERITED: &[&str] = &[
-        "constructor",
-        "hasOwnProperty",
-        "isPrototypeOf",
-        "propertyIsEnumerable",
-        "toLocaleString",
-        "toString",
-        "valueOf",
-        "__proto__",
-        "__defineGetter__",
-        "__defineSetter__",
-        "__lookupGetter__",
-        "__lookupSetter__",
-    ];
     (!INHERITED.contains(&name)).then_some(Value::Undefined)
 }
 

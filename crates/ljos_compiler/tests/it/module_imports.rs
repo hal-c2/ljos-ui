@@ -578,17 +578,17 @@ fn stripped_files_of_two_script_bodies_have_two_content_keys() {
 
 #[test]
 fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
-    // Compiled, `.split()` would stop on every string it meets: counted
+    // Compiled, `.replace()` would stop on every string it meets: counted
     // as compiled code, run dynamically each time. A string's `slice`
-    // runs, and an object's own `split` is its own.
+    // runs, and an object's own `replace` is its own.
     let mut project = Project::new(Runtime::new());
     project.add_ljos(
         "Main",
-        "Item {\n    id: box\n    property var parts: \"a,b\".split(\",\")\n    \
+        "Item {\n    id: box\n    property var parts: \"a,b\".replace(\",\", \";\")\n    \
          property var picked: [1, 2, 3].slice(1).join(\"-\")\n    \
          property string tail: \"abc\".slice(1)\n    \
-         property var mine: box.split(\"a,b\")\n    \
-         function split(s) { return [s] }\n}\n",
+         property var mine: box.replace(\"a,b\")\n    \
+         function replace(s) { return [s] }\n}\n",
     );
     let compiled = compiled(&project, "Main");
     let generated =
@@ -602,7 +602,7 @@ fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
         })
         .collect();
     assert_eq!(refused.len(), 1, "{refused:?}");
-    assert!(refused[0].contains(".split()"), "{refused:?}");
+    assert!(refused[0].contains(".replace()"), "{refused:?}");
     assert_eq!(
         generated.compiled(),
         generated.outcomes.len() - 1,

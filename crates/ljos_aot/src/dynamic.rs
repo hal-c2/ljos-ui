@@ -1154,7 +1154,7 @@ impl<'p> Dyn<'p> {
         let binding = self.binding?;
         binding.refs.iter().find_map(|r| match &r.resolved {
             Resolved::Enum(e)
-                if r.name == name
+                if (r.name == name || crate::is_type(binding, name, &e.ty))
                     && e.key == key
                     && e.scope.as_deref() == scope.or(e.scope.as_deref()) =>
             {
@@ -1258,6 +1258,17 @@ impl<'p> Dyn<'p> {
                     [Expr::Name(p)] if self.param_of(p).is_some() => self.name(p),
                     _ => Err(no("global function call", name)),
                 };
+            }
+            // `o.Name`, which may be what the type `Name` attaches to `o`.
+            "__ljos_att" => {
+                let [o, Expr::String(module), Expr::String(ty)] = args else {
+                    return Err(no("global function call", name));
+                };
+                let o = self.expr(o, true)?;
+                let x = self.local();
+                return Ok(format!(
+                    "{{ let {x} = {o}; f.attached(&{x}, {module:?}, {ty:?})? }}"
+                ));
             }
             "$is" => {
                 let [s, p] = args else {
@@ -1638,7 +1649,7 @@ impl<'p> Dyn<'p> {
 
 /// The methods `rt::Frame::call` runs on a value that is not an object:
 /// an array's that change nothing (a string runs `slice`, `indexOf`,
-/// `includes` and `concat` as well), and a string's or a number's that are
+/// `includes`, `concat` and `split` as well), and a string's or a number's that are
 /// builtins. Kept with the runtime's `list_method`, `text_method` and
 /// `method_builtin`.
 const RUN_METHODS: &[&str] = &[
@@ -1647,6 +1658,7 @@ const RUN_METHODS: &[&str] = &[
     "slice",
     "concat",
     "join",
+    "split",
     "toFixed",
     "toString",
     "toUpperCase",
@@ -1777,6 +1789,8 @@ fn qt(name: &str) -> Option<&'static str> {
         "quaternion" => "QtQuaternion",
         "lighter" => "QtLighter",
         "darker" => "QtDarker",
+        "alpha" => "QtAlpha",
+        "tint" => "QtTint",
         _ => return None,
     })
 }

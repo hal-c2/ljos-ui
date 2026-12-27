@@ -1678,6 +1678,14 @@ impl<'p, 'a> Gen<'p, 'a> {
                 if !is_qt_key(first) {
                     return Err(Reason::with("member", format!("Qt.{first}")));
                 }
+                // `Qt.ColorScheme.Dark`: the key is that enum's.
+                if ljos_ir::QT_SCOPED_ENUMS.contains(&first)
+                    && let Some(key) = names.get(1).filter(|key| is_key_name(key))
+                {
+                    let key = self.name(&format!("{first}.{key}"))?;
+                    self.emit(Op::QtKey { dst, key })?;
+                    return Ok(Some(&names[2..]));
+                }
                 let key = self.name(first)?;
                 self.emit(Op::QtKey { dst, key })?;
                 return Ok(Some(&names[1..]));
@@ -2232,6 +2240,8 @@ fn qt(name: &str) -> Option<Builtin> {
         "quaternion" => Builtin::QtQuaternion,
         "lighter" => Builtin::QtLighter,
         "darker" => Builtin::QtDarker,
+        "alpha" => Builtin::QtAlpha,
+        "tint" => Builtin::QtTint,
         _ => return None,
     })
 }

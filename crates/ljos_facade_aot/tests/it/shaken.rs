@@ -59,6 +59,35 @@ fn a_constant_of_a_script_read_alone_runs_as_rust() {
 }
 
 #[test]
+fn attached_objects_and_several_names_at_once_run_as_rust() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+    assert_eq!(engine.read_by_name(root, "named"), Value::string("Logic"));
+
+    engine.emit_by_name(root, "again", &[]).unwrap();
+
+    assert_eq!(engine.read_by_name(root, "pressed").to_number(), 3.0);
+    assert!(engine.take_warnings().is_empty());
+    assert_ran_as_rust(&engine, 1);
+}
+
+#[test]
+fn enum_keys_read_through_an_import_name_or_a_scope_are_numbers() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+    assert_eq!(engine.read_by_name(root, "dark"), Value::Bool(true));
+
+    engine.emit_by_name(root, "align", &[]).unwrap();
+
+    assert_eq!(engine.read_by_name(root, "pressed").to_number(), 4.0);
+    let warnings = engine.take_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_ran_as_rust(&engine, 1);
+}
+
+#[test]
 fn without_its_rust_the_same_program_is_refused_and_told_why() {
     let refused = made(&ljos::engine()).expect_err("a script ran with nothing to run it");
     let refused = refused.to_string();

@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 29;
+pub const IR_VERSION: u32 = 30;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -1030,7 +1030,7 @@ pub enum BindingKind {
 }
 
 mod tier1;
-pub use tier1::{BinaryOp, Builtin, Const, InlineArg, Op, Reg, Tier1, UnaryOp};
+pub use tier1::{BinaryOp, Builtin, Const, InlineArg, Op, QT_SCOPED_ENUMS, Reg, Tier1, UnaryOp};
 
 /// A parameter of an expression's function, and what the engine passes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

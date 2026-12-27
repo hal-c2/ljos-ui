@@ -43,8 +43,11 @@ T.ProgressBar {
                 // How far along its way the sweep is, 0 to 1. The way is
                 // worked out from the track's width as it is now, so the
                 // sweep follows a track that is laid out or resized after
-                // it starts. At rest it is at the start of the track.
-                property real phase: way > 0 ? width / way : 0
+                // it starts. At rest it is at the start of the track, where
+                // the pulse shows it.
+                property real swept: 0
+                readonly property bool sweeping: control.indeterminate && control.visible && !Motion.reduced
+                readonly property real phase: sweeping ? swept : way > 0 ? width / way : 0
                 readonly property real way: track.width + width
                 readonly property real along: phase * way - width
 
@@ -57,15 +60,12 @@ T.ProgressBar {
                 color: Theme.focus
                 opacity: 1
 
-                NumberAnimation on phase {
+                NumberAnimation on swept {
                     from: 0
                     to: 1
                     duration: Motion.loopPanel
                     loops: Animation.Infinite
-                    running: control.indeterminate && control.visible && !Motion.reduced
-                    // A stopped sweep is put back at the start, where the
-                    // pulse shows it.
-                    onRunningChanged: if (!running) sweep.phase = Qt.binding(() => sweep.way > 0 ? sweep.width / sweep.way : 0)
+                    running: sweep.sweeping
                 }
                 SequentialAnimation on opacity {
                     running: control.indeterminate && control.visible && Motion.reduced

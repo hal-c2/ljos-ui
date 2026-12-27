@@ -17,7 +17,7 @@ use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
     BindingPattern, ChainElement, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
     Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement, TemplateLiteral,
-    VariableDeclarationKind,
+    VariableDeclaration, VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -252,9 +252,7 @@ fn arrow(it: &ArrowFunctionExpression<'_>) -> Result<Expr, Refused> {
 fn statements(list: &[Statement<'_>], outermost: bool) -> Result<Vec<Stmt>, Refused> {
     let mut out = Vec::with_capacity(list.len());
     for s in list {
-        if let Some(s) = statement(s, outermost)? {
-            out.push(s);
-        }
+        statement(s, outermost, &mut out)?;
     }
     Ok(out)
 }
@@ -262,11 +260,69 @@ fn statements(list: &[Statement<'_>], outermost: bool) -> Result<Vec<Stmt>, Refu
 fn block(s: &Statement<'_>) -> Result<Vec<Stmt>, Refused> {
     match s {
         Statement::BlockStatement(b) => statements(&b.body, false),
-        other => Ok(statement(other, false)?.into_iter().collect()),
+        other => {
+            let mut out = Vec::new();
+            statement(other, false, &mut out)?;
+            Ok(out)
+        }
     }
 }
 
-fn statement(s: &Statement<'_>, outermost: bool) -> Result<Option<Stmt>, Refused> {
+/// Appends what `s` is to `out`: nothing for an empty statement, and a
+/// statement for each name a declaration declares.
+fn statement(s: &Statement<'_>, outermost: bool, out: &mut Vec<Stmt>) -> Result<(), Refused> {
+    if let Statement::VariableDeclaration(it) = s {
+        return declaration(it, outermost, out);
+    }
+    out.extend(single(s)?);
+    Ok(())
+}
+
+/// `let a = 1, b = a` is `let a = 1; let b = a`: each name is there for
+/// what comes after it, whichever way it is written.
+fn declaration(
+    it: &VariableDeclaration<'_>,
+    outermost: bool,
+    out: &mut Vec<Stmt>,
+) -> Result<(), Refused> {
+    let constant = match it.kind {
+        // `var` belongs to the whole function: only at the top of one is it
+        // the same as `let` there.
+        VariableDeclarationKind::Var if !outermost => {
+            return Err(refused("statement", "var in a block"));
+        }
+        VariableDeclarationKind::Var | VariableDeclarationKind::Let => false,
+        VariableDeclarationKind::Const | VariableDeclarationKind::Using => true,
+        VariableDeclarationKind::AwaitUsing => {
+            return Err(refused("statement", "await using"));
+        }
+    };
+    for one in &it.declarations {
+        let BindingPattern::BindingIdentifier(id) = &one.id else {
+            return Err(refused("destructuring", ""));
+        };
+        let name = local(&id.name)?;
+        out.push(if it.kind == VariableDeclarationKind::Using {
+            let Some(init) = &one.init else {
+                return Err(refused("statement", "using without a value"));
+            };
+            Stmt::Using {
+                name,
+                init: expr(init)?,
+            }
+        } else {
+            Stmt::Let {
+                name,
+                constant,
+                init: one.init.as_ref().map(expr).transpose()?,
+            }
+        });
+    }
+    Ok(())
+}
+
+/// A statement that is one here too, or none.
+fn single(s: &Statement<'_>) -> Result<Option<Stmt>, Refused> {
     let what = match s {
         Statement::EmptyStatement(_) => return Ok(None),
         Statement::ExpressionStatement(it) => return Ok(Some(Stmt::Expr(expr(&it.expression)?))),
@@ -304,40 +360,6 @@ fn statement(s: &Statement<'_>, outermost: bool) -> Result<Option<Stmt>, Refused
                 return Err(refused("statement", "labelled break"));
             }
             return Ok(Some(Stmt::Break));
-        }
-        Statement::VariableDeclaration(it) => {
-            let constant = match it.kind {
-                // `var` belongs to the whole function: only at the top of
-                // one is it the same as `let` there.
-                VariableDeclarationKind::Var if !outermost => {
-                    return Err(refused("statement", "var in a block"));
-                }
-                VariableDeclarationKind::Var | VariableDeclarationKind::Let => false,
-                VariableDeclarationKind::Const | VariableDeclarationKind::Using => true,
-                VariableDeclarationKind::AwaitUsing => {
-                    return Err(refused("statement", "await using"));
-                }
-            };
-            let [declarator] = &it.declarations[..] else {
-                return Err(refused("statement", "more than one name declared at once"));
-            };
-            let BindingPattern::BindingIdentifier(id) = &declarator.id else {
-                return Err(refused("destructuring", ""));
-            };
-            if it.kind == VariableDeclarationKind::Using {
-                let Some(init) = &declarator.init else {
-                    return Err(refused("statement", "using without a value"));
-                };
-                return Ok(Some(Stmt::Using {
-                    name: local(&id.name)?,
-                    init: expr(init)?,
-                }));
-            }
-            return Ok(Some(Stmt::Let {
-                name: local(&id.name)?,
-                constant,
-                init: declarator.init.as_ref().map(expr).transpose()?,
-            }));
         }
         Statement::WhileStatement(it) => {
             return Ok(Some(Stmt::Loop {
@@ -545,7 +567,11 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
         }
         Expression::UnaryExpression(it) => {
             let op = match it.operator {
-                UnaryOperator::Void => return Err(refused("operator", "void")),
+                // What it is given is worked out for what that does, such as
+                // the reads a binding depends on.
+                UnaryOperator::Void => {
+                    return Ok(Expr::Sequence(vec![expr(&it.argument)?, Expr::Undefined]));
+                }
                 UnaryOperator::Delete => return Err(refused("operator", "delete")),
                 UnaryOperator::UnaryNegation => UnaryOp::Neg,
                 UnaryOperator::UnaryPlus => UnaryOp::Plus,

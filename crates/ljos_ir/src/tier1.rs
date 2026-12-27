@@ -23,6 +23,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Arg, CompIdx, ExprId, List, Text};
 
+/// The enums of `Qt` whose keys are read through the enum
+/// (`Qt.ColorScheme.Dark`): those `Qt` has as objects of their own.
+pub const QT_SCOPED_ENUMS: &[&str] = &["ColorScheme", "ContrastPreference", "MotionPreference"];
+
 /// A register of the program's frame.
 pub type Reg = u16;
 
@@ -146,7 +150,9 @@ pub enum Op {
         param: u16,
         key: u16,
     },
-    /// `dst = Qt.Key`, an enum key of the `Qt` object.
+    /// `dst = Qt.Key`, an enum key of the `Qt` object; the name of one of
+    /// [`QT_SCOPED_ENUMS`]'s keys has the enum's in front of it
+    /// (`ColorScheme.Dark`).
     QtKey {
         dst: Reg,
         key: u16,
@@ -372,4 +378,8 @@ pub enum Builtin {
     QtLighter,
     /// `Qt.darker(color, factor)`.
     QtDarker,
+    /// `Qt.alpha(color, alpha)`.
+    QtAlpha,
+    /// `Qt.tint(base, tint)`.
+    QtTint,
 }

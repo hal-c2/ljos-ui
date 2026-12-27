@@ -1061,6 +1061,119 @@ fn a_strings_slice_index_of_includes_and_concat_run_compiled_as_the_script_runs_
     assert_eq!((stats.checked, stats.fallbacks), (7, 1), "{stats:?}");
 }
 
+const SPLITS: &str = r#"import QtQuick
+Item {
+    property var parts: "a,b,,c".split(",")
+    property var units: "héy".split("")
+    property var most: "a,b,c".split(",", 2)
+    property var whole: "a,b".split()
+    property var ends: ",a,".split(",")
+    property var wide: "a--b---c".split("--")
+    property var nothing: "".split(",")
+    property var none: "".split("")
+    property var halves: "a👍".split("")
+    property var fewer: "a,b".split(",", -1)
+}
+"#;
+
+text_call!(parts, "a,b,,c", "split", [make::text(",")]);
+text_call!(units, "héy", "split", [make::text("")]);
+text_call!(
+    at_most,
+    "a,b,c",
+    "split",
+    [make::text(","), Value::Real(2.0)]
+);
+text_call!(whole, "a,b", "split", []);
+text_call!(ends, ",a,", "split", [make::text(",")]);
+text_call!(wide, "a--b---c", "split", [make::text("--")]);
+text_call!(nothing, "", "split", [make::text(",")]);
+text_call!(no_units, "", "split", [make::text("")]);
+text_call!(halves, "a👍", "split", [make::text("")]);
+text_call!(fewer, "a,b", "split", [make::text(","), Value::Real(-1.0)]);
+
+#[test]
+fn a_strings_split_runs_compiled_as_the_script_runs_it() {
+    let h = engine();
+    h.engine.set_aot_check(true);
+    h.files(&[("Main", SPLITS)]);
+    register_sites(
+        &h,
+        "Main",
+        &[],
+        &[
+            (3, parts),
+            (4, units),
+            (5, at_most),
+            (6, whole),
+            (7, ends),
+            (8, wide),
+            (9, nothing),
+            (10, no_units),
+            (11, halves),
+            (12, fewer),
+        ],
+    )
+    .unwrap();
+    let root = made(&h);
+    for name in [
+        "parts", "units", "most", "whole", "ends", "wide", "nothing", "none", "halves", "fewer",
+    ] {
+        h.get(root, name);
+    }
+    assert_eq!(differ(&h.engine, &h.warnings()), 0);
+    // Halves of a surrogate pair are no Rust strings, and a limit below
+    // none is a number only the script makes: it runs those two.
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.checked, stats.fallbacks), (8, 2), "{stats:?}");
+}
+
+/// Members the object has not, as compiled code meets them.
+const LACKING: &str = r#"import QtQuick
+Item {
+    id: root
+    property bool lacks: root.nonesuch === undefined
+    property bool has: "nonesuch" in root
+    property bool own: "width" in root
+}
+"#;
+
+fn lacks(f: &Frame<'_>) -> Result<Value, Stop> {
+    let o = f.param(0)?;
+    Ok(Value::Bool(f.get(&o, "nonesuch")? == Value::Undefined))
+}
+
+fn has_none(f: &Frame<'_>) -> Result<Value, Stop> {
+    let o = f.param(0)?;
+    Ok(Value::Bool(f.has(&o, &make::text("nonesuch"))?))
+}
+
+fn has_width(f: &Frame<'_>) -> Result<Value, Stop> {
+    let o = f.param(0)?;
+    Ok(Value::Bool(f.has(&o, &make::text("width"))?))
+}
+
+#[test]
+fn a_member_an_object_lacks_is_undefined_to_compiled_code() {
+    let h = engine();
+    h.engine.set_aot_check(true);
+    h.files(&[("Main", LACKING)]);
+    register_sites(
+        &h,
+        "Main",
+        &[],
+        &[(4, lacks), (5, has_none), (6, has_width)],
+    )
+    .unwrap();
+    let root = made(&h);
+    assert_eq!(h.get(root, "lacks"), Value::Bool(true));
+    assert_eq!(h.get(root, "has"), Value::Bool(false));
+    assert_eq!(h.get(root, "own"), Value::Bool(true));
+    assert_eq!(differ(&h.engine, &h.warnings()), 0);
+    let stats = h.engine.aot_stats();
+    assert_eq!((stats.checked, stats.fallbacks), (3, 0), "{stats:?}");
+}
+
 /// A declared list handed to a script module's function, with nothing but
 /// compiled code to run it: `keep()` is on line 6.
 const HANDED: &str = r#"import QtQuick
