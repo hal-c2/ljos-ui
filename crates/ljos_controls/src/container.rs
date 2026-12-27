@@ -512,6 +512,20 @@ pub(crate) fn take_in(
         return take_in_repeater(e, me, obj);
     }
     let obj = crate::menu_bar::item_for(e, me, obj)?;
+    let taken = take_in_item(e, me, obj, at);
+    if taken.is_err() {
+        crate::menu_bar::give_up(e, me, obj);
+    }
+    taken
+}
+
+/// As [`take_in`], for what is no repeater and no menu of a menu bar.
+fn take_in_item(
+    e: &Engine,
+    me: ObjectId,
+    obj: ObjectId,
+    at: Option<usize>,
+) -> Result<(), EngineError> {
     if !is_item(e, obj) {
         return keep(e, me, obj);
     }
@@ -524,6 +538,8 @@ pub(crate) fn take_in(
         return Ok(());
     };
     let known = st.items.borrow().contains(&obj);
+    // What hears of it below may add another item, which comes after it.
+    let last = st.items.borrow().len();
     if !known {
         admit(e, me, obj)?;
         if let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) {
@@ -550,7 +566,7 @@ pub(crate) fn take_in(
         }
         return Ok(());
     }
-    let at = at.map_or(list.len(), |i| i.min(list.len()));
+    let at = at.unwrap_or(last).min(list.len());
     list.insert(at, obj);
     Ok(())
 }

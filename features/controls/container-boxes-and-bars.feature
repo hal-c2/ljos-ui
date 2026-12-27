@@ -338,3 +338,39 @@ Feature: Button boxes and menu bars are containers
         | method |
         | add    |
         | insert |
+
+  Rule: What hears of a menu's item may add another
+
+    Scenario: An item added while the bar takes in a menu comes after it, and the menu's item goes with it
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"; width: 600; height: 400
+          property string seen: ""; property int gone: 0; property bool nest: true
+          Component { id: spare; MenuBarItem { text: "spare" } }
+          Component { id: menu; Menu { title: "one" } }
+          function look() {
+            const row = []
+            for (let i = 0; i < bar.count; ++i) row.push(bar.itemAt(i).text)
+            seen += row.join() + ";"
+          }
+          function edit() {
+            const m = menu.createObject(root)
+            bar.addMenu(m); look()
+            bar.removeMenu(m); look()
+          }
+          MenuBar {
+            id: bar
+            delegate: MenuBarItem {
+              onParentChanged: if (root.nest && parent) { root.nest = false; bar.addItem(spare.createObject(root)) }
+              Component.onDestruction: root.gone += 1
+            }
+          }
+        }
+        """
+      When the method "edit" of "root" is called
+      And 50 milliseconds pass
+      Then the property "seen" of "root" is "one,spare;spare;"
+      And the property "gone" of "root" is 1

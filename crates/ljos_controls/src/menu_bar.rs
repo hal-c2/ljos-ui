@@ -181,8 +181,9 @@ pub(crate) struct BarState {
     slots: RefCell<HashMap<ObjectId, Slot>>,
     /// The bar is making an item, which it puts in itself.
     making: Cell<bool>,
-    /// The item it made last, until it is one of the items.
-    made: Cell<Option<ObjectId>>,
+    /// The items it made that are none of its items yet: more than one
+    /// while what hears of the first adds another menu.
+    made: RefCell<Vec<ObjectId>>,
     /// The highlighted item.
     current: Cell<Option<ObjectId>>,
     /// The item highlighted last: the one the keyboard comes back to.
@@ -362,7 +363,7 @@ pub(crate) fn is_making(engine: &Engine, me: ObjectId) -> bool {
 /// bar's delegate made for a menu.
 pub(crate) fn holds(engine: &Engine, bar: ObjectId, item: ObjectId) -> bool {
     is_a::<MenuBarItem>(engine, item)
-        || state_of(engine, bar).is_some_and(|st| st.made.get() == Some(item))
+        || state_of(engine, bar).is_some_and(|st| st.made.borrow().contains(&item))
 }
 
 /// The menu `item` opens.
@@ -432,13 +433,14 @@ pub(crate) fn item_for(e: &Engine, bar: ObjectId, obj: ObjectId) -> Result<Objec
         return Ok(item);
     }
     let item = make_item(e, bar, &st)?;
-    if is_a::<MenuBarItem>(e, item) {
+    st.made.borrow_mut().push(item);
+    let named = if is_a::<MenuBarItem>(e, item) {
         e.write(
             item,
             MenuBarItem::MENU.index,
             Value::Object(obj),
             WriteKind::Imperative,
-        )?;
+        )
     } else {
         // A MenuBarItem names its menu itself; another button from the
         // delegate is bound to the title.
@@ -448,10 +450,41 @@ pub(crate) fn item_for(e: &Engine, bar: ObjectId, obj: ObjectId) -> Result<Objec
             } else {
                 e.untrack(|| e.read(item, AbstractButton::TEXT.index))
             }
-        })?;
+        })
+    };
+    match named {
+        Ok(()) => Ok(item),
+        Err(err) => {
+            give_up(e, bar, item);
+            Err(err)
+        }
     }
-    st.made.set(Some(item));
-    Ok(item)
+}
+
+/// `item` could not be made one of the items: one that the bar made for it
+/// goes, as nothing else knows of it.
+pub(crate) fn give_up(e: &Engine, bar: ObjectId, item: ObjectId) {
+    let Some(st) = state_of(e, bar) else {
+        return;
+    };
+    if container::each(e, bar).any(|i| i == item) {
+        return;
+    }
+    let joined = st.slots.borrow().get(&item).is_some_and(|s| s.made);
+    check(e, "menu bar", left(e, bar, item));
+    if unmade(&st, item) || joined {
+        let kept = e.list_remove(bar, Container::CONTENT_DATA.index, item);
+        check(e, "menu bar", kept.map(drop));
+        e.destroy(item);
+    }
+}
+
+/// Whether the bar made `item` and has not taken it in yet, which it does
+/// now, or never will.
+fn unmade(st: &BarState, item: ObjectId) -> bool {
+    let mut made = st.made.borrow_mut();
+    let at = made.iter().position(|i| *i == item);
+    at.map(|at| made.swap_remove(at)).is_some()
 }
 
 /// An item from the bar's `delegate`, or a plain `MenuBarItem` if that
@@ -490,7 +523,7 @@ pub(crate) fn join(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), Engi
         return Ok(());
     }
     let mut slot = Slot {
-        made: st.made.take() == Some(item),
+        made: unmade(&st, item),
         conns: Vec::new(),
         menu: None,
     };
