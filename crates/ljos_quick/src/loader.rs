@@ -176,6 +176,44 @@ pub struct LoaderRun {
     made_through: u64,
 }
 
+impl LoaderRun {
+    /// Takes out what is being made, which is not wanted any more.
+    fn unwanted(&mut self) -> Unwanted {
+        Unwanted {
+            job: self.job.take(),
+            half: self.incubating.take(),
+            making: self.making.take(),
+        }
+    }
+}
+
+/// What a loader was making when it was told to make something else, or
+/// nothing.
+struct Unwanted {
+    job: Option<CreationHandle>,
+    half: Option<ObjectId>,
+    making: Option<ObjectId>,
+}
+
+impl Unwanted {
+    /// Whoever asks may be called by what is being made. As in Qt, nothing
+    /// more of that is completed then; it goes once the creation has
+    /// returned.
+    fn call_off<K: Loads>(self, e: &Engine, me: ObjectId) {
+        if let Some(job) = self.job {
+            job.cancel();
+            if job.is_stepping() {
+                return;
+            }
+        } else if let Some(root) = self.making {
+            e.call_off(root);
+        }
+        if let Some(half) = self.half {
+            discard::<K>(e, me, half);
+        }
+    }
+}
+
 #[ljos_impl]
 impl Loader {
     #[ljos(signal)]
@@ -537,8 +575,8 @@ impl<K: Loads> Boundary for LoaderBoundary<K> {
             // What a running job makes is not wanted any more.
             let made_in = r.generation;
             r.generation += 1;
-            r.making = None;
-            let making = r.job.is_some() || report.seq <= r.made_through;
+            let unwanted = r.unwanted();
+            let making = unwanted.job.is_some() || report.seq <= r.made_through;
             let again = if making || !report.stopped_outside(me) {
                 Again::Counted
             } else if crate::input::filed_acting(e, report.seq) {
@@ -546,17 +584,12 @@ impl<K: Loads> Boundary for LoaderBoundary<K> {
             } else {
                 Again::Elsewhere { made_in }
             };
-            (r.job.take(), r.incubating.take(), again)
+            (unwanted, again)
         });
-        let Some((job, half_made, again)) = begun else {
+        let Some((unwanted, again)) = begun else {
             return;
         };
-        if let Some(job) = job {
-            job.cancel();
-        }
-        if let Some(half) = half_made {
-            discard::<K>(e, me, half);
-        }
+        unwanted.call_off::<K>(e, me);
         let old = e.read(me, K::ITEM).as_object();
         set::<K>(e, me, K::ITEM, Value::Null);
         drop_old::<K>(e, me, old);
@@ -810,29 +843,18 @@ fn reload<K: Loads>(e: &Engine, me: ObjectId, force: bool) {
             return None;
         }
         r.generation += 1;
-        r.making = None;
         r.origin = want.clone();
-        Some((
-            r.generation,
-            r.job.take(),
-            r.incubating.take(),
-            r.waiting.take(),
-        ))
+        Some((r.generation, r.unwanted(), r.waiting.take()))
     })
     .flatten();
-    let Some((generation, job, half_made, waiting)) = begun else {
+    let Some((generation, unwanted, waiting)) = begun else {
         return;
     };
     // This load is the one a fault's wait was for.
     if let Some((timer, ..)) = waiting {
         e.cancel_call(timer);
     }
-    if let Some(job) = job {
-        job.cancel();
-    }
-    if let Some(half) = half_made {
-        discard::<K>(e, me, half);
-    }
+    unwanted.call_off::<K>(e, me);
 
     let old = e.untrack(|| e.read(me, K::ITEM).as_object());
     if let Some(old) = old.filter(|o| e.is_alive(*o)) {
@@ -869,7 +891,7 @@ fn reload<K: Loads>(e: &Engine, me: ObjectId, force: bool) {
     // does not say it loads what it never will.
     let refused = match origin {
         Origin::Url(_) => e.past_making(me),
-        Origin::Component(c) => e.is_alive(c) && e.past_making(c),
+        Origin::Component(c) => e.is_alive(c) && e.component_let_go(c),
     };
     if refused {
         finish::<K>(e, me, generation, Err(EngineError::InvalidContext));

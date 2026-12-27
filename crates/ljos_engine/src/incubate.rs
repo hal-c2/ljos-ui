@@ -19,7 +19,6 @@
 //! time, charged to the boundary the parent is in. Nothing is scheduled
 //! once it is done.
 
-use alloc::borrow::ToOwned;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::String;
@@ -299,12 +298,12 @@ impl Engine {
 pub(crate) fn incubate_object(cx: &Cx, parent: Value, props: Value, mode: Value) -> Value {
     let e = cx.engine;
     if e.component_refuses(cx.this, Asked::Incubated) {
-        e.warn("QQmlComponent: Component is not ready".to_owned());
+        crate::qtqml::warn_not_ready(cx);
         return Value::Null;
     }
     let props = e.js_initial_values(&props);
     // As `createObject` asks it.
-    if e.past_making(cx.this) {
+    if e.component_let_go(cx.this) {
         e.warn(EngineError::InvalidContext.to_string());
         return Value::Null;
     }

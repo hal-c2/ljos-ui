@@ -2014,7 +2014,6 @@ impl Engine {
                 else {
                     continue;
                 };
-                self.inner.destruction_handlers.set(true);
                 self.connect_handler(inst, att, "destruction", h, id, Order::Own);
             }
             return;
@@ -3941,6 +3940,8 @@ enum Phase {
 struct HandleState {
     result: RefCell<Option<Result<ObjectId, EngineError>>>,
     cancelled: Cell<bool>,
+    /// See [`CreationHandle::is_stepping`].
+    stepping: Cell<bool>,
     /// Applied objects over all objects.
     progress: Cell<f64>,
     /// The root, from the moment it is allocated.
@@ -4002,6 +4003,14 @@ impl CreationHandle {
 
     pub fn is_cancelled(&self) -> bool {
         self.0.cancelled.get()
+    }
+
+    /// Whether a step of the job is running further up the stack: whoever
+    /// asks is called by what it makes. Called off now
+    /// ([`CreationHandle::cancel`]), it ends as that step returns, and
+    /// destroys what it made.
+    pub fn is_stepping(&self) -> bool {
+        self.0.stepping.get()
     }
 
     /// A resource fault (a full heap, a panic in native work) one of the
@@ -4265,9 +4274,11 @@ impl CreationJob {
         // whoever waits on it is told; the panic then goes on to whoever
         // runs the job (the scheduler reports it to the job's owner).
         let faults = e.resource_faults_seen();
+        self.handle.0.stepping.set(true);
         let run = crate::unwind::catch_unwind(crate::unwind::AssertUnwindSafe(|| {
             e.not_script_time(|| self.run(&e, check))
         }));
+        self.handle.0.stepping.set(false);
         // Steps run one at a time, so what was met in between is this
         // job's; told before whoever waits is.
         if let Some(f) = e.resource_fault_since(faults, self.handle.0.root.get()) {
@@ -4418,10 +4429,12 @@ impl CreationJob {
                                 self.record.as_ref().is_some_and(Request::remade_as_script);
                             e.reload_assign(&cr, root, scripted);
                             self.phase = Phase::Making(sliced::Making::new(
+                                &e,
                                 cr,
                                 root,
                                 core::mem::take(&mut req.props),
                                 core::mem::take(&mut req.how),
+                                Some(self.handle.clone()),
                             ));
                         }
                         Err(err) => {
@@ -4439,7 +4452,17 @@ impl CreationJob {
                         e.destroy_now(root);
                         return self.finish(Some(&e), Err(EngineError::DeadObject(root)));
                     }
-                    if let Some(r) = m.step(&e, check) {
+                    let ended = m.step(&e, check);
+                    if self.handle.is_cancelled() {
+                        // By what it made, just now.
+                        self.phase = Phase::Making(m);
+                        continue;
+                    }
+                    if let Some(r) = ended {
+                        if m.ended_early() {
+                            e.destroy_now(root);
+                            return self.finish(Some(&e), Err(EngineError::DeadObject(root)));
+                        }
                         return self.finish(Some(&e), r);
                     }
                     if let Some(p) = m.progress() {

@@ -422,7 +422,7 @@ impl Engine {
                 template: None,
             } => {
                 if self.is_alive(*component) {
-                    self.past_making(*component)
+                    self.component_let_go(*component)
                 } else {
                     written.is_some_and(|c| self.context_let_go(c))
                 }
@@ -490,11 +490,10 @@ impl Engine {
                     .graph()
                     .binding_evaluating()
                     .then(|| self.own_queue(self.changes_so_far()));
-                let mut making = sliced::Making::new(cr, root, props, how);
+                let mut making = sliced::Making::new(self, cr, root, props, how, None);
                 loop {
                     if let Some(r) = making.step(self, &|| false) {
-                        let withheld = making.withheld();
-                        return r.map(|root| (root, Settled { withheld }));
+                        return r.map(|root| (root, making.settled()));
                     }
                 }
             }));

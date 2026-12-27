@@ -195,9 +195,11 @@ pub(crate) struct Inner {
     pub(crate) script_made_listeners: RefCell<Vec<IncubatedListener>>,
     /// Each with the type of attached object it is for, if only one.
     pub(crate) attached_listeners: RefCell<Vec<(Option<&'static TypeKey>, AttachedListener)>>,
-    /// Set by the first `Component.onDestruction` handler, so destroying
+    /// Set by the first handler of a `Component.destruction`, so destroying
     /// objects costs nothing extra in an engine that has none.
     pub(crate) destruction_handlers: Cell<bool>,
+    /// See [`Engine::count_going`].
+    goings: Cell<u32>,
     /// Counts the objects that got another owner: what a handler of a tree
     /// that goes gave away meanwhile is looked for only when one did.
     pub(crate) owners_changed: Cell<u64>,
@@ -440,6 +442,7 @@ impl Engine {
             script_made_listeners: RefCell::new(Vec::new()),
             attached_listeners: RefCell::new(Vec::new()),
             destruction_handlers: Cell::new(false),
+            goings: Cell::new(0),
             owners_changed: Cell::new(0),
             list_holders: RefCell::new(None),
             listed_away: Default::default(),
@@ -4340,12 +4343,84 @@ impl Engine {
             .is_none_or(|h| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD))
     }
 
-    /// Keeps the `Component.onDestruction` of `obj` itself from running, or
-    /// lets it run again: an object that is not complete yet goes without
-    /// a word. What it owns is not affected.
-    pub(crate) fn hush_destruction(&self, obj: ObjectId, hushed: bool) {
-        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(obj) {
-            h.flags.set(ObjectFlags::DESTRUCTION_HUSHED, hushed);
+    /// Keeps the `Component.onDestruction` of each of `objs` from running,
+    /// or lets it run again: an object that is not complete yet goes
+    /// without a word. What it owns is not affected.
+    pub(crate) fn hush_destruction(&self, objs: impl Iterator<Item = ObjectId>, hushed: bool) {
+        let mut store = self.inner.store.borrow_mut();
+        for obj in objs {
+            if let Some(h) = store.objects.get_mut(obj) {
+                h.flags.set(ObjectFlags::DESTRUCTION_HUSHED, hushed);
+            }
+        }
+    }
+
+    /// `obj`, hushed until now ([`Engine::hush_destruction`]), hears that it
+    /// is complete, so it is to hear that it goes. Where the tree it is in
+    /// was told that already, it was passed over: whoever deletes the tree
+    /// tells it, as it does what was put there since ([`Store::is_late`]).
+    pub(crate) fn hear_destruction(&self, obj: ObjectId) {
+        let mut store = self.inner.store.borrow_mut();
+        let Some(h) = store.objects.get_mut(obj) else {
+            return;
+        };
+        if !h.flags.contains(ObjectFlags::DESTRUCTION_HUSHED) {
+            return;
+        }
+        let told = h.flags.contains(ObjectFlags::DESTRUCTION_TOLD);
+        h.flags
+            .remove(ObjectFlags::DESTRUCTION_HUSHED | ObjectFlags::DESTRUCTION_TOLD);
+        if told {
+            for (_, a) in h.attached.clone() {
+                if let Some(a) = store.objects.get_mut(a) {
+                    a.flags.remove(ObjectFlags::DESTRUCTION_TOLD);
+                }
+            }
+        }
+    }
+
+    /// Whether anything of the program has asked to hear that an object
+    /// goes (`Component.onDestruction`).
+    pub(crate) fn hears_destruction(&self) -> bool {
+        self.inner.destruction_handlers.get()
+    }
+
+    /// Calls off the creation of `root`, which is running further up the
+    /// stack: something it makes let go of it (an item that turns off the
+    /// `Loader` that is loading it). Nothing more of it hears that it is
+    /// complete, and only what has heard that is told that it goes. The
+    /// creation still returns `root`, for whoever asked for it to destroy.
+    pub fn call_off(&self, root: ObjectId) {
+        if let Some(h) = self.inner.store.borrow_mut().objects.get_mut(root) {
+            h.flags |= ObjectFlags::CALLED_OFF;
+            self.count_going();
+        }
+    }
+
+    /// A creation was called off or a tree was told that it goes, which a
+    /// creation that is running looks for only once this has counted one.
+    pub(crate) fn count_going(&self) {
+        self.inner
+            .goings
+            .set(self.inner.goings.get().wrapping_add(1));
+    }
+
+    pub(crate) fn goings(&self) -> u32 {
+        self.inner.goings.get()
+    }
+
+    /// Whether the creation of `root` is to make nothing more: it was
+    /// called off or, for one made in slices (`sliced`), its tree was told
+    /// that it goes, as in Qt. One made at once is asked for by somebody
+    /// who waits for all of it, and goes on.
+    pub(crate) fn creation_let_go(&self, root: ObjectId, sliced: bool) -> bool {
+        let store = self.inner.store.borrow();
+        match store.objects.get(root) {
+            Some(h) => {
+                h.flags.contains(ObjectFlags::CALLED_OFF)
+                    || sliced && h.flags.contains(ObjectFlags::DESTRUCTION_TOLD)
+            }
+            None => sliced,
         }
     }
 
@@ -4878,6 +4953,17 @@ impl Engine {
             None => return true,
         };
         root.is_some_and(|r| self.past_making(r))
+    }
+
+    /// Whether `component` makes nothing any more: it is gone or was told
+    /// it is going, or the tree it is written in was, though another owner
+    /// keeps the component itself. A component that `Qt.createComponent`
+    /// made is written where the script is that asked for it.
+    pub fn component_let_go(&self, component: ObjectId) -> bool {
+        self.past_making(component)
+            || self
+                .context_of(component)
+                .is_some_and(|c| self.context_let_go(c))
     }
 
     pub fn set_context_object(&self, ctx: ContextId, obj: Option<ObjectId>) {

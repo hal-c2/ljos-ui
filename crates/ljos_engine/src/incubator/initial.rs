@@ -148,11 +148,15 @@ pub(crate) enum Told {
 }
 
 /// What became of the initial properties as a whole.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 #[must_use]
 pub struct Settled {
-    /// The object is not to be given back ([`Verdict::Withhold`]).
+    /// The object is complete and not to be given back: whoever asked for
+    /// it destroys it ([`Verdict::Withhold`], or for [`Settled::unset`]).
     pub withheld: bool,
+    /// The required properties a `createObject` left unset
+    /// ([`EngineError::RequiredNotSet`]).
+    pub unset: Option<Box<EngineError>>,
 }
 
 /// What becomes of the initial property `v` that leads to `target`.

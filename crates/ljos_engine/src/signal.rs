@@ -296,6 +296,12 @@ impl Engine {
                 .objects
                 .get(obj)
                 .ok_or_else(|| EngineError::dead(obj))?;
+            // Whoever connects, a handler in a document or a script's
+            // `Component.destruction.connect`: from here on what goes is
+            // told.
+            if crate::qtqml::is_destruction(&h.meta, signal) {
+                self.inner.destruction_handlers.set(true);
+            }
             match h.meta.signal(signal) {
                 Some(_) => h.meta.notifies(signal),
                 None if signal == SignalIndex::DESTROYED => None,
