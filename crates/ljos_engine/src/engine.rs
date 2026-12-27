@@ -66,6 +66,18 @@ use crate::value::Value;
 /// A binding's evaluator; `None` keeps the old value (it threw).
 pub(crate) type BindingFn = Box<dyn FnMut(&Engine) -> Option<Value>>;
 
+/// Which of a property's layers something is given to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Onto {
+    /// The one a script's write goes to: a state's or a `Binding`'s, while
+    /// one holds the property.
+    Written,
+    /// The property's own, under all of those: what its file gives it. A
+    /// file that is edited while a state is on changes what comes back once
+    /// the state is left.
+    Own,
+}
+
 /// Which values of a binding no interceptor sees.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Free {
@@ -2690,7 +2702,10 @@ impl Engine {
         if matches!(how, WriteKind::Imperative | WriteKind::Initial)
             && self.takes_back(obj, prop, &v)
         {
-            return self.reset_impl(obj, prop, internal);
+            return match how {
+                WriteKind::Initial => self.reset_own(obj, prop, internal),
+                _ => self.reset_impl(obj, prop, internal),
+            };
         }
         // An object of a group's type given to a group that is given whole:
         // `palette: Palette {}` follows it, as a group given in QML does.
@@ -3328,7 +3343,8 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         let mut f = f;
-        self.bind_free(obj, prop, move |e| Some(f(e)), false, Free::Never, By::Type)
+        let f = move |e: &Engine| Some(f(e));
+        self.bind_free(obj, prop, f, false, Free::Never, (By::Type, Onto::Written))
     }
 
     /// [`Engine::bind`] for what a native type gives a property it was not
@@ -3356,7 +3372,8 @@ impl Engine {
             self.provenance(obj, prop),
             Some(Provenance::Default | Provenance::Animated | Provenance::Host) | None
         ) {
-            self.bind_free(obj, prop, move |e| Some(f(e)), false, Free::Never, By::Type)?;
+            let f = move |e: &Engine| Some(f(e));
+            self.bind_free(obj, prop, f, false, Free::Never, (By::Type, Onto::Written))?;
         }
         Ok(())
     }
@@ -3370,11 +3387,13 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         let mut f = f;
-        self.bind_free(obj, prop, move |e| Some(f(e)), true, Free::First, By::Type)
+        let f = move |e: &Engine| Some(f(e));
+        self.bind_free(obj, prop, f, true, Free::First, (By::Type, Onto::Written))
     }
 
-    /// [`Engine::bind_initial`] for a binding that can fail (a JS
-    /// exception): `None` keeps the property's last value, as Qt does.
+    /// [`Engine::bind_initial`] for a binding a file gives, on the
+    /// property's own layer ([`Onto::Own`]). It can fail (a JS exception):
+    /// `None` keeps the property's last value, as Qt does.
     pub(crate) fn bind_fallible(
         &self,
         obj: ObjectId,
@@ -3383,7 +3402,7 @@ impl Engine {
     ) -> Result<(), EngineError> {
         // The binding the creator installs gives the property its first
         // value, which no interceptor animates.
-        self.bind_free(obj, prop, f, true, Free::First, By::Author)
+        self.bind_free(obj, prop, f, true, Free::First, (By::Author, Onto::Own))
     }
 
     /// [`Engine::bind_fallible`] that checks the property is writable
@@ -3394,7 +3413,14 @@ impl Engine {
         prop: PropIndex,
         f: impl FnMut(&Engine) -> Option<Value> + 'static,
     ) -> Result<(), EngineError> {
-        self.bind_free(obj, prop, f, false, Free::Never, By::Author)
+        self.bind_free(
+            obj,
+            prop,
+            f,
+            false,
+            Free::Never,
+            (By::Author, Onto::Written),
+        )
     }
 
     /// [`Engine::bind`] for a value native code computes (a size that
@@ -3408,14 +3434,8 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         let mut f = f;
-        self.bind_free(
-            obj,
-            prop,
-            move |e| Some(f(e)),
-            false,
-            Free::Always,
-            By::Type,
-        )
+        let f = move |e: &Engine| Some(f(e));
+        self.bind_free(obj, prop, f, false, Free::Always, (By::Type, Onto::Written))
     }
 
     /// [`Engine::bind_computed`] of what the property's type makes it
@@ -3448,11 +3468,11 @@ impl Engine {
         f: impl FnMut(&Engine) -> Option<Value> + 'static,
         internal: bool,
         free: Free,
-        by: By,
+        given: (By, Onto),
     ) -> Result<(), EngineError> {
         // There is a copy of this per closure, so all it does is to say how
         // to box it.
-        self.install_unboxed(obj, prop, &mut Unboxed(Some(f)), internal, free, by)
+        self.install_unboxed(obj, prop, &mut Unboxed(Some(f)), internal, free, given)
     }
 
     fn install_unboxed(
@@ -3462,15 +3482,15 @@ impl Engine {
         f: &mut dyn ToBox,
         internal: bool,
         free: Free,
-        by: By,
+        given: (By, Onto),
     ) -> Result<(), EngineError> {
         let to = self.redirect(obj, prop);
         if to != (obj, prop) {
             let f = self.traced_as_alias(obj, prop, to, f.alone());
             let f = &mut Unboxed(Some(f));
-            return self.bind_redirected((obj, prop), to, f, internal, free, by);
+            return self.bind_redirected((obj, prop), to, f, internal, free, given);
         }
-        self.bind_redirected((obj, prop), to, f, internal, free, by)
+        self.bind_redirected((obj, prop), to, f, internal, free, given)
     }
 
     fn bind_redirected(
@@ -3480,11 +3500,11 @@ impl Engine {
         f: &mut dyn ToBox,
         internal: bool,
         free: Free,
-        by: By,
+        (by, onto): (By, Onto),
     ) -> Result<(), EngineError> {
         if let Some(target) = self.alias_member(obj, prop) {
             return self
-                .bind_member(target, f.alone(), internal, free)
+                .bind_member(target, f.alone(), internal, free, onto)
                 .map_err(|e| self.told_of_alias(obj, prop, e));
         }
         let (obj, prop) = to;
@@ -3492,10 +3512,21 @@ impl Engine {
         if matches!(ty, TypeTag::List(_)) && self.list_appends_through_hook(obj, prop) {
             return self.bind_list(obj, prop, f.alone());
         }
+        let g = &self.inner.graph;
+        // Under a state's value it first runs when the state is left, and
+        // that change is one a `Behavior` animates.
+        let waits = onto == Onto::Own && g.written_override(n).is_some();
+        let free = if waits && free == Free::First {
+            Free::Never
+        } else {
+            free
+        };
         let f = f.within(self.wrapped(obj, prop, ty, last, free));
-        match by {
-            By::Author => self.inner.graph.bind_boxed(n, f)?,
-            By::Type => self.inner.graph.bind_made_boxed(n, f)?,
+        match (by, onto) {
+            (By::Author, Onto::Written) => g.bind_boxed(n, f)?,
+            (By::Author, Onto::Own) => g.bind_base(n, f)?,
+            (By::Type, Onto::Written) => g.bind_made_boxed(n, f)?,
+            (By::Type, Onto::Own) => g.bind_base_made(n, f)?,
         }
         self.binding_installed(n, obj, prop)?;
         self.tell_given(obj, prop);
@@ -3905,6 +3936,30 @@ impl Engine {
         node.is_some_and(|n| self.inner.graph.base_provenance(n) == Some(Provenance::Bound))
     }
 
+    /// [`Engine::provenance`] of the property's own layer, whatever is over
+    /// it. What it only follows, nobody gave it.
+    pub(crate) fn own_provenance(&self, obj: ObjectId, prop: PropIndex) -> Option<Provenance> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let g = &self.inner.graph;
+        match self.node_if_any(obj, prop) {
+            Some(n) if g.override_count(n) > 0 => match self.own_is_following(obj, prop) {
+                true => Some(Provenance::Default),
+                false => g.base_provenance(n),
+            },
+            _ => self.provenance(obj, prop),
+        }
+    }
+
+    /// [`Engine::is_following`] of the property's own layer, whatever is
+    /// over it.
+    pub(crate) fn own_is_following(&self, obj: ObjectId, prop: PropIndex) -> bool {
+        let (obj, prop) = self.redirect(obj, prop);
+        self.base_is_bound(obj, prop)
+            && self
+                .node_if_any(obj, prop)
+                .is_some_and(|n| self.inner.graph.is_base_following(n))
+    }
+
     /// The value `prop` was given under the covers on it
     /// ([`Engine::push_cover`]), unseen until they come off; `None` when
     /// nothing covers it, or it is bound there (a covered binding does not
@@ -4100,6 +4155,7 @@ impl Engine {
         let g = &self.inner.graph;
         g.batch(|| {
             g.remove_override(n, id, mode)?;
+            self.take_back_uncovered(obj, prop, n)?;
             self.sync_field(obj, prop, n);
             Ok(())
         })
@@ -4122,6 +4178,7 @@ impl Engine {
         g.batch(|| {
             let left = g.let_go_override(n, id, mode)?;
             self.members_let_go((obj, prop), id, left);
+            self.take_back_uncovered(obj, prop, n)?;
             self.sync_field(obj, prop, n);
             Ok(())
         })

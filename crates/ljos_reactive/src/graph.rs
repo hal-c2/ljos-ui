@@ -2709,6 +2709,7 @@ impl<V: Clone + 'static> Graph<V> {
                     } else {
                         dropped = core::mem::replace(&mut p.base.content, Content::Value(Some(v)));
                         p.base.provenance = Provenance::Assigned;
+                        p.base.from = BoundBy::Author;
                     }
                 }
                 WriteKind::Animation | WriteKind::Host => {
@@ -2872,6 +2873,38 @@ impl<V: Clone + 'static> Graph<V> {
         Ok(())
     }
 
+    /// [`Graph::reset`] of the property's own base layer, whatever override
+    /// is over it: `v` shows once that is gone.
+    pub fn reset_base(&self, n: NodeId, v: V) -> Result<(), ReactiveError> {
+        let dropped = {
+            let mut g = self.inner.borrow_mut();
+            let i = &mut *g;
+            let was = provenance_in(i, n);
+            let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
+            let Kind::Property(p) = &mut node.kind else {
+                return Err(ReactiveError::NotAProperty(n));
+            };
+            if p.overrides.is_empty() {
+                None
+            } else {
+                p.base.provenance = Provenance::Default;
+                p.base.from = BoundBy::Author;
+                let kept = Content::Value(Some(v.clone()));
+                let old = core::mem::replace(&mut p.base.content, kept);
+                // A cover shows its value, not its provenance.
+                i.tell_if_set(n, was);
+                Some(old)
+            }
+        };
+        match dropped {
+            // Outside the borrow: dropping a binding may run the embedder's
+            // code.
+            Some(old) => drop(old),
+            None => self.reset(n, v)?,
+        }
+        Ok(())
+    }
+
     /// Changes the value of a plain property where it sits, and notifies as
     /// a write does. What it is for: a value that is costly to copy (a long
     /// list) and changes a little (one more item); [`Graph::write`] needs
@@ -3021,7 +3054,7 @@ impl<V: Clone + 'static> Graph<V> {
 
     /// [`Graph::bind`] of a closure in its box already.
     pub fn bind_boxed(&self, n: NodeId, f: BindingFn<V>) -> Result<(), ReactiveError> {
-        self.bind_from(n, f, BoundBy::Author)
+        self.bind_layer(n, f, BoundBy::Author, false)
     }
 
     /// [`Graph::bind`] of what a type works out for a property of its own
@@ -3039,10 +3072,29 @@ impl<V: Clone + 'static> Graph<V> {
 
     /// [`Graph::bind_made`] of a closure in its box already.
     pub fn bind_made_boxed(&self, n: NodeId, f: BindingFn<V>) -> Result<(), ReactiveError> {
-        self.bind_from(n, f, BoundBy::Type)
+        self.bind_layer(n, f, BoundBy::Type, false)
     }
 
-    fn bind_from(&self, n: NodeId, f: BindingFn<V>, from: BoundBy) -> Result<(), ReactiveError> {
+    /// [`Graph::bind`] on the property's own base layer, whatever override
+    /// is over it: what a [`WriteKind::Initial`] write is to a value. Under
+    /// an override it shows, and first runs, once that is gone.
+    pub fn bind_base(&self, n: NodeId, f: BindingFn<V>) -> Result<(), ReactiveError> {
+        self.bind_layer(n, f, BoundBy::Author, true)
+    }
+
+    /// [`Graph::bind_made`] on the property's own base layer, as
+    /// [`Graph::bind_base`] is.
+    pub fn bind_base_made(&self, n: NodeId, f: BindingFn<V>) -> Result<(), ReactiveError> {
+        self.bind_layer(n, f, BoundBy::Type, true)
+    }
+
+    fn bind_layer(
+        &self,
+        n: NodeId,
+        f: BindingFn<V>,
+        from: BoundBy,
+        base: bool,
+    ) -> Result<(), ReactiveError> {
         let dropped = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
@@ -3051,8 +3103,14 @@ impl<V: Clone + 'static> Graph<V> {
             let Kind::Property(p) = &mut node.kind else {
                 return Err(ReactiveError::NotAProperty(n));
             };
-            p.animated = false;
-            let (at, covered) = (p.written_at(), p.is_covered());
+            let (at, covered) = match base {
+                true => (None, !p.overrides.is_empty()),
+                false => (p.written_at(), p.is_covered()),
+            };
+            // An animation over an override is not the base's to end.
+            if !base || !covered {
+                p.animated = false;
+            }
             if let Some(idx) = at {
                 p.overrides[idx].given_over(node.value.as_ref());
             }
@@ -3066,6 +3124,7 @@ impl<V: Clone + 'static> Graph<V> {
             i.tell_if_set(n, was);
             dropped
         };
+        // Outside the borrow: dropping a binding may run the embedder's code.
         drop(dropped);
         self.flush_if_idle();
         Ok(())
@@ -3862,6 +3921,29 @@ impl<V: Clone + 'static> Graph<V> {
             Some(_) => Err(ReactiveError::NotAProperty(n)),
             None => Err(ReactiveError::DeadNode(n)),
         }
+    }
+
+    /// [`Graph::mark_following`] for the binding on the property's own base
+    /// layer ([`Graph::bind_base_made`]).
+    pub fn mark_base_following(&self, n: NodeId) -> Result<(), ReactiveError> {
+        let mut i = self.inner.borrow_mut();
+        match i.nodes.get_mut(n).map(|node| &mut node.kind) {
+            Some(Kind::Property(p)) => {
+                p.base.from = BoundBy::Following;
+                Ok(())
+            }
+            Some(_) => Err(ReactiveError::NotAProperty(n)),
+            None => Err(ReactiveError::DeadNode(n)),
+        }
+    }
+
+    /// [`Graph::is_following`] of the binding on the property's own base
+    /// layer, whatever override is over it.
+    pub fn is_base_following(&self, n: NodeId) -> bool {
+        matches!(
+            self.inner.borrow().nodes.get(n).map(|node| &node.kind),
+            Some(Kind::Property(p)) if p.base.from == BoundBy::Following
+        )
     }
 
     /// Whether the property's binding is one [`Graph::mark_following`] says

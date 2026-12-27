@@ -17,7 +17,7 @@ use core::cell::RefCell;
 use crate::WriteKind;
 use crate::atom::Atom;
 use crate::describe::member_type;
-use crate::engine::{BindingFn, Engine, Free};
+use crate::engine::{BindingFn, Engine, Free, Onto};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::incubator::value_members::{Give, ValueMembers};
@@ -153,19 +153,50 @@ impl Engine {
         Ok(p.ty.clone())
     }
 
-    /// The value of `obj`'s `prop` as it is now with its member `member`
-    /// set to `v`.
+    /// The value the layer `onto` of `obj`'s `prop` has now, with its
+    /// member `member` set to `v`.
     fn with_member_of(
         &self,
         obj: ObjectId,
         prop: PropIndex,
         member: &str,
         v: &Value,
+        onto: Onto,
     ) -> Result<Value, EngineError> {
         let ty = self.check_member(obj, prop, member)?;
         let v = self.plain_member(&ty, member, v);
-        let whole = self.value_written_on(obj, prop);
+        let whole = self.value_onto(obj, prop, onto);
         Ok(whole.given_member(&ty, member, &v)?)
+    }
+
+    fn value_onto(&self, obj: ObjectId, prop: PropIndex, onto: Onto) -> Value {
+        match onto {
+            Onto::Written => self.value_written_on(obj, prop),
+            Onto::Own => self.own_value(obj, prop),
+        }
+    }
+
+    /// The value the file has given `obj`'s `prop`, whatever a state holds
+    /// over it: what a member the file gives now is put in.
+    pub(crate) fn own_value(&self, obj: ObjectId, prop: PropIndex) -> Value {
+        let (obj, prop) = self.redirect(obj, prop);
+        let g = &self.inner.graph;
+        let under = self
+            .node_if_any(obj, prop)
+            .filter(|n| g.override_count(*n) > 0)
+            .and_then(|n| {
+                // A binding does not run under an override: what it gave
+                // last, or would give, is all there is to say of it.
+                let bound = self.members_under(obj, prop);
+                let stands = bound.and_then(|members| members.borrow().stands());
+                let stands = stands.map(GivenMembers::into_value);
+                stands.or_else(|| g.base_value(n)).or_else(|| {
+                    let reset = self.reset_of(obj, prop)?;
+                    self.own_is_following(obj, prop)
+                        .then(|| self.untrack(|| self.reset_value(obj, prop, reset)))
+                })
+            });
+        under.unwrap_or_else(|| self.untrack(|| self.read(obj, prop)))
     }
 
     /// The value of `obj`'s `prop` that a write of one member changes:
@@ -225,13 +256,14 @@ impl Engine {
             _ => None,
         };
         let v = cut.as_ref().unwrap_or(v);
-        let members = match how {
-            WriteKind::Imperative => self.members_bound(to, tp),
-            WriteKind::Initial => self.own_members_bound(to, tp),
-            _ => None,
+        // What a file gives is the property's own, under a state's value.
+        let (members, onto) = match how {
+            WriteKind::Imperative => (self.members_bound(to, tp), Onto::Written),
+            WriteKind::Initial => (self.members_under(to, tp), Onto::Own),
+            _ => (None, Onto::Written),
         };
         let Some(members) = members else {
-            let whole = self.with_member_of(to, tp, &member, v)?;
+            let whole = self.with_member_of(to, tp, &member, v, onto)?;
             return self.write_impl(to, tp, whole, how, internal);
         };
         let ty = self.check_member(to, tp, &member)?;
@@ -247,7 +279,7 @@ impl Engine {
             if let Some(whole) = settled {
                 return self.write_impl(to, tp, whole, how, internal);
             }
-            return self.bind_members(to, tp, members, internal, Free::First);
+            return self.bind_members(to, tp, members, internal, Free::First, onto);
         }
         if self.in_members_run(to, tp, &members) {
             self.check_given(to, tp, internal)?;
@@ -266,7 +298,7 @@ impl Engine {
         // What the change sets off waits until the others are bound again:
         // a handler may give the property something else, which stays.
         self.batch(|| {
-            let whole = self.with_member_of(to, tp, &member, &v)?;
+            let whole = self.with_member_of(to, tp, &member, &v, onto)?;
             self.write_impl(to, tp, whole.clone(), how, internal)?;
             {
                 let mut m = members.borrow_mut();
@@ -276,7 +308,7 @@ impl Engine {
                     return Ok(());
                 }
             }
-            self.bind_members(to, tp, members, internal, Free::Never)
+            self.bind_members(to, tp, members, internal, Free::Never, onto)
         })
     }
 
@@ -287,10 +319,14 @@ impl Engine {
         f: BindingFn,
         internal: bool,
         free: Free,
+        onto: Onto,
     ) -> Result<(), EngineError> {
         let ty = self.check_member(to, tp, &member)?;
         let give = Give::Fn(Rc::new(RefCell::new(f)));
-        let bound = self.members_bound(to, tp);
+        let bound = match onto {
+            Onto::Written => self.members_bound(to, tp),
+            Onto::Own => self.members_under(to, tp),
+        };
         if let Some(members) = &bound
             && self.in_members_run(to, tp, members)
         {
@@ -298,16 +334,16 @@ impl Engine {
             return self.follow_in_run(to, tp, members, &member, give);
         }
         let members = bound.unwrap_or_else(|| {
-            let now = self.value_written_on(to, tp);
+            let now = self.value_onto(to, tp, onto);
             Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
         });
         members.borrow_mut().follow(&member, give);
-        self.bind_members(to, tp, members, internal, free)
+        self.bind_members(to, tp, members, internal, free, onto)
     }
 
     /// Whether `obj`'s `prop` may be given a member, where what is given
     /// goes into a binding that is there already.
-    fn check_given(
+    pub(crate) fn check_given(
         &self,
         obj: ObjectId,
         prop: PropIndex,
