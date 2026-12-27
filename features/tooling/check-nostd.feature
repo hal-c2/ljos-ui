@@ -71,6 +71,12 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine, the 
       riscv32imac-unknown-none-elf
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
+    # A target of the scenario's own: one that checkouts share is swept of
+    # old builds first, and the sweep asks this cargo where they are.
+    And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
+    # A linked worktree's task adds the checkout's name to what clippy is given,
+    # unless this is set already.
+    And the author's environment has "RUSTC_WORKSPACE_WRAPPER" set to ""
 
   Scenario: The IR, the reactive graph, the runtime, localisation, the engine, the renderer and baked glyphs are built and linted without std for a bare-metal target
     When the author runs "mise-tasks/check/nostd"

@@ -83,6 +83,9 @@ Feature: Checking that Ljós still builds for iOS, from any machine
       aarch64-apple-ios-sim
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
+    # A target of the scenario's own: one that checkouts share is swept of
+    # old builds first, and the sweep asks this cargo where they are.
+    And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
 
   # `true`, a program that makes nothing, is the C compiler off a Mac, and
   # an empty folder its SDK, so nothing asks for Xcode's `xcrun`.
