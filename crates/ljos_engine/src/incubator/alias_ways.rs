@@ -650,12 +650,29 @@ impl Engine {
     }
 
     /// The value the property that the alias `prop` of `obj` leads to has
-    /// until its binding runs, if that has yet to.
+    /// until its binding runs, if that has yet to: as the alias reads it,
+    /// so the member where it leads to one (`property alias px: leaf.p.x`).
     fn before_its_binding(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
-        let (on, prop) = self.redirect(obj, prop);
-        let n = self.inner.store.borrow().objects.get(on)?.node(prop)?;
+        let mut cur = (obj, prop);
+        let mut members = Vec::new();
+        for _ in 0..MOST {
+            let Some(AliasTarget {
+                object,
+                prop: Some(p),
+                member,
+            }) = self.alias_target(cur.0, cur.1)
+            else {
+                break;
+            };
+            members.extend(member);
+            cur = (object, p);
+        }
+        let n = self.inner.store.borrow().objects.get(cur.0)?.node(cur.1)?;
         let g = &self.inner.graph;
-        g.binding_due(n).then(|| g.peek(n)).flatten()
+        let whole = g.binding_due(n).then(|| g.peek(n)).flatten()?;
+        // The alias next to the property names the outermost member.
+        let member = |v: Value, m: &Atom| v.member(m).unwrap_or_default();
+        Some(members.iter().rev().fold(whole, member))
     }
 
     /// Notes that the layer `id`, put on `prop` of `obj`, is on `on`.
