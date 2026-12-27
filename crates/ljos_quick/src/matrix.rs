@@ -198,6 +198,8 @@ fn times(rows: &[f64; 16], by: &Value) -> Value {
             let Vector4d { x, y, z, w } = **v;
             vector4d(transform(rows, [x.into(), y.into(), z.into(), w.into()]))
         }
+        // Qt 6.11: an array is a vector4d there, one that is all zeros.
+        Value::List(_) => vector4d([0.0; 4]),
         // Qt 6.11: whatever is none of these is a number, NaN if need be.
         _ => {
             let by = by.to_number();
@@ -232,8 +234,14 @@ fn first(args: &[Value]) -> Result<&Value, String> {
     args.first().ok_or_else(|| INSUFFICIENT.into())
 }
 
-/// The matrix a property would make of the argument.
+/// The matrix a method makes of the argument: what a property would, and the
+/// identity of more.
+// Qt 6.11: `undefined`, a function, a date and a RegExp are the identity to
+// a method, where a property refuses them.
 fn matrix_argument(v: &Value) -> Result<[f64; 16], String> {
+    if matches!(v, Value::Undefined | Value::Js(_)) {
+        return Ok(IDENTITY);
+    }
     let made = matrix_of(v).or_else(|| matrix_of(&MATRIX.coerce(v)?));
     made.ok_or_else(|| INCOMPATIBLE.into())
 }
@@ -276,6 +284,14 @@ impl CustomType for Matrix4x4Type {
             "mapRect",
             "fuzzyEquals",
         ]
+    }
+
+    fn argument_type(&self, method: &str, i: usize) -> Option<&'static str> {
+        match (method, i) {
+            ("plus" | "minus" | "fuzzyEquals", 0) => Some("matrix4x4"),
+            ("fuzzyEquals", 1) => Some("real"),
+            _ => None,
+        }
     }
 
     fn default_fields(&self) -> Vec<Value> {
@@ -367,10 +383,13 @@ impl CustomType for Matrix4x4Type {
                     None | Some(Value::Undefined) => 0.00001,
                     Some(n) => n.to_number().abs(),
                 };
+                // Qt 6.11: within NaN, all are equal.
                 Value::Bool(
-                    rows.iter()
-                        .zip(&other)
-                        .all(|(a, b)| (a - b).abs() <= within),
+                    within.is_nan()
+                        || rows
+                            .iter()
+                            .zip(&other)
+                            .all(|(a, b)| (a - b).abs() <= within),
                 )
             }
             _ => return Err(format!("{method} is not a function")),
@@ -409,13 +428,13 @@ impl CustomType for Matrix4x4Type {
         }
     }
 
-    // Qt 6.11: a member that is not there, or is a bool, stays the
-    // identity's; any other is its number.
+    // Qt 6.11: a member that is not there, or is a url, stays the
+    // identity's; any other is its number, NaN if need be.
     fn from_fields(&self, field: &dyn Fn(&str) -> Value) -> Option<Value> {
         let mut rows = IDENTITY;
         for (to, member) in rows.iter_mut().zip(M) {
             match field(member.name) {
-                Value::Undefined | Value::Bool(_) => {}
+                Value::Undefined | Value::Url(_) => {}
                 n => *to = n.to_number(),
             }
         }

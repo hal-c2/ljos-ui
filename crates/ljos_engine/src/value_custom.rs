@@ -116,6 +116,13 @@ pub trait CustomType: Send + Sync + 'static {
         fields[i] = ty.coerce(to).ok()?;
         Some(CustomValue { ty: v.ty, fields })
     }
+    /// The type argument `i` of the method `method` is read as, so that
+    /// [`CustomType::call`] is given what that makes of a script's object
+    /// (`{m11: 5}` for a matrix). `None`, or a value the type refuses, and
+    /// it is given the argument as it is.
+    fn argument_type(&self, _method: &str, _i: usize) -> Option<&'static str> {
+        None
+    }
     /// The method `method` of `v`, called with `args`; an error is thrown
     /// to the script.
     fn call(&self, _v: &CustomValue, method: &str, _args: &[Value]) -> Result<Value, String> {
@@ -418,19 +425,21 @@ impl crate::Engine {
             let engine = engine_of(&w)?;
             let v = engine.custom_arg(scope, args.first())?;
             let method = args.get(1).map(|m| scope.display(m)).unwrap_or_default();
-            let given: Vec<Value> = match args.get(2) {
-                Some(JsValue::Array(items)) => items
-                    .iter()
-                    .map(|a| engine.custom_member_arg(scope, Some(a)))
-                    .collect(),
-                Some(JsValue::Handle(r)) if r.is_array() => scope
-                    .array_items(r)
-                    .unwrap_or_default()
-                    .iter()
-                    .map(|a| engine.custom_member_arg(scope, Some(a)))
-                    .collect(),
+            let given = match args.get(2) {
+                Some(JsValue::Array(items)) => items.clone(),
+                Some(JsValue::Handle(r)) if r.is_array() => {
+                    scope.array_items(r).unwrap_or_default()
+                }
                 _ => Vec::new(),
             };
+            let given: Vec<Value> = given
+                .into_iter()
+                .enumerate()
+                .map(|(i, a)| match v.ty().argument_type(&method, i) {
+                    Some(ty) => engine.js_to_value_or_url(scope, a, &TypeTag::parse(ty)),
+                    None => engine.js_to_value(scope, a, &TypeTag::Var),
+                })
+                .collect();
             match v.ty().call(&v, &method, &given) {
                 Ok(out) => Ok(engine.to_js(&out)),
                 Err(e) => Err(HostError::Message(e)),

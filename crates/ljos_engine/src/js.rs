@@ -2329,6 +2329,17 @@ impl Engine {
         self.warn("Passing incompatible arguments to signals is not supported.".into());
     }
 
+    /// [`Engine::js_to_value`], but that a `URL` is its address whatever the
+    /// type: where Qt tells one from every other object, which it reads.
+    pub(crate) fn js_to_value_or_url(&self, scope: &Scope<'_>, v: JsValue, ty: &TypeTag) -> Value {
+        if let JsValue::Handle(r) = &v
+            && scope.qt_class(r) == Some("QUrl")
+        {
+            return self.js_to_value(scope, v, &TypeTag::Url);
+        }
+        self.js_to_value(scope, v, ty)
+    }
+
     /// A JS value as an engine value. `ty` is the type it is going to, so a
     /// plain `{x, y}` can become a `point`.
     pub(crate) fn js_to_value(&self, scope: &Scope<'_>, v: JsValue, ty: &TypeTag) -> Value {
@@ -2424,12 +2435,13 @@ impl Engine {
                 }
                 let made = ty.of_fields(|k| {
                     (scope.get_field(&r, k)).map_or(Value::Undefined, |v| {
-                        // A module's type is told what the member is where it
-                        // is one, so that a real is what JavaScript makes a
-                        // number of; a bool it is to see as one.
-                        let member = crate::value_custom::member_type(ty, k)
-                            .filter(|_| !matches!(v, JsValue::Undefined | JsValue::Bool(_)));
-                        self.js_to_value(scope, v, &member.unwrap_or(TypeTag::Var))
+                        // A module's type is given what its member's type
+                        // makes of it, so that a real is what JavaScript
+                        // makes a number of.
+                        match crate::value_custom::member_type(ty, k) {
+                            Some(member) => self.js_to_value_or_url(scope, v, &member),
+                            None => self.js_to_value(scope, v, &TypeTag::Var),
+                        }
                     })
                 });
                 if let Some(made) = made {

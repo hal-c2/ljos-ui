@@ -46,7 +46,10 @@ Feature: A matrix is a value with a type of its own
     Examples:
       | given                                              | script                                           | binding                              | state                                |
       | ({ m12: 5 })                                       | 1 5 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1               | 1 5 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1   | 1 5 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1   |
-      | ({ m14: 5, m41: "6", m22: true, m33: undefined })  | 1 0 0 5, 0 1 0 0, 0 0 1 0, 6 0 0 1               | 1 0 0 5, 0 1 0 0, 0 0 1 0, 6 0 0 1   | 1 0 0 5, 0 1 0 0, 0 0 1 0, 6 0 0 1   |
+      | ({ m12: true, m22: false, m41: "6" })              | 1 1 0 0, 0 0 0 0, 0 0 1 0, 6 0 0 1               | 1 1 0 0, 0 0 0 0, 0 0 1 0, 6 0 0 1   | 1 1 0 0, 0 0 0 0, 0 0 1 0, 6 0 0 1   |
+      | ({ m11: "x", m22: null, m33: [5], m44: undefined }) | NaN 0 0 0, 0 0 0 0, 0 0 5 0, 0 0 0 1            | NaN 0 0 0, 0 0 0 0, 0 0 5 0, 0 0 0 1 | NaN 0 0 0, 0 0 0 0, 0 0 5 0, 0 0 0 1 |
+      | ({ m11: new Date(5), m12: () => 1 })               | 5 NaN 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1             | 5 NaN 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1 | 5 NaN 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1 |
+      | ({ m11: Qt.url("a:b"), m12: 5 })                   | 1 5 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1               | 1 5 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1   | 1 5 0 0, 0 1 0 0, 0 0 1 0, 0 0 0 1   |
       | "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16"           | 1 2 3 4, 5 6 7 8, 9 10 11 12, 13 14 15 16        | 1 2 3 4, 5 6 7 8, 9 10 11 12, 13 14 15 16 | 1 2 3 4, 5 6 7 8, 9 10 11 12, 13 14 15 16 |
       | "1,2,3"                                            | identity                                         | identity                             | identity                             |
       | "a"                                                | identity                                         | identity                             | identity                             |
@@ -250,6 +253,37 @@ Feature: A matrix is a value with a type of its own
       | m.fuzzyEquals(m.times(2), 100)        | true                                                                                     |
       | m.plus()                              | Insufficient arguments                                                                   |
       | m.plus(1)                             | Passing incompatible arguments to C++ functions from JavaScript is not allowed.          |
+      | m.plus(true)                          | Passing incompatible arguments to C++ functions from JavaScript is not allowed.          |
+      | m.plus(Qt.url("a:b"))                 | Passing incompatible arguments to C++ functions from JavaScript is not allowed.          |
+      | m.plus({ m11: 5 })                    | QMatrix4x4(7, 0, 0, 1, 0, 5, 0, 2, 0, 0, 9, 3, 0, 0, 0, 2)                               |
+      | m.minus({ m11: 5 })                   | QMatrix4x4(-3, 0, 0, 1, 0, 3, 0, 2, 0, 0, 7, 3, 0, 0, 0, 0)                              |
+      | m.plus([5]).m11                       | 3                                                                                        |
+      | m.plus("a").m11                       | 3                                                                                        |
+      | m.plus(undefined).m11                 | 3                                                                                        |
+      | m.plus(() => 1).m11                   | 3                                                                                        |
+      | m.plus(new Date(5)).m11               | 3                                                                                        |
+      | m.times([1])                          | QVector4D(0, 0, 0, 0)                                                                    |
+      | m.fuzzyEquals({ m11: 2 })             | false                                                                                    |
+      | m.transposed().fuzzyEquals({}, 7)     | true                                                                                     |
+      | m.fuzzyEquals(m.times(2), undefined)  | false                                                                                    |
+      | m.fuzzyEquals(m.times(2), "x")        | true                                                                                     |
+      | m.fuzzyEquals(m.times(2), [100])      | true                                                                                     |
+
+  # Qt reads the memory past the matrix for one it has not, so what it answers is chance.
+  @qt-diverges
+  Scenario: A row or a column that a matrix has not is all zeros
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        property matrix4x4 m: Qt.matrix4x4(1,2,3,4, 5,6,7,8, 9,10,11,12, 13,14,15,16)
+        property string seen
+        function run() { seen = [m.row(4), m.row(-1), m.column(4), m.column(-1)].join(" ") }
+      }
+      """
+    When the method "run" of "root" is called
+    Then the property "seen" of "root" is "QVector4D(0, 0, 0, 0) QVector4D(0, 0, 0, 0) QVector4D(0, 0, 0, 0) QVector4D(0, 0, 0, 0)"
 
   Scenario: The members are single-precision numbers
     Given the QML:
