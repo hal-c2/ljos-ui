@@ -100,6 +100,31 @@ Feature: An object given to a value type gives it its members
         }
       }
       """
+    And the file "Maps.qml":
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property int n: 3
+        property string seen: ""
+        property font bound: ({ features: { liga: n - 3 }, variableAxes: { wght: n * 100 } })
+        property font written: ({ variableAxes: { wght: 1 } })
+        property real axis: 0
+        Component { id: box; Box {} }
+        function write() {
+          written = { features: { liga: n - 3 }, variableAxes: { wght: n * 100 } }
+          axis = written.variableAxes.wght
+        }
+        function create() {
+          box.createObject(root, { f: { features: { liga: n - 3 }, variableAxes: { wght: n * 100 } } })
+        }
+        function look() {
+          const maps = [bound, written, root.children[0].f].map(f => JSON.stringify([f.features, f.variableAxes]).replace(/"/g, "'"))
+          seen = [...new Set(maps), axis, bound == written].join(" ")
+        }
+      }
+      """
     And the file "Animated.qml":
       """qml
       import QtQuick
@@ -236,6 +261,15 @@ Feature: An object given to a value type gives it its members
       When the method "look" of "root" is called
       Then the property "seen" of "root" is "QPointF(0, 0) QSizeF(-1, -1) #000000 QPointF(0, 0)"
 
+    Scenario: A font keeps the features and the axes of an object
+      When "Maps.qml" is loaded
+      And the method "write" of "root" is called
+      And the method "create" of "root" is called
+      Then no compiled code has fallen back to a script
+      And the file "Maps.qml" ran compiled code
+      When the method "look" of "root" is called
+      Then the property "seen" of "root" is "[{'liga':0},{'wght':300}] 300 true"
+
   @qt-parity
   Rule: A script gives it
 
@@ -336,3 +370,53 @@ Feature: An object given to a value type gives it its members
       And 200 milliseconds pass
       And the method "look" of "root" is called
       Then the property "seen" of "root" is "QPointF(0, 0) QSizeF(-1, -1) #000000 QPointF(0, 0)"
+
+    Scenario: A font keeps the features and the axes of an object
+      When "Maps.qml" is loaded
+      And the method "write" of "root" is called
+      And the method "create" of "root" is called
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "[{'liga':0},{'wght':300}] 300 true"
+
+    # Qt 6.11.2: createObject copies the whole object, so it reads a member the type lacks too.
+    Scenario Outline: What <way> reads of a script's object, each member once
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property var reads: ["read"]
+          property string seen: ""
+          property point at
+          Component { id: box; Item { property point at } }
+          PropertyAction { id: action; target: root; property: "at" }
+          PropertyAnimation { id: animation; target: root; property: "at"; duration: 1 }
+          function counted() {
+            return {
+              get x() { root.reads.push("x"); return 3 },
+              get y() { root.reads.push("y"); return 4 },
+              get other() { root.reads.push("other"); return 5 }
+            }
+          }
+          function assign() { at = counted() }
+          function create() { box.createObject(root, { at: counted() }) }
+          function incubate() { box.incubateObject(root, { at: counted() }, Qt.Synchronous) }
+          function act() { action.value = counted(); action.start() }
+          function animate() { animation.to = counted(); animation.from = counted(); animation.start() }
+          function look() { seen = reads.join(" ") }
+        }
+        """
+      When "Main.qml" is loaded
+      And the method "<way>" of "root" is called
+      And 50 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | way      | seen           |
+        | assign   | read x y       |
+        | create   | read x y other |
+        | incubate | read x y       |
+        | act      | read           |
+        | animate  | read           |

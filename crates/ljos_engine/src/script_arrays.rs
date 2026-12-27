@@ -355,12 +355,14 @@ impl Engine {
     /// PropertyAnimation's `to`, a PropertyAction's `value`. `None` where the
     /// type refuses it.
     // Qt 6.11: an object's members are not read here, unlike in a binding, a
-    // state or a script's write: it makes the type's empty value.
+    // state or a script's write: it makes the type's empty value, and so do
+    // an array, a Date, a `URL` and a RegExp.
     pub fn typed_for_animation(&self, v: &Value, ty: &TypeTag) -> Option<Value> {
         let is_object = ty.made_of_members()
             && match v {
-                Value::Map(_) => true,
-                Value::Js(_) => !matches!(self.typed(v.clone(), ty), Value::Js(_)),
+                Value::Map(_) | Value::List(_) => true,
+                // Told without reading it: a getter would run.
+                Value::Js(_) => !self.is_callable(v),
                 _ => false,
             };
         if is_object {

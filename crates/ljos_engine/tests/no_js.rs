@@ -405,7 +405,7 @@ Item {
     property var data: ({x: 3, y: "4", other: 9})
     property var sides: ({height: true})
     property var shades: ({r: 1, a: 0.5})
-    property var letters: ({weight: 300, pixelSize: 20, bold: true})
+    property var letters: ({weight: 300, pixelSize: 20, bold: true, features: {liga: 0}, variableAxes: 5})
     property point spot: data
     property size extent: sides
     property rect area: data
@@ -439,6 +439,8 @@ fn an_object_gives_a_value_type_its_members() {
         panic!("{:?}", h.get(root, "face"));
     };
     assert_eq!((face.pixel_size, face.weight), (20, 300));
+    assert_eq!(face.features().get("liga"), Some(&0.into()));
+    assert_eq!(face.variable_axes(), &Value::Undefined);
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

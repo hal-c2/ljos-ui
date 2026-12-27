@@ -534,12 +534,14 @@ impl Engine {
     /// `createObject` converts each member as it does a property: one it can
     /// make nothing of is told, and stays as the type has it.
     fn initial_members(&self, mode: Mode<'_>, url: &str, ty: &TypeTag, v: &Value) -> Value {
-        let made = self.typed(v.clone(), ty);
-        if matches!(made, Value::Js(_)) || !matches!(mode, Mode::Created(_)) {
-            return made;
+        let plain = || self.typed(v.clone(), ty);
+        // A Date, a `URL` and a RegExp have no members to copy.
+        if !matches!(mode, Mode::Created(_)) || self.js_qt_class(v).is_some() {
+            return plain();
         }
+        // The one time its members are read: a getter runs once, as on Qt.
         let Value::Map(fields) = self.deep_copy(v) else {
-            return made;
+            return plain();
         };
         of_object(ty, &mut |name, of| {
             let given = field_of(&fields, name);
@@ -556,7 +558,7 @@ impl Engine {
                 Value::Undefined
             })
         })
-        .unwrap_or(made)
+        .unwrap_or_else(plain)
     }
 
     /// Where a `createObject` tells what it does while it is still in its

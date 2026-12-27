@@ -2208,7 +2208,7 @@ impl Engine {
             | Value::Vector2d(_)
             | Value::Vector3d(_)
             | Value::Vector4d(_)
-            | Value::Quaternion(_) => value_faces::to_js(v).unwrap_or_default(),
+            | Value::Quaternion(_) => value_faces::to_js(v, |m| self.to_js(m)).unwrap_or_default(),
             Value::Custom(c) => self.custom_to_js(c),
             Value::Object(id) if self.is_alive(*id) => JsValue::Object(obj_to_u64(*id)),
             Value::Object(_) => JsValue::Null,

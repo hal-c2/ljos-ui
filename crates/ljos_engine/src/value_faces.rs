@@ -75,7 +75,9 @@ pub(crate) fn define(host: &JsHost) -> Result<(), JsFault> {
 /// Makes the font `Qt.font({...})` starts from the engine's default one
 /// ([`Font::default`]) as it is now.
 pub(crate) fn font_base_changed(host: &JsHost) -> Result<(), JsFault> {
-    let base = to_js(&Value::Font(alloc::sync::Arc::default())).unwrap_or_default();
+    let font = Value::Font(alloc::sync::Arc::default());
+    // It has no maps yet.
+    let base = to_js(&font, |_| JsValue::Undefined).unwrap_or_default();
     host.enter("value-types", host.config().slice, |scope| {
         let faces: Object = scope.globals().get("__ljos_faces")?;
         let font: Object = faces.get("font")?;
@@ -96,16 +98,9 @@ fn ints(kind: ValueKind, of: &[i32]) -> JsValue {
     )
 }
 
-/// A map a font keeps (`features`) as JS takes it.
-fn handle(v: &Value) -> JsValue {
-    match v {
-        Value::Js(h) => JsValue::Handle(h.0.clone()),
-        _ => JsValue::Undefined,
-    }
-}
-
-/// A value type as JS sees it; `None` for every other value.
-pub(crate) fn to_js(v: &Value) -> Option<JsValue> {
+/// A value type as JS sees it; `None` for every other value. `map` gives JS
+/// the maps a font keeps (`features`).
+pub(crate) fn to_js(v: &Value, map: impl Fn(&Value) -> JsValue) -> Option<JsValue> {
     let f = f64::from;
     Some(match v {
         Value::Point(p) => numbers(POINT, &[p.x, p.y]),
@@ -137,8 +132,8 @@ pub(crate) fn to_js(v: &Value) -> Option<JsValue> {
                 JsValue::Bool(font.prefer_shaping),
                 JsValue::Bool(font.context_font_merging),
                 JsValue::Bool(font.prefer_typo_line_metrics),
-                handle(font.features()),
-                handle(font.variable_axes()),
+                map(font.features()),
+                map(font.variable_axes()),
                 // `family` above is the first of these.
                 JsValue::String(font.family_list().rest_text()),
             ],

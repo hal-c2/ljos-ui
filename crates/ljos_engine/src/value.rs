@@ -915,7 +915,9 @@ fn with_members_of(
     for name in ordered {
         let of = crate::describe::member_type(ty, name).unwrap_or(TypeTag::Data);
         let v = member(name, &of);
-        if !matches!(v, Value::Undefined) {
+        // Data that is still a script's own is a function, which is no map.
+        let refused = matches!((&of, &v), (TypeTag::Data, Value::Js(_)));
+        if !refused && !matches!(v, Value::Undefined) {
             let _ = made.give(ty, name, &v);
         }
     }
@@ -1065,7 +1067,8 @@ impl Font {
             && self.variable_axes() == other.variable_axes()
     }
 
-    /// `font.features`: the JS map as assigned, `Undefined` when never.
+    /// `font.features`: the map as assigned (a script's object or a
+    /// record), `Undefined` when never.
     pub fn features(&self) -> &Value {
         self.rare
             .0
@@ -1073,7 +1076,8 @@ impl Font {
             .map_or(&Value::Undefined, |r| &r.features)
     }
 
-    /// `font.variableAxes`: the JS map as assigned, `Undefined` when never.
+    /// `font.variableAxes`: the map as assigned (a script's object or a
+    /// record), `Undefined` when never.
     pub fn variable_axes(&self) -> &Value {
         self.rare
             .0
@@ -1081,20 +1085,20 @@ impl Font {
             .map_or(&Value::Undefined, |r| &r.variable_axes)
     }
 
-    /// Keeps `map` as `font.features`; what is not a JS map clears it.
+    /// Keeps `map` as `font.features`; what is not a map clears it.
     pub fn set_features(&mut self, map: Value) {
-        let map = Self::js_map(map);
+        let map = Self::only_map(map);
         self.with_rare(|r| r.features = map);
     }
 
-    /// Keeps `map` as `font.variableAxes`; what is not a JS map clears it.
+    /// Keeps `map` as `font.variableAxes`; what is not a map clears it.
     pub fn set_variable_axes(&mut self, map: Value) {
-        let map = Self::js_map(map);
+        let map = Self::only_map(map);
         self.with_rare(|r| r.variable_axes = map);
     }
 
-    fn js_map(v: Value) -> Value {
-        if matches!(v, Value::Js(_)) {
+    fn only_map(v: Value) -> Value {
+        if matches!(v, Value::Js(_) | Value::Map(_)) {
             v
         } else {
             Value::Undefined

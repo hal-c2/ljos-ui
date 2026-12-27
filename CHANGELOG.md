@@ -102,7 +102,9 @@ The rest is in `git log`.
   gave `0, 0` through a `Binding`, a state, a signal or a list. A `font` takes
   all its members and not six of them, a `color` its `hsvHue` and the others
   too. A `PropertyAnimation`'s `from` and `to` and a `PropertyAction`'s `value`
-  give the empty value of an object, as on Qt.
+  give the empty value of an object, as on Qt. `createObject` converts a member
+  as it does a property, as on Qt: `null`, `"3px"`, `{}` and `[4]` are told as
+  no number, and the member stays as the type has it.
 - In a QtTest file, `wait`, `tryCompare`, `tryVerify`, `SignalSpy.wait` and a
   case's `when` give a `Worker` or `WorkerScript` the time it needs, up to as
   long as the wait is. They passed no real time at all, so an answer was seen

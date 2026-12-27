@@ -652,18 +652,58 @@ fn an_animation_gives_a_value_type_nothing_of_an_object() {
     let h = engine();
     let root = h.load(
         r##"import QtQuick
-Item { property var object: { let o = {}; o.width = 5; return o } }
+Item {
+  property int reads: 0
+  property var object: { let o = {}; o.width = 5; return o }
+  property var counted: ({ get width() { reads++; return 5 } })
+  property var date: new Date(0)
+  property var call: () => 1
+  property var four: { let a = []; a.push(4); return a }
+}
 "##,
     );
-    for given in [record(&[("width", 5.into())]), h.get(root, "object")] {
+    for given in [
+        record(&[("width", 5.into())]),
+        h.get(root, "object"),
+        h.get(root, "counted"),
+        h.get(root, "four"),
+        h.get(root, "date"),
+    ] {
         let made = h.engine.typed_for_animation(&given, &TypeTag::Size);
         assert_eq!(made, Some(Value::size(-1.0, -1.0)), "{given:?}");
     }
+    assert_eq!(h.get(root, "reads"), 0.into());
     let own = Value::size(1.0, 2.0);
     let made = h.engine.typed_for_animation(&own, &TypeTag::Size);
     assert_eq!(made, Some(own));
-    assert_eq!(
-        h.engine.typed_for_animation(&3.into(), &TypeTag::Size),
-        None
+    for refused in [3.into(), h.get(root, "call")] {
+        let made = h.engine.typed_for_animation(&refused, &TypeTag::Size);
+        assert_eq!(made, None, "{refused:?}");
+    }
+}
+
+#[test]
+fn a_font_keeps_the_maps_of_an_object() {
+    let h = engine();
+    let root = h.load(
+        r##"import QtQuick
+Item {
+  property var own: { let o = {}; o.features = { liga: 0 }; o.variableAxes = () => 1; return o }
+  property font given
+  property string seen: JSON.stringify([given.features, given.variableAxes])
+}
+"##,
     );
+    let maps = record(&[("features", record(&[("liga", 0.into())]))]);
+    // A function is no map.
+    for given in [maps, h.get(root, "own")] {
+        let made = h.engine.typed(given.clone(), &TypeTag::Font);
+        let Value::Font(font) = &made else {
+            panic!("{given:?}: {made:?}");
+        };
+        assert_eq!(font.features().get("liga"), Some(&0.into()));
+        assert_eq!(font.variable_axes(), &Value::Undefined, "{given:?}");
+        h.set(root, "given", made);
+        assert_eq!(h.get(root, "seen"), r#"[{"liga":0},{}]"#.into());
+    }
 }
