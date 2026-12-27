@@ -4124,6 +4124,16 @@ as §6 describes it.
   too, unless it goes on as a call does (`as(value).trim()`), on the same
   line or the next: then it calls the function there as well.
 
+  DECISION: a `<` after a value compares in the same scripts: Qt's QML, the
+  `.js` files it imports, and a `.ljos` file under that pragma. JavaScript
+  has no type arguments, so `low < mid > (high)` is two comparisons there and
+  `size(low < mid, high > (low))` has two arguments, as on Qt, where a typed
+  `.ljos` file, a `.ts` and an `.lts` keep TypeScript's reading, a call of
+  `low<mid>`. For the same reason `<T>value`, `<T>(x) => …` and `f?.<T>(x)`
+  are syntax errors in QML. `ljos migrate` keeps what a file says: where it
+  leaves the pragma out it writes `(low < mid) > (high)`, and a `;` before the
+  parenthesis where one starts a statement.
+
 **The prelude.** A `.ljos` file sees `Ljos.Ui`, `Ljos.Core` and
 `Ljos.Layout` without importing them, as a Rust file sees `std`'s prelude
 and an Elixir module sees `Kernel`. Those three hold what nearly every

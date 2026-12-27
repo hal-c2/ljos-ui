@@ -62,6 +62,16 @@
 //! that walks the tree sees only TypeScript. [`parse_lowered`] keeps the
 //! desugared text and its spans, for the compiler, which reads that text.
 //!
+//! # `a < b > (c)`
+//!
+//! QML's JavaScript compares there, and TypeScript calls `a<b>`. A document
+//! whose scripts are QML's ([`Scripts::Qml`]) reads the comparison, and its
+//! lowered text has it in parentheses, `(a < b) > (c)`, so a script cut out
+//! of that text and read as TypeScript is the same script. The tree has a
+//! `ParenthesizedExpression` there whose span is the comparison's own.
+//! [`for_typescript`] writes the parentheses into a file that becomes a
+//! typed one.
+//!
 //! # Doc comments
 //!
 //! A `///` comment before a declaration describes it (docs/DIALECT.md
@@ -108,7 +118,9 @@ mod text;
 pub use globals::JS_GLOBALS;
 pub use literals::multiline_literals;
 pub use pragmas::{pragma_says, pragma_sets, translator};
-pub use sugar::{Desugared, Lowered, SpanMap, desugar, parse_lowered, parse_lowered_as};
+pub use sugar::{
+    Desugared, Lowered, SpanMap, desugar, for_typescript, parse_lowered, parse_lowered_as,
+};
 pub use text::{JSStr, JsText, key_name};
 
 /// What [`parse`] gives back.
@@ -135,7 +147,8 @@ impl Parsed<'_> {
 /// Parses a `.qml` document.
 ///
 /// Embedded JavaScript is parsed as TypeScript so that QML's type annotations
-/// on function parameters and return types are accepted.
+/// on function parameters and return types are accepted. What TypeScript
+/// would read as type arguments compares all the same, as in QML.
 ///
 /// Where the document uses `match` or `is`, the tree is of the desugared
 /// text, with every span mapped back to `source` (see the crate docs).
@@ -147,12 +160,14 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> Parsed<'a> {
 }
 
 /// What the scripts of a document are, which says where a statement with no
-/// `;` ends (docs/DIALECT.md §4.24).
+/// `;` ends and whether `a < b > (c)` compares (docs/DIALECT.md §4.24).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scripts {
-    /// Qt's QML: a line may start with the `as` of a cast.
+    /// Qt's QML: a line may start with the `as` of a cast, and there are no
+    /// type arguments.
     Qml,
-    /// TypeScript, in a file in Ljós's API: such a line starts a statement.
+    /// TypeScript, in a file in Ljós's API: such a line starts a statement,
+    /// and `a < b > (c)` is a call of `a<b>`.
     /// A document that says `pragma Scripts: JavaScript` is QML all the same.
     Typed,
 }
@@ -179,17 +194,26 @@ pub struct Alone<'a> {
 /// where it is anything else. It is read as in a function, which may have
 /// been around it, so `new.target`, `await` and `yield` are what they were:
 /// first as in one that awaits and yields, then as in one that does not,
-/// where `await` is a name (`qsTr("%1").arg(await)`).
+/// where `await` is a name (`qsTr("%1").arg(await)`). Its comparisons are
+/// JavaScript's, so `size(a < b, c > (d))` has two arguments; it is read as
+/// TypeScript only where it is no JavaScript, for the types QML writes on a
+/// function.
 pub fn parse_alone<'a>(allocator: &'a Allocator, text: &str) -> Option<Alone<'a>> {
-    ["async function* $() {", "function $() {"]
+    [SourceType::unambiguous(), SourceType::ts()]
         .into_iter()
-        .find_map(|head| parse_alone_in(allocator, head, text))
+        .flat_map(|kind| ["async function* $() {", "function $() {"].map(|head| (kind, head)))
+        .find_map(|(kind, head)| parse_alone_in(allocator, kind, head, text))
 }
 
 /// [`parse_alone`], as the body of the function `head` opens.
-fn parse_alone_in<'a>(allocator: &'a Allocator, head: &str, text: &str) -> Option<Alone<'a>> {
+fn parse_alone_in<'a>(
+    allocator: &'a Allocator,
+    kind: SourceType,
+    head: &str,
+    text: &str,
+) -> Option<Alone<'a>> {
     let source = allocator.alloc_str(&format!("{head}{text}\n}}"));
-    let parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml_script();
+    let parsed = Parser::new(allocator, source, kind).parse_qml_script();
     if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         return None;
     }
@@ -210,7 +234,7 @@ fn parse_alone_in<'a>(allocator: &'a Allocator, head: &str, text: &str) -> Optio
 /// [`parse`] for a document whose scripts are `scripts`. What reads a
 /// `.ljos` file has to say [`Scripts::Typed`]: read as QML's, a line that
 /// calls a function named `as` may be a cast, or no script at all, and then
-/// the member it is in is left out.
+/// the member it is in is left out; so is one with `new Map<string, number>()`.
 pub fn parse_as<'a>(allocator: &'a Allocator, source: &'a str, scripts: Scripts) -> Parsed<'a> {
     let Lowered {
         mut parsed, map, ..
@@ -222,7 +246,8 @@ pub fn parse_as<'a>(allocator: &'a Allocator, source: &'a str, scripts: Scripts)
 }
 
 /// The fork's first reading of `source`: its tree, with `match` and `is`
-/// in it as their subjects alone, and the edits that write them away.
+/// in it as their subjects alone, and the edits that write them away, with
+/// those that write a comparison of QML's in parentheses.
 fn parse_first<'a>(
     allocator: &'a Allocator,
     source: &'a str,

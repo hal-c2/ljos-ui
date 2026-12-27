@@ -61,9 +61,10 @@ pub(super) enum Becomes<'a> {
     /// What the pass made of it.
     Lowered(&'a qml_compat::Lowered),
     /// Ljós's API already, this text of it with its imports of Qt's modules
-    /// rewritten.
+    /// rewritten, and its comparisons as for [`Same`](Self::Same).
     Rewritten(&'a str),
-    /// Ljós's API already, as it is.
+    /// Ljós's API already, as it is, but for a comparison of a `.qml` file
+    /// that TypeScript reads type arguments in.
     Same,
 }
 
@@ -71,10 +72,20 @@ impl Planned<'_> {
     /// The file's new text: of one the pass lowered typed, or its scripts
     /// JavaScript. `None` where it keeps the one it has.
     fn written(&self, typed: bool) -> Option<String> {
+        // Its new name says its scripts are TypeScript. One that has the name
+        // has TypeScript's type arguments, and is as it is.
+        let named = self.file.extension().is_some_and(|e| e == "ljos");
+        let typescript = |text: &str| {
+            if named {
+                None
+            } else {
+                qml_compat::for_typescript(text)
+            }
+        };
         match self.becomes {
             Becomes::Lowered(done) => Some(qml_compat::migrated(self.text, &done.text, typed)),
-            Becomes::Rewritten(text) => Some(text.to_owned()),
-            Becomes::Same => None,
+            Becomes::Rewritten(text) => Some(typescript(text).unwrap_or_else(|| text.to_owned())),
+            Becomes::Same => typescript(self.text),
         }
     }
 
@@ -216,7 +227,7 @@ pub(super) fn ready<'a>(
                     staged.push(journal.stage(path, text, None)?);
                 }
                 staged.push(journal.stage(planned.file, own, Some(planned.text))?);
-            } else if !matches!(planned.becomes, Becomes::Same) {
+            } else if journal.is_none() && planned.written(false).is_some() {
                 writable(planned.file).map_err(|e| said(planned.file, &e))?;
             }
             Ok(Ready {

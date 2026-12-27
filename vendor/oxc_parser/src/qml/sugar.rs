@@ -78,9 +78,13 @@ pub struct Edit {
     pub span: Span,
     pub pieces: Vec<Piece>,
     /// The keyword of the `match`, `is` or `|>` the edit writes away; None for
-    /// what an `is` declares at the start of its statement, and for the `;`
-    /// of a typed document's statement that a line starting with `as` ends.
+    /// what an `is` declares at the start of its statement, for the `;`
+    /// of a typed document's statement that a line starting with `as` ends,
+    /// and for a comparison.
     pub keyword: Option<Span>,
+    /// It writes a comparison of QML's JavaScript in parentheses, where
+    /// TypeScript reads type arguments (see `comparisons.rs`).
+    pub comparison: bool,
 }
 
 /// The parser's state for sugar.
@@ -96,6 +100,9 @@ pub(crate) struct Sugar {
     /// The start of the statement-list item being read: where an `is`
     /// declares what it binds.
     pub item: Option<u32>,
+    /// Where the `<` just read as a comparison is, if TypeScript would open
+    /// type arguments with it (see `comparisons.rs`).
+    pub less: Option<u32>,
     /// The start of a statement that is a QML binding's value, which takes
     /// one statement and so no declaration before it.
     pub binding: Option<u32>,
@@ -340,7 +347,7 @@ enum Step {
     Bind { keyword: Span, var: bool, name: Span, value: Vec<Piece> },
 }
 
-fn text(s: impl Into<String>, at: Span) -> Piece {
+pub(super) fn text(s: impl Into<String>, at: Span) -> Piece {
     Piece::Text(s.into(), at)
 }
 
@@ -471,7 +478,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     /// error is said: `undefined`, which reads on with no second one.
     fn sugar_unlowered(&mut self, span: Span, keyword: Span) {
         let pieces = vec![text("(undefined)", keyword)];
-        self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword) });
+        self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword), comparison: false });
     }
 
     /// Writes the `;` a statement was left without, before the token that
@@ -482,7 +489,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         if self.sugar.ends.last() != Some(&at) {
             let pieces = vec![text(";", Span::empty(self.prev_token_end))];
             self.sugar.ends.push(at);
-            self.sugar.edits.push(Edit { span: Span::empty(at), pieces, keyword: None });
+            self.sugar.edits.push(Edit { span: Span::empty(at), pieces, keyword: None, comparison: false });
         }
     }
 
@@ -622,7 +629,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             pieces.push(text(" as never);", keyword));
         }
         pieces.push(text(close_text, close));
-        self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword) });
+        self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword), comparison: false });
 
         Expression::new_parenthesized_expression(span, subject, self)
     }
@@ -760,10 +767,10 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             }
             if !pieces.is_empty() {
                 let at = Span::empty(item);
-                self.sugar.edits.push(Edit { span: at, pieces, keyword: None });
+                self.sugar.edits.push(Edit { span: at, pieces, keyword: None, comparison: false });
             }
         }
-        self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword) });
+        self.sugar.edits.push(Edit { span, pieces, keyword: Some(keyword), comparison: false });
         Expression::new_parenthesized_expression(span, lhs, self)
     }
 

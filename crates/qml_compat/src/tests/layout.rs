@@ -239,11 +239,11 @@ fn an_infinite_maximum_is_none_however_it_is_written() {
         assert!(!grid.contains("spread"), "{grid}");
 
         // The root's, as the pass reads it from the file.
-        let root = crate::root(&format!(
+        let filler = format!(
             "import QtQuick\nimport QtQuick.Layouts\n\
              Item {{ Layout.fillWidth: true; Layout.maximumWidth: {infinite} }}\n"
-        ))
-        .expect("the file parses");
+        );
+        let root = crate::root(&filler, ljos_syntax::Scripts::Qml).expect("the file parses");
         let source = format!("{LAYOUTS}RowLayout {{ width: 200; Filler {{ }} }}\n");
         let found = lower(&source, &|name: &str| {
             (name == "Filler").then(|| root.clone())

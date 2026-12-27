@@ -36,6 +36,12 @@ The rest is in `git log`.
   an array and in what a function returns or yields. The left side of `??` and
   `||` types a literal or a function written as the right one (`xs ?? []`,
   `run ?? (n => n + 1)`).
+- `low < mid > (high)` in a QML file's scripts, in a `.js` file and under
+  `pragma Scripts: JavaScript` is two comparisons, as on Qt, and
+  `size(low < mid, high > (low))` has two arguments: only a typed `.ljos`
+  file, a `.ts` and an `.lts` read type arguments there. `<int>low` is a
+  syntax error in QML, as on Qt: write `low as int`. `ljos migrate` writes
+  `(low < mid) > (high)` in a file whose scripts become TypeScript.
 - A type's name read as a value prints as on Qt (`QtQuick/Text`), and
   `Object.keys(Text)` is empty: a type's keys are read by their names. Only
   `Easing` and `Calendar` list theirs, as on Qt. `item[key]` gives what the type

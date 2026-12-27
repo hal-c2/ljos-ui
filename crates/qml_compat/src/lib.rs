@@ -85,6 +85,7 @@ pub use cause::{
     Shader, Synchronized, Taker,
 };
 pub use group::{Alone, Fills, Hidden, References, group, references};
+pub use ljos_syntax::for_typescript;
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
 pub use migrated::migrated;
 pub use modules::{ljos_module_as_is, ljos_module_for, ljos_module_lacks};
@@ -944,11 +945,12 @@ pub fn rows_module(stem: &str) -> String {
     format!("{stem}.rows.ts")
 }
 
-/// The root object of `source`: what a file of the project is, for
-/// [`Locals`].
-pub fn root(source: &str) -> Option<Root> {
+/// The root object of `source`, a file whose scripts are `scripts`: what a
+/// file of the project is, for [`Locals`]. A `.ljos` file's are typed, and
+/// read as QML's, a member with `new Map<string, number>()` would be left out.
+pub fn root(source: &str, scripts: ljos_syntax::Scripts) -> Option<Root> {
     let allocator = Allocator::default();
-    root_in(&ljos_syntax::parse(&allocator, source))
+    root_in(&ljos_syntax::parse_as(&allocator, source, scripts))
 }
 
 /// [`root`] of a file parsed already.

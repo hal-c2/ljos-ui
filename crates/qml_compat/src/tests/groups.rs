@@ -1,5 +1,7 @@
 //! Tests of groups: files of a project that name one another.
 
+use ljos_syntax::Scripts;
+
 use super::*;
 
 /// A file kept for making objects from text: what it uses, no one can see
@@ -755,15 +757,31 @@ fn the_files_a_module_import_brings_are_of_the_group() {
 fn a_singleton_beside_the_file_is_read_as_its_root() {
     let tones = "pragma Singleton\nimport QtQml\nQtObject { property color color: \"#30a050\" }\n";
     assert_eq!(
-        crate::root(tones).map(|root| root.type_name).as_deref(),
+        crate::root(tones, Scripts::Qml)
+            .map(|root| root.type_name)
+            .as_deref(),
         Some("QtObject")
     );
-    let locals = |name: &str| (name == "Tones").then(|| crate::root(tones)).flatten();
+    let locals = |name: &str| {
+        (name == "Tones")
+            .then(|| crate::root(tones, Scripts::Qml))
+            .flatten()
+    };
     let source = "import QtQuick\nRectangle {\n  Rectangle { color: Tones.color }\n}\n";
     match lower(source, &locals) {
         Outcome::Lowered(lowered) => assert!(lowered.text.contains("fill: Tones.color")),
         other => panic!("not lowered: {other:?}"),
     }
+}
+
+/// A `.ljos` file's scripts are TypeScript, whose type arguments QML's
+/// JavaScript does not read.
+#[test]
+fn a_file_s_root_is_read_as_its_scripts_are() {
+    let counts = "Item {\n  function counted() { return new Map<string, number>() }\n}\n";
+    let declares = |scripts| crate::root(counts, scripts).expect("a root").declares;
+    assert_eq!(declares(Scripts::Typed), ["counted"]);
+    assert!(declares(Scripts::Qml).is_empty());
 }
 
 /// The plain controls only bring their style's types, so the project's
@@ -1192,7 +1210,8 @@ fn a_file_placed_in_a_kept_layout_the_pass_cannot_size_is_kept() {
 fn a_kept_file_keeps_the_layout_it_gives_children() {
     let field = "import QtQuick\nimport QtQuick.Layouts\nItem {\n    \
                  default property alias content: row.data\n    RowLayout { id: row }\n}\n";
-    let locals = |name: &str| (name == "Field").then(|| crate::root(field).expect("a root"));
+    let locals =
+        |name: &str| (name == "Field").then(|| crate::root(field, Scripts::Qml).expect("a root"));
     let group = |main: &str| {
         group(&std::collections::BTreeMap::from([
             ("Field".to_owned(), alone_in(field, &locals)),

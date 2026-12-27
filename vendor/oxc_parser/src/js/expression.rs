@@ -1027,7 +1027,13 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                         Expression::new_ts_non_null_expression(self.end_span(lhs_start), lhs, self);
                 }
                 Kind::LAngle | Kind::ShiftLeft if self.is_ts => {
-                    if let Some(arguments) = self.parse_type_arguments_in_expression() {
+                    // Ljós: QML's JavaScript compares here (see `qml/comparisons.rs`).
+                    let arguments = if self.at_qml_comparison() {
+                        None
+                    } else {
+                        self.parse_type_arguments_in_expression()
+                    };
+                    if let Some(arguments) = arguments {
                         if !self.has_fatal_error() {
                             if self.at(Kind::LParen) {
                                 if !allow_calls {
@@ -1230,7 +1236,11 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         }
 
         let mut type_arguments = None;
-        if self.is_ts && matches!(self.cur_kind(), Kind::LAngle | Kind::ShiftLeft) {
+        // Ljós: nor are there type arguments after `?.` in QML's JavaScript.
+        if self.is_ts
+            && matches!(self.cur_kind(), Kind::LAngle | Kind::ShiftLeft)
+            && !self.reads_qml_javascript()
+        {
             type_arguments = self.parse_type_arguments_in_expression();
             if type_arguments.is_none() {
                 // Rewinding restores the current token but can leave `<` in the token stream for `<<`.
@@ -1365,7 +1375,9 @@ impl<'a, C: Config> ParserImpl<'a, C> {
             // (`<` in a JSX file is not matched here; it falls through to the `UpdateExpression` arm,
             // which parses the JSX element.)
             Kind::LAngle if !self.source_type.is_jsx() => {
-                if self.is_ts {
+                if self.reads_qml_javascript() {
+                    self.qml_type_before_value()
+                } else if self.is_ts {
                     self.parse_ts_type_assertion_with_pure_comments()
                 } else {
                     self.parse_jsx_in_non_jsx_error()
@@ -1561,6 +1573,8 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                 continue;
             }
 
+            // Ljós: a `<` TypeScript would open type arguments with.
+            let qml_comparison = self.sugar.less == Some(self.cur_start());
             self.bump_any(); // bump operator
             let rhs_start = self.cur_start();
             let rhs = self.parse_binary_expression_or_higher(left_precedence);
@@ -1615,6 +1629,9 @@ impl<'a, C: Config> ParserImpl<'a, C> {
                     if let Some(diagnostic) = diagnostic {
                         self.error(diagnostic);
                     }
+                }
+                if qml_comparison {
+                    self.qml_comparison(span);
                 }
                 Expression::new_binary_expression(span, lhs, op, rhs, self)
             };

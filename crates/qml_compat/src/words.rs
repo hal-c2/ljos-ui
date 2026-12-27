@@ -235,15 +235,20 @@ pub(crate) fn member_keys(source: &str, name: &str) -> Vec<usize> {
 fn tokens(source: &str) -> Option<Vec<(Kind, Range<usize>)>> {
     let allocator = Allocator::default();
     let span = |t: &oxc_parser::Token| (t.kind(), t.start() as usize..t.end() as usize);
-    let document = Parser::new(&allocator, source, SourceType::ts())
-        .with_config(TokensParserConfig)
-        .parse_qml();
-    if !document.panicked && document.diagnostics.is_empty() {
-        return Some(document.tokens.iter().map(span).collect());
+    let parser =
+        || Parser::new(&allocator, source, SourceType::ts()).with_config(TokensParserConfig);
+    // A `.ljos` file's scripts have type arguments, which QML's have not.
+    for typed in [false, true] {
+        let document = if typed {
+            parser().parse_typed_qml()
+        } else {
+            parser().parse_qml()
+        };
+        if !document.panicked && document.diagnostics.is_empty() {
+            return Some(document.tokens.iter().map(span).collect());
+        }
     }
-    let script = Parser::new(&allocator, source, SourceType::ts())
-        .with_config(TokensParserConfig)
-        .parse_qml_script();
+    let script = parser().parse_qml_script();
     (!script.fatal_error && script.diagnostics.is_empty())
         .then(|| script.tokens.iter().map(span).collect())
 }
@@ -306,6 +311,8 @@ mod tests {
     fn a_word_of_code_is_a_name() {
         assert_eq!(found("Item { property Color c }", "Color"), vec![16]);
         assert_eq!(found("x = \"a\" + Color.red", "Color"), vec![10]);
+        let typed = "Item { property var m: new Map<Color, int>() }";
+        assert_eq!(found(typed, "Color"), vec![31]);
     }
 
     #[test]

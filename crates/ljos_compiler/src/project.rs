@@ -601,6 +601,7 @@ impl<O: TypeOracle> Project<O> {
         Around {
             front: &self.front,
             sources: &self.sources,
+            ljos: &self.ljos,
             paths: &self.paths,
             tree: self.tree.as_ref(),
             described: &self.described,
@@ -618,6 +619,7 @@ impl<O: TypeOracle> Project<O> {
             compat,
             front,
             sources,
+            ljos,
             paths,
             tree,
             described,
@@ -631,6 +633,7 @@ impl<O: TypeOracle> Project<O> {
         let around = Around {
             front,
             sources,
+            ljos,
             paths,
             tree: tree.as_ref(),
             described,
@@ -2016,6 +2019,7 @@ fn active<'a>(mounts: &'a [Mount], aliases: &'a Aliases) -> impl Iterator<Item =
 pub(crate) struct Around<'p, O> {
     front: &'p project::Project,
     sources: &'p BTreeMap<String, String>,
+    ljos: &'p BTreeSet<String>,
     paths: &'p BTreeMap<String, PathBuf>,
     tree: Option<&'p Tree>,
     described: &'p BTreeSet<String>,
@@ -2048,21 +2052,29 @@ impl<'p, O: TypeOracle> Around<'p, O> {
         }
     }
 
+    /// The root object of the file `key` from its text, None where that is
+    /// not in.
+    fn root_in(&self, key: &str) -> Option<Option<qml_compat::Root>> {
+        let text = self.sources.get(key)?;
+        let scripts = ljos_syntax::Scripts::of(self.ljos.contains(key));
+        Some(qml_compat::root(text, scripts))
+    }
+
     /// The root object of the file `file` (a key): held, else from its
     /// text if it is in, else from the disk.
     fn root_of(&self, held: &dyn qml_compat::Held, file: &str) -> Option<qml_compat::Root> {
         if let Some(root) = held.root(file) {
             return root;
         }
-        if let Some(text) = self.sources.get(file) {
-            return qml_compat::root(text);
+        if let Some(root) = self.root_in(file) {
+            return root;
         }
         let path = match (self.paths.get(file), self.tree) {
             (Some(path), _) => path.clone(),
             (None, Some(tree)) => on_disk(&tree.root.join(file))?,
             (None, None) => return None,
         };
-        qml_compat::root(&read_source(&path).ok()?)
+        root_at(&path)
     }
 
     /// The root object of the file `name` beside the file `key`, held, else
@@ -2079,15 +2091,15 @@ impl<'p, O: TypeOracle> Around<'p, O> {
         if let Some(root) = held.root(&sibling) {
             return root;
         }
-        if let Some(text) = self.sources.get(&sibling) {
-            return qml_compat::root(text);
+        if let Some(root) = self.root_in(&sibling) {
+            return root;
         }
         let path = match (self.paths.get(key), self.tree) {
             (Some(path), _) => on_disk(&path.parent()?.join(name))?,
             (None, Some(tree)) => on_disk(&tree.root.join(&sibling))?,
             (None, None) => return None,
         };
-        qml_compat::root(&read_source(&path).ok()?)
+        root_at(&path)
     }
 
     /// The name, with its extension, of the file that is the type `name` of
@@ -2439,6 +2451,13 @@ fn on_disk(stem: &Path) -> Option<PathBuf> {
         return Some(ljos);
     }
     Some(stem.with_file_name(Dialect::Qml.file_name(&name)))
+}
+
+/// The root object of the component file at `path`, its scripts read as its
+/// extension says.
+fn root_at(path: &Path) -> Option<qml_compat::Root> {
+    let ljos = Dialect::of(&path.to_string_lossy()) == Some(Dialect::Ljos);
+    qml_compat::root(&read_source(path).ok()?, ljos_syntax::Scripts::of(ljos))
 }
 
 /// Whether the compile reads `name` as a source: a component file, a

@@ -287,6 +287,15 @@ mod tests {
     }
 
     #[test]
+    fn a_comparison_keeps_its_place_in_a_test() {
+        assert_eq!(
+            proposed("{ switch (kind) { case low < mid > (high): return 1; default: return 2 } }")
+                .as_deref(),
+            Some("kind === (low < mid > (high)) ? 1 : 2")
+        );
+    }
+
+    #[test]
     fn cases_that_share_a_value_share_a_test() {
         assert_eq!(
             proposed(

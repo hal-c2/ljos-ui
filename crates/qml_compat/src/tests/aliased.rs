@@ -239,7 +239,11 @@ fn a_name_an_import_after_it_has_keeps_the_file() {
 /// the files that use it.
 #[test]
 fn a_root_under_a_name_is_the_type_without_it() {
-    let root = root("import QtQuick as Q\nQ.Rectangle { }\n").expect("a root");
+    let root = root(
+        "import QtQuick as Q\nQ.Rectangle { }\n",
+        ljos_syntax::Scripts::Qml,
+    )
+    .expect("a root");
     assert_eq!(root.type_name, "Rectangle");
     assert_eq!(root.imports, ["QtQuick"]);
 }

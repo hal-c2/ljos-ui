@@ -353,6 +353,31 @@ fn a_description_that_moved_is_not_the_same_document() {
     assert!(said.contains("`///`"), "{said}");
 }
 
+/// The mode says what a `<` after a name is, to the layout as to the
+/// compiler: QML compares, and a typed file has type arguments.
+#[test]
+fn a_less_than_is_read_as_its_file_is() {
+    let javascript = "pragma Scripts: JavaScript\nimport Ljos.Ui\n\n";
+    for (kind, head, typed) in [
+        (Kind::Ljos, "import Ljos.Ui\n\n", true),
+        (Kind::Ljos, javascript, false),
+        (Kind::Qml, "import QtQuick\n\n", false),
+    ] {
+        let either = format!("{head}Item {{\n    p: a < b > (c)\n}}\n");
+        assert_eq!(format_as(kind, &either).as_deref(), Ok(either.as_str()));
+        let arguments = format!("{head}Item {{\n    p: new Map<string, number>()\n}}\n");
+        match format_as(kind, &arguments) {
+            Ok(out) => assert!(typed && out == arguments, "{out}"),
+            Err(e) => assert!(!typed && matches!(e, Error::Syntax(_)), "{e}"),
+        }
+    }
+    // Two texts are compared as their file is read, too.
+    let compares = "Item { p: a < b > (c) }\n";
+    let in_parentheses = "Item { p: (a < b) > (c) }\n";
+    assert_eq!(same_tree(compares, in_parentheses, Scripts::Qml), Ok(()));
+    assert!(same_tree(compares, in_parentheses, Scripts::Typed).is_err());
+}
+
 /// The mode says what a line that starts with `as` is, to the layout as to
 /// the compiler: QML's cast, or a statement of a typed file.
 #[test]

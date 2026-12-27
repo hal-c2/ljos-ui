@@ -72,8 +72,9 @@ fn uses(edits: &[Edit]) -> Vec<Span> {
 /// A QML document's desugared text, and its tree.
 #[derive(Debug)]
 pub struct Lowered<'a> {
-    /// The document with `match` and `is` written away: `source` itself
-    /// when it has neither.
+    /// The document with `match` and `is` written away, and a comparison
+    /// TypeScript would read type arguments in written in parentheses:
+    /// `source` itself when it has none of them.
     pub text: &'a str,
     /// The tree of `text`, at `text`'s spans. Its diagnostics are the
     /// source's, at the source's spans.
@@ -85,7 +86,7 @@ pub struct Lowered<'a> {
 }
 
 /// Parses the QML document `source`, and parses it again desugared when it
-/// uses `match` or `is`.
+/// uses `match` or `is`, or compares where TypeScript has type arguments.
 pub fn parse_lowered<'a>(allocator: &'a Allocator, source: &'a str) -> Lowered<'a> {
     parse_lowered_as(allocator, source, Scripts::Qml)
 }
@@ -123,6 +124,21 @@ pub fn parse_lowered_as<'a>(
         map,
         uses: uses(&edits),
     }
+}
+
+/// The QML document `source` with each comparison that TypeScript would read
+/// type arguments in written in parentheses, `(a < b) > (c)`, and all else as
+/// it is: what it says in QML, a document whose scripts are typed then says
+/// too. None where it says so already, and where its scripts are JavaScript
+/// whatever the file is, by `pragma Scripts: JavaScript`.
+pub fn for_typescript(source: &str) -> Option<String> {
+    let allocator = Allocator::default();
+    let (parsed, mut edits) = crate::parse_first(&allocator, source, Scripts::Qml);
+    if parsed.panicked || crate::pragma_says(&parsed.document, "Scripts", "JavaScript") {
+        return None;
+    }
+    edits.retain(|edit| edit.comparison);
+    (!edits.is_empty()).then(|| sugar::lower(source, &edits).0)
 }
 
 /// Moves every span of `parsed`, a desugared document's tree, to the
@@ -311,6 +327,30 @@ mod tests {
             ),
             "x = (() => { { if (typeof p === \"object\" && p !== null && \"kind\" in p && p.kind === \"c\" && \"r\" in p) { const r = p.r; if ((r > 0)) { return r; } } } return 0;})()\n"
         );
+    }
+
+    /// The rest of the document is not lowered, and what is said of its
+    /// scripts by a pragma is not of the file.
+    #[test]
+    fn a_comparison_is_written_for_a_typed_document() {
+        let written = |body: &str| for_typescript(&format!("Item {{ {body} }}\n"));
+        assert_eq!(
+            written("a: match (low < mid > (high)) { when true: 1; default: 0; }").as_deref(),
+            Some("Item { a: match ((low < mid) > (high)) { when true: 1; default: 0; } }\n")
+        );
+        assert_eq!(
+            written("onA: {\n  f()\n  low < mid, high > (low)\n}").as_deref(),
+            Some("Item { onA: {\n  f()\n  ;(low < mid), high > (low)\n} }\n")
+        );
+        for same in [
+            "a: (low < mid) > (high)",
+            "a: low < mid",
+            "a: match (b) { when 1: 2; default: 0; }",
+        ] {
+            assert_eq!(written(same), None, "{same}");
+        }
+        let stays = "pragma Scripts: JavaScript\nItem { a: low < mid > (high) }\n";
+        assert_eq!(for_typescript(stays), None);
     }
 
     #[test]
