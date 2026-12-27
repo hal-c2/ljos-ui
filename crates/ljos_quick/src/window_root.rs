@@ -34,7 +34,8 @@ pub struct WindowContentItem {
 /// What the crate the window types live in says of them.
 #[derive(Debug, Clone, Copy)]
 pub struct WindowRootHooks {
-    /// The window (first) got the item its items are in (second).
+    /// The window (first) got the item its items are in (second). Called
+    /// again, with the same two, after it or a step before it failed.
     pub made: fn(&Engine, ObjectId, ObjectId) -> Result<(), EngineError>,
     /// The item that what is declared in the window acts on, as a gesture
     /// does: the one with the window's items, or one inside it.
@@ -47,6 +48,25 @@ struct WindowRoots {
     /// Each window and its item. There are few windows, and this is asked
     /// for whatever goes in one.
     made: RefCell<Vec<(ObjectId, ObjectId)>>,
+    /// The windows whose item is there and not set up: that failed, and
+    /// whoever asks for the item next does it again.
+    unfinished: RefCell<Vec<ObjectId>>,
+}
+
+/// Has `win` among the unfinished ones unless its setup gets to its end:
+/// an error and a panic leave it alike.
+struct SettingUp<'a> {
+    roots: &'a WindowRoots,
+    win: ObjectId,
+    done: bool,
+}
+
+impl Drop for SettingUp<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            self.roots.unfinished.borrow_mut().push(self.win);
+        }
+    }
 }
 
 /// Has the windows of type `meta`, and of the types built on it, keep what
@@ -61,6 +81,8 @@ pub fn register_window_root(engine: &Engine, meta: MetaRef, hooks: WindowRootHoo
             let roots = e.extension::<WindowRoots>();
             let mut made = roots.made.borrow_mut();
             made.retain(|(win, root)| !gone.contains(win) && !gone.contains(root));
+            let mut unfinished = roots.unfinished.borrow_mut();
+            unfinished.retain(|win| made.iter().any(|(w, _)| w == win));
         });
     }
 }
@@ -135,8 +157,19 @@ pub(crate) fn declared_with(engine: &Engine, item: ObjectId) -> ObjectId {
 }
 
 /// The item the window `win` keeps its items in, made if there is none yet.
+/// When its setup fails, what is in it by then stays there, and the next
+/// call sets it up again.
 pub fn ensure_window_root(engine: &Engine, win: ObjectId) -> Result<ObjectId, EngineError> {
+    let roots = engine.extension::<WindowRoots>();
     if let Some(root) = window_root(engine, win) {
+        let failed = {
+            let mut unfinished = roots.unfinished.borrow_mut();
+            let at = unfinished.iter().position(|w| *w == win);
+            at.map(|at| unfinished.swap_remove(at)).is_some()
+        };
+        if failed {
+            set_up(engine, &roots, win, root)?;
+        }
         return Ok(root);
     }
     let item = WindowContentItem {
@@ -146,8 +179,24 @@ pub fn ensure_window_root(engine: &Engine, win: ObjectId) -> Result<ObjectId, En
     let root = engine.create_native_incomplete(item, Some(win))?;
     // Before anything hears of it: whoever puts something in the window on
     // the way finds this one.
-    let roots = engine.extension::<WindowRoots>();
     roots.made.borrow_mut().push((win, root));
+    set_up(engine, &roots, win, root)?;
+    Ok(root)
+}
+
+/// Puts `root` in its window and makes the window's lists its own. Each
+/// step may be done again, after one behind it failed.
+fn set_up(
+    engine: &Engine,
+    roots: &WindowRoots,
+    win: ObjectId,
+    root: ObjectId,
+) -> Result<(), EngineError> {
+    let mut setting_up = SettingUp {
+        roots,
+        win,
+        done: false,
+    };
     engine.batch(|| {
         engine.set_visual_parent(root, Some(win))?;
         engine.complete(root)?;
@@ -168,7 +217,8 @@ pub fn ensure_window_root(engine: &Engine, win: ObjectId) -> Result<ObjectId, En
             None => Ok(()),
         }
     })?;
-    Ok(root)
+    setting_up.done = true;
+    Ok(())
 }
 
 /// What `list` of the window `win` holds: what its item has there.
