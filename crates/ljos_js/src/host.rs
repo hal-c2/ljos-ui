@@ -2295,6 +2295,31 @@ impl JsHost {
         slice: Slice,
         f: impl for<'js> FnOnce(&Scope<'js>) -> rquickjs::Result<R>,
     ) -> Result<R, JsFault> {
+        // There is a copy of this per closure, so the run is not in it.
+        let (mut what, mut f, mut ran) = (Some(what), Some(f), None);
+        self.enter_run(
+            label,
+            &mut || what.take().map_or_else(String::new, |what| what()),
+            slice,
+            &mut |scope| {
+                if let Some(f) = f.take() {
+                    ran = Some(f(scope)?);
+                }
+                Ok(())
+            },
+        )?;
+        Ok(ran.expect("a run without a fault gave what it was to give"))
+    }
+
+    /// [`JsHost::enter_naming`], for every closure. Each of `what` and `f`
+    /// is called once at most.
+    fn enter_run(
+        &self,
+        label: &str,
+        what: &mut dyn FnMut() -> String,
+        slice: Slice,
+        f: &mut dyn for<'js> FnMut(&Scope<'js>) -> rquickjs::Result<()>,
+    ) -> Result<(), JsFault> {
         if self.state.entered.get() {
             return self.enter_nested(label, what, slice, f);
         }
@@ -2431,13 +2456,13 @@ impl JsHost {
         }
     }
 
-    fn enter_nested<R>(
+    fn enter_nested(
         &self,
         label: &str,
-        what: impl FnOnce() -> String,
+        what: &mut dyn FnMut() -> String,
         slice: Slice,
-        f: impl for<'js> FnOnce(&Scope<'js>) -> rquickjs::Result<R>,
-    ) -> Result<R, JsFault> {
+        f: &mut dyn for<'js> FnMut(&Scope<'js>) -> rquickjs::Result<()>,
+    ) -> Result<(), JsFault> {
         // SAFETY: `entered` is only set while this thread holds the runtime
         // lock (inside `Context::with`, or while a promise job runs), and
         // `raw` is the context of this host, alive as long as `self.ctx`.

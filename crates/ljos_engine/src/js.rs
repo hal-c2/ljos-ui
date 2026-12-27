@@ -586,6 +586,10 @@ impl JsState {
     }
 }
 
+/// What [`Engine::swap_js_stopped`] swaps: the nested run an interrupt
+/// stopped, `Some(None)` for one with no object of its own.
+type NotedStop = Option<Option<crate::fault::Stopped>>;
+
 impl Engine {
     /// The type of `obj`'s `prop`, or of what it is an alias of, when that
     /// takes no function: only a var does.
@@ -2012,16 +2016,35 @@ impl Engine {
         what: impl FnOnce() -> String,
         f: impl for<'js> FnOnce(&Scope<'js>) -> rquickjs::Result<R>,
     ) -> (Result<R, JsFault>, Option<crate::fault::Stopped>) {
-        self.forget_if_outermost(js);
-        let began_in = (!js.host.in_run()).then(|| self.swap_js_stopped(None));
+        // There is a copy of this per closure, so what goes before and
+        // after the run is not in it.
+        let began_in = self.js_run_begins(js);
         let r = js.host.enter_naming(label, what, js.slice(), f);
-        if matches!(r, Err(JsFault::JsInterrupted { .. })) && js.host.interrupted() {
+        let stopped = self.js_run_ended(js, r.as_ref().err(), began_in);
+        (r, stopped)
+    }
+
+    /// Before a run of [`Engine::enter_js`]: what an interrupt stopped
+    /// before it, for an outermost one.
+    fn js_run_begins(&self, js: &JsState) -> Option<NotedStop> {
+        self.forget_if_outermost(js);
+        (!js.host.in_run()).then(|| self.swap_js_stopped(None))
+    }
+
+    /// After a run of [`Engine::enter_js`] that ended with `fault`, or well.
+    fn js_run_ended(
+        &self,
+        js: &JsState,
+        fault: Option<&JsFault>,
+        began_in: Option<NotedStop>,
+    ) -> Option<crate::fault::Stopped> {
+        if matches!(fault, Some(JsFault::JsInterrupted { .. })) && js.host.interrupted() {
             self.note_js_stopped();
         }
         // The binding or effect this run belongs to may not have read all
         // it depends on; it must still wake when the rest changes, or it
         // stays stale after the heap has room or time again.
-        if let Err(fault) = &r
+        if let Some(fault) = fault
             && fault.is_resource()
         {
             self.inner.graph.cut_short();
@@ -2030,8 +2053,7 @@ impl Engine {
             // default, with nothing read that wakes it.
             self.run_binding_again(&fault.clone().into());
         }
-        let stopped = began_in.and_then(|b| self.swap_js_stopped(b).flatten());
-        (r, stopped)
+        began_in.and_then(|b| self.swap_js_stopped(b).flatten())
     }
 
     /// Whether promise jobs (a `then` callback, the rest of an `async`
