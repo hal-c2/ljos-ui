@@ -6,7 +6,8 @@
 Feature: A file gives a value to an alias it declares
   A file can declare an alias of a property of an object in it and give that alias a value
   itself. The object can be given one for the same property where it is written. The alias's
-  wins, whichever of the two is a binding.
+  wins, whichever of the two is a binding, if the object is written inside the one that
+  declares the alias. One that is written after it keeps its own.
 
   Background:
     Given the file "Box.qml":

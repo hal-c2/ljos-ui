@@ -42,7 +42,8 @@ The rest is in `git log`.
   handler heard nothing when the component's own file bound the property.
   An array or an object literal is told too.
 - What a file gives an alias it declares itself wins over what it gives the
-  alias's target, as on Qt, and the alias's handler is told of it. An alias
+  alias's target, as on Qt, if the target is written inside the object that
+  declares the alias. The alias's handler is told of the value. An alias
   through an object a property holds is told of the first value of a binding
   on that object.
 - `Rectangle` has `border.pixelAligned`, true unless it is given: a border is
