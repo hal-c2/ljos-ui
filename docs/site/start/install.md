@@ -31,7 +31,15 @@ On Linux the build also needs a C compiler, `pkg-config` and the development fil
 sudo apt install build-essential pkg-config libfontconfig1-dev libasound2-dev
 ```
 
-It is all you need to write, run, check, test and build an application. The rest of this page is for working on Ljós itself, or in Rust.
+It is all you need to write, run, check, test and build an application. Start one with `ljos new`, and see [Your first app](./first-app.md) for what to do with it:
+
+```sh
+ljos new hello
+cd hello
+ljos run
+```
+
+The rest of this page is for working on Ljós itself, or in Rust.
 
 ## Set up the toolchain from the repository
 
@@ -63,6 +71,8 @@ Ljós UI toolkit
 Usage: ljos <COMMAND>
 
 Commands:
+  new      Start an application: a directory with a window, a test and the file its tier is set in,
+           which `ljos run`, `ljos test` and `ljos bundle` take as it is
   mcp      Serve the authoring MCP server on stdio
   i18n     Translation catalogues
   check    Compile projects of `.ljos` and `.qml` files and report what the compiler says; with
@@ -74,8 +84,8 @@ Commands:
            rename of a `.ts` module to `.lts`
   audit    Run the design audit on what a `.ljos` or `.qml` file shows, under a matrix of settings
            (colour scheme, contrast, text size, window size); exits with 1 when it finds an error
-  run      Open a window on a `.ljos` or `.qml` file; with `--watch`, apply every save to the
-           running application
+  run      Open a window on a `.ljos` or `.qml` file, or on the `Main` of a directory; with
+           `--watch`, apply every save to the running application
   render   Draw a project to a PNG without a window, after letting a stated time pass; what `mise
            run gallery` renders with
   test     Run the `TestCase`s of `tst_*.ljos` and `tst_*.qml` files on a virtual clock and print

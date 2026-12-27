@@ -369,7 +369,7 @@ plugin sandbox.
 
 | To | An author |
 |---|---|
-| start an app | copies an example. There is no `ljos new` |
+| start an app | `ljos new counter` (#2003, built) |
 | run it | `ljos run Main.ljos` |
 | build a program | `ljos bundle`, with Rust installed (#2002, built) |
 | build for a device | writes a cargo workspace whose build script calls `ljos::build::Device` (`examples/smartwatch/device`), and the firmware around it |
@@ -378,9 +378,9 @@ plugin sandbox.
 ### Designed
 
 ```sh
-ljos new counter            # Main.ljos, Cargo.toml, a test
+ljos new counter            # Main.ljos, Main.test.ts, Cargo.toml, .gitignore
 cd counter
-ljos run Main.ljos
+ljos run                    # the directory's Main; --watch shows every save
 ljos bundle                 # one program in target/bundle/, and what it weighs
 ljos bundle --tier compact  # the same files, smaller
 ```
@@ -393,6 +393,10 @@ ljos bundle --tier compact  # the same files, smaller
   workspace is checked for its own tier.
   Firmware that is a package of its own below a window's application (`examples/smartwatch/device`)
   sets the tier of its build alone: `ljos check --tier device` checks the application's files for it.
+- **DECISION: `ljos new --tier` starts only what `ljos bundle` builds** (#2003, built), so today only
+  `app`. The files of a tier with no program yet could not be run as that tier, nor its size said. It
+  refuses the others before it writes, and each tier's own starting files come with the step that
+  builds it.
 - **DECISION: a tier is a starting point, not a lock.** `--with` and `--without` still add and remove
   parts, and the report says how the program differs from its tier.
 - **`ljos bundle` replaces the task for people outside this repository** (#2002, built). It builds
@@ -484,7 +488,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G3 | **Done.** The small set's type table (`crates/qt_types/src/ljos_device.txt`) | PR #1988 | #2000 |
 | G4 | **Done.** The `tier` setting, and `ljos check --tier` | G3 | #2001 |
 | G5 | **Done.** `ljos bundle`, outside the repository | — | #2002 |
-| G6 | `ljos new` | G5 | #2003 |
+| G6 | **Done.** `ljos new` | G5 | #2003 |
 | G7 | What an import costs: `ljos check --costs` | G2, G5 | #2004 |
 | G8 | **Done.** Linux programs without wgpu and naga | G1 | #2005 |
 | G9 | Packed programs run the Rust compiled ahead of time | G1 | #2006 |

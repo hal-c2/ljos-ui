@@ -13,13 +13,44 @@ This page describes every subcommand of the `ljos` command-line tool, what it is
 ljos <COMMAND>
 ```
 
+## `ljos new`
+
+Starts an application: makes a directory with one that runs, passes its test and builds into a program as it is.
+
+```sh
+ljos new [OPTIONS] <DIR>
+```
+
+The last part of `<DIR>` names the application. The directory is made with those above it; one that is there already must be empty, and `.` is the one you are in. `ljos new` never writes over a file.
+
+| File | What it is |
+|---|---|
+| `Main.ljos` | A window with a text and a button that counts its clicks |
+| `Main.test.ts` | A test that clicks the button |
+| `Cargo.toml` | The application's name and version, and its settings under `[package.metadata.ljos]` |
+| `.gitignore` | Leaves out `target/`, where `ljos bundle` builds |
+
+### Important options
+
+- `--tier <NAME>`: The machine the application is for, by size (default: `app`, a program with a window). `ljos new` does not start the others (`device`, `panel`, `compact` and `full`) yet, and refuses them.
+
+### Example
+
+```sh
+ljos new counter
+cd counter
+ljos run --watch
+```
+
 ## `ljos run`
 
 Opens a window on a `.ljos` or `.qml` file. With `--watch`, every save to the project's `.ljos`, `.qml`, script, `qmldir`, `CMakeLists.txt` or image files is applied to the running application in place.
 
 ```sh
-ljos run [OPTIONS] <FILE> [-- <ARGS>...]
+ljos run [OPTIONS] [FILE] [-- <ARGS>...]
 ```
+
+A directory in the place of `FILE` stands for its `Main.ljos`, or else its `Main.qml`. Without `FILE`, the `Main` of the directory you are in is run, or of the one `--project` names.
 
 Arguments placed after `--` are passed to the application in `App.arguments` (`Qt.application.arguments` in Qt's QML), with the program and entry file first. Passing `-style NAME` after `--` selects the `QtQuick.Controls` style before `QT_QUICK_CONTROLS_STYLE` and the configuration file.
 
@@ -89,8 +120,10 @@ ljos bundle --report .
 Compiles projects without opening a window and reports compiler errors, warnings, accessibility lints, internationalisation lints and design rule findings. Every diagnostic line ends with its rule code in brackets (such as `[invalid-assignment]` or `[a11y-unnamed-interactive]`). `ljos check` exits with status `1` when any error is reported and `0` otherwise (`--port` exits with `1` when a path is not a directory or the ledger cannot be read, or, with `--deny-missing`, when something is missing; `0` otherwise).
 
 ```sh
-ljos check [OPTIONS] <DIRS>...
+ljos check [OPTIONS] [DIRS]...
 ```
+
+Without `DIRS`, the directory you are in is checked.
 
 ### Important options
 

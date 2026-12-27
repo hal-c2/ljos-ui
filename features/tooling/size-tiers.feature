@@ -239,24 +239,6 @@ Feature: One app, built for a microcontroller, a window or everything
   @backlog
   Rule: An author starts and builds an app with ljos alone
 
-    Scenario: A new application checks as it is written
-      When the author runs "ljos new counter"
-      Then the command exits with status 0
-      And the file "counter/Main.ljos" mentions "import Ljos.Ui"
-      And the file "counter/Cargo.toml" mentions "[package.metadata.ljos]"
-      When the author runs "ljos check counter"
-      Then the command exits with status 0
-
-    Scenario: A new application never overwrites a directory with files in it
-      Given the file "counter/Main.ljos":
-        """ljos
-        import Ljos.Ui
-        Item { objectName: "mine" }
-        """
-      When the author runs "ljos new counter"
-      Then the command exits with status 1
-      And the file "counter/Main.ljos" mentions "mine"
-
     Scenario: A program on the shared runtime is laid out without compiling Rust
       Given the file "Main.ljos":
         """ljos

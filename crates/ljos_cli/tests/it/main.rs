@@ -22,6 +22,7 @@ mod fmt;
 mod i18n;
 mod migrate;
 mod migrate_layouts;
+mod new;
 mod own_types;
 mod reload_after_write;
 mod run;
