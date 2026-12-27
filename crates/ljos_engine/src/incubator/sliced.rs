@@ -26,7 +26,8 @@
 //! waits for the end of it: change handlers of what has run so far, and
 //! other effects of the objects being made, are parked
 //! ([`Engine::park_half_made`]) and run after all of the stage, as for a
-//! creation made at once. Without that a handler of the component would
+//! creation made at once, or once the host thaws an object it froze
+//! meanwhile. Without that a handler of the component would
 //! hear a value the file that uses it has yet to replace, and that file's
 //! own handler of the property nothing at all.
 //!

@@ -635,7 +635,9 @@ struct Scope {
     /// Dead entries in `nodes`; compacted when they dominate.
     dead: usize,
     frozen_self: bool,
-    /// Effective: this scope or an ancestor is frozen.
+    /// Parked on its own ([`Graph::set_parked`]).
+    parked: bool,
+    /// Effective: this scope or an ancestor is frozen or parked.
     frozen: bool,
     deferred: Vec<NodeId>,
     cleanups: Vec<Box<dyn FnOnce()>>,
@@ -652,6 +654,7 @@ impl Scope {
             nodes: Vec::new(),
             dead: 0,
             frozen_self: false,
+            parked: false,
             frozen,
             deferred: Vec::new(),
             cleanups: Vec::new(),
@@ -1463,16 +1466,23 @@ impl<V: Clone + 'static> Graph<V> {
         Ok(())
     }
 
-    /// Freezes `scope` as [`Graph::set_frozen`] does, but at once: also the
-    /// effects the open batch has queued are parked. For what is left half
+    /// Parks the effects of `scope` and its descendants as
+    /// [`Graph::set_frozen`] does, or lets them run. For what is left half
     /// made between two batches, where nothing in it is to run before the
-    /// rest is there.
-    pub fn freeze_at_once(&self, scope: ScopeId) -> Result<(), ReactiveError> {
-        let mut g = self.inner.borrow_mut();
-        let s = g.scopes.get_mut(scope);
-        s.ok_or(ReactiveError::DeadScope(scope))?.frozen_self = true;
-        g.freeze_later.retain(|s| *s != scope);
-        g.refreeze(scope);
+    /// rest is there: it takes hold at once, so the effects the open batch
+    /// has queued are parked too.
+    ///
+    /// Whoever makes a scope parks it and whoever shows it freezes it, and
+    /// neither knows of the other: a thaw lets nothing parked run, and a
+    /// scope that is parked no more stays frozen if it was.
+    pub fn set_parked(&self, scope: ScopeId, parked: bool) -> Result<(), ReactiveError> {
+        {
+            let mut g = self.inner.borrow_mut();
+            let s = g.scopes.get_mut(scope);
+            s.ok_or(ReactiveError::DeadScope(scope))?.parked = parked;
+            g.refreeze(scope);
+        }
+        self.flush_if_idle();
         Ok(())
     }
 
@@ -1537,7 +1547,8 @@ impl<V: Clone + 'static> Graph<V> {
                 None => i.scopes[new_parent].first_child = Some(scope),
             }
             let was = i.scopes[scope].frozen;
-            let now = i.scopes[new_parent].frozen || i.scopes[scope].frozen_self;
+            let own = i.scopes[scope].frozen_self || i.scopes[scope].parked;
+            let now = i.scopes[new_parent].frozen || own;
             if was != now {
                 i.refreeze(scope);
             }
@@ -1551,7 +1562,8 @@ impl<V: Clone + 'static> Graph<V> {
         self.inner.borrow().scopes.get(scope)?.parent
     }
 
-    /// Whether the scope is frozen, directly or through an ancestor.
+    /// Whether the scope is frozen or parked, directly or through an
+    /// ancestor.
     pub fn is_frozen(&self, scope: ScopeId) -> bool {
         self.inner
             .borrow()
@@ -1998,6 +2010,10 @@ impl<V: Clone + 'static> Graph<V> {
             let mut g = self.inner.borrow_mut();
             let n = g.link_watch(scope, target, f, false, NodeState::Check)?;
             let i = &mut *g;
+            // What the binding waits to run for is the change `handler` is
+            // told of: what else that change reached reads as it was.
+            i.nodes[n].marked_by = i.nodes[target].marked_by;
+            i.waiting_again(n);
             enqueue(&mut i.queues, n, &mut i.nodes[n]);
             n
         };
@@ -6589,7 +6605,7 @@ impl<V: Clone + 'static> Inner<V> {
     }
 
     /// Recomputes the effective frozen state of `scope` and its subtree
-    /// from the parent's and each scope's own flag; parked effects of
+    /// from the parent's and each scope's own flags; parked effects of
     /// scopes that thawed are queued.
     fn refreeze(&mut self, scope: ScopeId) {
         let Some(s) = self.scopes.get(scope) else {
@@ -6605,7 +6621,7 @@ impl<V: Clone + 'static> Inner<V> {
             let Some(s) = self.scopes.get_mut(sid) else {
                 continue;
             };
-            let eff = parent_frozen || s.frozen_self;
+            let eff = parent_frozen || s.frozen_self || s.parked;
             if eff == s.frozen && sid != scope {
                 continue;
             }
