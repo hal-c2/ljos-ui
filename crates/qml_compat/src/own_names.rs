@@ -29,6 +29,7 @@ use crate::{
     Cause, Imported, Kept, Locals, Lowered, Natives, OwnGlobal, ProjectName,
     bindings::{Bindings, Node},
     group::is_script,
+    handlers::Handlers,
 };
 
 /// `lowered`, what the pass made of the file `source`, whose document is
@@ -444,6 +445,7 @@ fn gives(import: &LjosImport<'_>, name: &str, locals: &dyn Locals) -> bool {
 fn names(text: &str, document: &LjosDocument<'_>) -> Vec<Named> {
     let mut walk = Walk {
         text,
+        handlers: Handlers::of(document),
         found: Vec::new(),
     };
     walk.object(&document.root);
@@ -452,6 +454,7 @@ fn names(text: &str, document: &LjosDocument<'_>) -> Vec<Named> {
 
 struct Walk<'s> {
     text: &'s str,
+    handlers: Handlers,
     found: Vec<Named>,
 }
 
@@ -514,7 +517,7 @@ impl Walk<'_> {
 
     fn script(&mut self, node: Node<'_, '_>) {
         node.visit(&mut Script {
-            own: Bindings::of(node),
+            own: Bindings::of(node, self.handlers.declared_here(node)),
             walk: self,
         });
     }
