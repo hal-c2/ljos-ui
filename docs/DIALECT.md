@@ -1730,9 +1730,12 @@ binding of the object has its value.
 `features/bindings/first-value-handlers.feature` runs on both.
 
 **A value for the file's own alias.** What a file gives an alias it declares
-itself (`property alias size: box.width` and `size: 20`) goes in after what
-the file gives the alias's target, so it is the value there is, and the
-alias's handler is told of it as of a binding's first value.
+itself (`property alias size: box.width` and `size: 20`) goes in once the
+objects written inside the alias's own object have what the file gives them.
+So where the target is one of those, or that object itself, the alias's value
+is the one there is, and the alias's handler is told of it as of a binding's
+first value. A target written further on in the file, outside that object, is
+given its own value after the alias's, and keeps it.
 `features/language/aliases-given-in-their-file.feature` runs on both.
 
 ### 4.12 Theming
