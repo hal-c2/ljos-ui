@@ -122,11 +122,15 @@ pub(crate) fn content_of(engine: &Engine, obj: ObjectId) -> ObjectId {
 }
 
 /// What is complete once all that is declared next to `item` is: the
-/// window when `item` is one it made for its content, or else `item`.
+/// window when `item` is one it made for its content, or else `item`. Any
+/// other item of a window completes by itself, before or after the window.
 pub(crate) fn declared_with(engine: &Engine, item: ObjectId) -> ObjectId {
+    if let Some(win) = window_of_root(engine, item) {
+        return win;
+    }
     engine
         .owner(item)
-        .filter(|o| has_root(engine, *o))
+        .filter(|o| has_root(engine, *o) && content_of(engine, *o) == item)
         .unwrap_or(item)
 }
 
