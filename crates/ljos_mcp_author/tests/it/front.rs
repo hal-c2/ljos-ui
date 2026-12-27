@@ -272,6 +272,38 @@ fn a_script_a_qmldir_lists_is_known_by_its_name() {
 }
 
 #[test]
+fn types_a_directory_s_qmldir_lists_resolve_and_its_internal_ones_do_not() {
+    let dir = project(&[
+        (
+            "parts/qmldir",
+            "Badge 1.0 Tag.qml\nFar 1.0 ../other/Thing.qml\ninternal Bare Bare.qml\n",
+        ),
+        (
+            "parts/Tag.qml",
+            "import QtQuick\nRectangle { property int n: 0; Bare {} }\n",
+        ),
+        ("parts/Bare.qml", "import QtQuick\nItem {}\n"),
+        (
+            "other/Thing.qml",
+            "import QtQuick\nItem { property int m: 0 }\n",
+        ),
+        (
+            "Main.qml",
+            "import QtQuick\nimport \"parts\"\nItem { Badge { n: 2 } Far { m: 1 } }\n",
+        ),
+        (
+            "Asks.qml",
+            "import QtQuick\nimport \"parts\"\nItem { Bare {} }\n",
+        ),
+    ]);
+    let files = ["Main.qml", "parts/Tag.qml"];
+    let told = run(dir.path(), &files, false);
+    assert_eq!(brief(&told), Vec::<String>::new());
+    let told = run(dir.path(), &["Asks.qml"], false);
+    assert_eq!(brief(&told), ["3:8 unknown-type"], "{told:?}");
+}
+
+#[test]
 fn unreadable_file_is_an_io_diagnostic() {
     let dir = project(&[]);
     let diagnostics = run(dir.path(), &["Nope.qml"], false);

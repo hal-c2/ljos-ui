@@ -105,6 +105,33 @@ fn all_of_the_project_s_are_written_down_where_an_object_is_read_by_a_key() {
     }
 }
 
+/// The names the file has in scope, which are a `qmldir`'s too.
+#[test]
+fn the_names_a_qmldir_lists_are_written_down_and_its_internal_ones_are_not() {
+    let main = "import QtQuick\nimport \"parts\"\nimport Kit as K\n\
+                Item { id: held; property string key; property var a: held[key] }\n";
+    let mut project = Project::new(Runtime::new());
+    for key in ["parts/Tag", "parts/Bare", "kit/Outer", "kit/Inner"] {
+        project.add(key, PART);
+    }
+    project.add_qmldir("parts", "Badge 1.0 Tag.qml\ninternal Bare Bare.qml\n");
+    project.add_qmldir(
+        "kit",
+        "module Kit\nOuter 1.0 Outer.qml\ninternal Inner Inner.qml\n",
+    );
+    project.add("Main", main);
+    let file = compile_file(&project, "Main").expect("compiles").file;
+    let names: Vec<String> = file.named.iter().map(|ty| ty.name.to_string()).collect();
+    assert_eq!(names, ["Badge", "K.Outer", "Tag"]);
+    assert_eq!(
+        file.named[0].ty,
+        TypeRef::Component {
+            file: "parts/Tag".into(),
+            inline: None
+        }
+    );
+}
+
 /// Nearly every key a script works out reads data, and a file that does
 /// keeps no component for it.
 #[test]

@@ -220,6 +220,21 @@ fn a_module_of_the_project_is_lowered_with_the_files_that_import_it() {
 }
 
 #[test]
+fn a_type_a_directory_s_qmldir_lists_is_lowered_by_its_file() {
+    let main = "import QtQuick\nimport \"parts\"\nItem { Face { color: \"red\" } }\n";
+    let mut project = Project::new(Runtime::new());
+    project.set_compat(true);
+    project.add("parts/Dial", "import QtQuick\nRectangle { }\n");
+    project.add("Main", main);
+    // Told after the file that names the type was read, as a project
+    // opened tells it.
+    project.add_qmldir("parts", "Face 1.0 Dial.qml\n");
+    assert!(lowered(&project, "Main"), "{:?}", project.lowering("Main"));
+    let main = project.source("Main").expect("Main");
+    assert!(main.contains("Face { fill: \"red\" }"), "{main}");
+}
+
+#[test]
 fn a_module_told_after_its_importer_was_lowered_lowers_it_again() {
     // A project opened reads a module as a file reaches it, after the
     // file that imports it was lowered.

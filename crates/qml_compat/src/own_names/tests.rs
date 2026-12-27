@@ -79,6 +79,24 @@ fn a_type_a_script_reads_has_one_name_all_through_the_file() {
     assert_eq!(renamed(source, &map_beside()).as_deref(), Some(now));
 }
 
+/// The file a `qmldir` lists for the type is imported by the name it has
+/// itself.
+#[test]
+fn a_type_listed_under_another_name_than_its_file_s() {
+    let source = "import Ljos.Ui\nimport \"kit\"\nItem { x: Map.N }\n";
+    for (at, listed, path) in [
+        ("", "parts/Tag.qml", "./parts/Tag.qml"),
+        ("", "../Tag.ui.qml", "../Tag.ui.qml"),
+        ("kit", "parts/Tag.qml", "./kit/parts/Tag.qml"),
+    ] {
+        let has = Has(vec![(at, "Map", file(listed))]);
+        let now = format!(
+            "import Ljos.Ui\nimport \"kit\"\nimport {{ Tag as MapItem }} from \"{path}\"\nItem {{ x: MapItem.N }}\n"
+        );
+        assert_eq!(renamed(source, &has), Some(now), "{path}");
+    }
+}
+
 /// What a script reads that is not the project's type, and a type no
 /// script reads, stay as they are.
 #[test]

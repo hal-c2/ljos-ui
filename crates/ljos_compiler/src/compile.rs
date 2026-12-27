@@ -301,6 +301,9 @@ fn compile_alone(project: &Project, key: &str) -> Result<Compiled, Vec<Diagnosti
             |span| lines.at(source, span),
         ));
     }
+    diagnostics.extend(unlisted_singleton(project, key, &parsed.document, |span| {
+        lines.span(source, span)
+    }));
     // DECISION: descriptions are read from a `.ljos` file as written; the
     // compat pass's text and a `.qml` file keep their comments as comments.
     let docs = if project.dialect(key) == Dialect::Ljos && !project.lowered(key) {
@@ -365,6 +368,36 @@ fn compile_alone(project: &Project, key: &str) -> Result<Compiled, Vec<Diagnosti
     let mut compiled = compiler.finish(&parsed.document);
     compiled.file.docs = docs;
     Ok(compiled)
+}
+
+/// The warning of a `.qml` file that says `pragma Singleton` where no
+/// `qmldir` lists it as one.
+///
+/// DECISION: it is an object all the same. In Qt it is one only by that
+/// line, and without it each name read off it is undefined, which no
+/// program is written for.
+fn unlisted_singleton(
+    project: &Project,
+    key: &str,
+    document: &LjosDocument<'_>,
+    at: impl Fn(Span) -> SourceSpan,
+) -> Option<Diagnostic> {
+    if project.dialect(key) != Dialect::Qml || project.front.is_listed_singleton(key) {
+        return None;
+    }
+    let pragma = (document.pragmas.iter()).find(|pragma| pragma.name == "Singleton")?;
+    let file = key.rsplit('/').next().unwrap_or(key);
+    let name = component_name(key);
+    let message = format!(
+        "no qmldir says {file}.qml is a singleton, so in Qt {name} has no object and what is \
+         read off it is undefined: add the line `singleton {name} 1.0 {file}.qml` to the qmldir \
+         beside it, unless the program registers it"
+    );
+    Some(Diagnostic::warning(
+        Code::UnlistedSingleton,
+        message,
+        at(pragma.span),
+    ))
 }
 
 /// The modules of `project` at `keys`, each checked as the file that

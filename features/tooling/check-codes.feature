@@ -263,3 +263,24 @@ Feature: Each thing `ljos check` finds names its kind
       1 files, 3 errors, 0 warnings
       ljos: 3 errors
       """
+
+  # In Qt a `.qml` file is a singleton by a line of a qmldir, and not by its
+  # pragma alone (features/language/qmldir-types.feature).
+  Scenario: A singleton no qmldir lists names the line it needs in Qt
+    Given the file "Lone.qml" without its indentation:
+      """qml
+      pragma Singleton
+      import QtQuick
+      QtObject { property string tag: "lone" }
+      """
+    And the file "Main.qml" without its indentation:
+      """qml
+      import QtQuick
+      Item { property string tag: Lone.tag }
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      Lone.qml:1:1: warning: no qmldir says Lone.qml is a singleton, so in Qt Lone has no object and what is read off it is undefined: add the line `singleton Lone 1.0 Lone.qml` to the qmldir beside it, unless the program registers it [unlisted-singleton]
+      2 files, 0 errors, 1 warnings
+      """

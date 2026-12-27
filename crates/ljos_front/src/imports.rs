@@ -148,7 +148,7 @@ fn module_giving<'s, O: TypeOracle>(
             Source::Module(_) | Source::Path(_) => None,
         })
         .find(|uri| {
-            types.project.module_type(uri, name).is_some()
+            types.project.imported_type(types.file, uri, name).is_some()
                 || types.oracle.module_type(uri, name).is_some()
         })
 }

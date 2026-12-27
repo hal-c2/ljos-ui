@@ -18,6 +18,7 @@ use oxc_ast_visit::Visit;
 
 use crate::{
     Code, Error,
+    discover::Listed,
     imports::PRELUDE,
     listed::{Asked, Script, Version, choose},
     oracle::TypeOracle,
@@ -33,6 +34,9 @@ pub struct Project {
     /// The project's own modules: what `import Thermostat` brings, by the
     /// name of each type and the file it is.
     modules: HashMap<String, HashMap<String, String>>,
+    /// The names of `modules` only a module's own files have, by the module:
+    /// what its `qmldir` lists as `internal`.
+    internal_types: HashMap<String, BTreeSet<String>>,
     /// The modules each file is a type of.
     memberships: HashMap<String, Vec<String>>,
     /// The scripts the project's own modules have, by the module: the lines
@@ -42,6 +46,10 @@ pub struct Project {
     /// an import of the directory by its path gives, and what the files
     /// beside the `qmldir` see, whether or not it names a module.
     directory_scripts: HashMap<String, Vec<Script>>,
+    /// The types the `qmldir` of a directory lists, by the directory and
+    /// the name, whether or not it names a module: what an import of the
+    /// directory by its path gives beside the names of its files.
+    directory_types: HashMap<String, BTreeMap<String, ListedType>>,
     /// The files that stand in for a type the program provides natively.
     standins: HashSet<String>,
     /// The files the program keeps inside itself, by what it names each by
@@ -58,6 +66,27 @@ pub struct Project {
     /// an import writes leads. In the order said, the first that holds a
     /// place wins.
     places: Vec<(String, String)>,
+}
+
+/// A type a line of a `qmldir` lists ([`Listed`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ListedType {
+    /// The key of its file.
+    file: String,
+    internal: bool,
+    singleton: bool,
+}
+
+/// What the `qmldir` of a directory says of the type `name` to a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Listing<'p> {
+    /// The key of the file it is.
+    File(&'p str),
+    /// It is `internal`, and the file is not one of the directory's: the
+    /// directory has no such type, not even in a file of the name.
+    Hidden,
+    /// No line lists it: it is the file of the name, if there is one.
+    Unlisted,
 }
 
 /// The style behind `import QtQuick.Controls`, as Qt chooses one when the
@@ -737,6 +766,13 @@ impl Project {
                 }
             }
         }
+        // A `qmldir` may list a file of another directory.
+        let own = self.files.keys().map(|file| directory(file).to_string());
+        let seen: BTreeSet<String> = own.chain(directories.iter().cloned()).collect();
+        for dir in &seen {
+            let listed = self.listed_directories(dir);
+            directories.extend(listed.filter(|at| at != dir).map(str::to_string));
+        }
         directories.into_iter().collect()
     }
 
@@ -776,6 +812,23 @@ impl Project {
     /// Says the module `uri` has the type `name`, which is the file `file`:
     /// what a `qmldir` says, or the build that makes the module.
     pub fn add_type(&mut self, uri: &str, name: &str, file: &str) {
+        if let Some(internal) = self.internal_types.get_mut(uri) {
+            internal.remove(name);
+        }
+        self.file_type(uri, name, file);
+    }
+
+    /// Says the module `uri` has the type `name`, which is the file `file`,
+    /// for its own files alone: what an `internal` line of a `qmldir` says.
+    pub fn add_internal_type(&mut self, uri: &str, name: &str, file: &str) {
+        self.internal_types
+            .entry(uri.to_string())
+            .or_default()
+            .insert(name.to_string());
+        self.file_type(uri, name, file);
+    }
+
+    fn file_type(&mut self, uri: &str, name: &str, file: &str) {
         self.modules
             .entry(uri.to_string())
             .or_default()
@@ -808,6 +861,88 @@ impl Project {
         } else {
             self.directory_scripts.insert(dir.to_string(), scripts);
         }
+    }
+
+    /// Says which types the `qmldir` in the directory `dir` lists
+    /// ([`qmldir_types`](crate::discover::qmldir_types)), in place of what
+    /// was said of the directory before; whether that differs. Of several
+    /// lines of one name the last counts, and one that is not `internal`
+    /// before one that is.
+    pub fn set_directory_types(&mut self, dir: &str, lines: Vec<Listed>) -> bool {
+        let mut listed: BTreeMap<String, ListedType> = BTreeMap::new();
+        for line in lines {
+            let before = listed.get(&line.ty.name);
+            if line.internal && before.is_some_and(|before| !before.internal) {
+                continue;
+            }
+            let mut file = join(dir, &line.ty.path);
+            let key = file.strip_suffix(".qml").or(file.strip_suffix(".ljos"));
+            let end = key.map_or(file.len(), str::len);
+            file.truncate(end);
+            let ty = ListedType {
+                file,
+                internal: line.internal,
+                singleton: line.singleton,
+            };
+            listed.insert(line.ty.name, ty);
+        }
+        if listed.is_empty() {
+            return self.directory_types.remove(dir).is_some();
+        }
+        let before = self.directory_types.get(dir);
+        let differs = before != Some(&listed);
+        self.directory_types.insert(dir.to_string(), listed);
+        differs
+    }
+
+    /// What the `qmldir` in `dir` says the type `name` is to the file
+    /// `from`.
+    pub fn listing(&self, from: &str, dir: &str, name: &str) -> Listing<'_> {
+        let dir = directory_key(dir);
+        let listed = self.directory_types.get(dir);
+        match listed.and_then(|listed| listed.get(name)) {
+            Some(ty) if ty.internal && directory(from) != dir => Listing::Hidden,
+            Some(ty) => Listing::File(&ty.file),
+            None => Listing::Unlisted,
+        }
+    }
+
+    /// The file the type `name` of the directory `dir` is to the file
+    /// `from`: the one its `qmldir` lists by the name, else `Name.qml`, or
+    /// the `Name.ui.qml` Qt Design Studio writes.
+    pub fn directory_type(&self, from: &str, dir: &str, name: &str) -> Option<String> {
+        match self.listing(from, dir, name) {
+            Listing::File(file) if self.has(file) => return Some(file.to_string()),
+            Listing::Hidden => return None,
+            // One that is not there, or not read, is no more than a name.
+            Listing::File(_) | Listing::Unlisted => {}
+        }
+        let file = join(dir, name);
+        if self.has(&file) {
+            return Some(file);
+        }
+        let file = format!("{file}.ui");
+        self.has(&file).then_some(file)
+    }
+
+    /// The directories of the files the `qmldir` in `dir` lists.
+    pub fn listed_directories(&self, dir: &str) -> impl Iterator<Item = &str> {
+        let listed = self.directory_types.get(directory_key(dir)).into_iter();
+        listed.flat_map(|types| types.values().map(|ty| directory(&ty.file)))
+    }
+
+    /// Whether something says the file `file` is one object: a `singleton`
+    /// line of a `qmldir`, or a build that makes it a type of a module,
+    /// which is not read for it.
+    pub fn is_listed_singleton(&self, file: &str) -> bool {
+        let mut lines = (self.directory_types.values())
+            .flat_map(BTreeMap::values)
+            .filter(|ty| ty.file == file)
+            .peekable();
+        if lines.peek().is_none() {
+            return !self.modules_of(file).is_empty();
+        }
+        lines.any(|ty| ty.singleton)
     }
 
     /// The file of the script the project's module `uri` gives what is
@@ -949,21 +1084,39 @@ impl Project {
             .flat_map(|types| types.keys().map(String::as_str))
     }
 
-    /// The names the files of `directory` are types by: `Badge` for
-    /// `Badge.qml` and for the `Badge.ui.qml` Qt Design Studio writes.
+    /// The names `directory` has types by: the ones its `qmldir` lists, and
+    /// those of its files, `Badge` for `Badge.qml` and for the `Badge.ui.qml`
+    /// Qt Design Studio writes. Not every file has each
+    /// ([`directory_type`](Self::directory_type)).
     pub(crate) fn directory_type_names<'a>(
         &'a self,
         directory: &'a str,
     ) -> impl Iterator<Item = &'a str> {
-        self.files.keys().filter_map(move |key| {
+        let directory = directory_key(directory);
+        let files = self.files.keys().filter_map(move |key| {
             let (dir, name) = key.rsplit_once('/').unwrap_or(("", key));
             (dir == directory).then(|| component_name(name))
-        })
+        });
+        let listed = self.directory_types.get(directory).into_iter();
+        files.chain(listed.flat_map(|types| types.keys().map(String::as_str)))
     }
 
     /// The file the type `name` of the project's module `uri` is.
     pub fn module_type(&self, uri: &str, name: &str) -> Option<&str> {
         self.modules.get(uri)?.get(name).map(String::as_str)
+    }
+
+    /// The file the type `name` of the project's module `uri` is to the file
+    /// `from`, which imports the module: none for an `internal` type, unless
+    /// the file is one of the module's.
+    pub fn imported_type(&self, from: &str, uri: &str, name: &str) -> Option<&str> {
+        let internal = self.internal_types.get(uri);
+        if internal.is_some_and(|names| names.contains(name))
+            && !self.modules_of(from).iter().any(|module| module == uri)
+        {
+            return None;
+        }
+        self.module_type(uri, name)
     }
 
     /// Whether the file was added, and has a root object: also true of one

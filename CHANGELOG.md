@@ -249,6 +249,16 @@ The rest is in `git log`.
 - In an application its users change, a user's version of a script a `qmldir`
   lists counts for the files that read the script now, the user's own among
   them. One that does not parse leaves those as built, and no other file.
+- A type the `qmldir` of a directory lists (`Badge 1.0 parts/Tag.qml`) is known
+  by that name to the files that import the directory by its path, and to those
+  beside the `qmldir`, with or without a `module` line, as in Qt. It comes
+  before a file of the name. An `internal` type is one for the files of its
+  module or directory alone: a program that named one of a module it imports
+  is now told `unknown-type`, as Qt refuses it. `ljos migrate` and a build
+  cut down to what the program uses read the lines too.
+- `ljos check` warns (`unlisted-singleton`) of a `.qml` file with `pragma
+  Singleton` that no `qmldir` has a `singleton` line for: it is an object in
+  Ljós, and has none in Qt. The warning says the line to add.
 - In a `.qml` file, and in the scripts it imports, a type, a listed script or
   an import of the project's that has the name of a JavaScript global
   (`Map.qml`) comes before the global, as in Qt. So `new Map()` beside a

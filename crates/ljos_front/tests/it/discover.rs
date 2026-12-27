@@ -1,6 +1,10 @@
 //! What a project's `qmldir` and `CMakeLists.txt` files say its modules are.
 
-use ljos_front::discover::{Module, Resource, Type, cmake, kept, qmldir, qmldir_scripts};
+use std::collections::BTreeSet;
+
+use ljos_front::discover::{
+    Module, Resource, Type, cmake, kept, qmldir, qmldir_scripts, qmldir_types,
+};
 use ljos_front::listed::{Script, Version};
 
 /// The scripts, each as the line of a `qmldir` that lists it.
@@ -26,6 +30,7 @@ fn module(uri: &str, types: &[(&str, &str)]) -> Module {
                 path: (*path).to_string(),
             })
             .collect(),
+        internal: BTreeSet::new(),
         scripts: Vec::new(),
         resources: Vec::new(),
         prefix: "/qt/qml".to_string(),
@@ -51,6 +56,7 @@ fn a_qmldir_names_the_module_and_its_types() {
         Some(Module {
             // Its plugin may register more.
             open: true,
+            internal: BTreeSet::from(["Gauge".to_string()]),
             scripts: vec![Script {
                 name: "Helpers".to_string(),
                 version: Version::parse("1.0"),
@@ -68,6 +74,44 @@ fn a_qmldir_names_the_module_and_its_types() {
     );
     // A directory that is no module is only ever imported by its path.
     assert_eq!(qmldir("Clock 1.0 Clock.qml\n"), None);
+}
+
+#[test]
+fn a_qmldir_lists_its_types_with_or_without_a_module() {
+    let text = "# Dial 1.0 Old.qml\n\
+        singleton Theme 1.0 Theme.qml\n\
+        internal Needle Needle.qml\n\
+        Dial Dial.qml\n\
+        Dial 2.0 ../far/Dial.ljos\n\
+        # block Clock 1.0 Clock.qml\n\
+        # block Look 1.0 Look.qml\n\
+        singleton Look 1.0 Look.qml\n\
+        Prices 1.0 prices.js\n\
+        depends QtQuick 2.0\n";
+    let listed: Vec<(String, String, bool, bool)> = qmldir_types(text)
+        .into_iter()
+        .map(|line| (line.ty.name, line.ty.path, line.internal, line.singleton))
+        .collect();
+    let expected = [
+        ("Theme", "Theme.qml", false, true),
+        ("Needle", "Needle.qml", true, false),
+        ("Dial", "Dial.qml", false, false),
+        ("Dial", "../far/Dial.ljos", false, false),
+        ("Clock", "Clock.qml", false, false),
+        // The plain line says what the block does not.
+        ("Look", "Look.qml", false, true),
+    ]
+    .map(|(name, path, internal, singleton)| {
+        (name.to_string(), path.to_string(), internal, singleton)
+    });
+    assert_eq!(listed, expected);
+}
+
+#[test]
+fn a_type_a_plain_line_lists_too_is_not_internal() {
+    let text = "module Gauges\ninternal Dial Dial.qml\nDial 1.0 Dial.qml\ninternal Rim Rim.qml\n";
+    let module = qmldir(text).expect("it names a module");
+    assert_eq!(module.internal, BTreeSet::from(["Rim".to_string()]));
 }
 
 #[test]

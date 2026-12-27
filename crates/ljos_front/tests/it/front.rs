@@ -5,6 +5,7 @@ use crate::oracle;
 
 use ljos_front::{
     Code, Error, Span, TypeOracle,
+    discover::qmldir_types,
     names::{Global, Names, Target},
     paths::{Lack, Missing},
     project::{BoundValue, Key, Project, Source, join, relative},
@@ -1263,6 +1264,108 @@ fn a_type_of_a_module_of_the_project_is_found_through_its_namespace() {
     // The module was imported under a name only.
     assert!(types.find(&["Badge"]).is_none());
     assert!(types.find(&["K", "Nothing"]).is_none());
+}
+
+/// The file the type written as `path` in the file `from` is.
+fn file_of(project: &Project, from: &str, path: &[&str]) -> Option<String> {
+    let runtime = Runtime::new();
+    let types = Types::new(project, &runtime, from);
+    match types.find(path)?.kind {
+        Kind::Component(key) => Some(key.file.to_string()),
+        kind => panic!("{path:?} is {kind:?}"),
+    }
+}
+
+/// Qt 6.11.2 and 6.12.1: `features/language/qmldir-types.feature`.
+#[test]
+fn a_type_a_qmldir_lists_is_one_of_an_import_of_the_directory() {
+    let part = "import QtQuick\nItem {}";
+    let mut project = project(&[
+        (
+            "Main",
+            "import QtQuick\nimport \"kit\"\nimport \"kit\" as K\nItem {}",
+        ),
+        (
+            "Later",
+            "import QtQuick\nimport \"kit\"\nimport \"other\"\nItem {}",
+        ),
+        ("Shadow", part),
+        ("kit/Tag", part),
+        ("kit/Taken", part),
+        ("kit/Shadow", part),
+        ("kit/HiddenFile", part),
+        ("other/Thing", part),
+        ("kit/deep/Down", part),
+    ]);
+    let lines = "Badge 1.0 Tag.qml\nTaken 1.0 Tag.qml\nFar 1.0 ../other/Thing.qml\n\
+                 Gone 1.0 Gone.qml\ninternal Shadow Shadow.qml\ninternal Hidden HiddenFile.qml\n";
+    assert!(project.set_directory_types("kit", qmldir_types(lines)));
+    assert!(!project.set_directory_types("kit", qmldir_types(lines)));
+    project.set_directory_types("other", qmldir_types("Badge 1.0 Thing.qml\n"));
+
+    let main = |path: &[&str]| file_of(&project, "Main", path);
+    for (name, file) in [
+        ("Badge", "kit/Tag"),
+        ("Tag", "kit/Tag"),
+        // The line comes before the file of the name.
+        ("Taken", "kit/Tag"),
+        ("Far", "other/Thing"),
+        ("HiddenFile", "kit/HiddenFile"),
+    ] {
+        assert_eq!(main(&[name]).as_deref(), Some(file), "{name}");
+        assert_eq!(main(&["K", name]).as_deref(), Some(file), "K.{name}");
+    }
+    // An internal type is hidden, also where a file has the name, and the
+    // look goes on to the importer's own.
+    assert_eq!(main(&["Hidden"]), None);
+    assert_eq!(main(&["K", "Hidden"]), None);
+    assert_eq!(main(&["K", "Shadow"]), None);
+    assert_eq!(main(&["Shadow"]).as_deref(), Some("Shadow"));
+    // One that is not there is no type.
+    assert_eq!(main(&["Gone"]), None);
+
+    // The files beside the qmldir have all of them with no import, and
+    // those of a directory below have none.
+    let own = |name: &str| file_of(&project, "kit/Tag", &[name]);
+    assert_eq!(own("Badge").as_deref(), Some("kit/Tag"));
+    assert_eq!(own("Hidden").as_deref(), Some("kit/HiddenFile"));
+    assert_eq!(own("Shadow").as_deref(), Some("kit/Shadow"));
+    assert_eq!(file_of(&project, "kit/deep/Down", &["Badge"]), None);
+
+    // Of two imports the later has the name.
+    let later = file_of(&project, "Later", &["Badge"]);
+    assert_eq!(later.as_deref(), Some("other/Thing"));
+}
+
+#[test]
+fn an_internal_type_of_a_module_is_one_of_its_files_alone() {
+    let part = "import QtQuick\nItem {}";
+    let mut project = project(&[
+        (
+            "Main",
+            "import QtQuick\nimport Kit\nimport Kit as K\nItem {}",
+        ),
+        ("kit/Outer", part),
+        ("kit/Inner", part),
+        (
+            "kit/deep/Down",
+            "import QtQuick\nimport Kit\nimport Kit as K\nItem {}",
+        ),
+    ]);
+    project.add_type("Kit", "Outer", "kit/Outer");
+    project.add_type("Kit", "Down", "kit/deep/Down");
+    project.add_internal_type("Kit", "Inner", "kit/Inner");
+
+    assert!(file_of(&project, "Main", &["Outer"]).is_some());
+    assert_eq!(file_of(&project, "Main", &["Inner"]), None);
+    assert_eq!(file_of(&project, "Main", &["K", "Inner"]), None);
+    for from in [&["Inner"] as &[&str], &["K", "Inner"]] {
+        let found = file_of(&project, "kit/deep/Down", from);
+        assert_eq!(found.as_deref(), Some("kit/Inner"), "{from:?}");
+    }
+    // Said again without the word, it is everybody's.
+    project.add_type("Kit", "Inner", "kit/Inner");
+    assert!(file_of(&project, "Main", &["Inner"]).is_some());
 }
 
 #[test]

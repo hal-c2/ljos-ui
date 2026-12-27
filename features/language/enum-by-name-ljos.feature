@@ -193,6 +193,36 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       And the packed application runs
       Then the packed application's errors mention "debug: read 4 2"
 
+    Scenario: A type a qmldir lists under another name than its file's is kept
+      Given the file "kit/qmldir":
+        """
+        Badge 1.0 Tag.qml
+        """
+      And the file "kit/Tag.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Calm, Loud = 5 } }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "kit"
+        Item {
+          id: root
+          property string part: "Ba"
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("read", root[root.part + "dge"].Loud)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "debug: read 5"
+
     Scenario: A type that attaches is kept where a string names it and a key reads it
       Given the file "Main.qml":
         """qml
@@ -265,10 +295,21 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       And the packed application runs
       Then the packed application's errors mention "debug: read 5"
 
-  # Qt gives the component here too. Keeping every component a file can name
-  # for each `map[key]` of a script would undo what shaking a build does, so
-  # the program is told instead, in every build that has the component.
   Rule: A component read by a name worked out, off what is not known to be an object, is told of
+    Qt gives the component here too. Keeping every component a file can name
+    for each `map[key]` of a script would undo what shaking a build does, so
+    the program is told instead, in every build that has the component. Writing
+    the name out anywhere in the file, or reading it off an `id`, gives it.
+
+    What is read is undefined with no warning in these cases, on purpose:
+    - the name is one only a `qmldir` lists (a type of a module, or
+      `Badge 1.0 Tag.qml` of a directory), as the run looks for the file
+      `Badge.qml` and not for a line;
+    - the key stands in a pattern that assigns: `({ [key]: found } = item)`;
+    - the object is worked out itself: `(a ?? b)[key]`, `a.b[key]`;
+    - the object is a property that is an alias of an `id`.
+    And a name an `internal` line keeps to its own directory is told of
+    though writing it out would not give it.
 
     Background:
       Given the file "Plain.qml":

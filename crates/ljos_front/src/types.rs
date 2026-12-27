@@ -19,7 +19,7 @@ use crate::{
     paths::{Walk, is_plain},
     project::{
         BoundValue, ControlsStyle, Declaration, Held, Import, Key, Place, Project, Shape, Source,
-        Summary, Within, directory, is_script, is_shader, join, relative,
+        Summary, Within, directory, is_script, is_shader, relative,
     },
     scope::{names_type, split_attached},
 };
@@ -442,7 +442,7 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                     return Some(found);
                 }
                 // A module of the project's own: its types are files.
-                if let Some(file) = self.project.module_type(uri, name) {
+                if let Some(file) = self.project.imported_type(self.file, uri, name) {
                     let mut found = file_found(file);
                     if qualifier.is_some() {
                         found.origin = Origin::Namespace;
@@ -570,7 +570,10 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 }
             });
         }
-        let module_file = |uri: &str| self.project.module_type(uri, qualifier).map(str::to_string);
+        let module_file = |uri: &str| {
+            let file = self.project.imported_type(self.file, uri, qualifier);
+            file.map(str::to_string)
+        };
         summary
             .imports
             .iter()
@@ -699,7 +702,8 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             // A style's own files that import the controls mean the
             // fallback's, or a style's Button would be itself.
             let inside = self.project.modules_of(self.file).contains(&style.name);
-            if !inside && let Some(file) = self.project.module_type(&style.name, name) {
+            if !inside && let Some(file) = self.project.imported_type(self.file, &style.name, name)
+            {
                 let mut found = file_found(file);
                 if qualifier.is_some() {
                     found.origin = Origin::Namespace;
@@ -722,15 +726,10 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         })
     }
 
-    /// The file in `directory` that is the type `name`: `Name.qml`, or the
-    /// `Name.ui.qml` Qt Design Studio writes.
+    /// The file that is the type `name` of `directory` to this one
+    /// ([`Project::directory_type`]).
     fn file_named(&self, directory: &str, name: &str) -> Option<String> {
-        let file = join(directory, name);
-        if self.project.has(&file) {
-            return Some(file);
-        }
-        let file = format!("{file}.ui");
-        self.project.has(&file).then_some(file)
+        self.project.directory_type(self.file, directory, name)
     }
 
     /// The type is one object, there before it is named.

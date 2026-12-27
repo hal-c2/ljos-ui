@@ -122,6 +122,70 @@ Feature: Migrating keeps what a script reads by the name of a JavaScript global
         }
         """
 
+    Scenario: A type the `qmldir` of a directory lists for a file of another name
+      Given the file "Kit/qmldir" without its indentation:
+        """
+        Map 1.0 parts/Tag.qml
+        """
+      And the file "Kit/parts/Tag.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { enum Kind { Flat = 7, Round = 9 } }
+        """
+      And the file "Main.qml" without its indentation:
+        """qml
+        import QtQuick
+        import "Kit"
+        Item { property int kind: Map.Round }
+        """
+      When the files are migrated and checked
+      Then the migrated file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import { Tag as MapItem } from "./Kit/parts/Tag.ljos"
+        import "Kit"
+        Item { property int kind: MapItem.Round }
+        """
+
+    # `internal` types are for the module's own files, so `Map` is JavaScript's
+    # in Main.qml too, and nothing is to be named otherwise.
+    Scenario: An internal type of a module the file imports is not read
+      Given the file "Shop/qmldir" without its indentation:
+        """
+        module Shop
+        internal Map Map.qml
+        Till 1.0 Till.qml
+        """
+      And the file "Shop/Map.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "Shop/Till.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "Main.qml" without its indentation:
+        """qml
+        import QtQuick
+        import Shop
+        Item {
+            property bool known: typeof Map === "function"
+            Till { }
+        }
+        """
+      When the files are migrated and checked
+      Then the migrated file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import Shop
+        Item {
+            property bool known: typeof Map === "function"
+            Till { }
+        }
+        """
+
     # Two of a module's types are read through one import of it.
     Scenario: Types of a module of the project's
       Given the file "Shop/qmldir" without its indentation:
