@@ -33,6 +33,12 @@ pub(crate) enum Order {
     ///
     /// [`Graph::watch_ahead`]: ljos_reactive::Graph::watch_ahead
     Own,
+    /// Such a handler, connected while the object is being made: it is
+    /// told of the first value of a binding that has not run yet
+    /// ([`Graph::watch_ahead_unrun`]).
+    ///
+    /// [`Graph::watch_ahead_unrun`]: ljos_reactive::Graph::watch_ahead_unrun
+    OwnMade,
     /// One native code makes: in the graph's order.
     Made,
     /// One QML connects later (`Connections`, `connect()`): it runs after
@@ -272,7 +278,7 @@ impl Engine {
         handler: Handler,
         order: Order,
     ) -> Result<ConnectionId, EngineError> {
-        let stood_in = (order == Order::Own).then(|| Rc::new(Cell::new(0)));
+        let stood_in = matches!(order, Order::Own | Order::OwnMade).then(|| Rc::new(Cell::new(0)));
         let handler: Handler = match &stood_in {
             Some(s) => {
                 let s = s.clone();
@@ -304,7 +310,7 @@ impl Engine {
         let watch = match notify_of {
             Some(prop) => {
                 self.tell_watched(obj, prop);
-                let n = self.watched_node(obj, prop)?;
+                let n = self.watched_node(obj, prop, order == Order::OwnMade)?;
                 let scope = self.ensure_scope(obj)?;
                 let weak = Rc::downgrade(&self.inner);
                 let h = handler.clone();
@@ -324,6 +330,7 @@ impl Engine {
                 let g = &self.inner.graph;
                 Some(match order {
                     Order::Own => g.watch_ahead(scope, n, run)?,
+                    Order::OwnMade => g.watch_ahead_unrun(scope, n, run)?,
                     Order::Made => g.watch(scope, n, run)?,
                     Order::Later => g.watch_behind(scope, n, run)?,
                 })

@@ -79,6 +79,28 @@ Feature: A change handler run while the object is made
       """
     Then the property "log" of "root" is "B1;B;Y;A1;W;A;X;root;Z;ZZ;V;"
 
+  # Which of two properties is told first. Ljós tells of `value` first: its handler is there
+  # before `plain` is given anything.
+  @backlog
+  Scenario: A number the using file writes is told before the bindings are made
+    Given the file "Panel.qml":
+      """qml
+      import QtQuick
+      Item {
+        property string log: ""
+        property real value: Math.max(5, 1)
+        property int plain: 1
+        onValueChanged: log += "value " + value + ";"
+        onPlainChanged: log += "plain " + plain + ";"
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Panel { objectName: "root"; plain: 4 }
+      """
+    Then the property "log" of "root" is "plain 4;value 5;"
+
   # Found by ljos-fuzz (bindings), bucket value:onChanged+onCompleted:text.
   @backlog
   Scenario: A built-in property given an enum runs its handler while the object is made
@@ -98,7 +120,6 @@ Feature: A change handler run while the object is made
 
   # Found by ljos-fuzz (bindings), bucket value:load-handlers:record-vs-color: the same
   # difference as value:load-handlers:string-vs-color, with a record as what is written.
-  @backlog
   Scenario: A handler run while made gives a later object's var a record in place of its binding
     Given the QML:
       """qml
@@ -125,7 +146,6 @@ Feature: A change handler run while the object is made
 
   # Found by ljos-fuzz (bindings), bucket value:load-handlers:string-vs-record: a rect is told
   # through its alias as a list is, and the handler takes away the binding of a child made later.
-  @backlog
   Scenario: A handler run while made gives a child's var a string in place of its binding
     Given the QML:
       """qml
@@ -149,9 +169,7 @@ Feature: A change handler run while the object is made
 
   # Found by ljos-fuzz (bindings), seed 43208726649, bucket value:onChanged+onCompleted:encoding.
   # The objects' bindings are made children first, so a child's alias is in place before the
-  # binding of the property it names is made, and is told of its first value. Ljós tells an
-  # alias of a list so, and no alias of another type.
-  @backlog
+  # binding of the property it names is made, and is told of its first value.
   Scenario: A child's alias is told of the first value of a binding its parent makes later
     Given the QML:
       """qml

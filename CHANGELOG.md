@@ -37,6 +37,14 @@ The rest is in `git log`.
   `border.onWidthChanged` and `border { onWidthChanged: … }`. A Rust type
   names a signal that is not the property's name and `Changed` with
   `#[ljos(notify = "leftBorderChanged")]`.
+- `onXChanged` is told of the first value of a binding in every file an
+  object is made by, as on Qt. A file that gave a component's property a
+  handler heard nothing when the component's own file bound the property.
+  An array or an object literal is told too.
+- What a file gives an alias it declares itself wins over what it gives the
+  alias's target, as on Qt, and the alias's handler is told of it. An alias
+  through an object a property holds is told of the first value of a binding
+  on that object.
 - `Rectangle` has `border.pixelAligned`, true unless it is given: a border is
   drawn a whole number of the display's pixels wide, and one under half a
   pixel is not drawn. Set it to false for the width as given.

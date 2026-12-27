@@ -17,7 +17,9 @@
 # append in a handler is never lost to a nested one. (#331) What a
 # handler writes is told inside it, as in Qt, so the handler of the
 # binding it made stale (tri) runs before the handlers still waiting
-# from the settle (dbl). (#746)
+# from the settle (dbl). (#746) The handler of an alias the object declares
+# itself comes after its others in both: Qt logs "eval3 dbl6 a3/6
+# completed3/6" for createObject too. (#2065)
 
 @qt-diverges
 Feature: An object's handlers run once its initial properties and bindings have settled
@@ -110,7 +112,7 @@ Feature: An object's handlers run once its initial properties and bindings have 
   Scenario Outline: A property given through an alias settles before its handler, <how>
     When the method "alias" of "root" is called with "<how>"
     And 50 milliseconds pass
-    Then the property "log" of "root" is "eval3 a3/6 dbl6 completed3/6"
+    Then the property "log" of "root" is "eval3 dbl6 a3/6 completed3/6"
 
     Examples:
       | how    |

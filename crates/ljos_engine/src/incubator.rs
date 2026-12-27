@@ -54,10 +54,11 @@ use crate::meta::{
 use crate::object::{AliasTo, BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
 use crate::qtqml::{Component, Connections};
+use crate::signal::Order;
 use crate::types::{TypeTag, Url};
 use crate::value::{Color, Value};
 use crate::{Provenance, WriteKind};
-use alias_ways::{DeclaredWay, Later, Pick};
+use alias_ways::{DeclaredWay, Later, OwnAliases, OwnLater, Pick};
 pub use caller::Caller;
 use request::{Allocated, By, Request, Source};
 
@@ -250,6 +251,14 @@ struct Creation {
     ways: Vec<DeclaredWay>,
     /// What those are given, which waits until everything else is.
     later: Vec<Later>,
+    /// What objects give the aliases they declare, which waits until the
+    /// objects written in them are through; the outer ones first.
+    own: Vec<OwnLater>,
+    /// Properties declared in QML that a file gives an array or an object.
+    /// Qt runs those as bindings: each tells of its value once when the
+    /// object is made, in every file's handlers, which a number or a string
+    /// written there does not. Told when all files have given theirs.
+    told: Vec<Target>,
 }
 
 /// Puts the hold of an outer creation back when an inner one is through,
@@ -526,6 +535,18 @@ fn name_place(pb: &PropertyBinding, expr: SourceSpan) -> SourceSpan {
 struct Target {
     obj: ObjectId,
     prop: PropIndex,
+}
+
+/// A binding, where it goes and the place [`Engine::install_binding`] takes.
+type ToBind<'a> = (&'a PropertyBinding, Target, Option<(u32, u32)>);
+
+/// What of a declaration's members goes to aliases
+/// ([`Engine::apply_members`]).
+#[derive(Default)]
+struct ToAliases<'a> {
+    assignments: Vec<(&'a ljos_ir::Assignment, Target)>,
+    objects: Vec<(&'a ljos_ir::ObjectAssignment, Target)>,
+    bindings: Vec<ToBind<'a>>,
 }
 
 impl Engine {
@@ -1587,6 +1608,23 @@ impl Engine {
     }
 
     fn apply_unit(&self, cr: &mut Creation, i: usize) {
+        self.apply_declaration(cr, i);
+        self.apply_own_aliases(cr, i);
+    }
+
+    /// Ends the applying, once every unit is through.
+    fn units_applied(&self, cr: &mut Creation) {
+        self.apply_by_way(cr);
+        for t in core::mem::take(&mut cr.told) {
+            // A binding put in its place tells of its own first value.
+            if !self.is_bound(t.obj, t.prop) {
+                // Nothing happens when no handler was connected.
+                let _ = self.notify(t.obj, t.prop);
+            }
+        }
+    }
+
+    fn apply_declaration(&self, cr: &mut Creation, i: usize) {
         let inst = &cr.units[i].inst.clone();
         let obj = cr.units[i].obj;
         let od = &inst.file.ir.component(inst.comp).objects[obj];
@@ -1611,18 +1649,22 @@ impl Engine {
             self.inner.graph.reserve_scope(scope, n as usize);
         }
         let plan_members = plan.map(|p| &p.members);
-        let waits = self.wait_for_ways(cr, i, inst, id, &od.members, None);
-        if let Some(pick) = waits.now(cr) {
-            self.apply_members(inst, id, &od.members, &[], id, plan_members, pick);
+        let mut own_aliases = OwnAliases::new(&od.properties);
+        let waits = self.wait_for_aliases(cr, i, inst, id, &od.members, None, &mut own_aliases);
+        if let Some(pick) = waits.now() {
+            let told = &mut cr.told;
+            self.apply_members(inst, id, &od.members, &[], id, plan_members, pick, told);
         }
-        let apply_group = |cr: &mut Creation, k: usize, g: &ljos_ir::Group, own: bool| {
+        let mut apply_group = |cr: &mut Creation, k: usize, g: &ljos_ir::Group, own: bool| {
             let gp = plan.and_then(|p| p.grouped.get(k));
             let whole = whole_binding(&od.members, &g.path);
-            let waits = self.wait_for_ways(cr, i, inst, id, &g.members, Some((k, &g.path[..])));
-            let Some(pick) = waits.now(cr) else { return };
+            let group = Some((k, &g.path[..]));
+            let waits = self.wait_for_aliases(cr, i, inst, id, &g.members, group, &mut own_aliases);
+            let Some(pick) = waits.now() else { return };
             if own || !self.apply_value_members(inst, id, &g.members, &g.path, whole, None) {
                 let gp = gp.map(|g| &g.members);
-                self.apply_members(inst, id, &g.members, &g.path, id, gp, pick);
+                let told = &mut cr.told;
+                self.apply_members(inst, id, &g.members, &g.path, id, gp, pick, told);
             }
         };
         // What a type makes when it is reached may depend on the children:
@@ -1703,11 +1745,12 @@ impl Engine {
         for (k, g) in after_children {
             apply_group(cr, k, g, false);
         }
+        Engine::leave_own_aliases(cr, i, own_aliases);
         for f in &od.functions {
             self.install_function(inst, obj, f);
         }
         for at in &od.attached {
-            self.apply_attached(inst, id, at);
+            self.apply_attached(inst, id, at, &mut cr.told);
         }
     }
 
@@ -1903,7 +1946,13 @@ impl Engine {
         self.tier1_note_method(id, m, noted);
     }
 
-    fn apply_attached(&self, inst: &Rc<Instance>, id: ObjectId, at: &Attached) {
+    fn apply_attached(
+        &self,
+        inst: &Rc<Instance>,
+        id: ObjectId,
+        at: &Attached,
+        told: &mut Vec<Target>,
+    ) {
         if at.ty.is_component() {
             // `onCompleted` runs from the completion pass.
             for h in &at.members.handlers {
@@ -1916,7 +1965,7 @@ impl Engine {
                     continue;
                 };
                 self.inner.destruction_handlers.set(true);
-                self.connect_handler(inst, att, "destruction", h, id);
+                self.connect_handler(inst, att, "destruction", h, id, Order::Own);
             }
             return;
         }
@@ -1947,6 +1996,7 @@ impl Engine {
                     id,
                     None,
                     Pick::NoFields(&fields),
+                    told,
                 );
                 for (path, m) in &fields.by_path {
                     self.apply_value_members(inst, att, m, path, None, None);
@@ -1962,7 +2012,11 @@ impl Engine {
 
     /// Applies `m` to `obj` (under the group `path`); handlers die with
     /// `scope`. `plan` links the names of `m` where it is given. What
-    /// `pick` leaves out is applied elsewhere.
+    /// `pick` leaves out is applied elsewhere. `told` is
+    /// [`Creation::told`].
+    ///
+    /// What goes to an alias goes last, as on Qt: it wins over what is
+    /// given to the property itself, and the handlers are told of it.
     #[allow(clippy::too_many_arguments)]
     fn apply_members(
         &self,
@@ -1973,43 +2027,24 @@ impl Engine {
         scope: ObjectId,
         plan: Option<&MembersPlan>,
         pick: Pick<'_>,
+        told: &mut Vec<Target>,
     ) {
         let slot =
             |slots: fn(&MembersPlan) -> &[Slot], k: usize| plan.and_then(|p| slots(p).get(k));
-        // Properties declared in QML that were given an array or an object
-        // where they are declared: Qt runs those as bindings, so each tells
-        // of its value once when the object is made, which a number or a
-        // string written there does not.
-        let mut told: Vec<Target> = Vec::new();
+        let mut to_aliases = ToAliases::default();
         for (k, a) in m.assignments.iter().enumerate() {
             if !pick.assignment(k) {
                 continue;
             }
             let at = slot(|p| &p.assignments, k);
-            let t = match self.planned_target(inst, obj, path, &a.name, at) {
-                Ok((t, _)) => t,
+            match self.planned_target(inst, obj, path, &a.name, at) {
+                Ok((t, _)) if self.is_alias(&t) => to_aliases.assignments.push((a, t)),
+                Ok((t, _)) => self.apply_assignment(inst, a, t, told),
                 Err(_) => {
                     if !self.keep_foreign_literal(inst, obj, path, a) {
                         self.no_property(inst, a.span.line, a.span.column, path, &a.name);
                     }
-                    continue;
                 }
-            };
-            if matches!(a.value, Literal::Undefined) {
-                // Qt runs `undefined` as a binding, and so reports what
-                // refuses it where it is written.
-                let r = self.write_internal(t.obj, t.prop, Value::Undefined, WriteKind::Initial);
-                if let Err(e) = r {
-                    let (line, col) = (a.span.line, a.span.column);
-                    self.warn(format!("{}:{line}:{col}: {e}", inst.url()));
-                }
-                continue;
-            }
-            self.apply_literal(inst, &t, &a.value, (a.span.line, a.span.column));
-            if matches!(a.value, Literal::List(_) | Literal::Object(_))
-                && self.is_declared_in_qml(t.obj, t.prop)
-            {
-                told.push(t);
             }
         }
         for (k, oa) in m.objects.iter().enumerate() {
@@ -2017,8 +2052,9 @@ impl Engine {
                 continue;
             }
             let at = slot(|p| &p.objects, k);
-            let t = match self.planned_target(inst, obj, path, &oa.name, at) {
-                Ok((t, _)) => t,
+            match self.planned_target(inst, obj, path, &oa.name, at) {
+                Ok((t, _)) if self.is_alias(&t) => to_aliases.objects.push((oa, t)),
+                Ok((t, _)) => self.apply_object_values(inst, oa, &t),
                 Err(_) => {
                     let at = self.declared_at(obj);
                     self.not_assignable(format!(
@@ -2026,46 +2062,6 @@ impl Engine {
                         at.unwrap_or_default(),
                         oa.name
                     ));
-                    continue;
-                }
-            };
-            // An alias of a list (`alias control: row.data`) takes one object
-            // the way the list does: appended, so the list's hook parents it.
-            let (to, tp) = self.redirect(t.obj, t.prop);
-            let is_list = oa.is_list
-                || self.is_list_property(to, tp)
-                || self
-                    .meta_of(to)
-                    .and_then(|mm| mm.property(tp).map(|p| p.is_list()))
-                    .unwrap_or(false);
-            for v in &oa.values {
-                let value = match v {
-                    ObjectValue::Object(j) => Some(inst.objects[j.index()]),
-                    ObjectValue::Component(c) => self
-                        .make_component_object(
-                            Some(t.obj),
-                            Template {
-                                file: inst.file.clone(),
-                                comp: *c,
-                                outer: Some(inst.clone()),
-                                context: None,
-                            },
-                        )
-                        .ok(),
-                };
-                let Some(value) = value else { continue };
-                let r = if is_list {
-                    self.list_append(t.obj, t.prop, value)
-                } else {
-                    self.write_internal(t.obj, t.prop, Value::Object(value), WriteKind::Initial)
-                };
-                if let Err(e) = r {
-                    let at = self.declared_at(value).unwrap_or_default();
-                    if matches!(e, EngineError::FixedList(_)) {
-                        self.not_assignable(format!("{at}Cannot assign object to read only list"));
-                    } else {
-                        self.warn(format!("{at}{e}"));
-                    }
                 }
             }
         }
@@ -2080,7 +2076,7 @@ impl Engine {
                 continue;
             }
             if path.is_empty() {
-                self.connect_handler(inst, obj, &h.signal, h, scope);
+                self.connect_handler(inst, obj, &h.signal, h, scope, Order::OwnMade);
                 continue;
             }
             // `form.button.onClicked`: the group is a property that holds an
@@ -2098,7 +2094,7 @@ impl Engine {
                     Some((at, signal))
                 });
             if let Some((at, signal)) = place {
-                self.connect_handler(inst, at, &signal, h, scope);
+                self.connect_handler(inst, at, &signal, h, scope, Order::OwnMade);
             } else {
                 let b = inst.file.ir.expr(h.expr);
                 self.no_property(
@@ -2109,10 +2105,6 @@ impl Engine {
                     &crate::qtqml::handler_name(&h.signal),
                 );
             }
-        }
-        for t in told {
-            // Nothing happens when no handler was connected above.
-            let _ = self.notify(t.obj, t.prop);
         }
         for (k, pb) in m.bindings.iter().enumerate() {
             if !pick.binding(k) {
@@ -2135,7 +2127,99 @@ impl Engine {
             let derived = plan
                 .filter(|_| planned)
                 .map(|p| (p.obj, p.first + k as u32));
-            self.install_binding(inst, &t, pb, derived);
+            if self.is_alias(&t) {
+                to_aliases.bindings.push((pb, t, derived));
+            } else {
+                self.install_binding(inst, &t, pb, derived);
+            }
+        }
+        for (a, t) in to_aliases.assignments {
+            self.apply_assignment(inst, a, t, told);
+        }
+        for (oa, t) in &to_aliases.objects {
+            self.apply_object_values(inst, oa, t);
+        }
+        for (pb, t, derived) in &to_aliases.bindings {
+            self.install_binding(inst, t, pb, *derived);
+        }
+    }
+
+    fn is_alias(&self, t: &Target) -> bool {
+        let store = self.inner.store.borrow();
+        store
+            .objects
+            .get(t.obj)
+            .is_some_and(|h| h.alias(t.prop).is_some())
+    }
+
+    fn apply_assignment(
+        &self,
+        inst: &Rc<Instance>,
+        a: &ljos_ir::Assignment,
+        t: Target,
+        told: &mut Vec<Target>,
+    ) {
+        if matches!(a.value, Literal::Undefined) {
+            // Qt runs `undefined` as a binding, and so reports what
+            // refuses it where it is written.
+            let r = self.write_internal(t.obj, t.prop, Value::Undefined, WriteKind::Initial);
+            if let Err(e) = r {
+                let (line, col) = (a.span.line, a.span.column);
+                self.warn(format!("{}:{line}:{col}: {e}", inst.url()));
+            }
+            return;
+        }
+        self.apply_literal(inst, &t, &a.value, (a.span.line, a.span.column));
+        let tells = matches!(a.value, Literal::List(_) | Literal::Object(_))
+            && self.is_declared_in_qml(t.obj, t.prop);
+        if tells || !told.is_empty() {
+            let t = self.unalias(t);
+            told.retain(|x| (x.obj, x.prop) != (t.obj, t.prop));
+            if tells {
+                told.push(t);
+            }
+        }
+    }
+
+    fn apply_object_values(&self, inst: &Rc<Instance>, oa: &ljos_ir::ObjectAssignment, t: &Target) {
+        // An alias of a list (`alias control: row.data`) takes one object
+        // the way the list does: appended, so the list's hook parents it.
+        let (to, tp) = self.redirect(t.obj, t.prop);
+        let is_list = oa.is_list
+            || self.is_list_property(to, tp)
+            || self
+                .meta_of(to)
+                .and_then(|mm| mm.property(tp).map(|p| p.is_list()))
+                .unwrap_or(false);
+        for v in &oa.values {
+            let value = match v {
+                ObjectValue::Object(j) => Some(inst.objects[j.index()]),
+                ObjectValue::Component(c) => self
+                    .make_component_object(
+                        Some(t.obj),
+                        Template {
+                            file: inst.file.clone(),
+                            comp: *c,
+                            outer: Some(inst.clone()),
+                            context: None,
+                        },
+                    )
+                    .ok(),
+            };
+            let Some(value) = value else { continue };
+            let r = if is_list {
+                self.list_append(t.obj, t.prop, value)
+            } else {
+                self.write_internal(t.obj, t.prop, Value::Object(value), WriteKind::Initial)
+            };
+            if let Err(e) = r {
+                let at = self.declared_at(value).unwrap_or_default();
+                if matches!(e, EngineError::FixedList(_)) {
+                    self.not_assignable(format!("{at}Cannot assign object to read only list"));
+                } else {
+                    self.warn(format!("{at}{e}"));
+                }
+            }
         }
     }
 
@@ -2777,6 +2861,7 @@ impl Engine {
         signal: &str,
         h: &ljos_ir::Handler,
         scope: ObjectId,
+        order: Order,
     ) {
         let handler = self.make_handler(inst, obj, signal, h, scope);
         let expr = h.expr;
@@ -2793,9 +2878,7 @@ impl Engine {
         }
         match self.handled_signal(inst, obj, signal) {
             Ok(s) => {
-                if let Err(e) =
-                    self.connect_ordered(obj, s, Some(scope), handler, crate::signal::Order::Own)
-                {
+                if let Err(e) = self.connect_ordered(obj, s, Some(scope), handler, order) {
                     self.warn(e.to_string());
                 }
             }

@@ -1520,3 +1520,160 @@ fn a_creation_made_now_that_panics_is_closed() {
     h.engine.after_creation(move |_| r.set(true));
     assert!(ran.get(), "no creation is running");
 }
+
+/// `Panel.qml` binds a property, `Used.qml` binds another over it, and
+/// `Main.qml` makes a `Used`: each has a handler for both.
+fn three_files() -> support::Harness {
+    let h = engine();
+    let handlers = |who: &str| {
+        format!(
+            r#"onValueChanged: console.log("{who} value", value)
+  onOtherChanged: console.log("{who} other", other)
+  onManyChanged: console.log("{who} many", many.length)
+  Component.onCompleted: console.log("{who} complete")"#
+        )
+    };
+    let panel = format!(
+        r#"import QtQuick
+Item {{
+  property real src
+  property real value: src * 2
+  property real other: src + 1
+  property var many: [1, 2]
+  property alias size: box.width
+  size: src * 3
+  onSizeChanged: console.log("size", size)
+  Item {{ id: box; width: 1 }}
+  {}
+}}
+"#,
+        handlers("panel")
+    );
+    let used = format!(
+        r#"import QtQuick
+Panel {{
+  other: src + 10
+  Item {{ property real at: parent.src }}
+  {}
+}}
+"#,
+        handlers("used")
+    );
+    let main = format!(
+        r#"import QtQuick
+Item {{
+  id: root
+  property real src: 5
+  property Component c: Component {{
+    Used {{
+      src: root.src
+      Item {{}}
+      {}
+    }}
+  }}
+}}
+"#,
+        handlers("main")
+    );
+    h.files(&[("Panel", &panel), ("Used", &used), ("Main", &main)]);
+    h
+}
+
+const TOLD: [&str; 13] = [
+    "panel many 2",
+    "used many 2",
+    "main many 2",
+    "panel value 10",
+    "used value 10",
+    "main value 10",
+    "panel other 15",
+    "used other 15",
+    "main other 15",
+    "size 15",
+    "panel complete",
+    "used complete",
+    "main complete",
+];
+
+/// Makes `Main.qml`'s component in slices that each stop when asked for
+/// the `n`th time, with `between` in every pause; what was said, and how
+/// often it paused.
+fn in_slices(
+    n: usize,
+    eager: bool,
+    between: impl Fn(&support::Harness, ObjectId),
+) -> (Vec<String>, usize) {
+    let h = three_files();
+    h.engine.set_eager_bindings(eager);
+    let root = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect("Main.qml creates");
+    let c = h.get(root, "c").as_object().unwrap();
+    let (mut job, handle) = h.engine.make_later(
+        ljos_engine::Request::component(c).parent(Some(root)),
+        Lane::Visible,
+        ProcId::new(0, 0),
+    );
+    let mut said = Vec::new();
+    let mut pauses = 0;
+    while matches!(job.step(&on_the(n)), ljos_runtime::JobPoll::Yield) {
+        pauses += 1;
+        assert!(pauses < 1000, "the job never ends");
+        between(&h, root);
+        said.extend(h.log());
+    }
+    said.extend(h.log());
+    assert!(handle.result().expect("told").is_ok());
+    (said, pauses)
+}
+
+/// Whatever file a handler is in, and wherever the creation pauses, it is
+/// told what it is told when the object is made at once.
+#[test]
+fn change_handlers_hear_the_same_wherever_a_creation_pauses() {
+    for eager in [false, true] {
+        let (mut at_once, pauses) = in_slices(usize::MAX, eager, |_, _| {});
+        assert_eq!(pauses, 0);
+        let mut told = TOLD.map(String::from).to_vec();
+        for n in 1.. {
+            let (said, pauses) = in_slices(n, eager, |_, _| {});
+            assert_eq!(said, at_once, "stopping at {n}, eager: {eager}");
+            if pauses == 0 {
+                assert!(n > 5, "{n}");
+                break;
+            }
+        }
+        // Which property is first is the bindings' order, not this test's.
+        at_once.sort();
+        told.sort();
+        assert_eq!(at_once, told);
+    }
+}
+
+/// What the bindings read may change in a pause: all the files hear of the
+/// same values, and the last is the one there is.
+#[test]
+fn every_file_hears_of_a_change_in_a_pause() {
+    for eager in [false, true] {
+        for n in 1.. {
+            let (said, pauses) = in_slices(n, eager, |h, root| h.set(root, "src", Value::from(8)));
+            if pauses == 0 {
+                break;
+            }
+            let heard = |who: &str| {
+                let of = format!("{who} value ");
+                let values = said.iter().filter_map(|s| s.strip_prefix(&of));
+                values.map(String::from).collect::<Vec<_>>()
+            };
+            let panel = heard("panel");
+            assert_eq!(
+                panel.last().map(String::as_str),
+                Some("16"),
+                "{n}: {said:?}"
+            );
+            assert_eq!(heard("used"), panel, "{n}: {said:?}");
+            assert_eq!(heard("main"), panel, "{n}: {said:?}");
+        }
+    }
+}
