@@ -8,10 +8,13 @@
 //! went back to another 40 MiB. Here a player's decode thread runs the
 //! decoder itself and keeps the pictures it put out ahead of the one
 //! asked for and the last one handed out; the rest are dropped as the
-//! clock passes them. Ahead are the codec's reordering and, as a
-//! frame-threaded decoder hands over every picture that has finished, up
-//! to its threads and two more bumped while the one asked for was in
-//! flight; how many of those come follows the threads' timing.
+//! clock passes them. How many are ahead is the decoder's to say: a
+//! frame-threaded one hands pictures over in the order they are shown, so
+//! those that finished behind one still being decoded wait in a queue of
+//! its own and come with it, in one call. FilmCraft's stops queueing at
+//! twice the pictures it has in flight (its threads and two) and waits for
+//! the late one there; the stream's reordering can come on top. How long
+//! the queue gets follows the threads' timing.
 //!
 //! Which picture a time shows follows FilmCraft's MP4 source, so a frame
 //! is the one the source would have given: the sample presented at the
@@ -511,7 +514,10 @@ fn rebase_unedited_video(t: &mut filmcraft_isobmff::Track, audio: &[(i64, u32)])
 #[cfg(test)]
 mod tests {
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use filmcraft_codecs::video::{DecodedFrame, VideoDecoder};
     use filmcraft_media::FrameRequest;
     use filmcraft_time::Tick;
 
@@ -608,54 +614,130 @@ mod tests {
         sps.max_num_reorder_frames().min(sps.max_dpb_frames())
     }
 
-    /// The worker threads of the reader's decoder: playback's (one a core,
-    /// at most 16) once it is `full`, else the two FilmCraft gives a
-    /// decoder for background work (`BACKGROUND_H264_THREADS`, which it
-    /// keeps to itself), no more than playback's.
-    fn decoder_threads(reader: &super::Mp4Video) -> usize {
+    /// The finished pictures the reader's decoder lets wait behind one it
+    /// is still decoding: twice those it has in flight, which are its
+    /// threads and two (`max_queue` in FilmCraft's `Decoder::decode`). It
+    /// has the two threads FilmCraft gives a decoder for background work
+    /// (`BACKGROUND_H264_THREADS`, which it keeps to itself), no more than
+    /// playback's.
+    fn output_queue(reader: &super::Mp4Video) -> usize {
         const BACKGROUND: usize = 2;
         let playback = filmcraft_codecs::video::h264_threads();
-        let threads = if reader.full {
-            playback
-        } else {
-            BACKGROUND.min(playback)
-        };
+        let threads = BACKGROUND.min(playback);
         assert_eq!(
             reader.decoder.thread_limited(),
             threads < playback,
             "FilmCraft's decoder for background work no longer has {BACKGROUND} threads"
         );
-        threads
+        2 * (threads + 2)
+    }
+
+    /// A decoder that counts the pictures it hands over. With `late` the
+    /// picture due is always the last to finish: nothing comes until more
+    /// than `late` wait, then all of them at once.
+    struct Watched {
+        inner: Box<dyn VideoDecoder>,
+        given: Arc<AtomicUsize>,
+        late: Option<usize>,
+        waiting: Vec<DecodedFrame>,
+    }
+
+    impl VideoDecoder for Watched {
+        fn decode(
+            &mut self,
+            sample: &[u8],
+            pts: i64,
+        ) -> filmcraft_codecs::Result<Vec<DecodedFrame>> {
+            self.waiting.extend(self.inner.decode(sample, pts)?);
+            if self.late.is_some_and(|queue| self.waiting.len() <= queue) {
+                return Ok(Vec::new());
+            }
+            self.given.fetch_add(self.waiting.len(), Ordering::Relaxed);
+            Ok(std::mem::take(&mut self.waiting))
+        }
+        fn flush(&mut self) -> Vec<DecodedFrame> {
+            self.waiting.extend(self.inner.flush());
+            self.given.fetch_add(self.waiting.len(), Ordering::Relaxed);
+            std::mem::take(&mut self.waiting)
+        }
+        fn reset(&mut self) {
+            self.inner.reset();
+            self.waiting.clear();
+            self.given.store(0, Ordering::Relaxed);
+        }
+        fn name(&self) -> &str {
+            self.inner.name()
+        }
+        fn is_random_access(&self, sample: &[u8]) -> Option<bool> {
+            self.inner.is_random_access(sample)
+        }
+        fn is_disposable(&self, sample: &[u8]) -> bool {
+            self.inner.is_disposable(sample)
+        }
+    }
+
+    /// Plays `bframes.mp4` from its first frame to its last. At each the
+    /// reader holds the pictures its decoder has handed over less those it
+    /// has shown and passed, whenever the decoder's threads ran. The most
+    /// it held, the decoder's [`output_queue`] and the stream's
+    /// [`reordering`].
+    fn play(late: bool) -> (usize, usize, usize) {
+        let mut o = open("bframes.mp4");
+        let mut reader = o.video_reader.take().expect("an MP4 is read in order");
+        let fps = o.video.expect("a video").fps;
+        let (queue, reorder) = (output_queue(&reader), reordering(&reader));
+        let t = &reader.file.tracks[reader.track];
+        let mut shown: Vec<i64> = t.samples.iter().map(|s| s.pts).collect();
+        shown.sort_unstable();
+        let given = Arc::new(AtomicUsize::new(0));
+        reader.decoder = Box::new(Watched {
+            inner: super::make_decoder(&t.entries[0], false).expect("a decoder"),
+            given: given.clone(),
+            late: late.then_some(queue),
+            waiting: Vec::new(),
+        });
+        let mut most = 0;
+        for (k, &pts) in (0u32..).zip(&shown) {
+            // Never too slow, so that the decoder stays the watched one.
+            reader.busy = 0.0;
+            reader
+                .frame(Tick::from_seconds_f64(f64::from(k) / fps))
+                .expect("a frame");
+            let last = reader.last.as_ref().map(|(pts, _)| *pts);
+            assert_eq!(last, Some(pts), "the picture shown at frame {k}");
+            let held = reader.bytes_held().1;
+            let given = given.load(Ordering::Relaxed);
+            assert_eq!(
+                held + k as usize,
+                given,
+                "at frame {k}, {given} pictures handed over, the reader holds {held}: \
+                 {pts} and, ahead, {:?}",
+                reader.ahead.keys().collect::<Vec<_>>(),
+            );
+            most = most.max(held);
+        }
+        (most, queue, reorder)
     }
 
     #[test]
     fn a_reader_playing_holds_a_few_pictures() {
-        let mut o = open("bframes.mp4");
-        let mut reader = o.video_reader.take().expect("an MP4 is read in order");
-        let fps = o.video.expect("a video").fps;
-        let reorder = reordering(&reader);
-        for k in 0..(o.duration_ms * fps / 1000.0) as u32 {
-            reader
-                .frame(Tick::from_seconds_f64(f64::from(k) / fps))
-                .expect("a frame");
-            // A frame-threaded decoder hands a picture over once it is
-            // decoded, and those after it in output order that are too, so
-            // how many come at once follows its threads' timing. What it
-            // promises: the one shown, the `reorder` waiting before it was
-            // bumped, and the pictures bumped while it was still in flight,
-            // which is at most `threads + 2` feeds.
-            let threads = decoder_threads(&reader);
-            let bound = 1 + reorder + threads + 2;
-            let held = reader.bytes_held().1;
-            assert!(
-                held <= bound,
-                "at frame {k} held {held} pictures (ahead {:?}, last {:?}), more than \
-                 1 shown + {reorder} reordered + {threads} threads + 2 in flight",
-                reader.ahead.keys().collect::<Vec<_>>(),
-                reader.last.as_ref().map(|(pts, _)| pts),
-            );
-        }
-        drop(reader);
+        // One call hands over at most the decoder's full queue and what the
+        // sample fed bumps into it: the pictures waiting to be reordered,
+        // when it starts a new sequence, and its own.
+        let (most, queue, reorder) = play(false);
+        assert!(
+            most <= queue + reorder + 1,
+            "held {most} pictures, more than {queue} queued + {reorder} reordered + 1 fed"
+        );
+    }
+
+    #[test]
+    fn a_reader_holds_the_pictures_that_waited_behind_a_late_one_until_they_are_shown() {
+        let (most, queue, _) = play(true);
+        assert!(
+            most > queue,
+            "held {most} pictures, though {queue} waited behind the late one"
+        );
     }
 
     #[test]
