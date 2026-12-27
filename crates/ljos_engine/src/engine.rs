@@ -3278,7 +3278,10 @@ impl Engine {
         }
     }
 
-    /// Installs a binding (`Qt.binding()`, or a binding from the creator).
+    /// Installs a binding of native code's: what a type or the app binds a
+    /// property to. A binding loop passes through it and is held at an
+    /// author's, which the creator installs with `bind_fallible` and
+    /// `Qt.binding()` with `bind_fallible_checked`.
     /// `f` runs lazily, when the property is read; its reads are tracked.
     /// The result is coerced to the property's type; on failure the
     /// property keeps its value and a warning is logged, as in Qt.
@@ -3313,8 +3316,8 @@ impl Engine {
         Ok(())
     }
 
-    /// [`Engine::bind`] for the object creator: allowed on read-only
-    /// properties, whose initial binding is set by their declaration.
+    /// [`Engine::bind`] for a type that binds a property of its own as the
+    /// object is made: allowed on read-only properties.
     pub fn bind_initial(
         &self,
         obj: ObjectId,
