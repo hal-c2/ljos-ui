@@ -62,6 +62,10 @@ pub trait LjosType: LjosObject + Sized {
     /// Length of the flattened property table. A constant, so derived types
     /// can number their own properties at compile time.
     const PROPERTY_COUNT: u32;
+    /// The name the type is written by, known without its description: a
+    /// module lists its types by it.
+    const TYPE_NAME: &'static str;
+    /// The type's description, made the first time it is asked for.
     fn static_meta() -> &'static MetaObject;
 }
 

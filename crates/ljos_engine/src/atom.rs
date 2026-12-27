@@ -65,6 +65,11 @@ impl Atom {
                 return Atom(a.clone());
             }
             let a = ArcStr::from(s);
+            // The table is the thread's, whoever's name comes next: an app
+            // is charged for its own names, not for the table's growth.
+            if set.len() == set.capacity() {
+                ljos_runtime::runtime_work(|| set.reserve(1));
+            }
             set.insert(a.clone());
             Atom(a)
         })

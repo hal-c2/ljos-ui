@@ -1598,8 +1598,8 @@ impl Engine {
     /// model its rows (a `ListElement`), holding no state of its own.
     fn reload_template(&self, obj: ObjectId) -> bool {
         self.meta_of(obj).is_some_and(|m| {
-            m.inherits(<crate::qtqml::Component as LjosType>::static_meta())
-                || m.inherits(<crate::listmodel::ListElement as LjosType>::static_meta())
+            m.inherits_native::<crate::qtqml::Component>()
+                || m.inherits_native::<crate::listmodel::ListElement>()
         })
     }
 

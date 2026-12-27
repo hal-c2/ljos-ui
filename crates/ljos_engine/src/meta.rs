@@ -1236,6 +1236,14 @@ impl MetaObject {
         self.chain().any(|m| core::ptr::eq(m, other))
     }
 
+    /// Whether this type is the native type `T` or derives from it.
+    /// [`inherits`](Self::inherits) of `T`'s description answers the same,
+    /// and makes that description if nothing used `T` yet.
+    pub fn inherits_native<T: LjosObject>(&self) -> bool {
+        let native = TypeId::of::<T>();
+        self.chain().any(|m| m.native == Some(native))
+    }
+
     /// Whether this type is, or derives from, a type called `name`.
     pub fn inherits_name(&self, name: &str) -> bool {
         self.chain().any(|m| m.is_called(name))

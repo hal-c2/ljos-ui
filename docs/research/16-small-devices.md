@@ -252,15 +252,20 @@ budget. An object an effect makes (a repeater's delegate) counts as the runtime'
 On a host with threads a scope is that of the thread that opened it: any other thread is the
 runtime's unless it opens an App scope of its own. The gate has one thread.
 
-One run on 2026-12-26 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
+One run on 2026-12-27 (x86_64-unknown-linux-gnu, rustc 1.98.1, debug profile):
 
 | What | Bytes |
 |---|---|
-| Runtime heap high-water mark (pinned) | 88,129 (34 % of 262,144) |
+| Runtime heap high-water mark (pinned) | 47,752 (18 % of 262,144) |
 | App heap high-water mark | 30,184 |
-| Live at idle: runtime / app | 87,897 / 29,364, in 1,059 allocations |
+| Live at idle: runtime / app | 47,520 / 29,364, in 469 allocations |
 
-The runtime's mark was 123,118 bytes while the engine decoded the program's files onto the heap and
+The runtime's mark was 92,974 bytes, in 1,171 allocations, while every type a module registered was
+described at once: the face held the methods and properties of the item models, the proxies and the
+locale's enums, none of which it uses, and paid for each method they were given. A type is now
+described at its first use (ARCHITECTURE.md §5.5).
+
+It was 123,118 bytes while the engine decoded the program's files onto the heap and
 its lists grew by doubling (Heap, below), and 125,134 before that.
 
 Before the runtime's own work inside the program's App scopes was charged to the runtime, the

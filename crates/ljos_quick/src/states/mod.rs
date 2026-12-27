@@ -79,7 +79,7 @@ pub(crate) fn register(engine: &Engine) {
     engine.register_module(ljos_engine::module!("QtQml" 2.0 => [Binding]));
     // What a PropertyChanges is given are properties of its target, so
     // what reads its body does not hold them to its own.
-    engine.register_open_body(PropertyChanges::static_meta());
+    engine.register_open_body::<PropertyChanges>();
     // One handed again (a reload's edit) takes the place of the one it
     // was, and a state in force puts it on its target.
     engine.register_foreign_members(PropertyChanges::static_meta(), |e, obj, member| {
@@ -91,7 +91,7 @@ pub(crate) fn register(engine: &Engine) {
         }
     });
     // `Binding { box.width: 10 }`: properties of other objects.
-    engine.register_open_body(Binding::static_meta());
+    engine.register_open_body::<Binding>();
     engine.register_foreign_members(Binding::static_meta(), binding::keep);
     // `script: ...` is a statement to run when the state is entered.
     engine.register_script_property(

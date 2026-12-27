@@ -418,6 +418,12 @@ The rest is in `git log`.
   same names (`list_append()`, `list_insert()`, `list_remove()`,
   `list_field()`, `holds_in()`), no longer as fields: a property that is no
   list keeps no room for them.
+- A type registered with `module!` is described when it is first looked up,
+  not when it is registered, so a program keeps no description of the types it
+  does not use. `ModuleDef::types` holds `ljos_engine::NativeType`s
+  (`NativeType::of::<T>()`), `LjosType` has the type's `TYPE_NAME`, and
+  `Engine::register_open_body` takes the type as a parameter
+  (`register_open_body::<T>()`).
 - `CountingAlloc` counts what the compute pool keeps for a waiting job, and
   for a `when_room` that waits, as the runtime's. It was the app's where the
   app's scope was open. What the job itself holds is still its maker's.

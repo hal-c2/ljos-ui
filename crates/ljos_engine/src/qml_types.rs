@@ -160,11 +160,12 @@ impl Engine {
         key.is_some_and(|key| l.qml_types.templates.contains(key.as_str()))
     }
 
-    /// The description of a registered type, made now for a QML type that
-    /// has none yet.
+    /// The description of a registered type, made now for one that has
+    /// none yet.
     pub(crate) fn described(&self, slot: Slot) -> Option<MetaRef> {
         match slot {
             Slot::Meta(meta) => Some(meta),
+            Slot::Native(meta) => Some(MetaRef::Static(meta())),
             Slot::Qml(key) => self.describe_qml_type(&key),
         }
     }
