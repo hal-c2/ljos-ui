@@ -1,4 +1,5 @@
-//! What a dotted name leads to, in a state's change and in a `Binding`.
+//! What a dotted name leads to, in a state's change, in a `Binding` and in
+//! an animation.
 
 use ljos_engine::{
     Atom, Engine, ForeignMember, MetaRef, ObjectId, PropIndex, TypeTag, VALUE_TYPES, Value,
@@ -8,7 +9,7 @@ use crate::named::{Named, type_of};
 
 /// A property, or one member of the value it holds (`font.pixelSize`).
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Place {
+pub(crate) struct Place {
     pub target: ObjectId,
     pub prop: PropIndex,
     /// By its one name ([`Value::member_key`]).
@@ -16,6 +17,33 @@ pub(super) struct Place {
 }
 
 impl Place {
+    /// The whole of `target`'s `prop`.
+    pub fn of(target: ObjectId, prop: PropIndex) -> Place {
+        Place {
+            target,
+            prop,
+            member: None,
+        }
+    }
+
+    /// Whether the two are the same place, or one is part of the other.
+    pub fn meets(&self, other: &Place) -> bool {
+        (self.target, self.prop) == (other.target, other.prop)
+            && (self.member.is_none() || other.member.is_none() || self.member == other.member)
+    }
+
+    /// As a file writes it.
+    pub fn name(&self, engine: &Engine) -> String {
+        let whole = engine
+            .meta_of(self.target)
+            .and_then(|m| m.property(self.prop).map(|p| p.name.clone()))
+            .unwrap_or_default();
+        match &self.member {
+            Some(member) => format!("{whole}.{member}"),
+            None => whole.to_string(),
+        }
+    }
+
     /// What is there now.
     pub fn shown(&self, engine: &Engine) -> Option<Value> {
         let whole = engine.untrack(|| engine.read(self.target, self.prop));
@@ -38,7 +66,7 @@ impl Place {
 /// The place `to` names: one of an object's properties, dotted for one of a
 /// group (`border.width`), or a member of a value (`font.pixelSize`,
 /// `sourceSize.height`).
-pub(super) fn place_of(engine: &Engine, to: &Named) -> Option<Place> {
+pub(crate) fn place_of(engine: &Engine, to: &Named) -> Option<Place> {
     let (prop, member) = match to.prop {
         Some(prop) => (prop, None),
         None => {

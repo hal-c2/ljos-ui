@@ -226,6 +226,7 @@ impl Engine {
         let members = match how {
             WriteKind::Imperative => self.members_bound(to, tp),
             WriteKind::Initial => self.own_members_bound(to, tp),
+            WriteKind::Animation => self.members_bound(to, tp),
             _ => None,
         };
         let Some(members) = members else {
@@ -234,6 +235,12 @@ impl Engine {
         };
         let ty = self.check_member(to, tp, &member)?;
         let v = self.plain_member(&ty, &member, v);
+        if how == WriteKind::Animation {
+            // Read first: the bindings of the others may be due.
+            let whole = self.with_member_of(to, tp, &member, &v)?;
+            members.borrow_mut().animate(&member, v);
+            return self.write_impl(to, tp, whole, how, internal);
+        }
         // It ends the binding of this member, not of the others. The
         // write ends the whole binding, so it is made again.
         if how == WriteKind::Initial {
@@ -276,6 +283,21 @@ impl Engine {
             }
             self.bind_members(to, tp, members, internal, Free::Never)
         })
+    }
+
+    /// Shows `v` as the member `member` of the value `obj`'s `prop` holds:
+    /// one step of an animation, as [`WriteKind::Animation`] is for a whole
+    /// property. What the member or the value is bound to stays, and shows
+    /// again once it gives something else.
+    pub fn animate_member(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        member: &Atom,
+        v: &Value,
+    ) -> Result<(), EngineError> {
+        let (obj, prop) = self.redirect(obj, prop);
+        self.write_member((obj, prop, member.clone()), v, WriteKind::Animation, true)
     }
 
     /// A binding of `to`'s `tp`'s `member` alone, through an alias of it.

@@ -68,6 +68,8 @@ struct Whole {
     last: Option<Value>,
     /// As [`Bound::refused`].
     refused: Option<Value>,
+    /// As [`Bound::over`], of the members it gives.
+    over: Vec<(Atom, Value)>,
 }
 
 impl Start {
@@ -76,6 +78,7 @@ impl Start {
             code,
             last: None,
             refused: None,
+            over: Vec::new(),
         })
     }
 }
@@ -90,11 +93,19 @@ pub(crate) struct Bound {
     last: Option<Value>,
     /// What it gave since that the member does not take, told of once.
     refused: Option<Value>,
+    /// Where an animation has the member, over what the binding gave it.
+    /// The binding stays, and has it again once it gives something else.
+    over: Option<Value>,
     /// Whether it has had its turn in the run going on.
     ran: bool,
 }
 
 impl Bound {
+    /// What the member shows, unless it was never given a value.
+    fn shows(&self) -> Option<&Value> {
+        self.over.as_ref().or(self.last.as_ref())
+    }
+
     fn turn(&mut self) -> Turn {
         self.ran = true;
         Turn {
@@ -239,6 +250,30 @@ impl ValueMembers {
         }
     }
 
+    /// An animation has the member `name` at `v`. What it is bound to, or
+    /// the whole is, stays, and what stands on its own goes on from there.
+    pub(crate) fn animate(&mut self, name: &str, v: Value) {
+        self.going.edited = true;
+        let name = Value::member_key(&self.ty, name);
+        if let Some(b) = self.bound.iter_mut().find(|b| b.name == name) {
+            b.over = Some(v);
+            return;
+        }
+        match &mut self.start {
+            Start::Value(on) => {
+                on.give(&self.ty, name, &v);
+            }
+            Start::Whole(whole) => {
+                let own = match self.fixed.iter().any(|(n, _)| *n == name) {
+                    true => &mut self.fixed,
+                    false => &mut whole.over,
+                };
+                own.retain(|(n, _)| *n != name);
+                own.push((Atom::new(name), v));
+            }
+        }
+    }
+
     /// The member `name` follows `give` from now on. Until that gives a
     /// value the member takes, it stays what it is.
     pub(crate) fn follow(&mut self, name: &str, give: Give) {
@@ -248,7 +283,8 @@ impl ValueMembers {
         let fixed = self.fixed.iter().position(|(n, _)| *n == name);
         let mut last = fixed.map(|at| self.fixed.remove(at).1);
         if let Some(at) = self.bound.iter().position(|b| b.name == name) {
-            last = self.bound.remove(at).last.or(last);
+            let before = self.bound.remove(at);
+            last = before.over.or(before.last).or(last);
         }
         let bound = self.binding(name, give);
         self.bound.push(Bound { last, ..bound });
@@ -290,6 +326,7 @@ impl ValueMembers {
             give,
             last: None,
             refused: None,
+            over: None,
             ran: false,
         }
     }
@@ -349,7 +386,11 @@ impl ValueMembers {
             Own::OfWhole(_) => self.clear(name),
             Own::Bound(b) => {
                 self.clear(name);
-                self.bound.push(Bound { ran: false, ..b });
+                self.bound.push(Bound {
+                    ran: false,
+                    over: None,
+                    ..b
+                });
             }
         }
     }
@@ -365,12 +406,24 @@ impl ValueMembers {
     }
 
     /// `v` with each member as it was last given.
-    fn put_on(&self, mut v: GivenMembers) -> GivenMembers {
+    fn put_on(&self, v: GivenMembers) -> GivenMembers {
+        let mut v = self.put_unbound(v);
         let bound = self.bound.iter();
-        let bound = bound.filter_map(|b| Some((&b.name, b.last.as_ref()?)));
-        let fixed = self.fixed.iter().map(|(name, v)| (name, v));
-        for (name, last) in fixed.chain(bound) {
-            v.give(&self.ty, name, last);
+        for (name, shows) in bound.filter_map(|b| Some((&b.name, b.shows()?))) {
+            v.give(&self.ty, name, shows);
+        }
+        v
+    }
+
+    /// `v` with the members nothing of their own is bound to: where an
+    /// animation has those of the whole, and those given as they are.
+    fn put_unbound(&self, mut v: GivenMembers) -> GivenMembers {
+        let over: &[(Atom, Value)] = match &self.start {
+            Start::Value(_) => &[],
+            Start::Whole(whole) => &whole.over,
+        };
+        for (name, given) in over.iter().chain(&self.fixed) {
+            v.give(&self.ty, name, given);
         }
         v
     }
@@ -416,6 +469,9 @@ impl ValueMembers {
         // A script it ran may have written the property, which ends it.
         let note = |last: Option<Value>, refused: Option<Value>| {
             if let Start::Whole(now) = &mut this.borrow_mut().start {
+                if now.last != last {
+                    now.over.clear();
+                }
                 now.last = last;
                 now.refused = refused;
             }
@@ -461,11 +517,7 @@ impl ValueMembers {
             Start::Value(v) => v,
             Start::Whole(whole) => {
                 let w = Self::run_whole(this, e, (obj, prop), &ty, whole, held);
-                let mut w = GivenMembers::new(w);
-                for (name, v) in &this.borrow().fixed {
-                    w.give(&ty, name, v);
-                }
-                w
+                this.borrow().put_unbound(GivenMembers::new(w))
             }
         };
         loop {
@@ -518,20 +570,22 @@ impl ValueMembers {
         let read_it = e.graph().take_self_read();
         // What it ran may have given this member something else: what the
         // binding before gives is not a value of that.
-        let (stays, changes_it) = {
+        let (animated, changes_it) = {
             let m = this.borrow();
-            (m.bound.iter().any(|b| b.id == id), m.going.changes_it)
+            let Some(b) = m.bound.iter().find(|b| b.id == id) else {
+                return v;
+            };
+            (b.over.is_some(), m.going.changes_it)
         };
-        if !stays {
-            return v;
-        }
         // Qt binds each member alone: one that reads the value it is a
         // member of and gives back what it read changes nothing, so its
         // read is no loop. Here the members share one binding, whose
         // value the others change: the read is given back only where a
-        // member's own value changed what it read.
+        // member's own value changed what it read. An animation that has the
+        // member elsewhere is no change of its.
         if read_it
             && !changes_it
+            && !animated
             && let Some(mv) = &mv
         {
             // What it read: the value as it stands, not as this run
@@ -549,8 +603,14 @@ impl ValueMembers {
         let taken = mv.as_ref().map(|mv| e.give_member(&mut v, ty, &name, mv));
         let why = match taken {
             Some(Ok(true)) => {
+                if b.last != mv {
+                    b.over = None;
+                }
                 b.last = mv;
                 b.refused = None;
+                if let Some(over) = &b.over {
+                    v.give(ty, &name, over);
+                }
                 return v;
             }
             Some(Ok(false)) => {
@@ -560,8 +620,8 @@ impl ValueMembers {
             Some(Err(why)) if held || b.refused != mv => Some(why),
             _ => None,
         };
-        if let Some(last) = &b.last {
-            v.give(ty, &name, last);
+        if let Some(shows) = b.shows() {
+            v.give(ty, &name, shows);
         }
         if let Some(why) = why {
             b.refused = mv;

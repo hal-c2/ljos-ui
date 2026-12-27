@@ -15,6 +15,7 @@ use super::driver;
 use super::easing::easing_enums;
 use crate::enums::EnumTable;
 use crate::item::{is_a, is_unset};
+use crate::states::place::Place;
 
 pub(crate) fn animation_enums() -> EnumTable {
     vec![("Loops", vec![("Infinite", -2)])]
@@ -567,7 +568,7 @@ pub struct SmoothedAnimation {
     /// Kept after the run: the next one sets out at that speed, which is
     /// what makes a new value on the way a smooth change of course.
     #[ljos(skip)]
-    pub(crate) speeds: Vec<((ObjectId, PropIndex), f64)>,
+    pub(crate) speeds: Vec<(Place, f64)>,
 }
 
 impl Default for SmoothedAnimation {
@@ -586,14 +587,14 @@ impl Default for SmoothedAnimation {
 }
 
 impl SmoothedAnimation {
-    pub(crate) fn speed(&self, of: (ObjectId, PropIndex)) -> f64 {
+    pub(crate) fn speed(&self, of: &Place) -> f64 {
         self.speeds
             .iter()
-            .find(|(k, _)| *k == of)
+            .find(|(k, _)| k == of)
             .map_or(0.0, |(_, v)| *v)
     }
 
-    pub(crate) fn set_speed(&mut self, of: (ObjectId, PropIndex), speed: f64) {
+    pub(crate) fn set_speed(&mut self, of: Place, speed: f64) {
         match self.speeds.iter_mut().find(|(k, _)| *k == of) {
             Some((_, v)) => *v = speed,
             None => self.speeds.push((of, speed)),
@@ -629,7 +630,7 @@ pub struct SpringAnimation {
     /// (a new value on the way does not stop the swing), and from that
     /// place where the property could only show it rounded.
     #[ljos(skip)]
-    pub(crate) last: Vec<((ObjectId, PropIndex), (f64, f64))>,
+    pub(crate) last: Vec<(Place, (f64, f64))>,
 }
 
 impl Default for SpringAnimation {
@@ -649,11 +650,11 @@ impl Default for SpringAnimation {
 
 impl SpringAnimation {
     /// The value and the speed `of` had when this animation last moved it.
-    pub(crate) fn last(&self, of: (ObjectId, PropIndex)) -> Option<(f64, f64)> {
-        self.last.iter().find(|(k, _)| *k == of).map(|(_, v)| *v)
+    pub(crate) fn last(&self, of: &Place) -> Option<(f64, f64)> {
+        self.last.iter().find(|(k, _)| k == of).map(|(_, v)| *v)
     }
 
-    pub(crate) fn set_last(&mut self, of: (ObjectId, PropIndex), state: (f64, f64)) {
+    pub(crate) fn set_last(&mut self, of: Place, state: (f64, f64)) {
         match self.last.iter_mut().find(|(k, _)| *k == of) {
             Some((_, v)) => *v = state,
             None => self.last.push((of, state)),

@@ -28,6 +28,7 @@ use crate::animation::driver;
 use crate::animation::timeline::{Change, ChangeKind, Changes, Timed};
 use crate::animation::transition::animations;
 use crate::item::Item;
+use crate::states::place::Place;
 
 /// The frame period asked for while content moves.
 const FRAME: Duration = Duration::from_nanos(16_666_667);
@@ -692,8 +693,7 @@ fn rebound_through_transition(e: &Engine, f: ObjectId, st: &FlickState, axes: [b
             ljos_engine::WriteKind::Imperative,
         );
         changes.list.push(Change {
-            obj: p,
-            prop,
+            at: Place::of(p, prop),
             to: Value::Real(to),
             kind: ChangeKind::Property,
         });
@@ -710,7 +710,7 @@ fn rebound_through_transition(e: &Engine, f: ObjectId, st: &FlickState, axes: [b
         .iter()
         .map(|c| {
             (
-                if c.prop == Item::X.index { X } else { Y },
+                if c.at.prop == Item::X.index { X } else { Y },
                 c.to.to_number(),
             )
         })

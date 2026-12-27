@@ -208,6 +208,11 @@ impl Engine {
             // Qt 6.12: the value it has already, written, is not given.
             _ => last.is_some() && self.shows_on(at, &member) == last,
         };
+        // An animation may have it elsewhere than it was given.
+        let last = match ours && last.is_some() {
+            true => self.shows_on(at, &member).or(last),
+            false => last,
+        };
         let (obj, prop, over) = at;
         if let Some(id) = over
             && !self.any_lent(at)

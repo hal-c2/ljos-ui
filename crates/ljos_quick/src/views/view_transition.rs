@@ -21,6 +21,8 @@ use crate::animation::timeline::{Change, ChangeKind, Changes, Timed};
 use crate::animation::transition::{self, Passage, Transition};
 use crate::flickable::{X, Y};
 use crate::item::{Item, is_a, write_computed, write_placed};
+use crate::named::Named;
+use crate::states::place::{Place, place_of};
 
 /// `ViewTransition` (QtQuick), attached only: what a transition a view
 /// runs can ask about the item it is running on.
@@ -163,8 +165,7 @@ pub(crate) fn start(
     let mut list: Vec<Change> = [X, Y]
         .into_iter()
         .map(|axis| Change {
-            obj: item,
-            prop: axis_prop(axis),
+            at: Place::of(item, axis_prop(axis)),
             to: Value::Real(destination[axis]),
             kind: ChangeKind::Property,
         })
@@ -179,13 +180,11 @@ pub(crate) fn start(
         if name == "x" || name == "y" {
             continue;
         }
-        if let Ok(prop) = e.property_index(item, &name) {
-            list.push(Change {
-                obj: item,
-                prop,
-                to: e.untrack(|| e.read(item, prop)),
-                kind: ChangeKind::Property,
-            });
+        if let Some(at) = place_of(e, &Named::on(e, item, item, &name))
+            && let Some(to) = at.shown(e)
+        {
+            let kind = ChangeKind::Property;
+            list.push(Change { at, to, kind });
         }
     }
     let changes = Changes {
@@ -245,9 +244,9 @@ pub(crate) fn run_through(
 
 /// The axes `timeline` moves `item` on.
 fn axes_of(timeline: &Timed, item: ObjectId) -> [bool; 2] {
-    let mut moved: Vec<(ObjectId, PropIndex)> = Vec::new();
+    let mut moved: Vec<Place> = Vec::new();
     timeline.moved(&mut moved);
-    [X, Y].map(|axis| moved.contains(&(item, axis_prop(axis))))
+    [X, Y].map(|axis| moved.contains(&Place::of(item, axis_prop(axis))))
 }
 
 /// Leaves `item` to the run that begins on it, on the axes it moves.

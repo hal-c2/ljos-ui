@@ -34,7 +34,8 @@ use super::types::{
     XAnimator, YAnimator,
 };
 use crate::item::{Item, is_a, is_item, is_unset, on_screen_now};
-use crate::named::Named;
+use crate::named::{Named, type_of};
+use crate::states::place::{Place, place_of};
 
 /// "Never": a duration or a loop count without end. Far from `i64::MAX`, so
 /// sums of a few of them do not overflow.
@@ -67,7 +68,7 @@ impl Defaults {
         let of = |s: &Slot| {
             let axis = [Item::X.index, Item::Y.index]
                 .into_iter()
-                .position(|p| s.obj == self.obj && s.prop == p)?;
+                .position(|p| s.obj == self.obj && s.prop == p && s.member.is_none())?;
             Some(Value::Real(place[axis]))
         };
         let ends: Vec<_> = slots.iter().map(of).collect();
@@ -89,11 +90,11 @@ pub(crate) struct Aimed {
 /// of its own: the animations of a `Transition` move what they name.
 pub(crate) const NO_PROPERTY: PropIndex = PropIndex(u32::MAX);
 
-/// One property a change of state gave another value.
+/// One property a change of state gave another value, or one member of the
+/// value it holds, where the state gave it only that.
 #[derive(Clone, Debug)]
 pub(crate) struct Change {
-    pub obj: ObjectId,
-    pub prop: PropIndex,
+    pub at: Place,
     /// The value it has once the transition is over.
     pub to: Value,
     pub kind: ChangeKind,
@@ -207,11 +208,15 @@ enum Node {
     Par(Vec<Timed>),
 }
 
-/// One property of one object.
+/// One property of one object, or one member of the value it holds
+/// (`font.pixelSize`).
 #[derive(Clone, Debug)]
 struct Slot {
     obj: ObjectId,
     prop: PropIndex,
+    /// By its one name ([`Value::member_key`]).
+    member: Option<Atom>,
+    /// The type of what it moves: the member's, where it is one.
     ty: TypeTag,
     /// An item's property shows only while the item does.
     item: bool,
@@ -618,15 +623,59 @@ impl Slot {
         Slot {
             obj,
             prop,
+            member: None,
             ty,
             item: is_item(engine, obj),
             numbers: Cell::new(None),
         }
     }
 
-    /// Whether reduced motion takes it to its end at once.
+    /// The slot of `at`, which may be a member of a value.
+    fn at(engine: &Engine, at: &Place) -> Slot {
+        let whole = Slot::of(engine, at.target, at.prop);
+        if at.member.is_none() {
+            return whole;
+        }
+        Slot {
+            member: at.member.clone(),
+            ty: at.ty(engine),
+            ..whole
+        }
+    }
+
+    fn place(&self) -> Place {
+        Place {
+            target: self.obj,
+            prop: self.prop,
+            member: self.member.clone(),
+        }
+    }
+
+    /// Whether it moves what `at` is.
+    fn is(&self, at: &Place) -> bool {
+        self.obj == at.target && self.prop == at.prop && self.member == at.member
+    }
+
+    /// What is there now. A value that has lost the member (a `var`'s, say)
+    /// shows nothing of it.
+    fn read(&self, engine: &Engine) -> Value {
+        let whole = engine.untrack(|| engine.read(self.obj, self.prop));
+        match &self.member {
+            Some(member) => whole.member(member).unwrap_or(Value::Undefined),
+            None => whole,
+        }
+    }
+
+    /// Whether reduced motion takes it to its end at once: a member as the
+    /// value it is in.
     fn jumps(&self, engine: &Engine) -> bool {
-        motion::jumps(engine, self.obj, self.prop, &self.ty)
+        match self.member {
+            Some(_) => {
+                let whole = type_of(engine, self.obj, self.prop);
+                motion::jumps(engine, self.obj, self.prop, &whole)
+            }
+            None => motion::jumps(engine, self.obj, self.prop, &self.ty),
+        }
     }
 
     fn shown(&self, engine: &Engine) -> bool {
@@ -636,7 +685,10 @@ impl Slot {
     /// Gives `v` without telling anyone, or where something follows the
     /// property after all, writes it.
     fn give(&self, engine: &Engine, v: Value) {
-        if !matches!(v, Value::Real(_)) || !engine.give_unobserved(self.obj, self.prop, v.clone()) {
+        if self.member.is_some()
+            || !matches!(v, Value::Real(_))
+            || !engine.give_unobserved(self.obj, self.prop, v.clone())
+        {
             self.write(engine, v);
         }
     }
@@ -645,7 +697,8 @@ impl Slot {
     /// a number of the animation's own kind declared in QML, with no
     /// alias or hook between, and nothing that observes or binds it.
     fn unwatched(&self, engine: &Engine) -> bool {
-        let plain = self.ty == TypeTag::Real
+        let plain = self.member.is_none()
+            && self.ty == TypeTag::Real
             && engine.meta_of(self.obj).is_some_and(|m| {
                 m.property(self.prop).is_some_and(|p| {
                     matches!(p.access, PropertyAccess::Dynamic { .. })
@@ -658,6 +711,10 @@ impl Slot {
     }
 
     fn write(&self, engine: &Engine, v: Value) {
+        if let Some(member) = &self.member {
+            let _ = engine.animate_member(self.obj, self.prop, member, &v);
+            return;
+        }
         let v = match self.numbers.get() {
             Some(slot) => match engine.write_number(&slot, v) {
                 Ok(()) => return,
@@ -814,10 +871,9 @@ fn slots_of(
     quiet: bool,
 ) -> (Vec<Slot>, bool) {
     let (mut targets, mut names) = named(engine, anim);
-    let slot = |obj: ObjectId, prop: PropIndex| Slot::of(engine, obj, prop);
     if let Some(d) = defaults {
         if targets.is_empty() && names.is_empty() && d.prop != NO_PROPERTY {
-            return (vec![slot(d.obj, d.prop)], true);
+            return (vec![Slot::of(engine, d.obj, d.prop)], true);
         }
         if targets.is_empty() {
             targets.push(d.obj);
@@ -850,8 +906,8 @@ fn slots_of(
                 }
                 continue;
             }
-            match named.prop {
-                Some(p) => out.push(slot(named.object, p)),
+            match place_of(engine, &named) {
+                Some(at) => out.push(Slot::at(engine, &at)),
                 None if assumed => {}
                 None if quiet => all = false,
                 None => refuse(engine, anim, "non-existent", n),
@@ -930,6 +986,10 @@ fn animated(engine: &Engine, anim: ObjectId) -> Vec<String> {
 /// every changed property of the kind it animates. A property it names
 /// outright that no state changed is its own to move, with its own `to`.
 /// One a file may not assign it moves in neither case ([`refuse`]).
+///
+/// Qt 6.11: a member of a value is matched by its own name alone. What
+/// names no property moves none, and the name of the whole value finds no
+/// change of a member, nor the member's one of the whole.
 fn of_changes<'a>(
     engine: &Engine,
     anim: ObjectId,
@@ -944,40 +1004,38 @@ fn of_changes<'a>(
     }
     let mut slots: Vec<Slot> = Vec::new();
     let mut tos = Vec::new();
-    let mut refused: Vec<(ObjectId, PropIndex)> = Vec::new();
+    let mut refused: Vec<Place> = Vec::new();
     for c in list {
         let mine = match c.kind {
             ChangeKind::Property => true,
             ChangeKind::Parent => reparented,
             ChangeKind::Anchor => false,
         };
-        if !mine || !(targets.is_empty() || targets.contains(&c.obj)) {
+        let obj = c.at.target;
+        if !mine || !(targets.is_empty() || targets.contains(&obj)) {
             continue;
         }
-        let slot = Slot::of(engine, c.obj, c.prop);
+        let slot = Slot::at(engine, &c.at);
         let wanted = if names.is_empty() {
-            match kind {
-                Kind::Number => matches!(slot.ty, TypeTag::Int | TypeTag::Real),
-                Kind::Color => matches!(slot.ty, TypeTag::Color),
-                Kind::Quaternion { .. } => matches!(slot.ty, TypeTag::Quaternion),
-                Kind::Rotation(_) | Kind::Any => true,
-            }
+            c.at.member.is_none()
+                && match kind {
+                    Kind::Number => matches!(slot.ty, TypeTag::Int | TypeTag::Real),
+                    Kind::Color => matches!(slot.ty, TypeTag::Color),
+                    Kind::Quaternion { .. } => matches!(slot.ty, TypeTag::Quaternion),
+                    Kind::Rotation(_) | Kind::Any => true,
+                }
         } else {
             names
                 .iter()
-                .any(|n| engine.property_index_for(anim, c.obj, n).ok() == Some(c.prop))
+                .any(|n| place_of(engine, &Named::on(engine, anim, obj, n)).as_ref() == Some(&c.at))
         };
-        if !wanted || slots.iter().any(|s| s.obj == c.obj && s.prop == c.prop) {
+        if !wanted || slots.iter().any(|s| s.is(&c.at)) {
             continue;
         }
-        if engine.is_read_only(c.obj, c.prop) {
-            if outright && !refused.contains(&(c.obj, c.prop)) {
-                refused.push((c.obj, c.prop));
-                let name = engine
-                    .meta_of(c.obj)
-                    .and_then(|m| m.property(c.prop).map(|p| p.name.clone()))
-                    .unwrap_or_default();
-                refuse(engine, anim, "read-only", &name);
+        if engine.is_read_only(obj, c.at.prop) {
+            if outright && !refused.contains(&c.at) {
+                refused.push(c.at.clone());
+                refuse(engine, anim, "read-only", &c.at.name(engine));
             }
             continue;
         }
@@ -987,20 +1045,20 @@ fn of_changes<'a>(
     if outright {
         for t in &targets {
             for n in &names {
-                let Ok(p) = engine.property_index_for(anim, *t, n) else {
+                let Some(at) = place_of(engine, &Named::of(engine, anim, *t, n)) else {
                     continue;
                 };
-                if slots.iter().any(|s| s.obj == *t && s.prop == p) {
+                if slots.iter().any(|s| s.is(&at)) {
                     continue;
                 }
-                if engine.is_read_only(*t, p) {
-                    if !refused.contains(&(*t, p)) {
-                        refused.push((*t, p));
+                if engine.is_read_only(at.target, at.prop) {
+                    if !refused.contains(&at) {
+                        refused.push(at);
                         refuse(engine, anim, "read-only", n);
                     }
                     continue;
                 }
-                slots.push(Slot::of(engine, *t, p));
+                slots.push(Slot::at(engine, &at));
                 tos.push(None);
             }
         }
@@ -1041,8 +1099,8 @@ fn of_anchors(
         .list
         .iter()
         .filter(|c| c.kind == ChangeKind::Anchor)
-        .filter(|c| targets.is_empty() || targets.contains(&c.obj))
-        .map(|c| (Slot::of(engine, c.obj, c.prop), Some(c.to.clone())))
+        .filter(|c| targets.is_empty() || targets.contains(&c.at.target))
+        .map(|c| (Slot::at(engine, &c.at), Some(c.to.clone())))
         .unzip()
 }
 
@@ -1115,7 +1173,8 @@ pub(crate) fn moves(engine: &Engine, anim: ObjectId, d: &mut Defaults) -> bool {
     {
         d.aimed = None;
         let (slots, all) = slots_of(engine, anim, Some(d), true);
-        let found = slots.iter().any(|s| s.obj == d.obj && s.prop == d.prop);
+        let own = Place::of(d.obj, d.prop);
+        let found = slots.iter().any(|s| s.is(&own));
         if all {
             d.aimed = Some(Rc::new(Aimed { anim, slots }));
         }
@@ -1547,7 +1606,7 @@ impl Timed {
                 .slots
                 .iter()
                 .zip(&p.slots)
-                .all(|(a, b)| a.obj == b.obj && a.prop == b.prop);
+                .all(|(a, b)| a.obj == b.obj && a.prop == b.prop && a.member == b.member);
         if !same_slots || property_kind(engine, anim) != p.kind {
             return false;
         }
@@ -1698,7 +1757,7 @@ impl Timed {
     }
 
     /// The properties its parts move or set, now or later.
-    pub(crate) fn moved(&self, out: &mut Vec<(ObjectId, PropIndex)>) {
+    pub(crate) fn moved(&self, out: &mut Vec<Place>) {
         let slots = match &self.node {
             Node::Prop(p) => &p.slots,
             Node::Smooth(s) => &s.slots,
@@ -1710,7 +1769,7 @@ impl Timed {
             }
             Node::Pause | Node::Script { .. } => return,
         };
-        out.extend(slots.iter().map(|s| (s.obj, s.prop)));
+        out.extend(slots.iter().map(Slot::place));
     }
 
     /// Moves `prop` of `obj` no more, from where it is: something else
@@ -1770,10 +1829,10 @@ impl Timed {
     /// The properties a transition's `PropertyAction` sets to a value of
     /// its own: the change the state makes of each ends at that value,
     /// not at the state's (qml6).
-    pub(crate) fn given(&self, out: &mut Vec<(ObjectId, PropIndex)>) {
+    pub(crate) fn given(&self, out: &mut Vec<Place>) {
         match &self.node {
             Node::Action { node, .. } if node.own => {
-                out.extend(node.slots.iter().map(|s| (s.obj, s.prop)));
+                out.extend(node.slots.iter().map(Slot::place));
             }
             Node::Seq(c) | Node::Par(c) => c.iter().for_each(|c| c.given(out)),
             _ => {}
@@ -2542,7 +2601,7 @@ impl PropNode {
                     .and_then(convert);
                 let (from, own) = match self.from.as_ref().and_then(convert) {
                     Some(v) => (v, false),
-                    None => (engine.untrack(|| engine.read(slot.obj, slot.prop)), true),
+                    None => (slot.read(engine), true),
                 };
                 let lerp = Lerp::new(self.kind, &slot.ty, &from, to.as_ref());
                 // One never given a value is given its own by this write,
@@ -2591,11 +2650,9 @@ impl SmoothNode {
             .enumerate()
             .map(|(i, slot)| {
                 let to = own.or_else(|| tos.get(i).and_then(Option::as_ref).and_then(number));
-                let from = engine
-                    .untrack(|| engine.read(slot.obj, slot.prop))
-                    .to_number();
+                let from = slot.read(engine).to_number();
                 let speed = engine
-                    .with::<SmoothedAnimation, _>(anim, |a| a.speed((slot.obj, slot.prop)))
+                    .with::<SmoothedAnimation, _>(anim, |a| a.speed(&slot.place()))
                     .unwrap_or(0.0);
                 Track::plan(from, to?, speed, &params, None)
             })
@@ -2619,9 +2676,7 @@ impl SmoothNode {
             let Some(planned) = track else {
                 continue;
             };
-            let from = engine
-                .untrack(|| engine.read(slot.obj, slot.prop))
-                .to_number();
+            let from = slot.read(engine).to_number();
             if from != planned.from {
                 let secs = pass as f64 / 1e6;
                 *track = Track::plan(from, planned.to, 0.0, &self.params, Some(secs));
@@ -2647,7 +2702,7 @@ impl SmoothNode {
             } else {
                 track.at(t)
             };
-            speeds.push(((slot.obj, slot.prop), speed));
+            speeds.push((slot.place(), speed));
             // At the very start the property stays as it is: the way
             // begins with the first step.
             if local == 0 && !over && !track.is_over(t) {
@@ -2688,11 +2743,9 @@ impl SpringNode {
     /// Where `slot` is, as a spring sees it: a whole-number property shows
     /// the place rounded, and the spring goes on from the place itself.
     fn place(engine: &Engine, anim: ObjectId, slot: &Slot) -> (f64, f64) {
-        let shown = engine
-            .untrack(|| engine.read(slot.obj, slot.prop))
-            .to_number();
+        let shown = slot.read(engine).to_number();
         let last = engine
-            .with::<SpringAnimation, _>(anim, |a| a.last((slot.obj, slot.prop)))
+            .with::<SpringAnimation, _>(anim, |a| a.last(&slot.place()))
             .ok()
             .flatten();
         match last {
@@ -2782,7 +2835,7 @@ impl SpringNode {
             } else {
                 track.at(local)
             };
-            last.push(((slot.obj, slot.prop), (value, speed)));
+            last.push((slot.place(), (value, speed)));
             // Measured on Qt: at the very start the property stays as it
             // is; the way begins with the first step.
             if local == 0 && !there {

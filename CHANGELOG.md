@@ -432,6 +432,15 @@ The rest is in `git log`.
   (`sub.width`) and an alias of a member. A state that changes one member
   leaves the others alone too: they go on following what they are bound to,
   and keep what a script gives them.
+- An animation takes one member of a value, as on Qt: `property:
+  "font.pixelSize"` and `properties: "spot.x,spot.y"`, on its own, in a
+  `Transition` and in a view's `add` and `move`, for every type of
+  animation. The other members stay as they are, and no binding ends: what
+  the value or the member is bound to shows again once it changes. A state
+  that gives the whole value animates the members the transition names. A
+  name the value has no member for is warned of. Two members of one value
+  may each have a `Behavior`; the last one declared took the place of the
+  others.
 - A value a state gives that the property cannot take (`PropertyChanges {
   target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
   became NaN. An object of a script's given to a point, a size, a rectangle

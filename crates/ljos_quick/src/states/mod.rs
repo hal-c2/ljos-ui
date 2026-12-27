@@ -13,7 +13,7 @@
 //!   state to the next, with the transition that shows it
 //!   ([`crate::animation`]).
 //! - [`binding`]: `Binding`, one override that lasts while `when` is true.
-//! - [`place`]: what the dotted name of either leads to.
+//! - [`place`]: what the dotted name of either leads to, and an animation's.
 //!
 //! Documentation: doc.qt.io/qt-6/qtquick-statesanimations-states.html,
 //! qml-qtquick-state.html, qml-qtquick-propertychanges.html,
@@ -21,7 +21,7 @@
 
 pub(crate) mod binding;
 pub(crate) mod group;
-mod place;
+pub(crate) mod place;
 pub(crate) mod types;
 
 use std::cell::Cell;

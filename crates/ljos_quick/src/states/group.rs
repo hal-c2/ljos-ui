@@ -26,8 +26,8 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, BindingLayer, Color, ConnectionId, CoveredList, Engine, ForeignMember, ForeignValue,
-    GivenMembers, Interception, Lent, LogLevel, ObjectId, OverrideContent, OverrideId, OwnMember,
-    PropIndex, RestoreMode, TypeTag, Value, handler_name,
+    GivenMembers, HeldMember, Interception, Lent, LogLevel, ObjectId, OverrideContent, OverrideId,
+    OwnMember, PropIndex, RestoreMode, TypeTag, Value, handler_name,
 };
 use ljos_reactive::WriteKind;
 use ljos_render::kurbo::{Affine, Point};
@@ -119,6 +119,8 @@ enum Applied {
         what: Layer,
         /// Where a binding of the change holds what it says.
         held: BindingLayer,
+        /// As [`Pending::members`].
+        members: Vec<Atom>,
     },
     /// One member of a value (`font.italic`), and what it had of its own.
     Member {
@@ -162,12 +164,36 @@ enum Layer {
 struct Running {
     transition: ObjectId,
     /// What keeps each animated property away from the state's value.
-    holds: Vec<(ObjectId, PropIndex, OverrideId, ChangeKind)>,
+    holds: Vec<Hold>,
     /// What keeps the anchors of each item being moved out of the way.
     suspended: Vec<(ObjectId, PropIndex, OverrideId)>,
-    /// The properties an action gives a value of its own: their holds
-    /// stay, as layers of the state, when the transition is over.
-    given: Vec<(ObjectId, PropIndex)>,
+    /// What an action gives a value of its own: its hold stays, as the
+    /// state's, when the transition is over as it begins.
+    given: Vec<Place>,
+}
+
+/// Keeps a property, or one member of its value, at what it was.
+struct Hold {
+    at: Place,
+    kind: ChangeKind,
+    by: HoldBy,
+}
+
+enum HoldBy {
+    Layer(OverrideId),
+    Member(HeldMember),
+}
+
+impl Hold {
+    fn let_go(self, engine: &Engine) {
+        let back = RestoreMode::BindingOrValue;
+        match self.by {
+            HoldBy::Layer(id) => {
+                let _ = engine.remove_override(self.at.target, self.at.prop, id, back);
+            }
+            HoldBy::Member(held) => engine.let_go_member(held, back),
+        }
+    }
 }
 
 pub(crate) struct Group {
@@ -643,9 +669,8 @@ fn with_members(
 /// What one change of state gathers on its way.
 #[derive(Default)]
 struct Round {
-    /// The value each property had before anything was done to it, and
-    /// who may animate it from there.
-    before: Vec<(ObjectId, PropIndex, Value, ChangeKind)>,
+    /// What each property was before anything was done to it.
+    before: Vec<Before>,
     /// The items whose anchors the old or the new state changes.
     anchored: Vec<ObjectId>,
     /// The named scripts of the state entered.
@@ -655,7 +680,7 @@ struct Round {
     pending: Vec<Pending>,
     /// The properties the state entered binds: the binding, put back once
     /// the transition is over, has the last word over a PropertyAction.
-    bound: Vec<(ObjectId, PropIndex)>,
+    bound: Vec<Place>,
     /// A transition is to show the change: the scripts it does not run
     /// wait in `later` until it has started (qml6).
     transition: bool,
@@ -688,6 +713,10 @@ impl PendingMember {
     fn is_of(&self, other: &PendingMember) -> bool {
         (self.whole, &self.member) == (other.whole, &other.member)
     }
+
+    fn place(&self, engine: &Engine) -> Place {
+        changed_place(engine, self.at, &self.member)
+    }
 }
 
 /// Members of one value on their way back to what they had of their own.
@@ -700,27 +729,52 @@ struct GivenBack {
 
 /// Holds every changed property at the value it had, so that an animation
 /// that begins later still begins there.
-fn hold_starts(
-    engine: &Engine,
-    changes: &Changes,
-    starts: &[Value],
-) -> Vec<(ObjectId, PropIndex, OverrideId, ChangeKind)> {
+fn hold_starts(engine: &Engine, changes: &Changes, starts: &[Value]) -> Vec<Hold> {
     let mut holds = Vec::new();
     for (c, before) in changes.list.iter().zip(starts) {
-        let hold = OverrideContent::Value(before.clone());
-        if let Ok(id) = engine.push_override_as_write(c.obj, c.prop, hold) {
-            holds.push((c.obj, c.prop, id, c.kind));
+        let Place { target, prop, .. } = c.at;
+        let by = match &c.at.member {
+            None => engine
+                .push_override_as_write(target, prop, OverrideContent::Value(before.clone()))
+                .map(HoldBy::Layer),
+            Some(member) => engine
+                .hold_member(target, prop, member, Lent::Value(before.clone()), "")
+                .map(HoldBy::Member),
+        };
+        if let Ok(by) = by {
+            holds.push(Hold {
+                at: c.at.clone(),
+                kind: c.kind,
+                by,
+            });
         }
     }
     holds
 }
 
+/// Hands what the change of state changed to the Behaviors, but for what
+/// is in `busy`: the transition has it, or the state binds it.
+fn follow_changes(engine: &Engine, changed: &[Changed], busy: &[&Place]) {
+    for c in changed {
+        let busy = busy
+            .iter()
+            .filter(|b| (b.target, b.prop) == (c.target, c.prop));
+        // The members of it that are busy, unless the whole of it is.
+        let busy: Option<Vec<&Atom>> = busy.map(|b| b.member.as_ref()).collect();
+        if let Some(busy) = busy {
+            behavior::follow(engine, (c.target, c.prop), &c.before, &c.after, &busy);
+        }
+    }
+}
+
 /// What keeps a change from showing until its transition shows it.
 struct Held {
-    holds: Vec<(ObjectId, PropIndex, OverrideId, ChangeKind)>,
+    holds: Vec<Hold>,
     suspended: Vec<(ObjectId, PropIndex, OverrideId)>,
     /// What the state binds.
-    bound: Vec<(ObjectId, PropIndex)>,
+    bound: Vec<Place>,
+    /// What a Behavior may take to its new value.
+    changed: Vec<Changed>,
 }
 
 /// One layer a `PropertyChanges` is to put on a property.
@@ -730,6 +784,96 @@ struct Pending {
     content: OverrideContent,
     restore: RestoreMode,
     held: BindingLayer,
+    /// The members the change names, where it names no more than those.
+    members: Vec<Atom>,
+}
+
+impl Pending {
+    fn places(&self) -> Vec<Place> {
+        places(self.target, self.prop, &self.members)
+    }
+}
+
+/// These members of what `prop` holds, or the whole of it if there are none.
+fn places(target: ObjectId, prop: PropIndex, members: &[Atom]) -> Vec<Place> {
+    if members.is_empty() {
+        return vec![Place::of(target, prop)];
+    }
+    let at = |member: &Atom| Place {
+        member: Some(member.clone()),
+        ..Place::of(target, prop)
+    };
+    members.iter().map(at).collect()
+}
+
+/// What a change of one member of a value changes, named through `at`: that
+/// member of `at`, or all of an `at` that is an alias of the member.
+fn changed_place(engine: &Engine, at: (ObjectId, PropIndex), member: &Atom) -> Place {
+    let alias = engine.member_place(at.0, at.1).1.is_some();
+    Place {
+        member: (!alias).then(|| member.clone()),
+        ..Place::of(at.0, at.1)
+    }
+}
+
+/// What a property was before a change of state.
+struct Before {
+    target: ObjectId,
+    prop: PropIndex,
+    /// The whole value.
+    value: Value,
+    /// Who may animate it from there.
+    kind: ChangeKind,
+    /// The members of it the states change, if no more than those.
+    members: Option<Vec<Atom>>,
+}
+
+/// A property that has another value than before the change of state.
+struct Changed {
+    target: ObjectId,
+    prop: PropIndex,
+    before: Value,
+    after: Value,
+}
+
+impl Before {
+    /// Adds what changed to `changes`, and what each was to `starts`.
+    fn changes(
+        self,
+        engine: &Engine,
+        changes: &mut Changes,
+        starts: &mut Vec<Value>,
+    ) -> Option<Changed> {
+        let Before {
+            target,
+            prop,
+            value: before,
+            kind,
+            members,
+        } = self;
+        let after = engine.untrack(|| engine.read(target, prop));
+        for at in places(target, prop, members.as_deref().unwrap_or_default()) {
+            let (was, to) = match &at.member {
+                None => (before.clone(), after.clone()),
+                Some(m) => match (before.member(m), after.member(m)) {
+                    (Some(was), Some(to)) => (was, to),
+                    _ => continue,
+                },
+            };
+            if was != to {
+                changes.list.push(Change { at, to, kind });
+                starts.push(was);
+            } else if kind == ChangeKind::Property {
+                changes.kept.push(Change { at, to, kind });
+            }
+        }
+        (kind == ChangeKind::Property && after != before).then_some(Changed {
+            target,
+            prop,
+            before,
+            after,
+        })
+    }
 }
 
 impl Round {
@@ -737,27 +881,61 @@ impl Round {
     /// value is the one a transition starts from. A Behavior still on its
     /// way to an older state's value is ended, so that nothing of it is
     /// in the way of the layers to come.
-    fn note(&mut self, engine: &Engine, obj: ObjectId, prop: PropIndex, kind: ChangeKind) {
-        if self.before.iter().any(|(o, p, ..)| *o == obj && *p == prop) {
+    ///
+    /// With a `member` only that one of the value changes, as far as is
+    /// known.
+    fn note(
+        &mut self,
+        engine: &Engine,
+        (target, prop): (ObjectId, PropIndex),
+        member: Option<&Atom>,
+        kind: ChangeKind,
+    ) {
+        let noted = self
+            .before
+            .iter_mut()
+            .find(|b| (b.target, b.prop) == (target, prop));
+        let Some(noted) = noted else {
+            let value = engine.untrack(|| engine.read(target, prop));
+            behavior::release(engine, target, prop, member);
+            self.before.push(Before {
+                target,
+                prop,
+                value,
+                kind,
+                members: member.map(|m| vec![m.clone()]),
+            });
             return;
+        };
+        let Some(members) = &mut noted.members else {
+            return;
+        };
+        match member {
+            Some(m) if members.contains(m) => return,
+            Some(m) => members.push(m.clone()),
+            None => noted.members = None,
         }
-        let v = engine.untrack(|| engine.read(obj, prop));
-        behavior::release(engine, obj, prop);
-        self.before.push((obj, prop, v, kind));
+        behavior::release(engine, target, prop, member);
     }
 
     /// Says where `prop` starts from, whatever it shows.
     fn start_at(
         &mut self,
         engine: &Engine,
-        obj: ObjectId,
+        target: ObjectId,
         prop: PropIndex,
-        v: Value,
+        value: Value,
         kind: ChangeKind,
     ) {
-        behavior::release(engine, obj, prop);
-        self.before.retain(|(o, p, ..)| !(*o == obj && *p == prop));
-        self.before.push((obj, prop, v, kind));
+        behavior::release(engine, target, prop, None);
+        self.before.retain(|b| (b.target, b.prop) != (target, prop));
+        self.before.push(Before {
+            target,
+            prop,
+            value,
+            kind,
+            members: None,
+        });
     }
 
     /// Adds a change of a whole property. The members of it that a change
@@ -922,13 +1100,19 @@ impl Group {
         };
         self.serial.set(self.serial.get() + 1);
         driver::forget_driven(engine, run.transition);
-        for (obj, prop, id, kind) in run.holds {
-            // An item on its way to a place in another parent has no
-            // place to go on from once it is given back.
-            if kind == ChangeKind::Property {
-                round.note(engine, obj, prop, kind);
-            }
-            let _ = engine.remove_override(obj, prop, id, RestoreMode::BindingOrValue);
+        // An item on its way to a place in another parent has no place to go
+        // on from once it is given back.
+        let holds = run.holds.iter();
+        for hold in holds.filter(|h| h.kind == ChangeKind::Property) {
+            let Place {
+                target,
+                prop,
+                member,
+            } = &hold.at;
+            round.note(engine, (*target, *prop), member.as_ref(), hold.kind);
+        }
+        for hold in run.holds {
+            hold.let_go(engine);
         }
         for (obj, prop, id) in run.suspended {
             if !round.anchored.contains(&obj) {
@@ -945,12 +1129,17 @@ impl Group {
             return;
         };
         engine.batch(|| {
-            let holds = run.holds.into_iter().map(|(o, p, id, _)| (o, p, id));
-            for (obj, prop, id) in holds.chain(run.suspended) {
-                if run.given.contains(&(obj, prop)) {
-                    self.keep(obj, prop, id);
+            for hold in run.holds {
+                if !run.given.contains(&hold.at) {
+                    hold.let_go(engine);
                     continue;
                 }
+                match hold.by {
+                    HoldBy::Layer(id) => self.keep(hold.at.target, hold.at.prop, id),
+                    HoldBy::Member(held) => engine.let_go_member(held, RestoreMode::None),
+                }
+            }
+            for (obj, prop, id) in run.suspended {
                 let _ = engine.remove_override(obj, prop, id, RestoreMode::BindingOrValue);
             }
             transition::show_running(engine, run.transition, false);
@@ -985,6 +1174,7 @@ impl Group {
             restore,
             what: Layer::Property,
             held: BindingLayer::OWN,
+            members: Vec::new(),
         });
     }
 
@@ -1020,26 +1210,10 @@ impl Group {
                 kept: Vec::new(),
             };
             let mut starts = Vec::new();
-            for (obj, prop, before, kind) in std::mem::take(&mut round.before) {
-                if !engine.is_alive(obj) {
-                    continue;
-                }
-                let after = engine.untrack(|| engine.read(obj, prop));
-                if after != before {
-                    changes.list.push(Change {
-                        obj,
-                        prop,
-                        to: after,
-                        kind,
-                    });
-                    starts.push(before);
-                } else if kind == ChangeKind::Property {
-                    changes.kept.push(Change {
-                        obj,
-                        prop,
-                        to: after,
-                        kind,
-                    });
+            let mut changed = Vec::new();
+            for before in std::mem::take(&mut round.before) {
+                if engine.is_alive(before.target) {
+                    changed.extend(before.changes(engine, &mut changes, &mut starts));
                 }
             }
             match chosen {
@@ -1047,8 +1221,9 @@ impl Group {
                     let binds = changes
                         .list
                         .iter()
-                        .any(|c| round.bound.contains(&(c.obj, c.prop)));
+                        .any(|c| round.bound.iter().any(|b| b.meets(&c.at)));
                     let mut held = self.suspend(engine, &mut changes, &round);
+                    held.changed = changed;
                     if binds {
                         // Shown, and once a transition that ends at once is
                         // over, the changes are still the state's
@@ -1059,18 +1234,14 @@ impl Group {
                         return Some((t, anims, changes, starts, held, round.later));
                     }
                     held.holds = hold_starts(engine, &changes, &starts);
-                    self.run(engine, t, &anims, &changes, &starts, held);
+                    self.run(engine, t, &anims, &changes, held);
                     for script in std::mem::take(&mut round.later) {
                         engine.run_script(script, StateChangeScript::SCRIPT.index);
                     }
                     None
                 }
                 None if self.started.get() => {
-                    for (c, before) in changes.list.iter().zip(&starts) {
-                        if c.kind == ChangeKind::Property {
-                            behavior::follow(engine, c.obj, c.prop, before, &c.to);
-                        }
-                    }
+                    follow_changes(engine, &changed, &[]);
                     None
                 }
                 None => None,
@@ -1085,7 +1256,7 @@ impl Group {
         // (qml6).
         engine.batch(|| held.holds = hold_starts(engine, &changes, &starts));
         engine.batch(|| {
-            self.run(engine, t, &anims, &changes, &starts, held);
+            self.run(engine, t, &anims, &changes, held);
             for script in later {
                 engine.run_script(script, StateChangeScript::SCRIPT.index);
             }
@@ -1122,13 +1293,19 @@ impl Group {
                     prop,
                     what,
                     restore,
+                    members,
                     ..
                 } => {
                     if *what == Layer::Property && *restore != RestoreMode::None {
                         round.restoring.push((*obj, *prop, None, *restore));
                     }
                     match what {
-                        Layer::Property => round.note(engine, *obj, *prop, ChangeKind::Property),
+                        Layer::Property => {
+                            for at in places(*obj, *prop, members) {
+                                let member = at.member.as_ref();
+                                round.note(engine, (*obj, *prop), member, ChangeKind::Property);
+                            }
+                        }
                         Layer::Anchor if !round.anchored.contains(obj) => {
                             round.anchored.push(*obj);
                         }
@@ -1146,7 +1323,9 @@ impl Group {
                         let member = Some(member.clone());
                         round.restoring.push((whole.0, whole.1, member, *restore));
                     }
-                    round.note(engine, at.0, at.1, ChangeKind::Property);
+                    let at = changed_place(engine, *at, member);
+                    let (whole, member) = ((at.target, at.prop), at.member.as_ref());
+                    round.note(engine, whole, member, ChangeKind::Property);
                 }
                 Applied::List { .. } | Applied::Parent { .. } | Applied::Handler(_) => {}
             }
@@ -1305,15 +1484,15 @@ impl Group {
         });
     }
 
-    fn push(
-        &self,
-        engine: &Engine,
-        (obj, prop): (ObjectId, PropIndex),
-        content: OverrideContent,
-        restore: RestoreMode,
-        what: Layer,
-        held: BindingLayer,
-    ) {
+    fn push(&self, engine: &Engine, p: Pending, what: Layer) {
+        let Pending {
+            target: obj,
+            prop,
+            content,
+            restore,
+            held,
+            mut members,
+        } = p;
         if let Ok(id) = engine.push_override_as_write(obj, prop, content) {
             // The property's own binding is not given back, so it says no
             // more of what it held while the item was made (qml6).
@@ -1332,9 +1511,16 @@ impl Group {
                     && let Applied::Layer {
                         id: under,
                         held: said,
+                        members: before,
                         ..
                     } = self.applied.borrow_mut().remove(i)
                 {
+                    // It changed all that either of them does.
+                    if before.is_empty() {
+                        members.clear();
+                    } else if !members.is_empty() {
+                        members.extend(before);
+                    }
                     let _ = engine.remove_override(obj, prop, under, RestoreMode::BindingOrValue);
                     engine.forget_held_warnings(obj, prop, said);
                 }
@@ -1346,6 +1532,7 @@ impl Group {
                 restore,
                 what,
                 held,
+                members,
             });
         }
     }
@@ -1393,8 +1580,9 @@ impl Group {
             .into_iter()
             .partition(|p| engine.list_appends_through_hook(p.target, p.prop));
         let waiting = self.flush_lists(engine, lists, bind);
-        for p in &pending {
-            round.note(engine, p.target, p.prop, ChangeKind::Property);
+        for at in pending.iter().flat_map(Pending::places) {
+            let whole = (at.target, at.prop);
+            round.note(engine, whole, at.member.as_ref(), ChangeKind::Property);
         }
         for p in &mut pending {
             p.restore = round.restored(p.restore, (p.target, p.prop), None);
@@ -1439,9 +1627,9 @@ impl Group {
         let (values, exprs): (Vec<_>, Vec<_>) = pending
             .into_iter()
             .partition(|p| matches!(p.content, OverrideContent::Value(_)));
+        let is_at = |p: &Pending, at: &Place| (p.target, p.prop) == (at.target, at.prop);
         round.bound.retain(|at| {
-            !values.iter().any(|p| (p.target, p.prop) == *at)
-                || exprs.iter().any(|p| (p.target, p.prop) == *at)
+            !values.iter().any(|p| is_at(p, at)) || exprs.iter().any(|p| is_at(p, at))
         });
         // Every property the state binds is off its own binding before any
         // value goes in or any of the state's bindings runs, so that one
@@ -1476,8 +1664,7 @@ impl Group {
             }
         }
         for p in values {
-            let at = (p.target, p.prop);
-            self.push(engine, at, p.content, p.restore, Layer::Property, p.held);
+            self.push(engine, p, Layer::Property);
         }
         for m in member_values {
             self.lend(engine, m);
@@ -1488,11 +1675,12 @@ impl Group {
             round.lent = member_exprs;
             return;
         }
-        round.bound.extend(exprs.iter().map(|p| (p.target, p.prop)));
-        round.bound.extend(member_exprs.iter().map(|m| m.at));
+        round.bound.extend(exprs.iter().flat_map(Pending::places));
+        round
+            .bound
+            .extend(member_exprs.iter().map(|m| m.place(engine)));
         for p in exprs {
-            let at = (p.target, p.prop);
-            self.push(engine, at, p.content, p.restore, Layer::Property, p.held);
+            self.push(engine, p, Layer::Property);
         }
         for m in member_exprs {
             self.lend(engine, m);
@@ -1667,7 +1855,7 @@ impl Group {
             // An alias of one member of a value (`property alias px:
             // label.font.pixelSize`) changes that member alone too.
             if let (whole, Some(member)) = engine.member_place(target, prop) {
-                round.note(engine, target, prop, ChangeKind::Property);
+                round.note(engine, (target, prop), None, ChangeKind::Property);
                 if round.whole_given(engine, whole).is_none()
                     && engine.can_lend_members(whole.0, whole.1)
                 {
@@ -1743,6 +1931,7 @@ impl Group {
                     content,
                     restore,
                     held,
+                    members: Vec::new(),
                 },
             );
         }
@@ -1756,13 +1945,19 @@ impl Group {
             if is_item(engine, target) {
                 let _ = init_item(engine, target);
             }
-            // Ends an animation of the value that is on its way, which has
-            // the whole of it.
-            round.note(engine, target, prop, ChangeKind::Property);
+            // Ends an animation of one of them that is on its way.
+            for m in &members {
+                let kind = ChangeKind::Property;
+                round.note(engine, (target, prop), Some(&m.name), kind);
+            }
             let (whole, _) = engine.member_place(target, prop);
             let shown = || engine.untrack(|| engine.read(target, prop));
+            let mut names: Vec<Atom> = members.iter().map(|m| m.name.clone()).collect();
             let base = match round.whole_given(engine, whole) {
-                Some(OverrideContent::Value(v)) => v.clone(),
+                Some(OverrideContent::Value(v)) => {
+                    names.clear();
+                    v.clone()
+                }
                 // Qt 6.12: what a state binds a whole value to has the last
                 // word over its members, whichever comes first.
                 Some(_) => continue,
@@ -1818,6 +2013,7 @@ impl Group {
                     content,
                     restore,
                     held,
+                    members: names,
                 },
             );
         }
@@ -1880,14 +2076,15 @@ impl Group {
                 kept = Some(now.clone());
                 now
             }));
-            self.push(
-                engine,
-                (target, to),
+            let pending = Pending {
+                target,
+                prop: to,
                 content,
-                RestoreMode::BindingOrValue,
-                Layer::Anchor,
-                BindingLayer::OWN,
-            );
+                restore: RestoreMode::BindingOrValue,
+                held: BindingLayer::OWN,
+                members: Vec::new(),
+            };
+            self.push(engine, pending, Layer::Anchor);
         }
     }
 
@@ -1938,16 +2135,17 @@ impl Group {
                 Some(v) => {
                     round.start_at(engine, target, prop, Value::Real(v), ChangeKind::Parent);
                 }
-                None => round.note(engine, target, prop, ChangeKind::Parent),
+                None => round.note(engine, (target, prop), None, ChangeKind::Parent),
             }
-            self.push(
-                engine,
-                (target, prop),
+            let pending = Pending {
+                target,
+                prop,
                 content,
-                RestoreMode::BindingOrValue,
-                Layer::Parent,
-                BindingLayer::OWN,
-            );
+                restore: RestoreMode::BindingOrValue,
+                held: BindingLayer::OWN,
+                members: Vec::new(),
+            };
+            self.push(engine, pending, Layer::Parent);
         }
     }
 
@@ -1970,8 +2168,7 @@ impl Group {
             for (prop, to) in geometry.into_iter().zip(anchors::resolve(engine, *item)) {
                 if let Some(to) = to {
                     changes.list.push(Change {
-                        obj: *item,
-                        prop,
+                        at: Place::of(*item, prop),
                         to: Value::Real(to),
                         kind: ChangeKind::Anchor,
                     });
@@ -2003,6 +2200,7 @@ impl Group {
             holds: Vec::new(),
             suspended,
             bound: round.bound.clone(),
+            changed: Vec::new(),
         }
     }
 
@@ -2013,36 +2211,37 @@ impl Group {
         transition: ObjectId,
         anims: &[ObjectId],
         changes: &Changes,
-        starts: &[Value],
         held: Held,
     ) {
         let Held {
-            mut holds,
+            holds,
             suspended,
             bound,
+            changed,
         } = held;
         let timeline = Timed::of_transition(engine, anims, changes);
         let mut moved = Vec::new();
         timeline.moved(&mut moved);
         let mut given = Vec::new();
         timeline.given(&mut given);
-        given.retain(|at| !bound.contains(at));
+        given.retain(|at| !bound.iter().any(|b| b.meets(at)));
         // What the transition does not name has its new value at once,
         // or is its Behavior's to take there; what the state binds waits
         // for the transition's end.
-        holds.retain(|(obj, prop, id, _)| {
-            if moved.contains(&(*obj, *prop)) || bound.contains(&(*obj, *prop)) {
-                return true;
-            }
-            let _ = engine.remove_override(*obj, *prop, *id, RestoreMode::BindingOrValue);
-            false
-        });
-        for (c, before) in changes.list.iter().zip(starts) {
-            let at = (c.obj, c.prop);
-            if c.kind == ChangeKind::Property && !moved.contains(&at) && !bound.contains(&at) {
-                behavior::follow(engine, c.obj, c.prop, before, &c.to);
-            }
+        let (holds, rest): (Vec<_>, Vec<_>) = holds
+            .into_iter()
+            .partition(|h| moved.contains(&h.at) || bound.iter().any(|b| b.meets(&h.at)));
+        // Qt 6.11: a value the state gives whole, of which the transition
+        // moves a member (or the other way round), shows once the
+        // transition has begun, from what was there before.
+        let (begun, rest): (Vec<_>, Vec<_>) = rest
+            .into_iter()
+            .partition(|h| moved.iter().any(|m| m.meets(&h.at)));
+        for hold in rest {
+            hold.let_go(engine);
         }
+        let busy: Vec<&Place> = moved.iter().chain(&bound).collect();
+        follow_changes(engine, &changed, &busy);
         let serial = self.serial.get() + 1;
         self.serial.set(serial);
         *self.running.borrow_mut() = Some(Running {
@@ -2059,5 +2258,16 @@ impl Group {
             }
         });
         driver::start_timeline(engine, transition, timeline, Some(done));
+        for hold in begun {
+            hold.let_go(engine);
+        }
+        // Qt 6.11: what an action gives of its own stays only where the
+        // transition is over as it begins; one that runs on ends at the
+        // state's values.
+        if self.serial.get() == serial
+            && let Some(run) = &mut *self.running.borrow_mut()
+        {
+            run.given.clear();
+        }
     }
 }
