@@ -534,7 +534,7 @@ impl TypeOracle for QtTypeOracle {
     }
 
     fn attaches_nothing(&self, ty: QtType) -> bool {
-        // What Qt attaches and Ljós does not build (`StackLayout`) is there.
+        // What Qt attaches and Ljós does not build (`FlexboxLayout`) is there.
         ty.0.attached().is_none()
     }
 

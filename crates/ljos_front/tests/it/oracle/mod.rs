@@ -189,7 +189,7 @@ impl Runtime {
                 ..Ty::default()
             },
             Ty {
-                name: "StackLayout",
+                name: "FlexboxLayout",
                 module: "QtQuick",
                 prototype: Some(3),
                 attaches_unbuilt: true,

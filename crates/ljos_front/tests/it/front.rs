@@ -1508,8 +1508,8 @@ fn a_path_is_followed_to_the_name_that_is_not_there() {
             ),
             // It attaches what the runtime does not build, which is not
             // the same as nothing.
-            (0, "Q.StackLayout.isCurrentItem", None),
-            (0, "Q.StackLayout.onIsCurrentItemChanged", None),
+            (0, "Q.FlexboxLayout.alignSelf", None),
+            (0, "Q.FlexboxLayout.onAlignSelfChanged", None),
             // Not all of what it has is described, so what it attaches is
             // not known to be nothing. Nothing was told of it either before
             // a type that attaches nothing was: this holds only that the
