@@ -522,14 +522,10 @@ pub(crate) fn join(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), Engi
     if st.slots.borrow().contains_key(&item) {
         return Ok(());
     }
-    let mut slot = Slot {
-        made: unmade(&st, item),
-        conns: Vec::new(),
-        menu: None,
-    };
+    let mut conns = Vec::new();
     if is_a::<MenuBarItem>(e, item) {
         set_computed(e, item, MenuBarItem::MENU_BAR.index, Value::Object(bar))?;
-        slot.conns = vec![
+        conns = vec![
             e.connect_by_name(item, "triggered", move |e, _| {
                 check(e, "menu bar", item_triggered(e, bar, item));
             })?,
@@ -542,6 +538,13 @@ pub(crate) fn join(e: &Engine, bar: ObjectId, item: ObjectId) -> Result<(), Engi
             })?,
         ];
     }
+    // One the bar made is among `made` until nothing here can fail any
+    // more: that is where `give_up` looks for it.
+    let slot = Slot {
+        made: unmade(&st, item),
+        conns,
+        menu: None,
+    };
     st.slots.borrow_mut().insert(item, slot);
     wire(e, bar, item)
 }
