@@ -5118,10 +5118,12 @@ are declared so), functions and enums. It reads them from:
 What it cannot type is an error (`ts-no-any`), at the place the type is
 missing, with what gives it one. A method the type table names takes
 anything, and gives what the table says it does: Ljós's own table says it
-for a method that gives a `bool`, a number or a string (`method points
-returns:real`), and gives `unknown` for any other; Qt's table never says. It lets by, without a type, a model's
-role, a member only the running program knows, and an alias (whose type is
-its target's).
+for a method that gives a `bool`, a number, a string, a value type or an
+object type it names (`method mapToGlobal returns:point`), and for a function
+of a type written in QML what the function is written to give (`Theme.mix` a
+`color`). It gives `unknown` for any other; Qt's table never says. It lets by,
+without a type, a model's role, a member only the running program knows, and
+an alias (whose type is its target's).
 
 An intersection, `A & B`, takes what each of its types takes, and has the
 members of all of them. A member of more than one of them is of each of

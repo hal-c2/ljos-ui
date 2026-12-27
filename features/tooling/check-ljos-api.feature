@@ -1457,6 +1457,37 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 2 errors
         """
 
+    # `Theme` is written in QML: its functions give what the file says they do.
+    Scenario: A method gives the value type it is declared to give, native or written in QML
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          id: root
+          property string seen: ""
+          property real at: 0
+          Rectangle { fill: Theme.mix(Theme.accent, Theme.surface, 0.5) }
+          FontMetrics { id: metrics }
+          function read(): void {
+            at = root.mapToGlobal(4, 4).x + metrics.boundingRect("wide").width
+            at = Theme.contrast(Theme.text, Theme.surface)
+          }
+          function wrong(): void {
+            at = Theme.mix(Theme.accent, Theme.surface, 0.5)
+            seen = root.mapToGlobal(4, 4).z
+          }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:14:13: error: `at` is a real; this gives it a color [ts-assign-type]
+        Main.ljos:15:43: error: `z` has no type: a point has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: A menu, an action or a transition that a control names has the members of one
       Given the file "Main.ljos":
         """ljos

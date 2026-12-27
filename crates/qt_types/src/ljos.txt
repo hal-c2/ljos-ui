@@ -584,13 +584,13 @@ module Ljos.Controls
 		signal iconSizeChanged
 		signal iconSizeSmallChanged
 		method stroke
-		method mix
-		method luminance
-		method contrast
-		method reach
-		method lift
-		method shade
-		method on
+		method mix returns:color
+		method luminance returns:real
+		method contrast returns:real
+		method reach returns:color
+		method lift returns:color
+		method shade returns:color
+		method on returns:color
 	type Ljos/Controls/ToolBar.qml ToolBar
 		prototype QtQuick.Templates.ToolBar named
 	type Ljos/Controls/ToolButton.qml ToolButton
@@ -1093,7 +1093,7 @@ module Ljos.Controls.Fluent
 		signal pointToPointChanged
 		signal accelerateChanged
 		signal reducedMotionChanged
-		method moveDuration
+		method moveDuration returns:int
 	type Ljos/Controls/Fluent/FluentTheme.qml FluentTheme
 		prototype Ljos.Controls.Fluent.FluentScheme named
 		is singleton
@@ -1556,21 +1556,21 @@ module Ljos.Controls.LiquidGlass
 		signal reducedMotionChanged
 		signal onChanged
 		method tier
-		method tintFor
-		method lerp
-		method along
+		method tintFor returns:real
+		method lerp returns:real
+		method along returns:real
 		method curvesFor
-		method blurFor
-		method blurTailFor
-		method clarityFor
-		method edgeFor
-		method lensingFor
-		method clearEdgeFor
-		method clearLensingFor
-		method spillFor
-		method spillWidthFor
-		method heftFor
-		method vividFor
+		method blurFor returns:real
+		method blurTailFor returns:real
+		method clarityFor returns:real
+		method edgeFor returns:real
+		method lensingFor returns:real
+		method clearEdgeFor returns:real
+		method clearLensingFor returns:real
+		method spillFor returns:real
+		method spillWidthFor returns:real
+		method heftFor returns:real
+		method vividFor returns:real
 		method materialFor
 
 module Ljos.Controls.Material
@@ -1948,13 +1948,13 @@ module Ljos.Controls.Material
 		signal fontSizeSmallChanged
 		signal weightRegularChanged
 		signal weightMediumChanged
-		method stateOpacity
-		method full
-		method alpha
-		method blend
+		method stateOpacity returns:real
+		method full returns:real
+		method alpha returns:color
+		method blend returns:color
 		method toLab
 		method labToLinear
-		method tone
+		method tone returns:color
 	type Ljos/Controls/Material/MaterialTheme.qml MaterialTheme
 		prototype Ljos.Controls.Material.MaterialScheme named
 		is singleton
@@ -2222,35 +2222,35 @@ module Ljos.Controls.Material.impl
 		signal levelsChanged
 		signal scrimChanged
 		signal shadowChanged
-		method surface
-		method surfaceDim
-		method surfaceBright
-		method surfaceContainerLowest
-		method surfaceContainerLow
-		method surfaceContainer
-		method surfaceContainerHigh
-		method surfaceContainerHighest
-		method onSurface
-		method onSurfaceVariant
-		method outline
-		method outlineVariant
-		method error
-		method onError
-		method errorContainer
-		method onErrorContainer
-		method inverseSurface
-		method inverseOnSurface
-		method disabledContainer
-		method disabledContent
-		method alpha
-		method blend
-		method luminance
-		method on
-		method container
-		method onContainer
-		method radius
-		method radiusOr
-		method stateOpacity
+		method surface returns:color
+		method surfaceDim returns:color
+		method surfaceBright returns:color
+		method surfaceContainerLowest returns:color
+		method surfaceContainerLow returns:color
+		method surfaceContainer returns:color
+		method surfaceContainerHigh returns:color
+		method surfaceContainerHighest returns:color
+		method onSurface returns:color
+		method onSurfaceVariant returns:color
+		method outline returns:color
+		method outlineVariant returns:color
+		method error returns:color
+		method onError returns:color
+		method errorContainer returns:color
+		method onErrorContainer returns:color
+		method inverseSurface returns:color
+		method inverseOnSurface returns:color
+		method disabledContainer returns:color
+		method disabledContent returns:color
+		method alpha returns:color
+		method blend returns:color
+		method luminance returns:real
+		method on returns:color
+		method container returns:color
+		method onContainer returns:color
+		method radius returns:real
+		method radiusOr returns:real
+		method stateOpacity returns:real
 	type Ljos/Controls/Material/impl/PopupEnter.qml PopupEnter
 		prototype QtQuick.Transition named
 	type Ljos/Controls/Material/impl/PopupSurface.qml PopupSurface
@@ -2756,13 +2756,13 @@ module Ljos.Controls.Windows
 		signal iconSizeChanged
 		signal iconSizeSmallChanged
 		method stroke
-		method mix
-		method luminance
-		method contrast
-		method reach
-		method lift
-		method shade
-		method on
+		method mix returns:color
+		method luminance returns:real
+		method contrast returns:real
+		method reach returns:color
+		method lift returns:color
+		method shade returns:color
+		method on returns:color
 	type Ljos/Controls/Windows/ToolBar.qml ToolBar
 		prototype QtQuick.Templates.ToolBar named
 	type Ljos/Controls/Windows/ToolButton.qml ToolButton
@@ -2917,7 +2917,7 @@ module Ljos.Controls.Windows
 		signal fadeChanged
 		signal menuInChanged
 		signal menuOutChanged
-		method mix
+		method mix returns:color
 	type Ljos/Controls/Windows/WindowsTheme.qml WindowsTheme
 		prototype Ljos.Controls.Windows.WindowsScheme named
 		is singleton
@@ -3409,9 +3409,9 @@ module Ljos.Controls.iOS
 		signal springChanged
 		signal dampingChanged
 		signal disabledOpacityChanged
-		method role
-		method alpha
-		method pressed
+		method role returns:color
+		method alpha returns:color
+		method pressed returns:color
 	type Ljos/Controls/iOS/IOSTheme.qml IOSTheme
 		prototype Ljos.Controls.iOS.IOSScheme named
 		is singleton
@@ -8334,8 +8334,8 @@ module QtQuick
 		signal strikeOutPositionChanged
 		signal lineWidthChanged
 		method advanceWidth returns:real
-		method boundingRect
-		method tightBoundingRect
+		method boundingRect returns:rect
+		method tightBoundingRect returns:rect
 		method elidedText returns:string
 	type QtQuick.FrameAnimation FrameAnimation
 		prototype QtQml.QtObject named
@@ -8567,8 +8567,8 @@ module QtQuick
 		signal containmentMaskChanged
 		method mapToItem
 		method mapFromItem
-		method mapToGlobal
-		method mapFromGlobal
+		method mapToGlobal returns:point
+		method mapFromGlobal returns:point
 		method contains returns:bool
 		method childAt returns:Item
 		method grabToImage returns:bool
@@ -8831,7 +8831,7 @@ module QtQuick
 		signal scaleChanged
 		signal asynchronousChanged
 		signal changed
-		method pointAtPercent
+		method pointAtPercent returns:point
 	type QtQuick.PathAngleArc PathAngleArc
 		prototype QtQuick.PathCurveElement
 		prop centerX QtQml.real named
@@ -10803,7 +10803,7 @@ module QtQuick
 		method getText returns:string
 		method moveCursorSelection
 		method positionAt returns:int
-		method positionToRectangle
+		method positionToRectangle returns:rect
 		method isRightToLeft returns:bool
 	type QtQuick.ViewTransitionAttached ViewTransitionAttached
 		prototype QtQml.QtObject named
@@ -11670,12 +11670,12 @@ module QtQuick.Controls.FluentWinUI3.impl
 		signal decelerateChanged
 		signal pointToPointChanged
 		signal accelerateChanged
-		method moveDuration
-		method luminance
-		method contrast
-		method mix
-		method isDark
-		method accentFill
+		method moveDuration returns:int
+		method luminance returns:real
+		method contrast returns:real
+		method mix returns:color
+		method isDark returns:bool
+		method accentFill returns:color
 		method make
 		method of
 
@@ -11756,17 +11756,17 @@ module QtQuick.Controls.Fusion
 		prop darkShade QtQuick.color named readonly
 		prop topShadow QtQuick.color named readonly
 		prop innerContrastLine QtQuick.color named readonly
-		method highlight
-		method highlightedText
-		method outline
-		method highlightedOutline
-		method tabFrameColor
-		method buttonColor
-		method buttonOutline
-		method gradientStart
-		method gradientStop
-		method mergedColors
-		method grooveColor
+		method highlight returns:color
+		method highlightedText returns:color
+		method outline returns:color
+		method highlightedOutline returns:color
+		method tabFrameColor returns:color
+		method buttonColor returns:color
+		method buttonOutline returns:color
+		method gradientStart returns:color
+		method gradientStop returns:color
+		method mergedColors returns:color
+		method grooveColor returns:color
 	type QtQuick/Controls/Fusion/GroupBox.qml GroupBox
 		prototype QtQuick.Templates.GroupBox named
 	type QtQuick/Controls/Fusion/ItemDelegate.qml ItemDelegate
@@ -12219,11 +12219,11 @@ module QtQuick.Controls.Material
 		signal buttonHeightChanged
 		signal delegateHeightChanged
 		signal textFieldHeightChanged
-		method color
-		method shade
+		method color returns:color
+		method shade returns:color
 		method roundedRadius returns:real
-		method tonalSurfaceColor
-		method buttonColor
+		method tonalSurfaceColor returns:color
+		method buttonColor returns:color
 
 module QtQuick.Controls.Material.impl
 	BusyIndicatorImpl QtQuick/Controls/Material/impl/BusyIndicatorImpl.qml
@@ -12487,7 +12487,7 @@ module QtQuick.Controls.Universal
 		signal chromeWhiteColorChanged
 		signal listLowColorChanged
 		signal listMediumColorChanged
-		method color
+		method color returns:color
 
 module QtQuick.Controls.Windows
 	import QtQuick.Controls.Fusion
@@ -12872,46 +12872,46 @@ module QtQuick.Controls.Windows.impl
 		signal arrowSizeChanged
 		signal menuInChanged
 		signal fadeChanged
-		method dark
-		method window
-		method windowText
-		method field
-		method fieldText
-		method buttonFace
-		method buttonText
-		method buttonHover
-		method buttonPressed
-		method border
-		method borderStrong
-		method separator
-		method highlight
-		method highlightHover
-		method highlightPressed
-		method highlightedText
-		method hoverFill
-		method grayText
-		method disabledFace
-		method disabledBorder
-		method textMuted
-		method placeholder
-		method link
-		method focus
-		method scrollTrack
-		method scrollThumb
-		method scrollThumbHover
-		method scrollThumbPressed
-		method glyph
-		method progress
-		method progressTrack
-		method danger
-		method textOnDanger
-		method dangerHover
-		method dangerPressed
-		method toolTip
-		method toolTipText
-		method shadow
-		method mix
-		method luminance
+		method dark returns:bool
+		method window returns:color
+		method windowText returns:color
+		method field returns:color
+		method fieldText returns:color
+		method buttonFace returns:color
+		method buttonText returns:color
+		method buttonHover returns:color
+		method buttonPressed returns:color
+		method border returns:color
+		method borderStrong returns:color
+		method separator returns:color
+		method highlight returns:color
+		method highlightHover returns:color
+		method highlightPressed returns:color
+		method highlightedText returns:color
+		method hoverFill returns:color
+		method grayText returns:color
+		method disabledFace returns:color
+		method disabledBorder returns:color
+		method textMuted returns:color
+		method placeholder returns:color
+		method link returns:color
+		method focus returns:color
+		method scrollTrack returns:color
+		method scrollThumb returns:color
+		method scrollThumbHover returns:color
+		method scrollThumbPressed returns:color
+		method glyph returns:color
+		method progress returns:color
+		method progressTrack returns:color
+		method danger returns:color
+		method textOnDanger returns:color
+		method dangerHover returns:color
+		method dangerPressed returns:color
+		method toolTip returns:color
+		method toolTipText returns:color
+		method shadow returns:color
+		method mix returns:color
+		method luminance returns:real
 
 module QtQuick.Controls.iOS
 	import QtQuick.Controls.Basic
@@ -13169,7 +13169,7 @@ module QtQuick.Controls.iOS.impl
 		signal ownGlassChanged
 		signal glassyChanged
 		signal shapeRadiusChanged
-		method fillColor
+		method fillColor returns:color
 	type QtQuick/Controls/iOS/impl/CheckIndicator.qml CheckIndicator
 		prototype QtQuick.Rectangle named
 		prop control QtQuick.Templates.AbstractButton named pointer
@@ -13417,10 +13417,10 @@ module QtQuick.Controls.iOS.impl
 		signal epsilonChanged
 		signal pressedOpacityChanged
 		signal disabledOpacityChanged
-		method role
-		method alpha
-		method mix
-		method pressed
+		method role returns:color
+		method alpha returns:color
+		method mix returns:color
+		method pressed returns:color
 	type QtQuick/Controls/iOS/impl/Platter.qml Platter
 		prototype QtQuick.Item named
 		prop radius QtQml.real named
@@ -14154,15 +14154,15 @@ module QtQuick.Controls.macOS.impl
 		signal systemGrayDarkChanged
 		method metrics
 		method glassMetrics
-		method glassKnob
-		method glassGroove
-		method glassWell
-		method alpha
-		method mix
-		method over
-		method luminance
-		method on
-		method pressed
+		method glassKnob returns:color
+		method glassGroove returns:color
+		method glassWell returns:color
+		method alpha returns:color
+		method mix returns:color
+		method over returns:color
+		method luminance returns:real
+		method on returns:color
+		method pressed returns:color
 		method roles
 	type QtQuick/Controls/macOS/impl/Bezel.qml Bezel
 		prototype QtQuick.Item named

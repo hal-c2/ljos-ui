@@ -19,9 +19,11 @@
 //!
 //! Nothing here reads Qt's table to write: what is written is what the
 //! engine's registry, the value types and the style's QML files say
-//! (CLEAN_ROOM.md, ARCHITECTURE.md D1). Where Qt's table is compiled in,
-//! `what_qt_says_of_a_type_ljos_has` compares the two, which is how a
-//! native type that says too little is found.
+//! (CLEAN_ROOM.md, ARCHITECTURE.md D1). What a function of a QML file gives
+//! is read from the file's text ([`Types::written_returns`]): the engine
+//! runs it whatever it is written to give, and does not keep that. Where
+//! Qt's table is compiled in, `what_qt_says_of_a_type_ljos_has` compares the
+//! two, which is how a native type that says too little is found.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
@@ -34,7 +36,9 @@ use ljos_engine::{
     DescribedValue, Engine, EnumInfo, LjosType, MetaObject, MetaRef, PropertyAccess, PropertyFlags,
     PropertyInfo, TypeTag, Value, qt_namespace,
 };
+use ljos_front::project::{Key, Project, Written};
 use ljos_front::{QtTypeOracle, TypeOracle};
+use ljos_ir::Dialect;
 
 /// Set to `write` to write the table instead of comparing it.
 const WRITE: &str = "LJOS_OWN_TYPES";
@@ -303,6 +307,115 @@ impl<'a> Types<'a> {
             .or_else(|| anywhere().find(native))
             .or_else(|| anywhere().next())
             .map(|registered| &self.homes[&registered.id])
+    }
+
+    /// Whether the checker can type a call by what the method gives: a
+    /// primitive, a value type (`point`), an object type, or a list of one,
+    /// the method names (`#[ljos(object = ..)]`), or a promise it settles
+    /// later (`Promised`). Anything else is `unknown` to it, as a method of
+    /// Qt's table is.
+    fn types_a_call(&self, gives: &TypeTag) -> bool {
+        match gives {
+            TypeTag::Bool
+            | TypeTag::Int
+            | TypeTag::Real
+            | TypeTag::String
+            | TypeTag::Color
+            | TypeTag::Point
+            | TypeTag::Size
+            | TypeTag::Rect
+            | TypeTag::Font
+            | TypeTag::Vector2d
+            | TypeTag::Vector3d
+            | TypeTag::Vector4d
+            | TypeTag::Quaternion
+            | TypeTag::Url
+            | TypeTag::Object(Some(_))
+            | TypeTag::List(Some(_))
+            | TypeTag::Promise => true,
+            // One the table describes: a name it does not have types nothing.
+            TypeTag::Custom(name) => self.values.iter().any(|value| *value.name == **name),
+            TypeTag::Var
+            | TypeTag::Data
+            | TypeTag::Copied
+            | TypeTag::Object(None)
+            | TypeTag::List(None)
+            | TypeTag::Enum(_)
+            | TypeTag::Flags(_)
+            | TypeTag::Group(_)
+            | TypeTag::Void => false,
+        }
+    }
+
+    /// What the functions of a type written in QML are written to give, by
+    /// their names: `color` for `function alpha(c: color, a: real): color`.
+    /// Nothing for a native type, whose description says it, and nothing for
+    /// a function without a return type or with one a name does not say.
+    ///
+    /// DECISION: read from the file's text and not from the compiled file,
+    /// which does not keep it: only a tool asks, and every program would
+    /// carry it.
+    fn written_returns(&self, meta: &MetaObject) -> HashMap<String, TypeTag> {
+        let Some(Id::File(key)) = self.by_pointer.get(&pointer(meta)) else {
+            return HashMap::new();
+        };
+        if meta.own_methods().is_empty() {
+            return HashMap::new();
+        }
+        let (source, dialect) = self.source_of(key);
+        let mut project = Project::new();
+        // A file the engine has compiled has nothing wrong with it.
+        let read = match dialect {
+            Dialect::Ljos => project.add_ljos(key, &source),
+            Dialect::Qml => project.add(key, &source),
+        };
+        read.unwrap_or_else(|errors| panic!("{key} was compiled and is not read: {errors:?}"));
+        let root = Key {
+            file: key.clone(),
+            inline: None,
+        };
+        let shape = project
+            .shape(&root)
+            .unwrap_or_else(|| panic!("{key} has no root"));
+        shape
+            .functions
+            .iter()
+            .filter_map(|(name, function)| {
+                let Written::Name(written) = &function.returns else {
+                    return None;
+                };
+                // `T`, or `T[]`, of `function first<T>(..): T` is no type.
+                let one = written.trim_end_matches("[]");
+                if function.generics.iter().any(|generic| generic.name == one) {
+                    return None;
+                }
+                Some((name.to_string(), returned(written)?))
+            })
+            .collect()
+    }
+
+    /// The text the library file `key` was compiled from, and what it is
+    /// written in. Two crates may have a file of one key (`ljos_styles`' and
+    /// `ljos_controls`' `QtQuick/Controls/Material/Button`): it is the one
+    /// the engine runs.
+    fn source_of(&self, key: &str) -> (String, Dialect) {
+        let compiled = self
+            .engine
+            .library_compiled(key)
+            .unwrap_or_else(|| panic!("{key} is a type's file and no library has it"));
+        let name = compiled.dialect.file_name(key);
+        let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..");
+        fs::read_dir(&crates)
+            .expect("the crates can be listed")
+            .filter_map(|entry| fs::read_to_string(entry.ok()?.path().join("qml").join(&name)).ok())
+            .find(|text| ljos_compiler::reach::compiled_from(&compiled, text))
+            .map(|text| (text, compiled.dialect))
+            .unwrap_or_else(|| {
+                panic!(
+                    "no `crates/*/qml/{name}` is the text this build compiled: what its \
+                     functions give cannot be read"
+                )
+            })
     }
 
     /// The whole table.
@@ -690,25 +803,13 @@ impl<'a, 'c> Module<'a, 'c> {
             out.push('\n');
         }
         let mut methods = BTreeSet::new();
+        let written = self.all.written_returns(meta);
         for method in meta.own_methods() {
             if methods.insert(method.name.as_str()) {
                 let _ = write!(out, "\t\tmethod {}", method.name);
-                // What the checker can type a call by: a primitive, or an
-                // object type, or a list of one, the method names
-                // (`#[ljos(object = ..)]`), or a promise it settles later
-                // (`Promised`); anything else is `unknown` to it, as a
-                // method of Qt's table is.
-                if matches!(
-                    method.ret,
-                    TypeTag::Bool
-                        | TypeTag::Int
-                        | TypeTag::Real
-                        | TypeTag::String
-                        | TypeTag::Object(Some(_))
-                        | TypeTag::List(Some(_))
-                        | TypeTag::Promise
-                ) {
-                    let _ = write!(out, " returns:{}", method.ret.name());
+                let gives = written.get(method.name.as_str()).unwrap_or(&method.ret);
+                if self.all.types_a_call(gives) {
+                    let _ = write!(out, " returns:{}", gives.name());
                 }
                 out.push('\n');
             }
@@ -786,6 +887,24 @@ impl<'a, 'c> Module<'a, 'c> {
         let named = |name: &str| values.iter().find(|value| value.name == name);
         let value = named(name).or_else(|| named("var")).expect("`var`");
         format!("{}.{}", value.module, value.name)
+    }
+}
+
+/// What a function written to give `written` gives, as a native method's
+/// description says it. `None` for what is no one type a method is described
+/// with: nothing, and an enum's name.
+fn returned(written: &str) -> Option<TypeTag> {
+    if let Some(of) = written.strip_suffix("[]") {
+        let of = returned(of)?;
+        let is_list = matches!(of, TypeTag::List(_) | TypeTag::Var);
+        return (!is_list).then(|| TypeTag::parse(&format!("list<{}>", of.name())));
+    }
+    match written {
+        // TypeScript's name of it, which a `.ljos` file writes.
+        "boolean" => Some(TypeTag::Bool),
+        "void" | "undefined" | "never" => None,
+        _ if written.contains('.') => None,
+        _ => Some(TypeTag::parse(written)),
     }
 }
 
@@ -1090,12 +1209,23 @@ fn the_compiler_sees_every_member_the_types_declare() {
                     signal.name
                 );
             }
+            let written = types.written_returns(meta);
+            let mut overloads = BTreeSet::new();
             for method in meta.own_methods() {
-                assert!(
-                    oracle.has_method(ty, &method.name),
-                    "{what}.{}",
-                    method.name
-                );
+                // The table has the first of the methods of one name.
+                if !overloads.insert(method.name.as_str()) {
+                    continue;
+                }
+                let what = format!("{what}.{}", method.name);
+                assert!(oracle.has_method(ty, &method.name), "{what}");
+                let gives = written.get(method.name.as_str()).unwrap_or(&method.ret);
+                if types.types_a_call(gives) {
+                    assert_eq!(
+                        oracle.method_returns(ty, &method.name),
+                        Some(gives.name()),
+                        "what {what} gives"
+                    );
+                }
             }
             // An enum the type has from the base Qt's table describes is
             // Qt's to say too: a window's `TransformOrigin`, from the item
@@ -1122,6 +1252,51 @@ fn the_compiler_sees_every_member_the_types_declare() {
             assert!(!oracle.has_method(ty, "nothing"), "{what}");
         }
     }
+}
+
+/// What a method gives is in the table for a value type as for a primitive,
+/// and for a function written in QML as for a native one.
+#[test]
+fn the_table_says_what_a_method_gives() {
+    let engine = engine();
+    let types = Types::new(&engine);
+    let gives = |module: &str, name: &str, method: &str| {
+        let meta = &types.modules[module][name].meta;
+        let own = meta.own_methods().iter().find(|m| m.name == *method);
+        let own = own.unwrap_or_else(|| panic!("{module}.{name} has no `{method}`"));
+        let written = types.written_returns(meta).remove(method);
+        written.unwrap_or_else(|| own.ret.clone())
+    };
+    assert_eq!(gives("QtQuick", "Item", "mapToGlobal"), TypeTag::Point);
+    assert_eq!(
+        gives("QtQuick", "FontMetrics", "boundingRect"),
+        TypeTag::Rect
+    );
+    if !has_style(&engine) {
+        return;
+    }
+    // Written in a `.qml` file, and in a `.ljos` one.
+    let aqua = "QtQuick.Controls.macOS.impl";
+    assert_eq!(gives(aqua, "Aqua", "alpha"), TypeTag::Color);
+    assert_eq!(gives(aqua, "Aqua", "luminance"), TypeTag::Real);
+    assert_eq!(
+        gives("Ljos.Controls.Windows", "Theme", "contrast"),
+        TypeTag::Real
+    );
+    // `var` is what a function without a return type gives too.
+    assert!(!types.types_a_call(&gives(aqua, "Aqua", "metrics")));
+}
+
+#[test]
+fn a_written_return_type_is_a_native_methods() {
+    let name = |written| returned(written).map(|ty| ty.name());
+    assert_eq!(name("boolean").as_deref(), Some("bool"));
+    assert_eq!(name("number").as_deref(), Some("real"));
+    assert_eq!(name("color").as_deref(), Some("color"));
+    assert_eq!(name("Item").as_deref(), Some("Item"));
+    assert_eq!(name("number[]").as_deref(), Some("list<real>"));
+    assert_eq!(name("void"), None);
+    assert_eq!(name("Text.HAlignment"), None);
 }
 
 /// The types of `meta`'s chain that Ljós's description says, most derived

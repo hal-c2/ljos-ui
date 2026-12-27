@@ -609,6 +609,12 @@ The rest is in `git log`.
   that has one, as its `textRole` does.
 - `Text.fontInfo` tells the font a text is shown in, and `ljos check` types
   a bare `toString()` in a Ljós file.
+- `ljos check` knows what a method of Ljós's types gives when it is a colour,
+  a point or another value type (`item.mapToGlobal(0, 0).x`), and what a
+  function of a type written in QML is written to give
+  (`fill: Theme.mix(a, b, 0.5)`). Each was `unknown`, so a file had to narrow
+  it. A member such a value lacks, and a colour given to a number, are now
+  refused.
 - A font that a `FontLoader` brings after the text that names it is in
   `TextMetrics` and `FontMetrics`, and in what is bound to them; they kept
   the numbers of the font there was before. A window at rest lays its texts
