@@ -344,6 +344,16 @@ fn make_part(engine: &Engine, control: ObjectId, name: &str) {
     engine.destroy_now(component);
 }
 
+/// Makes the content item of `control` now, from the component the style
+/// gave or, in a control that makes its own, without one: something is to
+/// go in it before the control completes. One that is made stays.
+pub(crate) fn make_content_part(engine: &Engine, control: ObjectId) {
+    engine.untrack(|| {
+        make_part(engine, control, "contentItem");
+        check(engine, "contentItem", content_item_reached(engine, control));
+    });
+}
+
 /// A member written through a part (`popup.width: 77`,
 /// `background.opacity: 0.5`) is the part's, so the part the style gave
 /// is made then rather than when the control completes, and so is the
@@ -352,12 +362,11 @@ pub(crate) fn register(engine: &Engine, metas: &[&'static ljos_engine::MetaObjec
     for meta in metas {
         engine.register_made_when_reached(meta, |e, control, name| {
             if PART_PROPERTIES.contains(&name) {
-                e.untrack(|| {
-                    make_part(e, control, name);
-                    if name == "contentItem" {
-                        check(e, name, content_item_reached(e, control));
-                    }
-                });
+                if name == "contentItem" {
+                    make_content_part(e, control);
+                } else {
+                    e.untrack(|| make_part(e, control, name));
+                }
             } else if name == "swipe" {
                 e.untrack(|| crate::swipe_delegate::make_swipe(e, control));
             }

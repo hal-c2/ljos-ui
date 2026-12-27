@@ -50,6 +50,37 @@ Feature: A pointer handler acts on the item it was last put in the data of
       | WheelHandler {}              | null  | a.data.push(h); b.data.push(h) | b b           |
       | WheelHandler {}              | a     | b.data.push(h)                 | b b           |
 
+  Scenario Outline: A <handler> held by an object that is no item has no parent and no target
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property string seen: ""
+        QtObject { id: holder; objectName: "holder"; property QtObject held: <handler> {} }
+        Component { id: handlers; <handler> {} }
+        Item { id: a; objectName: "a" }
+        function name(o) { return o ? o.objectName : "none" }
+        function hosts(h) { return name(h.parent) + " " + name(h.target) }
+        function act() {
+          const made = handlers.createObject(holder)
+          seen = hosts(holder.held) + ", " + hosts(made)
+          a.data.push(holder.held); a.data.push(made)
+          seen += ", then " + hosts(holder.held) + ", " + hosts(made)
+        }
+      }
+      """
+    When the method "act" of "root" is called
+    Then the property "seen" of "root" is "none none, none none, then a a, a a"
+
+    Examples:
+      | handler      |
+      | PointHandler |
+      | DragHandler  |
+      | TapHandler   |
+      | WheelHandler |
+
   Scenario Outline: A TapHandler moved from a to b by a script is tapped in b: a tap at <x>
     Given the QML:
       """qml

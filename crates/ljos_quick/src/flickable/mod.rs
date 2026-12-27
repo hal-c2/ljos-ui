@@ -211,7 +211,7 @@ pub struct Flickable {
     pub synchronous_drag: bool,
     /// The transition that brings the content back inside its bounds,
     /// instead of the physics' own rebound.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub rebound: Option<ObjectId>,
     #[ljos(group)]
     pub visible_area: FlickableVisibleArea,

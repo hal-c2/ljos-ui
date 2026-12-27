@@ -166,7 +166,7 @@ impl Default for PropertyChanges {
 pub struct AnchorChanges {
     #[ljos(base)]
     pub operation: StateOperation,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
     #[ljos(group)]
     pub anchors: AnchorChangesAnchors,
@@ -231,9 +231,9 @@ pub struct AnchorChangesAnchors {
 pub struct ParentChange {
     #[ljos(base)]
     pub operation: StateOperation,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub parent: Option<ObjectId>,
     /// `undefined`, as the five below: not given.
     #[ljos(notify)]

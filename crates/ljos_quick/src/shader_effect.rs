@@ -203,7 +203,7 @@ impl Default for GridMesh {
 pub struct ShaderEffectSource {
     #[ljos(base)]
     pub item: Item,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub source_item: Option<ObjectId>,
     #[ljos(notify)]
     pub hide_source: bool,

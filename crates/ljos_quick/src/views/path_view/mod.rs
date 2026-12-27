@@ -204,7 +204,7 @@ impl Default for PathView {
 pub struct PathViewAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "PathView")]
     pub view: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub is_current_item: bool,

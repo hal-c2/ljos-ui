@@ -43,7 +43,7 @@ pub struct Behavior {
     pub object: QtObject,
     #[ljos(notify)]
     pub enabled: bool,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Animation")]
     pub animation: Option<ObjectId>,
     /// The value the property is on its way to; `undefined` until the
     /// first one arrives.

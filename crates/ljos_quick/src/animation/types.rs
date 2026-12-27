@@ -447,7 +447,7 @@ pub struct QuaternionAnimation {
 pub struct Animator {
     #[ljos(base)]
     pub animation: Animation,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
     /// Never written: the value the property has when the animator begins.
     #[ljos(notify)]
@@ -789,12 +789,12 @@ pub struct ParentAnimation {
     #[ljos(base)]
     pub base: ParallelAnimation,
     /// Stored: the item is the one the state reparents.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
     /// Stored: the parent is the one the state gives.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub new_parent: Option<ObjectId>,
     /// Stored.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub via: Option<ObjectId>,
 }

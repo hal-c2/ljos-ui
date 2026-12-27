@@ -85,11 +85,11 @@ pub struct Arrangement {
     /// somewhere else, so siblings slide when one goes. Under reduced
     /// motion the slide is at its end at once and a fade still fades
     /// (docs/design/motion.md).
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub populate: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add: Option<ObjectId>,
-    #[ljos(notify, rename = "move")]
+    #[ljos(notify, rename = "move", object = "Transition")]
     pub move_transition: Option<ObjectId>,
 }
 

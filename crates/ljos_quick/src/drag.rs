@@ -89,7 +89,7 @@ fn drag_enums() -> EnumTable {
 pub struct Drag {
     /// The item the area moves; none moves nothing and leaves a moving
     /// press a click.
-    #[ljos(notify, reset)]
+    #[ljos(notify, reset, object = "Item")]
     pub target: Option<ObjectId>,
     /// A `Drag.Axis`: which coordinates of the target follow.
     #[ljos(notify, enumeration = "Axis")]

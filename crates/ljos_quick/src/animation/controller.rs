@@ -39,7 +39,7 @@ const MAX_ROUNDS: usize = 1000;
 pub struct AnimationController {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Animation")]
     pub animation: Option<ObjectId>,
     /// 0 is the animation's start, 1 its end.
     #[ljos(notify)]

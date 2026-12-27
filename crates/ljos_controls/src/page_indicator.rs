@@ -19,7 +19,7 @@ use ljos_engine::{
     WriteKind, ljos_impl,
 };
 use ljos_quick::{
-    AccessibleItem, Item, PointerEvent, PointerItem, flickable, register_accessible_item,
+    AccessibleItem, Item, PointerEvent, PointerItem, flickable, is_item, register_accessible_item,
     register_pointer_item, set_parent_item,
 };
 use ljos_render::kurbo;
@@ -116,6 +116,8 @@ fn rebuild(e: &Engine, obj: ObjectId) {
             num(e, obj, PageIndicator::COUNT.index).max(0.0) as i32,
         )
     });
+    // What is no item can hold no dot.
+    let content = content.filter(|c| is_item(e, *c));
     dots.host.set(content);
     let (Some(content), Some(delegate)) = (content, delegate) else {
         return;

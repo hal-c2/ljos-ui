@@ -254,10 +254,10 @@ pub struct PointerHandler {
     #[ljos(notify, readonly)]
     pub active: bool,
     /// What the gesture acts on; the parent unless one is given.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
     /// The item the handler is in.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub parent: Option<ObjectId>,
     /// Who may take the pointer from the handler, and from whom it may
     /// take it. No change signal: Qt's is `grabPermissionChanged`.
@@ -322,12 +322,11 @@ impl PointerHandler {
 /// Fills in `parent` and, when nobody gave one, `target` (a `target: null`
 /// is a target of none). For each handler's `on_complete`. The parent is
 /// the handler's host, which is the item it is declared in or the host of
-/// the Controller it is declared in; outside both it is what owns it.
+/// the Controller it is declared in; outside both it has none.
 pub(crate) fn completed(cx: &Cx) -> Result<(), EngineError> {
     let (e, h) = (cx.engine, cx.this);
     if cx.get(PointerHandler::PARENT)?.is_none() {
-        let host = crate::controller::host(e, h);
-        e.set_internal(h, PointerHandler::PARENT, host.or_else(|| e.owner(h)))?;
+        e.set_internal(h, PointerHandler::PARENT, crate::controller::item_of(e, h))?;
     }
     // With no parent yet it is left ungiven, for the item that takes the
     // handler to give (`crate::controller`).

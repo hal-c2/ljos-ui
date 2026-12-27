@@ -362,7 +362,7 @@ impl Default for TableView {
 pub struct TableViewAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "TableView")]
     pub view: Option<ObjectId>,
     /// What edits the cell: `edit()` makes one over its delegate.
     #[ljos(notify, object = "Component")]

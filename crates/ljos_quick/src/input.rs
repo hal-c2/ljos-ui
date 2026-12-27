@@ -498,7 +498,7 @@ pub struct TapHandler {
     pub gesture_policy: i32,
     #[ljos(notify, flags = "Qt.MouseButtons")]
     pub accepted_buttons: i32,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Item")]
     pub parent: Option<ObjectId>,
     /// The pointer that presses the handler. Qt has more in it than the
     /// six values here (`velocity`, `pressure`, `sceneGrabPosition` …).
@@ -507,7 +507,7 @@ pub struct TapHandler {
     /// The properties every pointer handler has (`crate::handlers`).
     /// `acceptedDevices`, `acceptedPointerTypes` and `acceptedModifiers`
     /// choose the presses it takes ([`TAP_ACCEPTED`]).
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
     #[ljos(notify)]
     pub margin: f64,
@@ -601,10 +601,9 @@ impl TapHandler {
 
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
-        let owner =
-            crate::controller::host(cx.engine, cx.this).or_else(|| cx.engine.owner(cx.this));
         if cx.get(TapHandler::PARENT)?.is_none() {
-            cx.engine.set_internal(cx.this, TapHandler::PARENT, owner)?;
+            let item = crate::controller::item_of(cx.engine, cx.this);
+            cx.engine.set_internal(cx.this, TapHandler::PARENT, item)?;
         }
         if crate::item::is_unset(cx.engine, cx.this, TapHandler::TARGET.index)
             && let Some(parent) = cx.get(TapHandler::PARENT)?

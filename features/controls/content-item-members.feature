@@ -39,15 +39,16 @@ Feature: What is given through a control's contentItem
       And the log has no warnings
 
       Examples:
-        | control  |
-        | Pane     |
-        | Page     |
-        | Frame    |
-        | GroupBox |
-        | ToolBar  |
-        | Popup    |
-        | Dialog   |
-        | Drawer   |
+        | control   |
+        | Pane      |
+        | Page      |
+        | Frame     |
+        | GroupBox  |
+        | ToolBar   |
+        | Popup     |
+        | Dialog    |
+        | Drawer    |
+        | SplitView |
 
     Scenario: An ApplicationWindow takes them too
       Given the QML:

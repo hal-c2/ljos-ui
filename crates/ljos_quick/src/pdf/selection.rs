@@ -20,7 +20,7 @@ use crate::item::Item;
 pub struct PdfSelection {
     #[ljos(base)]
     pub item: Item,
-    #[ljos(notify)]
+    #[ljos(notify, object = "PdfDocument")]
     pub document: Option<ObjectId>,
     #[ljos(notify)]
     pub page: i32,

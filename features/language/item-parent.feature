@@ -196,5 +196,5 @@ Feature: An item reads through `parent` what the item it is written in declares
       When the files are checked
       Then the check reports the lines:
         """
-        Notes.ljos:5:38: error: `why` has no type: a QtObject has no member of that name [ts-no-any]
+        Notes.ljos:5:38: error: `why` has no type: an Item has no member of that name [ts-no-any]
         """

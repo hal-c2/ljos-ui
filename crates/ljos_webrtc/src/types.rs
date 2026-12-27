@@ -401,12 +401,12 @@ pub struct MediaTrack {
     #[ljos(notify, readonly)]
     pub ready_state: Atom,
     /// The `Camera` a video track sends.
-    #[ljos(notify, reset)]
+    #[ljos(notify, reset, object = "Camera")]
     pub camera: Option<ObjectId>,
     /// The `AudioInput` whose microphone an audio track sends, at its
     /// volume and silent while it is muted. The microphone captures only
     /// while a connection sends the track.
-    #[ljos(notify, reset)]
+    #[ljos(notify, reset, object = "AudioInput")]
     pub microphone: Option<ObjectId>,
     /// The hertz of the sine an audio track with no other source sends;
     /// 0 for silence.
@@ -424,7 +424,7 @@ pub struct MediaTrack {
     /// Where a received audio track plays: an `AudioOutput`, at its
     /// volume and silent while it is muted; nowhere while it is unset.
     /// What comes late is dropped rather than waited for.
-    #[ljos(notify, reset)]
+    #[ljos(notify, reset, object = "AudioOutput")]
     pub audio_output: Option<ObjectId>,
     /// Made by a connection for what the other end sends.
     #[ljos(notify, readonly)]

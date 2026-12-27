@@ -283,23 +283,25 @@ impl<'a> Types<'a> {
     }
 
     /// The type a property of a type of `module` means by `name`: the one a
-    /// file that imports the module has by that name, or else the native
-    /// type of that name anywhere, or else any type of that name. A native
-    /// type names the type of another module without importing anything,
-    /// and a file that names a type through a qualified import (`T.Control`)
-    /// leaves only the bare name, which a style's own file of that name
-    /// must not take: it would move with every style that lands.
+    /// file that imports the module has by that name, or else the native type
+    /// of that name in the module this one is under (a `Camera` of
+    /// `QtQuick3D.Helpers` is QtQuick3D's, not QtMultimedia's), or else the
+    /// native type of that name anywhere, or else any type of that name. A
+    /// native type names the type of another module without importing
+    /// anything, and a file that names a type through a qualified import
+    /// (`T.Control`) leaves only the bare name, which a style's own file of
+    /// that name must not take: it would move with every style that lands.
     fn meant(&self, module: &str, name: &str) -> Option<&Home> {
-        let anywhere = |native: bool| {
-            self.modules.values().find_map(|types| {
-                types
-                    .get(name)
-                    .filter(|registered| matches!(registered.id, Id::Native(_)) == native)
-            })
+        let native = |registered: &&Registered| matches!(registered.id, Id::Native(_));
+        let above = || {
+            std::iter::successors(module.rsplit_once('.'), |(above, _)| above.rsplit_once('.'))
+                .find_map(|(above, _)| self.modules.get(above)?.get(name).filter(native))
         };
+        let anywhere = || self.modules.values().filter_map(|types| types.get(name));
         self.visible(module, name)
-            .or_else(|| anywhere(true))
-            .or_else(|| anywhere(false))
+            .or_else(above)
+            .or_else(|| anywhere().find(native))
+            .or_else(|| anywhere().next())
             .map(|registered| &self.homes[&registered.id])
     }
 
@@ -856,6 +858,48 @@ fn the_table_of_own_types_is_what_the_types_declare() {
     );
 }
 
+/// What Ljós's own types hold is held to no table of Qt's
+/// ([`what_qt_says_of_a_type_ljos_has`]), so a property of theirs that says
+/// it holds any object has to be one that does.
+#[test]
+fn an_own_type_says_what_its_objects_are() {
+    if writing() {
+        return;
+    }
+    let committed = fs::read_to_string(committed()).expect("the table is committed");
+    let mut holder = "";
+    let mut any = Vec::new();
+    for line in committed.lines() {
+        if let Some(of) = line.strip_prefix("\ttype ") {
+            holder = of.split(' ').next().unwrap_or_default();
+        } else if let Some(property) = line.strip_prefix("\t\tprop ")
+            && holder.starts_with("Ljos.")
+            && let [name, OBJECT, ..] = property.split(' ').collect::<Vec<_>>()[..]
+        {
+            any.push(format!("{holder}.{name}"));
+        }
+    }
+    assert_eq!(
+        any, ANY_OBJECT,
+        "a property that holds one type of object says so (`object = \"Item\"`, on the left \
+         only); one that takes any object is listed in `ANY_OBJECT` (on the right only)"
+    );
+}
+
+/// The properties of Ljós's own types that hold any object, in the table's
+/// order: what a component made, a window or an object that is no item among
+/// them; whatever is written in a controller; a drag's source and target; and
+/// a track's `VideoOutput` or `VideoSink`.
+const ANY_OBJECT: &[&str] = &[
+    "Ljos.ErrorBoundary.item",
+    "Ljos.Blocks.ShellLoader.item",
+    "Ljos.Core.Controller.data",
+    "Ljos.Ui.Loader.item",
+    "Ljos.Ui.DragAttached.source",
+    "Ljos.Ui.DragAttached.target",
+    "Ljos.WebRtc.MediaTrack.videoOutput",
+];
+
 /// The enums of `Qt` as types of `Ljos.Ui`, beside the table: what the
 /// compiler, the checker and `ljos migrate` know of them
 /// (docs/DIALECT.md §4.3.1).
@@ -1379,6 +1423,21 @@ fn what_qt_says_of_a_type_ljos_has() {
                     ));
                 }
             }
+            // What the objects it holds are, and those of what it attaches:
+            // asked once of a type that several of Qt's modules export.
+            let home = &types.homes[&registered.id];
+            let elsewhere = qt_types::module(&home.module).is_some_and(|module| !module.is_own)
+                && (&home.module, &home.name) != (uri, name);
+            if !elsewhere {
+                let holder = format!("{uri}.{name}");
+                too_wide(&types, meta, ty.0, &holder, &mut differences);
+                if let (Some(ljos), Some(qt)) = (meta.attached, ty.0.attached())
+                    && pointer(types.attacher(meta)) == pointer(meta)
+                {
+                    let holder = format!("{holder}(attached)");
+                    too_wide(&types, &ljos(), qt, &holder, &mut differences);
+                }
+            }
             // The names a handler that declares no parameters is given:
             // one Qt's signal does not name is the document's name there.
             for signal in meta.own_signals() {
@@ -1441,6 +1500,72 @@ fn what_qt_says_of_a_type_ljos_has() {
     );
 }
 
+/// Adds each property of `meta`, the type `holder` names, that holds an
+/// object and says less of it than Qt's table does: a `ListView.view` that is
+/// a `Flickable`, a `target` that is any object where Qt takes an `Item`. A
+/// script then reads no member of what it holds, and Ljós takes objects Qt
+/// refuses. One the type has from a base with a name in Qt's table is that
+/// base's to say, unless Qt says more of it here.
+fn too_wide(
+    types: &Types<'_>,
+    meta: &MetaObject,
+    in_qt: &'static qt_types::Type,
+    holder: &str,
+    differences: &mut Vec<(String, String)>,
+) {
+    let base =
+        std::iter::successors(meta.base.as_ref(), |base| base.base.as_ref()).find_map(|base| {
+            let home = types.home_of(base)?;
+            let ty = QtTypeOracle.module_type(&home.module, &home.name)?.0;
+            (!ty.is_own).then_some((base, ty))
+        });
+    for (at, declared) in meta.properties.iter().enumerate() {
+        let (Some(ljos), Some(qt)) = (object_held(declared), in_qt.property(&declared.name)) else {
+            continue;
+        };
+        if !is_wider(ljos, qt) {
+            continue;
+        }
+        let said_by_base = base.is_some_and(|(base, ty)| {
+            let there = base.properties.get(at).and_then(|there| object_held(there));
+            let in_qt = ty.property(&declared.name);
+            there == Some(ljos) && in_qt.is_some_and(|there| there.type_name == qt.type_name)
+        });
+        if !said_by_base {
+            differences.push((
+                format!("{holder}.{}", declared.name),
+                format!("Ljós says it holds a {ljos}, Qt a {}", qt.type_name),
+            ));
+        }
+    }
+}
+
+/// What the object a property holds is, or each one of a list, as its
+/// description says. None where it holds no object or says nothing of it.
+fn object_held(property: &PropertyInfo) -> Option<&str> {
+    match (&property.ty, &property.holds) {
+        (TypeTag::Object(Some(class)), _)
+        | (TypeTag::Object(None) | TypeTag::List(None), Some(class)) => Some(class),
+        (TypeTag::List(Some(class)), _) => is_object_name(class).then_some(&**class),
+        (TypeTag::Object(None), None) => Some("QtObject"),
+        _ => None,
+    }
+}
+
+/// Whether the class `ljos` names is one Qt's class for the property is built
+/// on, and not that class itself.
+fn is_wider(ljos: &str, qt: &qt_types::Property) -> bool {
+    if !qt.is_pointer && !qt.is_list {
+        return false;
+    }
+    if ljos == "QtObject" {
+        // Qt's table may only have the name of the class (`QValidator`).
+        return qt.is_pointer && qt.type_name != "QObject";
+    }
+    let held = qt.value_type().and_then(qt_types::Type::prototype);
+    std::iter::successors(held, |ty| ty.prototype()).any(|ty| ty.name == ljos)
+}
+
 /// Whether Qt's table has the type's name and nothing else: a QML file it
 /// knows no base of (`QtQuick.Controls.Fusion.impl.ButtonPanel`,
 /// `QtQuick3D.LightmapperOutputWindow`), as the generator does not read the
@@ -1475,8 +1600,9 @@ fn in_qt_table(subject: &str) -> bool {
 
 /// Where Ljós's types and Qt's table disagree today, and why each is still
 /// there. `module.Type` is the type itself, `module.Type.property` one of
-/// its properties, `module: Type` a type an import of the module gives a
-/// file on Qt and not here.
+/// its properties, `module.Type(attached).property` one of what it attaches,
+/// `module: Type` a type an import of the module gives a file on Qt and not
+/// here.
 const NOT_YET: &[(&str, &str)] = &[
     (
         "QtMultimedia.AudioDevice.id",
@@ -1485,6 +1611,42 @@ const NOT_YET: &[(&str, &str)] = &[
     (
         "QtMultimedia.CameraDevice.id",
         "a byte array to Qt, which a script sees as an ArrayBuffer; Ljós has no such value, so the id is the camera's device name as text (as `QtMultimedia.AudioDevice.id`)",
+    ),
+    (
+        "QtMultimedia.MediaPlayer.audioBufferOutput",
+        "any object: a QAudioBufferOutput has no name in QML, and Ljós has none to put there",
+    ),
+    (
+        "QtQuick.Application.styleHints",
+        "any object: a QStyleHints has no name in QML, so there is none to say it by",
+    ),
+    (
+        "QtQuick.TextInput.validator",
+        "any object: the validators are built on no named type here, as Qt's are on a QValidator that has no name in QML",
+    ),
+    (
+        "QtQuick.Templates.ComboBox.validator",
+        "any object (as `QtQuick.TextInput.validator`)",
+    ),
+    (
+        "QtQuick.Templates.DoubleSpinBox.validator",
+        "any object (as `QtQuick.TextInput.validator`)",
+    ),
+    (
+        "QtQuick.Templates.SpinBox.validator",
+        "any object (as `QtQuick.TextInput.validator`)",
+    ),
+    (
+        "QtQuick.Templates.HeaderViewDelegate.headerView",
+        "a TableView: the two header views are one each here, with no type of their own that both are, which Qt has and gives no name",
+    ),
+    (
+        "QtQuick.Templates.Overlay(attached).overlay",
+        "an Item, which is what the overlay is here; `Overlay` is only what attaches",
+    ),
+    (
+        "QtQuick.Templates.ApplicationWindow(attached).window",
+        "a Window: an item in a plain `Window` is given that one, where Qt gives none",
     ),
     (
         "QtQuick: ItemGrabResult",

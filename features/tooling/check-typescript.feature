@@ -100,6 +100,26 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Pad.ljos:4:33: error: Type 'MouseEvent' is not assignable to type 'string'. [TS2322]
         """
 
+    # A `PointerArea` has a property `pressed` beside the signal: the handler is the signal's.
+    Scenario: A handler written through a property is given the types of its signal's arguments
+      Given the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property real at: 0
+          property PointerArea area: PointerArea { Accessible.name: "Dial" }
+          area.onPressed: (event) => { root.at = event.x + event.nope }
+          area.onClicked: (event) => { event.accepted = false; event.x = "no" }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Gauge.ljos:6:66: error: Property 'nope' does not exist on type 'MouseEvent'. [TS2339]
+        Gauge.ljos:7:70: error: Cannot assign to 'x' because it is a read-only property. [TS2540]
+        """
+
     # A `.ljos` file sees Ljos.Ui, Ljos.Layout and Ljos.Core without importing them, its
     # prelude, and TypeScript reads it against the declarations of all three: `Timer` is
     # Ljos.Core's, and what the file reads off one is typed as the checker types it.

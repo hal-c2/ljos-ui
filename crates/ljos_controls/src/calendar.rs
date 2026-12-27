@@ -22,7 +22,7 @@ use ljos_engine::{
 use ljos_i18n::LocaleInfo;
 use ljos_i18n::calendar::{NameWidth, civil_from_days, days_from_civil, iso_week_number};
 use ljos_quick::{
-    Item, PointerEvent, PointerItem, flickable, register_pointer_item, set_parent_item,
+    Item, PointerEvent, PointerItem, flickable, is_item, register_pointer_item, set_parent_item,
 };
 use ljos_render::kurbo;
 
@@ -409,7 +409,7 @@ fn rebuild(e: &Engine, obj: ObjectId) {
             object(e, obj, kind.delegate()),
         )
     });
-    let content = content.filter(|c| takes_days(e, obj, *c));
+    let content = content.filter(|c| is_item(e, *c) && takes_days(e, obj, *c));
     cells.host.set(content);
     if cells.watched.get() != content {
         cells.watched.set(content);

@@ -305,14 +305,7 @@ impl SplitView {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        if e.untrack(|| object(e, me, Control::CONTENT_ITEM.index))
-            .is_none()
-        {
-            // The template lays its items out in an item of its own.
-            let ci = e.create_native_incomplete(Item::default(), Some(me))?;
-            e.complete(ci)?;
-            crate::util::set_derived(e, me, Control::CONTENT_ITEM.index, Value::Object(ci))?;
-        }
+        make_content_item(e, me)?;
         e.watch(me, SplitView::HANDLE.index, move |e, _| {
             check(e, "SplitView", remake_handles(e, me));
         })?;
@@ -326,6 +319,19 @@ impl SplitView {
         e.effect_in(me, move |e| check(e, "SplitView", layout(e, me)))?;
         Ok(())
     }
+}
+
+/// The template lays its items out in an item of its own, unless it was
+/// given one.
+pub(crate) fn make_content_item(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
+    if e.untrack(|| object(e, me, Control::CONTENT_ITEM.index))
+        .is_some()
+    {
+        return Ok(());
+    }
+    let ci = e.create_native_incomplete(Item::default(), Some(me))?;
+    e.complete(ci)?;
+    crate::util::set_derived(e, me, Control::CONTENT_ITEM.index, Value::Object(ci))
 }
 
 fn state_of(engine: &Engine, me: ObjectId) -> Option<Rc<SplitState>> {
