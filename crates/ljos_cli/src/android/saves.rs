@@ -2,8 +2,8 @@
 //! directory goes to the running application, which writes it where its
 //! user layer reads and applies it with its state kept (ARCHITECTURE.md
 //! §12.1, `ljos_dev::sources`). The computer listens on a loopback port
-//! and `adb reverse` gives the phone the same port; the application
-//! connects out to it, so nothing on the phone listens.
+//! and `adb reverse` leads a port the phone chose there; the application
+//! connects out to it, so nothing of the application's listens.
 
 use std::collections::BTreeSet;
 use std::io::BufReader;
@@ -34,10 +34,12 @@ const SHOW: Duration = Duration::from_secs(5);
 /// keep the application waiting; past this many, a new one is closed.
 const SHOWING: usize = 32;
 
-/// The loopback port the saves are served on, reversed to the phone.
+/// The loopback port the saves are served on, and the phone's that leads
+/// there.
 pub(super) struct Saves<'a> {
     adb: &'a Adb,
     listener: TcpListener,
+    /// The phone's, not the listener's.
     port: u16,
     token: Token,
     dir: PathBuf,
@@ -51,7 +53,8 @@ enum Heard {
 }
 
 impl<'a> Saves<'a> {
-    /// Listens for the application and reverses the port to the phone.
+    /// Listens for the application and has adb lead a port of the phone's
+    /// here.
     pub(super) fn open(adb: &'a Adb, dir: &Path) -> anyhow::Result<Self> {
         if !dir.is_dir() {
             bail!(
@@ -60,10 +63,15 @@ impl<'a> Saves<'a> {
             );
         }
         let listener = TcpListener::bind("127.0.0.1:0").context("listening for the application")?;
-        let port = listener.local_addr()?.port();
         let token = Token::generate()?;
-        let tcp = format!("tcp:{port}");
-        adb.run(&["reverse", &tcp, &tcp])?;
+        let asked = sources::reverse_args(listener.local_addr()?.port());
+        let printed = adb.output(&asked.each_ref().map(String::as_str))?;
+        let port = sources::reversed_port(&printed).with_context(|| {
+            format!(
+                "adb {} did not say which port of the phone's it took: {printed:?}",
+                asked.join(" ")
+            )
+        })?;
         remove_on_signals(adb.clone(), port);
         Ok(Self {
             adb,
@@ -96,9 +104,10 @@ impl<'a> Saves<'a> {
         let token = self.token.clone();
         std::thread::spawn(move || admit(&listener, &token, &tx));
         outln!(
-            "sending each save of {} to the application (adb reverse tcp:{})",
+            "sending each save of {} to the application (adb reverse tcp:{} tcp:{})",
             self.dir.display(),
-            self.port
+            self.port,
+            self.listener.local_addr()?.port()
         );
         let mut application: Option<TcpStream> = None;
         let mut waiting: BTreeSet<PathBuf> = BTreeSet::new();
@@ -135,8 +144,7 @@ impl<'a> Saves<'a> {
 
 impl Drop for Saves<'_> {
     fn drop(&mut self) {
-        let tcp = format!("tcp:{}", self.port);
-        let _ = self.adb.run(&["reverse", "--remove", &tcp]);
+        let _ = self.adb.run(&sources::unreverse_args(self.port));
     }
 }
 
@@ -144,8 +152,7 @@ impl Drop for Saves<'_> {
 /// destructor: one left behind holds the phone's port until adb restarts.
 fn remove_on_signals(adb: Adb, port: u16) {
     crate::signals::before_end(move |_| {
-        let tcp = format!("tcp:{port}");
-        let _ = adb.run(&["reverse", "--remove", &tcp]);
+        let _ = adb.run(&sources::unreverse_args(port));
     });
 }
 
@@ -314,6 +321,61 @@ mod tests {
                     bytes: b"Rectangle {}".to_vec()
                 },
             ]
+        );
+    }
+
+    /// An adb whose phone takes port 43011 for `tcp:0`, and refuses any
+    /// port the computer names, as a phone where it is taken does.
+    #[cfg(unix)]
+    fn adb_of_a_phone(dir: &Path, printed: &str) -> Adb {
+        let script = format!(
+            r#"#!/bin/sh
+echo "$*" >> '{log}'
+case "$*" in
+  "-s phone reverse tcp:0 tcp:"*) printf '{printed}' ;;
+  "-s phone reverse --remove tcp:43011") ;;
+  *) echo "adb: error: cannot bind listener: Address already in use" >&2; exit 1 ;;
+esac
+"#,
+            log = dir.join("log").display(),
+        );
+        Adb {
+            program: super::super::tests::stand_in(dir, "adb", &script).0,
+            device: Some("phone".into()),
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_application_connects_to_the_port_the_phone_chose() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adb = adb_of_a_phone(tmp.path(), r"43011\n");
+        let saves = Saves::open(&adb, tmp.path()).unwrap();
+        let here = saves.listener.local_addr().unwrap().port();
+        assert_eq!(saves.extra(), format!("43011 {}", saves.token.as_str()));
+        drop(saves);
+        let log = std::fs::read_to_string(tmp.path().join("log")).unwrap();
+        assert_eq!(
+            log.lines().collect::<Vec<_>>(),
+            [
+                format!("-s phone reverse tcp:0 tcp:{here}"),
+                "-s phone reverse --remove tcp:43011".to_owned(),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_adb_that_names_no_port_is_an_error_that_says_so() {
+        let tmp = tempfile::tempdir().unwrap();
+        let adb = adb_of_a_phone(tmp.path(), "");
+        let Err(e) = Saves::open(&adb, tmp.path()) else {
+            panic!("opened without a port");
+        };
+        let said = format!("{e:#}");
+        assert!(
+            said.contains("did not say which port of the phone's it took"),
+            "{said}"
         );
     }
 

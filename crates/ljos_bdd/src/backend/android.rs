@@ -1604,11 +1604,12 @@ pub struct AndroidBackend {
 }
 
 /// The loopback port the developer's saves are served on, as `ljos
-/// android run --watch` serves them, reversed to the phone; and the
-/// application's connection once it showed the token.
+/// android run --watch` serves them; the phone's that leads there; and
+/// the application's connection once it showed the token.
 #[derive(Debug)]
 struct Saves {
     listener: std::net::TcpListener,
+    /// The phone's, not the listener's.
     port: u16,
     token: ljos_mcp_core::Token,
     application: Option<std::net::TcpStream>,
@@ -1889,23 +1890,27 @@ impl AndroidBackend {
     }
 
     /// Listens for the application's connection for the developer's
-    /// saves and reverses the port to the phone, once a scenario; the
-    /// application is started with where to connect.
+    /// saves and has adb lead a port of the phone's there, once a
+    /// scenario; the application is started with where to connect.
     fn open_saves(&mut self, phone: &mut Phone) -> Result<()> {
         let saves = match self.saves.take() {
             Some(saves) => saves,
             None => {
                 let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-                let port = listener.local_addr()?.port();
                 let token = ljos_mcp_core::Token::generate()
                     .map_err(|e| BackendError::Failed(e.to_string()))?;
-                let tcp = format!("tcp:{port}");
-                phone.output(
-                    phone.adb().args(["reverse", &tcp, &tcp]),
+                let here = listener.local_addr()?.port();
+                let printed = phone.output(
+                    phone.adb().args(ljos_dev::sources::reverse_args(here)),
                     "adb reverse",
                     None,
                     phone.answers_in,
                 )?;
+                let port = ljos_dev::sources::reversed_port(&printed).ok_or_else(|| {
+                    BackendError::Failed(format!(
+                        "adb reverse did not say which port of the phone's it took: {printed:?}"
+                    ))
+                })?;
                 Saves {
                     listener,
                     port,
@@ -1926,9 +1931,10 @@ impl AndroidBackend {
     /// Takes the reverse away again.
     fn close_saves(&mut self, phone: &Phone) {
         if let Some(saves) = self.saves.take() {
-            let tcp = format!("tcp:{}", saves.port);
             let _ = phone.output(
-                phone.adb().args(["reverse", "--remove", &tcp]),
+                phone
+                    .adb()
+                    .args(ljos_dev::sources::unreverse_args(saves.port)),
                 "adb reverse --remove",
                 None,
                 phone.answers_in,
@@ -4990,6 +4996,44 @@ ACTIVITY MANAGER URI PERMISSIONS (dumpsys activity permissions)
         let backend = AndroidBackend::default();
         assert!(backend.nothing_left(&Ok(())));
         assert!(!backend.nothing_left(&Err(BackendError::Failed("adb went away".into()))));
+    }
+
+    /// #1898: a port that was free on the computer was taken on the
+    /// phone, by a connection adb had made there a moment before.
+    #[cfg(unix)]
+    #[test]
+    fn the_saves_come_through_a_port_the_phone_chose_and_it_is_given_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let script = format!(
+            r#"echo "$*" >> '{}'
+case "$*" in
+  "-s emulator-5554 reverse tcp:0 tcp:"*) echo 43011 ;;
+  "-s emulator-5554 reverse --remove tcp:43011") ;;
+  *) echo "adb: error: cannot bind listener: Address already in use" >&2; exit 1 ;;
+esac"#,
+            log.display()
+        );
+        let mut phone = stand_in(&script, ANSWERS_IN);
+        let mut backend = AndroidBackend::default();
+        backend.open_saves(&mut phone).unwrap();
+        // The application started anew in the scenario connects there too.
+        backend.open_saves(&mut phone).unwrap();
+        let saves = backend.saves.as_ref().unwrap();
+        let here = saves.listener.local_addr().unwrap().port();
+        assert_eq!(
+            phone.sources,
+            Some(format!("43011 {}", saves.token.as_str()))
+        );
+        backend.close_saves(&phone);
+        let asked = std::fs::read_to_string(&log).unwrap();
+        assert_eq!(
+            asked.lines().collect::<Vec<_>>(),
+            [
+                format!("-s emulator-5554 reverse tcp:0 tcp:{here}"),
+                "-s emulator-5554 reverse --remove tcp:43011".to_owned(),
+            ]
+        );
     }
 
     #[test]

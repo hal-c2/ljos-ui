@@ -85,9 +85,10 @@ version_code = 7
   `ljos/dev` and starts the activity with the `dev.ljos.SOURCES` extra (a
   loopback port and a token), which `LjosActivity` hands to the application
   as `LJOS_DEV_SOURCES` (in a debuggable package only), with its files
-  directory as `LJOS_DEV_DIR`. `adb reverse` gives the phone the computer's
-  port; the application connects to it and writes each save into its user
-  directory, or `ljos-dev/` in its files directory, where it is applied.
+  directory as `LJOS_DEV_DIR`. `adb reverse` leads that port, which the phone
+  chose, to the computer; the application connects to it and writes each save
+  into its user directory, or `ljos-dev/` in its files directory, where it is
+  applied.
 - Gradle 8.13 with AGP 8.13 runs on JDK 21; `ljos android` passes the JDK in
   `JAVA_HOME` to Gradle. A release is signed with the key in
   `LJOS_ANDROID_KEYSTORE` (with `LJOS_ANDROID_KEYSTORE_PASSWORD`,
