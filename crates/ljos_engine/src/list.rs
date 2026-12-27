@@ -8,6 +8,7 @@
 //! need to know what a list means to its type.
 
 use crate::collections::HashMap;
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
 use alloc::string::ToString;
@@ -20,7 +21,7 @@ use ljos_reactive::{NodeId, RestoreMode, WriteKind};
 use ljos_runtime::room;
 
 use crate::cx::Cx;
-use crate::engine::{Engine, Free, OverrideContent, Store};
+use crate::engine::{BindingFn, Engine, Free, OverrideContent, Store};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::meta::{PropertyAccess, PropertyFlags};
@@ -731,7 +732,7 @@ impl Engine {
         &self,
         obj: ObjectId,
         prop: PropIndex,
-        given: impl FnMut(&Engine) -> Option<Value> + 'static,
+        given: BindingFn,
     ) -> Result<(), EngineError> {
         self.bind_list_from(obj, prop, given, None)
     }
@@ -742,7 +743,7 @@ impl Engine {
         &self,
         obj: ObjectId,
         prop: PropIndex,
-        mut given: impl FnMut(&Engine) -> Option<Value> + 'static,
+        mut given: BindingFn,
         cover: Option<u32>,
     ) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
@@ -844,7 +845,7 @@ impl Engine {
         let given = match content {
             OverrideContent::Value(v) => self.write_cover(covered, v),
             OverrideContent::Binding(mut f) => {
-                self.bind_list_from(obj, prop, move |e| Some(f(e)), Some(id))
+                self.bind_list_from(obj, prop, Box::new(move |e| Some(f(e))), Some(id))
             }
             OverrideContent::FallibleBinding(f) => self.bind_list_from(obj, prop, f, Some(id)),
         };
@@ -865,7 +866,7 @@ impl Engine {
         {
             cover.plain = true;
         }
-        self.bind_list_from(obj, prop, move |_| Some(value.clone()), Some(id))
+        self.bind_list_from(obj, prop, Box::new(move |_| Some(value.clone())), Some(id))
     }
 
     /// Takes a cover off, as a state that is left does. The binding under
