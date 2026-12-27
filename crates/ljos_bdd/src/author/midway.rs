@@ -6,11 +6,19 @@
 //! step finds of the files is what the command meets when it goes on. Only
 //! the moment it is held at is a race, and a command that is over by then
 //! fails the step, which says so.
+//!
+//! A program that reads one file and writes it back is over too soon for
+//! that, so there the file itself says when it is read ([`SavedOnceRead`]).
 
 use std::{
     collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread::JoinHandle,
 };
 
 use super::{Files, Rig, Slot, text_of};
@@ -24,7 +32,134 @@ pub enum End {
     Kill,
 }
 
+/// A file of the project that is saved with another text the moment a
+/// program has begun to read it, which reads the old one to its end all the
+/// same, as it would of a file it has open.
+///
+/// Until then a pipe is in the file's place. A pipe is opened to be written
+/// only once somebody opens it to read, so the moment is known and not
+/// guessed: the new text takes the name first, and the reader is given the
+/// old one after.
+pub(super) struct SavedOnceRead {
+    name: String,
+    /// Said when the program the file was for is over.
+    over: Arc<AtomicBool>,
+    saver: JoinHandle<Result<(), String>>,
+}
+
+impl SavedOnceRead {
+    /// Saves `source` as the project's file `name`, at `path`, once it is
+    /// read. `beside` is a directory of the same disk, for the text to wait
+    /// in.
+    #[cfg(unix)]
+    fn arm(name: &str, path: PathBuf, beside: &Path, source: &str) -> Result<Self, String> {
+        use std::{ffi::CString, os::unix::ffi::OsStrExt as _};
+
+        let failed = |e: std::io::Error| format!("cannot have {name:?} saved once it is read: {e}");
+        let was = fs::read(&path).map_err(failed)?;
+        let new = beside.join("saved-once-read");
+        fs::write(&new, text_of(source) + "\n").map_err(failed)?;
+        fs::remove_file(&path).map_err(failed)?;
+        let pipe = CString::new(path.as_os_str().as_bytes()).map_err(|e| e.to_string())?;
+        // SAFETY: `pipe` is a string that ends in a zero, for as long as the
+        // call is.
+        if unsafe { libc::mkfifo(pipe.as_ptr(), 0o600) } != 0 {
+            return Err(failed(std::io::Error::last_os_error()));
+        }
+        let over = Arc::new(AtomicBool::new(false));
+        let (told, saved) = (Arc::clone(&over), name.to_owned());
+        let saver = std::thread::spawn(move || save_once_read(&saved, &path, &new, &was, &told));
+        Ok(Self {
+            name: name.to_owned(),
+            over,
+            saver,
+        })
+    }
+
+    #[cfg(not(unix))]
+    fn arm(name: &str, _: PathBuf, _: &Path, _: &str) -> Result<Self, String> {
+        Err(format!(
+            "{name:?} cannot be saved once it is read on this system"
+        ))
+    }
+
+    /// The program is over: whether it had read the file.
+    pub(super) fn finish(self) -> Result<(), String> {
+        self.over.store(true, Ordering::Relaxed);
+        let Self { name, saver, .. } = self;
+        saver
+            .join()
+            .map_err(|_| format!("{name:?} could not be saved"))?
+    }
+}
+
+/// Waits for the pipe at `path` to be read, until `over`, puts the file
+/// `new` in its place and gives the reader `was`.
+#[cfg(unix)]
+fn save_once_read(
+    name: &str,
+    path: &Path,
+    new: &Path,
+    was: &[u8],
+    over: &AtomicBool,
+) -> Result<(), String> {
+    use std::{
+        io::Write as _,
+        os::{fd::AsRawFd as _, unix::fs::OpenOptionsExt as _},
+        time::Duration,
+    };
+
+    let failed = |e: std::io::Error| format!("cannot save {name:?} once it is read: {e}");
+    let mut pipe = loop {
+        // Without a reader this fails, where it would otherwise wait for one
+        // that may never come.
+        let opened = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(path);
+        match opened {
+            Ok(pipe) => break pipe,
+            Err(e) if e.raw_os_error() != Some(libc::ENXIO) => return Err(failed(e)),
+            Err(_) if over.load(Ordering::Relaxed) => {
+                fs::rename(new, path).map_err(failed)?;
+                return Err(format!("{name:?} was not read"));
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(1)),
+        }
+    };
+    fs::rename(new, path).map_err(failed)?;
+    // A text longer than a pipe holds waits for the reader.
+    // SAFETY: it takes numbers, and `pipe` is open for as long as the call is.
+    if unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, libc::O_WRONLY) } == -1 {
+        return Err(failed(std::io::Error::last_os_error()));
+    }
+    pipe.write_all(was).map_err(failed)
+}
+
 impl Slot {
+    /// Saves `source` as the project's file `name` as soon as the next
+    /// program the author runs, or the next tool the agent calls, has begun
+    /// to read it; what that reads is the file as it is now.
+    ///
+    /// # Errors
+    /// There is no such file, or another is to be saved already.
+    pub fn save_once_read(
+        &mut self,
+        files: &Files,
+        name: &str,
+        source: &str,
+    ) -> Result<(), String> {
+        let rig = self.rig(files)?;
+        if rig.saved_once_read.is_some() {
+            return Err("one file at a time is saved once it is read".to_owned());
+        }
+        let path = rig.path(name)?;
+        let armed = SavedOnceRead::arm(name, path, rig.outside.path(), source)?;
+        rig.saved_once_read = Some(armed);
+        rig.written.insert(name.to_owned(), source.to_owned());
+        Ok(())
+    }
+
     /// Runs `ljos …` in the project, and saves `source` as the project's
     /// file `name` as soon as there is a file `once`.
     ///
