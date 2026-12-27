@@ -112,11 +112,13 @@ dir="$(physical "$dir")"
   die "$(task_name): $dir has no $root.ljos or $root.qml (name the root with --root)"
 name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
+# Cargo takes CARGO_BUILD_TARGET where no --target is given.
+built_for="${triple:-${CARGO_BUILD_TARGET:-}}"
 if [ "$dylib" = true ]; then
   # Only Linux's layout exists so far: Android's APK, macOS's @rpath bundles
   # and Windows's DLL search are steps D9 and D10 of
   # docs/research/15-runtime-modules.md.
-  machine="${triple:-$(uname -s)}"
+  machine="${built_for:-$(uname -s)}"
   case "$machine" in
     *-android*)
       die "$(task_name): --dylib lays out a Linux set; Android's is step D10 of docs/research/15-runtime-modules.md, not $machine's" ;;
@@ -168,8 +170,7 @@ case "$docs" in
 esac
 
 # What was set for another machine's build is that build's alone: the ljos
-# below runs here. Cargo takes CARGO_BUILD_TARGET where no --target is given.
-built_for="${triple:-${CARGO_BUILD_TARGET:-}}"
+# below runs here.
 [ -z "$built_for" ] || target_pkg_config "$built_for"
 
 # What the QML reaches, as `ljos check --reaches` reads it: the opt-in
@@ -185,7 +186,7 @@ elif [ "$dry" = true ]; then
   if [ -n "$update_for" ]; then
     echo "would then make the update for $update_for with it, into $out"
   else
-    echo "would then build the program with the parts it reaches ($profile profile${triple:+, $triple}), into $out"
+    echo "would then build the program with the parts it reaches ($profile profile${built_for:+, $built_for}), into $out"
   fi
   echo "what it reaches is not said, as --dry builds nothing: set LJOS_BIN to a ljos of this checkout (mise run build makes one) to read it"
   exit 0
@@ -497,9 +498,9 @@ fi
 flags_env=""
 if [ "$dylib" = true ]; then
   if [ -z "$triple" ]; then
-    host="$(host_triple)"
-    [ -n "$host" ] || die "$(task_name): rustc could not say which machine this is"
-    args+=(--target "$host")
+    dylib_for="${built_for:-$(host_triple)}"
+    [ -n "$dylib_for" ] || die "$(task_name): rustc could not say which machine this is"
+    args+=(--target "$dylib_for")
   fi
   if [ -n "${CARGO_ENCODED_RUSTFLAGS+x}" ]; then
     CARGO_ENCODED_RUSTFLAGS="${CARGO_ENCODED_RUSTFLAGS:+$CARGO_ENCODED_RUSTFLAGS$'\x1f'}-C"$'\x1f'"prefer-dynamic"
@@ -518,9 +519,9 @@ fi
 # have. Cargo names a profile's variables in capitals, with _ for -.
 keep_symbols=""
 if [ "$report" = true ]; then
-  case "$triple" in
+  case "$built_for" in
     *-apple-* | *-windows-*)
-      die "$(task_name): --report reads ELF programs (Linux, Android), not $triple's" ;;
+      die "$(task_name): --report reads ELF programs (Linux, Android), not $built_for's" ;;
   esac
   keep_symbols="CARGO_PROFILE_$(printf '%s' "${profile//-/_}" | tr '[:lower:]' '[:upper:]')_STRIP"
 fi
@@ -629,15 +630,18 @@ programs="$(cd "$ljos_root" && LJOS_APP_DIR="$dir" LJOS_APP_ROOT="$root" LJOS_AP
 built="$(pinned_program packed-app "$programs")"
 [ -n "$built" ] || die "$(task_name): cargo built no program"
 mkdir -p "$(dirname "$out")"
-[ -n "${host:-}" ] || host="$(host_triple)"
+# The machine cargo built it for, however cargo was told: --target,
+# CARGO_BUILD_TARGET or build.target in its settings. Another machine's
+# program is read and stripped with that machine's tools (elsewhere).
+host="$(host_triple)"
+made_for="$(pinned_target "$pins" "$built")"
+made_for="${made_for:-$host}"
+elsewhere=""
+[ "$made_for" = "$host" ] || elsewhere="$made_for"
 # A report names the machine it was built for, so that a budget of one
 # machine's program is never held to another's.
-report_args=(--profile "$profile")
-if [ -n "$triple" ]; then
-  report_args+=(--target "$triple" --cross)
-else
-  report_args+=(--target "$host")
-fi
+report_args=(--profile "$profile" --target "$made_for")
+[ -z "$elsewhere" ] || report_args+=(--cross)
 
 if [ "$dylib" = false ]; then
   if [ "$report" = true ]; then
@@ -650,7 +654,7 @@ if [ "$dylib" = false ]; then
   without=""
   [ "$js" != without ] || without=", without the JS engine"
   bytes="$(wc -c <"$out" | tr -d ' ')"
-  echo "$out: $bytes bytes ($profile profile${triple:+, $triple}${features[0]:+, ${features[*]}}$without)"
+  echo "$out: $bytes bytes ($profile profile${elsewhere:+, $elsewhere}${features[0]:+, ${features[*]}}$without)"
   if [ "$weigh_js" = true ]; then
     # Pinned apart: the same packed-app, which the second build replaces.
     mkdir -p "$pins/with-js"
@@ -690,8 +694,8 @@ stripper() {
     printf '%s\n' "$STRIP"
     return 0
   fi
-  if [ -n "$triple" ]; then
-    set -- "$triple-strip" "${triple/-unknown-/-}-strip" llvm-strip strip
+  if [ -n "$elsewhere" ]; then
+    set -- "$elsewhere-strip" "${elsewhere/-unknown-/-}-strip" llvm-strip strip
   else
     set -- strip llvm-strip
   fi
@@ -737,9 +741,9 @@ case "$profile" in
   bench) profile_dir=release ;;
   *) profile_dir="$profile" ;;
 esac
-runtime_file="$build/${triple:-$host}/$profile_dir/deps/$runtime"
+runtime_file="$build/$made_for/$profile_dir/deps/$runtime"
 [ -f "$runtime_file" ] || die "$(task_name): $built needs $runtime, and cargo left none at $runtime_file"
-std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/${triple:-$host}/lib/$std"
+std_file="$(cd "$ljos_root" && rustc --print sysroot)/lib/rustlib/$made_for/lib/$std"
 [ -f "$std_file" ] || die "$(task_name): $built needs $std, and the toolchain has none at $std_file"
 
 # The set's id, as the runtime carries it in LJOS_RUNTIME: its magic and
@@ -782,8 +786,8 @@ for part in ${modules[@]+"${modules[@]}"}; do
   from=""
   seen=""
   # shellcheck disable=SC2012 # newest first; cargo's names have no newlines
-  candidates="$(ls -t "$build/${triple:-$host}/$profile_dir/deps/lib$crate.so" \
-    "$build/${triple:-$host}/$profile_dir/deps/lib$crate"-*.so 2>/dev/null)" || true
+  candidates="$(ls -t "$build/$made_for/$profile_dir/deps/lib$crate.so" \
+    "$build/$made_for/$profile_dir/deps/lib$crate"-*.so 2>/dev/null)" || true
   while IFS= read -r candidate; do
     [ -n "$candidate" ] || continue
     seen="$seen
@@ -793,7 +797,7 @@ for part in ${modules[@]+"${modules[@]}"}; do
     from="$candidate"
     break
   done <<<"$candidates"
-  [ -n "$from" ] || die "$(task_name): cargo left no lib$crate<hash>.so for $part in $build/${triple:-$host}/$profile_dir/deps/ that needs $runtime and was built for its set ($set_id); found:${seen:- none}"
+  [ -n "$from" ] || die "$(task_name): cargo left no lib$crate<hash>.so for $part in $build/$made_for/$profile_dir/deps/ that needs $runtime and was built for its set ($set_id); found:${seen:- none}"
   module_files="$module_files
 lib/ljos/$(module_file "$part")	$from"
 done
@@ -869,4 +873,4 @@ done <<EOF_SET
 $set_files
 lib/ljos/modules.json	-
 EOF_SET
-echo "$out: $total bytes in $count files ($profile profile${triple:+, $triple}, ${features[*]-})"
+echo "$out: $total bytes in $count files ($profile profile${elsewhere:+, $elsewhere}, ${features[*]-})"
