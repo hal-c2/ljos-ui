@@ -1583,6 +1583,37 @@ Feature: Checking the scripts of a file written in Ljós's API
         1 files, 0 errors, 0 warnings
         """
 
+    # The target of a Connections says whose signal it is, a property that holds it too.
+    Scenario: A handler in a Connections takes its types from the object a property holds
+      Given the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: 0
+          signal turned(by: real)
+        }
+        """
+      And the file "Panel.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root
+          property Dial dial: Dial {}
+          property string word: ""
+          Connections { target: root.dial; function onTurned(by) { root.width = by } }
+          Connections { target: dial; onTurned: (by) => { root.width = by } }
+          Connections { target: root.dial; onTurned: (by) => { root.word = by } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Panel.ljos:9:64: error: `word` is a string; this gives it a number [ts-assign-type]
+        2 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
+
     Scenario: A handler's parameter has its signal's type where it is used
       Given the file "Gauge.ljos":
         """ljos

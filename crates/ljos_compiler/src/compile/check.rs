@@ -2320,7 +2320,8 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             let (index, function) = all[at];
             let name = function.id.as_ref().map(|id| id.name.as_str());
             let outer = self.this.replace(index);
-            let walked = self.function(function, None);
+            let want = name.and_then(|name| self.connected_signal(index, name));
+            let walked = self.function(function, want);
             self.this = outer;
             if let Some(name) = name {
                 // A generic one's body read its type parameters as
@@ -2531,30 +2532,42 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
+    /// The type of the signal the function `name` of `owner` handles, where
+    /// that is a Connections: `function onClicked(event) { … }`.
+    fn connected_signal(&mut self, owner: usize, name: &str) -> Option<Ty> {
+        if self.special(owner) != Some(Special::Connections) {
+            return None;
+        }
+        self.handler_signal(owner, &[], &handled(name)?)
+    }
+
     /// The type of the signal a handler written at `group` of `owner`
     /// handles.
     fn handler_signal(&mut self, owner: usize, group: &[&str], signal: &str) -> Option<Ty> {
         let tree = self.c.tree;
+        // A Connections handles what its target emits, which a property may
+        // hold: `target: root.dial`.
+        let (owner, group) =
+            if group.is_empty() && self.special(owner) == Some(Special::Connections) {
+                self.c.names.connected(owner)?
+            } else {
+                (owner, group.to_vec())
+            };
         // Whose signal it is, and what is read there by its name.
-        let (holder, own) = match group {
+        let (holder, own) = match &group[..] {
             [] => {
-                let object = if self.special(owner) == Some(Special::Connections) {
-                    tree.target(owner)?
-                } else {
-                    owner
-                };
-                let own = self.instance_member(object, signal)?;
-                let holder = tree.objects[object].kind.as_ref();
+                let own = self.instance_member(owner, signal)?;
+                let holder = tree.objects[owner].kind.as_ref();
                 (holder.and_then(|kind| self.c.types.base(kind)), own)
             }
             ["Component"] if matches!(signal, "completed" | "destruction" | "reloaded") => {
                 return Some(self.signal_ty(Vec::new()));
             }
             _ => {
-                let mut path = group.to_vec();
+                let mut path = group.clone();
                 path.push(signal);
                 let own = self.member_of_path(owner, &path)?;
-                (self.group_type(owner, group), own)
+                (self.group_type(owner, &group), own)
             }
         };
         // A `PointerArea` has a property and a signal `pressed`: a script
