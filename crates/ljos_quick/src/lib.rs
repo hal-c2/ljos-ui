@@ -35,6 +35,7 @@ pub mod controller;
 mod drag;
 mod drop_area;
 mod effects;
+mod enter_key;
 pub mod enums;
 mod error_boundary;
 mod first_read;
@@ -315,7 +316,7 @@ fn register_quick(engine: &Engine) {
         keys::Keys, keys::KeyNavigation, keys::KeyEventObject, keys::Shortcut,
         keys::StandardKey,
         WheelEventObject, WheelHandler,
-        PinchArea, Pinch,
+        PinchArea, Pinch, enter_key::EnterKey,
     ]));
     // A file that imports `QtQuick` has `Timer` and `QtObject` too.
     engine.register_import("QtQuick", "QtQml");

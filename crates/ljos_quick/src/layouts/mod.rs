@@ -58,6 +58,7 @@ const MAX_CELLS: f64 = 1024.0;
     name = "Layout",
     extends = Item,
     attached = LayoutAttached,
+    enums = layout_enums,
     uncreatable
 )]
 pub struct Layout {
@@ -146,7 +147,12 @@ pub struct GridLayout {
 
 /// `StackLayout` (QtQuick.Layouts).
 #[derive(Debug, LjosObject)]
-#[ljos(module = "QtQuick.Layouts", name = "StackLayout", extends = Layout)]
+#[ljos(
+    module = "QtQuick.Layouts",
+    name = "StackLayout",
+    extends = Layout,
+    attached = StackLayoutAttached
+)]
 pub struct StackLayout {
     #[ljos(base)]
     pub layout: Layout,
@@ -155,6 +161,34 @@ pub struct StackLayout {
     pub current_index: i32,
     #[ljos(notify, readonly)]
     pub count: i32,
+}
+
+/// What `StackLayout.` attaches to an item: its place among the pages of
+/// the stack it is a child of.
+#[derive(Debug, LjosObject)]
+#[ljos(name = "StackLayoutAttached")]
+pub struct StackLayoutAttached {
+    #[ljos(base)]
+    pub object: QtObject,
+    /// -1 for what is no page of a stack.
+    #[ljos(notify, readonly)]
+    pub index: i32,
+    #[ljos(notify, readonly)]
+    pub is_current_item: bool,
+    /// The stack the item is a child of.
+    #[ljos(notify, readonly, object = "StackLayout")]
+    pub layout: Option<ObjectId>,
+}
+
+impl Default for StackLayoutAttached {
+    fn default() -> Self {
+        Self {
+            object: QtObject::default(),
+            index: -1,
+            is_current_item: false,
+            layout: None,
+        }
+    }
 }
 
 /// Qt's default spacing between the cells of a layout.
@@ -208,6 +242,22 @@ impl Default for StackLayout {
     }
 }
 
+/// `Layout.SizePolicy`.
+mod size_policy {
+    pub const IMPLICIT: i32 = 1;
+    pub const EXPLICIT: i32 = 2;
+}
+
+fn layout_enums() -> EnumTable {
+    vec![(
+        "SizePolicy",
+        vec![
+            ("SizePolicyImplicit", i64::from(size_policy::IMPLICIT)),
+            ("SizePolicyExplicit", i64::from(size_policy::EXPLICIT)),
+        ],
+    )]
+}
+
 fn grid_enums() -> EnumTable {
     vec![(
         "Flow",
@@ -246,7 +296,7 @@ fn margins_written(cx: &Cx, m: f64) -> Option<f64> {
 /// A property counts only once it was given a value: until then the
 /// layout uses the child's own sizes, and a layout inside a layout fills.
 #[derive(Debug, LjosObject)]
-#[ljos(name = "LayoutAttached")]
+#[ljos(name = "LayoutAttached", enums = layout_enums)]
 pub struct LayoutAttached {
     #[ljos(base)]
     pub object: QtObject,
@@ -294,6 +344,11 @@ pub struct LayoutAttached {
     pub horizontal_stretch_factor: i32,
     #[ljos(notify)]
     pub vertical_stretch_factor: i32,
+    /// Kept and read back, with no effect: Qt's layouts let a control that
+    /// asks for `SizePolicyImplicit` fill by the policy of its type, which
+    /// Ljós's types do not have.
+    #[ljos(notify, enumeration = "SizePolicy")]
+    pub use_default_size_policy: i32,
     #[ljos(skip)]
     proxy: proxy::ProxyAttachedState,
 }
@@ -322,6 +377,7 @@ impl Default for LayoutAttached {
             bottom_margin: 0.0,
             horizontal_stretch_factor: -1,
             vertical_stretch_factor: -1,
+            use_default_size_policy: size_policy::EXPLICIT,
             proxy: proxy::ProxyAttachedState::default(),
         }
     }
@@ -694,9 +750,54 @@ pub(crate) fn managed_type(m: &ljos_engine::MetaObject) -> bool {
     layout || m.is::<positioners::Grid>() || m.is::<positioners::Flow>()
 }
 
+/// Whether `c`, a child of a stack, is one of its pages: a Repeater is
+/// not, and a window goes by its own say.
+fn is_page(e: &Engine, c: ObjectId) -> bool {
+    e.is_alive(c) && !is_a::<Repeater>(e, c) && !crate::item::is_window(e, c)
+}
+
+/// The stack `item` is a child of (tracked).
+fn stack_of(e: &Engine, item: ObjectId) -> Option<ObjectId> {
+    e.visual_parent(item)
+        .filter(|parent| is_a::<StackLayout>(e, *parent))
+}
+
+/// Binds what `StackLayout.` tells of `item`.
+fn bind_page(e: &Engine, item: ObjectId, att: ObjectId) -> Result<(), EngineError> {
+    e.bind_initial(att, StackLayoutAttached::LAYOUT.index, move |e| {
+        stack_of(e, item).map_or(Value::Null, Value::Object)
+    })?;
+    e.bind_initial(att, StackLayoutAttached::INDEX.index, move |e| {
+        let at = stack_of(e, item).and_then(|stack| {
+            child_items(e, stack)
+                .into_iter()
+                .filter(|c| is_page(e, *c))
+                .position(|c| c == item)
+        });
+        Value::Int(at.map_or(-1, |at| at as i32))
+    })?;
+    e.bind_initial(att, StackLayoutAttached::IS_CURRENT_ITEM.index, move |e| {
+        let at = num(e, att, StackLayoutAttached::INDEX.index);
+        let current = stack_of(e, item).map(|s| num(e, s, StackLayout::CURRENT_INDEX.index));
+        Value::Bool(at >= 0.0 && current == Some(at))
+    })
+}
+
 /// A child that gets its `Layout` object after its layout was measured
 /// makes the layout measure again.
 pub(crate) fn register(engine: &Engine) {
+    engine.on_attached_created_of::<StackLayoutAttached>(|e, item, att| {
+        if crate::item::is_item(e, item)
+            && let Err(err) = bind_page(e, item, att)
+        {
+            e.log(
+                ljos_engine::LogLevel::Warning,
+                "qml.layouts",
+                format!("cannot follow the stack of a page: {err}"),
+            );
+        }
+        true
+    });
     engine.on_attached_created_of::<LayoutAttached>(|e, item, att| {
         proxy::setup_proxy_attached(e, item, att);
         if kind(e, item).is_some()

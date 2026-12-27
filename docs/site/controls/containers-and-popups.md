@@ -222,6 +222,7 @@ Item {
 ## Notes
 
 - `ToolTip` uses a single shared instance per window, and the attached `ToolTip` property reports that shared state while waiting for its `delay`.
+- Where nothing sets them, the attached `ToolTip.delay` is `0` and `ToolTip.timeout` is `-1`, which is none, as in Qt 6.11. Qt 6.12 has `-1` and `10000`.
 - When a popup closes, its item is hidden inside the window overlay rather than removed from the overlay tree.
 
 ## See also

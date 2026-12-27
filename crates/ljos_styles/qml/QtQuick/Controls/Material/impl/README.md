@@ -132,12 +132,13 @@ it: a key shadow and an ambient shadow, both of `shadow` (#000).
 
 ## Metrics (m3.material.io/components/*/specs)
 
-Normal variant (touch). Dense (`Material.variant` Dense, desktop) takes
-M3 density −2: every height 8 px less (DECISION: the docs say only
-"smaller control heights and smaller font sizes"). Prefer Qt's attached
-heights where they exist: `Material.touchTarget` 48, `Material.buttonHeight`
-40, `Material.delegateHeight` 48, `Material.textFieldHeight` 56 (the native
-type makes them follow the variant).
+Normal variant (touch). In Dense (`Material.variant` Dense, desktop) the
+attached sizes are Qt 6.11.2's, and what has none takes M3 density −2: 8 px
+less (DECISION: the docs say only "smaller control heights and smaller font
+sizes"). Prefer the attached sizes where they exist (the native type makes
+them follow the variant): `Material.touchTarget` 48 (dense 44),
+`Material.buttonHeight` 40 (32), `Material.delegateHeight` 48 (40),
+`Material.textFieldHeight` 56 (44).
 
 | control | measures |
 |---|---|

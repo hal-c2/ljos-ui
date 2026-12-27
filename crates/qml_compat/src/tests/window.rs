@@ -40,6 +40,17 @@ fn focus_scopes_standard_keys_and_the_application_are_lowered_unchanged() {
     );
 }
 
+/// What a text input says of the key that ends a line is said in Ljos.Ui as
+/// in Qt Quick, with the key's kind under its name there.
+#[test]
+fn the_kind_of_enter_key_is_lowered_to_ljos_ui_s() {
+    let text = lowered("import QtQuick\nTextInput { EnterKey.type: Qt.EnterKeySearch }\n");
+    assert!(
+        text.contains("TextInput { EnterKey.type: EnterKeyType.Search }"),
+        "{text}"
+    );
+}
+
 #[test]
 fn an_aliased_window_import_keeps_the_file() {
     assert!(

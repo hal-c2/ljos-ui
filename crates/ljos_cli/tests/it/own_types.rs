@@ -1844,10 +1844,6 @@ const NOT_YET: &[(&str, &str)] = &[
         "an Item, which is what the overlay is here; `Overlay` is only what attaches",
     ),
     (
-        "QtQuick.Templates.ApplicationWindow(attached).window",
-        "a Window: an item in a plain `Window` is given that one, where Qt gives none",
-    ),
-    (
         "QtQuick: ItemGrabResult",
         "what `Item.grabToImage` calls back with, anonymous to Qt; named here so that the table can describe its `url`, `image` and `saveToFile`",
     ),

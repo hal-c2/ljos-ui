@@ -200,6 +200,7 @@ Import `Ljos.Particles` (Qt's `QtQuick.Particles`, under the same names) to use 
 - `ShaderEffect` does not read the compiled `.qsb` container; for `X.frag.qsb`, provide `X.frag.ljsh` or a GLSL 440 `X.frag` file beside it.
 - A shader item on the wgpu painter keeps no picture of a `Capture` between frames and makes no mipmaps; the GL painter does both.
 - A shader item embedded in another egui program, and the reference renderer that `ljos render` and snapshots use, draw shader items as nothing.
+- There is no attached `GraphicsInfo`: a shader is translated for the painter that draws it, so a file has no graphics API or shader type to ask for.
 - Calling `putImageData` on a `Canvas` 2D context replaces existing pixels instead of compositing with them.
 - `ParticleSystem` uses a fixed random seed so particle runs repeat deterministically.
 

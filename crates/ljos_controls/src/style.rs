@@ -748,21 +748,44 @@ const DENSE_VARIANT: i32 = 1;
 /// The `RoundedScale` enum's `FullScale`.
 const FULL_SCALE: i32 = 255;
 
-/// `touchTarget`, `buttonHeight`, `delegateHeight` and `textFieldHeight`
-/// of a variant. The docs say only that the dense variant, meant for
-/// the desktop, makes buttons, delegates and the like less tall. Normal is
-/// what the style had; Dense is Material 3's density scale at -2 (each
-/// step takes 4dp off a component's height, m3.material.io, Layout:
-/// density), applied to every height alike, the touch target included,
-/// since dense is the variant for pointers.
-fn material_sizes(variant: i32) -> [i32; 4] {
-    let normal = [48, 40, 48, 56];
-    if variant == DENSE_VARIANT {
-        normal.map(|h| h - 8)
-    } else {
-        normal
-    }
-}
+/// The `Shade` enum's `Shade100` and `Shade800`.
+const SHADE_100: i32 = 1;
+const SHADE_800: i32 = 8;
+
+/// Each size the style's files draw with, as it is in the normal variant
+/// and in the dense one. The docs say only that the dense variant, meant
+/// for the desktop, makes buttons, delegates and the like less tall; the
+/// numbers are those Qt 6.11.2 gives.
+const MATERIAL_SIZES: [(PropIndex, i32, i32); 20] = [
+    (MaterialAttached::TOUCH_TARGET.index, 48, 44),
+    (MaterialAttached::BUTTON_HEIGHT.index, 40, 32),
+    (MaterialAttached::DELEGATE_HEIGHT.index, 48, 40),
+    (MaterialAttached::TEXT_FIELD_HEIGHT.index, 56, 44),
+    (MaterialAttached::BUTTON_VERTICAL_PADDING.index, 14, 10),
+    (MaterialAttached::DIALOG_BUTTON_BOX_HEIGHT.index, 52, 48),
+    (MaterialAttached::DIALOG_TITLE_FONT_PIXEL_SIZE.index, 24, 16),
+    (MaterialAttached::DIALOG_ROUNDED_SCALE.index, 28, 16),
+    (MaterialAttached::FRAME_VERTICAL_PADDING.index, 12, 8),
+    (MaterialAttached::MENU_ITEM_HEIGHT.index, 48, 32),
+    (MaterialAttached::MENU_ITEM_VERTICAL_PADDING.index, 12, 8),
+    (MaterialAttached::SWITCH_INDICATOR_WIDTH.index, 52, 40),
+    (MaterialAttached::SWITCH_INDICATOR_HEIGHT.index, 32, 22),
+    (MaterialAttached::SWITCH_NORMAL_HANDLE_HEIGHT.index, 16, 10),
+    (MaterialAttached::SWITCH_CHECKED_HANDLE_HEIGHT.index, 24, 16),
+    (MaterialAttached::SWITCH_LARGEST_HANDLE_HEIGHT.index, 28, 18),
+    (
+        MaterialAttached::SWITCH_DELEGATE_VERTICAL_PADDING.index,
+        8,
+        4,
+    ),
+    (
+        MaterialAttached::TEXT_FIELD_HORIZONTAL_PADDING.index,
+        16,
+        12,
+    ),
+    (MaterialAttached::TEXT_FIELD_VERTICAL_PADDING.index, 8, 4),
+    (MaterialAttached::TOOLTIP_HEIGHT.index, 32, 22),
+];
 
 /// The 8-bit channels of `c` without its alpha.
 fn rgb8(c: Color) -> [u8; 3] {
@@ -856,6 +879,31 @@ fn material_shade(color: Color, shade: i32) -> Color {
         ],
         a,
     )
+}
+
+/// `c` with its alpha taken for `a`, of 255.
+fn with_alpha(c: Color, a: u8) -> Color {
+    let [r, g, b, _] = c.to_rgba_f();
+    Color::from_rgba_f(r, g, b, f64::from(a) / 255.0)
+}
+
+/// `toolTextColor` where nothing gives a foreground. Qt 6.11: a predefined
+/// primary has white or dark text on it as the palette says, and any other
+/// colour has dark text, black included; `onPrimaryColor` is Ljós's own
+/// that reads on every one.
+fn text_on_primary(primary: RawColor) -> Color {
+    // LightBlue, Cyan, Green, LightGreen, Lime, Yellow, Amber, Orange, Grey.
+    const DARK_TEXT: [i32; 9] = [6, 7, 9, 10, 11, 12, 13, 14, 17];
+    let dark = match primary {
+        RawColor::Unset => false,
+        RawColor::Enum(c) => DARK_TEXT.contains(&c),
+        RawColor::Direct(_) => true,
+    };
+    if dark {
+        argb(0xdd000000)
+    } else {
+        rgb(0xffffff)
+    }
 }
 
 /// `top` laid over `bottom` at `opacity`, opaque.
@@ -1023,6 +1071,64 @@ pub struct MaterialAttached {
     pub dialog_color: Color,
     #[ljos(readonly, notify)]
     pub tool_bar_color: Color,
+    #[ljos(readonly, notify)]
+    pub primary_highlighted_text_color: Color,
+    #[ljos(readonly, notify)]
+    pub tool_text_color: Color,
+    #[ljos(readonly, notify)]
+    pub tooltip_color: Color,
+    #[ljos(readonly, notify)]
+    pub text_selection_color: Color,
+    #[ljos(readonly, notify)]
+    pub highlighted_ripple_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_checked_track_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_checked_handle_color: Color,
+    #[ljos(readonly, notify)]
+    pub drop_shadow_color: Color,
+    #[ljos(readonly, notify)]
+    pub icon_color: Color,
+    #[ljos(readonly, notify)]
+    pub icon_disabled_color: Color,
+    #[ljos(readonly, notify)]
+    pub ripple_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_unchecked_track_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_unchecked_handle_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_unchecked_hovered_handle_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_unchecked_track_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_checked_track_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_unchecked_track_border_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_unchecked_handle_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_checked_handle_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_checked_icon_color: Color,
+    #[ljos(readonly, notify)]
+    pub switch_disabled_unchecked_icon_color: Color,
+    #[ljos(readonly, notify)]
+    pub scroll_bar_color: Color,
+    #[ljos(readonly, notify)]
+    pub scroll_bar_hovered_color: Color,
+    #[ljos(readonly, notify)]
+    pub scroll_bar_pressed_color: Color,
+    #[ljos(readonly, notify)]
+    pub background_dim_color: Color,
+    #[ljos(readonly, notify)]
+    pub list_highlight_color: Color,
+    #[ljos(readonly, notify)]
+    pub spin_box_disabled_icon_color: Color,
+    #[ljos(readonly, notify)]
+    pub slider_disabled_color: Color,
+    #[ljos(readonly, notify)]
+    pub text_field_filled_container_color: Color,
 
     // Ljós-only Material 3 roles ([`material_derived`]): they follow the
     // theme, primary, accent and background, so they have no reset.
@@ -1043,7 +1149,7 @@ pub struct MaterialAttached {
     #[ljos(readonly, notify)]
     pub surface_container_highest_color: Color,
 
-    // These follow `variant` ([`material_sizes`]), which a later
+    // These follow `variant` ([`MATERIAL_SIZES`]), which a later
     // `set_material_defaults` can change.
     #[ljos(readonly, notify)]
     pub touch_target: i32,
@@ -1053,6 +1159,38 @@ pub struct MaterialAttached {
     pub delegate_height: i32,
     #[ljos(readonly, notify)]
     pub text_field_height: i32,
+    #[ljos(readonly, notify)]
+    pub button_vertical_padding: i32,
+    #[ljos(readonly, notify)]
+    pub dialog_button_box_height: i32,
+    #[ljos(readonly, notify)]
+    pub dialog_title_font_pixel_size: i32,
+    #[ljos(readonly, notify, enumeration = "RoundedScale")]
+    pub dialog_rounded_scale: i32,
+    #[ljos(readonly, notify)]
+    pub frame_vertical_padding: i32,
+    #[ljos(readonly, notify)]
+    pub menu_item_height: i32,
+    #[ljos(readonly, notify)]
+    pub menu_item_vertical_padding: i32,
+    #[ljos(readonly, notify)]
+    pub switch_indicator_width: i32,
+    #[ljos(readonly, notify)]
+    pub switch_indicator_height: i32,
+    #[ljos(readonly, notify)]
+    pub switch_normal_handle_height: i32,
+    #[ljos(readonly, notify)]
+    pub switch_checked_handle_height: i32,
+    #[ljos(readonly, notify)]
+    pub switch_largest_handle_height: i32,
+    #[ljos(readonly, notify)]
+    pub switch_delegate_vertical_padding: i32,
+    #[ljos(readonly, notify)]
+    pub text_field_horizontal_padding: i32,
+    #[ljos(readonly, notify)]
+    pub text_field_vertical_padding: i32,
+    #[ljos(readonly, notify)]
+    pub tooltip_height: i32,
 
     #[ljos(skip)]
     system_theme: SystemTheme,
@@ -1090,12 +1228,6 @@ impl Default for MaterialAttached {
             container_high,
             container_highest,
         ] = material_derived(0, primary, accent, bg);
-        let [
-            touch_target,
-            button_height,
-            delegate_height,
-            text_field_height,
-        ] = material_sizes(0);
         Self {
             object: QtObject::default(),
             theme: 0,
@@ -1117,6 +1249,35 @@ impl Default for MaterialAttached {
             frame_color: argb(0x60000000),
             dialog_color: rgb(0xffffff),
             tool_bar_color: primary,
+            primary_highlighted_text_color: rgb(0xffffff),
+            tool_text_color: rgb(0xffffff),
+            tooltip_color: rgb(0x616161),
+            text_selection_color: argb(0x66e91e63),
+            highlighted_ripple_color: argb(0x1ee91e63),
+            switch_checked_track_color: accent,
+            switch_checked_handle_color: rgb(0xffffff),
+            drop_shadow_color: argb(0x40000000),
+            icon_color: argb(0x89000000),
+            icon_disabled_color: argb(0x42000000),
+            ripple_color: argb(0x10000000),
+            switch_unchecked_track_color: rgb(0xe7e0ec),
+            switch_unchecked_handle_color: rgb(0x757575),
+            switch_unchecked_hovered_handle_color: rgb(0x545454),
+            switch_disabled_unchecked_track_color: argb(0x1ee7e0ec),
+            switch_disabled_checked_track_color: argb(0x1e1c1b1f),
+            switch_disabled_unchecked_track_border_color: argb(0x1e1c1b1f),
+            switch_disabled_unchecked_handle_color: argb(0x611c1b1f),
+            switch_disabled_checked_handle_color: rgb(0xfffbfe),
+            switch_disabled_checked_icon_color: argb(0x611c1b1f),
+            switch_disabled_unchecked_icon_color: argb(0x611c1b1f),
+            scroll_bar_color: argb(0x40000000),
+            scroll_bar_hovered_color: argb(0x60000000),
+            scroll_bar_pressed_color: argb(0x80000000),
+            background_dim_color: argb(0x99303030),
+            list_highlight_color: argb(0x1e000000),
+            spin_box_disabled_icon_color: rgb(0xcccccc),
+            slider_disabled_color: rgb(0x9e9e9e),
+            text_field_filled_container_color: rgb(0xe7e0ec),
             on_primary_color: on_primary,
             on_accent_color: on_accent,
             outline_color: outline,
@@ -1125,10 +1286,26 @@ impl Default for MaterialAttached {
             surface_container_color: container,
             surface_container_high_color: container_high,
             surface_container_highest_color: container_highest,
-            touch_target,
-            button_height,
-            delegate_height,
-            text_field_height,
+            touch_target: 48,
+            button_height: 40,
+            delegate_height: 48,
+            text_field_height: 56,
+            button_vertical_padding: 14,
+            dialog_button_box_height: 52,
+            dialog_title_font_pixel_size: 24,
+            dialog_rounded_scale: 28,
+            frame_vertical_padding: 12,
+            menu_item_height: 48,
+            menu_item_vertical_padding: 12,
+            switch_indicator_width: 52,
+            switch_indicator_height: 32,
+            switch_normal_handle_height: 16,
+            switch_checked_handle_height: 24,
+            switch_largest_handle_height: 28,
+            switch_delegate_vertical_padding: 8,
+            text_field_horizontal_padding: 16,
+            text_field_vertical_padding: 8,
+            tooltip_height: 32,
             system_theme: SystemTheme::default(),
             raw_primary: Cell::new(RawColor::Unset),
             last_primary: Cell::new(None),
@@ -1247,12 +1424,132 @@ const MATERIAL_DERIVED: [PropIndex; 8] = [
     MaterialAttached::SURFACE_CONTAINER_HIGHEST_COLOR.index,
 ];
 
-/// The properties [`material_sizes`] gives, in its order.
-const MATERIAL_SIZES: [PropIndex; 4] = [
-    MaterialAttached::TOUCH_TARGET.index,
-    MaterialAttached::BUTTON_HEIGHT.index,
-    MaterialAttached::DELEGATE_HEIGHT.index,
-    MaterialAttached::TEXT_FIELD_HEIGHT.index,
+/// The colours that follow the theme alone, in the light one and in the
+/// dark, as Qt 6.11.2 gives them.
+const MATERIAL_THEMED: [(PropIndex, u32, u32); 27] = [
+    (
+        MaterialAttached::PRIMARY_TEXT_COLOR.index,
+        0xdd000000,
+        0xffffffff,
+    ),
+    (
+        MaterialAttached::SECONDARY_TEXT_COLOR.index,
+        0x89000000,
+        0xb2ffffff,
+    ),
+    (
+        MaterialAttached::HINT_TEXT_COLOR.index,
+        0x60000000,
+        0x4cffffff,
+    ),
+    (
+        MaterialAttached::DIVIDER_COLOR.index,
+        0x1e000000,
+        0x1effffff,
+    ),
+    (MaterialAttached::FRAME_COLOR.index, 0x60000000, 0x4cffffff),
+    (
+        MaterialAttached::DROP_SHADOW_COLOR.index,
+        0x40000000,
+        0x40000000,
+    ),
+    (MaterialAttached::ICON_COLOR.index, 0x89000000, 0xffffffff),
+    (
+        MaterialAttached::ICON_DISABLED_COLOR.index,
+        0x42000000,
+        0x4cffffff,
+    ),
+    (MaterialAttached::RIPPLE_COLOR.index, 0x10000000, 0x20ffffff),
+    (
+        MaterialAttached::SWITCH_UNCHECKED_TRACK_COLOR.index,
+        0xffe7e0ec,
+        0x0049454f,
+    ),
+    (
+        MaterialAttached::SWITCH_UNCHECKED_HANDLE_COLOR.index,
+        0xff757575,
+        0xffbdbdbd,
+    ),
+    (
+        MaterialAttached::SWITCH_UNCHECKED_HOVERED_HANDLE_COLOR.index,
+        0xff545454,
+        0xffe3e3e3,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_UNCHECKED_TRACK_COLOR.index,
+        0x1ee7e0ec,
+        0x1e49454f,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_CHECKED_TRACK_COLOR.index,
+        0x1e1c1b1f,
+        0x1ee6e1e5,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_UNCHECKED_TRACK_BORDER_COLOR.index,
+        0x1e1c1b1f,
+        0x1ee6e1e5,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_UNCHECKED_HANDLE_COLOR.index,
+        0x611c1b1f,
+        0x61424242,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_CHECKED_HANDLE_COLOR.index,
+        0xfffffbfe,
+        0xff1c1b1f,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_CHECKED_ICON_COLOR.index,
+        0x611c1b1f,
+        0x61e6e1e5,
+    ),
+    (
+        MaterialAttached::SWITCH_DISABLED_UNCHECKED_ICON_COLOR.index,
+        0x611c1b1f,
+        0x61e6e1e5,
+    ),
+    (
+        MaterialAttached::SCROLL_BAR_COLOR.index,
+        0x40000000,
+        0x40ffffff,
+    ),
+    (
+        MaterialAttached::SCROLL_BAR_HOVERED_COLOR.index,
+        0x60000000,
+        0x60ffffff,
+    ),
+    (
+        MaterialAttached::SCROLL_BAR_PRESSED_COLOR.index,
+        0x80000000,
+        0x80ffffff,
+    ),
+    (
+        MaterialAttached::BACKGROUND_DIM_COLOR.index,
+        0x99303030,
+        0x99fafafa,
+    ),
+    (
+        MaterialAttached::LIST_HIGHLIGHT_COLOR.index,
+        0x1e000000,
+        0x1effffff,
+    ),
+    (
+        MaterialAttached::SPIN_BOX_DISABLED_ICON_COLOR.index,
+        0xffcccccc,
+        0xff666666,
+    ),
+    (
+        MaterialAttached::SLIDER_DISABLED_COLOR.index,
+        0xff9e9e9e,
+        0xff616161,
+    ),
+    (
+        MaterialAttached::TEXT_FIELD_FILLED_CONTAINER_COLOR.index,
+        0xffe7e0ec,
+        0xff49454f,
+    ),
 ];
 
 const MATERIAL_THEME_RESET: Reset = Reset::Custom {
@@ -1295,7 +1592,7 @@ fn reset_material_theme(
 
 fn material_primary_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -> Value {
     let theme = effective_material_theme(engine, att);
-    Value::Color(inherited_material_color(
+    let (color, _) = inherited_material_color(
         engine,
         att,
         MaterialAttached::PRIMARY.index,
@@ -1303,7 +1600,8 @@ fn material_primary_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -> V
         |m| m.raw_primary.get(),
         |_| rgb(0x3f51b5),
         false,
-    ))
+    );
+    Value::Color(color)
 }
 
 fn reset_material_primary(
@@ -1324,7 +1622,7 @@ fn reset_material_primary(
 
 fn material_accent_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -> Value {
     let theme = effective_material_theme(engine, att);
-    Value::Color(inherited_material_color(
+    let (color, _) = inherited_material_color(
         engine,
         att,
         MaterialAttached::ACCENT.index,
@@ -1338,7 +1636,8 @@ fn material_accent_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -> Va
             }
         },
         true,
-    ))
+    );
+    Value::Color(color)
 }
 
 fn reset_material_accent(
@@ -1359,7 +1658,7 @@ fn reset_material_accent(
 
 fn material_foreground_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -> Value {
     let theme = effective_material_theme(engine, att);
-    Value::Color(inherited_material_color(
+    let (color, _) = inherited_material_color(
         engine,
         att,
         MaterialAttached::FOREGROUND.index,
@@ -1373,7 +1672,8 @@ fn material_foreground_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -
             }
         },
         false,
-    ))
+    );
+    Value::Color(color)
 }
 
 fn reset_material_foreground(
@@ -1394,7 +1694,7 @@ fn reset_material_foreground(
 
 fn material_background_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -> Value {
     let theme = effective_material_theme(engine, att);
-    Value::Color(inherited_material_color(
+    let (color, _) = inherited_material_color(
         engine,
         att,
         MaterialAttached::BACKGROUND.index,
@@ -1404,7 +1704,8 @@ fn material_background_value(engine: &Engine, att: ObjectId, _prop: PropIndex) -
             if t == 1 { rgb(0x1c1b1f) } else { rgb(0xfffbfe) }
         },
         true,
-    ))
+    );
+    Value::Color(color)
 }
 
 fn reset_material_background(
@@ -1645,7 +1946,7 @@ fn inherited_material_color(
     get_raw: impl Fn(&MaterialAttached) -> RawColor,
     default_for_theme: impl Fn(i32) -> Color,
     dark_shade200: bool,
-) -> Color {
+) -> (Color, RawColor) {
     let meta = material_attacher();
     let mut cur = engine.owner(att).and_then(|o| above(engine, o));
     for _ in 0..crate::util::DEPTH {
@@ -1668,15 +1969,16 @@ fn inherited_material_color(
                         .unwrap_or(RawColor::Unset),
                 };
                 if let Some(c) = resolve_raw_material_color(raw, theme, dark_shade200) {
-                    return c;
+                    return (c, raw);
                 }
             }
         }
         cur = above(engine, p);
     }
     let given = material_defaults(engine).color(prop);
-    resolve_raw_material_color(given, theme, dark_shade200)
-        .unwrap_or_else(|| default_for_theme(theme))
+    let c = resolve_raw_material_color(given, theme, dark_shade200)
+        .unwrap_or_else(|| default_for_theme(theme));
+    (c, given)
 }
 
 fn parse_assigned_material_color(
@@ -1687,7 +1989,7 @@ fn parse_assigned_material_color(
     dark_shade200: bool,
     get_state: impl Fn(&MaterialAttached) -> (RawColor, Option<Color>),
     set_state: impl Fn(&MaterialAttached, RawColor, Option<Color>),
-) -> Option<Color> {
+) -> Option<(Color, RawColor)> {
     let v = engine.read(att, prop);
     if !author_set(engine, att, prop) {
         let _ = engine.with::<MaterialAttached, _>(att, |m| {
@@ -1717,7 +2019,7 @@ fn parse_assigned_material_color(
     let _ = engine.with::<MaterialAttached, _>(att, |m| {
         set_state(m, raw, Some(resolved));
     });
-    Some(resolved)
+    Some((resolved, raw))
 }
 
 fn sync_material(engine: &Engine, att: ObjectId) {
@@ -1742,7 +2044,7 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         );
     }
 
-    let primary = parse_assigned_material_color(
+    let (primary, raw_primary) = parse_assigned_material_color(
         engine,
         att,
         MaterialAttached::PRIMARY.index,
@@ -1777,14 +2079,8 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         MaterialAttached::PRIMARY_COLOR.index,
         Value::Color(primary),
     );
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::TOOL_BAR_COLOR.index,
-        Value::Color(primary),
-    );
 
-    let accent = parse_assigned_material_color(
+    let (accent, _) = parse_assigned_material_color(
         engine,
         att,
         MaterialAttached::ACCENT.index,
@@ -1826,7 +2122,7 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         Value::Color(accent),
     );
 
-    let fg = parse_assigned_material_color(
+    let (fg, raw_fg) = parse_assigned_material_color(
         engine,
         att,
         MaterialAttached::FOREGROUND.index,
@@ -1861,14 +2157,8 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         MaterialAttached::FOREGROUND.index,
         Value::Color(fg),
     );
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::PRIMARY_TEXT_COLOR.index,
-        Value::Color(fg),
-    );
 
-    let bg = parse_assigned_material_color(
+    let (bg, raw_bg) = parse_assigned_material_color(
         engine,
         att,
         MaterialAttached::BACKGROUND.index,
@@ -1906,51 +2196,80 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         Value::Color(bg),
     );
 
-    let (sec_text, hint_text, divider, dialog) = if theme == 1 {
-        (
-            argb(0xb2ffffff),
-            argb(0x4cffffff),
-            argb(0x1effffff),
-            rgb(0x424242),
-        )
+    let dark = theme == DARK_THEME;
+    for (prop, light_color, dark_color) in MATERIAL_THEMED {
+        let c = argb(if dark { dark_color } else { light_color });
+        write_if_changed(engine, att, prop, Value::Color(c));
+    }
+    let text = if dark {
+        rgb(0xffffff)
     } else {
-        (
-            argb(0x89000000),
-            argb(0x60000000),
-            argb(0x1e000000),
-            rgb(0xffffff),
-        )
+        argb(0xdd000000)
     };
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::SECONDARY_TEXT_COLOR.index,
-        Value::Color(sec_text),
-    );
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::HINT_TEXT_COLOR.index,
-        Value::Color(hint_text),
-    );
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::DIVIDER_COLOR.index,
-        Value::Color(divider),
-    );
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::FRAME_COLOR.index,
-        Value::Color(hint_text),
-    );
-    write_if_changed(
-        engine,
-        att,
-        MaterialAttached::DIALOG_COLOR.index,
-        Value::Color(dialog),
-    );
+    // Qt 6.11: a dialog follows a background given here or further up, a
+    // tool tip and a tool bar only one given here; a given foreground makes
+    // the text on them the theme's text colour, not the colour it is.
+    let own_fg = author_set(engine, att, MaterialAttached::FOREGROUND.index);
+    let own_bg = author_set(engine, att, MaterialAttached::BACKGROUND.index);
+    let followed = [
+        (
+            MaterialAttached::PRIMARY_HIGHLIGHTED_TEXT_COLOR.index,
+            if own_fg { text } else { rgb(0xffffff) },
+        ),
+        (
+            MaterialAttached::TOOL_TEXT_COLOR.index,
+            if raw_fg != RawColor::Unset {
+                text
+            } else {
+                text_on_primary(raw_primary)
+            },
+        ),
+        (
+            MaterialAttached::DIALOG_COLOR.index,
+            if raw_bg != RawColor::Unset {
+                bg
+            } else if dark {
+                rgb(0x424242)
+            } else {
+                rgb(0xffffff)
+            },
+        ),
+        (
+            MaterialAttached::TOOLTIP_COLOR.index,
+            if own_bg { bg } else { rgb(0x616161) },
+        ),
+        (
+            MaterialAttached::TOOL_BAR_COLOR.index,
+            if own_bg { bg } else { primary },
+        ),
+        (
+            MaterialAttached::TEXT_SELECTION_COLOR.index,
+            with_alpha(accent, 0x66),
+        ),
+        (
+            MaterialAttached::HIGHLIGHTED_RIPPLE_COLOR.index,
+            with_alpha(accent, if dark { 0x32 } else { 0x1e }),
+        ),
+        (
+            MaterialAttached::SWITCH_CHECKED_TRACK_COLOR.index,
+            if dark {
+                material_shade(accent, SHADE_100)
+            } else {
+                accent
+            },
+        ),
+        (
+            MaterialAttached::SWITCH_CHECKED_HANDLE_COLOR.index,
+            if dark {
+                material_shade(accent, SHADE_800)
+            } else {
+                rgb(0xffffff)
+            },
+        ),
+    ];
+    for (prop, c) in followed {
+        write_if_changed(engine, att, prop, Value::Color(c));
+    }
 
     for (prop, c) in MATERIAL_DERIVED
         .into_iter()
@@ -1968,7 +2287,12 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         MaterialAttached::VARIANT.index,
         Value::Int(variant),
     );
-    for (prop, size) in MATERIAL_SIZES.into_iter().zip(material_sizes(variant)) {
+    for (prop, normal, dense) in MATERIAL_SIZES {
+        let size = if variant == DENSE_VARIANT {
+            dense
+        } else {
+            normal
+        };
         write_if_changed(engine, att, prop, Value::Int(size));
     }
 }
@@ -3132,20 +3456,30 @@ mod tests {
 
     #[test]
     fn the_dense_variant_is_less_tall() {
-        assert_eq!(material_sizes(0), [48, 40, 48, 56]);
-        let dense = material_sizes(DENSE_VARIANT);
-        assert_eq!(dense, [40, 32, 40, 48]);
-        let m = MaterialAttached::default();
-        assert_eq!(
-            [
-                m.touch_target,
-                m.button_height,
-                m.delegate_height,
-                m.text_field_height
-            ],
-            material_sizes(0)
-        );
-        assert_eq!(m.variant, 0);
+        for (prop, normal, dense) in MATERIAL_SIZES {
+            assert!(dense < normal, "{prop:?}: {dense} of {normal}");
+        }
+        assert_eq!(MaterialAttached::default().variant, 0);
+    }
+
+    /// A new object holds the light theme's colours and the normal
+    /// variant's sizes, so what a sync finds in place it does not write.
+    #[test]
+    fn a_new_attached_object_is_a_light_one() {
+        let engine = Engine::new();
+        let obj = engine
+            .create_native(MaterialAttached::default(), None)
+            .unwrap();
+        for (prop, light, _) in MATERIAL_THEMED {
+            assert_eq!(
+                engine.read(obj, prop),
+                Value::Color(argb(light)),
+                "{prop:?}"
+            );
+        }
+        for (prop, normal, _) in MATERIAL_SIZES {
+            assert_eq!(engine.read(obj, prop), Value::Int(normal), "{prop:?}");
+        }
     }
 
     /// The docs' tables of the predefined colours: shade 500 in the light

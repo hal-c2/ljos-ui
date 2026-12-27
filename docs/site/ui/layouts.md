@@ -118,6 +118,8 @@ The accent box is placed at row 1, column 1; subsequent boxes fill the remaining
 
 `Pages` shows the child at `currentIndex` and hides all the others, reporting the total number of children in its read-only `count` property. An empty `Pages` has `currentIndex: -1` and `count: 0`, and setting `currentIndex` to an index with no child hides every child.
 
+A child reads its place as `Pages.index`, whether it is the shown one as `Pages.isCurrentItem`, and the `Pages` it is in as `Pages.layout`. An item that is no page reads `-1`, `false` and `null`.
+
 `Pages` prefers the size of its largest child, and gives its own full size to the shown child unless that child sets `Layout.fillWidth: false` or `Layout.fillHeight: false` (in which case the child keeps its preferred size).
 
 ```ljos
@@ -188,6 +190,8 @@ You can also nest one `Row` or `Column` inside another, or place a `Loader` insi
 
 ## Limits
 
+- `Layout.useDefaultSizePolicy` is kept and read back, and changes nothing: a child fills only where its `Layout.fillWidth` or `Layout.fillHeight` says so, or where it is a layout itself. In Qt, `Layout.SizePolicyImplicit` lets a control such as a `Slider` or a `TextField` fill by itself.
+- There is no `FlexboxLayout`, and no attached properties of it.
 - Writing directly to a coordinate or size that an anchor or positioner has placed is not yet implemented. <!-- check: scenarios in features/layouts/placed-geometry-writes.feature are marked @backlog -->
 
 ## See also

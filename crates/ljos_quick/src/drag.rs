@@ -29,6 +29,7 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use ljos_engine::{
     Cx, Engine, Interception, LjosObject, LjosType, LogLevel, MetaRef, ObjectId, Point, QtObject,
@@ -158,7 +159,8 @@ pub struct DragAttached {
     pub hot_spot: Point,
     #[ljos(notify)]
     pub image_source: Url,
-    #[ljos(notify)]
+    /// The size the picture is read at; -1 by -1 for its own.
+    #[ljos(notify, write = crate::painted_item::whole_size)]
     pub image_source_size: Size,
     /// An area with keys takes the drag only when one of them is here.
     #[ljos(notify)]
@@ -185,9 +187,12 @@ impl Default for DragAttached {
             target: None,
             hot_spot: Point::default(),
             image_source: Url::default(),
-            image_source_size: Size::default(),
+            image_source_size: Size {
+                width: -1.0,
+                height: -1.0,
+            },
             keys: Strings::default(),
-            mime_data: Value::Undefined,
+            mime_data: Value::Map(Arc::new(Vec::new())),
             supported_actions: drop_area::COPY_ACTION
                 | drop_area::MOVE_ACTION
                 | drop_area::LINK_ACTION,

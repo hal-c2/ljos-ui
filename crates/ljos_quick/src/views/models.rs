@@ -487,7 +487,7 @@ impl DelegateModelGroup {
 /// Not there: an `in<Group>` and a `<group>Index` for every other group,
 /// which Qt names after the groups of the one DelegateModel (see
 /// `delegate_groups`).
-#[derive(Debug, Default, LjosObject)]
+#[derive(Debug, LjosObject)]
 #[ljos(name = "DelegateModelAttached")]
 pub struct DelegateModelAttached {
     #[ljos(base)]
@@ -506,6 +506,22 @@ pub struct DelegateModelAttached {
     pub items_index: i32,
     #[ljos(notify, readonly)]
     pub persisted_items_index: i32,
+}
+
+/// What an object no DelegateModel made reads: it is in no group.
+impl Default for DelegateModelAttached {
+    fn default() -> Self {
+        Self {
+            object: QtObject::default(),
+            model: None,
+            groups: Value::list(Vec::new()),
+            is_unresolved: false,
+            in_items: false,
+            in_persisted_items: false,
+            items_index: -1,
+            persisted_items_index: -1,
+        }
+    }
 }
 
 /// `DelegateModel` (QtQml.Models): a model and the delegate of its rows,

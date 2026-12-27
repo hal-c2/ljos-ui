@@ -689,6 +689,19 @@ The rest is in `git log`.
   `ToolTip.toolTip.onTextChanged` were told of as properties that do not
   exist. A member given through a property that holds no object says
   `Cannot set properties on view as it is null`, as Qt does. (#1966)
+- An attached property nothing has set reads as in Qt 6.11.2.
+  `ApplicationWindow` attaches its window, its bars, its content item and
+  `activeFocusControl`, and all are null outside of one; `StackLayout`
+  attaches `index`, `isCurrentItem` and `layout`, and `ljos migrate` makes
+  them `Pages`' own; `Material` has every colour and size the style draws
+  with, and `Material.touchTarget` and `Material.textFieldHeight` are 44 in
+  the dense variant (they were 40 and 48). `Drag.imageSourceSize` is -1 by -1
+  and `Drag.mimeData` an empty object; `DelegateModel.itemsIndex` is -1 on an
+  item of no model. `Layout.useDefaultSizePolicy` and `EnterKey.type`, which
+  `Ljos.Ui` has too, are kept and read back. (#1967)
+- No row of a `ListView`, `GridView` or `PathView` is the current one while
+  its `Component.onCompleted` runs, as on Qt: `onIsCurrentItemChanged` tells
+  the first current row afterwards. (#1967)
 - `Qt.isQtObject` is true for QML's own objects only, not for a script's
   object with a `destroy` of its own, and `anchors.toString()` names the
   group's type.

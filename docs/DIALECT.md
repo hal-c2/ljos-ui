@@ -2030,7 +2030,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | attached `Drag`, `DropArea` | `DragSource`, `DropArea` | mechanical; built |
 | `Flickable` | `Flickable` | none |
 | `TableView`, `TreeView` | the same | none; `Ljos.Ui` has them as Qt's, with what they attach to a delegate, as it has `PathView` (#1090) |
-| `Image`, `Window`, `Screen`, `TextInput`, `TextEdit`, `TextMetrics`, `FontMetrics`, `Shortcut`, `StandardKey`, `FocusScope`, the `Application` singleton, attached `Keys` and `Accessible` | the same | none; a `QtQuick.Window` import leaves its line empty, since its types are `QtQuick`'s. `FocusScope` is Qt's explicit scope while §18's choice is open |
+| `Image`, `Window`, `Screen`, `TextInput`, `TextEdit`, `TextMetrics`, `FontMetrics`, `Shortcut`, `StandardKey`, `FocusScope`, the `Application` singleton, attached `Keys`, `EnterKey` and `Accessible` | the same | none; a `QtQuick.Window` import leaves its line empty, since its types are `QtQuick`'s. `FocusScope` is Qt's explicit scope while §18's choice is open |
 | `SafeArea`, `Flipable`, `BorderImage`, `AnimatedImage`, `Sprite`, `SpriteSequence`, `FontInfo`, `SystemPalette`, `Shear`, `PlanarTransform`, `Vector3dAnimation`, `ItemGrabResult`, `TextDocument`, `TextSelection`, `ViewSection` | the same | none; `Ljos.Ui` has them as Qt's (#1378) |
 | `Matrix4x4`, `Palette`, `PaintedItem`, `ScreenInfo`, and the types of what a handler is given (`MouseEvent`, `WheelEvent`, `DragEvent`, `CloseEvent`) | the same | none; `Ljos.Ui` has them as Qt's (#1688) |
 | attached `Positioner` | the delegate's `index` | DECISION: kept. Only Qt's positioners tell an item its place, and a file of its own that asks would read -1 in a `Row` of `Ljos.Layout` |

@@ -209,3 +209,54 @@ Feature: StackLayout
     Scenario: The layout's minimum size counts its pages' margins
       Then the property "width" of "squeezed" is 12
       And the property "height" of "squeezed" is 8
+
+  @api-QtQuick.Layouts.StackLayout.index @api-QtQuick.Layouts.StackLayout.isCurrentItem
+  @api-QtQuick.Layouts.StackLayout.layout
+  Rule: What it attaches to its pages
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          id: root; objectName: "root"
+          property string seen: ""
+          function look() {
+            seen = [a, b, deep, rows.itemAt(0), rows.itemAt(1)].map(o => o
+              ? o.StackLayout.index + (o.StackLayout.isCurrentItem ? "*" : "") + (o.StackLayout.layout === stack ? "" : "?")
+              : "gone").join(" ")
+          }
+          function secondOut() { b.parent = root; look() }
+          StackLayout {
+            id: stack; objectName: "stack"
+            width: 200; height: 100
+            currentIndex: 1
+            Item {
+              id: a; objectName: "a"
+              property int changes: 0
+              StackLayout.onIsCurrentItemChanged: ++changes
+              Item { id: deep }
+            }
+            Item { id: b }
+            Repeater { id: rows; model: 2; Item { } }
+          }
+        }
+        """
+      When 100 milliseconds pass
+
+    Scenario: A page knows its place, whether it is shown, and its layout; an item in a page has none
+      When the method "look" of "root" is called
+      Then the property "seen" of "root" is "0 1* -1? 2 3"
+
+    Scenario: Another page is the current one
+      When the property "currentIndex" of "stack" is set to 0
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "0* 1 -1? 2 3"
+      And the property "changes" of "a" is 1
+
+    Scenario: A page that is taken out is none, and those after it move up
+      When the method "secondOut" of "root" is called
+      And 100 milliseconds pass
+      And the method "look" of "root" is called
+      Then the property "seen" of "root" is "0 -1? -1? 1* 2"
