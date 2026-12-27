@@ -387,6 +387,14 @@ The rest is in `git log`.
   properties, with those of the components they are built on. The parameters of
   such a handler were `unknown`, so a file `ljos check` accepts was refused.
   `ljos check` types them too where the signal names a type of its own file's.
+- `ljos check --tsc` types what a file reads of every module it imports, under
+  an alias too, not only of `Ljos.Ui`, `Ljos.Layout` and `Ljos.Core`:
+  `tabs.currentIndex` of a `TabBar`, a model's `count`, `Motion.enterPanel`. It
+  also knows a value imported by its name (`import { twice } from "./rows.lts"`),
+  the project's components as types and values (`Dial`, `Kit.Knob`,
+  `Dial.Flat`, a singleton), `Clock.now`, `Instant.of`, `App.hints`, `list<T>`,
+  and `plural` and `t` in a delegate with a `required property`. Files
+  `ljos check` accepts were refused for each of them.
 - A handler in a `Connections` on a property (`target: root.dial`) takes its
   parameters' types from the signal, in `ljos check` and `ljos check --tsc`. It
   was told to write them.

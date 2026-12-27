@@ -13,7 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
-use qt_types::{Enum, ImportKind, Property, Type};
+use qt_types::{Enum, Property, Type};
 
 /// The interface every object of a file extends, with what each type that
 /// attaches attaches to it.
@@ -26,23 +26,6 @@ pub const API: &str = "Ljos.Ui";
 /// arranges items.
 pub const MODULES: &[&str] = &[API, "Ljos.Core", "Ljos.Layout"];
 
-/// The modules of Ljós's API `source` imports, by their own names, in the
-/// order of [`MODULES`]. An import under an alias counts: the file sees the
-/// module, as `qml-ljos-syntax`'s look for `Ljos.Ui` does.
-pub fn modules_of(source: &str) -> Vec<&'static str> {
-    let allocator = ljos_syntax::Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, source);
-    MODULES
-        .iter()
-        .copied()
-        .filter(|uri| {
-            parsed.document.imports.iter().any(|import| {
-                matches!(&import.source, ljos_syntax::ast::LjosImportSource::Module(name) if name.to_string() == *uri)
-            })
-        })
-        .collect()
-}
-
 /// What [`Api::written_type`] makes of a type a file writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Written {
@@ -50,8 +33,9 @@ pub enum Written {
     Declared(String),
     /// A word the declarations do not have. Written as it is, TypeScript
     /// cannot find it, as the checker cannot find a type nothing the file
-    /// imports names; a type of the project's own, which the checker does
-    /// find, is the caller's to write `unknown`.
+    /// imports names. A type the file does find, the project's own or one
+    /// read through the name of an import, is the caller's to look for
+    /// first.
     Unnamed(String),
 }
 
@@ -181,10 +165,14 @@ pub struct Api {
     /// The same types, in the order they are written.
     types: Vec<&'static Type>,
     /// The type of the QML name, of the API's module and those it imports.
-    exported: HashMap<&'static str, &'static Type>,
+    exported: BTreeMap<&'static str, &'static Type>,
     /// `Qt`, whose enums `Qt::Alignment` names.
     qt: Option<&'static Type>,
-    /// Whether the modules are or bring `Ljos.Core`, whose globals are then
+    /// The classes of the types a file names, those behind an alias too.
+    nameable: HashSet<&'static str>,
+    /// The further names the modules export a declared type by, sorted.
+    aliases: Vec<(&'static str, &'static Type)>,
+    /// Whether `Ljos.Core` is one of the modules, whose globals are then
     /// declared.
     core: bool,
 }
@@ -205,11 +193,23 @@ impl Api {
     /// The API a file that imports every one of `modules` is written
     /// against.
     pub fn of_all(modules: &[&str]) -> Option<Self> {
-        for uri in modules {
+        Self::of_modules(modules, &[])
+    }
+
+    /// The API a file is written against that imports the modules `bare`
+    /// with no alias and `behind` under one (`import QtQuick.Templates as
+    /// T`). Where two of `bare` have a type of one name, the first's is
+    /// called by it. What only an alias leads to is called by its class: the
+    /// file writes `T.Popup`, and a bare `Popup` is no type of its own.
+    pub fn of_modules(bare: &[&str], behind: &[&str]) -> Option<Self> {
+        for uri in bare.iter().chain(behind) {
             qt_types::module(uri)?;
         }
-        let (mut exported, mut roots, seen) = exports(modules);
-        let core = seen.contains(CORE);
+        let mut exported = exports(bare);
+        let mut roots: Vec<&'static Type> = exported.values().copied().collect();
+        roots.extend(exports(behind).into_values());
+        let mut nameable: HashSet<&'static str> = roots.iter().map(|ty| ty.class).collect();
+        let core = bare.contains(&CORE);
         if core {
             // What `Ljos.Core`'s makers make: QtQml's values, and QtQuick's
             // vectors and `quaternion`.
@@ -225,44 +225,70 @@ impl Api {
             && !exported.contains_key(qt.name)
         {
             exported.insert(qt.name, qt);
+            nameable.insert(qt.class);
             roots.push(qt);
         }
         let mut reached: BTreeMap<&'static str, &'static Type> = BTreeMap::new();
         // What a signal hands may be a type no module exports, and is then
-        // called by its class: a file may name one of its own so.
+        // called by its class: a file may name one of its own so. Not one
+        // with a small letter, so a value (`point`) keeps its name.
         let mut handed: HashSet<&'static str> = HashSet::new();
         let mut todo = roots;
         while let Some(ty) = todo.pop() {
-            if reached.insert(ty.class, ty).is_some() || ty.qml_file.is_some() && !ty.is_own {
+            if reached.insert(ty.class, ty).is_some() {
                 continue;
             }
             todo.extend(ty.prototype());
-            todo.extend(ty.member_extension());
             todo.extend(ty.attached());
-            for property in &ty.properties {
-                todo.extend(property.value_type());
-            }
-            // Qt's names every value by a class too (`float`), and no such
-            // class is an interface.
-            if ty.is_own {
-                let arguments = ty.signals.iter().flat_map(|s| &s.parameter_types);
-                for argument in arguments.filter_map(|name| by_class(name, ty)) {
-                    handed.insert(argument.class);
-                    todo.push(argument);
+            for part in parts(ty) {
+                for property in &part.properties {
+                    let value = property.value_type();
+                    todo.extend(value);
+                    if value.is_some_and(is_locale) {
+                        todo.extend(locale());
+                    }
+                }
+                // Qt's names every value by a class too (`float`), and no
+                // such class is an interface.
+                if part.is_own {
+                    let arguments = part.signals.iter().flat_map(|s| &s.parameter_types);
+                    let arguments = arguments.filter_map(|name| by_class(name, part));
+                    let given = part.method_returns.iter();
+                    let given = given.filter_map(|(_, gives)| native(element(gives), part));
+                    for ty in arguments.chain(given) {
+                        if !ty.name.starts_with(|c: char| c.is_ascii_lowercase()) {
+                            handed.insert(ty.class);
+                        }
+                        todo.push(ty);
+                    }
                 }
             }
         }
         // A primitive is no interface.
         reached.retain(|_, ty| !(ty.is_value && primitive(ty.name).is_some()) && !is_date(ty.name));
-        let (elsewhere, ..) = exports(MODULES);
+        let elsewhere = exports(&[MODULES, behind].concat());
+        // A type called something else than its module calls it
+        // (`AbstractControl`, the `Control` of the templates, beside a
+        // style's own) goes by the module's name for it.
+        let mut other_names: Vec<(&'static str, &'static Type)> = exported
+            .iter()
+            .filter(|(name, ty)| *name != ty.name && is_word(name))
+            .map(|(name, ty)| (*name, *ty))
+            .collect();
+        other_names.sort_unstable_by_key(|(name, _)| *name);
         let mut by_name: HashMap<&str, Vec<&'static Type>> = HashMap::new();
         for ty in reached.values() {
             by_name.entry(ty.name).or_default().push(ty);
         }
-        let names = reached
+        let names: HashMap<&'static str, String> = reached
             .values()
             .map(|ty| {
                 let claimed = exported.get(ty.name).is_some_and(|e| e.class == ty.class);
+                if !claimed
+                    && let Some((name, _)) = other_names.iter().find(|(_, e)| e.class == ty.class)
+                {
+                    return (ty.class, (*name).to_string());
+                }
                 // A type another module of the API exports is named only by
                 // a file that imports that module: here it goes by its class,
                 // so a file that writes `QtObject` without `Ljos.Core` is told
@@ -281,13 +307,16 @@ impl Api {
             .collect();
         let qt = exported.get("Qt").copied();
         let mut types: Vec<&'static Type> = reached.into_values().collect();
-        let names: HashMap<&'static str, String> = names;
         types.sort_by(|a, b| names[a.class].cmp(&names[b.class]));
+        let mut aliases = other_names;
+        aliases.retain(|(name, ty)| names.get(ty.class).is_some_and(|called| called != *name));
         Some(Self {
             names,
             types,
             exported,
             qt,
+            nameable,
+            aliases,
             core,
         })
     }
@@ -320,13 +349,6 @@ impl Api {
             self.resolved(name, owner)
                 .unwrap_or_else(|| "unknown".to_string()),
         )
-    }
-
-    /// Whether `name` is the QML name of an object type, not of a value type
-    /// (`font`) or a primitive: what a property holds a reference to.
-    pub fn names_object(&self, name: &str) -> bool {
-        self.named(name)
-            .is_some_and(|ty| !ty.is_value && primitive(name).is_none())
     }
 
     /// The TypeScript type of a declaration the file writes as `name`: the
@@ -392,7 +414,39 @@ impl Api {
         if is_component(ty) {
             return Some(self.component());
         }
+        // Qt's table has a `locale` property hold `QLocale`, which `Locale`
+        // is built on: what is there is a locale, as the checker reads it.
+        let ty = if is_locale(ty) { locale()? } else { ty };
         self.name_of(ty).map(str::to_string)
+    }
+
+    /// The TypeScript type of what the method `method` of `ty` gives, where
+    /// the table says it: Qt's never does, and Ljós's own description of
+    /// one of Qt's types may.
+    fn gives(&self, ty: &'static Type, method: &str) -> String {
+        std::iter::once(ty)
+            .chain(ty.additions())
+            .filter_map(|from| self.native_type(from.method_returns(method)?, from))
+            .next()
+            .unwrap_or_else(|| "unknown".to_string())
+    }
+
+    /// The TypeScript type of `written`, as Ljós's own table writes what a
+    /// method of `from` gives.
+    fn native_type(&self, written: &str, from: &'static Type) -> Option<String> {
+        if let Some(inner) = inside(written, "list<") {
+            return Some(format!(
+                "readonly {}[]",
+                wrapped(&self.native_type(inner, from)?)
+            ));
+        }
+        if let Some(inner) = inside(written, "Promise<") {
+            return Some(format!("Promise<{}>", self.native_type(inner, from)?));
+        }
+        if let Some(ts) = primitive(written) {
+            return Some(ts.to_string());
+        }
+        self.object_type(native(written, from)?)
     }
 
     /// What the declarations call QtQml's `Component`: by its name where
@@ -451,13 +505,17 @@ impl Api {
     }
 
     fn property_type(&self, property: &Property, owner: &'static Type) -> Option<String> {
+        // A class of Qt's no file can name is `any`, as the checker lets by
+        // what is read from it: `unknown` would refuse a program for what
+        // only the table does not say.
         let ty = match property.value_type() {
-            Some(value) => self
-                .object_type(value)
-                .unwrap_or_else(|| "unknown".to_string()),
+            // What is written there is code, which runs later.
+            _ if property.is_script => None,
+            Some(value) => self.object_type(value),
             None if is_date(property.type_name) => return None,
-            None => self.ts_type(property.type_name, Some(owner))?,
-        };
+            None => self.resolved(property.type_name, Some(owner)),
+        }
+        .unwrap_or_else(|| "any".to_string());
         let ty = if property.is_component {
             self.component()
         } else {
@@ -478,11 +536,33 @@ impl Api {
         out.push_str(PRELUDE);
         out.push_str(WEB);
         if self.core {
+            out.push_str(CORE_MAKERS);
+            let matrix = value_type("matrix4x4").and_then(|ty| self.object_type(ty));
+            let _ = writeln!(
+                out,
+                "declare function matrix4x4(...args: readonly unknown[]): {};",
+                matrix.as_deref().unwrap_or("any")
+            );
+            out.push_str("declare ");
+            out.push_str(&app("url", |name| {
+                let ty = self.named(name)?;
+                enums_of(ty)
+                    .any(|e| e.name == name)
+                    .then(|| Some(format!("{}.{name}", self.name_of(ty)?)))?
+            }));
             out.push_str(CORE_PRELUDE);
             out.push_str(MESSAGES);
         }
         for ty in &self.types {
             self.write_type(&mut out, ty);
+        }
+        for (name, ty) in &self.aliases {
+            let called = &self.names[ty.class];
+            let _ = if self.has_namespace(ty) {
+                writeln!(out, "\nimport {name} = {called};")
+            } else {
+                writeln!(out, "\ntype {name} = {called};")
+            };
         }
         self.write_attaching(&mut out);
         out
@@ -492,13 +572,12 @@ impl Api {
     /// attaches (`row.ListView.isCurrentItem`): the object that type attaches
     /// to it, as the checker reads it. Every object of a file extends this.
     fn write_attaching(&self, out: &mut String) {
-        let mut members: Vec<(&str, &str)> = self
+        let members: Vec<(&str, &str)> = self
             .exported
             .iter()
             .filter(|(name, _)| is_word(name))
             .filter_map(|(name, ty)| Some((*name, self.name_of(ty.attached()?)?)))
             .collect();
-        members.sort_unstable();
         out.push_str(&format!("\ninterface {ATTACHING} {{\n"));
         for (name, attached) in members {
             let _ = writeln!(out, "    readonly {name}: {attached};");
@@ -548,8 +627,7 @@ impl Api {
         let mut again = Vec::new();
         let mut at = Some(base);
         while let Some(found) = at {
-            let parts = [Some(found), found.member_extension()];
-            for property in parts.into_iter().flatten().flat_map(|t| &t.properties) {
+            for property in parts(found).into_iter().flat_map(|t| &t.properties) {
                 if own.contains(property.name) || !seen.insert(property.name) {
                     continue;
                 }
@@ -579,11 +657,7 @@ impl Api {
         ty: &'static Type,
         own: &[(&'static str, &'static Enum)],
     ) -> Vec<(&str, Vec<&str>)> {
-        if self
-            .exported
-            .get(ty.name)
-            .is_none_or(|e| e.class != ty.class)
-        {
+        if !self.nameable.contains(ty.class) {
             return Vec::new();
         }
         let ancestors: Vec<Ancestor<'_>> =
@@ -605,6 +679,7 @@ impl Api {
             // What else the namespace declares: a singleton's members.
             members: if ty.is_singleton {
                 singleton_parts(ty)
+                    .flat_map(parts)
                     .flat_map(|part| {
                         let properties = part.properties.iter().map(|p| p.name);
                         properties.chain(part.methods.iter().copied())
@@ -648,18 +723,16 @@ impl Api {
         );
         let inherited = self.inherited(ty);
         let mut seen: BTreeSet<&str> = BTreeSet::new();
-        let own: Vec<&'static Type> = [Some(ty), ty.member_extension()]
-            .into_iter()
-            .flatten()
-            .collect();
-        for part in &own {
+        let own = parts(ty);
+        for &part in &own {
+            let owner = said_by(part, ty);
             for property in &part.properties {
                 if inherited.contains(property.name) || !seen.insert(property.name) {
                     continue;
                 }
                 let Some(ts) = self
                     .item_parent(property, ty)
-                    .or_else(|| self.property_type(property, ty))
+                    .or_else(|| self.property_type(property, owner))
                 else {
                     continue;
                 };
@@ -683,12 +756,14 @@ impl Api {
             out.push_str("    createObject(parent: Item, props?: Partial<T>): T;\n");
             seen.insert("createObject");
         }
-        for part in &own {
+        for &part in &own {
+            let owner = said_by(part, ty);
             for signal in &part.signals {
                 if inherited.contains(signal.name) || !seen.insert(signal.name) {
                     continue;
                 }
-                let params = self.parameters(signal, ty);
+                let (signal, owner) = object_signal(ty, signal).unwrap_or((signal, owner));
+                let params = self.parameters(signal, owner);
                 let _ = writeln!(out, "    {}({params}): void;", member(signal.name));
             }
         }
@@ -697,16 +772,89 @@ impl Api {
                 if inherited.contains(method) || !seen.insert(method) {
                     continue;
                 }
-                // The table has no method's signature.
+                // The table has no method's arguments.
                 let _ = writeln!(
                     out,
-                    "    {}(...args: readonly unknown[]): unknown;",
-                    member(method)
+                    "    {}(...args: readonly unknown[]): {};",
+                    member(method),
+                    self.gives(ty, method)
                 );
             }
         }
         out.push_str("}\n");
         self.write_namespace(out, ty, name, &params);
+        if let Some(given) = self.given(ty, name) {
+            out.push_str(&given);
+        }
+    }
+
+    /// Whether the declarations have a namespace for `ty`, not its
+    /// interface alone: `import X = Y` names one that has, and nothing else.
+    pub(crate) fn has_namespace(&self, ty: &'static Type) -> bool {
+        enums_of(ty).next().is_some()
+            || !self.inherited_keys(ty, &own_keys(ty)).is_empty()
+            || ty.is_singleton
+            || ty.attached().is_some()
+            || self
+                .name_of(ty)
+                .is_some_and(|name| self.given(ty, name).is_some())
+    }
+
+    /// What the language gives `ty`, called `name`, that no table lists:
+    /// what `Ljos.Core`'s types have a script call on their name
+    /// (docs/DIALECT.md §4.3), and the members of an `Instant` and a
+    /// `Locale`. TypeScript merges it with the rest of the type.
+    fn given(&self, ty: &'static Type, name: &str) -> Option<String> {
+        let core = qt_types::module(CORE)?;
+        let is = |name: &str| {
+            core.type_named(name)
+                .is_some_and(|own| own.class == ty.class)
+        };
+        let named = |ty: Option<&'static Type>| {
+            ty.and_then(|ty| self.object_type(ty))
+                .unwrap_or_else(|| "any".to_string())
+        };
+        let space = |body: String| format!("declare namespace {name} {{\n{body}}}\n");
+        if is("Clock") {
+            let instant = named(core.type_named("Instant"));
+            return Some(space(format!(
+                "    function now(resolution: number): {instant};\n"
+            )));
+        }
+        if is("Instant") {
+            return Some(format!(
+                "interface {name} {{\n{INSTANT}}}\n{}",
+                space(format!(
+                    "    function of(ms: number): {name};
+    function parseIso(text: string): {name} | undefined;
+    function parseRfc2822(text: string): {name} | undefined;
+"
+                ))
+            ));
+        }
+        if is("Locale") {
+            return Some(format!(
+                "interface {name} {{\n{LOCALE}}}\n{}",
+                space(format!(
+                    "    const current: {name};\n    function named(name: string): {name};\n"
+                ))
+            ));
+        }
+        if is("Font") {
+            return Some(space(format!(
+                "    function of(font: unknown): {};\n    function families(): readonly string[];\n",
+                named(value_type("font"))
+            )));
+        }
+        if is_component(ty) {
+            let object = named(qt_types::module("QtQml").and_then(|m| m.type_named("QtObject")));
+            return Some(space(format!(
+                "    function load(address: string): {name};
+    function createFromText(text: string, parent: {object}, place?: string | undefined): {object};
+"
+            )));
+        }
+        None
     }
 
     /// The type's enums, what a singleton is, and what the type attaches: a
@@ -812,10 +960,12 @@ impl Api {
         out: &mut String,
         statics: &mut Vec<String>,
         owner: &'static Type,
-        parts: impl Iterator<Item = &'static Type> + Clone,
+        parts: impl Iterator<Item = &'static Type>,
         taken: &mut HashSet<&str>,
     ) {
-        for part in parts.clone() {
+        let parts: Vec<&'static Type> = parts.flat_map(self::parts).collect();
+        for &part in &parts {
+            let owner = said_by(part, owner);
             for property in &part.properties {
                 if taken.contains(property.name) {
                     continue;
@@ -842,14 +992,15 @@ impl Api {
                 if !taken.insert(*method) {
                     continue;
                 }
+                let gives = self.gives(part, method);
                 if binds(method) {
                     let _ = writeln!(
                         out,
-                        "    function {method}(...args: readonly unknown[]): unknown;"
+                        "    function {method}(...args: readonly unknown[]): {gives};"
                     );
                 } else {
                     statics.push(format!(
-                        "static {}(...args: readonly unknown[]): unknown;",
+                        "static {}(...args: readonly unknown[]): {gives};",
                         member(method)
                     ));
                 }
@@ -873,6 +1024,7 @@ type bool = boolean;
 type color = string;
 type url = string;
 type variant = unknown;
+type list<T> = readonly T[];
 
 declare const console: {
     log(...data: readonly unknown[]): void;
@@ -986,13 +1138,14 @@ const CORE_VALUES: &[&str] = &[
     "vector3d",
     "vector4d",
     "quaternion",
+    "matrix4x4",
 ];
 
 /// What `Ljos.Core` gives a file that imports it in place of Qt's `Qt`
 /// (docs/DIALECT.md §4.3). TypeScript reads `color` as `string`, so a
 /// colour's own members are declared on `String`; the checker holds them
 /// to colours.
-const CORE_PRELUDE: &str = "
+const CORE_MAKERS: &str = "
 declare function later(f: (...args: readonly unknown[]) => unknown, ...args: readonly unknown[]): void;
 declare function point(x: number, y: number): point;
 declare function size(width: number, height: number): size;
@@ -1006,14 +1159,184 @@ declare function hsla(h: number, s: number, l: number, a?: number): color;
 declare function hsva(h: number, s: number, v: number, a?: number): color;
 /** The address `url` names, from the file that asks. */
 declare function url(url: string): url;
-declare const App: {
-    readonly platform: { readonly os: string; readonly pluginName: string };
+/** A value a script gives a property as a binding, which the property
+ * reads again when what it reads changes. */
+declare function bind(f: () => unknown): any;
+declare const Color: {
+    /** The colour `color` is written as. */
+    of(color: string): color;
+};
+";
+
+/// What an `Instant` has (docs/DIALECT.md §4.3).
+const INSTANT: &str = "\
+    readonly local: {
+        readonly day: number;
+        readonly dayOfWeek: number;
+        readonly hours: number;
+        readonly minutes: number;
+        readonly month: number;
+        readonly seconds: number;
+        readonly year: number;
+    };
+    readonly ms: number;
+    since(other: unknown): {
+        readonly days: number;
+        readonly hours: number;
+        readonly minutes: number;
+        readonly ms: number;
+        readonly seconds: number;
+    };
+    toJSON(): string;
+    toString(): string;
+    valueOf(): number;
+";
+
+/// What a `Locale` has.
+const LOCALE: &str = "\
+    readonly amText: string;
+    readonly decimalPoint: string;
+    readonly exponential: string;
+    readonly firstDayOfWeek: number;
+    readonly groupSeparator: string;
+    readonly measurementSystem: number;
+    readonly name: string;
+    readonly negativeSign: string;
+    readonly percent: string;
+    readonly pmText: string;
+    readonly positiveSign: string;
+    readonly textDirection: number;
+    readonly uiLanguages: readonly string[];
+    readonly weekDays: readonly number[];
+    readonly zeroDigit: string;
+    dateFormat(format?: number): string;
+    dateTimeFormat(format?: number): string;
+    dayName(index: number, format?: number): string;
+    formatDate(date: unknown, format?: string | number): string;
+    formatDateTime(date: unknown, format?: string | number): string;
+    formatTime(date: unknown, format?: string | number): string;
+    formattedDataSize(bytes: number, precision?: number, format?: number): string;
+    monthName(index: number, format?: number): string;
+    standaloneDayName(index: number, format?: number): string;
+    standaloneMonthName(index: number, format?: number): string;
+    timeFormat(format?: number): string;
+    toString(value?: number | boolean | object, format?: string | number, precision?: number): string;
+";
+
+/// `App`, a constant: its `openUrlExternally` takes a `url`, and `enumeration`
+/// names an enum of `Ljos.Ui` by the type it is in, a number where the reader
+/// has none. A property the checker leaves to QML is `any`.
+fn app(url: &str, enumeration: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = format!(
+        "\
+const App: {{
+    readonly platform: {{ readonly os: string; readonly pluginName: string }};
     /** The UI language, which messages are translated into: one with `Qt.uiLanguage`. */
     language: string;
-    openUrlExternally(url: url): boolean;
+    name: string;
+    displayName: string;
+    version: string;
+    organization: string;
+    domain: string;
+    readonly arguments: readonly string[];
+    readonly layoutDirection: number;
+    readonly state: number;
+    readonly supportsMultipleWindows: boolean;
+    readonly font: any;
+    readonly inputMethod: any;
+    readonly screens: any;
+    readonly quitting: any;
+    readonly hints: {{
+"
+    );
+    let mut hint = |readonly: bool, name: &str, ty: &str| {
+        let readonly = if readonly { "readonly " } else { "" };
+        let _ = writeln!(out, "        {readonly}{name}: {ty};");
+        let _ = writeln!(out, "        readonly {name}Changed: any;");
+    };
+    let named = |name: &str| enumeration(name).unwrap_or_else(|| "number".to_string());
+    hint(false, "colorScheme", &named("ColorScheme"));
+    hint(false, "contextMenuTrigger", &named("ContextMenuTrigger"));
+    hint(true, "tabFocusBehavior", &named("TabFocusBehavior"));
+    hint(true, "accentColor", "string");
+    hint(true, "passwordMaskCharacter", "string");
+    for (name, ty) in HINTS_WRITTEN {
+        hint(false, name, ty);
+    }
+    for name in HINT_NUMBERS {
+        hint(true, name, "number");
+    }
+    for name in HINT_SWITCHES {
+        hint(true, name, "boolean");
+    }
+    out.push_str("        readonly accessibility: {\n");
+    for (name, ty) in [
+        ("contrastPreference", named("ContrastPreference").as_str()),
+        ("motionPreference", named("MotionPreference").as_str()),
+        ("fontScale", "number"),
+        ("differentiateWithoutColor", "boolean"),
+        ("reducedTransparency", "boolean"),
+        ("screenReaderActive", "boolean"),
+        ("showBorders", "boolean"),
+    ] {
+        let _ = writeln!(out, "            readonly {name}: {ty};");
+        let _ = writeln!(out, "            readonly {name}Changed: any;");
+    }
+    let _ = write!(
+        out,
+        "        }};
+    }};
+    openUrlExternally(url: {url}): boolean;
     quit(): void;
-};
+    exit(code?: number): void;
+}};
+"
+    );
+    out
+}
 
+/// The hints a script may write, with what they hold.
+const HINTS_WRITTEN: &[(&str, &str)] = &[
+    ("mouseQuickSelectionThreshold", "number"),
+    ("showShortcutsInContextMenus", "boolean"),
+    ("useHoverEffects", "boolean"),
+];
+
+/// The hints that are a number.
+const HINT_NUMBERS: &[&str] = &[
+    "cursorFlashTime",
+    "fontSmoothingGamma",
+    "glassLook",
+    "glassTint",
+    "keyboardAutoRepeatRate",
+    "keyboardAutoRepeatRateF",
+    "keyboardInputInterval",
+    "mouseDoubleClickDistance",
+    "mouseDoubleClickInterval",
+    "mousePressAndHoldInterval",
+    "passwordMaskDelay",
+    "sidebarRowHeight",
+    "startDragDistance",
+    "startDragTime",
+    "startDragVelocity",
+    "touchDoubleTapDistance",
+    "wheelScrollLines",
+];
+
+/// The hints that are on or off.
+const HINT_SWITCHES: &[&str] = &[
+    "liquidGlass",
+    "menuSelectionWraps",
+    "setFocusOnTouchRelease",
+    "showIsFullScreen",
+    "showIsMaximized",
+    "singleClickActivation",
+    "useRtlExtensions",
+];
+
+/// The rest of what `Ljos.Core` gives: a Task's types and a colour's
+/// members.
+const CORE_PRELUDE: &str = "
 /** A Task's (docs/DIALECT.md §4.19), typed from its run: what the run
  * takes before its signal (optional or not) is what `args` holds, and what
  * its promise gives is what the Task gives; `start` is given none of it or
@@ -1045,6 +1368,14 @@ interface String {
     readonly g: number;
     readonly b: number;
     readonly a: number;
+    readonly hsvHue: number;
+    readonly hsvSaturation: number;
+    readonly hsvValue: number;
+    readonly hslHue: number;
+    readonly hslSaturation: number;
+    readonly hslLightness: number;
+    /** A colour's: whether it is one. */
+    readonly valid: boolean;
     /** A colour's: the same colour, darker by `factor` (2 by default). */
     darker(factor?: number): color;
     /** A colour's: the same colour, lighter by `factor` (1.5 by default). */
@@ -1053,6 +1384,8 @@ interface String {
     alpha(alpha: number): color;
     /** A colour's: `tint` over it. */
     tint(tint: color): color;
+    /** A colour's: whether `other` is the same colour. */
+    equals(other: string): boolean;
 }
 ";
 
@@ -1101,14 +1434,9 @@ pub fn core_module() -> String {
     }
     out.push_str(
         "export declare function later(f: (...args: readonly unknown[]) => unknown, ...args: readonly unknown[]): void;
-export declare const App: {
-    readonly platform: { readonly os: string; readonly pluginName: string };
-    language: string;
-    openUrlExternally(url: string): boolean;
-    quit(): void;
-};
-",
+export declare ",
     );
+    out.push_str(&app("string", |_| None));
     out
 }
 
@@ -1121,14 +1449,94 @@ fn is_component(ty: &Type) -> bool {
 /// The names of the members a type declares itself: its own and those of
 /// the class that extends it with members.
 fn members_of(ty: &'static Type) -> impl Iterator<Item = &'static str> {
+    parts(ty).into_iter().flat_map(|own| {
+        let properties = own.properties.iter().map(|p| p.name);
+        let signals = own.signals.iter().map(|s| s.name);
+        properties.chain(signals).chain(own.methods.iter().copied())
+    })
+}
+
+/// What a type's own members are read from: the type, the class that
+/// extends it with members, and, beside Qt's table, Ljós's own description
+/// of it, which has what the runtime adds (`font.size`). A member the first
+/// has is the first's.
+fn parts(ty: &'static Type) -> Vec<&'static Type> {
+    let inherited = ty.prototype().map(Type::additions).unwrap_or_default();
+    let added = ty.additions().into_iter();
     [Some(ty), ty.member_extension()]
         .into_iter()
         .flatten()
-        .flat_map(|own| {
-            let properties = own.properties.iter().map(|p| p.name);
-            let signals = own.signals.iter().map(|s| s.name);
-            properties.chain(signals).chain(own.methods.iter().copied())
-        })
+        .chain(added.filter(|ty| !inherited.iter().any(|base| std::ptr::eq(*base, *ty))))
+        .collect()
+}
+
+/// The type whose words `part`, one of the [`parts`] of `ty`, is written in:
+/// what the runtime adds to a type of Qt's is written in Ljós's own.
+fn said_by(part: &'static Type, ty: &'static Type) -> &'static Type {
+    if part.is_own && !ty.is_own { part } else { ty }
+}
+
+/// `signal` of `Ljos.Core`'s `Object`, as QtQml's `QtObject` has it, and that
+/// type. Every object is an `Object`, and with Qt's table those of Qt's types
+/// are built on its `QtObject`, whose `objectNameChanged` has a parameter that
+/// Ljós's own table does not say: TypeScript would take none for an `Object`.
+fn object_signal(
+    ty: &'static Type,
+    signal: &qt_types::Signal,
+) -> Option<(&'static qt_types::Signal, &'static Type)> {
+    if ty.class != "Ljos.Core.Object" {
+        return None;
+    }
+    let base = qt_types::module("QtQml")?.type_named("QtObject")?;
+    let found = base.signals.iter().find(|s| s.name == signal.name)?;
+    Some((found, base))
+}
+
+/// QtQml's `Locale`.
+fn locale() -> Option<&'static Type> {
+    qt_types::module("QtQml")?.type_named("Locale")
+}
+
+/// Whether `ty` is `Locale` or a type it is built on, as the checker asks.
+fn is_locale(ty: &'static Type) -> bool {
+    std::iter::successors(locale(), |ty| ty.prototype()).any(|base| base.class == ty.class)
+}
+
+/// What is inside `list<…>` or `Promise<…>`, for `open` the part before it.
+fn inside<'a>(written: &'a str, open: &str) -> Option<&'a str> {
+    written.strip_prefix(open)?.strip_suffix('>')
+}
+
+/// The type `written` names inside every `list<…>` and `Promise<…>`.
+fn element(written: &str) -> &str {
+    ["list<", "Promise<"]
+        .iter()
+        .find_map(|open| inside(written, open))
+        .map_or(written, element)
+}
+
+/// The type Ljós's own table names `written` in the description of `from`,
+/// as the checker reads it: one of the module that has `from`, else of
+/// QtQuick or QtQml, else a class. None for a primitive.
+fn native(written: &str, from: &'static Type) -> Option<&'static Type> {
+    if primitive(written).is_some() {
+        return None;
+    }
+    if !written.contains('.') {
+        // `QML` is Qt's pseudo-module for its builtins.
+        let home = from.own_module().unwrap_or(match from.module {
+            "QML" => "QtQml",
+            module => module,
+        });
+        let found = [home, "QtQuick", "QtQml"]
+            .iter()
+            .find_map(|uri| qt_types::module(uri)?.type_named(written));
+        if found.is_some() {
+            return found;
+        }
+    }
+    // `QtObject` is also Qt's class of the `Qt` singleton.
+    qt_types::type_of_class(written).filter(|ty| ty.name != written)
 }
 
 /// What a type's namespace declares before the keys it inherits, by name.
@@ -1269,47 +1677,21 @@ fn is_word(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '$')
 }
 
-type Exports<'a> = (
-    HashMap<&'static str, &'static Type>,
-    Vec<&'static Type>,
-    HashSet<&'a str>,
-);
-
-/// The names `modules` export, with what they import always, first
-/// module's first; the types they name; and the modules reached.
-fn exports<'a>(modules: &[&'a str]) -> Exports<'a> {
-    // Popped from the end: the first module's names come first.
-    let mut uris: Vec<&str> = modules.iter().rev().copied().collect();
-    let mut seen = HashSet::new();
-    let mut exported: HashMap<&'static str, &'static Type> = HashMap::new();
-    let mut roots = Vec::new();
-    while let Some(uri) = uris.pop() {
-        if !seen.insert(uri) {
-            continue;
-        }
-        let Some(module) = qt_types::module(uri) else {
-            continue;
-        };
-        for name in qt_types::native_types(uri)
-            .into_iter()
-            .chain(qt_types::written_types(uri))
-            .flatten()
-        {
-            if let Some(ty) = module.type_named(name) {
-                // The module's own names come before those it imports.
+/// The types a file that imports `modules` has by name, those of the
+/// modules they bring included; the first module's where two have one.
+fn exports(modules: &[&str]) -> BTreeMap<&'static str, &'static Type> {
+    let mut exported = BTreeMap::new();
+    for module in modules.iter().filter_map(|uri| qt_types::module(uri)) {
+        for name in module.type_names() {
+            // A value type is every file's (`value_type`).
+            if name.starts_with(|c: char| c.is_ascii_uppercase())
+                && let Some(ty) = module.type_named(name)
+            {
                 exported.entry(name).or_insert(ty);
-                roots.push(ty);
             }
         }
-        uris.extend(
-            module
-                .imports
-                .iter()
-                .filter(|import| import.kind == ImportKind::Always)
-                .map(|import| import.module),
-        );
     }
-    (exported, roots, seen)
+    exported
 }
 
 /// The type whose class the description of `owner` names. Only Qt's names one
@@ -1706,6 +2088,78 @@ mod tests {
             api.written_type("TextLine"),
             Some(Written::Unnamed(word)) if word == "TextLine"
         ));
+    }
+
+    /// The body of the interface `name`.
+    fn interface<'d>(declarations: &'d str, name: &str) -> &'d str {
+        let start = declarations
+            .find(&format!("\ninterface {name} "))
+            .unwrap_or_else(|| panic!("{name} is declared"));
+        let body = &declarations[start + 1..];
+        &body[..body.find("\n}\n").expect("closed")]
+    }
+
+    #[test]
+    fn a_type_of_every_module_a_file_imports_is_declared() {
+        let api = Api::of_modules(&["Ljos.Controls", API], &[]).expect("Ljós's modules");
+        let declarations = api.declarations();
+        let bar = api.named("TabBar").expect("Ljos.Controls' TabBar");
+        // The style's own, or the template it is built on, has the member.
+        let holder = std::iter::successors(Some(bar), |ty| ty.prototype())
+            .find(|ty| members_of(ty).any(|member| member == "currentIndex"))
+            .and_then(|ty| api.name_of(ty))
+            .expect("currentIndex is a member");
+        let body = interface(&declarations, holder);
+        assert!(body.contains("\n    currentIndex: number;"), "{body}");
+    }
+
+    #[test]
+    fn what_only_an_alias_leads_to_is_called_by_its_class() {
+        let popup = qt_types::module("QtQuick.Templates")
+            .and_then(|module| module.type_named("Popup"))
+            .expect("the templates' Popup");
+        let api = Api::of_modules(&[API], &["QtQuick.Templates"]).expect("in the table");
+        assert_eq!(api.name_of(popup), Some(&*sanitized(popup.class)));
+        assert!(api.named("Popup").is_none());
+        let bare = Api::of_modules(&["QtQuick.Templates", API], &[]).expect("in the table");
+        assert_eq!(bare.name_of(popup), Some("Popup"));
+    }
+
+    #[test]
+    fn a_name_is_the_type_of_the_module_seen_first() {
+        let of = |uri: &str| {
+            let module = qt_types::module(uri).expect("in the table");
+            module.type_named("Button").expect("a Button").class
+        };
+        let (style, template) = ("Ljos.Controls", "QtQuick.Templates");
+        assert_ne!(of(style), of(template));
+        for modules in [[style, template], [template, style]] {
+            let api = Api::of_modules(&modules, &[]).expect("in the table");
+            let button = api.named("Button").expect("a Button");
+            assert_eq!(button.class, of(modules[0]), "{modules:?}");
+            assert_eq!(api.name_of(button), Some("Button"));
+        }
+    }
+
+    #[test]
+    fn what_a_script_calls_on_the_types_of_ljos_core_is_declared() {
+        let declarations = Api::new().expect("Ljos.Ui").declarations();
+        for given in [
+            "\n    function now(resolution: number): Instant;",
+            "\n    function of(ms: number): Instant;",
+            "\n    readonly ms: number;",
+            "\n    function named(name: string): Locale;",
+            "\ntype list<T> = readonly T[];",
+        ] {
+            assert!(declarations.contains(given), "no {given}");
+        }
+        let app = &declarations[declarations.find("const App: {").expect("App")..];
+        let app = &app[..app.find("\n};").expect("closed")];
+        assert!(app.contains("\n        colorScheme: "), "{app}");
+        // One that sees no `Ljos.Core` has none of them.
+        let ui = Api::of(API).expect("Ljos.Ui").declarations();
+        assert!(!ui.contains("function now(resolution"));
+        assert!(!ui.contains("const App: {"));
     }
 
     #[test]

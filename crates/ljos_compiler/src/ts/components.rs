@@ -8,9 +8,13 @@
 //! declares and extends what its root is. `__C1`, the type of a value, says
 //! too that it may have more than is written here. They are two because
 //! `Omit`, which leaves out what a component declares again, gives back none
-//! of the members of an interface that says so.
+//! of the members of an interface that says so. `__K1` is what the
+//! component's name reads as in a script that says it (`Dial.Kind.Flat`).
 
-use std::cell::RefCell;
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 use ljos_front::{
     QtType, QtTypeOracle,
@@ -40,6 +44,13 @@ pub(super) struct Components<'p> {
     /// The path the project's modules are under.
     modules: &'p str,
     reached: RefCell<Vec<Key>>,
+    /// Those of them a script says the name of, by their number.
+    said: RefCell<Vec<usize>>,
+}
+
+/// Whether the file at `key` is a script a program reads.
+pub(super) fn is_script(key: &str) -> bool {
+    module::is_module(key) || module::is_javascript(key)
 }
 
 /// Whether the types of the script at `key` are TypeScript's to read: a
@@ -56,7 +67,14 @@ impl<'p> Components<'p> {
             api,
             modules,
             reached: RefCell::default(),
+            said: RefCell::default(),
         }
+    }
+
+    /// What TypeScript imports the script at `key` from; None when it has no
+    /// types for it to read.
+    pub(super) fn module(&self, key: &str) -> Option<String> {
+        is_typed(self.project, key).then(|| format!("{}/{key}", self.modules))
     }
 
     fn walk<T>(
@@ -93,9 +111,35 @@ impl<'p> Components<'p> {
         format!("__M{}", self.number(key))
     }
 
+    /// The type of a value that is an object of the component at `key`.
+    pub(super) fn object(&self, key: &Key) -> String {
+        format!("__C{}", self.number(key))
+    }
+
+    /// The type of the component's name where a script reads a member of it.
+    pub(super) fn value(&self, key: &Key) -> String {
+        let number = self.number(key);
+        let mut said = self.said.borrow_mut();
+        if !said.contains(&number) {
+            said.push(number);
+        }
+        format!("__K{number}")
+    }
+
+    /// The enums the component at `key` and those it is built on declare.
+    pub(super) fn enums(&self, key: &Key) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        self.walk(&Kind::Component(key.clone()), |step| {
+            if let Step::File(_, shape, _) = step {
+                names.extend(shape.enums.keys().cloned());
+            }
+            None::<()>
+        });
+        names
+    }
+
     /// Whether TypeScript's interface of an object of the type `kind` has a
-    /// member `name`. A control's has no more than the `QtObject` under it:
-    /// the declarations lack what the type table says of the rest.
+    /// member `name`.
     pub(super) fn has_member(&self, kind: &Kind<QtType>, name: &str) -> bool {
         self.walk(kind, |step| match step {
             Step::File(_, shape, _) => (shape.properties.contains_key(name)
@@ -138,8 +182,8 @@ impl<'p> Components<'p> {
     /// it: an enum of a type (`Text.HAlignment`), a component of the
     /// project's, or the type of a module the file imports by name.
     pub(super) fn named(&self, types: &Types<'_, QtTypeOracle>, name: &str) -> Option<String> {
-        if let Some((owner, name)) = name.split_once('.')
-            && let Some(owner) = types.find(&[owner])
+        if let Some((owner, name)) = name.rsplit_once('.')
+            && let Some(owner) = types.find(&owner.split('.').collect::<Vec<_>>())
             && let Some(ty) = self.walk(&owner.kind, |step| match step {
                 // The keys of a component's own are numbers.
                 Step::File(_, shape, _) => {
@@ -160,7 +204,7 @@ impl<'p> Components<'p> {
         }
         let parts: Vec<&str> = name.split('.').collect();
         match types.find(&parts)?.kind {
-            Kind::Component(key) => Some(format!("__C{}", self.number(&key))),
+            Kind::Component(key) => Some(self.object(&key)),
             Kind::Builtin(_) => None,
         }
     }
@@ -328,7 +372,7 @@ impl<'p> Components<'p> {
         let (held, path) = types.alias(shape, alias)?;
         let kind = found(types, &held.typed)?;
         let object = match &kind {
-            Kind::Component(key) => format!("__C{}", self.number(key)),
+            Kind::Component(key) => self.object(key),
             Kind::Builtin(ty) => self.api.object_type(ty.0)?,
         };
         let [name] = path else {
@@ -347,17 +391,73 @@ impl<'p> Components<'p> {
     }
 
     /// The interfaces of every component reached, and of those reached
-    /// through them, line by line.
+    /// through them, line by line, with what the names said are.
     pub(super) fn interfaces(&self) -> Vec<String> {
         let mut lines = Vec::new();
-        let mut next = 0;
+        let (mut next, mut next_said) = (0, 0);
         loop {
-            let Some(key) = self.reached.borrow().get(next).cloned() else {
+            // Each may reach more of either.
+            let key = self.reached.borrow().get(next).cloned();
+            if let Some(key) = key {
+                self.interface(next, &key, &mut lines);
+                next += 1;
+                continue;
+            }
+            let said = self.said.borrow().get(next_said).copied();
+            let Some(number) = said else {
                 return lines;
             };
-            self.interface(next, &key, &mut lines);
-            next += 1;
+            let key = self.reached.borrow()[number].clone();
+            lines.push(self.said_as(number, &key));
+            next_said += 1;
         }
+    }
+
+    /// What the name of the component at `key` is: its enums and their keys,
+    /// those of what it is built on, and the object itself of a singleton.
+    fn said_as(&self, number: usize, key: &Key) -> String {
+        let front = &self.project.front;
+        let types = Types::new(front, &self.project.oracle, &key.file);
+        let empty = Shape::default();
+        let shape = front.shape(key).unwrap_or(&empty);
+        let mut enums: Vec<_> = shape.enums.iter().collect();
+        enums.sort_unstable_by_key(|(name, _)| *name);
+        let mut members: BTreeMap<&str, String> = BTreeMap::new();
+        for (name, keys) in enums {
+            let keys: Vec<String> = keys
+                .iter()
+                .map(|key| format!("readonly {}: number;", key.name))
+                .collect();
+            members.insert(name, format!("{{ {} }}", keys.join(" ")));
+        }
+        for key in shape.enums.values().flatten() {
+            members
+                .entry(&key.name)
+                .or_insert_with(|| "number".to_owned());
+        }
+        let members: Vec<String> = members
+            .into_iter()
+            .map(|(name, ty)| format!("readonly {name}: {ty};"))
+            .collect();
+        let mut line = format!("type __K{number} = {{ {} }}", members.join(" "));
+        match found(&types, &shape.root).filter(|base| !self.comes_back(key, base)) {
+            Some(Kind::Component(base)) => line += &format!(" & {}", self.value(&base)),
+            Some(Kind::Builtin(ty)) => {
+                if let Some((ty, name)) = self.nearest(ty.0)
+                    && self.api.has_namespace(ty)
+                {
+                    line += &format!(" & typeof {name}");
+                }
+            }
+            None => {}
+        }
+        let is_singleton = front
+            .summary(&key.file)
+            .is_some_and(|summary| summary.is_singleton);
+        if is_singleton && key.inline.is_none() {
+            line += &format!(" & {}", self.object(key));
+        }
+        line + ";"
     }
 
     fn interface(&self, number: usize, key: &Key, lines: &mut Vec<String>) {

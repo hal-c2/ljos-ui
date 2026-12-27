@@ -1,0 +1,12 @@
+// expect: accept
+// Shape: a handler that is a function writes the property its signal's
+// parameter is named after.
+// After examples/webrtc/Peer.ljos:36.
+import Ljos.Ui; import Ljos.Core
+Item {
+    id: root
+    property string label: ""
+    signal picked(label: string)
+    onPicked: (chosen) => { label = chosen }
+    Component.onCompleted: root.picked("one")
+}

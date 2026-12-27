@@ -9,22 +9,37 @@
 //! skipped, except on CI, which installs one (scripts/ci-tsc-install.sh):
 //! there a skip would pass what it is there to catch.
 
+use std::collections::HashSet;
+
 use ljos_compiler::ts::{self, Api, Checker, Layout, dts};
 
-/// The sets of modules a file of Ljós's API imports: each one alone with
-/// `Ljos.Ui`, which every file imports, and all of them.
-fn imports() -> Vec<Vec<&'static str>> {
-    let mut sets: Vec<Vec<&str>> = dts::MODULES
+/// The modules a file imports by their types' own names, the first of them
+/// the one a name is looked for in first, and those it has under an alias.
+type Imports = (Vec<&'static str>, Vec<&'static str>);
+
+/// The modules a file of Ljós's API imports: each of the prelude's alone
+/// with `Ljos.Ui`, which every file imports, and the three together. The
+/// others are read in two runs of TypeScript, not in one each: with all of
+/// Ljós's own at once every name is declared bare, and with all behind an
+/// alias every type is, those of one name too (`Button` of each style).
+fn imports() -> Vec<Imports> {
+    let own: Vec<&str> = qt_types::modules()
+        .into_iter()
+        .filter(|uri| uri.starts_with("Ljos."))
+        .collect();
+    let mut sets: Vec<Imports> = dts::MODULES
         .iter()
         .map(|uri| {
             let mut set = vec![dts::API];
             if *uri != dts::API {
                 set.push(*uri);
             }
-            set
+            (set, Vec::new())
         })
         .collect();
-    sets.push(dts::MODULES.to_vec());
+    sets.push((dts::MODULES.to_vec(), Vec::new()));
+    sets.push(([dts::MODULES, &own[..]].concat(), Vec::new()));
+    sets.push((dts::MODULES.to_vec(), qt_types::modules()));
     sets
 }
 
@@ -39,20 +54,26 @@ fn typescript_reads_the_declarations_of_each_import_without_an_error() {
         return;
     };
     let mut wrong = Vec::new();
-    for set in imports() {
-        let api = Api::of_all(&set).expect("Ljós's modules are in the table");
+    // Many imports have the same declarations, which are read once.
+    let mut read = HashSet::new();
+    for (seen, behind) in imports() {
+        let api = Api::of_modules(&seen, &behind).expect("the modules are in the table");
+        let declarations = api.declarations();
+        if !read.insert(declarations.clone()) {
+            continue;
+        }
         let dir = tempfile::Builder::new()
             .prefix("ljos-dts-")
             .tempdir()
             .expect("a directory");
-        std::fs::write(dir.path().join("ljos.d.ts"), api.declarations()).expect("written");
+        std::fs::write(dir.path().join("ljos.d.ts"), declarations).expect("written");
         std::fs::write(dir.path().join(ts::tsc::CORE_FILE), dts::core_module()).expect("written");
         let said = checker
             .check(dir.path(), &["ljos.d.ts".to_owned()], &Layout::default())
-            .unwrap_or_else(|e| panic!("TypeScript ran on {set:?}'s declarations: {e}"));
+            .unwrap_or_else(|e| panic!("TypeScript ran on {seen:?}'s declarations: {e}"));
         wrong.extend(said.iter().map(|s| {
             format!(
-                "{set:?}: {}:{}:{}: {} [{}]",
+                "{seen:?}: {}:{}:{}: {} [{}]",
                 s.file, s.line, s.column, s.message, s.code
             )
         }));
