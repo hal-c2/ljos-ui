@@ -334,6 +334,32 @@ fn a_handler_ahead_unrun_is_not_told_of_the_value_there_was() {
     g.check_invariants().unwrap();
 }
 
+/// With no batch to wait for, the binding and the handler run at once.
+#[test]
+fn a_handler_ahead_unrun_with_no_batch_open_is_told_before_the_call_returns() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 5).unwrap();
+    let b = g.property(r, 0).unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let ran = runs.clone();
+    g.bind(b, move |g| {
+        ran.set(ran.get() + 1);
+        g.get(a) * 2
+    })
+    .unwrap();
+    assert_eq!(runs.get(), 0);
+    let seen = log();
+    let s = seen.clone();
+    g.watch_ahead_unrun(r, b, move |_, v| s.borrow_mut().push((0, *v)))
+        .unwrap();
+    assert_eq!(runs.get(), 1);
+    assert_eq!(*seen.borrow(), vec![(0, 10)]);
+    g.set(a, 6);
+    assert_eq!(*seen.borrow(), vec![(0, 10), (0, 12)]);
+    g.check_invariants().unwrap();
+}
+
 /// A binding that has run is one like any other.
 #[test]
 fn a_handler_ahead_unrun_of_a_binding_that_ran_hears_of_changes_only() {
@@ -351,10 +377,42 @@ fn a_handler_ahead_unrun_of_a_binding_that_ran_hears_of_changes_only() {
     assert_eq!(*seen.borrow(), vec![(0, 12)]);
 }
 
-/// What is left half made between two batches: `set_frozen` lets the
-/// batch's own queue run, `freeze_at_once` keeps it for later.
+/// Connected while the change waits for its batch to end, a handler reads
+/// what the change reached as one connected before it does.
 #[test]
-fn a_scope_frozen_at_once_keeps_what_the_batch_has_queued() {
+fn a_handler_ahead_unrun_of_a_change_under_way_reads_the_rest_as_it_was() {
+    for late in [false, true] {
+        let g: Graph<i64> = Graph::new();
+        let r = g.root();
+        let a = g.property(r, 1).unwrap();
+        let b = g.binding(r, 0, move |g| g.get(a) * 2).unwrap();
+        let c = g.binding(r, 0, move |g| g.get(b) + 1).unwrap();
+        assert_eq!(g.get(c), 3);
+        let seen = log();
+        let connect = || {
+            let s = seen.clone();
+            g.watch_ahead_unrun(r, b, move |g, v| s.borrow_mut().push((*v, g.get(c))))
+                .unwrap();
+        };
+        if !late {
+            connect();
+        }
+        g.batch(|| {
+            g.set(a, 2);
+            if late {
+                connect();
+            }
+        });
+        assert_eq!(*seen.borrow(), vec![(4, 3)], "late: {late}");
+        assert_eq!(g.get(c), 5);
+        g.check_invariants().unwrap();
+    }
+}
+
+/// What is left half made between two batches: `set_frozen` lets the
+/// batch's own queue run, `set_parked` keeps it for later.
+#[test]
+fn a_parked_scope_keeps_what_the_batch_has_queued() {
     let g: Graph<i64> = Graph::new();
     let r = g.root();
     let half = g.create_scope(r).unwrap();
@@ -368,19 +426,54 @@ fn a_scope_frozen_at_once_keeps_what_the_batch_has_queued() {
             g.watch_ahead_unrun(half, b, move |_, v| s.borrow_mut().push((who, *v)))
                 .unwrap();
         }
-        g.freeze_at_once(half).unwrap();
+        g.set_parked(half, true).unwrap();
     });
     assert!(seen.borrow().is_empty());
     // Outside goes on.
     g.set(a, 6);
     assert!(seen.borrow().is_empty());
     g.batch(|| {
-        g.set_frozen(half, false).unwrap();
+        g.set_parked(half, false).unwrap();
         let s = seen.clone();
         g.watch_ahead_unrun(half, b, move |_, v| s.borrow_mut().push((3, *v)))
             .unwrap();
         assert!(seen.borrow().is_empty());
     });
     assert_eq!(*seen.borrow(), vec![(1, 12), (2, 12), (3, 12)]);
+    g.check_invariants().unwrap();
+}
+
+/// Who makes a scope parks it and who shows it freezes it: neither undoes
+/// what the other asked for.
+#[test]
+fn a_thaw_lets_nothing_parked_run_and_a_frozen_scope_stays_so_when_parked_no_more() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let half = g.create_scope(r).unwrap();
+    let a = g.property(r, 0).unwrap();
+    let seen = log();
+    let s = seen.clone();
+    g.watch(half, a, move |_, v| s.borrow_mut().push((0, *v)))
+        .unwrap();
+    g.set_parked(half, true).unwrap();
+    g.set(a, 1);
+    g.set_frozen(half, true).unwrap();
+    g.set_frozen(half, false).unwrap();
+    assert!(seen.borrow().is_empty(), "still parked");
+
+    g.set_frozen(half, true).unwrap();
+    g.batch(|| g.set_parked(half, false).unwrap());
+    assert!(seen.borrow().is_empty(), "still frozen");
+    g.set_frozen(half, false).unwrap();
+    assert_eq!(*seen.borrow(), vec![(0, 1)]);
+
+    // Under another parent too.
+    g.set_parked(half, true).unwrap();
+    let other = g.create_scope(r).unwrap();
+    g.reparent_scope(half, other).unwrap();
+    g.set(a, 2);
+    assert_eq!(*seen.borrow(), vec![(0, 1)]);
+    g.set_parked(half, false).unwrap();
+    assert_eq!(*seen.borrow(), vec![(0, 1), (0, 2)]);
     g.check_invariants().unwrap();
 }

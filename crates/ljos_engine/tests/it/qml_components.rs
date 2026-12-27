@@ -1601,9 +1601,18 @@ const TOLD: [&str; 13] = [
 fn in_slices(
     n: usize,
     eager: bool,
-    between: impl Fn(&support::Harness, ObjectId),
+    between: impl Fn(&support::Harness, ObjectId, &CreationHandle),
 ) -> (Vec<String>, usize) {
-    let h = three_files();
+    in_slices_of(&three_files(), n, eager, between)
+}
+
+/// [`in_slices`] of the files of `h`.
+fn in_slices_of(
+    h: &support::Harness,
+    n: usize,
+    eager: bool,
+    between: impl Fn(&support::Harness, ObjectId, &CreationHandle),
+) -> (Vec<String>, usize) {
     h.engine.set_eager_bindings(eager);
     let root = h
         .engine
@@ -1620,11 +1629,12 @@ fn in_slices(
     while matches!(job.step(&on_the(n)), ljos_runtime::JobPoll::Yield) {
         pauses += 1;
         assert!(pauses < 1000, "the job never ends");
-        between(&h, root);
+        between(h, root, &handle);
         said.extend(h.log());
     }
     said.extend(h.log());
-    assert!(handle.result().expect("told").is_ok());
+    let end = handle.result().expect("told");
+    assert_eq!(end.is_err(), handle.is_cancelled(), "{end:?}");
     (said, pauses)
 }
 
@@ -1633,16 +1643,24 @@ fn in_slices(
 #[test]
 fn change_handlers_hear_the_same_wherever_a_creation_pauses() {
     for eager in [false, true] {
-        let (mut at_once, pauses) = in_slices(usize::MAX, eager, |_, _| {});
+        let (mut at_once, pauses) = in_slices(usize::MAX, eager, |_, _, _| {});
         assert_eq!(pauses, 0);
         let mut told = TOLD.map(String::from).to_vec();
         for n in 1.. {
-            let (said, pauses) = in_slices(n, eager, |_, _| {});
+            let (said, pauses) = in_slices(n, eager, |_, _, _| {});
             assert_eq!(said, at_once, "stopping at {n}, eager: {eager}");
             if pauses == 0 {
                 assert!(n > 5, "{n}");
                 break;
             }
+        }
+        // The component's file first, then outward.
+        for what in [" many", " value", " other", " complete"] {
+            let of = |all: &[String]| -> Vec<String> {
+                let about = all.iter().filter(|s| s.contains(what));
+                about.cloned().collect()
+            };
+            assert_eq!(of(&at_once), of(&told), "eager: {eager}");
         }
         // Which property is first is the bindings' order, not this test's.
         at_once.sort();
@@ -1657,7 +1675,8 @@ fn change_handlers_hear_the_same_wherever_a_creation_pauses() {
 fn every_file_hears_of_a_change_in_a_pause() {
     for eager in [false, true] {
         for n in 1.. {
-            let (said, pauses) = in_slices(n, eager, |h, root| h.set(root, "src", Value::from(8)));
+            let (said, pauses) =
+                in_slices(n, eager, |h, root, _| h.set(root, "src", Value::from(8)));
             if pauses == 0 {
                 break;
             }
@@ -1674,6 +1693,93 @@ fn every_file_hears_of_a_change_in_a_pause() {
             );
             assert_eq!(heard("used"), panel, "{n}: {said:?}");
             assert_eq!(heard("main"), panel, "{n}: {said:?}");
+        }
+    }
+}
+
+/// A host freezes and thaws what it has of an object that is being made.
+fn freeze_and_thaw(h: &support::Harness, handle: &CreationHandle) {
+    if let Some(half) = handle.half_made() {
+        h.engine.set_frozen(half, true).unwrap();
+        h.engine.set_frozen(half, false).unwrap();
+    }
+}
+
+/// What a creation holds back in a pause is not the host's to let go.
+#[test]
+fn a_thaw_in_a_pause_tells_no_change_handler() {
+    for eager in [false, true] {
+        let (at_once, _) = in_slices(usize::MAX, eager, |_, _, _| {});
+        for n in 1.. {
+            let (said, pauses) = in_slices(n, eager, |h, _, handle| freeze_and_thaw(h, handle));
+            assert_eq!(said, at_once, "stopping at {n}, eager: {eager}");
+            if pauses == 0 {
+                break;
+            }
+        }
+        // Nor where the creation is then called off.
+        for last in 1.. {
+            let pause = Cell::new(0);
+            let (said, pauses) = in_slices(1, eager, |h, _, handle| {
+                freeze_and_thaw(h, handle);
+                pause.set(pause.get() + 1);
+                if pause.get() == last {
+                    handle.cancel();
+                }
+            });
+            assert!(at_once.starts_with(&said), "pause {last}: {said:?}");
+            if pauses < last {
+                break;
+            }
+        }
+    }
+}
+
+/// One the host froze in a pause, and left so, is frozen when it is made:
+/// its change handlers wait for the thaw.
+#[test]
+fn what_is_frozen_in_a_pause_stays_frozen_once_it_is_made() {
+    let mut told = TOLD.map(String::from).to_vec();
+    told.sort();
+    for eager in [false, true] {
+        for n in 1.. {
+            let h = three_files();
+            let frozen = Cell::new(None);
+            // What was said before it froze: later than the first, a pause
+            // may come when the handlers have run.
+            let before = std::cell::RefCell::new(Vec::new());
+            let (said, pauses) = in_slices_of(&h, n, eager, |h, _, handle| {
+                if frozen.get().is_none()
+                    && let Some(half) = handle.half_made()
+                {
+                    before.borrow_mut().extend(h.log());
+                    h.engine.set_frozen(half, true).unwrap();
+                    frozen.set(Some(half));
+                }
+            });
+            if pauses == 0 {
+                break;
+            }
+            let Some(half) = frozen.get() else {
+                assert!(n > 1, "each step pauses, so one with the root made");
+                continue;
+            };
+            // Completion is no change, and is told all the same.
+            assert!(
+                said.iter().all(|s| s.ends_with(" complete")),
+                "stopping at {n}, eager: {eager}: {said:?}"
+            );
+            assert!(h.engine.is_frozen(half));
+            h.engine.set_frozen(half, false).unwrap();
+            let thawed = h.log();
+            if n == 1 {
+                assert_eq!(thawed.len(), 10, "eager: {eager}: {thawed:?}");
+            }
+            let mut all = before.into_inner();
+            all.extend(said);
+            all.extend(thawed);
+            all.sort();
+            assert_eq!(all, told, "stopping at {n}, eager: {eager}");
         }
     }
 }
