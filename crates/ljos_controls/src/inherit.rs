@@ -78,8 +78,8 @@ use std::sync::{Arc, OnceLock};
 
 use ljos_a11y::ColorScheme;
 use ljos_engine::{
-    Color, Engine, EngineError, Font, LjosType, NodeId, ObjectId, PropIndex, Provenance, Reset,
-    Value, WriteKind,
+    Color, Engine, EngineError, Font, NodeId, ObjectId, PropIndex, Provenance, Reset, Value,
+    WriteKind,
 };
 use ljos_quick::{Item, Text, TextEditor};
 
@@ -464,21 +464,21 @@ fn move_epoch(engine: &Engine, which: Which) {
 /// What kind of font-and-palette object `obj` is, if any.
 pub(crate) fn kind_of(engine: &Engine, obj: ObjectId) -> Option<Kind> {
     let meta = engine.meta_of(obj)?;
-    if meta.inherits(Popup::static_meta()) {
+    if meta.is::<Popup>() {
         Some(Kind::Popup)
-    } else if meta.inherits(Control::static_meta()) {
+    } else if meta.is::<Control>() {
         Some(Kind::Control)
-    } else if meta.inherits(Label::static_meta()) {
+    } else if meta.is::<Label>() {
         Some(Kind::Label)
-    } else if meta.inherits(TextField::static_meta()) {
+    } else if meta.is::<TextField>() {
         Some(Kind::TextField)
-    } else if meta.inherits(TextArea::static_meta()) {
+    } else if meta.is::<TextArea>() {
         Some(Kind::TextArea)
-    } else if meta.inherits(ApplicationWindow::static_meta()) {
+    } else if meta.is::<ApplicationWindow>() {
         Some(Kind::ApplicationWindow)
-    } else if meta.inherits(Window::static_meta()) {
+    } else if meta.is::<Window>() {
         Some(Kind::Window)
-    } else if meta.inherits(Item::static_meta()) {
+    } else if meta.is::<Item>() {
         Some(Kind::Item)
     } else {
         None
@@ -505,26 +505,13 @@ fn locale_prop(kind: Kind) -> Option<PropIndex> {
     }
 }
 
+/// The properties of the palette's roles. A popup is no item and has a
+/// `palette` of its own; the others', a window's too, is the one of the
+/// item they are built on.
 fn roles_of(kind: Kind) -> &'static [PropIndex; ROLE_COUNT] {
-    static CONTROL: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    static LABEL: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    static WINDOW: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    static TEXT_FIELD: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    static TEXT_AREA: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    static ITEM: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    static POPUP: OnceLock<[PropIndex; ROLE_COUNT]> = OnceLock::new();
-    match kind {
-        Kind::Control => CONTROL.get_or_init(|| role_props(Control::static_meta())),
-        Kind::Label => LABEL.get_or_init(|| role_props(Label::static_meta())),
-        Kind::TextField => TEXT_FIELD.get_or_init(|| role_props(TextField::static_meta())),
-        Kind::TextArea => TEXT_AREA.get_or_init(|| role_props(TextArea::static_meta())),
-        Kind::Item => ITEM.get_or_init(|| role_props(Item::static_meta())),
-        Kind::Popup => POPUP.get_or_init(|| role_props(Popup::static_meta())),
-        // An ApplicationWindow's palette is its Window part's, which is its Item part's.
-        Kind::Window | Kind::ApplicationWindow => {
-            WINDOW.get_or_init(|| role_props(Window::static_meta()))
-        }
-    }
+    static ITEM: [PropIndex; ROLE_COUNT] = role_props(Item::PALETTE);
+    static POPUP: [PropIndex; ROLE_COUNT] = role_props(Popup::PALETTE);
+    if kind == Kind::Popup { &POPUP } else { &ITEM }
 }
 
 /// The groups of a palette, as in [`ljos_quick::palette::GROUPS`].
@@ -540,24 +527,9 @@ const SLOTS: usize = 4 * ROLE_COUNT;
 
 /// The properties of each group's roles, as [`roles_of`].
 fn groups_of(kind: Kind) -> &'static [[PropIndex; ROLE_COUNT]; 3] {
-    static CONTROL: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    static LABEL: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    static WINDOW: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    static TEXT_FIELD: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    static TEXT_AREA: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    static ITEM: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    static POPUP: OnceLock<[[PropIndex; ROLE_COUNT]; 3]> = OnceLock::new();
-    match kind {
-        Kind::Control => CONTROL.get_or_init(|| group_props(Control::static_meta())),
-        Kind::Label => LABEL.get_or_init(|| group_props(Label::static_meta())),
-        Kind::TextField => TEXT_FIELD.get_or_init(|| group_props(TextField::static_meta())),
-        Kind::TextArea => TEXT_AREA.get_or_init(|| group_props(TextArea::static_meta())),
-        Kind::Item => ITEM.get_or_init(|| group_props(Item::static_meta())),
-        Kind::Popup => POPUP.get_or_init(|| group_props(Popup::static_meta())),
-        Kind::Window | Kind::ApplicationWindow => {
-            WINDOW.get_or_init(|| group_props(Window::static_meta()))
-        }
-    }
+    static ITEM: [[PropIndex; ROLE_COUNT]; 3] = group_props(Item::PALETTE);
+    static POPUP: [[PropIndex; ROLE_COUNT]; 3] = group_props(Popup::PALETTE);
+    if kind == Kind::Popup { &POPUP } else { &ITEM }
 }
 
 /// The group whose colours `obj` reads now (tracked): the disabled one
@@ -604,17 +576,10 @@ fn author_colour(
 /// Each slot's property on an object of kind `kind`: role `i` of slot
 /// `s` is at `s * ROLE_COUNT + i`.
 fn slots_of(kind: Kind) -> &'static [PropIndex; SLOTS] {
-    static SLOTS_OF: [OnceLock<[PropIndex; SLOTS]>; 7] = [const { OnceLock::new() }; 7];
-    let at = match kind {
-        Kind::Control => 0,
-        Kind::Label => 1,
-        Kind::TextField => 2,
-        Kind::TextArea => 3,
-        Kind::Item => 4,
-        Kind::Window | Kind::ApplicationWindow => 5,
-        Kind::Popup => 6,
-    };
-    SLOTS_OF[at].get_or_init(|| {
+    static ITEM: OnceLock<[PropIndex; SLOTS]> = OnceLock::new();
+    static POPUP: OnceLock<[PropIndex; SLOTS]> = OnceLock::new();
+    let slots = if kind == Kind::Popup { &POPUP } else { &ITEM };
+    slots.get_or_init(|| {
         std::array::from_fn(|at| match at / ROLE_COUNT {
             0 => roles_of(kind)[at],
             g => groups_of(kind)[g - 1][at % ROLE_COUNT],
@@ -1803,7 +1768,36 @@ fn take_role_back(engine: &Engine, obj: ObjectId, prop: PropIndex) -> Result<(),
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ljos_quick::palette::{FUSION_ROLES, LJOS_ROLES};
+    use ljos_engine::LjosType as _;
+    use ljos_quick::palette::{FUSION_ROLES, GROUPS, LJOS_ROLES};
+
+    #[test]
+    fn each_kind_has_its_colours_where_its_type_does() {
+        for (kind, meta) in [
+            (Kind::Control, Control::static_meta()),
+            (Kind::Label, Label::static_meta()),
+            (Kind::TextField, TextField::static_meta()),
+            (Kind::TextArea, TextArea::static_meta()),
+            (Kind::Window, Window::static_meta()),
+            (Kind::ApplicationWindow, ApplicationWindow::static_meta()),
+            (Kind::Popup, Popup::static_meta()),
+            (Kind::Item, Item::static_meta()),
+        ] {
+            let at = |path: String| meta.property_index(&path).expect("the type has the colour");
+            for (i, role) in ROLES.iter().enumerate() {
+                let role = role.name;
+                assert_eq!(
+                    at(format!("palette.{role}")),
+                    roles_of(kind)[i],
+                    "{kind:?}.{role}"
+                );
+                for (g, group) in GROUPS.iter().enumerate() {
+                    let found = at(format!("palette.{group}.{role}"));
+                    assert_eq!(found, groups_of(kind)[g][i], "{kind:?}.{group}.{role}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn only_an_enabled_accent_is_the_systems() {

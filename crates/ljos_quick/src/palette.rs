@@ -32,8 +32,8 @@ use std::cell::Cell;
 use std::sync::OnceLock;
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LjosObject, MetaObject, ObjectFlags, ObjectId, PropIndex,
-    Reset, ResetApply, ResetValue, Value,
+    Color, Cx, Engine, EngineError, LjosObject, ObjectFlags, ObjectId, Prop, PropIndex, Reset,
+    ResetApply, ResetValue, Value,
 };
 
 /// `palette.button = undefined`: as the controls say ([`set_role_reset`]),
@@ -610,27 +610,39 @@ fn group_of(look: Look, enabled: bool) -> ColorGroup {
     }
 }
 
-/// The properties of the roles on a type that has a `palette` group, in
-/// [`ROLES`]' order.
-pub fn role_props(meta: &MetaObject) -> [PropIndex; ROLE_COUNT] {
-    std::array::from_fn(|i| {
-        meta.property_index(&format!("palette.{}", ROLES[i].name))
-            .expect("the type has a palette group")
-    })
+/// The [`ROLES`]' properties, in their order, from the first one's.
+const fn roles_from(first: u32) -> [PropIndex; ROLE_COUNT] {
+    let mut props = [PropIndex(first); ROLE_COUNT];
+    let mut i = 0;
+    while i < ROLE_COUNT {
+        props[i] = PropIndex(first + i as u32);
+        i += 1;
+    }
+    props
+}
+
+/// The properties of the roles in a type's `palette` group (`Item::PALETTE`),
+/// in [`ROLES`]' order. Worked out from the handle: looking the names up in
+/// the type's description would link the type.
+pub const fn role_props(palette: Prop<Palette>) -> [PropIndex; ROLE_COUNT] {
+    roles_from(palette.index.0 + 1 + Palette::ACCENT.index.0)
 }
 
 /// A palette's colour groups, in the order of their properties.
 pub const GROUPS: [&str; 3] = ["active", "inactive", "disabled"];
 
-/// The properties of each group's roles on a type that has a `palette`
-/// group: [`GROUPS`] by [`ROLES`].
-pub fn group_props(meta: &MetaObject) -> [[PropIndex; ROLE_COUNT]; 3] {
-    std::array::from_fn(|g| {
-        std::array::from_fn(|i| {
-            meta.property_index(&format!("palette.{}.{}", GROUPS[g], ROLES[i].name))
-                .expect("the type has a palette group")
-        })
-    })
+/// The properties of each group's roles in a type's `palette` group:
+/// [`GROUPS`] by [`ROLES`].
+pub const fn group_props(palette: Prop<Palette>) -> [[PropIndex; ROLE_COUNT]; 3] {
+    const fn within(palette: Prop<Palette>, group: Prop<ColorGroup>) -> [PropIndex; ROLE_COUNT] {
+        let group = palette.index.0 + 1 + group.index.0;
+        roles_from(group + 1 + ColorGroup::ACCENT.index.0)
+    }
+    [
+        within(palette, Palette::ACTIVE),
+        within(palette, Palette::INACTIVE),
+        within(palette, Palette::DISABLED),
+    ]
 }
 
 #[cfg(test)]
@@ -644,6 +656,22 @@ mod tests {
         for (i, role) in ROLES.iter().enumerate() {
             let p = meta.property_index(role.name);
             assert_eq!(p.map(|p| p.0 as usize), Some(i), "{}", role.name);
+        }
+    }
+
+    #[test]
+    fn the_roles_are_where_the_type_has_them() {
+        let meta = crate::Item::static_meta();
+        let roles = role_props(crate::Item::PALETTE);
+        let groups = group_props(crate::Item::PALETTE);
+        for (i, role) in ROLES.iter().enumerate() {
+            let name = role.name;
+            let at = |path: String| meta.property_index(&path);
+            assert_eq!(at(format!("palette.{name}")), Some(roles[i]), "{name}");
+            for (g, group) in GROUPS.iter().enumerate() {
+                let path = format!("palette.{group}.{name}");
+                assert_eq!(at(path), Some(groups[g][i]), "{group}.{name}");
+            }
         }
     }
 }
