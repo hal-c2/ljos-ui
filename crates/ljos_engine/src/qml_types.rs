@@ -60,6 +60,11 @@ pub(crate) struct QmlTypes {
 }
 
 impl QmlTypes {
+    /// Whether a library has the file `key`.
+    pub(crate) fn has(&self, key: &str) -> bool {
+        self.sources.iter().any(|source| source.contains(key))
+    }
+
     /// The library files loaded.
     pub(crate) fn loaded(&self) -> impl Iterator<Item = &Rc<LoadedFile>> {
         self.files.values()
@@ -116,10 +121,7 @@ impl Engine {
         version: Version,
         key: &str,
     ) -> Result<(), EngineError> {
-        let known = {
-            let l = self.inner.loader.borrow();
-            l.qml_types.sources.iter().any(|s| s.contains(key))
-        };
+        let known = self.inner.loader.borrow().qml_types.has(key);
         if !known {
             return Err(EngineError::Load(format!(
                 "{key}: no component library has it"

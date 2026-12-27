@@ -425,10 +425,15 @@ fn a_component_read_off_an_object_is_reached() {
     for read in [
         "parent.Panel",
         "parent[\"Panel\"]",
-        "[\"Panel\"].map(k => parent[k])",
+        "[\"Panel\"].map(k => ({})[k])",
     ] {
         assert_eq!(files(read), set(&["Main.qml", "Panel.qml"]), "{read}");
     }
+    // A key read off an object may be any name in scope, so all are kept.
+    assert_eq!(
+        files("[\"Panel\"].map(k => parent[k])"),
+        set(&["Main.qml", "Other.qml", "Panel.qml"])
+    );
     // A text is a text where nothing reads by a key.
     assert_eq!(files("\"Panel\""), set(&["Main.qml"]));
 }

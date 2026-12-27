@@ -150,8 +150,11 @@ pub struct CompiledFile {
     /// holds, so a component of the project's is found here alone. Empty in
     /// a file of Ljós's API, whose objects give no types.
     ///
-    /// These are the names the file's scripts write: one put together as
-    /// the program runs is not among them.
+    /// These are the names the file's scripts write, and where one reads an
+    /// `id`, `this` or a property of an object type by a key it works out
+    /// (`item[key]`), all the project's types in scope. A key that reads
+    /// anything else (a `var`, a parameter) adds none: a name put together
+    /// as the program runs is not found off that, and the engine warns.
     pub named: List<NamedType>,
     /// What the file's `///` comments say (docs/DIALECT.md §4.26), for the
     /// tools: the engine never reads it, and a build may drop it

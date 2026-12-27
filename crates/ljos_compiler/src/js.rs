@@ -493,6 +493,17 @@ pub(crate) struct Spelled {
     pub text: BTreeSet<String>,
     /// The script reads members by keys it works out (`item[key]`).
     pub by_key: bool,
+    /// What it reads so is `this`, or a name found to be an object's: the
+    /// key may be the name of any type in scope.
+    pub objects: bool,
+    /// The names, declared nowhere in the script, whose members it reads by
+    /// such a key, each with where it starts: `item` of `item[key]`. Whoever
+    /// knows what is in scope there turns them into
+    /// [`objects`](Self::objects).
+    pub keyed: Vec<(String, u32)>,
+    /// The members whose own members it reads by such a key: `Kit` of
+    /// `item.Kit[key]`.
+    pub keyed_members: BTreeSet<String>,
 }
 
 impl Spelled {
@@ -500,6 +511,8 @@ impl Spelled {
         self.read.extend(other.read);
         self.text.extend(other.text);
         self.by_key |= other.by_key;
+        self.objects |= other.objects;
+        self.keyed_members.extend(other.keyed_members);
     }
 
     pub fn has(&self, name: &str) -> bool {
@@ -958,6 +971,11 @@ pub(crate) fn constant_key<'b>(key: &'b Expression<'_>) -> Option<&'b str> {
         }
         _ => None,
     }
+}
+
+/// Whether the script works the key of a pattern out: `{ [key]: found }`.
+fn is_worked_out(key: &PropertyKey<'_>) -> bool {
+    key.is_computed() && key_name(key).is_none()
 }
 
 /// `other["Layout"]`: a key written out that may name a type, as
@@ -1770,6 +1788,32 @@ impl Reader<'_, '_> {
         }
     }
 
+    /// A script reads a member of `object` by a key it works out.
+    fn keys(&mut self, object: &Expression<'_>) {
+        let object = object.get_inner_expression();
+        let member = match object {
+            Expression::ThisExpression(_) => {
+                self.analysis.spelled.objects = true;
+                return;
+            }
+            Expression::Identifier(id) => {
+                if free_in(self.scoping, id) && id.span.start >= self.offset {
+                    let start = id.span.start - self.offset;
+                    let keyed = (id.name.to_string(), start);
+                    self.analysis.spelled.keyed.push(keyed);
+                }
+                return;
+            }
+            Expression::StaticMemberExpression(it) => Some(it.property.name.as_str()),
+            Expression::ComputedMemberExpression(it) => constant_key(&it.expression),
+            _ => None,
+        };
+        if let Some(member) = member.filter(|member| is_type_name(member)) {
+            let members = &mut self.analysis.spelled.keyed_members;
+            members.insert(member.to_owned());
+        }
+    }
+
     /// A pattern takes the member `key` names.
     fn takes(&mut self, key: &PropertyKey<'_>) {
         match key_name(key) {
@@ -1938,6 +1982,13 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             let constant = (it.kind == VariableDeclarationKind::Const)
                 .then(|| self.local(Span::new(it.span.start, it.span.start + 5)));
             for d in &it.declarations {
+                // `const { [key]: found } = item`.
+                if let BindingPattern::ObjectPattern(pattern) = &d.id
+                    && let Some(init) = &d.init
+                    && pattern.properties.iter().any(|p| is_worked_out(&p.key))
+                {
+                    self.keys(init);
+                }
                 let BindingPattern::BindingIdentifier(id) = &d.id else {
                     continue;
                 };
@@ -2023,7 +2074,13 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         match constant_key(&it.expression) {
             Some(name) => self.spells(&it.object, name),
             None if matches!(it.expression, Expression::NumericLiteral(_)) => {}
-            None => self.analysis.spelled.by_key = true,
+            None => {
+                self.analysis.spelled.by_key = true;
+                // A type is no more written over than called.
+                if !self.not_values.contains(&it.span) {
+                    self.keys(&it.object);
+                }
+            }
         }
         if let Some(named) = self.named_element(it) {
             self.member(named);
@@ -2181,6 +2238,17 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             self.message_site(&it.callee, it.span, message);
         }
         self.not_values.push(it.callee.span());
+        // `Reflect.get(item, key)`.
+        if let Expression::StaticMemberExpression(callee) = &it.callee
+            && callee.property.name == "get"
+            && matches!(&callee.object, Expression::Identifier(id)
+                if id.name == "Reflect" && free_in(scoping, id))
+            && let [object, key, ..] = it.arguments.as_slice()
+            && let Some(object) = object.as_expression()
+            && key.as_expression().and_then(constant_key).is_none()
+        {
+            self.keys(object);
+        }
         if let Some((callee, args)) = call_args(it)
             && let Expression::Identifier(id) = &it.callee
             && it.span.start >= self.offset

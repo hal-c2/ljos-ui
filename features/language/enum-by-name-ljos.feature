@@ -241,6 +241,93 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       And the packed application runs
       Then the packed application's errors mention "debug: read 4 0"
 
+    Scenario: A component no text of the program names is kept where a key reads an object
+      Given the file "Plain.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Calm, Loud = 5 } }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          Timer {
+            interval: 10; running: true
+            onTriggered: {
+              console.log("read", root[["Pl", "ain"].join("")].Loud)
+              Qt.quit()
+            }
+          }
+        }
+        """
+      When the project is packed shaken
+      And the packed application runs
+      Then the packed application's errors mention "debug: read 5"
+
+  # Qt gives the component here too. Keeping every component a file can name
+  # for each `map[key]` of a script would undo what shaking a build does, so
+  # the program is told instead, in every build that has the component.
+  Rule: A component read by a name worked out, off what is not known to be an object, is told of
+
+    Background:
+      Given the file "Plain.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Calm, Loud = 5 } }
+        """
+
+    Scenario Outline: Off <what>
+      Given the file "parts/Inner.qml":
+        """qml
+        import QtQuick
+        Item {}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "parts" as P
+        Item {
+          objectName: "root"
+          property var held: first
+          property var found: []
+          function name(parts) { return parts.join("") }
+          function off(object) { return object[name([<parts>])] }
+          function look() { found = [typeof <read>, typeof <read>] }
+          Item { id: first }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "found" of "root" is ["undefined", "undefined"]
+      And the log has a warning matching ".<name>. is read by a name worked out as the program runs"
+
+      Examples:
+        | what                         | parts        | read                         | name  |
+        | a var                        | "Pl", "ain"  | held[name(["Pl", "ain"])]    | Plain |
+        | a parameter                  | "Pl", "ain"  | off(first)                   | Plain |
+        | an import's name in a var    | "In", "ner"  | off(first.P)                 | Inner |
+
+    Scenario: A name written out somewhere in the file is read, and data is not told of
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          objectName: "root"
+          property var names: ["Plain"]
+          property var map: ({ Rows: 3 })
+          property var held: first
+          property var read: []
+          function look() {
+            read = [held[names[0]].Loud, map[["Ro", "ws"].join("")], typeof map[["Pl", "ain"].join("")],
+                    typeof held[["No", "where"].join("")]]
+          }
+          Item { id: first }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "read" of "root" is [5, 3, "undefined", "undefined"]
+      And the log has no warnings
+
   Rule: ljos check reads a name written out in brackets as the dotted member
 
     Scenario: A key a type has is the type its dotted member is

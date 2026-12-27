@@ -518,6 +518,14 @@ The rest is in `git log`.
   in a build with Qt's type table and warned of in one without, naming the
   type that attaches it (`Layout.fillWidth`). A type written in QML still
   attaches what the type it is made from does.
+- `item[name]` gives a component or a singleton of the project's by a name
+  put together as the program runs, as on Qt, also where no text of the file
+  spells it: one of the file's directory, of a directory or a module it
+  imports, behind an import's name, or an inline one. `item` has to be an
+  object as far as the file says (an `id`, `this`, `parent`, a property of an
+  object type), and a build cut down to what the program uses keeps what such
+  a file can name. Read off a `var` or a parameter the name is still
+  undefined, and a warning now says so where the program has the component.
 - A module registered with an empty list of types
   (`Engine::register_module`) is there to be imported. It registered nothing
   before, so a module that only brings another's types

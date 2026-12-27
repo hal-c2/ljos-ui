@@ -12,6 +12,7 @@
 
 use alloc::format;
 use alloc::rc::{Rc, Weak};
+use alloc::string::String;
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -21,7 +22,7 @@ use ljos_js::{JsRef, JsValue, Scope, rquickjs};
 
 use super::Instance;
 use crate::atom::Atom;
-use crate::collections::FxHashMap;
+use crate::collections::{FxHashMap, FxHashSet};
 use crate::engine::Engine;
 use crate::ids::{ContextId, ObjectId};
 use crate::js::WrittenIn;
@@ -39,6 +40,9 @@ pub(crate) struct NamedTypes {
     /// The type that attached an object, by the key the object is kept
     /// under.
     attachers: RefCell<FxHashMap<AttachedTypeId, MetaRef>>,
+    /// The components [`Engine::tell_unlisted`] warned of, by the file that
+    /// read each.
+    told: RefCell<FxHashSet<(String, String)>>,
 }
 
 impl NamedTypes {
@@ -376,7 +380,9 @@ impl Engine {
     /// Qt gives a `.qml` file any type it imports. The running program has
     /// the native ones by their names. It has no list of what a directory
     /// or a module of the project's holds, so of those it finds what the
-    /// compiler wrote down ([`CompiledFile::named`](ljos_ir::CompiledFile)).
+    /// compiler wrote down ([`CompiledFile::named`](ljos_ir::CompiledFile)):
+    /// the names the file spells, and all of them where it saw an object
+    /// read by a key. [`Engine::tell_unlisted`] warns of one it did not see.
     /// In a file of Ljós's API a type is read by the name it is imported
     /// by, and only a singleton no table lists is looked for.
     pub(super) fn unlisted_js(
@@ -483,7 +489,13 @@ impl Engine {
                     .filter(|file| Arc::ptr_eq(&file.ir, &ir))
                     .or_else(|| self.file_at(&url).filter(|_| is_file));
                 match file {
-                    Some(file) => self.in_scope_js(s, &file, &url, obj, name),
+                    Some(file) => {
+                        let found = self.in_scope_js(s, &file, &url, obj, name);
+                        if found.is_none() {
+                            self.tell_unlisted(&file, None, name);
+                        }
+                        found
+                    }
                     None => {
                         let meta = self.selected_native(&ir, None, name)?;
                         let attached = self.attached_by_type(obj, &meta)?;
@@ -498,7 +510,11 @@ impl Engine {
                 let running =
                     running().filter(|file| files.iter().any(|other| Rc::ptr_eq(other, file)));
                 if let Some(file) = running {
-                    return self.in_scope_js(s, &file, &url, obj, name);
+                    let found = self.in_scope_js(s, &file, &url, obj, name);
+                    if found.is_none() {
+                        self.tell_unlisted(&file, None, name);
+                    }
+                    return found;
                 }
                 files
                     .iter()
@@ -519,6 +535,72 @@ impl Engine {
             && file(self.context_of(obj))
                 .zip(file(self.calling_context()))
                 .is_some_and(|(own, running)| Rc::ptr_eq(&own, &running))
+    }
+
+    /// Warns, once, that a script of `file` read `name` (behind the import
+    /// name `alias`) and got nothing, where Qt gives the component of the
+    /// name: the program has its file, in the directory of `file` or in one
+    /// that `file` imports, but the compiler did not see it read
+    /// ([`CompiledFile::named`](ljos_ir::CompiledFile)).
+    ///
+    /// The component is not given all the same: a build cut down to what
+    /// the program uses leaves its file out, and there it would be missing
+    /// without a word.
+    fn tell_unlisted(&self, file: &LoadedFile, alias: Option<&str>, name: &str) {
+        let is_type_name = name.starts_with(char::is_uppercase)
+            && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+        if !is_type_name || file.is_ljos_ui() {
+            return;
+        }
+        let listed = match alias {
+            Some(alias) => file.ir.named_type(&format!("{alias}.{name}")),
+            None => file.ir.named_type(name),
+        };
+        // One that is listed did not load, which was told.
+        if listed.is_some() {
+            return;
+        }
+        let own = file.key.rsplit_once('/').map_or("", |(dir, _)| dir);
+        let imports = file.ir.imports.iter();
+        let imported = imports.filter_map(|import| match &import.source {
+            ImportSource::Path(path)
+                if import.alias.as_deref() == alias
+                    && !ljos_ir::is_script_path(path)
+                    && !ljos_ir::is_shader_path(path) =>
+            {
+                directory_at(own, path)
+            }
+            _ => None,
+        });
+        let own = alias.is_none().then(|| String::from(own));
+        let found = own.into_iter().chain(imported).find_map(|dir| {
+            let key = match dir.as_str() {
+                "" => String::from(name),
+                dir => format!("{dir}/{name}"),
+            };
+            // Qt 6.12.1: a file's own name is not in its scope.
+            let is_there = key != file.key
+                && (self.has_component(&key) || self.has_component(&format!("{key}.ui")));
+            is_there.then_some(key)
+        });
+        let Some(key) = found else { return };
+        let named = self.extension::<NamedTypes>();
+        if !named.told.borrow_mut().insert((file.key.clone(), key)) {
+            return;
+        }
+        self.warn(format!(
+            "{}: \"{name}\" is read by a name worked out as the program runs, off what the \
+             compiler does not know to be an object, so it is undefined and not the component \
+             {name}: write the name out somewhere in the file, or read it off an id",
+            file.url
+        ));
+    }
+
+    /// Whether the program or a library of its has the file `key`.
+    fn has_component(&self, key: &str) -> bool {
+        let source = self.inner.loader.borrow().source.clone();
+        source.is_some_and(|source| source.contains(key))
+            || self.inner.loader.borrow().qml_types.has(key)
     }
 
     /// What `name` is in `file` to a script at `url` that reads it off
@@ -609,12 +691,36 @@ impl Engine {
         let found = match self.type_in(table, name) {
             Some((file, types, at)) => self.listed_js(s, &file, &types[at], reader),
             None => self.import_of(table).and_then(|(file, alias)| {
-                self.import_member_js(s, &file, &file.url, Some(&alias), name)
-                    .or_else(|| self.unlisted_js(s, &file, &format!("{alias}.{name}"), reader))
+                let found = self
+                    .import_member_js(s, &file, &file.url, Some(&alias), name)
+                    .or_else(|| self.unlisted_js(s, &file, &format!("{alias}.{name}"), reader));
+                if found.is_none() {
+                    self.tell_unlisted(&file, Some(&alias), name);
+                }
+                found
             }),
         };
         found.unwrap_or(JsValue::Undefined)
     }
+}
+
+/// The directory `path` names in a file of the directory `dir`, both as
+/// the keys of files have them. `None` for an address, which no key is under.
+fn directory_at(dir: &str, path: &str) -> Option<String> {
+    if path.starts_with('/') || path.contains(':') {
+        return None;
+    }
+    let mut parts: Vec<&str> = dir.split('/').filter(|part| !part.is_empty()).collect();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 /// Whether a type has keys that the type it attaches by does not.

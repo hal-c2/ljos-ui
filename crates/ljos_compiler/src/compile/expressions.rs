@@ -22,6 +22,7 @@ use crate::{
     Code, Diagnostic,
     attached::{Attached, YIELDS_IN_CHAIN, attached_edits},
     js::{self, Form},
+    oracle::Held,
 };
 
 /// How many aliases, and components built on one another, are followed
@@ -522,7 +523,20 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         given_objects: &[bool],
         mut analysis: js::Analysis,
     ) -> (Vec<Param>, Vec<Ref>, Vec<String>, String) {
-        self.spelled.extend(std::mem::take(&mut analysis.spelled));
+        // A handler that is a function has the parameters it declares, which
+        // are not among its free names, and none of the signal's.
+        let given = args
+            .as_deref()
+            .filter(|_| kind != BindingKind::Handler || !analysis.is_function_value)
+            .unwrap_or_default();
+        let mut spelled = std::mem::take(&mut analysis.spelled);
+        let keyed = std::mem::take(&mut spelled.keyed);
+        spelled.objects |= !self.ljos_ui
+            && keyed.iter().any(|(name, at)| {
+                // A signal's parameter is a name of the script's own.
+                !given.contains(name) && self.is_object(name, span.start + at)
+            });
+        self.spelled.extend(spelled);
         let mut params: Vec<Param> = Vec::new();
         let mut refs: Vec<Ref> = Vec::new();
         let mut edits = analysis.edits.clone();
@@ -582,12 +596,6 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                 _ => None,
             })
             .collect();
-        // A handler that is a function has the parameters it declares, which
-        // are not among its free names, and none of the signal's.
-        let given = args
-            .as_deref()
-            .filter(|_| kind != BindingKind::Handler || !analysis.is_function_value)
-            .unwrap_or_default();
         for free in &analysis.free {
             let offset = span.start + free.span.start;
             // A signal's parameter is a name of the script's own.
@@ -1465,6 +1473,14 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
     /// by a key it works out, and only a component's: a native type of the
     /// name is found as the program runs, and `ljos build` asks which it
     /// needs across all of the program's files.
+    ///
+    /// DECISION: where such a key reads what the file says is an object
+    /// (`item[key]` of an `id`), it may name any component in scope, and all
+    /// are written down. Of anything else read so (`map[key]` of a `var`, a
+    /// parameter) none is: that is nearly always data, and every file with
+    /// one would keep every component it can name in a build cut down to
+    /// what the program uses. The engine warns where it was an object after
+    /// all.
     pub(super) fn named_in_scope(&self, spelled: &js::Spelled, aliases: &[&str]) -> Vec<NamedType> {
         let texts = spelled.text.iter().filter(|_| spelled.by_key);
         let names: BTreeMap<&str, bool> = texts
@@ -1475,7 +1491,21 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
             .iter()
             .filter_map(|(name, is_read)| self.spelled_type(None, name, *is_read))
             .collect();
+        let every = |alias: Option<&str>| {
+            let names = self.types.project_type_names(alias);
+            let types = names.iter();
+            types
+                .filter_map(|name| self.spelled_type(alias, name, false))
+                .collect::<Vec<_>>()
+        };
+        if spelled.objects {
+            named.extend(every(None));
+        }
         for alias in aliases {
+            // `item[key][name]`, `item.C[name]`.
+            if spelled.objects || spelled.keyed_members.contains(*alias) {
+                named.extend(every(Some(*alias)));
+            }
             // `item.C.Button`: both are written.
             let Some(alias_is_read) = names.get(alias) else {
                 continue;
@@ -1487,6 +1517,20 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         named.sort_by(|a, b| a.name.cmp(&b.name));
         named.dedup_by(|a, b| a.name == b.name);
         named
+    }
+
+    /// Whether `name`, read at `offset`, is an object as far as the file
+    /// says: an `id`, or a property of an object type (`parent`, `property
+    /// Item target`).
+    fn is_object(&self, name: &str, offset: u32) -> bool {
+        match self.lookup(name, offset).and_then(|found| found.target) {
+            Some(Target::Id(_)) => true,
+            Some(Target::Property { object, name }) => matches!(
+                self.held_kind(object, &Slot::Own, &name),
+                Some(Held::Object(_))
+            ),
+            _ => false,
+        }
     }
 
     fn spelled_type(&self, alias: Option<&str>, name: &str, is_read: bool) -> Option<NamedType> {

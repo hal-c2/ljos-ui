@@ -59,8 +59,8 @@ fn a_component_is_written_down_where_a_script_reads_its_name() {
 fn a_text_is_a_name_where_a_script_reads_by_a_key() {
     let key = "property string key: \"Panel\"; ";
     for read in [
-        "property var a: parent[key]",
-        "property var a: Reflect.get(parent, key)",
+        "function a(it) { return it[key] }",
+        "function a(it) { return Reflect.get(it, key) }",
         "function a(it) { const { [key]: found } = it; return found }",
     ] {
         assert_eq!(named(&format!("{key}{read}")), ["Panel"], "{read}");
@@ -79,7 +79,86 @@ fn a_text_is_a_name_where_a_script_reads_by_a_key() {
         assert!(named(&format!("{key}{read}")).is_empty(), "{read}");
     }
     // No name of a type, though one is in it.
-    assert!(named("property string key: \"Panel 1\"; property var a: parent[key]").is_empty());
+    let read = "property string key: \"Panel 1\"; function a(it) { return it[key] }";
+    assert!(named(read).is_empty());
+}
+
+/// The name may be any then, and no text of the file has to spell it.
+#[test]
+fn all_of_the_project_s_are_written_down_where_an_object_is_read_by_a_key() {
+    let every = ["Panel", "Parts.Knob", "Row", "Theme"];
+    for read in [
+        "property var a: held[key]",
+        "property var a: held?.[key]",
+        "property var a: (held)[key]",
+        "property var a: parent[key]",
+        "property var a: kept[key]",
+        "property var a: Reflect.get(held, key)",
+        "function a() { return this[key] }",
+        "function a() { const { [key]: found } = held; return found }",
+        "function a() { return held[key][key] }",
+        "onKeptChanged: console.log(held[key])",
+    ] {
+        let body =
+            format!("property string key; property Item kept; Item {{ id: held }}\n    {read}");
+        assert_eq!(named(&body), every, "{read}");
+    }
+}
+
+/// Nearly every key a script works out reads data, and a file that does
+/// keeps no component for it.
+#[test]
+fn none_is_written_down_where_what_a_key_reads_is_not_known_to_be_an_object() {
+    for read in [
+        "property var a: map[key]",
+        "property var a: rows[0][key]",
+        "property var a: key[count]",
+        "function a(held) { return held[key] }",
+        "function a() { const held = map; return held[key] }",
+        "function a() { held[key] = 1 }",
+        "function a() { held[key]() }",
+        "property var a: held[0]",
+        "signal asked(var held); onAsked: held => console.log(held[key])",
+    ] {
+        let body = format!(
+            "property string key; property int count; property var map; property var rows; \
+             Item {{ id: held }}\n    {read}"
+        );
+        assert!(named(&body).is_empty(), "{read}: {:?}", named(&body));
+    }
+}
+
+#[test]
+fn what_is_behind_an_import_is_written_down_where_a_key_reads_the_import() {
+    for read in [
+        "function a(it) { return it.Parts[key] }",
+        "function a(it) { return it[\"Parts\"][key] }",
+    ] {
+        let body = format!("property string key; {read}");
+        assert_eq!(named(&body), ["Parts.Knob"], "{read}");
+    }
+}
+
+#[test]
+fn a_module_of_the_project_s_is_written_down_by_its_names() {
+    let mut project = Project::new(Runtime::new());
+    project.add("Kit/Badge", PART);
+    project.add(
+        "Kit/Look",
+        "pragma Singleton\nimport QtQuick\nQtObject {}\n",
+    );
+    project.add_qmldir(
+        "Kit",
+        "module Kit\nBadge 1.0 Badge.qml\nsingleton Look 1.0 Look.qml\n",
+    );
+    project.add(
+        "Main",
+        "import QtQuick\nimport Kit\nimport Kit as K\n\
+         Item { id: root; property string key; property var a: root[key] }\n",
+    );
+    let file = compile_file(&project, "Main").expect("compiles").file;
+    let named: Vec<_> = file.named.iter().map(|ty| ty.name.as_str()).collect();
+    assert_eq!(named, ["Badge", "K.Badge", "K.Look", "Look"]);
 }
 
 #[test]
