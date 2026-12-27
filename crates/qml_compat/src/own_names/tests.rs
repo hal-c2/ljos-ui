@@ -220,6 +220,36 @@ fn a_name_the_file_or_the_project_has_is_not_taken() {
     );
 }
 
+/// Of what an import gives bare, a name is not taken either: the two would
+/// clash.
+#[test]
+fn a_name_an_import_gives_is_not_taken() {
+    let has = Has(vec![
+        ("", "Map", file("Map.qml")),
+        ("Lib", "MapItem", module("Lib")),
+        ("parts", "MapItem2", file("MapItem2.qml")),
+        ("My.Shop", "Set", module("My.Shop")),
+        ("My.Shop", "ShopTypes", module("My.Shop")),
+    ]);
+    for (import, name) in [
+        ("import Lib", "MapItem2"),
+        ("import \"parts\"", "MapItem"),
+        ("import Lib\nimport \"parts\"", "MapItem3"),
+        // Only `L.MapItem` is the module's.
+        ("import Lib as L", "MapItem"),
+    ] {
+        let source = format!("import Ljos.Ui\n{import}\nItem {{ x: Map.N }}\n");
+        let now = format!(
+            "import Ljos.Ui\n{import}\nimport {{ Map as {name} }} from \"./Map.qml\"\nItem {{ x: {name}.N }}\n"
+        );
+        assert_eq!(renamed(&source, &has), Some(now), "{import}");
+    }
+    assert_eq!(
+        renamed("import My.Shop\nItem { x: Set.N }\n", &has).as_deref(),
+        Some("import My.Shop\nimport My.Shop as ShopTypes2\nItem { x: ShopTypes2.Set.N }\n")
+    );
+}
+
 #[test]
 fn the_import_keeps_the_lines_around_it() {
     for (source, now) in [
@@ -291,6 +321,20 @@ fn what_no_import_can_name_keeps_the_file() {
     }
 }
 
+/// A name the pass took away with its import is read no more.
+#[test]
+fn a_name_the_made_text_does_not_read_keeps_no_file() {
+    let source = "import Ljos.Ui\nimport QtQuick as Map\nItem { x: Map.Item.Top }\n";
+    let made = "import Ljos.Ui\nItem { x: Item.Top }\n";
+    assert_eq!(with_own_names(source, made, &map_beside()), Ok(None));
+    assert!(with_own_names(source, source, &map_beside()).is_err());
+    // Another it still reads keeps it, where the source has it.
+    let source = "import Ljos.Ui\nimport QtQuick as Map\nItem { x: Map.Item.Top; y: Set.N; component Set: Item { } }\n";
+    let made = "import Ljos.Ui\nItem { x: Item.Top; y: Set.N; component Set: Item { } }\n";
+    let kept = with_own_names(source, made, &map_beside()).expect_err("an inline component");
+    assert_eq!(kept.at, source.find("Set.N").unwrap());
+}
+
 fn lowered(mut lowering: Lowering, source: &str) -> Lowered {
     lowering.put("Main", source.to_owned());
     lowering.settle(&map_beside());
@@ -327,6 +371,17 @@ fn a_file_is_lowered_with_the_name_only_for_its_ljos_file() {
         as_loaded.text.contains("kind: Map.Satellite"),
         "{}",
         as_loaded.text
+    );
+}
+
+#[test]
+fn a_module_of_qts_named_as_a_global_is_none_of_the_projects() {
+    let source = "import QtQuick as Map\nMap.Item { property int corner: Map.Item.TopLeft }\n";
+    let lowered = lowered(Lowering::to_ljos(), source);
+    assert!(
+        lowered.text.contains("corner: Item.TopLeft"),
+        "{}",
+        lowered.text
     );
 }
 

@@ -189,7 +189,117 @@ Feature: Migrating keeps what a script reads by the name of a JavaScript global
         Item { property int kind: MapItem.Round }
         """
 
+    # An import that made up `MapItem` too would be an `import-clash`.
+    Scenario: The made-up name is none that another import gives
+      Given the file "Lib/qmldir" without its indentation:
+        """
+        module Lib
+        MapItem 1.0 MapItem.qml
+        Pin 1.0 Pin.qml
+        """
+      And the file "Lib/MapItem.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "Lib/Pin.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { property Item mark: MapItem { } }
+        """
+      And the file "Map.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { enum Kind { Flat = 7, Round = 9 } }
+        """
+      And the file "Main.qml" without its indentation:
+        """qml
+        import QtQuick
+        import Lib
+        Item {
+            property int kind: Map.Round
+            Pin { }
+        }
+        """
+      When the files are migrated and checked
+      Then the check reports the lines:
+        """
+        4 files, 4 lowered, 0 kept
+        4 files, 0 errors, 0 warnings
+        """
+      And the migrated file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import { Map as MapItem2 } from "./Map.ljos"
+        import Lib
+        Item {
+            property int kind: MapItem2.Round
+            Pin { }
+        }
+        """
+
+    # Qt shows a file nothing of the `qmldir` of another directory it does not import, so `Map` is
+    # the type beside the file.
+    Scenario: A type beside the file, whose module lists a script by the name
+      Given the file "Own/qmldir" without its indentation:
+        """
+        module Own
+        Main 1.0 views/Main.qml
+        Map 1.0 map.js
+        """
+      And the file "Own/map.js" without its indentation:
+        """js
+        var Round = 3
+        """
+      And the file "Own/views/Map.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { enum Kind { Flat = 7, Round = 9 } }
+        """
+      And the file "Own/views/Main.qml" without its indentation:
+        """qml
+        import QtQuick
+        Item { property int kind: Map.Round }
+        """
+      When the files are migrated and checked
+      Then the migrated file "Own/views/Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        import { Map as MapItem } from "./Map.ljos"
+        Item { property int kind: MapItem.Round }
+        """
+
   Rule: A name no script reads as the project's stays
+
+    # `Map.Item` is `Item` once Qt's module is imported without a name.
+    Scenario: A module of Qt's imported under a global's name
+      Given the file "Main.qml" without its indentation:
+        """qml
+        import QtQuick as Map
+        Map.Item { property int corner: Map.Item.TopLeft }
+        """
+      When the files are migrated and checked
+      Then the migrated file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+        Item { property int corner: Item.TopLeft }
+        """
+
+    Scenario: A module of Qt's under a global's name beside Ljós's API
+      Given the file "Main.qml" without its indentation:
+        """qml
+        import Ljos.Ui
+        import QtQuick as Map
+
+        Item { property int corner: Map.Item.TopLeft }
+        """
+      When the files are migrated and checked
+      Then the migrated file "Main.ljos" is:
+        """ljos
+        import Ljos.Ui
+
+        Item { property int corner: Item.TopLeft }
+        """
 
     # `Map { }` is the project's type in a `.ljos` file too, and `new Map()` with a `Map` of the
     # script's own was never the type.

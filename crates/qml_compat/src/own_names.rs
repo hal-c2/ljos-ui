@@ -16,7 +16,7 @@ use std::ops::Range;
 use ljos_edit::{Change, compose, splice};
 use ljos_syntax::{
     Allocator, JS_GLOBALS,
-    ast::{LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject},
+    ast::{LjosBindingValue, LjosDocument, LjosImport, LjosImportSource, LjosMember, LjosObject},
 };
 use oxc_ast::ast::{
     AssignmentTargetPropertyIdentifier, IdentifierReference, ObjectProperty, PropertyKey,
@@ -44,8 +44,8 @@ pub(crate) fn in_lowered(
     lowered: &mut Lowered,
     locals: &dyn Locals,
 ) -> Result<(), Kept> {
-    let homes = homes(source, document, locals)?;
-    if let Some(changes) = named(&lowered.text, &homes, Place::Shared, locals) {
+    let made = changes(source, document, &lowered.text, Place::Shared, locals)?;
+    if let Some(changes) = made {
         lowered.changes = compose(source, &lowered.changes, &changes);
         lowered.text = splice(&lowered.text, &changes);
     }
@@ -68,9 +68,8 @@ pub(crate) fn in_ljos_api(
     if !parsed.is_ok() {
         return Ok(None);
     }
-    let homes = homes(source, &parsed.document, locals)?;
-    Ok(named(text, &homes, Place::Own, locals)
-        .map(|changes| (splice(text, &changes), changes.len())))
+    let made = changes(source, &parsed.document, text, Place::Own, locals)?;
+    Ok(made.map(|changes| (splice(text, &changes), changes.len())))
 }
 
 /// Where the import of a name goes.
@@ -111,35 +110,74 @@ struct Named {
     how: As,
 }
 
-/// The types of the project's that the scripts of `document` read by a
-/// global's name, each with where it is from.
+/// The changes of `text`, made of the file `source` whose document is
+/// `document`, that give the project's types its scripts read by a global's
+/// name names of their own: None where they read none.
+fn changes(
+    source: &str,
+    document: &LjosDocument<'_>,
+    text: &str,
+    place: Place,
+    locals: &dyn Locals,
+) -> Result<Option<Vec<Change>>, Kept> {
+    let read = homes(source, document, locals);
+    if read.is_empty() {
+        return Ok(None);
+    }
+    let allocator = Allocator::default();
+    let parsed = ljos_syntax::parse(&allocator, text);
+    if !parsed.is_ok() {
+        return Ok(None);
+    }
+    let found = names(text, &parsed.document);
+    let mut homes = Vec::new();
+    for (first, home) in read {
+        // `Map.Item` of `import QtQuick as Map` is `Item` by now: a name the
+        // pass took away is nothing to keep the file for.
+        let still = |n: &Named| n.name == first.name && n.how != As::Type;
+        if !found.iter().any(still) {
+            continue;
+        }
+        match home {
+            Ok(home) => homes.push((first.name, home)),
+            Err(what) => {
+                return Err(Kept {
+                    cause: Cause::NamedAsGlobal {
+                        name: first.name,
+                        what,
+                    },
+                    at: first.at.start,
+                });
+            }
+        }
+    }
+    if homes.is_empty() {
+        return Ok(None);
+    }
+    let changes = named(text, &parsed.document, &found, &homes, place, locals);
+    Ok(Some(changes))
+}
+
+/// What of the project's the scripts of `document` read by a global's name:
+/// where each name is read first, and where its type is from, or what it is
+/// that no import can give another name.
 fn homes(
     source: &str,
     document: &LjosDocument<'_>,
     locals: &dyn Locals,
-) -> Result<Vec<(String, Home)>, Kept> {
-    let mut homes: Vec<(String, Home)> = Vec::new();
+) -> Vec<(Named, Result<Home, OwnGlobal>)> {
+    let mut homes = Vec::new();
     let mut read: Vec<String> = Vec::new();
     for named in names(source, document) {
         if named.how == As::Type || read.contains(&named.name) {
             continue;
         }
-        match home(document, &named.name, locals) {
-            Ok(Some(home)) => homes.push((named.name.clone(), home)),
-            Ok(None) => {}
-            Err(what) => {
-                return Err(Kept {
-                    cause: Cause::NamedAsGlobal {
-                        name: named.name,
-                        what,
-                    },
-                    at: named.at.start,
-                });
-            }
+        read.push(named.name.clone());
+        if let Some(from) = home(document, &named.name, locals).transpose() {
+            homes.push((named, from));
         }
-        read.push(named.name);
     }
-    Ok(homes)
+    homes
 }
 
 /// Where the file has `name` from, as a script of a `.qml` file finds it:
@@ -160,7 +198,7 @@ fn home(
     if declares(&document.root, name) {
         return Err(OwnGlobal::InlineComponent);
     }
-    let alias = |import: &ljos_syntax::ast::LjosImport<'_>| {
+    let alias = |import: &LjosImport<'_>| {
         !import.lowered
             && import
                 .alias
@@ -250,34 +288,24 @@ fn declares(object: &LjosObject<'_>, name: &str) -> bool {
     })
 }
 
-/// The changes of `text` that give each of `homes` a name of its own there,
-/// in order. None where no script of `text` reads one.
+/// The changes of `text`, whose document is `document`, that give each of
+/// `homes` a name of its own wherever `found` has it, in order.
 fn named(
     text: &str,
+    document: &LjosDocument<'_>,
+    found: &[Named],
     homes: &[(String, Home)],
     place: Place,
     locals: &dyn Locals,
-) -> Option<Vec<Change>> {
-    if homes.is_empty() {
-        return None;
-    }
-    let allocator = Allocator::default();
-    let parsed = ljos_syntax::parse(&allocator, text);
-    if !parsed.is_ok() {
-        return None;
-    }
-    let found = names(text, &parsed.document);
+) -> Vec<Change> {
     let mut changes = Vec::new();
     let mut imports: Vec<String> = Vec::new();
     let mut taken: Vec<String> = Vec::new();
     // Two types of one module are read through one import of it.
     let mut modules: Vec<(&str, String)> = Vec::new();
     for (name, home) in homes {
-        if !found.iter().any(|n| n.name == *name && n.how != As::Type) {
-            continue;
-        }
         let mut free = |wanted: &str| {
-            let name = free_name(text, wanted, &taken, locals);
+            let name = free_name(text, document, wanted, &taken, locals);
             taken.push(name.clone());
             name
         };
@@ -309,12 +337,9 @@ fn named(
             },
         }));
     }
-    if changes.is_empty() {
-        return None;
-    }
-    changes.push(imported(text, &parsed.document, &imports, place));
+    changes.push(imported(text, document, &imports, place));
     changes.sort_by_key(|change| change.range.start);
-    Some(changes)
+    changes
 }
 
 /// The change that writes `imports` into `text`.
@@ -368,8 +393,15 @@ fn imported(text: &str, document: &LjosDocument<'_>, imports: &[String], place: 
 }
 
 /// `wanted`, or it with the first number after it that makes it a name
-/// `text`, JavaScript and the project have not.
-fn free_name(text: &str, wanted: &str, taken: &[String], locals: &dyn Locals) -> String {
+/// `text`, JavaScript, the project and what `document`, `text`'s, imports
+/// have not.
+fn free_name(
+    text: &str,
+    document: &LjosDocument<'_>,
+    wanted: &str,
+    taken: &[String],
+    locals: &dyn Locals,
+) -> String {
     let words: Vec<&str> = text
         .split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
         .collect();
@@ -378,11 +410,32 @@ fn free_name(text: &str, wanted: &str, taken: &[String], locals: &dyn Locals) ->
             && !JS_GLOBALS.contains(&name)
             && !taken.iter().any(|t| t == name)
             && locals.project_name(None, name).is_none()
+            && !document.imports.iter().any(|i| gives(i, name, locals))
     };
     std::iter::once(wanted.to_owned())
         .chain((2_u32..).map(|n| format!("{wanted}{n}")))
         .find(|name| free(name))
         .unwrap_or_else(|| wanted.to_owned())
+}
+
+/// Whether `import` gives the file `name` bare. An import of that name
+/// beside a module's is an error (`import-clash`), and beside a directory's
+/// it would hide the directory's type.
+fn gives(import: &LjosImport<'_>, name: &str, locals: &dyn Locals) -> bool {
+    if import.alias.is_some() {
+        return false;
+    }
+    let has = |from: Imported<'_>| {
+        locals.project_name(Some(from), name).is_some()
+            || locals.imports_type(from, name) == Some(true)
+    };
+    match &import.source {
+        LjosImportSource::Module(uri) => {
+            let uri = uri.to_string();
+            has(Imported::Module(&uri)) || has_builtin(&uri, name, locals)
+        }
+        LjosImportSource::Path(path) => !is_script(path) && has(Imported::Dir(path)),
+    }
 }
 
 /// Every name of a global's that starts with a capital, as a type's does,
