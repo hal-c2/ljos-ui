@@ -339,6 +339,70 @@ Feature: An alias through an object that a property holds
       When the property "five" of "root" is set to 8
       Then the property "log" of "root" is "own 5;outside 5;made;own 8;outside 8;"
 
+    Scenario: The first value of a member is told through an alias of the alias of the member
+      Given the file "Leaf.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: leaf
+          property point p
+          property alias px: leaf.p.x
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: own
+          objectName: "root"
+          property string log: ""
+          property real five: 5
+          property Leaf held: Leaf { p: Qt.point(own.five, 1) }
+          property alias heldX: own.held.px
+          onHeldXChanged: log += heldX + ";"
+        }
+        """
+      Then the property "log" of "root" is "5;"
+      When the property "five" of "root" is set to 8
+      Then the property "log" of "root" is "5;8;"
+
+    # Qt 6.11.2 and 6.12.1 tell the alias of `x` of each change of the point,
+    # so also that it is 0 still: "x0;y5;", and "x0;y8;" for the change. Ljós
+    # tells it when what it reads changes.
+    @qt-diverges
+    Scenario: A member that stays as it is when the rest of its value changes
+      Given the file "Leaf.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: leaf
+          property point p
+          property alias px: leaf.p.x
+          property alias py: leaf.p.y
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: own
+          objectName: "root"
+          property string log: ""
+          property real five: 5
+          property Leaf held: Leaf { p: Qt.point(0, own.five) }
+          property alias heldX: own.held.px
+          property alias heldY: own.held.py
+          onHeldXChanged: log += "x" + heldX + ";"
+          onHeldYChanged: log += "y" + heldY + ";"
+          function move() { held.p = Qt.point(3, five) }
+        }
+        """
+      Then the property "log" of "root" is "y5;"
+      When the property "five" of "root" is set to 8
+      Then the property "log" of "root" is "y5;y8;"
+      When the method "move" of "root" is called
+      Then the property "log" of "root" is "y5;y8;x3;"
+
     # Whom Qt tells of a change through such an alias depends on the property
     # (of x, y, width and height no handler ever hears), on which file gave the
     # object, and on what listens: nobody hears of another object in its place,
