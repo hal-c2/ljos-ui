@@ -61,6 +61,14 @@ The rest is in `git log`.
   top level before an object, a `!`, a `~`, `++`, `--`, `of`, `using` or a
   regular expression, or one inside brackets whose operand is on the next
   line. It was read as a script and refused.
+- `ljos migrate` and `--compat lower` leave a signal's parameter in its
+  handler as it is written where it has the name of a member Ljós renames
+  (`signal picked(string color); onPicked: shown = color`); it was read as
+  the member. A file is kept where the signal's declaration is not seen and
+  the script reads such a name, and where Ljós's name for a member is a
+  local, an id or a nearer object's member at the place it is read.
+  `qml_compat::Root` has the `signals` of a file, and `Natives` may say the
+  `signal_parameters` of a type.
 - `MetaObject`'s `methods` and `enums` are `Arc`s, as its properties and
   signals are: a type shares those it inherits with its base.
 - In a `.qml` file any object gives the types in scope by their names, as on

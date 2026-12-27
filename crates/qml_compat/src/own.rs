@@ -77,6 +77,12 @@ impl Natives for Own {
         })
     }
 
+    fn signal_parameters(&self, ty: Native, name: &str) -> Option<Vec<String>> {
+        let signal = self::ty(ty).signal(name)?;
+        let names = signal.parameters.iter().map(ToString::to_string);
+        Some(names.collect())
+    }
+
     // The table writes a type of Ljós's as built on the toolkit's
     // (`Slot` on `QtQuick.Item`): what it sets of that type's is checked
     // and renamed, and a name neither has is not passed over.

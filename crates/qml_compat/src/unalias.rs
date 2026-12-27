@@ -32,6 +32,7 @@ use crate::{
     Kept,
     bindings::{Bindings, Node},
     cause::Aliased,
+    handlers::Handlers,
     modules::{self, Ljos},
     unnamed,
 };
@@ -302,6 +303,7 @@ fn unalias_as(
         named: Vec::new(),
         inline: Vec::new(),
         functions: Vec::new(),
+        handlers: Handlers::of(document),
         every: every.then(Vec::new),
     };
     Some(walk.document(document).map(|()| walk.finish()))
@@ -456,6 +458,7 @@ struct Walk<'w> {
     named: Vec<(Range<usize>, String, String, &'static Type)>,
     inline: Vec<String>,
     functions: Vec<String>,
+    handlers: Handlers,
     /// Asked for every reason, those noted so far ([`Walk::no`]).
     every: Option<Vec<Kept>>,
 }
@@ -794,9 +797,10 @@ impl Walk<'_> {
     }
 
     fn script(&mut self, node: Node<'_, '_>) -> Result<(), Kept> {
+        let own = Bindings::of(node, self.handlers.declared_here(node));
         let mut script = Script {
             walk: self,
-            own: Bindings::of(node),
+            own,
             kept: Vec::new(),
             reads_type: false,
         };

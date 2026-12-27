@@ -464,12 +464,15 @@ mod tests {
         // `aliased` how a file that imports Qt's modules under a name
         // lowers, and `built` how a style's file lowers around the modules
         // it is built from, and `taken` what a file has a name of Ljós's
-        // for, which are the pass's own, not an area's; `unnamed` asks
-        // every area's types for their names.
+        // for, and `handlers` what a handler's script reads of its signal,
+        // which are the pass's own, not an area's; `unnamed` asks every
+        // area's types for their names.
         let tests = areas_in(
             &crate_dir.join("src/tests"),
             "rs",
-            &["mod", "groups", "aliased", "built", "taken", "unnamed"],
+            &[
+                "mod", "groups", "aliased", "built", "taken", "handlers", "unnamed",
+            ],
         );
         let status = areas_in(&crate_dir.join("../../docs/dialect/status"), "md", &[]);
         assert_eq!(renames, tests, "src/rules and src/tests name other areas");

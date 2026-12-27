@@ -16,10 +16,12 @@ use ljos_syntax::ast::{LjosImport, LjosImportSource};
 use oxc_span::Span;
 use qt_types::Type;
 
+use crate::handlers::{Elsewhere, signal_of};
 use crate::modules::{self, Ljos, Modules, Qt};
 use crate::{
-    CONTROLS_STYLE, Cause, Hider, Imported, Kept, Locals, Native, Natives, Owner, ProjectModule,
-    Root, Taker, Ty, group, not_in, renames_of, renames_on, rules, unnamed,
+    CONTROLS_STYLE, Cause, Hider, Holds, Imported, Kept, Locals, Native, Natives, Owner,
+    ProjectModule, Root, Taker, Ty, group, member_ty, not_in, renames_of, renames_on, rules,
+    unnamed,
 };
 
 /// An import of the file, in the order written, that decides what a type
@@ -1051,6 +1053,147 @@ impl<'s> Scope<'s> {
         None
     }
 
+    /// The names the script of a handler has from the signal `handled`
+    /// says, which its file does not declare: as Qt, the program's types or
+    /// the project's files declare it. None where what declares it is not
+    /// known. A signal its type has not, which nothing handles, gives none.
+    pub(crate) fn signal_parameters(&self, handled: &Elsewhere) -> Option<Vec<String>> {
+        // Looking the type up does not say the file names it.
+        let named = self.modules.named_so_far();
+        let waits = self.core_waits.borrow().len();
+        let found = self.parameters_of(handled);
+        self.core_waits.borrow_mut().truncate(waits);
+        self.modules.restore(named);
+        found
+    }
+
+    fn parameters_of(&self, handled: &Elsewhere) -> Option<Vec<String>> {
+        let mut name = handled.type_name.clone();
+        // As deep as `ty` follows files.
+        let mut steps = 0..16;
+        while steps.next().is_some() {
+            if let Some((qualifier, name)) = name.split_once('.') {
+                return self.parameters_on(self.qualified_type(qualifier, name)?, handled);
+            }
+            let ty = self.ty(&name, 0, 0).ok();
+            // A file's type is built on Qt's; the name is Qt's own where the
+            // file finds that first.
+            let is_file = !matches!(ty, Some(Ty::Exact(_) | Ty::Native(_, true)));
+            let Some((mut root, mut home)) = self.local_root_home(&name).filter(|_| is_file) else {
+                return self.parameters_on(ty?, handled);
+            };
+            if handled.attached {
+                return None;
+            }
+            // Through the files it is built on, to one written with this
+            // file's names or to a type of no file.
+            while steps.next().is_some() {
+                match declared_parameters(&root, handled) {
+                    Declares::Names(names) => return Some(names),
+                    Declares::Unseen => return None,
+                    Declares::Not => {}
+                }
+                if matches!(home, Home::Here) {
+                    break;
+                }
+                match self.step_in(&home, &root, &root.type_name) {
+                    Base::Qt(_, ty) => return self.parameters_on(Ty::Exact(ty), handled),
+                    Base::AsWritten(ty) => return self.parameters_on(Ty::AsWritten(ty), handled),
+                    Base::Native(ty) => return self.parameters_on(Ty::Native(ty, true), handled),
+                    Base::File(next, next_home) => {
+                        root = *next;
+                        home = next_home;
+                    }
+                    Base::Stop => return None,
+                }
+            }
+            name = root.type_name;
+        }
+        None
+    }
+
+    /// The names of the signal on what `handled` leads to from an object of
+    /// type `ty`.
+    fn parameters_on(&self, ty: Ty, handled: &Elsewhere) -> Option<Vec<String>> {
+        let ty = match ty {
+            _ if !handled.attached => ty,
+            Ty::Exact(ty) | Ty::Derived(ty) | Ty::AsWritten(ty) => Ty::Exact(ty.attached()?),
+            _ => return None,
+        };
+        let mut on = ty;
+        for part in &handled.path {
+            on = match on {
+                Ty::Native(ty, _) => self.native_member_ty(ty, part),
+                // What it holds has Qt's names too, and those are asked.
+                Ty::AsWritten(ty) => member_ty(Ty::Exact(ty), part),
+                on => member_ty(on, part),
+            };
+        }
+        let signal = handled.signal.as_str();
+        let names = match on {
+            Ty::Exact(ty) | Ty::Derived(ty) | Ty::AsWritten(ty) => qt_parameters(ty, signal),
+            Ty::Native(ty, _) => {
+                let natives = self.natives?;
+                let of_base = || qt_parameters(self.toolkit_base(ty)?, signal);
+                let names = natives.signal_parameters(ty, signal).or_else(of_base);
+                if names.is_none() && natives.has_member(ty, signal) {
+                    return None;
+                }
+                names
+            }
+            Ty::Plain | Ty::Font => None,
+            Ty::Unknown | Ty::Kept => return None,
+        };
+        let mut names = match names {
+            Some(names) => names,
+            // What a property holds may be of a type built on the one it is
+            // declared as, whose signal it is.
+            None if matches!(on, Ty::Derived(_) | Ty::Native(_, false))
+                && !signal.ends_with("Changed") =>
+            {
+                return None;
+            }
+            None => Vec::new(),
+        };
+        // Qt 6.11: `onTextFormatChanged` of a `Text` is given `textFormat`,
+        // the value the property of the name has then. On the object itself
+        // the name is read as that property, which the lowered file has.
+        if handled.on_itself {
+            names.retain(|name| signal.strip_suffix("Changed") != Some(name.as_str()));
+        }
+        Some(names)
+    }
+
+    /// The type of the member `name` of something of the program's type
+    /// `ty`: its toolkit base's, as Qt types it, else what the description
+    /// says it holds.
+    pub(crate) fn native_member_ty(&self, ty: Native, name: &str) -> Ty {
+        let Some(natives) = self.natives else {
+            return Ty::Unknown;
+        };
+        if let Some(base) = self.toolkit_base(ty)
+            && base.property(name).is_some()
+        {
+            return member_ty(Ty::Derived(base), name);
+        }
+        match natives.property(ty, name) {
+            Some(Holds::Native(held)) => Ty::Native(held, false),
+            Some(Holds::Toolkit { module, name }) => qt_types::module(&module)
+                .and_then(|m| m.type_named(&name))
+                .map_or(Ty::Unknown, |held| {
+                    if held.is_value && held.name == "font" {
+                        Ty::Font
+                    } else if held.is_value {
+                        Ty::Plain
+                    } else {
+                        Ty::Derived(held)
+                    }
+                }),
+            Some(Holds::Value) => Ty::Plain,
+            None => Ty::Unknown,
+        }
+    }
+
     /// What [`local_root`](Self::local_root) finds, with where its file
     /// is: the names its root is written with are that file's.
     pub(crate) fn local_root_home(&self, name: &str) -> Option<(Root, Home)> {
@@ -1229,6 +1372,43 @@ impl<'s> Scope<'s> {
 
 #[cfg(test)]
 mod tests;
+
+/// What a root says of the signal a handler handles.
+enum Declares {
+    /// It declares it, with these names.
+    Names(Vec<String>),
+    /// It declares the property that leads to the object whose signal it
+    /// is, which may be of any type built on the one written.
+    Unseen,
+    Not,
+}
+
+fn declared_parameters(root: &Root, handled: &Elsewhere) -> Declares {
+    let signal = handled.signal.as_str();
+    let is = |name: &String, wanted: &str| signal_of(name) == signal_of(wanted);
+    if let Some(first) = handled.path.first() {
+        return if root.properties.contains(first) {
+            Declares::Unseen
+        } else {
+            Declares::Not
+        };
+    }
+    if let Some((_, names)) = root.signals.iter().find(|(name, _)| is(name, signal)) {
+        return Declares::Names(names.clone());
+    }
+    let changed = signal.strip_suffix("Changed");
+    if changed.is_some_and(|property| root.properties.iter().any(|p| is(p, property))) {
+        return Declares::Names(Vec::new());
+    }
+    Declares::Not
+}
+
+/// The names of `ty`'s signal `name`'s parameters, but those Qt gives none.
+fn qt_parameters(ty: &'static Type, name: &str) -> Option<Vec<String>> {
+    let names = ty.signal(name)?.parameters.iter();
+    let named = names.filter(|name| !name.is_empty());
+    Some(named.map(ToString::to_string).collect())
+}
 
 /// What a name a root is built on is, as `file_root` follows it.
 pub(crate) enum Base {

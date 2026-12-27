@@ -242,6 +242,12 @@ pub enum Cause {
     MaybeMember {
         name: String,
     },
+    /// A name the script of `handler` reads, which may be its signal's: the
+    /// pass does not see what declares that.
+    MaybeParameter {
+        name: String,
+        handler: String,
+    },
     /// A script's local called as a member Ljós renames.
     LocalCalledRenamed {
         name: String,
@@ -406,7 +412,7 @@ impl Hider {
     }
 }
 
-/// What has the name of a type of Ljós's in the lowered file.
+/// What has the name of a type or a member of Ljós's in the lowered file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Taker {
@@ -416,8 +422,14 @@ pub enum Taker {
     Qualifier,
     /// A type of an import after the line Ljós's module takes.
     Import,
-    /// A variable of the script the name is written in.
+    /// A variable of the script the name is written in, or a parameter of
+    /// the signal it handles.
     Local,
+    /// An id of the file.
+    Id,
+    /// A member of the object the script is written in, where the name is
+    /// the root's.
+    Member,
 }
 
 impl Taker {
@@ -427,6 +439,8 @@ impl Taker {
             Taker::Qualifier => "a name the file imports something under",
             Taker::Import => "a type of an import of the file's",
             Taker::Local => "a variable of the script",
+            Taker::Id => "an id of the file",
+            Taker::Member => "a member of the object that reads it",
         }
     }
 }
@@ -946,6 +960,11 @@ impl fmt::Display for Cause {
             Cause::MaybeMember { name } => write!(
                 f,
                 "`{name}` may be a member of an object whose type is not known"
+            ),
+            Cause::MaybeParameter { name, handler } => write!(
+                f,
+                "`{name}` may be a parameter of the signal `{handler}` handles, and what declares \
+                 that signal is not known: write the handler as a function that names its parameters"
             ),
             Cause::LocalCalledRenamed { name } => {
                 write!(f, "a local is called `{name}`, as a member Ljós renames is")
