@@ -388,6 +388,12 @@ The rest is in `git log`.
   pages that is no page (a `Window`, a `QtObject`) take none of the pages,
   as on Qt, where they took the others. `pushItems` and `replaceCurrentItem`
   do the same.
+- A page of a `StackView` made under another is hidden: the `initialItem`
+  that pushes the next page while it is being made, and one loaded with
+  `get(index, StackView.ForceLoad)`. This differs from Qt on purpose: qml6
+  shows such a page along with the one on top.
+- Calls on a `StackView` that do nothing (`popToIndex` out of bounds,
+  `push()` without a page) say why in the log, as on Qt.
 - An item taken out of the `contentData` of an `ApplicationWindow`
   (`length = 0`, `pop()`, `= []`) leaves the window, and one taken out of the
   `contentChildren` of a `DialogButtonBox` leaves the box and its `count`, as
@@ -616,6 +622,12 @@ The rest is in `git log`.
   were when the view was made.
 - A `TableView` whose `syncView` leads back to it, through other tables or at
   once, says so in a warning with its place, as on Qt. The tables stay synced.
+- A `TableView`, a `TreeView` and a `PathView` make the rows of a model
+  change, or of `expand()`, when they lay out the frame, once for all the
+  changes until then, as on Qt. Straight after a change, `rows` and
+  `contentHeight` of the first two are still the old ones: call
+  `forceLayout()` first. A `PathView`'s `currentIndex` follows its row when
+  rows are moved.
 - A `TableView` hides a row whose height is given as 0, by its
   `rowHeightProvider`, `setRowHeight` or the view it is synced to, as on Qt:
   the row gets no delegates and does not count in the average that stands
@@ -871,6 +883,15 @@ The rest is in `git log`.
   what it owns and then for the singletons, as in Qt. What it changes in a
   `Settings` is written. `WindowSystem::ending` takes the roots a shell
   shows.
+- An object hears `Component.onDestruction` only after it heard
+  `Component.onCompleted`, as in Qt, and a `Loader` turned off by what it is
+  making completes nothing more of it. A handler connected from a script
+  (`Component.destruction.connect(f)`) is called where no file has an
+  `onDestruction` too. `createObject` without a `required` property completes
+  the object and then destroys it, as in Qt, and gives null as before.
+- A component got with `Qt.createComponent` makes nothing once the tree of
+  the script that asked for it was let go of, as in Qt: `createObject` gives
+  null with a warning. Ask for it in a tree that stays.
 - The network client, the validator's regular expressions and the
   Markdown reader are features now (`network`, `regex`, `markdown`), so
   that a shaken build links them only when its QML reaches them
