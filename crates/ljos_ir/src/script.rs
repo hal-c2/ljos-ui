@@ -15,9 +15,8 @@
 //! one that starts a regular expression, a function's body from a block,
 //! and so an `await` in a function from one at the top level. Each
 //! bracket also says what an `await` in it is, as ECMA-262's `[Await]`
-//! parameter does: an async function's parameters and a class's static
-//! block make it an await expression of their own, any other function's
-//! parameters and a class's fields a name. Where a line ends a statement,
+//! parameter does: a function's parameters, a class's fields and its
+//! static blocks are never the top level's. Where a line ends a statement,
 //! as ECMA-262's automatic semicolons have it, the statement ends here
 //! too. The compiler's tests hold this to oxc's unambiguous parse of the
 //! same sources, broken ones too.
@@ -38,15 +37,18 @@ pub fn is_javascript_module(path: &str, source: &str) -> bool {
 /// leaves the error to its semantic checks. A QML script's `.pragma` and
 /// `.import` lines are no such thing.
 ///
-/// An `await` counts when what follows it on its line is a name, a number
-/// or a string, `await load()`, or when it is `for await`. Followed by
-/// anything else (`await (x)`, `await [0]`, a line's end) it is also a
-/// script's identifier `await`, and the rest of the file decides, as it
-/// does for oxc. An `await` in a class's computed key, `[await k]() {}`, is
-/// the top level's, and one in a method's body is not. Nor is one in an
-/// async function's parameters, `async (a = await b) => a`, which is its
-/// own (and an error); in another function's parameters, as in a class's
-/// field, it is read as the top level's, as oxc reads it.
+/// An `await` counts when what follows it could not follow a script's
+/// identifier `await`: a name, a number or a string, `await load()`, an
+/// object, `await {}`, `await !x`, and `for await`. Followed by anything
+/// else (`await (x)`, `await [0]`, a line that ends its statement) it is
+/// also that identifier, and the rest of the file decides, as it does for
+/// oxc. So it does where a `/` follows: `await /x/g` is a script's two
+/// divisions, but `await /x/.exec(y)` and `await /{/` are no script, so the
+/// file is read once more with a regular expression there. An
+/// `await` in a class's computed key, `[await k]() {}`, is the top
+/// level's, and one in a method's body is not. Nor is one in a class's
+/// field or in a function's parameters, `function f(a = await b) {}`,
+/// which is an error in a script and in a module.
 ///
 /// `let`, `of` and `yield` are read by where they stand, as `await` is: a
 /// declaration's `let`, a `for (… of …)` loop's `of` and a generator's
@@ -60,7 +62,15 @@ pub fn has_module_syntax(source: &str) -> bool {
     {
         return false;
     }
-    Scanner::new(source.as_bytes()).finds_module_syntax()
+    let mut script = Scanner::new(source.as_bytes(), false);
+    if script.finds_module_syntax() {
+        return true;
+    }
+    if !(script.undecided && script.broken) {
+        return false;
+    }
+    let mut module = Scanner::new(source.as_bytes(), true);
+    module.finds_module_syntax() || !module.broken
 }
 
 /// What the last token leaves the next one to be, which decides whether a
@@ -117,13 +127,10 @@ enum Await {
     /// What it is in the bracket around: a block, a group, an object, a
     /// parameter list of an arrow function that is not async.
     Inherits,
-    /// An await expression of its own, never the top level's: an async
-    /// function's or method's parameters, a class's static block.
+    /// Never the top level's: a function's or a method's parameters, a
+    /// class's body, whose fields no `await` reaches, and its static
+    /// blocks.
     Own,
-    /// A name, so that an `await` a name cannot be is the top level's: a
-    /// parameter list of a function or a method that is not async, and a
-    /// class's body, whose fields no `await` reaches.
-    Name,
     /// The `(` of `async (`: an async arrow function's parameters, which
     /// are [`Await::Own`], when `=>` follows its `)`, else a call's
     /// arguments, which inherit. `pending` is whether an `await` read in it
@@ -143,8 +150,8 @@ struct Scope {
     /// not the top level's.
     function: bool,
     /// `await` is an operator: in an async function's body or parameters,
-    /// or a class's static block. Elsewhere, as in oxc, it is one only
-    /// when a name, a number or a string follows it on its line.
+    /// or a class's static block. Elsewhere it is one only when no
+    /// identifier could be followed by what follows it.
     awaits: bool,
     /// `yield` is an operator: in a generator's body or parameters.
     yields: bool,
@@ -208,7 +215,11 @@ enum Prev<'a> {
     /// before its `=>`.
     Async,
     /// The `(` of a condition: a loop's head may start with `let`.
-    Condition,
+    Condition {
+        /// Whether it is a `for`'s, where `await of` may be a name and the
+        /// loop's `of`.
+        of_for: bool,
+    },
 }
 
 /// An arrow function's body that is an expression, `x => await x`, while
@@ -259,10 +270,21 @@ struct Scanner<'a> {
     /// Whether an `await` read in `async (` was the top level's after all,
     /// the `(` being a call's.
     found: bool,
+    /// Whether a `/` after a top-level `await` starts a regular expression,
+    /// as in a module, and does not divide a script's `await`.
+    as_module: bool,
+    /// Whether there was such a `/`.
+    undecided: bool,
+    /// Whether the last token was a `/` that divides, or `/=`.
+    divided: bool,
+    /// Whether the file cannot be what it is read as: a string, a template,
+    /// a regular expression or a bracket is not closed, a bracket closes
+    /// another, or a division divides by nothing.
+    broken: bool,
 }
 
 impl<'a> Scanner<'a> {
-    fn new(text: &'a [u8]) -> Self {
+    fn new(text: &'a [u8], as_module: bool) -> Self {
         let at = if text.starts_with(b"#!") {
             line_end(text, 0)
         } else {
@@ -291,6 +313,10 @@ impl<'a> Scanner<'a> {
             line_ended: false,
             restricted: false,
             found: false,
+            as_module,
+            undecided: false,
+            divided: false,
+            broken: false,
         }
     }
 
@@ -343,6 +369,7 @@ impl<'a> Scanner<'a> {
                 }
             }
         }
+        self.broken |= self.divided || self.depth() > 1;
         // An `async (` left open is a call's, as a parser that finds no
         // `=>` reads it.
         while self.close().is_some() {}
@@ -366,16 +393,15 @@ impl<'a> Scanner<'a> {
         {
             self.end_statement();
         }
+        self.broken |= (core::mem::take(&mut self.divided) && !self.may_start_operand())
+            || !self.may_close(byte);
         match byte {
-            b'/' if self.last == Last::Value => self.operator(1),
-            b'/' => {
-                self.at = regex_end(self.text, self.at);
-                self.last = Last::Value;
+            b'/' if self.last == Last::Value => {
+                self.operator(if self.peek(1) == Some(b'=') { 2 } else { 1 });
+                self.divided = true;
             }
-            b'\'' | b'"' => {
-                self.at = string_end(self.text, self.at);
-                self.last = Last::Value;
-            }
+            b'/' => self.literal(regex_end(self.text, self.at)),
+            b'\'' | b'"' => self.literal(string_end(self.text, self.at)),
             b'`' => {
                 self.at += 1;
                 self.template();
@@ -596,6 +622,13 @@ impl<'a> Scanner<'a> {
             _ => self.function_head = function_head,
         }
         let scope = self.scope();
+        // `await /`: a script's division or a module's regular expression.
+        let undecided = name == b"await"
+            && !scope.awaits
+            && self.next_token() == Some(b'/')
+            && self.at_top_level()
+            && self.top().decider.is_none();
+        self.undecided |= undecided;
         let declares = name == b"let" && self.declares(prev);
         let current = self.top().declaration;
         self.top().declaration = match (declaration, name) {
@@ -610,10 +643,14 @@ impl<'a> Scanner<'a> {
             || (matches!(prev, Prev::Word(b"break" | b"continue")) && !self.line_ended);
         self.last = match name {
             b"else" | b"do" | b"try" | b"finally" => Last::Statement,
-            // An identifier `await` unless an operand follows it on its
-            // line, as oxc tells (`await / 2` divides, `await⏎{` is a
-            // block's).
-            b"await" if scope.awaits || prev == Prev::Word(b"for") || self.awaits() => {
+            // An identifier `await` unless what follows it says otherwise
+            // (`await / 2` divides, `await⏎{` is a block's).
+            b"await"
+                if scope.awaits
+                    || prev == Prev::Word(b"for")
+                    || self.awaits(prev)
+                    || (undecided && self.as_module) =>
+            {
                 Last::Operator
             }
             b"yield" if scope.yields || self.yields() => {
@@ -645,7 +682,7 @@ impl<'a> Scanner<'a> {
     /// where a statement starts or a loop's head does, with a binding next.
     /// Anywhere else it is a script's name.
     fn declares(&self, prev: Prev<'_>) -> bool {
-        if self.last != Last::Statement && prev != Prev::Condition {
+        if self.last != Last::Statement && !matches!(prev, Prev::Condition { .. }) {
             return false;
         }
         let (at, _) = self.skip(self.at);
@@ -688,7 +725,7 @@ impl<'a> Scanner<'a> {
                 yields: core::mem::take(&mut top.generator_key),
             };
             let ends = Last::Value;
-            (Kind::Parameters { ends, body }, own_if(body.awaits))
+            (Kind::Parameters { ends, body }, Await::Own)
         } else if let Some(head) = function_head
             && head.depth == self.depth()
         {
@@ -698,7 +735,7 @@ impl<'a> Scanner<'a> {
                 yields: head.yields,
             };
             let ends = head.ends;
-            (Kind::Parameters { ends, body }, own_if(head.awaits))
+            (Kind::Parameters { ends, body }, Await::Own)
         } else if matches!(
             prev,
             Prev::Word(b"if" | b"for" | b"while" | b"switch" | b"catch" | b"with")
@@ -723,7 +760,9 @@ impl<'a> Scanner<'a> {
         self.open(kind, awaits, inner);
         self.operator(1);
         if kind == Kind::Condition {
-            self.prev = Prev::Condition;
+            self.prev = Prev::Condition {
+                of_for: prev == Prev::Word(b"for"),
+            };
         }
     }
 
@@ -747,7 +786,7 @@ impl<'a> Scanner<'a> {
                 {
                     let ends = head.ends;
                     self.class_heads.pop();
-                    (Kind::Class { ends }, Await::Name, scope)
+                    (Kind::Class { ends }, Await::Own, scope)
                 } else if prev == Prev::Word(b"static") && self.at_key() {
                     // A static block is no function's body: a function's
                     // parameters in it are the top level's, as oxc reads
@@ -858,7 +897,7 @@ impl<'a> Scanner<'a> {
             Await::Key => index
                 .checked_sub(2)
                 .and_then(|around| self.frames[around].decider),
-            Await::Own | Await::Name | Await::AsyncOrCall { .. } => Some(index),
+            Await::Own | Await::AsyncOrCall { .. } => Some(index),
         };
         self.frames.push(Frame {
             kind,
@@ -924,13 +963,61 @@ impl<'a> Scanner<'a> {
             }
             // A bracket that inherits or reads past its class decides
             // nothing, and is never a decider.
-            Await::Name | Await::Inherits | Await::Key => true,
+            Await::Inherits | Await::Key => true,
         }
     }
 
     fn operator(&mut self, width: usize) {
         self.at += width;
         self.last = Last::Operator;
+    }
+
+    /// Steps to where a string or a regular expression ends, and notes one
+    /// that is not closed.
+    fn literal(&mut self, (end, closed): (usize, bool)) {
+        self.at = end;
+        self.last = Last::Value;
+        self.broken |= !closed;
+    }
+
+    /// Whether the token here may start an operand, as one after a `/` that
+    /// divides has to.
+    fn may_start_operand(&self) -> bool {
+        match self.text.get(self.at..).unwrap_or_default() {
+            [b'!', b'=', ..] => false,
+            [first, ..] => {
+                starts_operand(self.text, self.at)
+                    || matches!(
+                        first,
+                        b'(' | b'[' | b'{' | b'`' | b'/' | b'+' | b'-' | b'!' | b'~' | b'#'
+                    )
+            }
+            [] => false,
+        }
+    }
+
+    /// Whether `byte` closes no bracket, or the one last opened.
+    fn may_close(&self, byte: u8) -> bool {
+        let kind = self.top_kind();
+        match byte {
+            b')' => matches!(
+                kind,
+                Kind::Condition | Kind::Parameters { .. } | Kind::Paren
+            ),
+            b']' => kind == Kind::Bracket,
+            b'}' => {
+                self.depth() > 1
+                    && matches!(
+                        kind,
+                        Kind::Block
+                            | Kind::Object
+                            | Kind::Class { .. }
+                            | Kind::Function { .. }
+                            | Kind::Template
+                    )
+            }
+            _ => true,
+        }
     }
 
     fn number(&mut self) {
@@ -976,7 +1063,7 @@ impl<'a> Scanner<'a> {
             },
             b"await" => {
                 self.at_top_level()
-                    && (prev == Prev::Word(b"for") || self.awaits())
+                    && (prev == Prev::Word(b"for") || self.awaits(prev))
                     && self.awaits_at_top_level()
             }
             _ => false,
@@ -991,35 +1078,54 @@ impl<'a> Scanner<'a> {
     }
 
     /// Whether the `await` just read is an await expression and not a
-    /// script's identifier `await`: what follows it on its line is a
-    /// name, a number or a string, as oxc tells (`is_unambiguous_await`).
-    /// `of` and `using` are left out (`for (await of x)`, `await using`).
-    fn awaits(&self) -> bool {
-        self.operand_follows(&[b"of", b"using"])
-    }
-
-    /// Whether the `yield` just read, outside a generator, is a yield
-    /// expression all the same, as oxc tells (`is_yield_expression`).
-    fn yields(&self) -> bool {
-        self.operand_follows(&[])
-    }
-
-    /// Whether a name but `but`, a number or a string follows on this line.
-    /// `in` and `instanceof` are left out, which an identifier goes on
-    /// with.
-    fn operand_follows(&self, but: &[&[u8]]) -> bool {
+    /// script's identifier `await`: whether what follows it could not
+    /// follow a name. A line that ends its statement ends the question
+    /// too, but only a block's or a body's statements end so: in
+    /// `f(await⏎g())` the line says nothing.
+    fn awaits(&self, prev: Prev<'_>) -> bool {
+        // `class await extends B {}`.
+        if prev == Prev::Word(b"class") {
+            return false;
+        }
+        let line_may_end = matches!(
+            self.top_kind(),
+            Kind::Block | Kind::Function { .. } | Kind::Class { .. }
+        );
         let (at, line_ended) = self.skip(self.at);
-        if line_ended {
+        if line_ended && line_may_end {
             return false;
         }
         match self.text.get(at..).unwrap_or_default() {
-            [b'0'..=b'9' | b'\'' | b'"', ..] | [b'.', b'0'..=b'9', ..] => true,
-            [byte, ..] if starts_name(*byte) => {
-                let word = &self.text[at..word_end(self.text, at)];
-                !matches!(word, b"in" | b"instanceof") && !but.contains(&word)
+            // `for (await of xs)`, `for (var await of xs)`: the loop's `of`.
+            [b'o', ..] if &self.text[at..word_end(self.text, at)] == b"of" => {
+                let binding = matches!(prev, Prev::Word(b"var" | b"let" | b"const"));
+                !(prev == Prev::Condition { of_for: true }
+                    || (binding && self.top_kind() == Kind::Condition))
             }
-            _ => false,
+            // An object, but for a class's body: `class C extends await {}`.
+            [b'{', ..] => !self
+                .class_heads
+                .last()
+                .is_some_and(|head| head.depth == self.depth()),
+            [b'!', next, ..] => *next != b'=',
+            [b'~', ..] => true,
+            // `await ++x`, where `await++` would have nothing after it.
+            [b'+', b'+', ..] | [b'-', b'-', ..] => {
+                let (after, line_ended) = self.skip(at + 2);
+                !(line_ended && line_may_end)
+                    && (starts_operand(self.text, after)
+                        || matches!(self.text.get(after), Some(b'(' | b'[')))
+            }
+            _ => starts_operand(self.text, at),
         }
+    }
+
+    /// Whether the `yield` just read, outside a generator, is a yield
+    /// expression all the same, as oxc tells (`is_yield_expression`): a
+    /// name, a number or a string follows it on its line.
+    fn yields(&self) -> bool {
+        let (at, line_ended) = self.skip(self.at);
+        !line_ended && starts_operand(self.text, at)
     }
 
     /// Whether a member's key comes next on this line, so that the `async`
@@ -1092,6 +1198,7 @@ impl<'a> Scanner<'a> {
             }
         }
         self.at = self.text.len();
+        self.broken = true;
     }
 }
 
@@ -1118,10 +1225,16 @@ fn starts_statement(text: &[u8], at: usize, loop_head: bool) -> bool {
     }
 }
 
-/// What a parameter list makes an `await` in it: an async function's own
-/// await expression, or another function's name.
-fn own_if(awaits: bool) -> Await {
-    if awaits { Await::Own } else { Await::Name }
+/// Whether a name, a number or a string is at `at`. `in` and `instanceof`
+/// are left out, which an identifier goes on with.
+fn starts_operand(text: &[u8], at: usize) -> bool {
+    match text.get(at..).unwrap_or_default() {
+        [b'0'..=b'9' | b'\'' | b'"', ..] | [b'.', b'0'..=b'9', ..] => true,
+        [byte, ..] if starts_name(*byte) => {
+            !matches!(&text[at..word_end(text, at)], b"in" | b"instanceof")
+        }
+        _ => false,
+    }
 }
 
 fn starts_name(byte: u8) -> bool {
@@ -1237,35 +1350,35 @@ fn comment_end(text: &[u8], from: usize) -> usize {
         .map_or(text.len(), |n| from + 2 + n + 2)
 }
 
-/// The end of the string literal opening at `from`. A string ends at its
-/// line's end if it is not closed; U+2028 and U+2029 are a string's own.
-/// A `\` before a line terminator continues the string on the next line,
-/// CR LF counted as one terminator.
-fn string_end(text: &[u8], from: usize) -> usize {
+/// The end of the string literal opening at `from`, and whether it is
+/// closed. A string ends at its line's end if it is not; U+2028 and U+2029
+/// are a string's own. A `\` before a line terminator continues the string
+/// on the next line, CR LF counted as one terminator.
+fn string_end(text: &[u8], from: usize) -> (usize, bool) {
     let quote = text[from];
     let mut at = from + 1;
     while let Some(&byte) = text.get(at) {
         match byte {
             b'\\' if text.get(at + 1..at + 3) == Some(&b"\r\n"[..]) => at += 3,
             b'\\' => at += 2,
-            b'\n' | b'\r' => return at,
-            _ if byte == quote => return at + 1,
+            b'\n' | b'\r' => return (at, false),
+            _ if byte == quote => return (at + 1, true),
             _ => at += 1,
         }
     }
-    text.len()
+    (text.len(), false)
 }
 
-/// The end of the regular expression opening at `from`, its flags with it.
-/// A `/` inside a class, `[…]`, does not end it, and a line terminator
-/// does.
-fn regex_end(text: &[u8], from: usize) -> usize {
+/// The end of the regular expression opening at `from`, its flags with it,
+/// and whether it is closed. A `/` inside a class, `[…]`, does not end it,
+/// and a line terminator does.
+fn regex_end(text: &[u8], from: usize) -> (usize, bool) {
     let mut at = from + 1;
     let mut class = false;
     while let Some(&byte) = text.get(at) {
         match byte {
             b'\\' => at += 2,
-            _ if is_line_terminator(text, at) => return at,
+            _ if is_line_terminator(text, at) => return (at, false),
             b'[' => {
                 class = true;
                 at += 1;
@@ -1274,11 +1387,11 @@ fn regex_end(text: &[u8], from: usize) -> usize {
                 class = false;
                 at += 1;
             }
-            b'/' if !class => return word_end(text, at + 1),
+            b'/' if !class => return (word_end(text, at + 1), true),
             _ => at += 1,
         }
     }
-    text.len()
+    (text.len(), false)
 }
 
 #[cfg(test)]
@@ -1422,7 +1535,7 @@ mod tests {
     }
 
     #[test]
-    fn an_await_in_an_async_functions_parameters_is_its_own() {
+    fn an_await_in_a_functions_parameters_is_no_top_levels() {
         for source in [
             "const f = async (a = await b) => a",
             "const f = async ({ a = await b }) => a",
@@ -1438,25 +1551,76 @@ mod tests {
             "class C { static async #m(...[a = await b]) {} }",
             "class C { static { async (a = await b) => a } }",
             "class C { static { (a = await b) => a } }",
-        ] {
-            assert!(!has_module_syntax(source), "{source:?}");
-        }
-        for source in [
-            // A call's arguments, and a function's parameters that is not
-            // async, are read where they are, as oxc reads them.
-            "var async = f; async(a = await b)",
-            "var async = f; async\n(a = await b) => a",
-            "var async = f; async(a = await b",
-            "var o = { async: f }; o.async(a = await b)",
+            // Nor is it in a function that is not async, or in a class's
+            // field: an error in a script and in a module.
             "var o = { async(a = await b) {} }",
             "function f(a = await b) {}",
-            "const f = (a = await b) => a",
             "var o = { set x(a = await b) {} }",
             "const f = async (a = function (b = await c) {}) => a",
             "const f = async (a = class { x = await y }) => a",
             "class C { static { function f(a = await b) {} } }",
         ] {
+            assert!(!has_module_syntax(source), "{source:?}");
+        }
+        for source in [
+            // A call's arguments, and the parameters of an arrow function
+            // that is not async, are read where they are.
+            "var async = f; async(a = await b)",
+            "var async = f; async\n(a = await b) => a",
+            "var async = f; async(a = await b",
+            "var o = { async: f }; o.async(a = await b)",
+            "const f = (a = await b) => a",
+        ] {
             assert!(has_module_syntax(source), "{source:?}");
+        }
+    }
+
+    #[test]
+    fn an_await_no_name_could_be_makes_a_module() {
+        for source in [
+            "await { then(done) { done() } }",
+            "await !busy",
+            "await ~bits",
+            "await ++count",
+            "await of",
+            "while (await of) {}",
+            "await using",
+            "await using file = open()",
+            // No line ends a statement inside brackets.
+            "f(await\ng())",
+            "const a = { b: await\n{} }",
+            "const t = `${await\ng()}`",
+            // Read as divisions, a string or a bracket is left open or
+            // something is divided by nothing.
+            "await /x/.exec(y)",
+            "await\n/}/.test(s)",
+            "f(await /{/)",
+            "[await /`/, 1]",
+            "await /'/ / 2\nf()",
+        ] {
+            assert!(has_module_syntax(source), "{source:?}");
+        }
+        for source in [
+            "for (await of xs) {}",
+            "for (var await of xs) {}",
+            "class await extends B {}",
+            "class await {}",
+            "class C extends await {}",
+            "await != x",
+            "await++",
+            "await++\nf()",
+            "await\n++count",
+            "await\n!busy",
+            "await /x/g",
+            "await / a / b",
+            "await / a / -b",
+            "await / a /* c */ + 1",
+            "await / (a / b)",
+            "await / a // b/.c",
+            "[await / a, [/[\\]/]await x/, 1]]",
+            "await /= 2",
+        ] {
+            assert!(!has_module_syntax(source), "{source:?}");
         }
     }
 

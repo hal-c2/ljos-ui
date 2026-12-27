@@ -190,8 +190,10 @@ fn follows_scheme(text: &str) -> bool {
 fn written(e: &Expression<'_>, out: &mut Vec<String>) {
     match e.without_parentheses() {
         Expression::StringLiteral(s) => {
-            if Srgba::parse(s.value.as_str()).is_ok_and(|c| c.a >= 1.0) {
-                out.push(s.value.to_string());
+            if let Some(text) = s.value.as_str()
+                && Srgba::parse(text).is_ok_and(|c| c.a >= 1.0)
+            {
+                out.push(text.to_owned());
             }
         }
         Expression::ConditionalExpression(c) => {

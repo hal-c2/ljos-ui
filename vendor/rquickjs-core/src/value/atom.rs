@@ -1,7 +1,7 @@
 //!  QuickJS atom functionality.
 
 use crate::{qjs, Ctx, Error, Result, String, Value};
-use alloc::string::{String as StdString, ToString as _};
+use alloc::string::String as StdString;
 use core::{ffi::CStr, hash::Hash, ptr::null_mut};
 
 mod predefined;
@@ -121,8 +121,9 @@ impl<'js> Atom<'js> {
                 return Err(Error::Unknown);
             }
             let bytes = CStr::from_ptr(c_str).to_bytes();
-            // Safety: QuickJS should return valid utf8 so this should be safe.
-            let res = core::str::from_utf8_unchecked(bytes).to_string();
+            // Ljós: not `from_utf8_unchecked`, as a name may hold half of a
+            // surrogate pair, which is not UTF-8.
+            let res = String::text_of(bytes);
             qjs::JS_FreeCString(self.ctx.as_ptr(), c_str);
             Ok(res)
         }

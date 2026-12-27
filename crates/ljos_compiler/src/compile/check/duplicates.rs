@@ -20,14 +20,15 @@ use std::collections::{BTreeMap, HashMap};
 
 use ljos_front::TypeOracle;
 use ljos_syntax::{
-    GetSpan, Span,
-    js::{Expression, ObjectExpression, ObjectPropertyKind, PropertyKey, PropertyKind, TSType},
+    GetSpan, JsText as _, Span,
+    js::{Expression, ObjectExpression, ObjectPropertyKind, PropertyKey, TSType},
 };
 
 use super::constants::Constant;
 use super::expr::{is_const, signed_literal};
 use super::ty::{Kind, number_key};
 use super::{Checker, Code, Keep};
+use crate::members::{Given, Member};
 
 pub(super) const PLAIN: u8 = 1;
 pub(super) const METHOD: u8 = 2;
@@ -195,26 +196,26 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         property: &ObjectPropertyKind<'a>,
     ) -> (Span, Option<(String, bool)>) {
         let at = twice.keys.len();
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
+        let Some(member) = Member::of(property) else {
             twice.keys.push(property.span());
             return (property.span(), None);
         };
-        let key = self.key_span(property);
+        let key = self.key_span(&member);
         twice.keys.push(key);
-        let form = match property.kind {
-            PropertyKind::Get => GETTER,
-            PropertyKind::Set => SETTER,
-            PropertyKind::Init if property.method => METHOD,
-            PropertyKind::Init => PLAIN,
+        let form = match member.given {
+            Given::Getter(_) => GETTER,
+            Given::Setter(_) => SETTER,
+            Given::Method(_) => METHOD,
+            Given::Value(_) => PLAIN,
         };
         let text = match form {
-            PLAIN => self.key_text(&property.key),
-            _ => self.key_text_inside(&property.key),
+            PLAIN => self.key_text(member.key),
+            _ => self.key_text_inside(member.key),
         };
         let Some((name, symbol, declared)) = text else {
             return (key, None);
         };
-        let bracketed = property.computed.then(|| (name.clone(), symbol));
+        let bracketed = member.key.is_computed().then(|| (name.clone(), symbol));
         let name = twice.named.entry((name, symbol)).or_default();
         if !twice.stopped && name.first != 0 {
             let message = match form {
@@ -277,11 +278,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         format!("Duplicate identifier '{}'.", self.as_written(key))
     }
 
-    /// Where `property`'s key is: with its brackets where it has them, as
+    /// Where `member`'s key is: with its brackets where it has them, as
     /// TypeScript places what it says of one, and without the `get` or
     /// `async` before it.
-    pub(super) fn key_span(&self, property: &oxc_ast::ast::ObjectProperty<'a>) -> Span {
-        self.bracketed_key(property.key.span(), property.span, property.computed)
+    pub(super) fn key_span(&self, member: &Member<'_, 'a>) -> Span {
+        self.bracketed_key(member.key.span(), member.span, member.key.is_computed())
     }
 
     /// Where the key at `key` of the member at `whole` is, with its brackets
@@ -303,8 +304,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The text `key` stands for, whether it is a symbol's name, and when
     /// it is declared; None where only running it would tell.
     pub(super) fn key_text(&mut self, key: &PropertyKey<'a>) -> Option<(String, bool, Declared)> {
-        if let PropertyKey::StaticIdentifier(id) = key {
-            return Some((id.name.to_string(), false, Declared::Early));
+        let early = match key {
+            PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
+            PropertyKey::StaticStringLiteral(s) => Some(s.value.exact().into_owned()),
+            PropertyKey::StaticNumericLiteral(n) => Some(number_key(n.value)),
+            _ => None,
+        };
+        if let Some(name) = early {
+            return Some((name, false, Declared::Early));
         }
         let key = key.as_expression()?;
         if let Expression::StaticMemberExpression(m) = key
@@ -338,7 +345,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .map(|(text, _)| (text, Declared::Never))
         };
         match e {
-            Expression::StringLiteral(s) => Some((s.value.to_string(), Declared::Early)),
+            Expression::StringLiteral(s) => Some((s.value.exact().into_owned(), Declared::Early)),
             Expression::NumericLiteral(n) => Some((number_key(n.value), Declared::Early)),
             Expression::UnaryExpression(unary)
                 if let Some(value) = signed_literal(unary.operator, &unary.argument) =>
@@ -368,7 +375,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut holes = holes.into_iter();
                 let mut text = String::new();
                 for quasi in &template.quasis {
-                    text.push_str(quasi.value.cooked.as_ref()?.as_str());
+                    text.push_str(&quasi.value.cooked?.exact());
                     if let Some(hole) = holes.next() {
                         text.push_str(&hole?);
                     }

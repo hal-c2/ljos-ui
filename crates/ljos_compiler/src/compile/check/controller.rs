@@ -2,16 +2,19 @@
 //! Controller, typed as the Controller it makes. `host` is an `Item`;
 //! `self` is the Controller, its properties and, read only, its bindings.
 
+use std::borrow::Cow;
+
 use ljos_front::TypeOracle;
 use ljos_syntax::{
-    GetSpan,
-    js::{CallExpression, Expression, ObjectExpression, ObjectPropertyKind, PropertyKind},
+    GetSpan, JsText as _,
+    js::{CallExpression, Expression, ObjectExpression, PropertyKey},
 };
 
 use super::ty::{Field, Kind, Param, Sig, Ty};
 use super::{Checker, Obj};
 use crate::Code;
 use crate::controller::{KEYS, MAKER};
+use crate::members::{Given, Member};
 
 impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// Whether `call` is `controller(…)` as every module has it.
@@ -48,10 +51,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut lifecycle = Vec::new();
         self.spec_members(spec, "the spec");
         for (name, value, at) in members(spec) {
-            match name {
+            match &*name {
                 "properties" => {
-                    self.spec_in_place(name, value);
-                    let given = self.expr(value, None);
+                    self.spec_in_place(&name, value);
+                    let given = self.member_given(value, None);
                     if let Kind::Record(fields) = self.arena.kind(given) {
                         properties = fields.to_vec();
                     }
@@ -78,21 +81,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if let Some(value) = bindings {
             self.spec_in_place("bindings", value);
         }
-        let bindings = match bindings.map(Expression::without_parentheses) {
-            Some(Expression::ObjectExpression(object)) => Some(&**object),
-            Some(other) => {
-                self.expr(other, None);
+        let bindings = bindings.and_then(|given| match in_place(given) {
+            Some(object) => Some(object),
+            None => {
+                self.member_given(given, None);
                 None
             }
-            None => None,
-        };
+        });
         // What each binding gives is learnt first, quietly, from the
         // properties alone: a binding may read another through `self`.
         if let Some(object) = bindings {
             let want = self.lifecycle_sig(host, own);
             self.quiet += 1;
             for (name, value, _) in members(object) {
-                let given = self.expr(value, Some(want));
+                let given = self.member_given(value, Some(want));
                 let ret = match self.arena.kind(given) {
                     Kind::Function(sig) => sig.ret,
                     _ => Ty::ERROR,
@@ -114,10 +116,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .intern(Kind::Record(properties.into_boxed_slice()));
         let want = self.lifecycle_sig(host, me);
         for (_, value, _) in bindings.into_iter().flat_map(members) {
-            self.expr(value, Some(want));
+            self.member_given(value, Some(want));
         }
         for value in lifecycle {
-            self.expr(value, Some(want));
+            self.member_given(value, Some(want));
         }
         Ty::ERROR
     }
@@ -126,16 +128,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// object: the Controller's file is made from the members written in
     /// the spec, and it would have none of those of an object made
     /// elsewhere.
-    fn spec_in_place(&mut self, key: &str, value: &Expression<'a>) {
-        match value.without_parentheses() {
-            Expression::ObjectExpression(object) => self.spec_members(object, &format!("`{key}`")),
-            other => self.report(
+    fn spec_in_place(&mut self, key: &str, given: Given<'_, 'a>) {
+        match in_place(given) {
+            Some(object) => self.spec_members(object, &format!("`{key}`")),
+            None => self.report(
                 Code::TsForbidden,
                 format!(
                     "a controller's `{key}` is an object written in it, as `{key}: {{ … }}`: \
                      the Controller is made from the members written there"
                 ),
-                other.span(),
+                given
+                    .value()
+                    .map_or(given.span(), |value| value.without_parentheses().span()),
             ),
         }
     }
@@ -147,22 +151,16 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     fn spec_members(&mut self, object: &ObjectExpression<'a>, what: &str) {
         self.duplicates(object);
         for property in &object.properties {
-            let at = match property {
-                ObjectPropertyKind::SpreadProperty(spread) => spread.span,
-                ObjectPropertyKind::ObjectProperty(p)
-                    if p.computed || p.kind != PropertyKind::Init =>
-                {
-                    p.span
-                }
-                ObjectPropertyKind::ObjectProperty(_) => continue,
-            };
+            if Member::of(property).is_some_and(|m| !m.key.is_computed() && !m.is_accessor()) {
+                continue;
+            }
             self.report(
                 Code::TsForbidden,
                 format!(
                     "each member of a controller's {what} is written `name: value`: \
                      the Controller is made from the names written there"
                 ),
-                at,
+                property.span(),
             );
         }
     }
@@ -185,20 +183,25 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 }
 
+/// The object a member is given, where one is written in it.
+fn in_place<'b, 'a>(given: Given<'b, 'a>) -> Option<&'b ObjectExpression<'a>> {
+    match given.value()?.without_parentheses() {
+        Expression::ObjectExpression(object) => Some(object),
+        _ => None,
+    }
+}
+
 /// The members of an object written `name: value`: each name, its value,
 /// and where its name is.
 fn members<'b, 'a>(
     object: &'b ObjectExpression<'a>,
-) -> impl Iterator<Item = (&'b str, &'b Expression<'a>, ljos_syntax::Span)> {
-    object.properties.iter().filter_map(|p| match p {
-        ObjectPropertyKind::ObjectProperty(p) if !p.computed => {
-            let name = match &p.key {
-                ljos_syntax::js::PropertyKey::StaticIdentifier(id) => id.name.as_str(),
-                ljos_syntax::js::PropertyKey::StringLiteral(s) => s.value.as_str(),
-                _ => return None,
-            };
-            Some((name, &p.value, p.key.span()))
-        }
-        _ => None,
+) -> impl Iterator<Item = (Cow<'a, str>, Given<'b, 'a>, ljos_syntax::Span)> {
+    crate::members::members(object).filter_map(|member| {
+        let name = match member.key {
+            PropertyKey::StaticIdentifier(id) => Cow::Borrowed(id.name.as_str()),
+            PropertyKey::StaticStringLiteral(s) => s.value.exact(),
+            _ => return None,
+        };
+        Some((name, member.given, member.key.span()))
     })
 }

@@ -5,7 +5,7 @@
 //! type; where it is in a header and how C++ gets at it are dropped.
 
 use ljos_syntax::{
-    Allocator,
+    Allocator, JsText as _,
     ast::*,
     js::{ArrayExpressionElement, Expression, ObjectPropertyKind, PropertyKey, UnaryOperator},
 };
@@ -207,7 +207,7 @@ fn objects<'a, 'b>(
 
 fn text(value: &Expression<'_>) -> String {
     match value {
-        Expression::StringLiteral(literal) => literal.value.to_string(),
+        Expression::StringLiteral(literal) => literal.value.text().into_owned(),
         _ => String::new(),
     }
 }
@@ -242,7 +242,7 @@ fn keys(value: &Expression<'_>) -> Vec<(String, Option<i64>)> {
                 return None;
             };
             let key = match &property.key {
-                PropertyKey::StringLiteral(key) => key.value.to_string(),
+                PropertyKey::StaticStringLiteral(key) => key.value.text().into_owned(),
                 PropertyKey::StaticIdentifier(key) => key.name.to_string(),
                 _ => return None,
             };

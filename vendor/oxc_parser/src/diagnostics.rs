@@ -4,7 +4,11 @@ use oxc_ast::ast::REGEXP_FLAGS_LIST;
 use oxc_diagnostics::OxcDiagnostic;
 use oxc_span::Span;
 
-use crate::modifiers::{Modifier, ModifierKind, ModifierKinds};
+use crate::{
+    MAX_LEN_ERROR,
+    lexer::Kind,
+    modifiers::{Modifier, ModifierKind, ModifierKinds},
+};
 
 trait DiagnosticExt {
     fn with_allowed_modifier_help(self, allowed: Option<ModifierKinds>) -> Self;
@@ -87,15 +91,8 @@ macro_rules! parser_diagnostics {
 }
 
 parser_diagnostics! {
-    redeclaration(name: &'a str, declare_span: Span, redeclare_span: Span) => {
-        OxcDiagnostic::error(format!("Identifier `{name}` has already been declared")).with_labels([
-            declare_span.label(format!("`{name}` has already been declared here")),
-            redeclare_span.label("It can not be redeclared here"),
-        ])
-    };
-
     overlong_source() => {
-        OxcDiagnostic::error("Source length exceeds 4 GiB limit")
+        OxcDiagnostic::error(MAX_LEN_ERROR)
     };
 
     file_appears_to_be_binary() => {
@@ -175,12 +172,16 @@ parser_diagnostics! {
             .with_help("JSX syntax is disabled and should be enabled via the parser options")
     };
 
-    expect_token(expected: &'a str, found: &'a str, span: Span) => {
+    expect_token(expected: Kind, found: Kind, span: Span) => {
+        let expected = expected.to_str();
+        let found = found.to_str();
         OxcDiagnostic::error(format!("Expected `{expected}` but found `{found}`"))
             .with_label(span.label(format!("`{expected}` expected")))
     };
 
-    expect_closing(expected_closing: &'a str, actual: &'a str, span: Span, opening_span: Span) => {
+    expect_closing(expected_closing: Kind, actual: Kind, span: Span, opening_span: Span) => {
+        let expected_closing = expected_closing.to_str();
+        let actual = actual.to_str();
         OxcDiagnostic::error(format!("Expected `{expected_closing}` but found `{actual}`")).with_labels(
             [
                 span.primary_label(format!("`{expected_closing}` expected")),
@@ -189,7 +190,10 @@ parser_diagnostics! {
         )
     };
 
-    expect_closing_or_separator(expected_closing: &'a str, expected_separator: &'a str, actual: &'a str, span: Span, opening_span: Span) => {
+    expect_closing_or_separator(expected_closing: Kind, expected_separator: Kind, actual: Kind, span: Span, opening_span: Span) => {
+        let expected_closing = expected_closing.to_str();
+        let expected_separator = expected_separator.to_str();
+        let actual = actual.to_str();
         OxcDiagnostic::error(format!(
             "Expected `{expected_separator}` or `{expected_closing}` but found `{actual}`"
         ))
@@ -199,7 +203,8 @@ parser_diagnostics! {
         ])
     };
 
-    expect_conditional_alternative(found: &'a str, span: Span, question_span: Span) => {
+    expect_conditional_alternative(found: Kind, span: Span, question_span: Span) => {
+        let found = found.to_str();
         OxcDiagnostic::error(format!("Expected `:` but found `{found}`")).with_labels([
             span.primary_label("`:` expected"),
             question_span.label("Conditional starts here"),
@@ -218,6 +223,12 @@ parser_diagnostics! {
 
     unicode_escape_sequence(span: Span) => {
         OxcDiagnostic::error("Invalid Unicode escape sequence").with_label(span)
+    };
+
+    invalid_numeric_separator(span: Span) => {
+        OxcDiagnostic::error("Numeric separators must appear between digits")
+            .with_label(span)
+            .with_help("Remove the separator or place it between two digits")
     };
 
     invalid_character(c: char, span: Span) => {
@@ -284,9 +295,7 @@ parser_diagnostics! {
     };
 
     invalid_destructuring_declaration(span: Span) => {
-        OxcDiagnostic::error("Missing initializer in destructuring declaration")
-            .with_label(span)
-            .with_help("Add an initializer (e.g. ` = undefined`) here")
+        OxcDiagnostic::error("Missing initializer in destructuring declaration").with_label(span)
     };
 
     missing_initializer_in_const(span: Span) => {
@@ -432,20 +441,6 @@ parser_diagnostics! {
         ])
     };
 
-    // A rest element cannot follow another rest element. ts(1265)
-    rest_element_cannot_follow_another_rest_element(seen_span: Span, span: Span) => {
-        ts_error("1265", "A rest element cannot follow another rest element.")
-            .with_labels([span.label("Second rest element here"), seen_span.label("First seen here")])
-    };
-
-    // An optional element cannot follow a rest element. ts(1266)
-    optional_element_cannot_follow_rest_element(span: Span, rest_span: Span) => {
-        ts_error("1266", "An optional element cannot follow a rest element.").with_labels([
-            span.label("Optional element here"),
-            rest_span.label("Rest element seen here"),
-        ])
-    };
-
     // A type-only import can specify a default import or named bindings, but not both. ts(1363)
     type_only_import_default_and_named(specifier_span: Span) => {
         ts_error(
@@ -473,6 +468,12 @@ parser_diagnostics! {
             .with_label(span)
     };
 
+    invalid_arrow_function_parameter(span: Span) => {
+        OxcDiagnostic::error("Invalid arrow function parameter")
+            .with_help("Expected an identifier or a destructuring pattern.")
+            .with_label(span)
+    };
+
     a_rest_parameter_cannot_be_optional(span: Span) => {
         ts_error("1047", "A rest parameter cannot be optional")
             .with_label(span)
@@ -494,17 +495,17 @@ parser_diagnostics! {
         .with_label(span)
     };
 
-    new_optional_chain(span: Span) => {
-        OxcDiagnostic::error("Optional chaining cannot appear in the callee of new expressions")
-            .with_label(span)
-    };
-
     invalid_new_optional_chain(span: Span) => {
         OxcDiagnostic::error("Invalid optional chain from new expression.").with_label(span)
     };
 
-    decorator_optional(span: Span) => {
+    decorator_expression_not_parenthesized(span: Span) => {
         OxcDiagnostic::error("Expression must be enclosed in parentheses to be used as a decorator.")
+            .with_label(span)
+    };
+
+    decorator_arguments_outside_parentheses(span: Span) => {
+        OxcDiagnostic::error("Decorator arguments must be moved inside parentheses: use '@(decorator(args))' instead of '@(decorator)(args)'")
             .with_label(span)
     };
 
@@ -562,10 +563,10 @@ parser_diagnostics! {
         OxcDiagnostic::error("Classes may not have a field named 'constructor'").with_label(span)
     };
 
-    optional_definite_property(span: Span) => {
+    optional_definite_property(optional_span: Span, definite_span: Span) => {
         // NOTE: could not find an error code when tsc parses this; its parser panics.
         OxcDiagnostic::error("A property cannot be both optional and definite.")
-            .with_label(span)
+            .with_labels([optional_span, definite_span])
             .with_help("Remove either the `?` or the `!`")
     };
 
@@ -690,6 +691,10 @@ parser_diagnostics! {
         ts_error("1141", "String literal expected.").with_label(span)
     };
 
+    ts_property_or_signature_expected(span: Span) => {
+        ts_error("1131", "Property or signature expected.").with_label(span)
+    };
+
     unexpected_super(span: Span) => {
         OxcDiagnostic::error("'super' can only be used with function calls or in property accesses")
             .with_help("Replace with `super()` or `super.prop` or `super[prop]`")
@@ -761,6 +766,11 @@ parser_diagnostics! {
             if is_for_in { "in" } else { "of" },
         ))
         .with_label(span)
+    };
+
+    initializer_in_for_in_lexical_declaration(span: Span) => {
+        OxcDiagnostic::error("for-in loop variable declaration may not have an initializer")
+            .with_label(span)
     };
 
     using_declarations_must_be_initialized(span: Span) => {
@@ -856,10 +866,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    private_in_private(span: Span) => {
-        OxcDiagnostic::error("Unexpected right-hand side of private-in expression").with_label(span)
-    };
-
     unexpected_private_identifier(span: Span) => {
         OxcDiagnostic::error("Unexpected private identifier").with_label(span)
     };
@@ -884,12 +890,34 @@ parser_diagnostics! {
         OxcDiagnostic::error("A rest parameter cannot have an initializer.").with_label(span)
     };
 
+    top_level(statement: &'static str, span: Span) => {
+        OxcDiagnostic::error(format!(
+            "'{statement}' declaration can only be used at the top level of a module"
+        ))
+        .with_label(span)
+    };
+
+    module_code(statement: &'static str, span: Span) => {
+        OxcDiagnostic::error(format!("Cannot use {statement} outside a module")).with_label(span)
+    };
+
     import_requires_a_specifier(span: Span) => {
         OxcDiagnostic::error("import() requires a specifier.").with_label(span)
     };
 
+    declare_modifier_on_import(span: Span) => {
+        ts_error("1079", "A 'declare' modifier cannot be used with an import declaration.")
+            .with_label(span)
+    };
+
     modifier_cannot_be_used_here(modifier: Modifier, allowed: Option<ModifierKinds>) => {
         OxcDiagnostic::error(format!("'{}' modifier cannot be used here.", modifier.kind))
+            .with_label(modifier.span())
+            .with_allowed_modifier_help(allowed)
+    };
+
+    accessor_only_on_property_declaration(modifier: Modifier, allowed: Option<ModifierKinds>) => {
+        ts_error("1275", "'accessor' modifier can only appear on a property declaration.")
             .with_label(modifier.span())
             .with_allowed_modifier_help(allowed)
     };
@@ -962,6 +990,11 @@ parser_diagnostics! {
 
     a_parameter_cannot_have_question_mark_and_initializer(span: Span) => {
         ts_error("1015", "A parameter cannot have a question mark and an initializer.").with_label(span)
+    };
+
+    parameter_initializer_in_signature(span: Span) => {
+        ts_error("2371", "A parameter initializer is only allowed in a function or constructor implementation.")
+            .with_label(span)
     };
 
     can_only_appear_on_a_type_parameter_of_a_class_interface_or_type_alias(modifier: ModifierKind, span: Span) => {
@@ -1104,8 +1137,8 @@ parser_diagnostics! {
         .with_label(span)
     };
 
-    abstract_with_private_identifier(span: Span) => {
-        ts_error("18019", "'abstract' modifier cannot be used with a private identifier.")
+    modifier_with_private_identifier(modifier: ModifierKind, span: Span) => {
+        ts_error("18019", format!("'{modifier}' modifier cannot be used with a private identifier."))
             .with_label(span)
     };
 
@@ -1188,6 +1221,16 @@ parser_diagnostics! {
         ts_error("5087", "A labeled tuple element is declared as rest with a '...' before the name, rather than before the type.").with_label(span)
     };
 
+    modifier_in_ts(kind: ModifierKind, span: Span) => {
+        ts_error("8009", format!("The '{kind}' modifier can only be used in TypeScript files."))
+            .with_label(span)
+    };
+
+    optional_class_member_in_ts(span: Span) => {
+        OxcDiagnostic::error("Optional class members can only be used in TypeScript files.")
+            .with_label(span)
+    };
+
     parameter_modifiers_in_ts(modifier: Modifier, allowed: Option<ModifierKinds>) => {
         ts_error("8012", "Parameter modifiers can only be used in TypeScript files.")
             .with_label(modifier.span())
@@ -1222,6 +1265,14 @@ parser_diagnostics! {
         ts_error(
             "2499",
             "An interface can only extend an identifier/qualified-name with optional type arguments.",
+        )
+        .with_label(span)
+    };
+
+    class_implements(span: Span) => {
+        ts_error(
+            "2500",
+            "A class can only implement an identifier/qualified-name with optional type arguments.",
         )
         .with_label(span)
     };
@@ -1339,10 +1390,38 @@ parser_diagnostics! {
             .with_label(span)
     };
 
+    escaped_jsx_identifier(span: Span) => {
+        ts_error("17021", "Unicode escape sequence cannot appear here.").with_label(span)
+    };
+
+    import_attribute_cannot_be_readonly(span: Span) => {
+        ts_error("1558", "An import attributes property cannot have a 'readonly' modifier.")
+            .with_label(span)
+    };
+
+    invalid_ts_import_attribute_key(span: Span) => {
+        ts_error("1557", "'resolution-mode' is not a valid key for an import attributes type.")
+            .with_label(span)
+    };
+
+    ts_import_attribute_value_must_be_string_literal(span: Span) => {
+        ts_error("1555", "An import attributes property must have a string literal type annotation.")
+            .with_label(span)
+    };
+
     import_attribute_value_must_be_string_literal(span: Span) => {
         OxcDiagnostic::error("Only string literals are allowed as module attribute values.")
             .with_label(span)
             .with_help("Wrap this with quotes")
+    };
+
+    duplicate_import_attribute_key(name: &'a str, previous_span: Span, duplicate_span: Span) => {
+        OxcDiagnostic::error(format!("Duplicate import attribute key `{name}`"))
+            .with_labels([
+                previous_span.label(format!("`{name}` was already specified here")),
+                duplicate_span.label("This key is repeated"),
+            ])
+            .with_help("Each import attribute key must be unique")
     };
 
     // TS18058

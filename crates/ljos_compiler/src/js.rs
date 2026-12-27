@@ -11,12 +11,13 @@
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use ljos_syntax::{JsText as _, key_name};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, AssignmentTargetPropertyIdentifier, AssignmentTargetPropertyProperty,
     BinaryExpression, BindingPattern, BindingProperty, CallExpression, ChainElement,
     ChainExpression, ComputedMemberExpression, Expression, IdentifierReference, NewExpression,
-    ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
+    ObjectMethodProperty, ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
     StaticMemberExpression, StringLiteral, TSAsExpression, TSNonNullExpression,
     TSSatisfiesExpression, TSType, TSTypeAnnotation, TSTypeAssertion, TSTypeName,
     TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
@@ -751,12 +752,14 @@ pub(crate) fn call_args(call: &CallExpression<'_>) -> Option<(String, Vec<ArgVal
 
 fn arg_value(expression: &Expression<'_>) -> ArgValue {
     match expression {
-        Expression::StringLiteral(string) => ArgValue::Str(string.value.to_string()),
+        Expression::StringLiteral(string) => ArgValue::Str(string.value.text().into_owned()),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
             .quasis
             .first()
-            .and_then(|quasi| quasi.value.cooked.as_ref())
-            .map_or(ArgValue::Other, |cooked| ArgValue::Str(cooked.to_string())),
+            .and_then(|quasi| quasi.value.cooked)
+            .map_or(ArgValue::Other, |cooked| {
+                ArgValue::Str(cooked.text().into_owned())
+            }),
         Expression::NumericLiteral(number) => ArgValue::Num(number.value),
         Expression::ParenthesizedExpression(inner) => arg_value(&inner.expression),
         _ => ArgValue::Other,
@@ -804,12 +807,12 @@ struct Chain {
 /// template with nothing to work out.
 pub(crate) fn constant_key<'b>(key: &'b Expression<'_>) -> Option<&'b str> {
     match key {
-        Expression::StringLiteral(text) => Some(text.value.as_str()),
+        Expression::StringLiteral(text) => text.value.as_str(),
         Expression::TemplateLiteral(text) if text.expressions.is_empty() => {
             let [only] = text.quasis.as_slice() else {
                 return None;
             };
-            only.value.cooked.as_ref().map(|text| text.as_str())
+            only.value.cooked?.as_str()
         }
         _ => None,
     }
@@ -1607,13 +1610,10 @@ impl Reader<'_, '_> {
     }
 
     /// A pattern takes the member `key` names.
-    fn takes(&mut self, key: &PropertyKey<'_>, is_computed: bool) {
-        if let PropertyKey::StaticIdentifier(name) = key {
-            self.analysis.spelled.reads(&name.name);
-        } else if let Some(name) = key.as_expression().and_then(constant_key) {
-            self.analysis.spelled.reads(name);
-        } else {
-            self.analysis.spelled.by_key |= is_computed;
+    fn takes(&mut self, key: &PropertyKey<'_>) {
+        match key_name(key) {
+            Some(name) => self.analysis.spelled.reads(&name),
+            None => self.analysis.spelled.by_key |= key.is_computed(),
         }
     }
 
@@ -1720,7 +1720,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         if it.span.start < self.offset {
             return;
         }
-        self.analysis.spelled.writes(&it.value);
+        self.analysis.spelled.writes(&it.value.text());
         let raw = &self.source[it.span.start as usize..it.span.end as usize];
         if !raw.contains(['\n', '\r']) {
             return;
@@ -1786,13 +1786,13 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
     }
 
     fn visit_template_element(&mut self, it: &TemplateElement<'a>) {
-        if let Some(text) = &it.value.cooked {
-            self.analysis.spelled.writes(text);
+        if let Some(text) = it.value.cooked {
+            self.analysis.spelled.writes(&text.text());
         }
     }
 
     fn visit_binding_property(&mut self, it: &BindingProperty<'a>) {
-        self.takes(&it.key, it.computed);
+        self.takes(&it.key);
         walk::walk_binding_property(self, it);
     }
 
@@ -1800,7 +1800,7 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
         &mut self,
         it: &AssignmentTargetPropertyProperty<'a>,
     ) {
-        self.takes(&it.name, it.computed);
+        self.takes(&it.name);
         walk::walk_assignment_target_property_property(self, it);
     }
 
@@ -1815,6 +1815,13 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             return;
         }
         walk::walk_object_property(self, it);
+    }
+
+    fn visit_object_method_property(&mut self, it: &ObjectMethodProperty<'a>) {
+        if let PropertyKey::StaticIdentifier(name) = &it.key {
+            self.analysis.spelled.writes(&name.name);
+        }
+        walk::walk_object_method_property(self, it);
     }
 
     fn visit_assignment_target_property_identifier(

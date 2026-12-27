@@ -12,11 +12,16 @@
 //! ask the caller the same of each choice written inside a message, so a
 //! local `select` stays a value the message shows.
 
+use std::borrow::Cow;
+
+use ljos_syntax::JsText as _;
 use oxc_ast::ast::{
-    Argument, CallExpression, Expression, IdentifierReference, ObjectExpression,
-    ObjectPropertyKind, PropertyKey, TaggedTemplateExpression, TemplateLiteral,
+    Argument, CallExpression, Expression, IdentifierReference, ObjectExpression, PropertyKey,
+    TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_span::{GetSpan, Span};
+
+use crate::members::{Given, Member};
 
 /// The names `Ljos.Core` gives its macros.
 pub const MACROS: &[&str] = &["t", "msg", "plural", "select", "selectOrdinal"];
@@ -363,15 +368,15 @@ fn descriptor(
     let mut message = None;
     let (mut id, mut context, mut comment) = (None, None, None);
     for property in &object.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
+        let Some(property) = Member::of(property) else {
             return Err(MessageError::shape(
                 format!("the message of `{name}` is written out, with no spread"),
                 property.span(),
             ));
         };
-        let key = match (&property.key, property.computed) {
-            (PropertyKey::StaticIdentifier(key), false) => key.name.as_str(),
-            (PropertyKey::StringLiteral(key), false) => key.value.as_str(),
+        let key = match property.key {
+            PropertyKey::StaticIdentifier(key) => Cow::Borrowed(key.name.as_str()),
+            PropertyKey::StaticStringLiteral(key) => key.value.text(),
             _ => {
                 return Err(MessageError::shape(
                     format!("the message of `{name}` has `message`, `id`, `context` and `comment`"),
@@ -379,20 +384,20 @@ fn descriptor(
                 ));
             }
         };
-        match key {
+        match &*key {
             "message" => {
-                writer.value(&property.value, &format!("the message of `{name}`"))?;
+                writer.given(property.given, &format!("the message of `{name}`"))?;
                 message = Some(());
             }
             "id" | "context" | "comment" => {
-                let Some(text) = written(&property.value) else {
+                let Some(text) = property.given.value().and_then(written) else {
                     return Err(MessageError::new(
                         MessageErrorKind::Literal,
                         format!("the `{key}` of a message is a string, as written"),
-                        property.value.span(),
+                        property.given.span(),
                     ));
                 };
-                *match key {
+                *match &*key {
                     "id" => &mut id,
                     "context" => &mut context,
                     _ => &mut comment,
@@ -427,12 +432,12 @@ fn descriptor(
 /// A string as written: a string literal, or a template with no values.
 fn written(expression: &Expression<'_>) -> Option<String> {
     match expression.without_parentheses() {
-        Expression::StringLiteral(s) => Some(s.value.to_string()),
+        Expression::StringLiteral(s) => Some(s.value.text().into_owned()),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
             .quasis
             .first()
-            .and_then(|quasi| quasi.value.cooked.as_ref())
-            .map(|cooked| cooked.to_string()),
+            .and_then(|quasi| quasi.value.cooked)
+            .map(|cooked| cooked.text().into_owned()),
         _ => None,
     }
 }
@@ -479,13 +484,13 @@ impl<'f> Writer<'f> {
     /// The text of a template, its values placeholders.
     fn template(&mut self, template: &TemplateLiteral<'_>) -> Result<(), MessageError> {
         for (index, quasi) in template.quasis.iter().enumerate() {
-            let Some(cooked) = quasi.value.cooked.as_ref() else {
+            let Some(cooked) = quasi.value.cooked else {
                 return Err(MessageError::shape(
                     "a message's text has an escape that is no character",
                     quasi.span,
                 ));
             };
-            self.text(cooked);
+            self.text(&cooked.text());
             if let Some(expression) = template.expressions.get(index) {
                 self.shown(expression)?;
             }
@@ -537,7 +542,7 @@ impl<'f> Writer<'f> {
     fn value(&mut self, expression: &Expression<'_>, what: &str) -> Result<(), MessageError> {
         match expression.without_parentheses() {
             Expression::StringLiteral(s) => {
-                self.text(&s.value);
+                self.text(&s.value.text());
                 Ok(())
             }
             Expression::TemplateLiteral(template) => self.template(template),
@@ -548,6 +553,21 @@ impl<'f> Writer<'f> {
                     shown(other)
                 ),
                 other.span(),
+            )),
+        }
+    }
+
+    /// [`Self::value`] of what a member of an object is given: a method is
+    /// no more a text than a function written after a `:` is.
+    fn given(&mut self, given: Given<'_, '_>, what: &str) -> Result<(), MessageError> {
+        match given.value() {
+            Some(value) => self.value(value, what),
+            None => Err(MessageError::new(
+                MessageErrorKind::Literal,
+                format!(
+                    "{what} is translated as written, so it is a string or a template, not a function"
+                ),
+                given.span(),
             )),
         }
     }
@@ -584,21 +604,21 @@ impl<'f> Writer<'f> {
         let name = kind.name();
         let mut keys: Vec<String> = Vec::new();
         for property in &forms.properties {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
+            let Some(property) = Member::of(property) else {
                 return Err(MessageError::new(
                     MessageErrorKind::Literal,
                     format!("the forms of `{name}` are written out, with no spread"),
                     property.span(),
                 ));
             };
-            let key = match (&property.key, property.computed) {
-                (PropertyKey::NumericLiteral(n), false)
+            let key = match property.key {
+                PropertyKey::StaticNumericLiteral(n)
                     if kind != MacroKind::Select && n.value.fract() == 0.0 && n.value >= 0.0 =>
                 {
                     format!("={}", n.value as u64)
                 }
-                (PropertyKey::StaticIdentifier(key), false) => key.name.to_string(),
-                (PropertyKey::StringLiteral(key), false) => key.value.to_string(),
+                PropertyKey::StaticIdentifier(key) => key.name.to_string(),
+                PropertyKey::StaticStringLiteral(key) => key.value.text().into_owned(),
                 _ => {
                     return Err(MessageError::shape(
                         format!("a form of `{name}` is named as written"),
@@ -644,7 +664,7 @@ impl<'f> Writer<'f> {
             self.out.push_str(" {");
             let counted = kind != MacroKind::Select;
             self.plurals += usize::from(counted);
-            let value = self.value(&property.value, &format!("a form of `{name}`"));
+            let value = self.given(property.given, &format!("a form of `{name}`"));
             self.plurals -= usize::from(counted);
             value?;
             self.out.push('}');

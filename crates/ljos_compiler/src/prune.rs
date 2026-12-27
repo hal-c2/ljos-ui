@@ -17,15 +17,17 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
 use ljos_ir::{CompIdx, CompiledFile, ComponentKind, ObjIdx, ObjectDef, Script};
+use ljos_syntax::key_name;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Declaration, Expression, IdentifierReference, ObjectExpression, ObjectPropertyKind, Program,
-    PropertyKind, Statement,
+    Declaration, Expression, Function, IdentifierReference, ObjectExpression, ObjectPropertyKind,
+    Program, Statement,
 };
 use oxc_ast_visit::Visit;
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType, Span};
 
+use crate::members::{Given, Member};
 use crate::script::is_module;
 
 /// A module nothing reads, as a build carries it: its top level does not
@@ -233,20 +235,13 @@ fn without_exports(
     let mut dropped = BTreeSet::new();
     let mut named = BTreeSet::new();
     for property in &object.properties {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            return None;
-        };
-        if property.kind != PropertyKind::Get || property.computed {
-            return None;
-        }
-        let name = property.key.static_name()?;
+        let (name, getter) = export(property)?;
         if read.contains(&*name) {
-            kept.push(text(source, property.span));
+            kept.push(text(source, property.span()));
             continue;
         }
         // `get n() { return n; }`: the name read is a candidate to cut.
-        if let Expression::FunctionExpression(getter) = &property.value
-            && let Some(getter) = &getter.body
+        if let Some(getter) = &getter.body
             && let [Statement::ReturnStatement(returned)] = &getter.statements[..]
             && let Some(Expression::Identifier(local)) = &returned.argument
         {
@@ -279,15 +274,23 @@ pub fn exports(source: &str) -> Option<BTreeSet<String>> {
     returned_object(&parsed.program)?
         .properties
         .iter()
-        .map(|property| match property {
-            ObjectPropertyKind::ObjectProperty(property)
-                if property.kind == PropertyKind::Get && !property.computed =>
-            {
-                property.key.static_name().map(Cow::into_owned)
-            }
-            _ => None,
-        })
+        .map(|property| export(property).map(|(name, _)| name.into_owned()))
         .collect()
+}
+
+/// An export of a module the compiler wrote, `get name() { … }`: its name
+/// and its getter.
+fn export<'p, 'a>(
+    property: &'p ObjectPropertyKind<'a>,
+) -> Option<(Cow<'a, str>, &'p Function<'a>)> {
+    match Member::of(property)? {
+        Member {
+            key,
+            given: Given::Getter(getter),
+            ..
+        } if !key.is_computed() => Some((key_name(key)?, getter)),
+        _ => None,
+    }
 }
 
 /// The object a module the compiler wrote returns, `(function (…) { …

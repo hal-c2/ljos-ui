@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ljos_front::{TypeOracle, names::Target};
 use ljos_syntax::{
-    GetSpan, Span,
+    GetSpan, JsText as _, Span,
     js::{
         Argument, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
         AssignmentTargetPropertyIdentifier, BinaryOperator, BindingIdentifier, CallExpression,
@@ -335,7 +335,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The member a key in brackets names, where its text says it.
     fn written_key(&self, key: &Expression<'a>) -> Option<Cow<'a, str>> {
         match key.without_parentheses() {
-            Expression::StringLiteral(text) => Some(Cow::Borrowed(text.value.as_str())),
+            Expression::StringLiteral(text) => Some(text.value.exact()),
             key => self
                 .constant(key)
                 .map(|constant| Cow::Owned(constant.text())),
@@ -599,7 +599,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let Some(path) = self.path(&binary.right) else {
                     return;
                 };
-                let ty = self.narrow_in(path.now, name.value.as_str(), sense);
+                let ty = self.narrow_in(path.now, &name.value.exact(), sense);
                 self.tell(path, ty);
             }
             // `Array.isArray(v)`.
@@ -895,7 +895,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 && let Some(path) = self.path(&unary.argument)
             {
                 let now = self.read(&path);
-                if let Some(ty) = self.narrow_typeof(now, text.value.as_str(), equal) {
+                if let Some(ty) = self.narrow_typeof(now, &text.value.exact(), equal) {
                     self.tell(path, ty);
                 }
             }

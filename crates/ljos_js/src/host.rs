@@ -1769,12 +1769,7 @@ impl<'js> Scope<'js> {
                     return Err(rquickjs::Error::Exception);
                 }
                 let bytes = std::slice::from_raw_parts(p.cast(), n as usize);
-                // A lone surrogate in a key is the one thing that is not
-                // UTF-8; the check alone costs less than the lossy read.
-                let key = match std::str::from_utf8(bytes) {
-                    Ok(key) => key.to_owned(),
-                    Err(_) => String::from_utf8_lossy(bytes).into_owned(),
-                };
+                let key = rquickjs::String::text_of(bytes);
                 qjs::JS_FreeCString(ctx, p);
                 key
             };
@@ -4021,7 +4016,7 @@ unsafe fn atom_text(
             return None;
         }
         let bytes = std::slice::from_raw_parts(text.cast::<u8>(), len.assume_init() as usize);
-        let out = String::from_utf8_lossy(bytes).into_owned();
+        let out = rquickjs::String::text_of(bytes);
         qjs::JS_FreeCString(raw, text);
         Some(out)
     }

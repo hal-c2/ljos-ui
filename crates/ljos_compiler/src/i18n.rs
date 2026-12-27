@@ -14,6 +14,7 @@
 pub mod extract;
 pub mod message;
 
+use ljos_syntax::JsText as _;
 use ljos_syntax::ast::{LjosBindingValue, LjosImportSource, LjosMember, LjosObject};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{Argument, BinaryExpression, CallExpression, Comment, Expression, Statement};
@@ -146,9 +147,9 @@ pub fn extract_js(source: &str, stem: &str) -> Extraction {
 fn module_scripts(body: &[Statement<'_>]) -> Vec<String> {
     body.iter()
         .filter_map(|statement| match statement {
-            Statement::ImportDeclaration(import) => Some(import.source.value.as_str()),
-            Statement::ExportFromDeclaration(export) => Some(export.source.value.as_str()),
-            Statement::ExportAllDeclaration(export) => Some(export.source.value.as_str()),
+            Statement::ImportDeclaration(import) => Some(import.source.value.path()),
+            Statement::ExportFromDeclaration(export) => Some(export.source.value.path()),
+            Statement::ExportAllDeclaration(export) => Some(export.source.value.path()),
             _ => None,
         })
         .filter(|path| {
@@ -468,12 +469,14 @@ fn text_of(argument: &Argument<'_>) -> Text {
 
 fn written(expression: &Expression<'_>) -> Text {
     match expression {
-        Expression::StringLiteral(string) => Text::Written(string.value.to_string()),
+        Expression::StringLiteral(string) => Text::Written(string.value.text().into_owned()),
         Expression::TemplateLiteral(template) if template.expressions.is_empty() => template
             .quasis
             .first()
-            .and_then(|quasi| quasi.value.cooked.as_ref())
-            .map_or(Text::Other, |cooked| Text::Written(cooked.to_string())),
+            .and_then(|quasi| quasi.value.cooked)
+            .map_or(Text::Other, |cooked| {
+                Text::Written(cooked.text().into_owned())
+            }),
         Expression::TemplateLiteral(_) => Text::Template,
         Expression::ParenthesizedExpression(inner) => written(&inner.expression),
         Expression::BinaryExpression(binary) => joined(binary),

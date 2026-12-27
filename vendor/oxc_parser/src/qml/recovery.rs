@@ -57,23 +57,26 @@ impl<'a, C: Config> ParserImpl<'a, C> {
         sync: Sync,
         parse: impl FnOnce(&mut Self) -> T,
     ) -> Option<T> {
-        // The error-recovering checkpoint keeps lexer errors that the failed
-        // attempt may have popped (`set_unexpected` turns one into the fatal
-        // error).
-        let checkpoint = self.checkpoint_with_error_recovery();
+        let checkpoint = self.checkpoint();
         let start = self.cur_start();
         let value = parse(self);
         let Some(fatal) = self.fatal_error.take() else {
             return Some(value);
         };
 
+        // Taken before the rewind, which would give an error of the lexer's
+        // back to it, and pushed after, since the rewind would truncate it away.
         self.rewind(checkpoint);
-        // After the rewind, which would truncate it away.
         self.errors.push(fatal.error);
         // Speculative state of the failed attempt, keyed by source offset.
         self.state.cover_initialized_name.retain(|at, _| *at < start);
         self.state.trailing_commas.retain(|at, _| *at < start);
         self.state.not_parenthesized_arrow.retain(|at| *at < start);
+        // No unit of a document stands inside a script's parentheses or type
+        // arguments, so nothing outside the attempt is in these.
+        self.state.cover_elements.clear();
+        self.state.cover_depth = 0;
+        self.state.type_argument_depth = 0;
         match sync {
             Sync::Member => self.qml_skip_member(start),
             Sync::Line => self.qml_skip_line(),

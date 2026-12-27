@@ -4,7 +4,10 @@
 //! is only known when it runs, so the file is kept.
 
 use ljos_edit::Change;
-use ljos_syntax::ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject};
+use ljos_syntax::{
+    JsText as _,
+    ast::{LjosBinding, LjosBindingValue, LjosMember, LjosObject},
+};
 use oxc_ast::ast::Expression;
 
 use crate::rules::{File, Rule};
@@ -76,7 +79,7 @@ impl Rule for LoaderRule {
         let LjosBindingValue::Expression(Expression::StringLiteral(url)) = &binding.value else {
             return Err(no(Loader::SourceMade));
         };
-        let path = url.value.as_str();
+        let path = url.value.path();
         let name = path
             .strip_prefix("./")
             .unwrap_or(path)

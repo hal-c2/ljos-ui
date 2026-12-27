@@ -19,12 +19,13 @@ use ljos_front::{
 };
 use ljos_ir::*;
 use ljos_syntax::{
-    Allocator, GetSpan, Span,
+    Allocator, GetSpan, JsText as _, Span,
     ast::{
         LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
         LjosPropertyDeclaration, LjosQualifiedName,
     },
-    js::{Expression, Function, ObjectPropertyKind, PropertyKind, UnaryOperator},
+    js::{Expression, Function, ObjectPropertyKind, UnaryOperator},
+    key_name,
 };
 use oxc_allocator::ArenaVec;
 
@@ -2469,7 +2470,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             Expression::StringLiteral(_) if held.is_aliased => Err(()),
             _ if held.is_aliased => Ok(None),
             Expression::StringLiteral(string) => {
-                let written = string.value.as_str();
+                let written: &str = &string.value.text();
                 // Flags take several keys, "LeftButton | RightButton"; an
                 // enum that holds one key takes one.
                 let keys: Vec<&str> = if written.contains('|') {
@@ -2571,13 +2572,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     fn literal(&mut self, expression: &Expression<'a>, color: bool) -> Option<Literal> {
         Some(match expression {
             Expression::NumericLiteral(number) => Literal::Number(number.value),
-            Expression::StringLiteral(string) if color => Literal::Color(string.value.to_string()),
+            Expression::StringLiteral(string) if color => {
+                Literal::Color(string.value.text().into_owned())
+            }
             Expression::StringLiteral(string) => {
-                self.spelled.writes(&string.value);
-                Literal::String(string.value.to_string())
+                let text = string.value.text().into_owned();
+                self.spelled.writes(&text);
+                Literal::String(text)
             }
             Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                let text = template.quasis.first()?.value.cooked.as_ref()?.to_string();
+                let text = template.quasis.first()?.value.cooked?.text().into_owned();
                 if color {
                     Literal::Color(text)
                 } else {
@@ -2629,14 +2633,10 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     let ObjectPropertyKind::ObjectProperty(property) = property else {
                         return None;
                     };
-                    if property.computed
-                        || property.shorthand
-                        || property.method
-                        || property.kind != PropertyKind::Init
-                    {
+                    if property.key.is_computed() || property.shorthand {
                         return None;
                     }
-                    let key = property.key.static_name()?.to_string();
+                    let key = key_name(&property.key)?.into_owned();
                     fields.push((key, self.literal(&property.value, false)?));
                 }
                 Literal::Object(fields)

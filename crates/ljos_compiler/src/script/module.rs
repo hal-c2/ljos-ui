@@ -12,6 +12,7 @@
 use std::collections::HashSet;
 
 use ljos_ir::ScriptImport;
+use ljos_syntax::JsText as _;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     ArrowFunctionExpression, AwaitExpression, CallExpression, Class, ClassElement, Declaration,
@@ -156,10 +157,10 @@ pub(crate) fn written_imports(key: &str, source: &str) -> Vec<String> {
         .body
         .iter()
         .filter_map(|statement| match statement {
-            Statement::ImportDeclaration(import) => Some(import.source.value.as_str()),
-            Statement::ExportFromDeclaration(export) => Some(export.source.value.as_str()),
+            Statement::ImportDeclaration(import) => Some(import.source.value.path()),
+            Statement::ExportFromDeclaration(export) => Some(export.source.value.path()),
             // `export type * from`: the plain one is refused.
-            Statement::ExportAllDeclaration(export) => Some(export.source.value.as_str()),
+            Statement::ExportAllDeclaration(export) => Some(export.source.value.path()),
             _ => None,
         })
         .filter(|path| path.starts_with("./") || path.starts_with("../"))
@@ -401,7 +402,7 @@ impl<'s> Eraser<'s> {
                 if import.import_kind == ImportOrExportKind::Type {
                     return self.blank_statement(import.span.start, import.span.end);
                 }
-                let path = import.source.value.as_str();
+                let path = import.source.value.path();
                 if path == CORE_MODULE {
                     return self.core_import(import);
                 }
@@ -483,7 +484,7 @@ impl<'s> Eraser<'s> {
             }
             Statement::ExportFromDeclaration(export) => {
                 self.blank_statement(export.span.start, export.span.end);
-                let path = export.source.value.as_str();
+                let path = export.source.value.path();
                 if export.export_kind == ImportOrExportKind::Type
                     || !self.reachable(export.source.span, path)
                 {
@@ -1023,35 +1024,25 @@ mod tests {
 
     /// Whether oxc reads `source` as a module, when its reading is one to
     /// hold the shared rule to: when it parses with no error, both
-    /// unambiguously and as what that reads it as, or when the only error
-    /// is a `for await` at the top level of a program that parses as a
-    /// module, which oxc's unambiguous parse keeps a script
-    /// (`a_top_level_for_await_is_a_module_where_oxc_refuses_a_script`).
-    /// Of a program that is broken otherwise, it says nothing.
+    /// unambiguously and as what that reads it as. Of a program that is
+    /// broken, it says nothing.
     pub(super) fn oxc_reads(source: &str) -> Option<bool> {
         let text = crate::script::without_directives(source);
         let allocator = Allocator::default();
         let result = Parser::new(&allocator, &text, SourceType::unambiguous()).parse();
-        if result.diagnostics.is_empty() {
-            // The unambiguous parse rewinds a statement it has read once it
-            // meets a module's syntax, and its errors from before can be
-            // lost with it (`function f() { await() }\nimport.meta`, or an
-            // unclosed `{`, read clean). So its reading counts only where
-            // a parse as what it read agrees.
-            let module = result.program.source_type.is_module();
-            let kind = if module {
-                SourceType::mjs()
-            } else {
-                SourceType::script()
-            };
-            return parsed(source, kind).1.then_some(module);
+        if !result.diagnostics.is_empty() {
+            return None;
         }
-        let for_await = result.diagnostics.iter().all(|diagnostic| {
-            diagnostic
-                .message
-                .starts_with("`for await` loops are only allowed")
-        });
-        (for_await && parsed(source, SourceType::mjs()) == (true, true)).then_some(true)
+        // The unambiguous parse reads statements again once it meets a
+        // module's syntax, so its reading counts only where a parse as what
+        // it read agrees.
+        let module = result.program.source_type.is_module();
+        let kind = if module {
+            SourceType::mjs()
+        } else {
+            SourceType::script()
+        };
+        parsed(source, kind).1.then_some(module)
     }
 
     /// Whether `source` is a valid `kind`, its early errors counted: oxc's
@@ -1301,27 +1292,61 @@ mod tests {
         // A backslash and the line that ends after it go on with a string.
         "var s = \"abc\\\r\nimport.meta\"",
         "var s = 'abc\\\r\nawait x'",
-        // Found by the made programs (`differential`): a declaration nested
-        // in a block is a module's, if a broken one's, a `case`'s `:` ends
+        // Found by the made programs (`differential`): a `case`'s `:` ends
         // an arrow's body, and a prefix `++` is no value: `++let` names.
-        "try { export { a } } catch (e) {}",
-        "do { import d from './m.js' } while (a)",
-        "function f() { export { a } }",
-        "class C { static { export { a } } }",
-        "switch (a) { case () => a: import d from './m.js' }",
         "switch (a) { case async () => a: await x }",
         "++let\nlet a\n/export {}/.test(s)",
+        // An `await` with something after it that no name could have there
+        // makes a module, as Babel and oxc read it: an error as a script,
+        // and none as a module.
+        "await { then(done) { done() } }",
+        "const x = await { y: 1 }",
+        "await !busy",
+        "await ~bits",
+        "await ++count",
+        "await of",
+        "while (await of) {}",
+        "await using",
+        "f(await\ng())",
+        "const a = { b: await\n{} }",
+        "const t = `${await\ng()}`",
+        "await /x/.exec(y)",
+        "f(await /{/)",
+        "[await /`/, 1]",
+        "await\n/}/.test(s)",
+        "await /'/ / 2\nf()",
+        "for await (const x of xs) {}",
+        "if (a) { for await (const x of xs) {} }",
+        // And these are a script's name `await`.
+        "for (await of xs) {}",
+        "for (var await of xs) {}",
+        "class await extends B {}",
+        "class C extends await {}",
+        "await != x",
+        "await++\nf()",
+        "await\n++count",
+        "await\n!busy",
+        "await /x/g",
+        "await / a / -b",
+        "await / a /* c */ + 1",
+        "await / (a / b)",
+        "[await / a, [/[\\]/]await x/, 1]]",
     ];
 
     /// Programs that are errors both as a script and as a module, so that
     /// only what oxc's unambiguous parse makes of them is compared: an
     /// `await` or a `for await` in every place a parameter list has
     /// (defaults, destructuring's defaults and computed keys, a rest), of
-    /// every kind of function. Where a function is async, its parameters'
-    /// `await` is its own and no top level's; where it is not, oxc reads
-    /// an `await b` there as a top-level await that makes a module, as it
-    /// does in a class's field, which no `await` reaches.
+    /// every kind of function. A function's parameters are no top level's,
+    /// nor is a class's field, but those of an arrow function that is not
+    /// async are read where it is.
     const BROKEN_PROGRAMS: &[&str] = &[
+        // An `import` or `export` nested in a block is a module's.
+        "try { export { a } } catch (e) {}",
+        "do { import d from './m.js' } while (a)",
+        "function f() { export { a } }",
+        "class C { static { export { a } } }",
+        "switch (a) { case () => a: import d from './m.js' }",
         // Async arrow functions.
         "const f = async (a = await b) => a",
         "const f = async ({ a = await b }) => a",
@@ -1407,8 +1432,7 @@ mod tests {
                 sources
                     .into_iter()
                     // A broken file is held to what oxc's parse makes of
-                    // it, but for a top-level `for await`, which oxc keeps a
-                    // script and a module reads.
+                    // it.
                     .filter(|(_, text)| {
                         has_module_syntax(text)
                             != oxc_reads(text).unwrap_or_else(|| parsed_as_module(text))
@@ -1454,17 +1478,11 @@ mod tests {
         assert!(differ.is_empty(), "{differ:#?}");
     }
 
-    /// A `for await` at the top level is valid only in a module, but oxc's
-    /// unambiguous parse keeps the file a script and refuses it. Ljós
-    /// reads it as a module, which it parses as.
+    /// The corpus and the made programs are compared only where they are
+    /// not broken.
     #[test]
-    fn a_top_level_for_await_is_a_module_where_oxc_refuses_a_script() {
-        let program = "for await (const x of xs) {}";
-        assert!(has_module_syntax(program));
-        assert_eq!(parsed(program, SourceType::unambiguous()), (false, false));
-        assert_eq!(parsed(program, SourceType::mjs()), (true, true));
-        // The corpus and the made programs exempt that one error alone.
-        assert_eq!(oxc_reads(program), Some(true));
+    fn oxc_says_nothing_of_a_broken_program() {
+        assert_eq!(oxc_reads("for await (const x of xs) {}"), Some(true));
         assert_eq!(
             oxc_reads("function f() { for await (const x of xs) {} }"),
             None

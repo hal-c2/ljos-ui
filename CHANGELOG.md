@@ -53,6 +53,14 @@ The rest is in `git log`.
 - `Object.keys(Qt)` and `for (… in Qt)` list the members of `Qt` and not its
   constants, as on Qt. A write to a constant does nothing. A script may still
   put a member of its own in the place of one of `Qt`'s functions.
+- A string written with half of a character (`text: "a\ud83d"`) has the length
+  it has on Qt. The half was read as five characters. One a script makes
+  (`"😀"[0]`, `String.fromCharCode(0xd83d)`) reaches a property, a signal and a
+  native function, where it was refused and read as `undefined`.
+- A `.js` file is a module, too, when its only sign of one is an `await` at the
+  top level before an object, a `!`, a `~`, `++`, `--`, `of`, `using` or a
+  regular expression, or one inside brackets whose operand is on the next
+  line. It was read as a script and refused.
 - `MetaObject`'s `methods` and `enums` are `Arc`s, as its properties and
   signals are: a type shares those it inherits with its base.
 - In a `.qml` file any object gives the types in scope by their names, as on

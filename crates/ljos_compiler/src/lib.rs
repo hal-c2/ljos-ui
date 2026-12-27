@@ -25,6 +25,7 @@ mod dump;
 pub mod i18n;
 mod js;
 pub mod lts;
+mod members;
 mod natives;
 mod oracle;
 mod project;

@@ -299,7 +299,7 @@ impl<'js> Scope<'js> {
                     return None;
                 }
                 let bytes = std::slice::from_raw_parts(p.cast(), n as usize);
-                let key = String::from_utf8_lossy(bytes).into_owned();
+                let key = rquickjs::String::text_of(bytes);
                 qjs::JS_FreeCString(ctx, p);
                 key
             };

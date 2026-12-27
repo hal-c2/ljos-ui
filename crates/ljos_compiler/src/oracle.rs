@@ -1,5 +1,6 @@
 //! Reading the runtime's type names the way the compiler needs.
 
+use ljos_syntax::JsText as _;
 use ljos_syntax::js::{Expression, UnaryOperator};
 
 /// Whether a type name, as QML or as the runtime writes it, is a colour.
@@ -111,9 +112,9 @@ impl Written {
                 };
                 Written::Number(-number.value)
             }
-            Expression::StringLiteral(string) => Written::Text(string.value.to_string()),
+            Expression::StringLiteral(string) => Written::Text(string.value.text().into_owned()),
             Expression::TemplateLiteral(template) if template.expressions.is_empty() => {
-                Written::Text(template.quasis.first()?.value.cooked.as_ref()?.to_string())
+                Written::Text(template.quasis.first()?.value.cooked?.text().into_owned())
             }
             Expression::BooleanLiteral(_) => Written::Bool,
             Expression::NullLiteral(_) => Written::Null,

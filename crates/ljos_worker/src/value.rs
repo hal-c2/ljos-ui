@@ -253,10 +253,7 @@ impl<'js> Copier<'_, '_, 'js> {
             Type::Int => WorkerValue::Number(f64::from(value.as_int().unwrap_or(0))),
             Type::Float => WorkerValue::Number(value.as_float().unwrap_or(f64::NAN)),
             Type::String => {
-                let text = match value.get::<String>() {
-                    Ok(text) => text,
-                    Err(_) => well_formed(value).map_err(|e| threw(value.ctx(), e))?,
-                };
+                let text = value.get::<String>().map_err(|e| threw(value.ctx(), e))?;
                 self.charge(text.len())?;
                 WorkerValue::String(text)
             }
@@ -480,27 +477,6 @@ fn cost(value: &WorkerValue) -> usize {
         }
     }
     total
-}
-
-/// A string with a lone surrogate, which UTF-8 cannot hold, with U+FFFD in
-/// its place. Read by the engine as UTF-16 rather than through
-/// `String.prototype.toWellFormed`, which is the script's to replace.
-fn well_formed(value: &Value<'_>) -> rquickjs::Result<String> {
-    let ctx = value.ctx().as_raw().as_ptr();
-    let mut len: qjs::size_t = 0;
-    // SAFETY: the context and the value are live while `value` is, and a
-    // string converts without running script code.
-    let units = unsafe { qjs::JS_ToCStringLenUTF16(ctx, &mut len, value.as_raw()) };
-    if units.is_null() {
-        return Err(rquickjs::Error::Exception);
-    }
-    // SAFETY: the engine gave `len` code units at `units`, held until they
-    // are freed below.
-    let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(units, len as usize) });
-    // SAFETY: `units` came from `JS_ToCStringLenUTF16` on this context and
-    // is freed once.
-    unsafe { qjs::JS_FreeCStringUTF16(ctx, units) };
-    Ok(text)
 }
 
 /// The address of the caller's frame. Stacks grow down on every target

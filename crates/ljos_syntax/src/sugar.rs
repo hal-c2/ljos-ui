@@ -502,6 +502,76 @@ mod tests {
         assert_eq!(lowered(text), text);
     }
 
+    /// Between parentheses the parser does not know yet whether it reads a
+    /// value, an arrow's parameters or a call's arguments, and may read what
+    /// is there twice or by another way than elsewhere.
+    #[test]
+    fn what_is_in_parentheses_is_written_away_as_it_is_outside_them() {
+        let values = [
+            "match (k) { when 1: 2; default: 3 }",
+            "match (a.b) { when 1: 2; default: 3 }",
+            "match (k) { when 1: (c) => c; default: (d is 1) }",
+            "k is 1",
+            "k is 1 or 2",
+            "a.b is 1",
+            "a.b is { c: 1 }",
+            "(k) is 1",
+            "[k] is [1]",
+            "k + 1 is 1 && c",
+            "a |> f(%)",
+            "a.b |> % + 1 |> g(%)",
+            "[a] |> f(%)",
+            // Names that are words of TypeScript in front of another name.
+            "out is 1",
+            "declare is 1",
+            "readonly |> f(%)",
+        ];
+        let places = [
+            ("(", ")"),
+            ("((", "))"),
+            ("(", ", 1)"),
+            ("(1, ", ")"),
+            ("([1], ", ")"),
+            ("(y = ", ")"),
+            ("([y] = ", ")"),
+            ("(c ? ", " : 0)"),
+            ("(c ? 0 : ", ")"),
+            ("c ? (", ") : 0"),
+            ("c ? (d) : (", ")"),
+            ("f(", ")"),
+            ("f<T>(", ")"),
+            ("async(", ")"),
+            ("async(1, ", ")"),
+            ("(d = ", ") => d"),
+            ("(d: T = ", "): T => d"),
+            ("({ d = ", " }) => d"),
+            ("({ d = ", " }: T) => d"),
+            ("([d = ", "]) => d"),
+            ("async (d = ", ") => d"),
+            ("<T,>(d = ", ") => d"),
+            ("({ d: ", " })"),
+            ("({ d() { return ", " } })"),
+            ("({ get d() { return ", " } })"),
+            ("([", "])"),
+            ("(`${", "}`)"),
+            ("(d => ", ")"),
+            ("((d) => (", "))"),
+        ];
+        for value in values {
+            let alone = lowered(&format!("x = {value}\n"));
+            let (declared, alone) = alone.split_once("x = ").expect("the assignment");
+            let alone = alone.trim_end();
+            for (before, after) in places {
+                let text = format!("x = {before}{value}{after}\n");
+                assert_eq!(
+                    lowered(&text),
+                    format!("{declared}x = {before}{alone}{after}\n"),
+                    "{text}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn what_the_proposal_leaves_out_is_an_error_at_it() {
         for (text, at) in [

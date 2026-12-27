@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use ljos_ir::files::Dialect;
 use ljos_syntax::ast::{LjosBindingValue, LjosMember, LjosObject, LjosTypeName};
 use ljos_syntax::js::{Expression, FormalParameters, TSType, TSTypeAnnotation, TSTypeName};
-use ljos_syntax::{Allocator, GetSpan, Scripts, text};
+use ljos_syntax::{Allocator, GetSpan, JsText as _, Scripts, text};
 
 use crate::{
     ActionEntry, BlockContract, BlockDecl, BlockRegistry, BlocksError, CONTRIBUTION, EventEntry,
@@ -261,10 +261,10 @@ fn literal(object: &LjosObject<'_>, name: &str) -> Literal {
         return Literal::Missing;
     };
     match expression.without_parentheses() {
-        Expression::StringLiteral(s) => Literal::Text(s.value.to_string()),
+        Expression::StringLiteral(s) => Literal::Text(s.value.text().into_owned()),
         Expression::TemplateLiteral(t) if t.expressions.is_empty() => {
             match t.quasis.first().and_then(|q| q.value.cooked) {
-                Some(cooked) => Literal::Text(cooked.to_string()),
+                Some(cooked) => Literal::Text(cooked.text().into_owned()),
                 None => Literal::Other(expression.span().start),
             }
         }

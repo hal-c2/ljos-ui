@@ -75,6 +75,13 @@ fn key_name(k: &PropertyKey) -> Result<String, String> {
     }
 }
 
+/// A string of the script as Rust's, which has no half of a surrogate pair.
+fn unicode<'a>(s: &StringLiteral<'a>) -> Result<&'a str, String> {
+    s.value
+        .as_str()
+        .ok_or_else(|| "a string that is not Unicode".into())
+}
+
 fn ty_of(t: &TSType) -> Result<Ty, String> {
     Ok(match t {
         TSType::TSNumberKeyword(_) => Ty::Num,
@@ -750,7 +757,7 @@ impl Gen<'_> {
             }
             Expression::NumericLiteral(n) => (format!("{:?}_f64", n.value), Ty::Num),
             Expression::BooleanLiteral(b) => (b.value.to_string(), Ty::Bool),
-            Expression::StringLiteral(s) => (self.string(&s.value), Ty::Str),
+            Expression::StringLiteral(s) => (self.string(unicode(s)?), Ty::Str),
             Expression::Identifier(id) => {
                 let t = fx.local(&id.name).ok_or_else(|| {
                     format!(
@@ -1046,10 +1053,7 @@ impl Gen<'_> {
                     let [Expression::StringLiteral(s)] = args.as_slice() else {
                         return Err("`qsTr` of something other than one literal".into());
                     };
-                    return Ok((
-                        format!("crate::rt::qs_tr(e, {:?})", s.value.as_str()),
-                        Ty::Str,
-                    ));
+                    return Ok((format!("crate::rt::qs_tr(e, {:?})", unicode(s)?), Ty::Str));
                 }
                 let sig = self
                     .sigs
@@ -1211,7 +1215,7 @@ impl Gen<'_> {
                 let mut fields = Vec::new();
                 for p in &o.properties {
                     let ObjectPropertyKind::ObjectProperty(p) = p else {
-                        return Err("a spread in a row".into());
+                        return Err("a spread or a method in a row".into());
                     };
                     let key = key_name(&p.key)?;
                     let want = row

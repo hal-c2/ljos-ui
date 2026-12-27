@@ -12,22 +12,22 @@ pub mod sugar;
 
 use std::borrow::Cow;
 
-use oxc_allocator::ArenaVec;
-use oxc_ast::ast::{
-    ArrowFunctionBody, Comment, Expression, IdentifierName, ObjectExpression, ObjectPropertyKind,
-};
+use oxc_allocator::{Allocator, ArenaVec};
+use oxc_ast::ast::{ArrowFunctionBody, Comment, Expression, IdentifierName, ObjectExpression};
+use oxc_data_structures::brands::{BrandOrigin, BrandScope, Unbranded};
 use oxc_diagnostics::Diagnostics;
 use oxc_span::{GetSpan, Span};
 use oxc_str::Str;
 use oxc_syntax::precedence::Precedence;
 
 use crate::{
-    ParserImpl,
+    ParseOptions, ParserImpl,
     config::ParserConfig,
     context::{Context, StatementContext},
     diagnostics::{self, ParserDiagnostic},
     js::{FunctionKind, operator::kind_to_precedence},
     lexer::{Kind, Token},
+    source::ValidSource,
 };
 
 use ast::*;
@@ -55,6 +55,42 @@ pub struct LjosParserReturn<'a> {
     /// read as a regular expression is one), when parsed with a
     /// [`TokensParserConfig`](crate::config::TokensParserConfig); otherwise empty.
     pub tokens: ArenaVec<'a, Token>,
+}
+
+impl<'a> LjosParserReturn<'a> {
+    /// For a source that is not one: longer than the 4 GB a span can say.
+    #[cold]
+    pub(crate) fn invalid(error: ParserDiagnostic<'a>, allocator: &'a Allocator) -> Self {
+        let span = Span::empty(0);
+        let type_name =
+            LjosQualifiedName { span, parts: ArenaVec::from_value_in("", &allocator) };
+        let root =
+            LjosObject { span, type_name, on: None, members: ArenaVec::new_in(&allocator) };
+        Self {
+            document: LjosDocument {
+                span,
+                pragmas: ArenaVec::new_in(&allocator),
+                imports: ArenaVec::new_in(&allocator),
+                module_imports: ArenaVec::new_in(&allocator),
+                root,
+                rootless: false,
+            },
+            comments: ArenaVec::new_in(&allocator),
+            diagnostics: error.into_diagnostic().into(),
+            panicked: true,
+            sugar: Vec::new(),
+            tokens: ArenaVec::new_in(&allocator),
+        }
+    }
+}
+
+// SAFETY: `LjosParserReturn` meets `Unbranded`'s contract, as `ParserReturn` does.
+// - It doesn't name `BrandOrigin` or `Brand`, or any type which does (the lexer's
+//   source and positions, checkpoints, `ParserState`, `ParserImpl`).
+// - It doesn't contain a `dyn Trait + 'a`.
+// - Its lifetime is the lifetime of the arena. Nothing uses it as a brand.
+unsafe impl Unbranded for LjosParserReturn<'_> {
+    type WithLifetime<'a> = LjosParserReturn<'a>;
 }
 
 // rename-qml: keep-start
@@ -110,7 +146,21 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         casts
     }
 
-    pub(crate) fn parse_qml(mut self, typed: bool) -> LjosParserReturn<'a> {
+    pub(crate) fn parse_document(
+        source: ValidSource<'a>,
+        options: ParseOptions,
+        config: C,
+        typed: bool,
+    ) -> LjosParserReturn<'a> {
+        // The parser is made and used up inside the closure, as in
+        // `ParserImpl::parse`.
+        BrandOrigin::scope_within(|brand_origin, brand_scope: BrandScope<'_, 'a>| {
+            let ret = ParserImpl::new(source, options, config, brand_origin).parse_qml(typed);
+            brand_scope.extend_lifetime::<LjosParserReturn>(ret)
+        })
+    }
+
+    fn parse_qml(mut self, typed: bool) -> LjosParserReturn<'a> {
         self.typed = typed;
         let document = self.parse_qml_document();
 
@@ -138,7 +188,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         if tokens.last().is_some_and(|token| token.kind() == Kind::Eof) {
             tokens.pop();
         }
-        let comments = self.lexer.trivia_builder.comments;
+        let comments = self.lexer.trivia_builder.comments.take_vec(&self.ast);
 
         let sugar = std::mem::take(&mut self.sugar.edits);
 
@@ -225,7 +275,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     fn parse_qml_pragma_value(&mut self) -> LjosPragmaValue<'a> {
         let start = self.cur_start();
         let text = if self.at(Kind::Str) {
-            self.parse_literal_string().value.as_str()
+            self.parse_qml_path()
         } else if self.qml_at_header_end() {
             self.set_unexpected();
             ""
@@ -259,7 +309,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let start = self.cur_start();
         self.bump_any();
         let source = if self.at(Kind::Str) {
-            LjosImportSource::Path(self.parse_literal_string().value.as_str())
+            LjosImportSource::Path(self.parse_qml_path())
         } else {
             LjosImportSource::Module(self.parse_qml_qualified_name())
         };
@@ -430,7 +480,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         self.expect(Kind::From);
         let specifier_span = self.cur_token().span();
         let specifier = if self.at(Kind::Str) {
-            self.parse_literal_string().value.as_str()
+            self.parse_qml_path()
         } else {
             self.set_fatal_error(diagnostics::qml(
                 "`from` is followed by the path of a file or a directory, as a string",
@@ -534,6 +584,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         component
     }
 
+    /// A string that names something: a file, a module or a context. One with
+    /// half a surrogate pair in it names nothing, and is U+FFFD.
+    fn parse_qml_path(&mut self) -> &'a str {
+        self.parse_literal_string().value.as_str().unwrap_or("\u{FFFD}")
+    }
+
     fn parse_qml_qualified_name(&mut self) -> LjosQualifiedName<'a> {
         let start = self.cur_start();
         let mut parts = ArenaVec::new_in(&self.ast);
@@ -587,10 +643,9 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             self.bump_any();
         } else if self.fatal_error.is_none() {
             // Unclosed at the end of the file. The object keeps its members.
-            let found = self.cur_kind().to_str();
             let error = diagnostics::expect_closing(
-                Kind::RCurly.to_str(),
-                found,
+                Kind::RCurly,
+                self.cur_kind(),
                 self.cur_token().span(),
                 opening_span,
             );
@@ -890,8 +945,8 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 self.expect(Kind::Decimal);
                 break;
             }
-            let property = self.context_add(Context::In, |p| p.parse_object_literal_element());
-            properties.push(ObjectPropertyKind::ObjectProperty(property));
+            properties
+                .push(self.context_add(Context::In, |p| p.parse_object_literal_element()));
             if !self.eat(Kind::Comma) {
                 break;
             }

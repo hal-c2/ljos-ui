@@ -15,22 +15,24 @@
 //! This runs for every file that imports `Ljos`, in Qt's dialect too:
 //! where a route is is the application's, whichever scripts it writes.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::TypeOracle;
 use ljos_route::{Location, Pattern, Table};
 use ljos_syntax::{
-    GetSpan, Span,
+    GetSpan, JsText as _, Span,
     ast::{LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject},
 };
 use oxc_ast::ast::{
     Argument, BindingIdentifier, CallExpression, Expression, FormalParameter, Function,
-    ObjectPropertyKind, PropertyKey, TSType, TSTypeName, VariableDeclaration,
+    PropertyKey, TSType, TSTypeName, VariableDeclaration,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_syntax::scope::{ScopeFlags, ScopeId};
 
 use super::Compiler;
+use crate::members::Member;
 use crate::{Code, Diagnostic, Project};
 
 /// The routes the files of a project declare.
@@ -74,7 +76,7 @@ fn declared(object: &LjosObject<'_>, parent: Option<usize>, known: &mut Known) {
         });
         match path {
             Some(LjosBindingValue::Expression(Expression::StringLiteral(s))) => {
-                match known.table.add(parent, s.value.as_str()) {
+                match known.table.add(parent, &s.value.text()) {
                     Ok(id) => below = Some(id),
                     Err(_) => known.complete = false,
                 }
@@ -219,7 +221,7 @@ fn links(object: &LjosObject<'_>, table: &Table, found: &mut Found) {
         };
         if let Some(Expression::StringLiteral(to)) = binding("to") {
             let params = binding("params").map_or(Params::None, Params::Written);
-            location(to.value.as_str(), to.span, params, table, found);
+            location(&to.value.text(), to.span, params, table, found);
         }
     }
     each_object(object, &mut |child| links(child, table, found));
@@ -255,16 +257,12 @@ fn location(text: &str, span: Span, params: Params<'_, '_>, table: &Table, found
             Some(Expression::ObjectExpression(o)) => {
                 let mut keys = Vec::new();
                 for p in &o.properties {
-                    match p {
-                        ObjectPropertyKind::ObjectProperty(p) => match &p.key {
-                            PropertyKey::StaticIdentifier(id) => keys.push(id.name.to_string()),
-                            PropertyKey::StringLiteral(s) => keys.push(s.value.to_string()),
-                            // A computed name or a spread: what it gives is
-                            // known when it runs.
-                            _ => return,
-                        },
-                        ObjectPropertyKind::SpreadProperty(_) => return,
-                    }
+                    // A computed name or a spread: what it gives is known
+                    // when it runs.
+                    let Some(name) = Member::of(p).and_then(|p| written_name(p.key)) else {
+                        return;
+                    };
+                    keys.push(name.into_owned());
                 }
                 keys
             }
@@ -477,6 +475,15 @@ impl Calls<'_> {
     }
 }
 
+/// The name a key has written out: `id`, `"id"` or `["id"]`.
+fn written_name<'a>(key: &PropertyKey<'a>) -> Option<Cow<'a, str>> {
+    match key {
+        PropertyKey::StaticIdentifier(id) => Some(Cow::Borrowed(id.name.as_str())),
+        PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => Some(s.value.text()),
+        _ => None,
+    }
+}
+
 /// What a `navigate` call gives as its parameters.
 fn call_params<'e, 'a>(options: Option<&'e Argument<'a>>) -> Params<'e, 'a> {
     let Some(options) = options else {
@@ -491,18 +498,14 @@ fn call_params<'e, 'a>(options: Option<&'e Argument<'a>>) -> Params<'e, 'a> {
     };
     let mut open = false;
     for p in &o.properties {
-        match p {
-            ObjectPropertyKind::ObjectProperty(p) => match &p.key {
-                PropertyKey::StaticIdentifier(k) if k.name == "params" => {
-                    return Params::Written(&p.value);
-                }
-                PropertyKey::StringLiteral(k) if k.value == "params" => {
-                    return Params::Written(&p.value);
-                }
-                PropertyKey::StaticIdentifier(_) | PropertyKey::StringLiteral(_) => {}
-                _ => open = true,
-            },
-            ObjectPropertyKind::SpreadProperty(_) => open = true,
+        match Member::of(p).and_then(|p| Some((written_name(p.key)?, p.given))) {
+            Some((name, given)) if name == "params" => {
+                // `get params() { … }` is worked out when it runs, as
+                // `params: f()` is.
+                return given.value().map_or(Params::Unknown, Params::Written);
+            }
+            Some(_) => {}
+            None => open = true,
         }
     }
     // `{ replace: true }` gives none; `{ ...more }` may.
@@ -527,7 +530,7 @@ impl<'a> Visit<'a> for Calls<'_> {
             && let Some(Argument::StringLiteral(to)) = it.arguments.first()
         {
             let params = call_params(it.arguments.get(1));
-            location(to.value.as_str(), to.span, params, self.table, self.found);
+            location(&to.value.text(), to.span, params, self.table, self.found);
         }
         walk::walk_call_expression(self, it);
     }

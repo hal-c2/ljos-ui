@@ -44,7 +44,10 @@ use std::fmt::Write as _;
 use oxc_ast::ast::{Expression, RegExpFlags};
 use oxc_span::{GetSpan, Span};
 
-use crate::{ParserConfig, ParserImpl, context::Context, diagnostics, lexer::Kind};
+use crate::{
+    ParserConfig, ParserImpl, context::Context, diagnostics, js::operator::kind_to_precedence,
+    lexer::Kind,
+};
 
 mod pipe;
 
@@ -137,7 +140,48 @@ pub(crate) struct Sugar {
     pub temp_count: usize,
 }
 
+/// How far each list had grown at a checkpoint: what was read after it is
+/// dropped when the parser goes back there.
+#[derive(Clone, Copy)]
+pub(crate) struct SugarCheckpoint {
+    edits: usize,
+    ends: usize,
+    awaits: usize,
+    yields: usize,
+    supers: usize,
+    declared: usize,
+    topics: usize,
+    temps: usize,
+    temp_count: usize,
+}
+
 impl Sugar {
+    pub fn checkpoint(&self) -> SugarCheckpoint {
+        SugarCheckpoint {
+            edits: self.edits.len(),
+            ends: self.ends.len(),
+            awaits: self.awaits.len(),
+            yields: self.yields.len(),
+            supers: self.supers.len(),
+            declared: self.declared.len(),
+            topics: self.topics.len(),
+            temps: self.temps.len(),
+            temp_count: self.temp_count,
+        }
+    }
+
+    pub fn rewind(&mut self, to: SugarCheckpoint) {
+        self.edits.truncate(to.edits);
+        self.ends.truncate(to.ends);
+        self.awaits.truncate(to.awaits);
+        self.yields.truncate(to.yields);
+        self.supers.truncate(to.supers);
+        self.declared.truncate(to.declared);
+        self.topics.truncate(to.topics);
+        self.temps.truncate(to.temps);
+        self.temp_count = to.temp_count;
+    }
+
     /// Reads `match`, `is` and `|>` in `source`.
     pub fn start(&mut self, source: &str) {
         self.on = true;
@@ -310,7 +354,8 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
     /// Anything else is the name `match`.
     pub(crate) fn at_sugar_match(&mut self) -> bool {
         self.sugar.on
-            && self.sugar_word("match")
+            && self.cur_kind() == Kind::Match
+            && !self.cur_token().escaped()
             && self.lookahead(|p| {
                 p.bump_any();
                 if !p.at(Kind::LParen) || p.cur_token().is_on_new_line() {
@@ -332,6 +377,12 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             && self.cur_kind() == Kind::Is
             && !self.cur_token().escaped()
             && !self.cur_token().is_on_new_line()
+    }
+
+    /// No binary operator is at the current token, nor an `is`: the operand
+    /// before it is the whole expression.
+    pub(crate) fn at_binary_end(&self) -> bool {
+        kind_to_precedence(self.cur_kind()).is_none() && !self.at_sugar_is()
     }
 
     /// The syntax error at the current token, which stops the parse; the
@@ -363,6 +414,15 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         let outer = self.sugar.switch.replace(at);
         let out = read(self);
         self.sugar.switch = outer;
+        out
+    }
+
+    /// Reads an item of a statement list, before which what an `is` in it
+    /// binds is declared.
+    pub(crate) fn sugar_item<T>(&mut self, read: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.sugar.item.replace(self.cur_start());
+        let out = read(self);
+        self.sugar.item = outer;
         out
     }
 

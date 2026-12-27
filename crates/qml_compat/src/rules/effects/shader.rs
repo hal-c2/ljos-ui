@@ -239,6 +239,6 @@ fn literal<'b>(binding: &'b LjosBinding<'_>) -> Option<(std::ops::Range<usize>, 
     };
     Some((
         url.span.start as usize..url.span.end as usize,
-        url.value.as_str(),
+        url.value.as_str()?,
     ))
 }

@@ -18,6 +18,7 @@ use ljos_ir::{
     Arg, Binding, CompIdx, CompiledFile, ComponentKind, Dialect, Import, ImportSource, Literal,
     Members, ObjectDef, Param, Resolved, SourceSpan, TypeRef, is_script_path,
 };
+use ljos_syntax::JsText as _;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, BindingProperty, CallExpression, ComputedMemberExpression, Expression,
@@ -4099,11 +4100,11 @@ fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
         return anything();
     }
     match expression {
-        Expression::StringLiteral(string) => vec![vec![Some(string.value.to_string())]],
+        Expression::StringLiteral(string) => vec![vec![Some(string.value.exact().into_owned())]],
         Expression::TemplateLiteral(template) => {
             let mut out: Vec<Parts> = vec![Vec::new()];
             for (i, quasi) in template.quasis.iter().enumerate() {
-                let text = quasi.value.cooked.as_ref().map(|cooked| cooked.to_string());
+                let text = quasi.value.cooked.map(|cooked| cooked.exact().into_owned());
                 out = concat(&out, &[vec![text]]);
                 if let Some(inner) = template.expressions.get(i) {
                     out = concat(&out, &evaluate_at(inner, depth + 1));
@@ -4578,28 +4579,29 @@ impl<'a> Visit<'a> for Scanner<'_> {
     }
 
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
-        self.network |= is_network_address(it.value.as_str());
+        let text = it.value.text();
+        self.network |= is_network_address(&text);
         // `text["localeCompare"](other)`: the method by its name.
-        self.collates |= COLLATING.contains(&it.value.as_str());
-        self.strings.push(it.value.to_string());
-        self.texts.push(it.value.to_string());
+        self.collates |= COLLATING.contains(&&*text);
+        self.strings.push(it.value.exact().into_owned());
+        self.texts.push(text.into_owned());
     }
 
     fn visit_template_literal(&mut self, it: &TemplateLiteral<'a>) {
         // `https://${host}/feed`: the scheme is written before the first
         // hole, if anywhere.
-        if let Some(head) = it.quasis.first().and_then(|q| q.value.cooked.as_ref()) {
-            self.network |= is_network_address(head.as_str());
+        if let Some(head) = it.quasis.first().and_then(|q| q.value.cooked) {
+            self.network |= is_network_address(&head.text());
         }
         if it.expressions.is_empty()
-            && let Some(text) = it.quasis.first().and_then(|q| q.value.cooked.as_ref())
+            && let Some(text) = it.quasis.first().and_then(|q| q.value.cooked)
         {
-            self.strings.push(text.to_string());
+            self.strings.push(text.exact().into_owned());
         }
         // The text around the holes is shown as it is written: `${n} €`.
         for quasi in &it.quasis {
-            if let Some(text) = &quasi.value.cooked {
-                self.texts.push(text.to_string());
+            if let Some(text) = quasi.value.cooked {
+                self.texts.push(text.text().into_owned());
             }
         }
         walk::walk_template_literal(self, it);
@@ -4638,7 +4640,7 @@ impl<'a> Visit<'a> for Scanner<'_> {
     }
 
     fn visit_binding_property(&mut self, it: &BindingProperty<'a>) {
-        self.by_key |= it.computed;
+        self.by_key |= it.key.is_computed();
         walk::walk_binding_property(self, it);
     }
 

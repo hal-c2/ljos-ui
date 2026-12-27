@@ -7,6 +7,24 @@ use core::{ffi::c_char, mem, ptr::NonNull, slice, str};
 pub struct String<'js>(pub(crate) Value<'js>);
 
 impl<'js> String<'js> {
+    /// Ljós: the text QuickJS gives as `bytes`. Half of a surrogate pair is
+    /// three bytes there that no Rust string may hold: U+FFFD takes its place,
+    /// so that the text is as long as the script's. Upstream makes it an error.
+    pub fn text_of(bytes: &[u8]) -> StdString {
+        if let Ok(text) = str::from_utf8(bytes) {
+            return text.into();
+        }
+        let mut bytes = bytes.to_vec();
+        for at in 0..bytes.len().saturating_sub(2) {
+            // 0xed only ever begins a character, and the second byte of one
+            // that is no surrogate's is below 0xa0.
+            if bytes[at] == 0xed && bytes[at + 1] >= 0xa0 {
+                bytes[at..at + 3].copy_from_slice("\u{fffd}".as_bytes());
+            }
+        }
+        StdString::from_utf8_lossy(&bytes).into_owned()
+    }
+
     /// Convert the JavaScript string to a Rust string.
     pub fn to_string(&self) -> Result<StdString> {
         let mut len = mem::MaybeUninit::uninit();
@@ -20,9 +38,9 @@ impl<'js> String<'js> {
         }
         let len = unsafe { len.assume_init() };
         let bytes: &[u8] = unsafe { slice::from_raw_parts(ptr as _, len as _) };
-        let result = str::from_utf8(bytes).map(|s| s.into());
+        let result = Self::text_of(bytes);
         unsafe { qjs::JS_FreeCString(self.0.ctx.as_ptr(), ptr) };
-        Ok(result?)
+        Ok(result)
     }
 
     /// Convert the Javascript string to a Javascript C string.

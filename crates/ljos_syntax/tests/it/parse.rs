@@ -635,7 +635,7 @@ fn strings_may_span_lines() {
         let LjosBindingValue::Expression(Expression::StringLiteral(string)) = &binding.value else {
             panic!()
         };
-        string.value.as_str()
+        string.value.as_str().expect("whole characters")
     };
     assert_eq!(value(0), "one\ntwo");
     assert_eq!(value(1), "a\tb\nc");
@@ -655,7 +655,7 @@ fn a_break_in_a_string_is_one_line_feed() {
         let LjosBindingValue::Expression(Expression::StringLiteral(string)) = &binding.value else {
             panic!()
         };
-        string.value.as_str()
+        string.value.as_str().expect("whole characters")
     };
     assert_eq!(value(0), "one\ntwo");
     assert_eq!(value(1), "a\tb\nc\nd");
