@@ -9807,6 +9807,7 @@ module QtQuick
 		method forceLayout
 		method linkAt returns:string
 	type QtQuick.TextDocument TextDocument
+		prototype QtQml.QtObject named
 		is uncreatable
 		enum Status Null=0 Loading=1 Loaded=2 Saving=3 Saved=4 ReadError=5 WriteError=6 NonLocalFileError=7
 		prop modified QtQml.bool named
@@ -19247,6 +19248,7 @@ module QtQuick3D.Particles3D
 		signal loggingDataChanged
 		method reset
 	type QtQuick3D.Particles3D.ParticleSystem3DLogging ParticleSystem3DLogging
+		prototype QtQml.QtObject named
 		is uncreatable
 		prop loggingInterval QtQml.int named
 		prop updates QtQml.int named readonly

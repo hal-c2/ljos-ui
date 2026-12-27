@@ -186,7 +186,13 @@ fn io_message(path: &Path, err: &std::io::Error) -> String {
 
 /// `source` was written: reads the file it names into the editor.
 pub(crate) fn load(engine: &Engine, doc: ObjectId, edit: ObjectId, st: &SharedState, url: &str) {
-    st.borrow_mut().doc_source = url.to_owned();
+    // A text written before the source is one the file takes the place of.
+    super::base::reconcile(engine, edit, st);
+    {
+        let mut s = st.borrow_mut();
+        s.doc_source = url.to_owned();
+        s.text_over_file = false;
+    }
     let Some(generation) = next_generation(engine, doc) else {
         return;
     };
@@ -227,6 +233,12 @@ fn loaded(
             return;
         }
     };
+    // On Qt the file is in the editor as soon as `source` is written, so a
+    // text written after it is the one that stays.
+    if std::mem::take(&mut st.borrow_mut().text_over_file) {
+        set_status(engine, doc, status::LOADED, "");
+        return;
+    }
     let editor = text_format_of(engine, edit);
     let kind = Kind::of_editor(editor)
         .or_else(|| Kind::of_suffix(path))

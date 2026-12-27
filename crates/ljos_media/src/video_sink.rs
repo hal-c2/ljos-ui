@@ -8,7 +8,9 @@
 
 use std::fmt;
 
-use ljos_engine::{Atom, Engine, LjosObject, ObjectId, QtObject, Size, Value, ljos_impl};
+use ljos_engine::{
+    Atom, Engine, EngineError, LjosObject, ObjectId, QtObject, Size, Value, ljos_impl,
+};
 use ljos_render::ImageHandle;
 
 use crate::video::{self, VideoOutput};
@@ -67,19 +69,24 @@ impl VideoSink {
     fn video_frame_changed(_: Value);
 }
 
-/// Makes a sink for `output`, which shows what it is given.
-pub(crate) fn make_for(e: &Engine, output: ObjectId) -> Option<ObjectId> {
-    let sink = e
-        .create_native_incomplete(
-            VideoSink {
-                output: Some(output),
-                ..VideoSink::default()
-            },
-            Some(output),
-        )
-        .ok()?;
-    e.complete(sink).ok()?;
-    Some(sink)
+/// Makes `videoSink` of a `VideoOutput`, unless it has one: when the
+/// output completes, or before, when its file gives the sink a member
+/// (`videoSink.onVideoFrameChanged: …`). The output shows what it is given.
+pub(crate) fn ensure_for(e: &Engine, output: ObjectId) -> Result<(), EngineError> {
+    if e.untrack(|| e.get(output, VideoOutput::VIDEO_SINK))?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let sink = e.create_native_incomplete(
+        VideoSink {
+            output: Some(output),
+            ..VideoSink::default()
+        },
+        Some(output),
+    )?;
+    e.complete(sink)?;
+    e.set_internal(output, VideoOutput::VIDEO_SINK, Some(sink))
 }
 
 /// The sink frames for `target` go through: `target` itself, or the

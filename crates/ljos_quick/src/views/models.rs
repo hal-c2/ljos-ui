@@ -602,6 +602,27 @@ pub fn drive_delegate_model(e: &Engine, model: ObjectId) -> Option<Rc<DelegateRo
     .ok()
 }
 
+/// The two groups every DelegateModel has, made unless it has them: when
+/// it completes, or before, when its file gives one of them a member
+/// (`items.includeByDefault: false`).
+fn ensure_builtin_groups(e: &Engine, dm: ObjectId) -> [Option<ObjectId>; 2] {
+    let Ok(state) = e.with(dm, |m: &DelegateModel| m.groups_state.clone()) else {
+        return [None, None];
+    };
+    [
+        (DelegateModel::ITEMS, "items", true),
+        (DelegateModel::PERSISTED_ITEMS, "persistedItems", false),
+    ]
+    .map(|(prop, name, include)| {
+        let held = e.untrack(|| e.get(dm, prop)).ok().flatten();
+        held.or_else(|| {
+            let made = builtin_group(e, dm, &state, name, include);
+            let _ = e.set_internal(dm, prop, made);
+            made
+        })
+    })
+}
+
 /// One of the two groups every DelegateModel has, made for it.
 fn builtin_group(
     e: &Engine,
@@ -672,12 +693,7 @@ impl DelegateModel {
         // The two groups every DelegateModel has: all its items, and the
         // ones a view lets go of that are kept. Their counts follow the
         // entries from here on.
-        let builtins: [Option<ObjectId>; 2] = [
-            builtin_group(e, me, &state, "items", true),
-            builtin_group(e, me, &state, "persistedItems", false),
-        ];
-        let _ = e.set_internal(me, DelegateModel::ITEMS, builtins[0]);
-        let _ = e.set_internal(me, DelegateModel::PERSISTED_ITEMS, builtins[1]);
+        let builtins = ensure_builtin_groups(e, me);
         // Delegates are told their entry, so that `DelegateModel.` of a
         // delegate can be answered whenever it is asked for. The rows a
         // native control drives (ComboBox does) are not read through the
@@ -742,6 +758,14 @@ impl DelegateModel {
                     .to_boolean();
                 customs.push((g, name, include));
             }
+            // Its own two groups may be told as well whether they take the
+            // new items.
+            let own = builtins.map(|g| {
+                g.is_some_and(|g| {
+                    e.read(g, DelegateModelGroup::INCLUDE_BY_DEFAULT.index)
+                        .to_boolean()
+                })
+            });
             let filter = e
                 .read(me, DelegateModel::FILTER_ON_GROUP.index)
                 .to_js_string()
@@ -776,8 +800,8 @@ impl DelegateModel {
                 // groups, two of its own first, and `groups` reads all
                 // of them back in that order.
                 let mut defs: Vec<(Option<ObjectId>, String, bool)> = vec![
-                    (builtins[0], "items".to_owned(), true),
-                    (builtins[1], "persistedItems".to_owned(), false),
+                    (builtins[0], "items".to_owned(), own[0]),
+                    (builtins[1], "persistedItems".to_owned(), own[1]),
                 ];
                 for (g, _, _) in &customs {
                     let link = Rc::new(RefCell::new(Some((me, state.clone()))));
@@ -872,6 +896,11 @@ pub(crate) fn register(engine: &Engine) {
     ] {
         engine.register_type("QtQml.Models", Version::new(2, 0), MetaRef::Static(meta));
     }
+    engine.register_made_when_reached(DelegateModel::static_meta(), |e, model, name| {
+        if matches!(name, "items" | "persistedItems") {
+            ensure_builtin_groups(e, model);
+        }
+    });
     engine.on_attached_created_of::<DelegateModelAttached>(|e, item, att| {
         delegate_groups::attached_created(e, item, att);
         true

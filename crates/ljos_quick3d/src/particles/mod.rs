@@ -43,6 +43,7 @@ macro_rules! shaders {
 }
 
 pub(crate) fn register(engine: &Engine) {
+    system::register(engine);
     let platform = Platform::of(engine);
     for (url, text) in shaders!["sprite.vert", "line.vert", "sprite.frag"] {
         platform.register_resource(url, text.as_bytes());

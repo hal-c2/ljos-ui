@@ -340,6 +340,18 @@ pub(crate) fn register(engine: &Engine) {
     ] {
         engine.register_type("QtQuick", Version::new(2, 15), MetaRef::Static(ty));
     }
+    // Both are there from the start on Qt, so a file may give them members
+    // (`textDocument.source: "notes.md"`) before the TextEdit is complete.
+    engine.register_made_when_reached(TextEdit::static_meta(), |e, edit, name| {
+        let ensure = match name {
+            "textDocument" => highlight::ensure_document,
+            "cursorSelection" => selection::ensure,
+            _ => return,
+        };
+        if let Some(st) = base::state_of(e, edit) {
+            base::check(e, name, e.untrack(|| ensure(e, edit, &st)));
+        }
+    });
     let meta = || MetaRef::Static(TextEditor::static_meta());
     register_key_item(engine, meta(), key_hooks());
     register_pointer_item(engine, meta(), pointer_hooks());

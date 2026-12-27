@@ -59,6 +59,20 @@ Feature: Particles
     And 100 milliseconds pass
     Then the application has nothing scheduled
 
+  Scenario: A file gives what a system says of itself its members
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick3D.Particles3D
+      ParticleSystem3D {
+        objectName: "logged"
+        property string out: loggingData.objectName + " " + loggingData.loggingInterval
+        loggingData { objectName: "log"; loggingInterval: 500 }
+      }
+      """
+    Then the property "out" of "logged" is "log 500"
+    And the log has no warnings
+
   Scenario: A paused system schedules nothing and keeps what it shows
     When 100 milliseconds pass
     And the property "paused" of "system" is set to true

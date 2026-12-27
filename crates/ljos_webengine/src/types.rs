@@ -5,8 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosObject, LjosValue, ObjectId, Prop, Rect, Url, Value,
-    WriteKind, ljos_impl, ljos_singleton,
+    Atom, Cx, Engine, EngineError, LjosObject, LjosValue, ObjectId, Prop, QtObject, Rect, Url,
+    Value, WriteKind, ljos_impl, ljos_singleton,
 };
 
 /// Writes what the web engine has to say of a property the program may have
@@ -138,9 +138,12 @@ impl Script {
 #[ljos(
     module = "QtWebEngine",
     name = "WebEngineScriptCollection",
+    extends = QtObject,
     uncreatable
 )]
 pub struct WebEngineScriptCollection {
+    #[ljos(base)]
+    pub object: QtObject,
     /// Read and written as a list of scripts; kept as [`Script`]s.
     #[ljos(notify, write = Self::take_collection)]
     pub collection: Value,

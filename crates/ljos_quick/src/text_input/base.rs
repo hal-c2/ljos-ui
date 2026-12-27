@@ -135,6 +135,12 @@ pub(crate) struct State {
     /// The `source` of the document a file was last read from or saved
     /// to by the editor itself.
     pub doc_source: String,
+    /// A program gave the editor a text after it named that file, which is
+    /// still being read: the text stays.
+    pub text_over_file: bool,
+    /// What the editor's file gave `cursorSelection`, until the editor
+    /// completes.
+    pub selection_given: Option<super::selection::Given>,
 }
 
 /// The base of `TextInput` and `TextEdit`. Not a QML type of its own.
@@ -651,6 +657,8 @@ pub(crate) fn init_editor(engine: &Engine, obj: ObjectId) -> Result<(), EngineEr
         }
     }
 
+    let own_text = !text.as_str().is_empty();
+    super::highlight::complete_document(engine, obj, &st, own_text);
     publish(engine, obj, &st)?;
     // Everything the layout depends on besides the text.
     engine.effect_in(obj, move |e| {
@@ -658,6 +666,11 @@ pub(crate) fn init_editor(engine: &Engine, obj: ObjectId) -> Result<(), EngineEr
         let inputs = LayoutInputs::read(e, obj, multi);
         check(e, "layout", e.untrack(|| relayout(e, obj, &st, &inputs)));
     })?;
+
+    let given = st.borrow_mut().selection_given.take();
+    if let Some(given) = given.filter(|_| !own_text) {
+        super::selection::apply(engine, obj, given);
+    }
 
     if flag(engine, obj, Item::ACTIVE_FOCUS.index) {
         focus_changed(engine, obj, true);
@@ -738,6 +751,7 @@ pub(crate) fn reconcile(engine: &Engine, obj: ObjectId, st: &SharedState) {
             s.editing = false;
             s.run = None;
             s.sticky = None;
+            s.text_over_file = true;
             changed = true;
         }
         if cursor_written {
