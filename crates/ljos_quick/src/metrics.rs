@@ -44,9 +44,9 @@ fn elided(text: &Atom, style: &TextStyle, mode: i32, width: f64) -> Atom {
 /// `FontMetrics` (QtQuick): the numbers of a font, and the size of text set
 /// in it.
 ///
-/// The numbers are those of the font the text engine had when they were last
-/// worked out: registering a font later does not change them until `font`
-/// changes.
+/// The numbers follow the set of fonts, as [`FontInfo`]'s do: a font
+/// registered later, by a `FontLoader` or the host, can be the one `font`
+/// names.
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "QtQuick", name = "FontMetrics", extends = QtObject)]
 pub struct FontMetrics {
@@ -127,6 +127,7 @@ impl FontMetrics {
         let (engine, me) = (cx.engine, cx.this);
         for (prop, pick) in numbers {
             engine.bind_initial(me, prop, move |e| {
+                crate::font_set::follow(e);
                 let style = read_style(e, me, Self::FONT.index);
                 let metrics = text_engine().borrow_mut().font_metrics(&style);
                 Value::Real(pick(&metrics))
@@ -170,7 +171,7 @@ impl FontMetrics {
 
 /// `TextMetrics` (QtQuick): the size of one text in one font.
 ///
-/// Like [`FontMetrics`], it does not notice a font registered later.
+/// Like [`FontMetrics`], it follows the set of fonts.
 #[derive(Debug, LjosObject)]
 #[ljos(module = "QtQuick", name = "TextMetrics", extends = QtObject)]
 pub struct TextMetrics {
@@ -200,9 +201,9 @@ pub struct TextMetrics {
     #[ljos(notify, readonly)]
     pub elided_text: Atom,
     /// The last measurement, so that the five properties it feeds measure
-    /// once between them.
+    /// once between them, and the text engine's generation it was made at.
     #[ljos(skip)]
-    measured: Option<(Atom, TextStyle, TextBounds)>,
+    measured: Option<(Atom, TextStyle, u64, TextBounds)>,
 }
 
 impl Default for TextMetrics {
@@ -224,12 +225,17 @@ impl Default for TextMetrics {
     }
 }
 
-/// The measurement of a TextMetrics' text in its font (both read tracked).
+/// The measurement of a TextMetrics' text in its font (both read tracked,
+/// and the set of fonts).
 fn measured(engine: &Engine, obj: ObjectId) -> TextBounds {
+    crate::font_set::follow(engine);
     let text = engine.read(obj, TextMetrics::TEXT.index).to_js_string();
     let style = read_style(engine, obj, TextMetrics::FONT.index);
+    let fonts = text_engine().borrow().generation();
     let known = engine.with(obj, |t: &TextMetrics| match &t.measured {
-        Some((for_text, for_style, bounds)) if *for_text == text && *for_style == style => {
+        Some((for_text, for_style, in_fonts, bounds))
+            if *for_text == text && *for_style == style && *in_fonts == fonts =>
+        {
             Some(*bounds)
         }
         _ => None,
@@ -240,7 +246,7 @@ fn measured(engine: &Engine, obj: ObjectId) -> TextBounds {
     let bounds = measure(text.as_str(), &style);
     // A dead object keeps nothing, and that is fine.
     let _ = engine.with_mut(obj, |t: &mut TextMetrics| {
-        t.measured = Some((text, style, bounds));
+        t.measured = Some((text, style, fonts, bounds));
     });
     bounds
 }
@@ -273,6 +279,7 @@ impl TextMetrics {
                 // TextMetrics from doing this again when they change.
                 return Value::String(text);
             }
+            crate::font_set::follow(e);
             let style = read_style(e, me, Self::FONT.index);
             let width = e.read(me, Self::ELIDE_WIDTH.index).to_number();
             Value::String(elided(&text, &style, mode, width))
@@ -283,10 +290,10 @@ impl TextMetrics {
 /// `FontInfo` (QtQuick): the face a font resolves to, and whether its
 /// characters are all one width.
 ///
-/// Unlike [`FontMetrics`], it follows the set of fonts, as Qt's does: a
-/// font registered later, by a `FontLoader` or the host, can be the face a
-/// family now resolves to. The system's fixed-pitch face is what the family
-/// `"monospace"` resolves to.
+/// It follows the set of fonts, as Qt's does: a font registered later, by
+/// a `FontLoader` or the host, can be the face a family now resolves to.
+/// The system's fixed-pitch face is what the family `"monospace"` resolves
+/// to.
 #[derive(Debug, Default, LjosObject)]
 // Qt's `FontInfo.style` is a `Font.Style`; a property's enum is one its
 // own type has, so `FontInfo` has `Style` too (`FontInfo.StyleItalic`).
