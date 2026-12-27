@@ -23,8 +23,8 @@ use std::cell::{Cell, OnceCell, RefCell};
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Atom, Engine, ItemModel, LjosObject, LjosType, MetaRef, ModelChange, ModelListener,
-    ModelListeners, ObjectId, Reader, RowKey, RowsGuard, Value,
+    Atom, DelegateRow, Engine, ItemModel, LjosObject, LjosType, MetaRef, ModelChange,
+    ModelListener, ModelListeners, ObjectId, Reader, RowKey, RowsGuard, Value, WriteKind,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1108,19 +1108,17 @@ impl GroupState {
         self.inner.borrow().entry_at_filtered(row).map(|en| en.key)
     }
 
-    /// Where the item `key` is: in no group, once it is gone.
-    pub(crate) fn place_of(&self, key: u64) -> Place {
+    /// Where the item `key` is: nowhere, once it is gone.
+    pub(crate) fn place_of(&self, key: u64) -> Option<Place> {
         let inner = self.inner.borrow();
-        let Some(at) = inner.entries.iter().position(|en| en.key == key) else {
-            return Place::default();
-        };
+        let at = inner.entries.iter().position(|en| en.key == key)?;
         let entry = &inner.entries[at];
-        Place {
+        Some(Place {
             groups: inner.groups_of(entry),
             unresolved: matches!(entry.src, Src::Synthetic(_)),
             items_index: inner.place_in(at, "items"),
             persisted_items_index: inner.place_in(at, "persistedItems"),
-        }
+        })
     }
 
     /// The place of the item `key` in `group`, 0 once it is gone.
@@ -1255,6 +1253,16 @@ pub(crate) struct Place {
 }
 
 impl Place {
+    /// Row `row` of a view whose model has no groups to be asked for:
+    /// every row is in `items`, and in no other group.
+    fn in_items(row: i32) -> Self {
+        Place {
+            groups: vec!["items".to_owned()],
+            items_index: row,
+            ..Place::default()
+        }
+    }
+
     fn is_in(&self, group: &str) -> bool {
         self.groups.iter().any(|g| g == group)
     }
@@ -1411,11 +1419,12 @@ pub(crate) fn is_persisted(e: &Engine, item: ObjectId) -> bool {
         .any(|entry| tell_key(entry) == key && entry.groups.contains("persistedItems"))
 }
 
-/// A delegate a view placed asked for its `DelegateModel` attached object:
-/// the values are put there, and what the author writes to the ones that
-/// can be written changes the groups.
+/// An object asked for its `DelegateModel` attached object: the values are
+/// put there, and what the author writes to the ones that can be written
+/// changes the groups.
 pub(crate) fn attached_created(e: &Engine, item: ObjectId, att: ObjectId) {
     let Some((dm, state, _)) = lookup(e, item) else {
+        attached_in_a_row(e, item, att);
         return;
     };
     tell(e, dm, &state, item, att);
@@ -1447,6 +1456,109 @@ pub(crate) fn attached_created(e: &Engine, item: ObjectId, att: ObjectId) {
     });
 }
 
+/// The same for `item`, which no `DelegateModel` has as a delegate.
+///
+/// In Qt every view of rows keeps a DelegateModel of its own where it is
+/// given none, and what is attached to anything in a delegate is the
+/// delegate's. So `drag.source.DelegateModel.itemsIndex` is the row in a
+/// plain ListView too, whatever in the delegate is dragged. Only a table's
+/// cells have nothing to say (all found by running qml6 6.11.2).
+///
+/// There is no such DelegateModel here: `model` stays null, and taking the
+/// row out of `items` does not take it out of the view.
+fn attached_in_a_row(e: &Engine, item: ObjectId, att: ObjectId) {
+    for root in e.made_inside(item) {
+        let row = if lookup(e, root).is_some() {
+            DelegateRow::OfModel
+        } else if let Some(row) = e.row_of_delegate(root) {
+            row
+        } else {
+            continue;
+        };
+        match row {
+            DelegateRow::Cell => {}
+            _ if root != item => share_attached(e, root, att),
+            DelegateRow::At(row) => {
+                tell_place(e, att, None, Place::in_items(row));
+                let left = Cell::new(false);
+                e.follow_row(item, move |e, row| {
+                    let had_left = left.replace(row < 0);
+                    if row < 0 {
+                        tell_left(e, att);
+                    } else if had_left {
+                        tell_place(e, att, None, Place::in_items(row));
+                    } else {
+                        tell_items_index(e, att, row);
+                    }
+                });
+            }
+            DelegateRow::Left(row) => {
+                tell_items_index(e, att, row);
+                tell_left(e, att);
+            }
+            // The control whose model it is tells it.
+            DelegateRow::OfModel => {}
+        }
+        return;
+    }
+}
+
+/// Has `att` say what is attached to the delegate `root` it is somewhere
+/// in, and say to that what the author writes on `att`.
+fn share_attached(e: &Engine, root: ObjectId, att: ObjectId) {
+    type Att = DelegateModelAttached;
+    let Ok(of) = e.attached_object(root, &MetaRef::Static(DelegateModel::static_meta())) else {
+        return;
+    };
+    let copied = Rc::new(RefCell::new(Vec::new()));
+    let copy = copied.clone();
+    let _ = e.effect_now_in(att, move |e| {
+        if !e.is_alive(of) {
+            return;
+        }
+        let said = [
+            Att::MODEL.index,
+            Att::IN_ITEMS.index,
+            Att::IN_PERSISTED_ITEMS.index,
+            Att::ITEMS_INDEX.index,
+            Att::PERSISTED_ITEMS_INDEX.index,
+            Att::IS_UNRESOLVED.index,
+            Att::GROUPS.index,
+        ]
+        .map(|p| (p, e.read(of, p)));
+        *copy.borrow_mut() = said.to_vec();
+        e.batch(|| {
+            for (p, v) in said {
+                let _ = write_computed(e, att, p, v);
+            }
+        });
+    });
+    for p in [
+        Att::IN_ITEMS.index,
+        Att::IN_PERSISTED_ITEMS.index,
+        Att::GROUPS.index,
+    ] {
+        let copied = copied.clone();
+        let _ = e.watch(att, p, move |e, v| {
+            let is_copy = copied
+                .borrow()
+                .iter()
+                .any(|(q, c)| *q == p && same(e, c, v));
+            if !is_copy {
+                let _ = write_computed(e, of, p, v.clone());
+            }
+        });
+    }
+}
+
+/// Whether `a` and `b` say the same. Two lists of the same groups do,
+/// which as values are two lists.
+fn same(e: &Engine, a: &Value, b: &Value) -> bool {
+    a.change_equals(b)
+        || matches!((a, b), (Value::List(_), Value::List(_)))
+            && strings_of(e, a) == strings_of(e, b)
+}
+
 /// Tells `att`, the attached object of `item`, what its entry is in now.
 pub(crate) fn tell(
     e: &Engine,
@@ -1459,17 +1571,63 @@ pub(crate) fn tell(
         return;
     };
     let was = state.telling.replace(true);
-    tell_place(e, att, dm, state.place_of(key));
+    match state.place_of(key) {
+        Some(place) => tell_place(e, att, Some(dm), place),
+        None => {
+            let _ = write_computed(
+                e,
+                att,
+                DelegateModelAttached::MODEL.index,
+                Value::Object(dm),
+            );
+            // Where nothing asked while the row was there, the view knows
+            // which one it was, as long as its rows are those of `items`.
+            let unsaid = {
+                let p = DelegateModelAttached::ITEMS_INDEX.index;
+                e.untrack(|| e.read(att, p)).change_equals(&Value::Int(-1))
+            };
+            if unsaid
+                && state.inner.borrow().effective_filter() == "items"
+                && let Some(DelegateRow::Left(row)) = e.row_of_delegate(item)
+            {
+                tell_items_index(e, att, row);
+            }
+            tell_left(e, att);
+        }
+    }
     state.telling.set(was);
 }
 
-fn tell_place(e: &Engine, att: ObjectId, dm: ObjectId, place: Place) {
+/// Tells `att` that its row left the model: it is in no group, and still
+/// says which row it was (Qt 6.11.2).
+fn tell_left(e: &Engine, att: ObjectId) {
+    type Att = DelegateModelAttached;
+    e.batch(|| {
+        for (p, v) in [
+            (Att::IN_ITEMS.index, Value::Bool(false)),
+            (Att::IN_PERSISTED_ITEMS.index, Value::Bool(false)),
+            (Att::PERSISTED_ITEMS_INDEX.index, Value::Int(0)),
+            (Att::GROUPS.index, Value::list(Vec::new())),
+        ] {
+            if !same(e, &e.untrack(|| e.read(att, p)), &v) {
+                let _ = e.write_internal(att, p, v, WriteKind::Imperative);
+            }
+        }
+    });
+}
+
+fn tell_items_index(e: &Engine, att: ObjectId, row: i32) {
+    let p = DelegateModelAttached::ITEMS_INDEX.index;
+    let _ = write_computed(e, att, p, Value::Int(row));
+}
+
+fn tell_place(e: &Engine, att: ObjectId, dm: Option<ObjectId>, place: Place) {
     type Att = DelegateModelAttached;
     let write = |p, v: Value| {
         let _ = write_computed(e, att, p, v);
     };
     e.batch(|| {
-        write(Att::MODEL.index, Value::Object(dm));
+        write(Att::MODEL.index, dm.map_or(Value::Null, Value::Object));
         write(Att::IN_ITEMS.index, Value::Bool(place.is_in("items")));
         write(
             Att::IN_PERSISTED_ITEMS.index,
@@ -1487,14 +1645,12 @@ fn tell_place(e: &Engine, att: ObjectId, dm: ObjectId, place: Place) {
 
 /// Tells `att`, the attached object of a delegate of `dm`, whose rows a
 /// native control drives ([`super::models::drive_delegate_model`]), the
-/// row it shows now: every row is in `items`, and in no other group.
+/// row it shows now, if it is one.
 pub fn tell_driven_place(e: &Engine, att: ObjectId, dm: ObjectId, row: Option<usize>) {
-    let place = row.map_or_else(Place::default, |row| Place {
-        groups: vec!["items".to_owned()],
-        items_index: row as i32,
-        ..Place::default()
-    });
-    tell_place(e, att, dm, place);
+    match row {
+        Some(row) => tell_place(e, att, Some(dm), Place::in_items(row as i32)),
+        None => tell_left(e, att),
+    }
 }
 
 fn retell_all(e: &Engine, state: &Rc<GroupState>) {

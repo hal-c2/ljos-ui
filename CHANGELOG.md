@@ -698,7 +698,11 @@ The rest is in `git log`.
   the dense variant (they were 40 and 48). `Material.shade()` steps a colour
   that is not a predefined one as Qt does, from shade 200 in the dark theme.
   `Drag.imageSourceSize` is -1 by -1 and `Drag.mimeData` an empty object;
-  `DelegateModel.itemsIndex` is -1 on an item of no model.
+  `DelegateModel.itemsIndex` is -1 on an item of no model, and the row in
+  every delegate of a `ListView`, `GridView`, `PathView`, `Repeater` or
+  `Instantiator` and in what is written inside one, with or without a
+  `DelegateModel`: `drag.source.DelegateModel.itemsIndex` in a drop is the
+  row that was dragged (it was 0 for every row of a plain view).
   `Layout.useDefaultSizePolicy` and `EnterKey.type`, which `Ljos.Ui` has too,
   are kept and read back. (#1967)
 - No row of a `ListView`, `GridView` or `PathView` is the current one while

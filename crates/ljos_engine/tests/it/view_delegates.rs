@@ -10,9 +10,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Atom, DelegateHost, DelegateNews, DelegateRows, DelegateSource, Delegates, Engine, ItemModel,
-    LjosListModel, Made, ModelChange, ModelSignals, ObjectId, ObjectRows, OutOfUse, QtObject,
-    RemovalOrder, Urgency, Value, ViewDelegates, ViewHost,
+    Atom, DelegateHost, DelegateNews, DelegateRow, DelegateRows, DelegateSource, Delegates, Engine,
+    ItemModel, LjosListModel, Made, ModelChange, ModelSignals, ObjectId, ObjectRows, OutOfUse,
+    QtObject, RemovalOrder, Urgency, Value, ViewDelegates, ViewHost,
 };
 use support::{Harness, engine};
 
@@ -388,6 +388,78 @@ fn a_released_delegate_shows_another_row() {
     v.delegates.release(e, c, true);
     v.delegates.trim_pool(e, 0);
     assert_eq!(v.delegates.pooled(), 0);
+}
+
+#[test]
+fn a_delegate_and_who_follows_it_hear_which_row_it_shows() {
+    let v = view(10);
+    let e = &v.h.engine;
+    let (three, _) = v.now(3);
+    let (five, _) = v.now(5);
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::At(3)));
+    let owner = e.owner(three).expect("the view");
+    assert_eq!(e.row_of_delegate(owner), None, "no view made it");
+
+    let told: Rc<RefCell<Vec<i32>>> = Rc::default();
+    let log = told.clone();
+    e.follow_row(three, move |_, row| log.borrow_mut().push(row));
+    v.labels.insert(e, 0, 100);
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::At(4)));
+    assert_eq!(e.row_of_delegate(five), Some(DelegateRow::At(6)));
+    assert_eq!(*told.borrow(), [4]);
+
+    // It keeps saying the row it showed, waiting to show another.
+    assert!(v.delegates.release(e, three, true), "it went to the pool");
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::At(4)));
+    assert_eq!(v.now(8), (three, Made::Reused));
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::At(8)));
+
+    v.labels.remove(e, 8, 1);
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::Left(8)));
+    assert_eq!(*told.borrow(), [4, 8, -1]);
+    v.delegates.release(e, three, false);
+    assert_eq!(e.row_of_delegate(three), None);
+    assert!(v.h.warnings().is_empty(), "{:?}", v.h.warnings());
+}
+
+#[test]
+fn what_is_written_in_a_delegate_is_made_inside_it() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+import QtQml
+Item {
+  function inner(i) { return inst.objectAt(i).inner }
+  function row(i) { return inst.objectAt(i) }
+  Instantiator {
+    id: inst
+    objectName: "inst"
+    model: 3
+    QtObject { property QtObject inner: QtObject {} }
+  }
+}
+"#,
+    );
+    let e = &h.engine;
+    let object = |method: &str, i: i32| match call(&h, root, method, &[Value::Int(i)]) {
+        Value::Object(o) => o,
+        other => panic!("{method}({i}) is {other:?}"),
+    };
+    let (row, inner) = (object("row", 2), object("inner", 2));
+    assert_eq!(e.made_inside(inner), [inner, row, root]);
+    assert_eq!(e.made_inside(row), [row, root]);
+    assert_eq!(e.made_inside(root), [root]);
+    assert_eq!(e.row_of_delegate(row), Some(DelegateRow::At(2)));
+    assert_eq!(e.row_of_delegate(inner), None);
+
+    let told: Rc<RefCell<Vec<i32>>> = Rc::default();
+    let log = told.clone();
+    e.follow_row(row, move |_, row| log.borrow_mut().push(row));
+    h.set(h.find(root, "inst"), "model", Value::Int(2));
+    e.process_deferred_deletes();
+    assert!(!e.is_alive(row));
+    assert!(told.borrow().iter().all(|r| *r == -1), "{told:?}");
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
 fn run_incubation(h: &Harness) {

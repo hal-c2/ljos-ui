@@ -166,6 +166,8 @@ Each `DelegateModelGroup` has `name`, `includeByDefault`, `count`, `get`, `addGr
 
 In a delegate of a filtered `DelegateModel`, `index` is the row in the underlying model, and `DelegateModel.itemsIndex` the place in the `items` group. Inside a delegate, you can read the attached properties `DelegateModel.model`, `DelegateModel.groups`, `DelegateModel.isUnresolved`, `DelegateModel.inItems`, `DelegateModel.inPersistedItems`, `DelegateModel.itemsIndex`, and `DelegateModel.persistedItemsIndex`.
 
+The delegates of a `ListView`, `GridView`, `PathView`, `Repeater`, or `Instantiator` whose `model` is not a `DelegateModel` have `DelegateModel.itemsIndex`, `DelegateModel.inItems`, and `DelegateModel.groups` too, and so does every object written inside such a delegate. A `DropArea` in a delegate finds the dragged row with `drag.source.DelegateModel.itemsIndex`. There, `DelegateModel.model` is `null`, and writing a group does not change what the view shows: give the view a `DelegateModel` for that. The cells of a `TableView` have no such place, and `itemsIndex` is -1 in them.
+
 ```ljos
 // The pragma stays until `ljos check` types a `DelegateModelGroup`'s methods.
 pragma Scripts: JavaScript
