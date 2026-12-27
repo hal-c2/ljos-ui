@@ -386,6 +386,27 @@ Feature: A value a binding gives a property of another type
     When the method "add" of "root" is called
     Then the property "seen" of "root" is "string:a,string:2,string:0,string:,string:,string:true 6 3 string 1 1,2,NaN 1,2,0 1"
 
+  Scenario: A var bound to a typed list holds such a copy too
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        objectName: "root"
+        property int n: 1
+        property list<string> names: ["a"]
+        property list<int> ints: [1]
+        property var held: names
+        property var chosen: n > 0 ? ints : names
+        property string seen
+        function add() {
+          held.push(0); chosen.push(1.5, "x")
+          seen = [typeof held[1], held.join(","), names.length, chosen.join(","), ints.length].join(" ")
+        }
+      }
+      """
+    When the method "add" of "root" is called
+    Then the property "seen" of "root" is "string a,0 1 1,2,0 1"
+
   Scenario: A typed copy in a var makes what is written to an index an entry of its type
     Given the QML:
       """qml

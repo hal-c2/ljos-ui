@@ -336,6 +336,18 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
+    /// `v` for a parameter that takes it as its caller passes it
+    /// ([`TypeTag::AsPassed`]): [`Engine::plain`], but that a script's
+    /// array stays one. A `var`'s copy of a typed list is a list, as it is
+    /// to qml6.
+    pub(crate) fn as_passed(&self, v: &Value) -> Value {
+        match v {
+            Value::Js(h) if h.0.is_array() && h.0.kind().is_none() => v.clone(),
+            _ => self.plain(v),
+        }
+    }
+
+    #[cfg(feature = "js")]
     /// Arguments for native code: see [`Engine::plain`].
     pub(crate) fn plain_args<'a>(&self, args: &'a [Value]) -> alloc::borrow::Cow<'a, [Value]> {
         if args
@@ -477,6 +489,11 @@ impl Engine {
     /// The value as native code reads it: without the JS engine, the
     /// value itself.
     pub fn plain(&self, v: &Value) -> Value {
+        v.clone()
+    }
+
+    /// `v` as its caller passes it: without the JS engine, `v` itself.
+    pub(crate) fn as_passed(&self, v: &Value) -> Value {
         v.clone()
     }
 

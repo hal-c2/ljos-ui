@@ -32,6 +32,8 @@ use crate::incubator::tier1::{
 #[cfg(feature = "js")]
 use crate::js_common::u64_to_obj;
 use crate::meta::MemberIndex;
+#[cfg(feature = "js")]
+use crate::types::TypeTag;
 use crate::value::Value;
 
 /// How deep functions run inside one another in a dry run before it is
@@ -630,7 +632,13 @@ impl<'f> Frame<'f> {
         let o = obj.id;
         enum Callee {
             Signal(crate::ids::SignalIndex),
-            Native { m: MethodIndex, reads_only: bool },
+            Native {
+                m: MethodIndex,
+                reads_only: bool,
+                /// Whether it takes an argument as it is passed.
+                #[cfg(feature = "js")]
+                as_passed: bool,
+            },
             Script(MethodIndex),
         }
         let callee = {
@@ -644,6 +652,11 @@ impl<'f> Frame<'f> {
                     Some(info) if info.thunk.is_some() => Callee::Native {
                         m,
                         reads_only: info.only_reads(args),
+                        #[cfg(feature = "js")]
+                        as_passed: info
+                            .params
+                            .iter()
+                            .any(|(_, t)| matches!(t, TypeTag::AsPassed)),
                     },
                     Some(_) => Callee::Script(m),
                     None => return Err(self.stop()),
@@ -662,11 +675,24 @@ impl<'f> Frame<'f> {
                 &handed[..]
             }
         };
+        #[cfg(feature = "js")]
+        let passed;
+        #[cfg(feature = "js")]
+        let args = match callee {
+            Callee::Native {
+                m, as_passed: true, ..
+            } if !self.e.without_js() => {
+                passed = self.passed_to(o, m, args);
+                &passed[..]
+            }
+            _ => args,
+        };
         match callee {
             Callee::Signal(s) => self.emit(obj, Sig(s), args).map(|()| Value::Undefined),
             Callee::Native {
                 m,
                 reads_only: true,
+                ..
             } => {
                 // It would look at what an effect held back has not made.
                 if self.held.is_some() && self.effects.get() {
@@ -697,6 +723,23 @@ impl<'f> Frame<'f> {
             }
             Callee::Script(m) => self.invoke(o, m, &self.held_args(args), false),
         }
+    }
+
+    /// The arguments of a call of the native `m` of `o`, those it takes as
+    /// they are passed as [`ListsRead::as_passed`] has them.
+    #[cfg(feature = "js")]
+    fn passed_to(&self, o: ObjectId, m: MethodIndex, args: &[Value]) -> Vec<Value> {
+        let meta = self.e.meta_of(o);
+        let params = (meta.as_ref())
+            .and_then(|meta| meta.method(m))
+            .map_or(&[][..], |info| &info.params[..]);
+        args.iter()
+            .enumerate()
+            .map(|(i, a)| match params.get(i) {
+                Some((_, TypeTag::AsPassed)) => self.lists.as_passed(self.e, a),
+                _ => a.clone(),
+            })
+            .collect()
     }
 
     /// A call that runs, as a script's: an exception in what it runs is

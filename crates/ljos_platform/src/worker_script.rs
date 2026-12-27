@@ -20,7 +20,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Url, Value, ljos_impl,
+    AsPassed, Color, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, QtObject, Url, Value,
+    ljos_impl,
 };
 use ljos_worker::{
     Api, Delivery, Refused, Retired, Source, Worker, WorkerConfig, WorkerId, WorkerProbe,
@@ -98,9 +99,9 @@ impl WorkerScript {
     /// Copies `message` to the script's `WorkerScript.onMessage`. Without
     /// a source it goes nowhere, as in Qt.
     #[ljos(invokable)]
-    fn send_message(cx: &Cx, message: Value) -> Result<(), EngineError> {
+    fn send_message(cx: &Cx, message: AsPassed) -> Result<(), EngineError> {
         follow_source(cx.engine, cx.this);
-        send(cx.engine, cx.this, &message);
+        send(cx.engine, cx.this, &message.0);
         Ok(())
     }
 
@@ -689,8 +690,9 @@ fn array(items: &[Value], kind: Kind, script: &mut Script<'_>) -> WorkerValue {
 ///
 /// DECISION: a list in it is an array, as `[…]` written there is to a
 /// script. Compiled code hands a `list<>` property over as the same list,
-/// so in `{ kept: root.numbers }` a `WorkerScript` is given an array too,
-/// where a script's own object gives it qml6's object of indices.
+/// so in `{ kept: root.numbers }` and `[root.numbers]` a `WorkerScript` is
+/// given an array too, where a script's own object or array gives it qml6's
+/// object of indices.
 fn in_record(v: &Value, kind: Kind, script: &mut Script<'_>) -> WorkerValue {
     match v {
         Value::List(items) => array(items, kind, script),

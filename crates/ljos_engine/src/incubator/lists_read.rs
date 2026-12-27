@@ -43,16 +43,50 @@ impl ListsRead {
         self.replaced(e, &v).unwrap_or(v)
     }
 
+    /// [`ListsRead::held`] for what a `var` property is given: a list of
+    /// values is a copy that knows it was a `list<>`'s, as a script gives it.
+    pub(crate) fn kept(&self, e: &Engine, v: Value) -> Value {
+        if let Value::List(items) = &v
+            && let Some((o, p)) = self.source(items)
+            && let Some(kept) = e.kept_list_value(o, p)
+        {
+            return kept;
+        }
+        self.held(e, v)
+    }
+
+    /// The property `items` was read from, `None` for a list the run made.
+    fn source(&self, items: &Arc<Vec<Value>>) -> Option<(ObjectId, PropIndex)> {
+        self.0
+            .borrow()
+            .iter()
+            .find_map(|(noted, o, p)| match noted {
+                Value::List(n) if Arc::ptr_eq(n, items) => Some((*o, *p)),
+                _ => None,
+            })
+    }
+
+    /// `v` for a parameter that takes it as its caller passes it
+    /// ([`TypeTag::AsPassed`](crate::types::TypeTag::AsPassed)): a list the
+    /// run made is the array a script would have made in its place, and a
+    /// property's list stays one.
+    #[cfg(feature = "js")]
+    pub(crate) fn as_passed(&self, e: &Engine, v: &Value) -> Value {
+        match v {
+            Value::List(items) if self.source(items).is_none() => match self.held(e, v.clone()) {
+                Value::List(items) => e.script_array(&items),
+                held => held,
+            },
+            _ => v.clone(),
+        }
+    }
+
     /// [`ListsRead::held`], `None` where nothing in `v` was read from a
     /// property.
     fn replaced(&self, e: &Engine, v: &Value) -> Option<Value> {
         match v {
             Value::List(items) => {
-                let from = (self.0.borrow().iter()).find_map(|(noted, o, p)| match noted {
-                    Value::List(n) if Arc::ptr_eq(n, items) => Some((*o, *p)),
-                    _ => None,
-                });
-                if let Some((o, p)) = from {
+                if let Some((o, p)) = self.source(items) {
                     // The entries of a property's list are its own.
                     return e.held_list_value(o, p);
                 }
@@ -111,14 +145,14 @@ impl Engine {
     }
 
     /// `v` on its way to the property `p` of `o`, a `var` or not: see
-    /// [`ListsRead::held`].
+    /// [`ListsRead::kept`].
     pub(crate) fn held_for(&self, lists: &ListsRead, o: ObjectId, p: PropIndex, v: Value) -> Value {
         if lists.is_empty() || !matches!(v, Value::List(_) | Value::Map(_)) {
             return v;
         }
         let (o, p) = self.redirect(o, p);
         if self.is_var(o, p) {
-            lists.held(self, v)
+            lists.kept(self, v)
         } else {
             v
         }

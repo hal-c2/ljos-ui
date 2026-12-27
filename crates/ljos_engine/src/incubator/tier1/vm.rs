@@ -294,7 +294,7 @@ impl Run<'_> {
                         return None;
                     }
                     let value = if self.keeps {
-                        self.lists.held(self.e, value)
+                        self.lists.kept(self.e, value)
                     } else {
                         value
                     };

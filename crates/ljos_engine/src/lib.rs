@@ -317,7 +317,7 @@ pub use turns::{
     KEPT_TURNS, Phase, PhaseGuard, RecordedHandler, RecordedTurn, TurnCause, TurnGuard,
     TurnInProgress, TurnMarker, TurnRecord, WATCHDOG_VARIABLE, watchdog_threshold,
 };
-pub use types::{ConvertError, Copied, LjosValue, Promised, Strings, TypeTag, Url};
+pub use types::{AsPassed, ConvertError, Copied, LjosValue, Promised, Strings, TypeTag, Url};
 pub use value::{
     Color, EnumValue, Font, GivenMembers, JsHandle, Point, Rect, Size, Unwritten, Value,
 };

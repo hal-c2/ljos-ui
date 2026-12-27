@@ -3476,7 +3476,7 @@ impl Engine {
             if path.is_empty() {
                 from = self.arg_property(inst, &param.arg);
             }
-            if let Some(held) = from.and_then(|(o, p)| self.held_list_value(o, p)) {
+            if let Some(held) = from.and_then(|(o, p)| self.kept_list_value(o, p)) {
                 cur = held;
             }
         }

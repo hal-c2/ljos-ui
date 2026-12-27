@@ -1313,7 +1313,7 @@ impl Engine {
                 true => v,
                 false => frame.made_of_object(v, hint)?,
             };
-            Ok(if keeps { frame.lists.held(self, v) } else { v })
+            Ok(if keeps { frame.lists.kept(self, v) } else { v })
         };
         // What a script would hand on of the number compiled code has
         // (tier1.rs, `Sink`); a handler gives nothing.

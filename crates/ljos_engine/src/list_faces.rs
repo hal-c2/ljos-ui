@@ -628,10 +628,35 @@ impl Engine {
         }
     }
 
+    #[cfg(feature = "js")]
+    /// What a `var` is given of the list the property `prop` of `obj` holds,
+    /// as [`Engine::for_slot`] has it of a script's: that list when it is one
+    /// of objects, and else a copy that knows its entries' type
+    /// ([`Engine::face_copy`]). `None` for a list of no type.
+    pub(crate) fn kept_list_value(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
+        if let Some(held) = self.held_list_value(obj, prop) {
+            return Some(held);
+        }
+        let (obj, prop) = self.redirect(obj, prop);
+        let elem = self.list_entries(obj, prop)?;
+        if matches!(entry_kind(&elem).0, Entry::Any | Entry::Object) {
+            return None;
+        }
+        // Read again: the run has its numbers as doubles.
+        let items = self.live_list(obj_to_u64(obj), prop.0)?;
+        Some(self.typed_copy(&elem, &items))
+    }
+
     #[cfg(not(feature = "js"))]
     /// A value holds no property's list without the JS engine: a `var` has
     /// the entries.
     pub(crate) fn held_list_value(&self, _obj: ObjectId, _prop: PropIndex) -> Option<Value> {
+        None
+    }
+
+    #[cfg(not(feature = "js"))]
+    /// See [`Engine::held_list_value`].
+    pub(crate) fn kept_list_value(&self, _obj: ObjectId, _prop: PropIndex) -> Option<Value> {
         None
     }
 
@@ -655,13 +680,17 @@ impl Engine {
     pub(crate) fn face_copy(&self, r: &JsRef, items: &[Value]) -> Option<Value> {
         let (obj, prop) = self.face_of(r)?;
         let elem = self.list_entries(obj, prop)?;
+        Some(self.typed_copy(&elem, items))
+    }
+
+    #[cfg(feature = "js")]
+    /// A script's array of `items`, which came out of a `list<elem>`.
+    fn typed_copy(&self, elem: &Atom, items: &[Value]) -> Value {
         let items = items.iter().map(|i| self.to_js(i)).collect();
-        Some(Value::Js(crate::value::JsHandle(
-            match entry_kind(&elem).0 {
-                Entry::Any | Entry::Object => JsRef::array(items),
-                _ => JsRef::array_of_kind(items, &elem),
-            },
-        )))
+        Value::Js(crate::value::JsHandle(match entry_kind(elem).0 {
+            Entry::Any | Entry::Object => JsRef::array(items),
+            _ => JsRef::array_of_kind(items, elem),
+        }))
     }
 
     #[cfg(feature = "js")]

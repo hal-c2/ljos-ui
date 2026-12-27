@@ -596,7 +596,11 @@ impl Engine {
     fn takes_no_function(&self, obj: ObjectId, prop: PropIndex) -> Option<TypeTag> {
         let (obj, prop) = self.redirect(obj, prop);
         let ty = self.meta_of(obj)?.property(prop)?.ty.clone();
-        (!matches!(ty, TypeTag::Var | TypeTag::Data | TypeTag::Copied)).then_some(ty)
+        (!matches!(
+            ty,
+            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::AsPassed
+        ))
+        .then_some(ty)
     }
 
     /// `obj` for a script that sees it as an object of `level`, a type

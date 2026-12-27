@@ -4455,8 +4455,9 @@ impl Engine {
                     .map(|(_, f)| f.clone())
                     .ok_or_else(|| EngineError::NotNative(m.name.to_string()))?),
             };
-            // Which parameters take data, and which of those a copy.
-            let mut data = (0u64, 0u64);
+            // Which parameters take data, which of those a copy, and which
+            // take what is passed as it is.
+            let mut data = (0u64, 0u64, 0u64);
             for (i, (_, t)) in m.params.iter().enumerate().take(64) {
                 match t {
                     TypeTag::Data => data.0 |= 1 << i,
@@ -4464,6 +4465,7 @@ impl Engine {
                         data.0 |= 1 << i;
                         data.1 |= 1 << i;
                     }
+                    TypeTag::AsPassed => data.2 |= 1 << i,
                     _ => {}
                 }
             }
@@ -4481,8 +4483,8 @@ impl Engine {
         // Native code reads lists, not a script's arrays, and data where
         // it takes data, not a script's objects.
         // What a script's call gave by copy has crossed as data already.
-        let (data, copied) = data;
-        let taken = |i: usize| i < 64 && data >> i & 1 == 1;
+        let (data, copied, passed) = data;
+        let taken = |i: usize| i < 64 && (data | passed) >> i & 1 == 1;
         let args = if args
             .iter()
             .enumerate()
@@ -4493,6 +4495,7 @@ impl Engine {
                     .enumerate()
                     .map(|(i, a)| match taken(i) {
                         true if copied >> i & 1 == 1 => self.copy_of(a),
+                        true if passed >> i & 1 == 1 => self.as_passed(a),
                         true => self.deep_copy(a),
                         false => self.plain(a),
                     })

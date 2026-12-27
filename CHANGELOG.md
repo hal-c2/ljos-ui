@@ -117,6 +117,14 @@ The rest is in `git log`.
 - A native method called by code compiled ahead of time is given the fields of
   an object literal: `component.createObject(parent, { n: 5 })`,
   `Loader.setSource` and `StackView.replace` ignored them.
+- `WorkerScript.sendMessage([1, 2])` gives the worker an array, as on Qt. It
+  was given an object of the indices, as it is for a `list<>` property, unless
+  the array was inside another value.
+- A native method whose parameter is an `AsPassed` is given a script's array as
+  that array, which a `Value` parameter cannot tell from a `list<>` property.
+- `property var copy: ints` holds a copy that makes what `push` and its like put
+  into it an `int`, when a binding without a script gives it as when a script
+  does.
 - `#[ljos(invokable, reads_only)]` says a native method only looks something
   up. Code compiled ahead of time that uses what it gives stays compiled.
   `MethodDecl` and `MethodInfo` have the field `reads_only`.
