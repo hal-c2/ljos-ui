@@ -194,6 +194,15 @@ fn author_runs_and_saves(
     Ok(())
 }
 
+#[given(regex = r#"^the author saves the file "([^"]+)" as soon as it is read next:$"#)]
+fn author_saves_once_read(w: &mut LjosWorld, name: String, step: &Step) -> StepResult {
+    let source = docstring(step)?;
+    let (author, files) = w.author_acts();
+    author.save_once_read(files, &name, &source)?;
+    w.stage(&name, &source);
+    Ok(())
+}
+
 #[when(
     regex = r#"^the author runs "([^"]+)" and ends it with (SIGINT|SIGKILL) as soon as the file "([^"]+)" has changed$"#
 )]

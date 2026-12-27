@@ -449,6 +449,8 @@ struct Rig {
     family: Option<Family>,
     /// The packed application that ran last.
     packed: Option<packed::Packed>,
+    /// The file that is saved while the next program reads it.
+    saved_once_read: Option<midway::SavedOnceRead>,
     /// The bytes each file of [`Slot::give`] was last written with.
     written_bytes: BTreeMap<String, Vec<u8>>,
     /// The pack the project was last packed into, as a program reads it.
@@ -549,6 +551,7 @@ impl Rig {
             app: None,
             family: None,
             packed: None,
+            saved_once_read: None,
             written_bytes: BTreeMap::new(),
             pack: None,
             reach: None,
@@ -653,8 +656,24 @@ impl Rig {
         })
     }
 
+    /// Whether the program that is over now read the file that was to be
+    /// saved as it did, where there was one.
+    fn saved_once_read(&mut self) -> Result<(), String> {
+        self.saved_once_read
+            .take()
+            .map_or(Ok(()), midway::SavedOnceRead::finish)
+    }
+
     fn ask(&mut self, ask: &Ask) -> Result<(), String> {
-        let answer = match ask {
+        let answered = self.answered(ask);
+        // Asked for first, or the thread that saves would be left waiting.
+        let saved = self.saved_once_read();
+        self.seen.answer = Some(answered?);
+        saved
+    }
+
+    fn answered(&mut self, ask: &Ask) -> Result<Answer, String> {
+        Ok(match ask {
             Ask::Call { tool, args } => {
                 let params = json!({ "name": tool, "arguments": args });
                 match self.server()?.request("tools/call", params)? {
@@ -679,9 +698,7 @@ impl Rig {
                     "the authoring tools have no application to ask: {other:?}"
                 ));
             }
-        };
-        self.seen.answer = Some(answer);
-        Ok(())
+        })
     }
 
     fn prompt(&mut self, name: &str, args: &Value) -> Result<(), String> {
@@ -956,10 +973,9 @@ impl Rig {
             return Ok(());
         }
         let (command, _desktop) = self.command(line, None)?;
-        let out = self
-            .in_a_shell(&command)
-            .output()
-            .map_err(|e| format!("cannot start `{line}`: {e}"))?;
+        let out = self.in_a_shell(&command).output();
+        self.saved_once_read()?;
+        let out = out.map_err(|e| format!("cannot start `{line}`: {e}"))?;
         let status = out
             .status
             .code()
