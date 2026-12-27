@@ -701,6 +701,24 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         Some(self.exported_type(index, &name, at))
     }
 
+    /// The type `name` the script at `key` exports, which another file of
+    /// the project's writes (`signal picked(row: Rows.Row)`).
+    ///
+    /// DECISION: a module this file does not reach itself is not read for
+    /// it, and what it does not export is told in the file that writes it:
+    /// both are let by here.
+    pub(super) fn script_type(&mut self, key: &str, name: &str) -> Ty {
+        let declared = if erase::is_module(key) {
+            Some(key.to_owned())
+        } else {
+            erase::declarations_of(key)
+        };
+        declared
+            .and_then(|key| self.module_at(&key))
+            .and_then(|index| self.exported(index, name).1)
+            .map_or(Ty::ERROR, |ty| self.arena.instantiate(ty, &[]))
+    }
+
     /// Reports `name`, written at `span`, as one the module at `index`
     /// does not export in `space`.
     pub(super) fn not_exported(&mut self, index: usize, name: &str, space: Space, span: Span) {

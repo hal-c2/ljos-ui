@@ -120,6 +120,363 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Gauge.ljos:7:70: error: Cannot assign to 'x' because it is a read-only property. [TS2540]
         """
 
+    # What a component declares is read in the file it is in, up the chain of components it
+    # is built on: Dial's signal, Knob's under it, a property's change.
+    Scenario: A handler is given the types a component of the project declares its signal with
+      Given the file "Knob.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: 0
+          signal pushed(by: real, how: string)
+        }
+        """
+      And the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Knob {
+          property Knob inner: Knob { }
+          signal turned(by: real)
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root
+          property real at: 0
+          property string word: ""
+          property Dial dial: Dial { }
+          property alias knob: other.inner
+          Dial { onTurned: (by) => { root.at = by } }
+          Dial { onPushed: (by, how) => { root.at = by; root.word = how } }
+          Dial { onLevelChanged: () => { root.at = 1 } }
+          Dial { inner.onPushed: (by, how) => { root.at = by; root.word = how } }
+          Dial { id: other; onTurned: { root.at = by } }
+          dial.onTurned: (by) => { root.at = by }
+          dial.onPushed: (by, how) => { root.at = by; root.word = how }
+          dial.onLevelChanged: () => { root.at = 1 }
+          dial.inner.onPushed: (by, how) => { root.at = by; root.word = how }
+          knob.onPushed: (by, how) => { root.at = by; root.word = how }
+          Connections { target: other; onTurned: (by) => { root.at = by } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        3 files, 0 errors, 0 warnings
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
+
+    Scenario: A handler that takes a component's signal for another type is refused
+      Given the file "Knob.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: 0
+          signal pushed(by: real, how: string)
+        }
+        """
+      And the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Knob {
+          property Knob inner: Knob { }
+          signal turned(by: real)
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root
+          property string word: ""
+          property Dial dial: Dial { }
+          property alias knob: other.inner
+          Dial { onTurned: (by) => { root.word = by } }
+          Dial { onPushed: (by) => { root.word = by } }
+          Dial { inner.onPushed: (by) => { root.word = by } }
+          Dial { id: other; onTurned: { root.word = by } }
+          dial.onTurned: (by) => { root.word = by }
+          dial.inner.onPushed: (by) => { root.word = by }
+          knob.onPushed: (by) => { root.word = by }
+          Connections { target: other; onTurned: (by) => { root.word = by } }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Gauge.ljos:8:38: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:9:38: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:10:44: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:11:41: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:12:36: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:13:42: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:14:36: error: `word` is a string; this gives it a number [ts-assign-type]
+        Gauge.ljos:15:60: error: `word` is a string; this gives it a number [ts-assign-type]
+        """
+      And TypeScript reports only the lines:
+        """
+        Gauge.ljos:8:38: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:9:38: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:10:44: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:11:41: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:12:36: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:13:42: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:14:36: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Gauge.ljos:15:60: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # The file that handles the signal need not know the types itself: `Rows` is List's, and
+    # its `Row` goes before Ljos.Layout's.
+    Scenario: A component's signal has the types its own file names
+      Given the file "tsconfig.json":
+        """json
+        { "extends": "./.ljos/tsconfig.base.json" }
+        """
+      And the file "rows.lts":
+        """ts
+        export type Row = { name: string; size: number };
+        """
+      And the file "Knob.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: 0
+          signal pushed(by: real, how: string)
+        }
+        """
+      And the file "List.ljos":
+        """ljos
+        import Ljos.Ui
+        import * as Rows from "./rows.lts"
+        import { type Row } from "./rows.lts"
+        Item {
+          signal picked(row: Rows.Row)
+          signal named(row: Row)
+          signal aligned(to: Text.HAlignment)
+          signal many(names: list<string>, by: Item, knob: Knob)
+        }
+        """
+      And the file "Use.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property real at: 0
+          property string word: ""
+          Text { id: label }
+          List { onPicked: (row) => { root.word = row.name } }
+          List { onNamed: (row) => { root.at = row.size } }
+          List { onAligned: (to) => { label.align = to } }
+          List { onMany: (names, by, knob) => { root.word = names[0] ?? ""; root.at = by.width + knob.level } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        4 files, 0 errors, 0 warnings
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports nothing
+
+    Scenario: What a component's signal hands over is held to the types its own file names
+      Given the file "rows.lts":
+        """ts
+        export type Row = { name: string; size: number };
+        """
+      And the file "Knob.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: 0
+          signal pushed(by: real, how: string)
+        }
+        """
+      And the file "List.ljos":
+        """ljos
+        import Ljos.Ui
+        import * as Rows from "./rows.lts"
+        import { type Row } from "./rows.lts"
+        Item {
+          signal picked(row: Rows.Row)
+          signal named(row: Row)
+          signal aligned(to: Text.HAlignment)
+          signal many(names: list<string>, by: Item, knob: Knob)
+        }
+        """
+      And the file "Use.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property string word: ""
+          List { onPicked: (row) => { root.word = row.size } }
+          List { onNamed: (row) => { root.word = row.nope } }
+          List { onMany: (names, by, knob) => { root.word = names; root.word = knob.level } }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Use.ljos:5:39: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Use.ljos:6:54: error: Property 'nope' does not exist on type 'Row'. [TS2339]
+        Use.ljos:7:49: error: Type 'readonly string[]' is not assignable to type 'string'. [TS2322]
+        Use.ljos:7:68: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    Scenario: A component's own enum is a number to who handles its signal
+      Given the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          enum Mode { Off, On }
+          signal switched(mode: Dial.Mode)
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property int last: 0
+          property string word: ""
+          Dial { onSwitched: (mode) => { root.last = mode } }
+          Dial { onSwitched: (mode) => { root.word = mode } }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Gauge.ljos:7:42: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    Scenario: A component's signal and function are called with the types they declare
+      Given the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          property real level: 0
+          signal turned(by: real)
+          function reset(to: real): string { level = to; return "done" }
+        }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property string word: ""
+          Dial { id: dial }
+          function press(): void { dial.turned(1); root.word = dial.reset(2) }
+          function wrong(): void { dial.turned("x"); dial.reset("x"); root.word = dial.level }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Gauge.ljos:7:48: error: `by` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:7:65: error: `to` is a number; this gives it a string [ts-assign-type]
+        Gauge.ljos:7:71: error: `word` is a string; this gives it a number [ts-assign-type]
+        """
+      And TypeScript reports only the lines:
+        """
+        Gauge.ljos:7:48: error: Argument of type 'string' is not assignable to parameter of type 'number'. [TS2345]
+        Gauge.ljos:7:65: error: Argument of type 'string' is not assignable to parameter of type 'number'. [TS2345]
+        Gauge.ljos:7:71: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # `font`, `point` and the like are written without an import; a file's own signals and
+    # properties of them have their members, as those of another file have.
+    Scenario: A value type a file declares something with has its members for TypeScript too
+      Given the file "Face.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property string word: ""
+          property font face
+          signal moved(to: point, area: rect, face: font)
+          signal turned(by: quaternion, along: vector3d)
+          onMoved: (to, area, face) => { root.x = to.x + area.width; root.word = face.family }
+          onTurned: (by, along) => { root.x = by.scalar + along.z }
+          Item { width: root.face.pixelSize; height: root.face.family }
+        }
+        """
+      And the file "Use.ljos":
+        """ljos
+        import Ljos.Ui
+        Face {
+          id: root
+          onMoved: (to, area, face) => { root.x = to.x + area.width; root.word = face.family }
+          onTurned: (by, along) => { root.x = by.scalar + along.z; root.word = along.z }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Face.ljos:10:54: error: `height` is a real; this gives it a string [ts-assign-type]
+        Use.ljos:5:68: error: `word` is a string; this gives it a number [ts-assign-type]
+        """
+      And TypeScript reports only the lines:
+        """
+        Face.ljos:10:54: error: Type 'string' is not assignable to type 'number'. [TS2322]
+        Use.ljos:5:68: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    Scenario: A component built on a control is accepted in an item
+      Given the file "Ask.ljos":
+        """ljos
+        import Ljos.Controls
+        Dialog { property int answers: 1 }
+        """
+      And the file "Page.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          id: root
+          property int count: ask.answers
+          Ask { id: ask }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        2 files, 0 errors, 0 warnings
+        """
+      And TypeScript reports nothing
+
+    # Which signal it is cannot be read off a target that is a property, so the parameter has
+    # to say its type; one that does keeps it.
+    Scenario: A handler in a Connections on a property has the types it writes
+      Given the file "Watch.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Core
+        Item {
+          id: root
+          property string word: ""
+          property PointerArea area: PointerArea { Accessible.name: "press" }
+          Connections { target: root.area; onClicked: (event: MouseEvent) => { root.x = event.x } }
+          Connections { target: root.area; onClicked: (event: MouseEvent) => { root.word = event.x } }
+          Connections { target: root.area; onClicked: (event) => { root.x = 1 } }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Watch.ljos:8:80: error: `word` is a string; this gives it a number [ts-assign-type]
+        Watch.ljos:9:56: error: `event` has no type: write its type (`event: number`, say) [ts-no-any]
+        """
+      And TypeScript reports only the lines:
+        """
+        Watch.ljos:8:80: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Watch.ljos:9:56: error: Parameter 'event' implicitly has an 'any' type. [TS7006]
+        """
+
     # A `.ljos` file sees Ljos.Ui, Ljos.Layout and Ljos.Core without importing them, its
     # prelude, and TypeScript reads it against the declarations of all three: `Timer` is
     # Ljos.Core's, and what the file reads off one is typed as the checker types it.
@@ -321,8 +678,8 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Notes.ljos:9:40: error: Cannot assign to 'parent' because it is a read-only property. [TS2540]
         """
 
-    # TypeScript's declarations know nothing of a component of the project's own beyond what
-    # the file writes: an item written in one still reads an Item's members through `parent`.
+    # A component of the project's own is what its file says and an Item besides: an item
+    # written in one reads both through `parent`.
     Scenario: An item written in a component of the project reads an Item's members through its parent, for TypeScript too
       Given the file "Shelf.ljos":
         """ljos

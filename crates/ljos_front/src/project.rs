@@ -200,8 +200,9 @@ pub struct Shape {
     /// component is always exported, under the file's name.
     pub exported: bool,
     pub properties: HashMap<String, Declaration>,
-    /// A signal's parameter names.
-    pub signals: HashMap<String, Vec<String>>,
+    /// A signal's parameters, each with the type the file writes for it: a
+    /// handler in another file is given what one in its own is.
+    pub signals: HashMap<String, Vec<ParamShape>>,
     pub functions: HashMap<String, FunctionShape>,
     /// The properties whoever makes the object has to set, the inherited ones
     /// the component asks for (`required name`) among them.
@@ -374,14 +375,15 @@ impl FunctionShape {
     }
 }
 
-/// A type written on a function, as a name the file it is in resolves.
+/// A type written on a function or for a signal's parameter, as a name the
+/// file it is in resolves.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub enum Written {
     /// Nothing is written.
     #[default]
     Missing,
     /// `int`, `string`, `void`, `Item`, `Text.HAlignment`; `string[]` for
-    /// an array of one.
+    /// an array of one, `list<string>` for one that is not written to.
     Name(String),
     /// A type a name does not say (a union, a record, a type with type
     /// arguments): the summary does not carry it.
@@ -1118,7 +1120,20 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                     signal
                         .params
                         .iter()
-                        .map(|param| param.name.name.to_string())
+                        .map(|param| ParamShape {
+                            name: param.name.name.to_string(),
+                            written: param.type_name.as_ref().map_or(Written::Missing, |ty| {
+                                let name = ty.name.to_string();
+                                // A script may not write to a list it is
+                                // handed, as it may to a function's `T[]`.
+                                Written::Name(if ty.is_list {
+                                    format!("list<{name}>")
+                                } else {
+                                    name
+                                })
+                            }),
+                            optional: false,
+                        })
                         .collect(),
                 );
             }

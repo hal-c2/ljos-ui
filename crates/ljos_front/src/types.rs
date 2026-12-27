@@ -994,6 +994,27 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             .or_else(|| self.source_named(name))
     }
 
+    /// The script whose type the file writes as `name`, by its key, and the
+    /// name the script exports it under: `Rows.Row`, or `Row` of `import
+    /// { type Row } from "./rows.lts"`. None for a name that is no script's.
+    pub fn script_type(&self, name: &str) -> Option<(String, String)> {
+        let (path, exported) = match name.split_once('.') {
+            Some((namespace, exported)) if !exported.contains('.') => {
+                match self.import_named(namespace)? {
+                    Source::Path(path) => (path, exported.to_owned()),
+                    Source::Module(_) => return None,
+                }
+            }
+            Some(_) => return None,
+            None => {
+                let (import, name) = self.project.summary(self.file)?.named(name)?;
+                (import.specifier.clone(), name.imported.clone())
+            }
+        };
+        crate::project::is_script(&path)
+            .then(|| (self.project.import_dir(self.file, &path), exported))
+    }
+
     /// The names of the type that attaches what `path` names, and what is
     /// named of it: `Layout` and `fillWidth`, `C.ScrollBar` and
     /// `vertical.policy`, `Kit.View` and `isCurrentItem` where the file
@@ -1514,7 +1535,8 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                         return Lookup::Undecided;
                     };
                     if let Some(parameters) = shape.signals.get(name) {
-                        return Lookup::Found(parameters.clone());
+                        let names = parameters.iter().map(|param| param.name.clone());
+                        return Lookup::Found(names.collect());
                     }
                     if let Some(property) = name.strip_suffix("Changed")
                         && shape.properties.contains_key(property)

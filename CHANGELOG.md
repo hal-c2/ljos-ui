@@ -255,6 +255,12 @@ The rest is in `git log`.
   transitions of `Ljos.Layout`'s `Row` and `Column`, `Capture.item`, a PDF
   type's `document` and the camera and microphone of a `MediaTrack`. A handler
   held by an object that is no item has no `parent` and no `target`, as on Qt.
+- `ljos check --tsc` knows the project's own components: what their signals
+  hand a handler, however it is written (`onTurned`, `dial.onTurned`, in a
+  `Connections`), the arguments of their signals and functions, and their
+  properties, with those of the components they are built on. The parameters of
+  such a handler were `unknown`, so a file `ljos check` accepts was refused.
+  `ljos check` types them too where the signal names a type of its own file's.
 - `contentChildren[0] = item` and `splice(0, 1, item)` on the content lists of
   a `Pane`, a `Popup` and an `ApplicationWindow` put the item in the place of
   the old one, as on Qt. The assignment did nothing and `splice` threw.
