@@ -2411,7 +2411,9 @@ fn the_last_value_of_a_base_is_never_an_overrides() {
     let n = g.property(r, 5).unwrap();
     let x = g.property(r, 1).unwrap();
     assert_eq!(g.base_last(x), Some(1));
-    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
+    let state = g
+        .push_override_as_write(x, OverrideValue::Value(50))
+        .unwrap();
     assert_eq!(g.base_last(x), Some(1));
     g.bind_base(x, Box::new(move |g| g.get(n))).unwrap();
     g.bind_base(x, Box::new(move |g| g.get(n) + 1)).unwrap();
@@ -2422,8 +2424,12 @@ fn the_last_value_of_a_base_is_never_an_overrides() {
     assert_eq!(g.base_last(x), Some(6));
 
     // Now the base is a binding that ran before it was covered.
-    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
-    let second = g.push_override(x, OverrideValue::Value(60)).unwrap();
+    let state = g
+        .push_override_as_write(x, OverrideValue::Value(50))
+        .unwrap();
+    let second = g
+        .push_override_as_write(x, OverrideValue::Value(60))
+        .unwrap();
     assert_eq!(g.base_last(x), Some(6));
     g.bind_base(x, Box::new(move |g| g.get(n) + 2)).unwrap();
     g.remove_override(x, second, RestoreMode::BindingOrValue)
@@ -2432,6 +2438,62 @@ fn the_last_value_of_a_base_is_never_an_overrides() {
     g.remove_override(x, state, RestoreMode::BindingOrValue)
         .unwrap();
     assert_eq!((g.get(x), g.base_last(x)), (7, Some(7)));
+}
+
+#[test]
+fn the_last_value_of_a_base_takes_room_only_under_what_is_written_over_a_binding() {
+    let g = Graph::new();
+    let r = g.root();
+    let n = g.property(r, Rc::new(5)).unwrap();
+    let x = g.property(r, Rc::new(1)).unwrap();
+    g.bind(x, move |g| g.get(n)).unwrap();
+    g.get(x);
+    let none = g.bytes();
+    let over = || OverrideValue::Value(Rc::new(50));
+    let hold = g.push_hold(x, over()).unwrap();
+    let cover = g.push_cover(x, over()).unwrap();
+    assert_eq!((g.bytes(), g.base_last(x)), (none, None));
+    g.remove_override(x, cover, RestoreMode::BindingOrValue)
+        .unwrap();
+    g.remove_override(x, hold, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), Rc::new(5));
+
+    // What is kept is let go of with the last override, and with the node.
+    let five = g.get(n);
+    let held = Rc::strong_count(&five);
+    let state = g.push_override_as_write(x, over()).unwrap();
+    assert!(g.bytes() > none);
+    assert_eq!(g.base_last(x), Some(Rc::new(5)));
+    assert_eq!(Rc::strong_count(&five), held);
+    g.bind_base(x, Box::new(|_| Rc::new(6))).unwrap();
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!((g.get(x), g.base_last(x)), (Rc::new(6), Some(Rc::new(6))));
+    assert_eq!(Rc::strong_count(&five), held - 1);
+
+    g.bind(x, move |g| g.get(n)).unwrap();
+    g.get(x);
+    let binding = g.push_override_to_let_go(x, over()).unwrap();
+    assert_eq!(g.base_last(x), Some(Rc::new(5)));
+    assert_eq!(Rc::strong_count(&five), held);
+    g.let_go_override(x, binding, RestoreMode::None).unwrap();
+    assert_eq!(Rc::strong_count(&five), held - 1);
+
+    for whole_scope in [false, true] {
+        let s = g.create_scope(r).unwrap();
+        let y = g.property(s, Rc::new(1)).unwrap();
+        g.bind(y, move |g| g.get(n)).unwrap();
+        g.get(y);
+        g.push_override_as_write(y, over()).unwrap();
+        assert_eq!(Rc::strong_count(&five), held);
+        if whole_scope {
+            g.dispose_scope(s).unwrap();
+        } else {
+            g.dispose(y).unwrap();
+        }
+        assert_eq!(Rc::strong_count(&five), held - 1);
+    }
 }
 
 #[test]

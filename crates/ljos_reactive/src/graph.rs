@@ -14,7 +14,7 @@ use smallvec::SmallVec;
 use crate::sparse::Sparse;
 use crate::trace::{Held, Trace};
 use ljos_runtime::room;
-use ljos_runtime::slots::{Slots, Table};
+use ljos_runtime::slots::{SecondarySlots, Slots, Table};
 
 use crate::types::{
     BindingFn, Census, Change, Diagnostic, EffectFn, Leftover, NodeId, NodeKind, NodeState,
@@ -247,23 +247,12 @@ impl<V: Clone> Over<V> {
 /// property with an override has: a node holds a pointer, and nearly none
 /// has an override. The first is kept in the box itself: a property
 /// overridden at all nearly always has one.
-struct Overrides<V>(Option<Box<Overridden<V>>>);
-
-/// What a property has only while an override is over it.
-struct Overridden<V> {
-    /// The last value the base had before the binding it has now, or that
-    /// binding gave before it was covered ([`Graph::base_last`]).
-    base_last: Option<V>,
-    /// Never empty: the box goes with the last of them.
-    list: SmallVec<[Over<V>; 1]>,
-}
+struct Overrides<V>(Option<Box<SmallVec<[Over<V>; 1]>>>);
 
 impl<V> Overrides<V> {
     const NONE: Self = Overrides(None);
 
-    /// `base_last`: what a binding of the base gave last, for when this is
-    /// the first override.
-    fn push(&mut self, id: OverrideId, layer: Layer<V>, base_last: Option<V>) {
+    fn push(&mut self, id: OverrideId, layer: Layer<V>) {
         let idx = if layer.cover {
             self.len()
         } else {
@@ -277,13 +266,7 @@ impl<V> Overrides<V> {
             layer,
         };
         self.0
-            .get_or_insert_with(|| {
-                Box::new(Overridden {
-                    base_last,
-                    list: SmallVec::new(),
-                })
-            })
-            .list
+            .get_or_insert_with(|| Box::new(SmallVec::new()))
             .insert(idx, over);
     }
 
@@ -291,29 +274,13 @@ impl<V> Overrides<V> {
         self.iter().position(|over| over.id == id)
     }
 
-    /// Takes the override at `idx` off. What was kept of the base goes with
-    /// the last one, and is handed back to be dropped outside the borrow.
-    fn remove(&mut self, idx: usize) -> (Over<V>, Option<V>) {
-        let held = self.0.as_mut().expect("an override to remove");
-        let removed = held.list.remove(idx);
-        let mut base_last = None;
-        if held.list.is_empty() {
-            base_last = held.base_last.take();
+    fn remove(&mut self, idx: usize) -> Over<V> {
+        let list = self.0.as_mut().expect("an override to remove");
+        let removed = list.remove(idx);
+        if list.is_empty() {
             self.0 = None;
         }
-        (removed, base_last)
-    }
-
-    /// The base got a binding in the place of `old`: the value that had is
-    /// the last there is of the base until the binding runs. Hands back what
-    /// was kept until now, to be dropped outside the borrow.
-    fn keep_base_last(&mut self, old: &mut Content<V>) -> Option<V> {
-        match (&mut self.0, old) {
-            (Some(held), Content::Value(v)) if v.is_some() => {
-                core::mem::replace(&mut held.base_last, v.take())
-            }
-            _ => None,
-        }
+        removed
     }
 }
 
@@ -334,15 +301,13 @@ impl<V> core::ops::Deref for Overrides<V> {
     type Target = [Over<V>];
 
     fn deref(&self) -> &[Over<V>] {
-        self.0.as_deref().map_or(&[], |held| held.list.as_slice())
+        self.0.as_deref().map_or(&[], |l| l.as_slice())
     }
 }
 
 impl<V> core::ops::DerefMut for Overrides<V> {
     fn deref_mut(&mut self) -> &mut [Over<V>] {
-        self.0
-            .as_deref_mut()
-            .map_or(&mut [], |held| held.list.as_mut_slice())
+        self.0.as_deref_mut().map_or(&mut [], |l| l.as_mut_slice())
     }
 }
 
@@ -835,11 +800,60 @@ struct Inner<V> {
     diagnostics: Vec<Diagnostic>,
     dropped_diagnostics: usize,
     handler: Option<DiagnosticHandler>,
-    /// `Some` while the graph keeps its changes ([`Graph::set_journaled`]).
-    /// Boxed: few programs ask for it, and each has the room it takes here.
-    journal: Option<Box<Journal<V>>>,
+    /// Its journal, and the values of covered bindings.
+    seldom: Seldom<V>,
     /// `Some` in a flush that is near the re-run cap ([`Trace`]).
     trace: Option<Box<Trace>>,
+}
+
+/// What few programs have the graph keep: one word in the graph, which every
+/// program has, until there is some.
+struct Seldom<V>(Option<Box<Kept<V>>>);
+
+struct Kept<V> {
+    /// `Some` while the graph keeps its changes ([`Graph::set_journaled`]).
+    journal: Option<Journal<V>>,
+    /// The last value of a base whose binding an override covers
+    /// ([`Graph::base_last`]), until the last override is off. Here and not
+    /// beside the property's overrides, where an anchor's hold would pay for
+    /// the room too: most items have one in a program with no state.
+    base_lasts: SecondarySlots<NodeId, V>,
+}
+
+impl<V> Seldom<V> {
+    const NONE: Self = Seldom(None);
+
+    fn made(&mut self) -> &mut Kept<V> {
+        self.0.get_or_insert_with(|| {
+            Box::new(Kept {
+                journal: None,
+                base_lasts: SecondarySlots::new(),
+            })
+        })
+    }
+
+    fn journal(&self) -> Option<&Journal<V>> {
+        self.0.as_ref()?.journal.as_ref()
+    }
+
+    fn journal_mut(&mut self) -> Option<&mut Journal<V>> {
+        self.0.as_mut()?.journal.as_mut()
+    }
+
+    fn base_last(&self, n: NodeId) -> Option<&V> {
+        self.0.as_ref()?.base_lasts.get(n)
+    }
+
+    /// Hands back the value kept until now, to be dropped outside the
+    /// borrow.
+    fn keep_base_last(&mut self, n: NodeId, v: V) -> Option<V> {
+        self.made().base_lasts.insert(n, v)
+    }
+
+    /// As [`Seldom::keep_base_last`], with nothing kept from now on.
+    fn forget_base_last(&mut self, n: NodeId) -> Option<V> {
+        self.0.as_mut()?.base_lasts.remove(n)
+    }
 }
 
 /// The changes kept while journaled.
@@ -1332,7 +1346,7 @@ impl<V: Clone + 'static> Graph<V> {
                 diagnostics: Vec::new(),
                 dropped_diagnostics: 0,
                 handler: None,
-                journal: None,
+                seldom: Seldom::NONE,
                 trace: None,
             }),
         }
@@ -2215,6 +2229,9 @@ impl<V: Clone + 'static> Graph<V> {
                 let scope = node.scope;
                 let kind = core::mem::replace(&mut node.kind, Kind::Effect(None));
                 dead.push((kind, node.value.take()));
+                if let Some(last) = i.seldom.forget_base_last(n) {
+                    dead.push((Kind::Effect(None), Some(last)));
+                }
                 // What is left of it runs no user code when dropped.
                 i.nodes.delete(n);
                 // A scope that is going keeps no count.
@@ -2266,6 +2283,7 @@ impl<V: Clone + 'static> Graph<V> {
             if !i.kept.is_empty() {
                 i.kept.remove(n);
             }
+            let last = i.seldom.forget_base_last(n);
             for e in &node.sources {
                 drop_observer_slot(&mut i.nodes, e.node, e.back);
             }
@@ -2285,7 +2303,7 @@ impl<V: Clone + 'static> Graph<V> {
                     s.dead = 0;
                 }
             }
-            node
+            (node, last)
         };
         // User closures may own graph handles; drop them unborrowed.
         drop(node);
@@ -2848,7 +2866,7 @@ impl<V: Clone + 'static> Graph<V> {
             p.host = false;
             let changed = !node.value.as_ref().is_some_and(|old| eq(old, &v));
             if changed {
-                if let Some(j) = i.journal.as_mut() {
+                if let Some(j) = i.seldom.journal_mut() {
                     j.keep(n, node.value.clone(), &v);
                 }
                 node.value = Some(v);
@@ -2991,9 +3009,9 @@ impl<V: Clone + 'static> Graph<V> {
             };
             // Journaled, the value before is kept too: a copy, which is
             // what the change in place saves everyone else.
-            let old = i.journal.is_some().then(|| v.clone());
+            let old = i.seldom.journal().is_some().then(|| v.clone());
             f(v);
-            if let Some(j) = i.journal.as_mut() {
+            if let Some(j) = i.seldom.journal_mut() {
                 j.keep(n, old, v);
             }
             i.writer_becomes_eager(n);
@@ -3054,7 +3072,7 @@ impl<V: Clone + 'static> Graph<V> {
         let old = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
-            if i.journal.is_some() {
+            if i.seldom.journal().is_some() {
                 return Ok(false);
             }
             let node = i.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
@@ -3161,10 +3179,13 @@ impl<V: Clone + 'static> Graph<V> {
             layer.provenance = Provenance::Bound;
             layer.from = from;
             let mut old = core::mem::replace(&mut layer.content, Content::Binding(Some(f)));
-            let kept = match at {
-                None => p.overrides.keep_base_last(&mut old),
-                Some(_) => None,
+            // The binding does not run while it is covered: the value here is
+            // the last there is of the base until then.
+            let last = match &mut old {
+                Content::Value(v) if base && covered => v.take(),
+                _ => None,
             };
+            let kept = last.and_then(|v| i.seldom.keep_base_last(n, v));
             if !covered {
                 i.make_bound_dirty(n);
             }
@@ -3389,7 +3410,7 @@ impl<V: Clone + 'static> Graph<V> {
         if write && self.is_following(n) {
             self.try_get_untracked(n)?;
         }
-        let (id, followed) = {
+        let (id, dropped) = {
             let mut g = self.inner.borrow_mut();
             let i = &mut *g;
             let id = OverrideId(i.next_override);
@@ -3416,9 +3437,13 @@ impl<V: Clone + 'static> Graph<V> {
             if !covered && let Content::Value(saved) = &mut p.top_mut().content {
                 *saved = node.value.clone();
             }
-            // A binding covered keeps no value of its own.
+            // A binding covered has no value of its own.
             let bound = p.overrides.is_empty() && matches!(p.base.content, Content::Binding(_));
-            let base_last = if bound { node.value.clone() } else { None };
+            let last = match write && bound {
+                true => node.value.clone(),
+                false => None,
+            };
+            let kept = last.and_then(|v| i.seldom.keep_base_last(n, v));
             match value {
                 OverrideValue::Value(v) => {
                     let (content, active) = if covered {
@@ -3436,7 +3461,6 @@ impl<V: Clone + 'static> Graph<V> {
                             giver,
                             from: BoundBy::Author,
                         },
-                        base_last,
                     );
                     if let Some(v) = active {
                         i.make_plain(n);
@@ -3454,7 +3478,6 @@ impl<V: Clone + 'static> Graph<V> {
                             giver,
                             from: BoundBy::Author,
                         },
-                        base_last,
                     );
                     if !covered {
                         i.make_bound_dirty(n);
@@ -3462,9 +3485,9 @@ impl<V: Clone + 'static> Graph<V> {
                 }
             }
             i.tell_if_set(n, was);
-            (id, followed)
+            (id, (followed, kept))
         };
-        drop(followed);
+        drop(dropped);
         self.flush_if_idle();
         Ok(id)
     }
@@ -3494,8 +3517,12 @@ impl<V: Clone + 'static> Graph<V> {
                 .position(id)
                 .ok_or(ReactiveError::UnknownOverride(n, id))?;
             let removed = p.overrides.remove(idx);
+            let last = match p.overrides.is_empty() {
+                true => i.seldom.forget_base_last(n),
+                false => None,
+            };
             if idx < p.overrides.len() {
-                Some(removed)
+                (removed, last)
             } else {
                 p.animated = false;
                 let below = p.top_mut();
@@ -3515,7 +3542,7 @@ impl<V: Clone + 'static> Graph<V> {
                     i.make_bound_dirty(n);
                 }
                 i.tell_if_set(n, was);
-                Some(removed)
+                (removed, last)
             }
         };
         drop(dropped);
@@ -3582,7 +3609,11 @@ impl<V: Clone + 'static> Graph<V> {
             if goes || below.cover || below.hold {
                 None
             } else {
-                let (removed, base_last) = p.overrides.remove(idx);
+                let removed = p.overrides.remove(idx);
+                let last = match p.overrides.is_empty() {
+                    true => i.seldom.forget_base_last(n),
+                    false => None,
+                };
                 if let Some(idx) = beneath {
                     p.overrides[idx].given_over(None);
                 }
@@ -3596,7 +3627,7 @@ impl<V: Clone + 'static> Graph<V> {
                 // node, and it goes on living there.
                 let old = core::mem::replace(&mut below.content, removed.layer.content);
                 i.tell_if_set(n, was);
-                Some((under, (old, removed.last, base_last)))
+                Some((under, (old, removed.last, last)))
             }
         };
         let Some((under, old)) = left else {
@@ -3800,18 +3831,21 @@ impl<V: Clone + 'static> Graph<V> {
     /// The last value the base layer had, whatever override is over it:
     /// [`Graph::base_value`], or what its binding gave last. A binding given
     /// under an override has not run yet, so there it is what the base had
-    /// before that. `None` when the base never had a value.
+    /// before that. `None` when the base never had a value, and when it was
+    /// bound already as something else than a write
+    /// ([`Graph::push_override_as_write`]) went over it first: a hidden
+    /// parent's cover would keep a value for every item under it.
     pub fn base_last(&self, n: NodeId) -> Option<V> {
         let g = self.inner.borrow();
         let node = g.nodes.get(n)?;
         let Kind::Property(p) = &node.kind else {
             return None;
         };
-        match (&p.overrides.0, &p.base.content) {
+        match &p.base.content {
             // The top layer's value is the node's own.
-            (None, _) => node.value.clone(),
-            (Some(_), Content::Value(v)) => v.clone(),
-            (Some(held), Content::Binding(_)) => held.base_last.clone(),
+            _ if p.overrides.is_empty() => node.value.clone(),
+            Content::Value(v) => v.clone(),
+            Content::Binding(_) => g.seldom.base_last(n).cloned(),
         }
     }
 
@@ -4211,6 +4245,7 @@ impl<V: Clone + 'static> Graph<V> {
             + i.scopes.capacity() * core::mem::size_of::<Scope>()
             + i.tags.capacity() * (id + 8)
             + i.kept.capacity() * (id + 8)
+            + i.seldom.0.as_ref().map_or(0, |k| k.base_lasts.bytes())
             + nodes
             + scopes
             + pooled
@@ -4233,24 +4268,26 @@ impl<V: Clone + 'static> Graph<V> {
     /// pays one look at an option.
     pub fn set_journaled(&self, on: bool) {
         let mut i = self.inner.borrow_mut();
-        i.journal = on.then(|| {
-            Box::new(Journal {
+        if on {
+            i.seldom.made().journal = Some(Journal {
                 changes: Vec::new(),
                 dropped: 0,
-            })
-        });
+            });
+        } else if let Some(kept) = i.seldom.0.as_mut() {
+            kept.journal = None;
+        }
     }
 
     pub fn is_journaled(&self) -> bool {
-        self.inner.borrow().journal.is_some()
+        self.inner.borrow().seldom.journal().is_some()
     }
 
     /// How many changes are kept: where the next one goes.
     pub fn journal_len(&self) -> usize {
         self.inner
             .borrow()
-            .journal
-            .as_ref()
+            .seldom
+            .journal()
             .map_or(0, |j| j.changes.len())
     }
 
@@ -4258,7 +4295,7 @@ impl<V: Clone + 'static> Graph<V> {
     /// and how many past [`MAX_JOURNAL`] were not kept.
     pub fn take_journal(&self) -> (Vec<Changed<V>>, u64) {
         let mut i = self.inner.borrow_mut();
-        match i.journal.as_mut() {
+        match i.seldom.journal_mut() {
             Some(j) => (
                 core::mem::take(&mut j.changes),
                 core::mem::take(&mut j.dropped),
@@ -6041,7 +6078,7 @@ impl<V: Clone + 'static> Inner<V> {
         if node.value.as_ref().is_some_and(|old| eq(old, &v)) {
             return false;
         }
-        if let Some(j) = self.journal.as_mut() {
+        if let Some(j) = self.seldom.journal_mut() {
             j.keep(n, node.value.clone(), &v);
         }
         node.value = Some(v);
