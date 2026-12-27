@@ -1511,6 +1511,41 @@ Feature: A web page in a WebEngineView
       | stopped  | view.stop()   | ask:1 0 2 /           |
       | reloaded | view.reload() | ask:1 0 2 / ask:4 0 2 |
 
+  # What dropped the URL reads it still; the page's is back once that is done.
+  @api-QtWebEngine.WebEngineView.stop @api-QtWebEngine.WebEngineView.reload @api-QtWebEngine.WebEngineView.url
+  Scenario Outline: A <kind> url dropped by <how> is read until that is done
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string page: "page.html"
+        property int loaded: 0
+        property string there: ""
+        property string at: where()
+        function where() { return url.toString().split("/").pop().replace(".html", "") }
+        url: Qt.resolvedUrl(page)
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) loaded++ }
+        function drop() { <gives>; <how>; there = where() }
+      }
+      """
+    Then the property "loaded" of "view" becomes 1 within 10000 milliseconds
+    When the method "drop" of "view" is called
+    Then the property "there" of "view" is "second"
+    And the property "at" of "view" becomes "page" within 5000 milliseconds
+    When 1 second passes
+    Then the property "at" of "view" is "page"
+    And the property "title" of "view" is "Fixture Page"
+
+    Examples:
+      | kind    | how      | gives                               |
+      | written | stop()   | url = Qt.resolvedUrl("second.html") |
+      | written | reload() | url = Qt.resolvedUrl("second.html") |
+      | bound   | stop()   | page = "second.html"                |
+      | bound   | reload() | page = "second.html"                |
+
   @api-QtWebEngine.WebEngineView.url
   Scenario Outline: A bound url is still followed after <what>
     Given the QML:
@@ -2129,6 +2164,63 @@ Feature: A web page in a WebEngineView
     When 2 seconds pass
     Then the property "seen" of "view" is "Fixture Page undefined"
 
+  @api-QtWebEngine.WebEngineView.userScripts
+  Scenario: Scripts declared with the view run in its first page
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        userScripts.collection: [{ name: "mark", sourceCode: "window.marked = 'yes'",
+          injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.MainWorld }]
+        url: Qt.resolvedUrl("page.html")
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus)
+          runJavaScript("window.marked", r => seen += (seen ? " " : "") + r) }
+      }
+      """
+    When 2 seconds pass
+    Then the property "seen" of "view" is "yes"
+    And the property "userScripts.collection.length" of "view" is 1
+
+  # A list the view's scripts are bound to is followed after a script was
+  # put in beside it, and after they were cleared.
+  @api-QtWebEngine.WebEngineView.userScripts
+  Scenario: A bound list of the view's scripts is followed whatever else changed them
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""; property string counted: ""
+        property var list: []
+        userScripts.collection: list
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus)
+          runJavaScript("String(window.marked)", r => seen = r) }
+        function marks(what) {
+          return Object.assign(WebEngine.script(), { name: what, sourceCode: "window.marked = '" + what + "'",
+            injectionPoint: WebEngineScript.DocumentCreation, worldId: WebEngineScript.MainWorld })
+        }
+        function turn() {
+          const all = [], count = () => all.push(userScripts.collection.length)
+          count()
+          list = [marks("one")]; count()
+          userScripts.insert(marks("two")); count()
+          userScripts.clear(); count()
+          list = [marks("three")]; count()
+          counted = all.join(" ")
+          url = Qt.resolvedUrl("page.html")
+        }
+      }
+      """
+    When the method "turn" of "view" is called
+    Then the property "counted" of "view" is "0 1 2 0 1"
+    And the property "seen" of "view" becomes "three" within 10000 milliseconds
+
   # The view's first page waits for the blank one, and for its scripts to
   # reach the renderer: one that began before they did says so, so a page
   # that missed them names why.
@@ -2432,6 +2524,301 @@ Feature: A web page in a WebEngineView
     When 1 second passes
     And the method "turn" of "root" is called
     Then the property "seen" of "root" is "default mine other"
+
+  # The page is loaded again in the other profile: a view has no page of the
+  # one it left, nor a way back to one.
+  @api-QtWebEngine.WebEngineView.profile @api-QtWebEngine.WebEngineProfile.httpUserAgent
+  Scenario Outline: A view given another profile, <how>, loads its page again in that one
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 100
+        property var which: first
+        property string seen: ""; property string there: ""; property string agent: ""
+        function say(what) { seen += (seen ? " " : "") + what }
+        function turn() {
+          say("/"); <turn>
+          there = "[" + view.title + "] " + view.canGoBack + " " + view.url.toString().split("/").pop()
+        }
+        WebEngineProfile { id: first; httpUserAgent: "first" }
+        WebEngineProfile { id: other; httpUserAgent: "other" }
+        WebEngineView {
+          id: view; objectName: "view"
+          width: 200; height: 100; profile: root.which; url: Qt.resolvedUrl("page.html")
+          onNavigationRequested: request => root.say("ask:" + request.navigationType)
+          onLoadingChanged: info => { root.say(info.status)
+            if (info.status !== WebEngineView.LoadSucceededStatus) return
+            if (title === "Fixture Page") url = Qt.resolvedUrl("second.html")
+            else runJavaScript("navigator.userAgent", r => root.agent = r) }
+        }
+      }
+      """
+    Then the property "seen" of "root" becomes "ask:1 0 2 ask:1 0 2" within 10000 milliseconds
+    And the property "agent" of "root" becomes "first" within 5000 milliseconds
+    And the property "canGoBack" of "view" is true
+    When the method "turn" of "root" is called
+    Then the property "there" of "root" is "[] false second.html"
+    And the property "seen" of "root" becomes "ask:1 0 2 ask:1 0 2 / ask:1 0 2" within 10000 milliseconds
+    And the property "agent" of "root" becomes "other" within 5000 milliseconds
+    And the property "title" of "view" is "Second Page"
+    When 1 second passes
+    Then the property "seen" of "root" is "ask:1 0 2 ask:1 0 2 / ask:1 0 2"
+    And the property "canGoBack" of "view" is false
+
+    Examples:
+      | how     | turn                 |
+      | written | view.profile = other |
+      | bound   | which = other        |
+
+  # What the view is told in the same breath is what it does.
+  @api-QtWebEngine.WebEngineView.profile @api-QtWebEngine.WebEngineProfile.httpUserAgent
+  Scenario Outline: A view given another profile and <what> in the same breath does that alone
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string agent: ""
+        property string at: url.toString().split("/").pop()
+        function say(what) { seen += (seen ? " " : "") + what }
+        function turn() { seen = ""; <turn> }
+        property WebEngineProfile first: WebEngineProfile { httpUserAgent: "first" }
+        property WebEngineProfile other: WebEngineProfile { httpUserAgent: "other" }
+        profile: first
+        url: Qt.resolvedUrl("page.html")
+        onNavigationRequested: request => say("ask:" + request.navigationType)
+        onLoadingChanged: info => { say(info.status)
+          if (info.status === WebEngineView.LoadSucceededStatus) runJavaScript("navigator.userAgent", r => agent = r) }
+      }
+      """
+    Then the property "seen" of "view" becomes "ask:1 0 2" within 10000 milliseconds
+    And the property "agent" of "view" becomes "first" within 5000 milliseconds
+    When the method "turn" of "view" is called
+    And 2 seconds pass
+    Then the property "seen" of "view" is "<seen>"
+    And the property "title" of "view" is "<title>"
+    And the property "at" of "view" is "<at>"
+    And the property "agent" of "view" is "<agent>"
+
+    Examples:
+      | what                 | turn                                                 | seen      | title        | at          | agent |
+      | a url after it       | profile = other; url = Qt.resolvedUrl("second.html") | ask:1 0 2 | Second Page  | second.html | other |
+      | a url before it      | url = Qt.resolvedUrl("second.html"); profile = other | ask:1 0 2 | Second Page  | second.html | other |
+      | told to reload       | profile = other; reload()                            | ask:4 0 2 | Fixture Page | page.html   | other |
+      | told to stop         | profile = other; stop()                              |           |              | page.html   | first |
+      | then its own again   | profile = other; profile = first                     | ask:1 0 2 | Fixture Page | page.html   | first |
+      | the profile it is in | profile = first                                      |           | Fixture Page | page.html   | first |
+
+  # The load under way goes with the profile, and nobody hears that it ended.
+  # The first request for the page is never answered, and the other view's
+  # page comes once the server has it.
+  @api-QtWebEngine.WebEngineView.profile @api-QtWebEngine.WebEngineView.loading
+  Scenario: A view given another profile while a page is on its way loads that page in it
+    Given the web server serves the text file "from.html":
+      """
+      <!doctype html><html><head><title>From</title></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        width: 200; height: 200
+        WebEngineView {
+          id: view; objectName: "view"; width: 200; height: 100
+          property string seen: ""
+          function say(what) { seen += (seen ? " " : "") + what }
+          property WebEngineProfile mine: WebEngineProfile {}
+          url: "$SERVER/held-once/from.html"
+          onLoadingChanged: info => { if (seen === "") other.url = "$SERVER/when-held/from.html"; say(info.status) }
+        }
+        WebEngineView {
+          id: other; y: 100; width: 200; height: 100
+          onLoadingChanged: info => { if (info.status !== WebEngineView.LoadSucceededStatus) return
+            view.profile = view.mine
+            view.say(view.loading + ":" + view.url.toString().split("/").pop()) }
+        }
+      }
+      """
+    Then the property "seen" of "view" becomes "0 true:from.html 0 2" within 10000 milliseconds
+    And the property "title" of "view" becomes "From" within 10000 milliseconds
+    And the property "canGoBack" of "view" is false
+
+  # What a profile calls itself reaches the page shown, which stays.
+  @api-QtWebEngine.WebEngineProfile.httpUserAgent @api-QtWebEngine.WebEngineProfile.httpAcceptLanguage
+  Scenario: A profile that calls itself something else does so to the page shown
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property int loads: 0
+        property WebEngineProfile mine: WebEngineProfile { httpUserAgent: "first"; httpAcceptLanguage: "en" }
+        profile: mine
+        url: Qt.resolvedUrl("page.html")
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) loads++ }
+        function look() { runJavaScript("navigator.userAgent + ' ' + navigator.language", r => seen = r) }
+        function turn() { mine.httpUserAgent = "other"; mine.httpAcceptLanguage = "is" }
+      }
+      """
+    Then the property "loads" of "view" becomes 1 within 10000 milliseconds
+    When the method "look" of "view" is called
+    Then the property "seen" of "view" becomes "first en" within 5000 milliseconds
+    When the method "turn" of "view" is called
+    And 1 second passes
+    And the method "look" of "view" is called
+    Then the property "seen" of "view" becomes "other is" within 5000 milliseconds
+    And the property "loads" of "view" is 1
+
+  # The page shown stays where it is kept, and the next one is kept anew.
+  # A page says whether this run's cookie is there: Qt's runs are many, and
+  # each finds what the one before it kept. Qt moves the cookies alone:
+  # localStorage stays where the profile's first page had it.
+  @api-QtWebEngine.WebEngineProfile.storageName
+  Scenario: A profile given another storageName keeps the pages after that there
+    Given the web server serves the text file "visits.html":
+      """
+      <!doctype html><html><head><script>
+      const run = "run=" + location.search.slice(1).split("/")[0]
+      document.title = document.cookie.includes(run) ? "known" : "new"; document.cookie = run + "; max-age=1000"
+      </script></head><body></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property WebEngineProfile mine: WebEngineProfile { storageName: "Here"; offTheRecord: false }
+        property string page: "$SERVER/visits.html?" + Date.now()
+        profile: mine
+        url: page + "/1"
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) after.start() }
+        Timer { id: after; interval: 300; onTriggered: view.seen += view.title + ", " }
+        function again(name) { mine.storageName = name; url = page + "/" + seen.length }
+      }
+      """
+    Then the property "seen" of "view" becomes "new, " within 10000 milliseconds
+    When the method "again" of "view" is called with "Here"
+    Then the property "seen" of "view" becomes "new, known, " within 10000 milliseconds
+    When the method "again" of "view" is called with "There"
+    Then the property "seen" of "view" becomes "new, known, new, " within 10000 milliseconds
+
+  # The page shown keeps what its scripts made of it; loaded again, it runs
+  # them or not. Nor does a view whose pages run no scripts run its own.
+  @api-QtWebEngine.WebEngineView.settings @api-QtWebEngine.WebEngineSettings.javascriptEnabled
+  Scenario Outline: A view whose pages <first> run scripts, and then <then>, loads its page again so
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property string seen: ""
+        property string answer: "none"
+        settings.javascriptEnabled: <on>
+        url: "data:text/html,%3Ctitle%3Ewithout%3C/title%3E%3Cscript%3Edocument.title='with'%3C/script%3E"
+        onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) after.start() }
+        Timer { id: after; interval: 300; onTriggered: view.seen += view.title + " " }
+        function turn() { settings.javascriptEnabled = !settings.javascriptEnabled }
+        function ask() { runJavaScript("1 + 1", r => answer = String(r)) }
+        function again() { reload() }
+      }
+      """
+    Then the property "seen" of "view" becomes "<before> " within 10000 milliseconds
+    When the method "turn" of "view" is called
+    And 1 second passes
+    Then the property "title" of "view" is "<before>"
+    When the method "again" of "view" is called
+    Then the property "seen" of "view" becomes "<before> <after> " within 10000 milliseconds
+    When the method "ask" of "view" is called
+    Then the property "answer" of "view" becomes "<answer>" within 5000 milliseconds
+
+    Examples:
+      | first  | then   | on    | before  | after   | answer    |
+      | do     | do not | true  | with    | without | undefined |
+      | do not | do     | false | without | with    | 2         |
+
+  # On Ljós a view made on an opaque colour does not become see-through (Qt's
+  # does): it stays on the colour it had, and the log says so.
+  @api-QtWebEngine.WebEngineView.backgroundColor
+  Scenario Outline: A page with no background of its own is drawn on <what>, and so is the next
+    Given the web server serves the text file "plain.html":
+      """html
+      1
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Rectangle {
+        width: 200; height: 100; color: "#00ff00"
+        WebEngineView {
+          id: view; objectName: "view"
+          width: 200; height: 100
+          property int shown: 0
+          backgroundColor: "<start>"
+          url: "data:text/plain,1"
+          onLoadingChanged: info => { if (info.status === WebEngineView.LoadSucceededStatus) shown++ }
+          function turn(color) { backgroundColor = color }
+          function next() { url = "$SERVER/plain.html" }
+        }
+      }
+      """
+    Then the property "shown" of "view" becomes 1 within 10000 milliseconds
+    When 1 second passes
+    Then the pixel at 100, 50 of the window is "<first>"
+    When the method "turn" of "view" is called with "#0000ff"
+    And 1 second passes
+    Then the pixel at 100, 50 of the window is "#0000ff"
+    When the method "turn" of "view" is called with "<color>"
+    And 1 second passes
+    Then the pixel at 100, 50 of the window is "<seen>"
+    When the method "next" of "view" is called
+    Then the property "shown" of "view" becomes 2 within 10000 milliseconds
+    When 1 second passes
+    Then the pixel at 100, 50 of the window is "<seen>"
+
+    Examples:
+      | what                             | start       | first   | color       | seen    |
+      | another colour than it began on  | #ff0000     | #ff0000 | #ffff00     | #ffff00 |
+      | a colour once it is see-through  | transparent | #00ff00 | #ffff00     | #ffff00 |
+      | what is behind it when it was so | transparent | #00ff00 | transparent | #00ff00 |
+
+  # Chromium's own canvas for one, which a see-through view does without.
+  @api-QtWebEngine.WebEngineView.backgroundColor
+  Scenario: A page whose color scheme is dark is drawn on a dark canvas, whatever opaque colour the view has
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      WebEngineView {
+        id: view; objectName: "view"
+        width: 200; height: 100
+        property bool shown: false
+        url: "data:text/html,%3Cmeta name=color-scheme content=dark%3E1"
+        onLoadingChanged: info => shown = info.status === WebEngineView.LoadSucceededStatus
+        function turn() { backgroundColor = "#0000ff" }
+      }
+      """
+    Then the property "shown" of "view" becomes true within 10000 milliseconds
+    When 1 second passes
+    Then the pixel at 100, 50 of the window is "#121212"
+    When the method "turn" of "view" is called
+    And 1 second passes
+    Then the pixel at 100, 50 of the window is "#121212"
 
   @api-QtWebEngine.WebEngineView.devToolsView @api-QtWebEngine.WebEngineView.inspectedView
   Scenario Outline: A bound <property> is still followed after the other side changed it
