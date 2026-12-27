@@ -34,7 +34,7 @@ use crate::builtins::QtObject;
 use crate::cx::Cx;
 use crate::engine::Engine;
 use crate::error::EngineError;
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, PropIndex};
 use crate::item_model::{Items, row_to_map};
 use crate::item_selection::{invalid_index, make_index};
 use crate::list::LjosList;
@@ -1129,6 +1129,35 @@ pub struct SortFilterProxyModel {
     state: Rc<ProxyState>,
 }
 
+/// What `model` and `sourceModel` tell a change of the one that is what
+/// the other gave it by.
+#[derive(Default)]
+struct Mirror {
+    /// The one being written now, whose change was not told yet.
+    giving: Cell<Option<PropIndex>>,
+    /// The one written before, whose change is still to come, and what it
+    /// then held.
+    given: Cell<Option<(PropIndex, Value)>>,
+}
+
+impl Mirror {
+    /// Whether `v`, which `prop` changed to, is what the other gave it.
+    /// Told once.
+    fn came(&self, prop: PropIndex, v: &Value) -> bool {
+        if self.giving.get() == Some(prop) {
+            self.giving.set(None);
+            return true;
+        }
+        match self.given.take() {
+            Some((to, was)) if to == prop => was.change_equals(v),
+            other => {
+                self.given.set(other);
+                false
+            }
+        }
+    }
+}
+
 impl Default for SortFilterProxyModel {
     fn default() -> Self {
         Self {
@@ -1333,11 +1362,21 @@ impl SortFilterProxyModel {
             return Ok(());
         };
         e.set_object_model(me, Some(state.clone()))?;
-        // `model` and `sourceModel` are the one property by two names. An
+        // `model` and `sourceModel` are the one property by two names, so
+        // what the object was made with is both's.
+        let model = e.get(me, SortFilterProxyModel::MODEL)?;
+        let source = e.get(me, SortFilterProxyModel::SOURCE_MODEL)?;
+        if !matches!(model, Value::Undefined) {
+            e.set_internal(me, SortFilterProxyModel::SOURCE_MODEL, model)?;
+        } else if !matches!(source, Value::Undefined) {
+            e.set_internal(me, SortFilterProxyModel::MODEL, source)?;
+        }
+        // From then on a change of the one is given to the other. An
         // array of objects is copied as it is written, so what one was
-        // given never equals what it came from: it is told by what it was
-        // given, or each would hand the other its copy without end.
-        let given: Rc<Cell<Option<Value>>> = Rc::default();
+        // given never equals what it came from. The change that is only
+        // that copy arriving is let be, or each name would hand the other
+        // its copy without end, and end a binding on it.
+        let mirror: Rc<Mirror> = Rc::default();
         for (from, to) in [
             (
                 SortFilterProxyModel::MODEL.index,
@@ -1348,15 +1387,21 @@ impl SortFilterProxyModel {
                 SortFilterProxyModel::MODEL,
             ),
         ] {
-            let given = given.clone();
+            let mirror = mirror.clone();
             e.watch(me, from, move |e, v| {
-                if given.take().is_some_and(|g| g.change_equals(v)) {
+                if mirror.came(from, v) {
                     return;
                 }
                 let now = || e.untrack(|| e.get(me, to)).unwrap_or_default();
-                if !now().change_equals(v) {
-                    let _ = e.set_internal(me, to, v.clone());
-                    given.set(Some(now()));
+                if now().change_equals(v) {
+                    return;
+                }
+                mirror.giving.set(Some(to.index));
+                let _ = e.set_internal(me, to, v.clone());
+                // Its change is told inside the write, or, in a batch or a
+                // flush that is going on, later.
+                if mirror.giving.take() == Some(to.index) {
+                    mirror.given.set(Some((to.index, now())));
                 }
             })?;
         }
