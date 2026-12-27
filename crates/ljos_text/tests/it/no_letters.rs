@@ -93,7 +93,7 @@ fn wrapped_justified_and_elided_lines_are_as_tall() {
         ..LayoutParams::default()
     };
     let wrapped = LayoutParams {
-        wrap: WrapMode::Word,
+        wrap: WrapMode::WordWrap,
         ..narrow
     };
     let l = te.layout("some words of text", &tall(), &wrapped);
@@ -176,7 +176,7 @@ fn an_editor_and_its_cursor_are_as_tall() {
 
     let wrapped = EditParams {
         width: Some(120.0),
-        wrap: WrapMode::Word,
+        wrap: WrapMode::WordWrap,
     };
     let l = te.edit_layout("some words of text", &tall(), &wrapped);
     assert!(l.lines.len() > 1);
