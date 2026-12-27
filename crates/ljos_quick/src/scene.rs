@@ -2754,6 +2754,7 @@ impl QuickScene {
             parent.is_some_and(|p| self.items.get(p).is_some_and(|r| r.class.flickable));
         if kind == Kind::Editor {
             crate::text_input::init(engine, obj)?;
+            crate::text_input::catch_up_with_fonts(engine, obj)?;
         }
         self.items_gen += 1;
         self.items.insert(

@@ -421,6 +421,7 @@ fn layout_of(st: &SharedState, inputs: &LayoutInputs) -> Rc<EditLayout> {
         };
         s.layout = Some(Rc::new(layout));
         s.laid = Some((inputs.style.clone(), params));
+        s.laid_fonts = text_engine().borrow().generation();
         s.laid_spans = spans;
     }
     Rc::clone(s.layout.as_ref().expect("set above"))

@@ -51,6 +51,26 @@ Feature: Lines in a font without letters
         | TextEdit  | letters                  | Tall | "abc"               | 120    |
         | TextEdit  | a line of letters        | Tall | sym + "\nabc"       | 240    |
 
+    Scenario Outline: A <type> is in the font of the loader beside it once both are complete
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          property string face: "Tall"
+          FontLoader { source: <source> }
+          <type> { id: t; font { family: "Ljos Tall Test"; pixelSize: 40 } }
+          Component.onCompleted: console.info("tall", t.implicitHeight)
+        }
+        """
+      Then the log has an info matching "^tall 120$"
+
+      Examples:
+        | type      | source                             |
+        | TextInput | "LjosTallTest-Regular.ttf"         |
+        | TextInput | "Ljos" + face + "Test-Regular.ttf" |
+        | TextEdit  | "LjosTallTest-Regular.ttf"         |
+        | TextEdit  | "Ljos" + face + "Test-Regular.ttf" |
+
     Scenario Outline: The letters in a <type> stand on the font's baseline
       Given the QML:
         """qml

@@ -70,7 +70,7 @@ pub use validator::{
     DoubleValidator, IntValidator, RegularExpressionValidator, Validation, validate,
 };
 
-pub(crate) use base::{init_editor as init, refresh};
+pub(crate) use base::{catch_up_beside, catch_up_with_fonts, init_editor as init, refresh};
 
 /// `TextInput.echoMode`.
 pub mod echo_mode {

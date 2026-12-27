@@ -45,7 +45,7 @@ pub(crate) fn font_loader_enums() -> EnumTable {
 pub struct FontLoader {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, change = source_changed)]
     pub source: Url,
     /// The family of the first face in the file.
     #[ljos(notify, readonly)]
@@ -80,8 +80,27 @@ impl FontLoader {
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, FontLoader::SOURCE.index, move |e, _| load(e, me))?;
+        let loaded = e.with(me, |f: &FontLoader| f.generation != 0)?;
+        if loaded && !e.is_bound(me, FontLoader::SOURCE.index) {
+            return Ok(());
+        }
+        let fonts = || text_engine().borrow().generation();
+        let before = fonts();
         load(e, me);
+        if fonts() != before {
+            crate::text_input::catch_up_beside(e, me)?;
+        }
         Ok(())
+    }
+}
+
+/// A source written in the declaration is loaded there and then, as on Qt:
+/// what is declared beside the loader finds the font, also what is complete
+/// before the loader is. One that is bound has no value yet.
+fn source_changed(cx: &Cx<'_>, source: PropIndex) {
+    let (e, me) = (cx.engine, cx.this);
+    if !crate::scene::is_completed(e, me) && !e.is_bound(me, source) {
+        load(e, me);
     }
 }
 

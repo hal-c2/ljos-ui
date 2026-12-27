@@ -29,6 +29,7 @@ use crate::focus;
 use crate::item::{
     Item, bump_node, init_item, is_item, is_unset, on_screen, on_screen_now, write_computed,
 };
+use crate::text::text_engine;
 use crate::tree::set_parent_item;
 
 /// The log category of an editor that cannot do its work.
@@ -84,6 +85,8 @@ pub(crate) struct State {
     pub layout: Option<Rc<EditLayout>>,
     /// What `layout` was made with.
     pub laid: Option<(TextStyle, EditParams)>,
+    /// The fonts `layout` was made with: the text engine's generation.
+    pub laid_fonts: u64,
     /// The highlight spans `layout` was made with, as the layout has them.
     pub laid_spans: Vec<StyleSpan>,
     pub geo: Geometry,
@@ -906,6 +909,38 @@ pub(crate) fn refresh(engine: &Engine, obj: ObjectId) -> Result<(), EngineError>
     };
     let inputs = engine.untrack(|| LayoutInputs::read(engine, obj, multi));
     engine.untrack(|| relayout(engine, obj, &st, &inputs))
+}
+
+/// [`refresh`] of an editor that was laid out with other fonts than there
+/// are now: one may be complete before the font it names is there, and a
+/// scene follows the fonts only for the items it has.
+pub(crate) fn catch_up_with_fonts(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    let behind = state_of(engine, obj).is_some_and(|st| {
+        let s = st.borrow();
+        s.layout.is_some() && s.laid_fonts != text_engine().borrow().generation()
+    });
+    if behind {
+        refresh(engine, obj)?;
+    }
+    Ok(())
+}
+
+/// [`catch_up_with_fonts`] of the editors being made together with `obj`:
+/// some are complete before it is, and `Component.onCompleted` asks them
+/// how large they are before a scene has them.
+pub(crate) fn catch_up_beside(engine: &Engine, obj: ObjectId) -> Result<(), EngineError> {
+    let mut top = obj;
+    while let Some(owner) = engine.owner(top)
+        && !crate::scene::is_completed(engine, owner)
+    {
+        top = owner;
+    }
+    let mut left = vec![top];
+    while let Some(o) = left.pop() {
+        catch_up_with_fonts(engine, o)?;
+        left.extend(engine.children(o));
+    }
+    Ok(())
 }
 
 // --- focus ---------------------------------------------------------------

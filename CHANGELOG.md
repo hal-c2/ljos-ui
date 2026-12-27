@@ -623,6 +623,9 @@ The rest is in `git log`.
   (`fill: Theme.mix(a, b, 0.5)`). Each was `unknown`, so a file had to narrow
   it. A member such a value lacks, and a colour given to a number, are now
   refused.
+- A `FontLoader` has its font as soon as its `source` is written, before the
+  declaration is complete, as on Qt, so a `TextInput` or `TextEdit` beside it
+  has its size in `Component.onCompleted` (#2124).
 - A font that a `FontLoader` brings after the text that names it is in
   `TextMetrics` and `FontMetrics`, and in what is bound to them; they kept
   the numbers of the font there was before. A window at rest lays its texts
