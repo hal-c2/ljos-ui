@@ -18,9 +18,9 @@ use super::{
     ItemView, Part, ViewAttached, attached_of, enrol, pass, put, stack, state_of, strike,
     type_name, warn,
 };
-use crate::animation::{Passage, Transition};
+use crate::animation::{Passage, Transition, transition};
 use crate::flickable;
-use crate::item::{is_a, is_item, write_computed};
+use crate::item::{Item, is_a, is_item, write_computed};
 use crate::tree;
 
 /// How many rows that arrived are remembered until the next layout tells
@@ -37,21 +37,28 @@ struct Incubating {
     due: RefCell<Vec<ObjectId>>,
 }
 
-/// The delegates of every view whose rows left the model and that go at
-/// the view's next layout. One that a `remove` transition shows out or
-/// `delayRemove` holds is not here. A row that left is never pooled, so
-/// each of them goes.
+/// The delegates of every view whose rows left the model and that wait for
+/// the view's next layout, each with the view if that showed it: its
+/// `remove` transition may show the delegate out. One that `delayRemove`
+/// holds is not here. A row that left is never pooled, so each of them goes.
 #[derive(Default)]
-struct Leaving(RefCell<FxHashSet<ObjectId>>);
+struct Leaving(RefCell<FxHashMap<ObjectId, Option<ObjectId>>>);
 
 /// Whether `object` is the delegate of a row that left its view's model
 /// and goes at the view's next layout. Code that would tie something to it
 /// now, past its going, can ask.
 ///
 /// One that `delayRemove` holds or a `remove` transition shows out stays
-/// for as long as that takes: it is not going yet.
+/// for as long as that takes: it is not going yet. Which it is, is worked
+/// out as it is asked: until the layout, a transition can still be turned
+/// on or off, or be another.
 pub fn view_delegate_leaving(e: &Engine, object: ObjectId) -> bool {
-    e.extension::<Leaving>().0.borrow().contains(&object)
+    let waits = e.extension::<Leaving>().0.borrow().get(&object).copied();
+    match waits {
+        Some(Some(view)) => !shows_out(e, view, object),
+        Some(None) => true,
+        None => false,
+    }
 }
 
 fn done_leaving(e: &Engine, object: ObjectId) {
@@ -651,21 +658,26 @@ fn leave(e: &Engine, view: ObjectId, st: &ViewState, left: Departed) {
         // In the layout pass, once for every row that left with it, as
         // qml6 runs it ([`run_removals`]).
         None => {
-            if !left.seen || !shows_out(e, view) {
-                e.extension::<Leaving>().0.borrow_mut().insert(object);
-            }
+            let shown_by = left.seen.then_some(view);
+            (e.extension::<Leaving>().0.borrow_mut()).insert(object, shown_by);
             st.removing.borrow_mut().push(left);
         }
     }
 }
 
-/// Whether the view's `remove` transition has something to run on a row that
-/// leaves. Without, the row goes at once.
-fn shows_out(e: &Engine, view: ObjectId) -> bool {
+/// Whether the view's `remove` transition, as it is now, takes time to show
+/// `object` out. Without, `object` goes at the layout: at once, or after
+/// what the transition does there and then.
+fn shows_out(e: &Engine, view: ObjectId, object: ObjectId) -> bool {
     let remove = e.untrack(|| e.get(view, ItemView::REMOVE)).ok().flatten();
     remove
         .filter(|t| e.is_alive(*t) && is_a::<Transition>(e, *t))
-        .is_some_and(|t| !crate::animation::transition::to_run(e, t).is_empty())
+        .is_some_and(|t| {
+            let anims = transition::to_run(e, t);
+            let place = [Item::X.index, Item::Y.index].map(|p| pass::rd(e, object, p));
+            let run = transition::passage_to(e, &anims, object, Passage::Exit, Some(place));
+            run.timeline.total() > 0
+        })
 }
 
 /// The pass has taken the removal `op`, told as `targets`: each delegate
