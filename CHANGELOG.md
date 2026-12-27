@@ -154,6 +154,13 @@ The rest is in `git log`.
   `height` to know whether the pointer is on it asks
   `ljos_quick::contains_point` instead. A `ljos_render::PaintItem` made by
   hand has a `hit_beyond`, false for a node hit in its rectangle alone.
+- A `TextField` or a `TextArea` takes the keyboard, as on Qt, once a press has
+  gone sideways past `Qt.styleHints.startDragDistance` or is
+  released, and no longer at the first move: a hand that trembles still makes
+  a `pressAndHold`, and a drag up or down that a `Flickable` takes leaves the
+  keyboard where it was. On a click `released` is told before the field has
+  the keyboard and the cursor has moved. A double click selects its word at
+  the second press.
 - A `DropArea` takes no drag over a part of it that the `clip` of an item it
   is in cuts away, as on Qt.
 - A `ListView` or `GridView` runs `populate`, `add` and `remove` for every row
