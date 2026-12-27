@@ -19,7 +19,7 @@ use std::{
 use ljos_front::{
     QtType, QtTypeOracle,
     project::{Declaration, FunctionShape, Key, ParamShape, Shape, Written},
-    types::{Kind, Types},
+    types::{Kind, Types, component_name},
 };
 
 use super::dts::{self, Api};
@@ -168,7 +168,7 @@ impl<'p> Components<'p> {
     pub(super) fn signal(&self, kind: &Kind<QtType>, name: &str) -> Option<String> {
         self.walk(kind, |step| match step {
             Step::File(_, shape, types) => match shape.signals.get(name) {
-                Some(parameters) => Some(self.parameters(types, parameters, &[])),
+                Some(parameters) => Some(self.parameters(types, parameters, None, &[])),
                 None => name
                     .strip_suffix("Changed")
                     .is_some_and(|property| shape.properties.contains_key(property))
@@ -182,6 +182,16 @@ impl<'p> Components<'p> {
     /// it: an enum of a type (`Text.HAlignment`), a component of the
     /// project's, or the type of a module the file imports by name.
     pub(super) fn named(&self, types: &Types<'_, QtTypeOracle>, name: &str) -> Option<String> {
+        // The type of a script goes before one of the prelude and before an
+        // enum of its name (`import * as Text from "./rows.ts"`), as the
+        // checker takes them.
+        if let Some((script, exported)) = types.script_type(name) {
+            return Some(if is_typed(self.project, &script) {
+                format!("import(\"{}/{script}\").{exported}", self.modules)
+            } else {
+                "any".to_owned()
+            });
+        }
         if let Some((owner, name)) = name.rsplit_once('.')
             && let Some(owner) = types.find(&owner.split('.').collect::<Vec<_>>())
             && let Some(ty) = self.walk(&owner.kind, |step| match step {
@@ -193,14 +203,6 @@ impl<'p> Components<'p> {
             })
         {
             return Some(ty);
-        }
-        // Before a type of the prelude, as the checker takes them.
-        if let Some((script, exported)) = types.script_type(name) {
-            return Some(if is_typed(self.project, &script) {
-                format!("import(\"{}/{script}\").{exported}", self.modules)
-            } else {
-                "any".to_owned()
-            });
         }
         let parts: Vec<&str> = name.split('.').collect();
         match types.find(&parts)?.kind {
@@ -264,12 +266,20 @@ impl<'p> Components<'p> {
         }
     }
 
+    /// `parameters`, and `rest` after them, which its shape gives no name.
     fn parameters(
         &self,
         types: &Types<'_, QtTypeOracle>,
         parameters: &[ParamShape],
+        rest: Option<&Written>,
         generics: &[&str],
     ) -> String {
+        let names = dts::param_names(parameters.iter().map(|p| p.name.as_str()));
+        let rest = rest.map(|rest| {
+            let name = dts::free_name("rest".to_owned(), &names);
+            let ty = self.declared(types, rest, "any[]", generics);
+            format!("...{name}: {ty}")
+        });
         // One a call may leave out before one it may not is written all the
         // same, as `undefined`.
         let needed = parameters
@@ -278,9 +288,9 @@ impl<'p> Components<'p> {
             .map_or(0, |last| last + 1);
         parameters
             .iter()
+            .zip(&names)
             .enumerate()
-            .map(|(i, p)| {
-                let name = dts::param_name(&p.name, i);
+            .map(|(i, (p, name))| {
                 let ty = self.declared(types, &p.written, "any", generics);
                 match (p.optional, i < needed) {
                     (false, _) => format!("{name}: {ty}"),
@@ -288,6 +298,7 @@ impl<'p> Components<'p> {
                     (true, true) => format!("{name}: {ty} | undefined"),
                 }
             })
+            .chain(rest)
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -312,14 +323,8 @@ impl<'p> Components<'p> {
         } else {
             format!("<{}>", declared.join(", "))
         };
-        let mut parameters = self.parameters(types, &function.params, &generics);
-        if let Some(rest) = &function.rest {
-            if !parameters.is_empty() {
-                parameters.push_str(", ");
-            }
-            parameters.push_str("...rest: ");
-            parameters.push_str(&self.declared(types, rest, "any[]", &generics));
-        }
+        let rest = function.rest.as_ref();
+        let parameters = self.parameters(types, &function.params, rest, &generics);
         let returns = self.declared(types, &function.returns, "unknown", &generics);
         format!("{declared}({parameters}) => {returns}")
     }
@@ -391,15 +396,18 @@ impl<'p> Components<'p> {
     }
 
     /// The interfaces of every component reached, and of those reached
-    /// through them, line by line, with what the names said are.
-    pub(super) fn interfaces(&self) -> Vec<String> {
+    /// through them, line by line, with what the names said are. Each line
+    /// comes with the key of the file whose component it is of.
+    pub(super) fn interfaces(&self) -> Vec<(String, String)> {
         let mut lines = Vec::new();
         let (mut next, mut next_said) = (0, 0);
         loop {
             // Each may reach more of either.
             let key = self.reached.borrow().get(next).cloned();
             if let Some(key) = key {
-                self.interface(next, &key, &mut lines);
+                let mut own = Vec::new();
+                self.interface(next, &key, &mut own);
+                lines.extend(own.into_iter().map(|line| (key.file.clone(), line)));
                 next += 1;
                 continue;
             }
@@ -408,9 +416,20 @@ impl<'p> Components<'p> {
                 return lines;
             };
             let key = self.reached.borrow()[number].clone();
-            lines.push(self.said_as(number, &key));
+            let line = self.said_as(number, &key);
+            lines.push((key.file, line));
             next_said += 1;
         }
+    }
+
+    /// What the project calls each component reached, by its number.
+    pub(super) fn called(&self) -> Vec<String> {
+        let reached = self.reached.borrow();
+        let called = reached.iter().map(|key| match &key.inline {
+            Some(inline) => inline.clone(),
+            None => component_name(&key.file).to_owned(),
+        });
+        called.collect()
     }
 
     /// What the name of the component at `key` is: its enums and their keys,
@@ -481,7 +500,7 @@ impl<'p> Components<'p> {
         }
         for (name, parameters) in &shape.signals {
             if !shape.properties.contains_key(name) {
-                let parameters = self.parameters(&types, parameters, &[]);
+                let parameters = self.parameters(&types, parameters, None, &[]);
                 members.push((name, format!("    {name}({parameters}): void;")));
             }
         }

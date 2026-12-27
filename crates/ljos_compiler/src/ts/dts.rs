@@ -272,7 +272,7 @@ impl Api {
         // style's own) goes by the module's name for it.
         let mut other_names: Vec<(&'static str, &'static Type)> = exported
             .iter()
-            .filter(|(name, ty)| *name != ty.name && is_word(name))
+            .filter(|(name, ty)| **name != ty.name && is_word(name))
             .map(|(name, ty)| (*name, *ty))
             .collect();
         other_names.sort_unstable_by_key(|(name, _)| *name);
@@ -488,9 +488,8 @@ impl Api {
 
     /// The parameters of `signal`, as TypeScript writes them.
     pub fn parameters(&self, signal: &qt_types::Signal, owner: &'static Type) -> String {
-        signal
-            .parameters
-            .iter()
+        param_names(signal.parameters.iter().copied())
+            .into_iter()
             .enumerate()
             .map(|(i, param)| {
                 let ty = signal
@@ -498,7 +497,7 @@ impl Api {
                     .get(i)
                     .and_then(|ty| self.ts_type(ty, Some(owner)))
                     .unwrap_or_else(|| "unknown".to_string());
-                format!("{}: {ty}", param_name(param, i))
+                format!("{param}: {ty}")
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -1227,10 +1226,10 @@ const LOCALE: &str = "\
 /// names an enum of `Ljos.Ui` by the type it is in, a number where the reader
 /// has none. A property the checker leaves to QML is `any`.
 fn app(url: &str, enumeration: impl Fn(&str) -> Option<String>) -> String {
-    let mut out = format!(
+    let mut out = String::from(
         "\
-const App: {{
-    readonly platform: {{ readonly os: string; readonly pluginName: string }};
+const App: {
+    readonly platform: { readonly os: string; readonly pluginName: string };
     /** The UI language, which messages are translated into: one with `Qt.uiLanguage`. */
     language: string;
     name: string;
@@ -1246,8 +1245,8 @@ const App: {{
     readonly inputMethod: any;
     readonly screens: any;
     readonly quitting: any;
-    readonly hints: {{
-"
+    readonly hints: {
+",
     );
     let mut hint = |readonly: bool, name: &str, ty: &str| {
         let readonly = if readonly { "readonly " } else { "" };
@@ -1723,12 +1722,40 @@ fn member(name: &str) -> String {
     }
 }
 
-pub(crate) fn param_name(name: &str, index: usize) -> String {
-    if is_word(name) && !RESERVED.contains(&name) {
-        name.to_string()
-    } else {
-        format!("arg{index}")
+/// The names the parameters declared as `names` are written under, each its
+/// own. TypeScript refuses a list that says a word it keeps for itself, or
+/// one name twice, and a signal may be declared with either. Of two of one
+/// name the last keeps it, the one a handler reads by it on Qt.
+pub(crate) fn param_names<'n>(names: impl IntoIterator<Item = &'n str>) -> Vec<String> {
+    let names: Vec<&str> = names.into_iter().collect();
+    let stays = |index: usize, name: &str| {
+        name.starts_with(|c: char| c.is_alphabetic() || c == '_' || c == '$')
+            && name
+                .chars()
+                .all(|c| c.is_alphanumeric() || c == '_' || c == '$')
+            && !RESERVED.contains(&name)
+            && !RESTRICTED.contains(&name)
+            && !names[index + 1..].contains(&name)
+    };
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, &name)| {
+            if stays(index, name) {
+                name.to_owned()
+            } else {
+                free_name(format!("arg{index}"), &names)
+            }
+        })
+        .collect()
+}
+
+/// `name`, or the first like it that is none of `taken`.
+pub(crate) fn free_name<T: PartialEq<String>>(mut name: String, taken: &[T]) -> String {
+    while taken.iter().any(|other| *other == name) {
+        name.push('_');
     }
+    name
 }
 
 /// `T` as the element of an array type.
@@ -1743,6 +1770,22 @@ pub(crate) fn wrapped(ty: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_parameter_has_a_name_of_its_own() {
+        let lists: [(&[&str], &[&str]); 4] = [
+            (&["x", "größe", "_"], &["x", "größe", "_"]),
+            // What TypeScript keeps, or has no name for: a pattern's.
+            (&["class", "eval", ""], &["arg0", "arg1", "arg2"]),
+            (&["arg1", "class", "arg1_"], &["arg1", "arg1__", "arg1_"]),
+            (&["a", "a", "b", "a"], &["arg0", "arg1", "b", "a"]),
+        ];
+        for (declared, written) in lists {
+            assert_eq!(param_names(declared.iter().copied()), written);
+        }
+        assert_eq!(free_name("rest".to_owned(), &["more".to_owned()]), "rest");
+        assert_eq!(free_name("rest".to_owned(), &["rest".to_owned()]), "rest_");
+    }
 
     /// A module types what `msg` makes by Lingui's name for it.
     #[test]

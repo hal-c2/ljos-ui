@@ -402,7 +402,14 @@ The rest is in `git log`.
   `Dial.Flat`, a singleton), `Clock.now`, `Instant.of`, `App.hints`, `list<T>`,
   and `plural` and `t` in a delegate with a `required property`. Files
   `ljos check` accepts were refused for each of them.
-- A handler in a `Connections` on a property (`target: root.dial`) takes its
+- `ljos check` reads a script's type another component names
+  (`signal picked(value: Text.HAlignment)` beside `import * as Text from
+  "./rows.ts"`) as that component does, though a type in scope has an enum of
+  the name. `ljos check --tsc` takes a signal or function whose parameters are
+  called `class`, `rest` or the same twice, and says in a component's file what
+  TypeScript says of it only where it is used, which it said nowhere.
+- A handler in a `Connections` on a property (`target: root.dial`), and one
+  written as a function on any target (`function onTurned(by) { … }`), takes its
   parameters' types from the signal, in `ljos check` and `ljos check --tsc`. It
   was told to write them.
 - `contentChildren[0] = item` and `splice(0, 1, item)` on the content lists of
