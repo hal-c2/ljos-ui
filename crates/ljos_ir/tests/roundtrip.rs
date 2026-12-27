@@ -459,6 +459,14 @@ fn sample() -> CompiledFile {
             }],
         }],
         stripped: None,
+        named: vec![NamedType {
+            name: "C.Panel".into(),
+            ty: TypeRef::Component {
+                file: "controls/Panel".into(),
+                inline: None,
+            },
+            kind: NamedTypeKind::Type,
+        }],
         docs: Docs {
             entries: vec![
                 docs::Doc {

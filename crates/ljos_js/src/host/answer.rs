@@ -23,8 +23,9 @@
 //! is asked about them until a name is not found. After those comes the
 //! name of a signal's handler (`item.onMoved`), for a read alone. As on Qt
 //! a script that asks about such a name hears that it is the wrapper's own,
-//! and no listing has it. Last comes a type that attaches to objects
-//! (`item[key]`, [`HostObjects::attached_named`](crate::HostObjects::attached_named)),
+//! and no listing has it. Last comes a type in scope where the script is
+//! written (`item[key]`,
+//! [`HostObjects::attached_named`](crate::HostObjects::attached_named)),
 //! which only a read finds, as on Qt.
 //!
 //! A script asks objects for names they do not have all the time
@@ -704,9 +705,9 @@ unsafe fn handler(
     }
 }
 
-/// What the type `atom`, a name that starts with a capital, attaches to
-/// `obj` where the script that reads it has a type of that name in scope:
-/// owned, or `undefined`.
+/// What `atom`, a name that starts with a capital, is off `obj` where the
+/// script that reads it has it in scope: what a type of that name attaches,
+/// or in a `.qml` file the type itself. Owned, or `undefined`.
 ///
 /// # Safety
 /// As [`entry`].

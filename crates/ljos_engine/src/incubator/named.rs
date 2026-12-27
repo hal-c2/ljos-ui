@@ -1,7 +1,8 @@
 //! What a script reaches by the name of a type that is more than the
 //! type's keys: an object a type attached (`ListView.view`), a
 //! singleton (`Theme.base`), and the types and scripts behind the name of
-//! an import (`Q[type]`).
+//! an import (`Q[type]`). In a `.qml` file any object gives the types too, by
+//! a name it has no member of (`item[type]`, [`Engine::named_in_scope`]).
 //!
 //! `ListView["view"]` and `ListView["Contain"]` read one name, so what the
 //! name stands for has both: the object, and behind its own members the
@@ -11,10 +12,11 @@
 
 use alloc::format;
 use alloc::rc::{Rc, Weak};
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{ImportSource, NamedScript, NamedType, NamedTypeKind, TypeRef};
+use ljos_ir::{ImportSource, NamedScript, NamedType, NamedTypeKind};
 use ljos_js::{JsRef, JsValue, Scope, rquickjs};
 
 use super::Instance;
@@ -90,13 +92,28 @@ pub(crate) struct NamedValues {
 }
 
 /// Who reads the types behind a name.
-#[derive(Clone, Copy)]
-struct Reader {
-    object: Option<ObjectId>,
-    context: ContextId,
+#[derive(Clone, Copy, Default)]
+pub(super) struct Reader {
+    pub(super) object: Option<ObjectId>,
+    pub(super) context: Option<ContextId>,
     /// The context of the file's own component, whose scripts the delegates
-    /// and templates of it share.
-    root: ContextId,
+    /// and templates of it share. `None` where no script is read.
+    pub(super) root: Option<ContextId>,
+}
+
+impl Reader {
+    /// `object`, as a script of `inst` has it.
+    pub(super) fn of(inst: &Instance, object: Option<ObjectId>) -> Self {
+        let mut root = inst;
+        while let Some(outer) = root.outer.as_deref() {
+            root = outer;
+        }
+        Reader {
+            object,
+            context: Some(inst.context),
+            root: Some(root.context),
+        }
+    }
 }
 
 /// The types and scripts behind the name of one import of a file.
@@ -244,54 +261,43 @@ impl Engine {
         JsValue::Handle(made)
     }
 
-    /// The types and scripts `inst`'s file imports as `alias`, as the object
-    /// `object` reads them: `types`, `scripts`, and the singletons the
-    /// compiler did not know.
-    pub(crate) fn types_behind(
+    /// The types and scripts `file` imports as `alias`, as `reader` has
+    /// them: `types`, `scripts`, and the types the compiler did not list
+    /// ([`Engine::unlisted_js`]).
+    pub(super) fn types_behind(
         &self,
         s: &Scope<'_>,
-        inst: &Instance,
+        file: &Rc<LoadedFile>,
+        reader: Reader,
         alias: &str,
-        object: Option<ObjectId>,
         types: &[NamedType],
         scripts: &[NamedScript],
     ) -> JsValue {
         let Some(js) = self.inner.js.borrow().clone() else {
             return JsValue::Undefined;
         };
-        let table = js.named.table(&inst.file, alias, types, scripts);
-        if let Some((_, held)) = js.named.spaces.borrow().get(&(object, table)) {
+        let table = js.named.table(file, alias, types, scripts);
+        if let Some((_, held)) = js.named.spaces.borrow().get(&(reader.object, table)) {
             return JsValue::Handle(held.clone());
         }
-        let reader = js.named.given.get();
-        js.named.given.set(reader + 1);
+        let number = js.named.given.get();
+        js.named.given.set(number + 1);
         let made = s
             .globals()
             .get::<_, rquickjs::Function>("__ljos_types")
-            .and_then(|f| f.call::<_, rquickjs::Value>((table, reader)));
+            .and_then(|f| f.call::<_, rquickjs::Value>((table, number)));
         let Ok(made) = made else {
             return JsValue::Undefined;
         };
         let made = s.keep(made);
-        let mut root = inst;
-        while let Some(outer) = root.outer.as_deref() {
-            root = outer;
-        }
-        // Kept on purpose where `object` is `None`: a script module's types
+        // Kept on purpose where `reader.object` is `None`: a script module's types
         // are no object's and last as long as the module, so no object's end
         // takes the entry away. There is at most one per table (`spaces`).
-        js.named.readers.borrow_mut().insert(
-            reader,
-            Reader {
-                object,
-                context: inst.context,
-                root: root.context,
-            },
-        );
+        js.named.readers.borrow_mut().insert(number, reader);
         js.named
             .spaces
             .borrow_mut()
-            .insert((object, table), (reader, made.clone()));
+            .insert((reader.object, table), (number, made.clone()));
         JsValue::Handle(made)
     }
 
@@ -302,9 +308,9 @@ impl Engine {
             return true;
         }
         self.import_of(table).is_some_and(|(file, alias)| {
-            self.import_member_js(s, &file, &file.url, &alias, name)
+            self.import_member_js(s, &file, &file.url, Some(&alias), name)
                 .is_some()
-                || self.unlisted_singleton(&file, &alias, name).is_some()
+                || self.has_unlisted(&file, &format!("{alias}.{name}"))
         })
     }
 
@@ -316,19 +322,20 @@ impl Engine {
         Some((table.file.upgrade()?, table.alias.clone()))
     }
 
-    /// What the import `alias` of `file` has under `name` that is no type,
-    /// for a script at `url`: `Qt`, or a function of `Ljos.Core`'s.
+    /// What `file` has under `name` that is no type from what it imports
+    /// as `alias`, for a script at `url`: `Qt`, or a function of
+    /// `Ljos.Core`'s.
     pub(super) fn import_member_js(
         &self,
         s: &Scope<'_>,
         file: &LoadedFile,
         url: &str,
-        alias: &str,
+        alias: Option<&str>,
         name: &str,
     ) -> Option<JsValue> {
         let of = |has: fn(&ImportSource) -> bool| {
             let mut imports = file.ir.imports.iter();
-            imports.any(|i| i.alias.as_deref() == Some(alias) && has(&i.source))
+            imports.any(|i| i.alias.as_deref() == alias && has(&i.source))
         };
         let qt = || {
             let of = s.globals().get::<_, rquickjs::Function>("__ljos_qt")?;
@@ -354,53 +361,201 @@ impl Engine {
         s.from_value(&found.ok()?).ok()
     }
 
-    /// The singleton `name` of what `file` imports as `alias`, in a module
-    /// the compiler did not know: what [`Engine::singleton_named`] is for a
-    /// bare name.
-    pub(super) fn unlisted_singleton(
-        &self,
-        file: &LoadedFile,
-        alias: &str,
-        name: &str,
-    ) -> Option<TypeRef> {
-        self.imported_singleton(&file.ir, &format!("{alias}.{name}"))
+    /// Whether [`Engine::unlisted_js`] has anything under `written`.
+    fn has_unlisted(&self, file: &LoadedFile, written: &str) -> bool {
+        if file.is_ljos_ui() {
+            return self.imported_singleton(&file.ir, written).is_some();
+        }
+        file.ir.named_type(written).is_some() || self.imported_type(&file.ir, written).is_some()
     }
 
-    /// What the type `name` attaches to `obj`, where the script `script` has
-    /// a type of that name in scope that attaches: `item[key]`, which the
-    /// compiler cannot read as the `item.Layout` it stands for. The scope is
-    /// that of the file the script is written in, or for a script file the
-    /// one of a file that imports it, as Qt has it.
+    /// The type `written` (`Theme`, `C.Theme`) of what `file` imports, that
+    /// a script comes to by a name the compiler did not see it read, as
+    /// `reader` has it.
     ///
-    /// Qt gives any type in scope this way, and what an import is named.
-    /// Those have a name of their own to be read by, so only what is the
-    /// object's is given here. A component of the project's by the name of
-    /// a type that attaches is not known to the running program
-    /// ([`Engine::selected_native`]).
-    pub(crate) fn attached_in_scope(
+    /// Qt gives a `.qml` file any type it imports. The running program has
+    /// the native ones by their names. It has no list of what a directory
+    /// or a module of the project's holds, so of those it finds what the
+    /// compiler wrote down ([`CompiledFile::named`](ljos_ir::CompiledFile)).
+    /// In a file of Ljós's API a type is read by the name it is imported
+    /// by, and only a singleton no table lists is looked for.
+    pub(super) fn unlisted_js(
         &self,
+        s: &Scope<'_>,
+        file: &Rc<LoadedFile>,
+        written: &str,
+        reader: Reader,
+    ) -> Option<JsValue> {
+        let is_ljos_ui = file.is_ljos_ui();
+        if !is_ljos_ui && let Some(named) = file.ir.named_type(written) {
+            return self.listed_js(s, file, named, reader);
+        }
+        if let Some(ty) = self.imported_singleton(&file.ir, written) {
+            return Some(self.singleton_js(self.singleton_handle(&ty, reader.context)));
+        }
+        if is_ljos_ui {
+            return None;
+        }
+        let (module, name) = self.imported_type(&file.ir, written)?;
+        let meta = self.lookup_type(&module, &name)?;
+        let attached = reader
+            .object
+            .and_then(|obj| self.attached_by_type(obj, &meta));
+        Some(self.type_or_attached_js(s, file, &meta, attached))
+    }
+
+    /// The type `named` of `file`, as `reader` has it. `None` for one that
+    /// does not load.
+    fn listed_js(
+        &self,
+        s: &Scope<'_>,
+        file: &Rc<LoadedFile>,
+        named: &NamedType,
+        reader: Reader,
+    ) -> Option<JsValue> {
+        if named.kind == NamedTypeKind::Singleton {
+            return Some(self.singleton_js(self.singleton_handle(&named.ty, reader.context)));
+        }
+        let meta = self.type_meta(file, &named.ty).ok()?;
+        let attached = (named.kind == NamedTypeKind::Attached)
+            .then(|| self.attached_object(reader.object?, &meta).ok())
+            .flatten();
+        Some(self.type_or_attached_js(s, file, &meta, attached))
+    }
+
+    /// The name of `meta` in a script of `file`: what it attached, or with
+    /// nothing attached the type.
+    fn type_or_attached_js(
+        &self,
+        s: &Scope<'_>,
+        file: &LoadedFile,
+        meta: &MetaRef,
+        attached: Option<ObjectId>,
+    ) -> JsValue {
+        match attached {
+            Some(attached) => self.attached_js(s, meta, attached, file),
+            None => self.type_face(s, meta, Some(&file.url), file.is_ljos_ui()),
+        }
+    }
+
+    /// What the script `script` reads off `obj` by `name`, which is no
+    /// member of it: `item[key]`, and `item.Name` where the compiler does
+    /// not read the name for what it is.
+    ///
+    /// In a `.qml` file that is whatever the bare name is in the file the
+    /// script is written in, as Qt has it: `Qt`, a type, a singleton, the
+    /// name of an import. A type that attaches gives what it attaches to
+    /// `obj`. A script file has the names of a file that imports it.
+    ///
+    /// A file of Ljós's API gives only what is the object's, which is what
+    /// a type attaches: everything else has a name of its own to be read
+    /// by.
+    ///
+    /// A singleton has its type's keys and members alone where its type's
+    /// name gave it. In its own file it is an object like any other, read
+    /// by its `id` or as `this`. One value stands for both here, so there
+    /// `Theme["Inner"]` gives what `theme["Inner"]` does.
+    pub(crate) fn named_in_scope(
+        &self,
+        s: &Scope<'_>,
         obj: ObjectId,
         name: &str,
         script: &str,
-    ) -> Option<ObjectId> {
-        // Most names are no type's at all.
-        self.lookup_type_any(name)?;
+    ) -> Option<JsValue> {
         // What a type attached, and a singleton, have the type's keys.
-        if self.named_type(obj).is_some() {
+        if self.named_type(obj).is_some() && !self.is_own_singleton(obj) {
             return None;
         }
         let js = self.inner.js.borrow().clone()?;
-        let written = js.lines.borrow().written_in(script)?;
-        let meta = match written {
-            WrittenIn::Qml(file) | WrittenIn::Text(file) => {
-                self.selected_native(&file, None, name)?
-            }
-            WrittenIn::Script(url, _) => self
-                .importers_of(&url, ljos_ir::Script::sees_its_importer)
-                .iter()
-                .find_map(|file| self.selected_native(&file.ir, None, name))?,
+        // Not borrowed below, where a script may run.
+        let (written, url) = {
+            let lines = js.lines.borrow();
+            (lines.written_in(script)?, Atom::new(lines.url(script)?))
         };
-        self.attached_by_type(obj, &meta)
+        let is_file = matches!(written, WrittenIn::Qml(_));
+        let running = || self.file_of_context(self.calling_context()?);
+        match written {
+            WrittenIn::Qml(ir) | WrittenIn::Text(ir) => {
+                // The file of the object that runs, where the script is
+                // written in it. A text made into an object has no other:
+                // the file at the address it was given is not it.
+                let file = running()
+                    .filter(|file| Arc::ptr_eq(&file.ir, &ir))
+                    .or_else(|| self.file_at(&url).filter(|_| is_file));
+                match file {
+                    Some(file) => self.in_scope_js(s, &file, &url, obj, name),
+                    None => {
+                        let meta = self.selected_native(&ir, None, name)?;
+                        let attached = self.attached_by_type(obj, &meta)?;
+                        Some(self.to_js(&Value::Object(attached)))
+                    }
+                }
+            }
+            WrittenIn::Script(url, _) => {
+                // The importer whose copy of the script runs has the say; any
+                // may be the one where none of them does.
+                let files = self.importers_of(&url, ljos_ir::Script::sees_its_importer);
+                let running =
+                    running().filter(|file| files.iter().any(|other| Rc::ptr_eq(other, file)));
+                if let Some(file) = running {
+                    return self.in_scope_js(s, &file, &url, obj, name);
+                }
+                files
+                    .iter()
+                    .find_map(|file| self.in_scope_js(s, file, &url, obj, name))
+            }
+        }
+    }
+
+    /// `obj` is a singleton written in QML, and a script of its file runs.
+    fn is_own_singleton(&self, obj: ObjectId) -> bool {
+        let is_singleton = {
+            let store = self.inner.store.borrow();
+            let header = store.objects.get(obj);
+            header.is_some_and(|h| h.flags.contains(ObjectFlags::SINGLETON))
+        };
+        let file = |ctx: Option<ContextId>| Some(self.context_instance(ctx?)?.file.clone());
+        is_singleton
+            && file(self.context_of(obj))
+                .zip(file(self.calling_context()))
+                .is_some_and(|(own, running)| Rc::ptr_eq(&own, &running))
+    }
+
+    /// What `name` is in `file` to a script at `url` that reads it off
+    /// `obj` ([`Engine::named_in_scope`]).
+    fn in_scope_js(
+        &self,
+        s: &Scope<'_>,
+        file: &Rc<LoadedFile>,
+        url: &str,
+        obj: ObjectId,
+        name: &str,
+    ) -> Option<JsValue> {
+        if file.is_ljos_ui() {
+            let meta = self.selected_native(&file.ir, None, name)?;
+            let attached = self.attached_by_type(obj, &meta)?;
+            return Some(self.to_js(&Value::Object(attached)));
+        }
+        if name == "Qt" {
+            return self.import_member_js(s, file, url, None, name);
+        }
+        let reader = Reader {
+            object: Some(obj),
+            context: self.calling_context(),
+            root: None,
+        };
+        // A script is not read this way on Qt, and a shader's name is a type.
+        let is_types = |source: &ImportSource| match source {
+            ImportSource::Module(_) => true,
+            ImportSource::Path(path) => {
+                !ljos_ir::is_script_path(path) && !ljos_ir::is_shader_path(path)
+            }
+        };
+        let mut imports = file.ir.imports.iter();
+        if imports.any(|i| i.alias.as_deref() == Some(name) && is_types(&i.source)) {
+            return Some(self.types_behind(s, file, reader, name, &[], &[]));
+        }
+        self.unlisted_js(s, file, name, reader)
     }
 
     /// The file of the table and the path of the script it has as `name`.
@@ -443,38 +598,22 @@ impl Engine {
             .js
             .borrow()
             .as_ref()
-            .and_then(|js| js.named.readers.borrow().get(&reader).copied());
+            .and_then(|js| js.named.readers.borrow().get(&reader).copied())
+            .unwrap_or_default();
         if let Some((file, path)) = self.script_listed(table, name) {
-            return match reader {
-                Some(reader) => self.script_in(s, &file, reader.root, &path),
+            return match reader.root {
+                Some(root) => self.script_in(s, &file, root, &path),
                 None => JsValue::Undefined,
             };
         }
-        let singleton =
-            |ty: &TypeRef| self.singleton_js(self.singleton_handle(ty, reader.map(|r| r.context)));
-        let Some((file, types, at)) = self.type_in(table, name) else {
-            let Some((file, alias)) = self.import_of(table) else {
-                return JsValue::Undefined;
-            };
-            return self
-                .import_member_js(s, &file, &file.url, &alias, name)
-                .or_else(|| Some(singleton(&self.unlisted_singleton(&file, &alias, name)?)))
-                .unwrap_or(JsValue::Undefined);
+        let found = match self.type_in(table, name) {
+            Some((file, types, at)) => self.listed_js(s, &file, &types[at], reader),
+            None => self.import_of(table).and_then(|(file, alias)| {
+                self.import_member_js(s, &file, &file.url, Some(&alias), name)
+                    .or_else(|| self.unlisted_js(s, &file, &format!("{alias}.{name}"), reader))
+            }),
         };
-        let NamedType { ty, kind, .. } = &types[at];
-        if *kind == NamedTypeKind::Singleton {
-            return singleton(ty);
-        }
-        let Ok(meta) = self.type_meta(&file, ty) else {
-            return JsValue::Undefined;
-        };
-        let attached = (*kind == NamedTypeKind::Attached)
-            .then(|| self.attached_object(reader?.object?, &meta).ok())
-            .flatten();
-        match attached {
-            Some(attached) => self.attached_js(s, &meta, attached, &file),
-            None => self.type_face(s, &meta, Some(&file.url), file.is_ljos_ui()),
-        }
+        found.unwrap_or(JsValue::Undefined)
     }
 }
 

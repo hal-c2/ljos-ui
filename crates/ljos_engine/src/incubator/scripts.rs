@@ -41,6 +41,7 @@ use ljos_reactive::NodeId;
 use slotmap::{Key, KeyData};
 
 use super::Instance;
+use super::named::Reader;
 use crate::WriteKind;
 use crate::engine::Engine;
 use crate::error::EngineError;
@@ -488,10 +489,15 @@ impl Engine {
             let Ok(at) = types.binary_search_by(|t| t.name.as_str().cmp(ty)) else {
                 let url = crate::loader::join_url(&file.url, &script.path);
                 return self
-                    .import_member_js(s, &file, &url, alias, ty)
+                    .import_member_js(s, &file, &url, Some(alias), ty)
                     .or_else(|| {
-                        let ty = self.unlisted_singleton(&file, alias, ty)?;
-                        Some(self.singleton_value_js(&ty, ctx))
+                        // Nothing attaches to a script.
+                        let reader = Reader {
+                            object: None,
+                            context: Some(ctx),
+                            root: Some(ctx),
+                        };
+                        self.unlisted_js(s, &file, name, reader)
                     })
                     .map(Imported::Value);
             };

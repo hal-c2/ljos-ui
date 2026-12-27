@@ -788,7 +788,7 @@ impl Engine {
                             types.iter().any(|t| {
                                 t.kind == ljos_ir::NamedTypeKind::Singleton
                                     && self.singleton_windowed(&t.ty, seen)
-                            }) || self.windowed_through(&file.ir, alias)
+                            }) || self.windowed_through(&file.ir, alias, types, seen)
                         }
                         // A name the compiler left to the run time
                         // ([`Engine::singleton_named`]).
@@ -797,24 +797,64 @@ impl Engine {
                             .is_some_and(|t| self.singleton_windowed(&t, seen)),
                         // Which of the import's names is read is known only
                         // as the script runs.
-                        Some(Read::Through(alias)) => self.windowed_through(&file.ir, alias),
+                        Some(Read::Through(alias)) => {
+                            self.windowed_through(&file.ir, alias, &[], seen)
+                        }
                         None => false,
+                    })
+                    // What a script may come to by a name it works out.
+                    || file.ir.named.iter().any(|t| {
+                        t.kind == ljos_ir::NamedTypeKind::Singleton
+                            && self.singleton_windowed(&t.ty, seen)
                     })
             }
             Kind::Keys(_) => false,
         }
     }
 
-    /// Whether a native singleton `file` has from what it imports as
-    /// `alias` is one for each window.
-    fn windowed_through(&self, file: &ljos_ir::CompiledFile, alias: &str) -> bool {
-        let all = self.extension::<Singletons>();
-        let natives = all.natives.borrow();
-        natives.iter().any(|((module, name), native)| {
-            native.scope == SingletonScope::Window
+    /// Whether a singleton `file` has from what it imports as `alias` is
+    /// one for each window, native or written in QML. Each is found as the
+    /// scripts of the file find it ([`Engine::imported_singleton`]), so the
+    /// two never disagree on which type a name is. `listed` are the types
+    /// the compiler knew behind the name: they come before any of these,
+    /// and the caller has asked them.
+    fn windowed_through(
+        &self,
+        file: &ljos_ir::CompiledFile,
+        alias: &str,
+        listed: &[ljos_ir::NamedType],
+        seen: &mut Vec<String>,
+    ) -> bool {
+        // Not borrowed below, where a file may be loaded.
+        let mut names: Vec<String> = {
+            let all = self.extension::<Singletons>();
+            let natives = all.natives.borrow();
+            natives
+                .iter()
+                .filter(|(_, native)| native.scope == SingletonScope::Window)
+                .map(|((_, name), _)| name.clone())
+                .collect()
+        };
+        // Whatever reads none of them is the engine's.
+        if names.is_empty() {
+            return false;
+        }
+        for import in file.imports.iter() {
+            if let ljos_ir::ImportSource::Module(uri) = &import.source
+                && import.alias.as_deref() == Some(alias)
+                && !import.in_project
+            {
+                self.brought(uri, &mut |module| {
+                    names.extend(self.qml_singletons_of(module));
+                    None::<()>
+                });
+            }
+        }
+        names.iter().any(|name| {
+            !listed.iter().any(|t| t.name.as_str() == name)
                 && self
-                    .imported_type(file, &format!("{alias}.{name}"))
-                    .is_some_and(|(m, _)| m == *module)
+                    .imported_singleton(file, &format!("{alias}.{name}"))
+                    .is_some_and(|ty| self.singleton_windowed(&ty, seen))
         })
     }
 

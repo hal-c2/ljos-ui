@@ -343,10 +343,10 @@ fn a_script_reaches_the_types_it_reads_of_a_module_it_imports() {
     );
 }
 
-/// `item[key]` reads what a type in scope attaches: one is kept where a
-/// string of the program's is its name and something reads by a key.
+/// `item[key]` reads a type in scope: one is kept where a string of the
+/// program's is its name and something reads by a key.
 #[test]
-fn a_type_that_attaches_is_reached_where_a_string_names_it_and_a_key_reads() {
+fn a_type_is_reached_where_a_string_names_it_and_a_key_reads() {
     let reached = |files: &[(&str, &str)]| {
         let (analysis, _) = analyse(files);
         natives(&analysis, "QtQuick")
@@ -364,14 +364,15 @@ fn a_type_that_attaches_is_reached_where_a_string_names_it_and_a_key_reads() {
         "{ const { [key]: it } = this; return it }",
     ] {
         let types = by(read);
+        // One that attaches, one that does not, and one no string names.
         assert!(types.contains("Keys"), "{read}: {types:?}");
-        // A type that attaches nothing, and one no string names.
-        assert!(!types.contains("Text"), "{read}: {types:?}");
+        assert!(types.contains("Text"), "{read}: {types:?}");
         assert!(!types.contains("Accessible"), "{read}: {types:?}");
     }
     for read in ["key", "[1, 2][0]"] {
         let types = by(read);
         assert!(!types.contains("Keys"), "{read}: {types:?}");
+        assert!(!types.contains("Text"), "{read}: {types:?}");
     }
     // A script reads with the names of the file that imports it.
     let types = reached(&[
@@ -383,6 +384,52 @@ fn a_type_that_attaches_is_reached_where_a_string_names_it_and_a_key_reads() {
         ("read.js", "function of(o, name) { return o[name] }\n"),
     ]);
     assert!(types.contains("Keys"), "{types:?}");
+}
+
+/// An object of Ljós's API gives what a type attaches and no type.
+#[test]
+fn a_type_an_object_does_not_give_is_not_reached_by_a_key() {
+    let (analysis, results) = analyse(&[
+        (
+            "Main.ljos",
+            "Item {\n    property string native: \"Text\"\n    \
+             property string own: \"Panel\"\n    \
+             property unknown a: [this[native], this[own]]\n}\n",
+        ),
+        ("Panel.ljos", "Item {\n}\n"),
+    ]);
+    let types = analysis.reach.types();
+    assert!(!types.contains("Text"), "{types:?}");
+    assert_eq!(analysis.reach.files, set(&["Main.ljos"]));
+    for result in &results {
+        let compiled = result.result.as_ref().expect("compiles");
+        assert!(compiled.file.named.is_empty(), "{:?}", compiled.file.named);
+    }
+}
+
+/// `item.Panel` is the project's `Panel`: what a file reads so is part of
+/// the program, and a file nothing names is not.
+#[test]
+fn a_component_read_off_an_object_is_reached() {
+    let files = |read: &str| {
+        let main = format!("import QtQuick\nItem {{\n    property var a: {read}\n}}\n");
+        let part = "import QtQuick\nItem {}\n";
+        let (analysis, _) = analyse(&[
+            ("Main.qml", main.as_str()),
+            ("Panel.qml", part),
+            ("Other.qml", part),
+        ]);
+        analysis.reach.files
+    };
+    for read in [
+        "parent.Panel",
+        "parent[\"Panel\"]",
+        "[\"Panel\"].map(k => parent[k])",
+    ] {
+        assert_eq!(files(read), set(&["Main.qml", "Panel.qml"]), "{read}");
+    }
+    // A text is a text where nothing reads by a key.
+    assert_eq!(files("\"Panel\""), set(&["Main.qml"]));
 }
 
 #[test]

@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ljos_engine::{Engine, EngineError, LjosType as _, ObjectId, Value};
 use ljos_quick::{Item, QuickScene, is_item};
@@ -96,7 +96,8 @@ pub struct Options {
     /// The name in the first and the last line of the report.
     pub program: String,
     /// How much of the application's time may pass while a test case waits
-    /// for `when` before the case is given up on. Qt's runner waits for
+    /// for `when` before the case is given up on, and how much of the
+    /// machine's the Workers are given in that wait. Qt's runner waits for
     /// ever.
     pub when_timeout: Duration,
 }
@@ -262,6 +263,9 @@ impl Session {
         let clock = host.clock()?;
         let mut shown = false;
         let mut waiting_since = clock.now();
+        // The Workers' share of the wait is the machine's time, of which a
+        // chain of answers and timers uses a lot in little of the clock's.
+        let mut started = Instant::now();
         let most = self.options.when_timeout;
         let mut worker_at_work = false;
         loop {
@@ -295,7 +299,8 @@ impl Session {
                         .iter()
                         .any(|c| engine.get(*c, TestCase::WHEN).unwrap_or(false)))
                 };
-                match host.advance_to_next(engine, most - waited, &mut one_is_ready)? {
+                let for_workers = most.saturating_sub(started.elapsed());
+                match host.advance_to_next(engine, most - waited, for_workers, &mut one_is_ready)? {
                     Next::Came { working } => worker_at_work = working,
                     Next::Nothing { working } => {
                         worker_at_work = working;
@@ -312,6 +317,7 @@ impl Session {
                 }
             }
             waiting_since = clock.now();
+            started = Instant::now();
             worker_at_work = false;
         }
         let ms = u64::try_from(most.as_millis()).unwrap_or(u64::MAX);

@@ -2494,6 +2494,7 @@ mod tests {
             invocable: Vec::new(),
             scripts: Vec::new(),
             stripped: None,
+            named: Vec::new(),
             docs: ljos_ir::Docs::default(),
         }
     }

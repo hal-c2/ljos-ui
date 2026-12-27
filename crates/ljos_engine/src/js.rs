@@ -887,14 +887,13 @@ impl HostObjects for EngineHost {
 
     fn attached_named<'js>(
         &self,
-        _scope: &Scope<'js>,
+        scope: &Scope<'js>,
         obj: u64,
         name: &str,
         script: &str,
     ) -> Option<JsValue> {
         let engine = self.engine().ok()?;
-        let attached = engine.attached_in_scope(u64_to_obj(obj), name, script)?;
-        Some(engine.to_js(&Value::Object(attached)))
+        engine.named_in_scope(scope, u64_to_obj(obj), name, script)
     }
 
     /// The file the script is written in says whose property it is

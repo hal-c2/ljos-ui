@@ -49,6 +49,9 @@ component c0 Main (file) id=Main signature=7d264fd8
     child o1
   o1 QtQuick/Item key=/other parent=o0
 
+named
+  Q.Keys Attached QtQuick/Keys
+
 exprs
   e0 property f0 scope=c0o0 at 7:25 params[$scope=c0o0] args[] refs[parent:scope]
   e1 property f1 scope=c0o0 at 8:25 params[$scope=c0o0] args[] refs[parent:scope]

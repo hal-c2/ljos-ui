@@ -1,7 +1,7 @@
 //! The compiler's scripts: an expression or a function body becomes a
 //! function of the file's module, with its free names resolved.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ljos_front::{
     TypeOracle,
@@ -220,8 +220,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         kind: BindingKind,
         scope: usize,
         args: &Option<Vec<String>>,
-        analysis: js::Analysis,
+        mut analysis: js::Analysis,
     ) -> (Vec<Param>, Vec<Ref>, Vec<String>, String) {
+        self.spelled.extend(std::mem::take(&mut analysis.spelled));
         let mut params: Vec<Param> = Vec::new();
         let mut refs: Vec<Ref> = Vec::new();
         let mut edits = analysis.edits.clone();
@@ -1036,24 +1037,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let behind = self.types.types_behind(alias).into_iter();
         behind
             .filter(|(_, found)| !matches!(found.kind, Kind::Builtin(ty) if Some(ty) == self.qt))
-            .map(|(name, found)| {
-                let attaches = || {
-                    let base = self.types.base(&found.kind)?;
-                    self.types.oracle.attached(base)
-                };
-                let kind = if self.types.is_singleton(&found.kind) {
-                    NamedTypeKind::Singleton
-                } else if attaches().is_some() {
-                    NamedTypeKind::Attached
-                } else {
-                    NamedTypeKind::Type
-                };
-                NamedType {
-                    name,
-                    ty: self.type_ref(&found, Some(alias)),
-                    kind,
-                }
-            })
+            .map(|(name, found)| self.named_type(name, &found, Some(alias)))
             .collect()
     }
 
@@ -1074,6 +1058,83 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 path: ljos_front::project::relative(self.key, key),
             })
             .collect()
+    }
+
+    /// The type `found` is, behind the import name `alias`, as a script
+    /// has it that comes to it by `name`.
+    fn named_type(&self, name: String, found: &Found<O::Type>, alias: Option<&str>) -> NamedType {
+        let attaches = || {
+            let base = self.types.base(&found.kind)?;
+            self.types.oracle.attached(base)
+        };
+        let kind = if self.types.is_singleton(&found.kind) {
+            NamedTypeKind::Singleton
+        } else if attaches().is_some() {
+            NamedTypeKind::Attached
+        } else {
+            NamedTypeKind::Type
+        };
+        NamedType {
+            name,
+            ty: self.type_ref(found, alias),
+            kind,
+        }
+    }
+
+    /// The types in scope the file's scripts may read off an object
+    /// ([`CompiledFile::named`]): of those `spelled`, the project's, and the
+    /// native ones a script reads by name, so that a program built without
+    /// the types it does not use keeps them.
+    ///
+    /// DECISION: a text (`"Panel"`) counts where a script of the file reads
+    /// by a key it works out, and only a component's: a native type of the
+    /// name is found as the program runs, and `ljos build` asks which it
+    /// needs across all of the program's files.
+    pub(super) fn named_in_scope(&self, spelled: &js::Spelled, aliases: &[&str]) -> Vec<NamedType> {
+        let texts = spelled.text.iter().filter(|_| spelled.by_key);
+        let names: BTreeMap<&str, bool> = texts
+            .map(|name| (name.as_str(), false))
+            .chain(spelled.read.iter().map(|name| (name.as_str(), true)))
+            .collect();
+        let mut named: Vec<NamedType> = names
+            .iter()
+            .filter_map(|(name, is_read)| self.spelled_type(None, name, *is_read))
+            .collect();
+        for alias in aliases {
+            // `item.C.Button`: both are written.
+            let Some(alias_is_read) = names.get(alias) else {
+                continue;
+            };
+            named.extend(names.iter().filter_map(|(name, is_read)| {
+                self.spelled_type(Some(alias), name, *is_read && *alias_is_read)
+            }));
+        }
+        named.sort_by(|a, b| a.name.cmp(&b.name));
+        named.dedup_by(|a, b| a.name == b.name);
+        named
+    }
+
+    fn spelled_type(&self, alias: Option<&str>, name: &str, is_read: bool) -> Option<NamedType> {
+        let (written, found) = match alias {
+            Some(alias) => (format!("{alias}.{name}"), self.types.find(&[alias, name])?),
+            None => (name.to_owned(), self.types.find(&[name])?),
+        };
+        if matches!(found.origin, Origin::StandIn(_)) {
+            return None;
+        }
+        let named = self.named_type(written, &found, alias);
+        let is_listed = match &found.kind {
+            // Qt 6.12.1: a file's own name is not in its scope.
+            Kind::Component(key) => key.inline.is_some() || key.file != self.key,
+            Kind::Builtin(ty) => {
+                // What attaches to an object is read as that by the
+                // compiler, which notes the type there.
+                is_read
+                    && Some(*ty) != self.qt
+                    && (alias.is_some() || named.kind != NamedTypeKind::Attached)
+            }
+        };
+        is_listed.then_some(named)
     }
 
     /// The parameter a script the file imports names from by `specifier`

@@ -64,6 +64,18 @@ pub fn dump(file: &CompiledFile) -> String {
             let _ = writeln!(out, "  {}", translatable(t));
         }
     }
+    if !file.named.is_empty() {
+        let _ = writeln!(out, "\nnamed");
+        for named in &file.named {
+            let _ = writeln!(
+                out,
+                "  {} {:?} {}",
+                named.name,
+                named.kind,
+                type_ref(&named.ty)
+            );
+        }
+    }
     let _ = writeln!(out, "\nexprs");
     for (index, expr) in file.exprs.iter().enumerate() {
         let kind = match expr.kind {

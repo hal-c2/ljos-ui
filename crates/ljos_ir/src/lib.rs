@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 27;
+pub const IR_VERSION: u32 = 28;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -140,6 +140,16 @@ pub struct CompiledFile {
     /// same file, and [`aot::content_key`] would match either's code to
     /// the other's file.
     pub stripped: Option<[u8; 32]>,
+    /// The types in scope that a script of the file may read off an object
+    /// by their names (`item.Panel`, `item[key]`), sorted by name; one behind
+    /// the name of an import is `Alias.Name`. The running program looks a
+    /// native type up by its name, but has no list of what a directory
+    /// holds, so a component of the project's is found here alone. Empty in
+    /// a file of Ljós's API, whose objects give no types.
+    ///
+    /// These are the names the file's scripts write: one put together as
+    /// the program runs is not among them.
+    pub named: List<NamedType>,
     /// What the file's `///` comments say (docs/DIALECT.md §4.26), for the
     /// tools: the engine never reads it, and a build may drop it
     /// ([`CompiledFile::strip_docs`]).
@@ -254,6 +264,15 @@ pub struct Invocable {
 }
 
 impl CompiledFile {
+    /// The entry of [`CompiledFile::named`] for `written`.
+    pub fn named_type(&self, written: &str) -> Option<&NamedType> {
+        let at = self
+            .named
+            .binary_search_by(|named| named.name.as_str().cmp(written))
+            .ok()?;
+        Some(&self.named[at])
+    }
+
     /// Whether `import` is one the file's prelude gives it: an unaliased
     /// import of a [`PRELUDE`] module in a `.ljos` file that does not say
     /// `pragma Prelude: none`. Written out or not, such a line gives the
@@ -1118,7 +1137,8 @@ pub enum Arg {
     },
 }
 
-/// A type behind the name of an import ([`Arg::Types`]).
+/// A type a script comes to by its name: one behind the name of an import
+/// ([`Arg::Types`]), or one read off an object ([`CompiledFile::named`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NamedType {
     pub name: Text,

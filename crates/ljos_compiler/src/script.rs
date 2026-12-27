@@ -14,7 +14,7 @@ use oxc_span::SourceType;
 
 use crate::attached::{Attached, attached_edits};
 use crate::compile::{HELD, MAKERS, VALUE_AT, VALUE_HELD, VALUE_IN};
-use crate::js::{Edit, ValueSource};
+use crate::js::{Edit, Spelled, ValueSource};
 
 pub(crate) mod directives;
 pub(crate) mod module;
@@ -63,6 +63,8 @@ pub(crate) struct Lowered {
     /// Where in its text it yields in a `?.` chain that reads an attached
     /// object, which has no form it could run in.
     pub yields: Vec<u32>,
+    /// The names it may read off an object as those of the importer's types.
+    pub spelled: Spelled,
 }
 
 /// `path` is the import's own, `key` where the file is from the root. A
@@ -86,6 +88,7 @@ pub(crate) fn lower_for(
             script: lower_module(path, key, source),
             reads: Vec::new(),
             yields: Vec::new(),
+            spelled: Spelled::default(),
         };
     }
     let directives = directives(source);
@@ -105,6 +108,7 @@ pub(crate) fn lower_for(
         text,
         reads,
         yields,
+        spelled,
     } = in_context(&text, !library, importer);
     // Read and written through, so that a `var` the script changes is what
     // the importer reads next.
@@ -117,7 +121,7 @@ pub(crate) fn lower_for(
     // this function with that file's address, and the script's `Qt` is
     // the one that knows it (`__ljos_qt`, incubator/dynamic.rs). Written on
     // the first line, so the text's own lines do not move.
-    let qt = own_qt(&text, &reads);
+    let qt = own_qt(&text, &reads, spelled.has("Qt"));
     let source = format!(
         "(function (__ljos_url, __ljos_imports, {SCOPE}) {{{qt}{text}\n;return {{ {} }};\n}})",
         members.join(", ")
@@ -133,6 +137,7 @@ pub(crate) fn lower_for(
         },
         reads,
         yields,
+        spelled,
     }
 }
 
@@ -148,6 +153,8 @@ struct InContext {
     text: String,
     reads: Vec<Read>,
     yields: Vec<u32>,
+    /// None for a script that has none of its importer's types.
+    spelled: Spelled,
 }
 
 /// The script's text as it runs: a value type it reads off an object, or
@@ -167,6 +174,7 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
             text: text.to_string(),
             reads: Vec::new(),
             yields: Vec::new(),
+            spelled: Spelled::default(),
         };
     };
     let mut edits = analysis.edits.clone();
@@ -266,6 +274,10 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
         text: crate::js::apply(text, &edits),
         reads,
         yields,
+        spelled: match importer {
+            Some(_) if scoped => analysis.spelled,
+            _ => Spelled::default(),
+        },
     }
 }
 
@@ -319,8 +331,9 @@ fn attached_reads<'m>(
 /// on the file that asks; nothing for any other. The whole name is looked
 /// for where a common word is part of it (`list.includes(…)`). One that
 /// reads `Qt` through the name of its importer's import, or may (`Q[key]`),
-/// has it too: the two are one object.
-fn own_qt(text: &str, reads: &[Read]) -> &'static str {
+/// has it too, and so has one that reads it off an object (`item.Qt`), as
+/// `spelled` says: they are one object.
+fn own_qt(text: &str, reads: &[Read], spelled: bool) -> &'static str {
     let behind = |read: &Read| match &read.used {
         Used::Member(member) => member == "Qt",
         Used::Whole => true,
@@ -328,6 +341,7 @@ fn own_qt(text: &str, reads: &[Read]) -> &'static str {
     };
     let asks = MAKERS.iter().any(|maker| text.contains(maker))
         || text.contains("Qt.include")
+        || spelled
         || reads.iter().any(behind);
     if asks {
         "const Qt = globalThis.__ljos_qt(__ljos_url);"
@@ -341,7 +355,7 @@ fn own_qt(text: &str, reads: &[Read]) -> &'static str {
 /// exports and write none of it.
 fn lower_module(path: &str, key: &str, source: &str) -> Script {
     let erased = module::erase(key, source);
-    let qt = own_qt(&erased.text, &[]);
+    let qt = own_qt(&erased.text, &[], false);
     // Every module has `controller` (docs/DIALECT.md §4.20): its spec is
     // the Controller's, which the file made of it reads.
     let maker = if crate::controller::uses_maker(key, source) {

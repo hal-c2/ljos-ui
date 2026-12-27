@@ -13,10 +13,10 @@ use std::rc::Rc;
 
 use ljos_compiler::ReloadSession;
 use ljos_engine::{
-    Engine, LjosObject, MapSource, ObjectId, ScopedEvent, Value, Version, ljos_singleton,
+    Engine, LjosObject, LjosType, MapSource, ObjectId, ScopedEvent, Value, Version, ljos_singleton,
 };
 use ljos_front::QtTypeOracle;
-use support::{Harness, engine};
+use support::{Harness, compile, engine};
 
 #[derive(Debug, Default, LjosObject)]
 #[ljos(module = "Repro", name = "Document")]
@@ -422,4 +422,110 @@ Item {
     assert_eq!(text(&h, a, "title"), "A");
     assert_eq!(text(&h, b, "title"), "B");
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+/// `theme` is a singleton that reads a window's object in some way of its
+/// own, and each of two windows has to see its own through it.
+fn each_window_reads_its_own(h: &Harness, theme: &str, others: &[(&str, &str)]) {
+    let main = r#"import QtQuick
+import Repro
+Item {
+    property string title: Theme.title
+    function name(t) { Document.title = t }
+}
+"#;
+    let mut files = vec![("Theme", theme), ("Main", main)];
+    files.extend_from_slice(others);
+    h.files(&files);
+    let a = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    let b = h.engine.create_from_url("Main", None, Vec::new()).unwrap();
+    for (root, name) in [(a, "A"), (b, "B")] {
+        h.engine
+            .invoke_by_name(root, "name", &[Value::from(name)])
+            .unwrap();
+    }
+    let warnings = h.warnings();
+    assert!(warnings.is_empty(), "{theme}\n{warnings:?}");
+    assert_eq!(text(h, a, "title"), "A", "{theme}");
+    assert_eq!(text(h, b, "title"), "B", "{theme}");
+}
+
+/// A module's QML singleton that reads a window's object is one for each
+/// window itself, and so is what reads it: by its name, by a key of the
+/// import, and from a module that only brings the one it is in.
+#[test]
+fn a_module_s_qml_singleton_over_a_window_s_object_is_each_window_s() {
+    for (module, read) in [
+        ("BridgeModule", "E.Bridge.title"),
+        ("BridgeModule", "E[key].title"),
+        ("Bringer", "E.Bridge.title"),
+        ("Bringer", "E[key].title"),
+    ] {
+        let h = with_types();
+        h.engine.add_component_library(compile(&[(
+            "Lib/Bridge",
+            "pragma Singleton\nimport QtQuick\nimport Repro\nQtObject {\n    readonly property string title: Document.title\n}\n",
+        )]));
+        h.engine
+            .register_file_type("BridgeModule", Version::new(1, 0), "Lib/Bridge")
+            .expect("the library has the file");
+        // A module is there once it has a type of its own.
+        h.engine
+            .register_type("Bringer", Version::new(1, 0), Shadow::static_meta().into());
+        h.engine.register_import("Bringer", "BridgeModule");
+        each_window_reads_its_own(
+            &h,
+            &format!(
+                "pragma Singleton\nimport QtQuick\nimport {module} as E\nQtObject {{\n    property string key: \"Bridge\"\n    readonly property string title: {read}\n}}\n"
+            ),
+            &[],
+        );
+    }
+}
+
+/// `Document` of this module is an ordinary type, and the module brings the
+/// one whose `Document` is a window's singleton: a script reads that one.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Shadow", name = "Document")]
+pub struct Shadow {
+    #[ljos(notify)]
+    pub title: String,
+}
+
+#[test]
+fn a_type_of_the_same_name_does_not_hide_a_window_s_object() {
+    for read in ["S.Document.title", "S[key].title"] {
+        let h = with_types();
+        h.engine
+            .register_type("Shadow", Version::new(1, 0), Shadow::static_meta().into());
+        h.engine.register_import("Shadow", "Repro");
+        each_window_reads_its_own(
+            &h,
+            &format!(
+                "pragma Singleton\nimport QtQuick\nimport Shadow as S\nQtObject {{\n    property string key: \"Document\"\n    readonly property string title: {read}\n}}\n"
+            ),
+            &[],
+        );
+    }
+}
+
+/// A name a script works out and reads off an object may be a singleton
+/// of the project's, which the compiler wrote down for it.
+#[test]
+fn a_window_s_object_is_read_behind_a_singleton_named_by_a_key() {
+    each_window_reads_its_own(
+        &with_types(),
+        r#"pragma Singleton
+import QtQuick
+QtObject {
+    id: theme
+    property string key: "Inner"
+    readonly property string title: theme[key].title
+}
+"#,
+        &[(
+            "Inner",
+            "pragma Singleton\nimport QtQuick\nimport Repro\nQtObject {\n    readonly property string title: Document.title\n}\n",
+        )],
+    );
 }

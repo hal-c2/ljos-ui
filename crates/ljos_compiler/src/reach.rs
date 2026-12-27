@@ -15,8 +15,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use ljos_front::TypeOracle;
 use ljos_ir::{
-    Arg, Binding, CompIdx, CompiledFile, ComponentKind, Import, ImportSource, Literal, Members,
-    ObjectDef, Param, Resolved, SourceSpan, TypeRef, is_script_path,
+    Arg, Binding, CompIdx, CompiledFile, ComponentKind, Dialect, Import, ImportSource, Literal,
+    Members, ObjectDef, Param, Resolved, SourceSpan, TypeRef, is_script_path,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -922,13 +922,15 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
-    /// The types `item[key]` may read what they attach by: those in scope
-    /// of each file with such a read, its own or a script's it imports.
+    /// The native types `item[key]` may read: those in scope of each file
+    /// with such a read, its own or a script's it imports. A file of
+    /// Ljós's API reads only those that attach so, any other all of them.
+    /// The project's own are in [`CompiledFile::named`].
     ///
     /// DECISION: a type is kept where a string written in the program is
     /// its name. One put together as the program runs, or brought from
-    /// outside it, keeps nothing: every type that attaches would have to
-    /// be kept for any `rows[index]`.
+    /// outside it, keeps nothing: every type would have to be kept for any
+    /// `rows[index]`.
     fn attached_by_key(&self, files: &BTreeSet<String>, w: &mut Walk) {
         let names = std::mem::take(&mut w.type_names);
         for file in files.iter().filter_map(|key| self.files.get(key.as_str())) {
@@ -941,13 +943,20 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             if !reads {
                 continue;
             }
-            for import in compiled.imports.iter().filter(|i| i.alias.is_none()) {
+            let gives_any = compiled.dialect != Dialect::Ljos;
+            for import in &compiled.imports {
                 let ImportSource::Module(uri) = &import.source else {
                     continue;
                 };
+                // `item[alias][key]`: the name of the import is a key too.
+                if let Some(alias) = import.alias.as_deref()
+                    && !(gives_any && names.contains(alias))
+                {
+                    continue;
+                }
                 for name in &names {
                     if let Some(ty) = self.oracle.module_type(uri, name)
-                        && self.oracle.attached(ty).is_some()
+                        && (gives_any || self.oracle.attached(ty).is_some())
                     {
                         self.native(uri, ty, w);
                     }
@@ -1084,6 +1093,9 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         for invocable in &compiled.invocable {
             self.type_edge(&here, &invocable.ty, w);
+        }
+        for named in &compiled.named {
+            self.type_edge(&here, &named.ty, w);
         }
         for script in &compiled.scripts {
             for name in &script.names {
