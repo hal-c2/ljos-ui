@@ -7,6 +7,7 @@
 
 use std::{path::Path, sync::Arc};
 
+use ljos_compiler::staged::rewrite;
 use ljos_mcp_core::{CallCtx, Cap, ErrorCode, SurfaceError, ToolHandler, typed};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -51,8 +52,8 @@ enum Status {
     Changed,
     /// Was not laid out and has been rewritten; `diff` shows what changed.
     Written,
-    /// Does not parse (see `diagnostics`), or could not be read or
-    /// written. Left as it was.
+    /// Does not parse (see `diagnostics`), could not be read or written, or
+    /// was changed after it was read. Left as it is.
     Refused,
 }
 
@@ -175,7 +176,7 @@ fn file(project: &Project, path: &Path, write: bool) -> FileOut {
     };
     if let (Status::Changed, Some(formatted)) = (laid.status, &laid.formatted) {
         if write {
-            if let Err(e) = std::fs::write(path, formatted) {
+            if let Err(e) = rewrite(path, Some(&source), formatted) {
                 return refused(format!("cannot be written: {e}"));
             }
             out.status = Status::Written;

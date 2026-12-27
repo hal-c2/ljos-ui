@@ -15,6 +15,7 @@ use anyhow::{Context, bail};
 use clap::{Args, Subcommand};
 use ljos_compiler::i18n::extract::{Messages, messages_module, messages_qml};
 use ljos_compiler::i18n::{Extraction, extract_js, extract_qml};
+use ljos_compiler::staged::rewrite;
 use ljos_i18n::po::{PoEntry, PoFile};
 use ljos_i18n::ts::{Extracted, TsFile, TsLocation};
 use ljos_ir::Dialect;
@@ -96,14 +97,9 @@ impl Extract {
         let base = absolute(self.output.parent().unwrap_or(Path::new("")))?;
         let extracted = sources.extracted(&base);
 
-        let before = match fs::read_to_string(&self.output) {
-            Ok(text) => Some(
-                TsFile::read(&text)
-                    .with_context(|| format!("reading {}", self.output.display()))?,
-            ),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e).with_context(|| format!("reading {}", self.output.display())),
-        };
+        let read = self.catalogue()?;
+        let before = (read.as_deref().map(TsFile::read).transpose())
+            .with_context(|| format!("reading {}", self.output.display()))?;
         let mut after = before.clone().unwrap_or_default();
         if let Some(language) = &self.language {
             after.language = Some(language.clone());
@@ -161,7 +157,7 @@ impl Extract {
             say(&lines);
             return self.checked(sources.unread);
         }
-        fs::write(&self.output, after.write())
+        rewrite(&self.output, read.as_deref(), &after.write())
             .with_context(|| format!("writing {}", self.output.display()))?;
         lines.push(format!("Updated {}", self.output.display()));
         say(&lines);
@@ -176,11 +172,9 @@ impl Extract {
         let sources = MessageSources::read(&self.dir, &base)?;
         let name = self.output.display();
 
-        let before = match fs::read_to_string(&self.output) {
-            Ok(text) => Some(PoFile::parse(&text).with_context(|| format!("reading {name}"))?),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e).with_context(|| format!("reading {name}")),
-        };
+        let read = self.catalogue()?;
+        let before = (read.as_deref().map(PoFile::parse).transpose())
+            .with_context(|| format!("reading {name}"))?;
         let mut after = before.clone().unwrap_or_default();
         let report = if sources.unread == 0 {
             after.merge(sources.entries())
@@ -235,7 +229,8 @@ impl Extract {
             }
             return self.checked(sources.unread);
         }
-        fs::write(&self.output, written).with_context(|| format!("writing {name}"))?;
+        rewrite(&self.output, read.as_deref(), &written)
+            .with_context(|| format!("writing {name}"))?;
         let mut lines = Vec::new();
         if !template {
             for (old, new) in &report.renamed {
@@ -253,6 +248,16 @@ impl Extract {
         ));
         say(&lines);
         self.written(sources.unread)
+    }
+
+    /// What the catalogue holds before anything is extracted into it, which
+    /// is all the new one is written over; none where there is no file.
+    fn catalogue(&self) -> anyhow::Result<Option<String>> {
+        match fs::read_to_string(&self.output) {
+            Ok(text) => Ok(Some(text)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("reading {}", self.output.display())),
+        }
     }
 
     /// How `--check` ends on a catalogue that has everything that was found:

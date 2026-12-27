@@ -144,6 +144,12 @@ The rest is in `git log`.
 - `ljos test` says where the mistake is in a component that does not compile
   and that a test uses (`Twice.ljos:5:1: Unexpected token`). It said `No such
   file`, of a `.qml` file even where the component is a `.ljos` one.
+- `ljos fmt`, `ljos i18n extract` and the authoring server's `qml_format` and
+  `qml_edit_apply` write a file only over the text they read, too. One you
+  save meanwhile keeps what you saved: the command names it, says it can be
+  run again and fails, and `ljos fmt` still lays out the other files. They
+  put a new file in the old one's place, so a hard link to it keeps the old
+  text and its directory has to be writable.
 - `ljos test` follows no link, as a run, a build and `ljos check` do not: a
   test that imports a script, a shader or a module that is a link, below the
   tests or outside them, fails with `it is a link, which the compile does

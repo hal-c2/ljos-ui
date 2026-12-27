@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use ljos_compiler::staged::rewrite;
 use ljos_edit::{Edit, NodePath};
 use ljos_mcp_core::{CallCtx, Cap, ErrorCode, SurfaceError, ToolHandler, typed};
 use ljos_syntax::Scripts;
@@ -188,7 +189,7 @@ pub(crate) fn handler(project: &Arc<Project>) -> ToolHandler {
         let edit = plan(&source, scripts, args.edit)?;
         let applied = ljos_edit::apply(&source, scripts, &edit).map_err(refusal)?;
         if args.write {
-            std::fs::write(&path, &applied.text).map_err(|e| {
+            rewrite(&path, Some(&source), &applied.text).map_err(|e| {
                 SurfaceError::new(
                     ErrorCode::Internal,
                     format!("`{}` cannot be written: {e}", project.display(&path)),

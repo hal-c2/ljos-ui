@@ -14,7 +14,7 @@
 //! |---|---|
 //! | 0 | Every file is laid out (or was, or `--diff` showed what would change). |
 //! | 1 | `--check` found a file that is not laid out. |
-//! | 2 | A file does not parse or could not be read; the others were still handled. |
+//! | 2 | A file does not parse, could not be read or written, or was changed after it was read, which it is left with; the others were still handled. |
 
 use std::{
     io::Read as _,
@@ -22,6 +22,7 @@ use std::{
 };
 
 use clap::Args;
+use ljos_compiler::staged::rewrite;
 
 use crate::stdout::{out, outln};
 use crate::walk::files_below;
@@ -170,7 +171,7 @@ impl Fmt {
             out!("{}", ljos_fmt::unified_diff(&name, &source, &formatted));
         } else if self.check {
             outln!("would format {name}");
-        } else if let Err(e) = std::fs::write(path, &formatted) {
+        } else if let Err(e) = rewrite(path, Some(&source), &formatted) {
             eprintln!("{name}: error: {e}");
             tally.failed += 1;
             return;

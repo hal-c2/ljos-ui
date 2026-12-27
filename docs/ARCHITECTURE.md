@@ -1564,7 +1564,8 @@ Ljós file says what it means.
 - **Extraction.** `ljos i18n extract <dir> -o is.po` writes the messages of `t` and its family to PO
   (`.pot`: a template, with no translations), keeping translations and keeping a translated message
   that left the sources as obsolete; `-o app_is.ts` writes `qsTr` and its family to `.ts` as
-  before, honouring the `//:` `//~` `//=` comments. `--check` mode runs in CI.
+  before, honouring the `//:` `//~` `//=` comments. `--check` mode runs in CI. A catalogue
+  saved while the command runs keeps what was saved: the command says so and fails (§19.3).
   - For PO it reads every QML file below `<dir>` that sees `Ljos.Core`, by importing it or by the
     prelude of a `.ljos` file (`Summary::sees`, which the compiler, `catalogue-lacks` and a shaken
     build ask too), and every `.ts`/`.lts` module that imports the macros from `@ljos/core` (a `.ts`
@@ -1863,7 +1864,7 @@ Static resources carry long `ttlMs` values.
 - `localise`;
 - `write-feature`.
 
-**As built (M1).** `qml_format` answers a unified diff and writes only with the `fs` capability; the formatter is the tool crate `ljos_fmt` (it depends on `ljos_syntax`, with `oxc_parser` and `oxc_span` for the check that a module's layout keeps its meaning, lays out the QML structure, indents the code of `.ljos` files and typed modules by how it nests and copies the code of `.qml` files and every comment as written, is idempotent, and is also `ljos fmt [--check] [--diff]`). `binding_tier_explain` reports the compiler's own classification and a rewrite when one lowers the tier. `docs_search` is BM25 over `docs/`, `features/README.md` and the ledger notes, with research reports weighted below the rest because this document wins over them; it passes on links to Qt's documentation and never to Qt's source. `features_list` reads the ledger, and `features_run` (capability `run`) starts a job on the Ljós backend that `run_status` and `run_cancel` follow. `ljos://features/steps` is generated from `ljos_bdd`, which is why the authoring crate depends on it. `qml_lint` and `ljos check` share one table of accessibility lints. Each prompt is tested to name only tools that exist.
+**As built (M1).** `qml_format` answers a unified diff and writes only with the `fs` capability; the formatter is the tool crate `ljos_fmt` (it depends on `ljos_syntax`, with `oxc_parser` and `oxc_span` for the check that a module's layout keeps its meaning, lays out the QML structure, indents the code of `.ljos` files and typed modules by how it nests and copies the code of `.qml` files and every comment as written, is idempotent, and is also `ljos fmt [--check] [--diff]`). What reads a file of the user's and writes it back (`qml_format`, `qml_edit_apply`, `ljos fmt`, `ljos i18n extract`, the renames, `ljos migrate --write`) goes through `ljos_compiler::staged`: the new text is written beside the file and takes its place only while the file still holds the text that was read, so an edit saved meanwhile stays and the command says to run it again. `binding_tier_explain` reports the compiler's own classification and a rewrite when one lowers the tier. `docs_search` is BM25 over `docs/`, `features/README.md` and the ledger notes, with research reports weighted below the rest because this document wins over them; it passes on links to Qt's documentation and never to Qt's source. `features_list` reads the ledger, and `features_run` (capability `run`) starts a job on the Ljós backend that `run_status` and `run_cancel` follow. `ljos://features/steps` is generated from `ljos_bdd`, which is why the authoring crate depends on it. `qml_lint` and `ljos check` share one table of accessibility lints. Each prompt is tested to name only tools that exist.
 
 ### 19.4 Live inspector
 
