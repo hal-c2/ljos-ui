@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use ljos_drive::{Advance, DriveError, DriveState, Settling, WorkerTime};
 use ljos_engine::{Engine, EngineError, LogEntry, LogLevel, ObjectId, Value};
@@ -228,6 +228,14 @@ impl Host {
         }
     }
 
+    /// [`settle`](Self::settle), if there is something to settle.
+    fn settle_work(&self, engine: &Engine) -> Result<(), EngineError> {
+        if self.with_rig(|rig| ljos_drive::has_work(engine, &rig.scene))? {
+            self.settle(engine)?;
+        }
+        Ok(())
+    }
+
     /// How many frames have shown something new so far.
     pub(crate) fn frames(&self) -> Result<u64, EngineError> {
         self.with_rig(|rig| rig.drive.shown)
@@ -262,7 +270,9 @@ impl Host {
     /// A Worker's thread runs on the machine's time, not the
     /// application's. So the clock stands still while one has something to
     /// answer, for as long as the whole wait at most, and before every
-    /// stop: a timer may have sent it something at the last one.
+    /// stop: a timer may have sent it something at the last one. A server
+    /// does too, and may speak at any moment: with a connection open the
+    /// clock keeps to the machine's time.
     fn advance_while(
         &self,
         engine: &Engine,
@@ -271,7 +281,6 @@ impl Host {
     ) -> Result<bool, EngineError> {
         let clock = self.clock()?;
         let mut advance = Advance::new(&*clock, ms).map_err(drive_error)?;
-        let (started, most) = (Instant::now(), Duration::from_millis(ms));
         // Told of the wait once it is over: what `done` checks as it runs is
         // no check after it.
         let mut outrun = None;
@@ -281,10 +290,13 @@ impl Host {
         loop {
             let wake = self.with_rig(|rig| rig.drive.wake)?;
             if advance.next(engine, wake, None).is_some() {
-                let left = most.saturating_sub(started.elapsed());
-                let ran = self.let_workers_run(engine, left, done)?;
+                let ran = self.let_workers_run(engine, advance.real_time_left(), done)?;
                 outrun = (ran == WorkerTime::StillAtWork).then_some(ms);
                 if ran == WorkerTime::Done {
+                    return Ok(true);
+                }
+                let next = |wake| advance.next(engine, wake, None);
+                if self.let_live_sources_run(engine, &next, done)? {
                     return Ok(true);
                 }
             }
@@ -321,9 +333,35 @@ impl Host {
         done: &mut dyn FnMut() -> Result<bool, EngineError>,
     ) -> Result<WorkerTime, EngineError> {
         ljos_drive::let_workers_run(engine, budget, || {
-            self.settle(engine)?;
+            self.settle_work(engine)?;
             done()
         })
+    }
+
+    /// Gives the application's live sources (a server's connection) the
+    /// real time until what `next` says is due, given the scene's wake, or
+    /// until `done` holds with what they said shown. Whether it does.
+    /// `next` is asked again after each delivery, which may have started a
+    /// timer. A scene without a live source is left as it is.
+    fn let_live_sources_run(
+        &self,
+        engine: &Engine,
+        next: &dyn Fn(Option<Time>) -> Option<Time>,
+        done: &mut dyn FnMut() -> Result<bool, EngineError>,
+    ) -> Result<bool, EngineError> {
+        let ran = ljos_drive::let_live_sources_run(engine, self.clock()?.now(), || {
+            self.settle_work(engine)?;
+            if done()? {
+                return Ok(None);
+            }
+            self.with_rig(|rig| rig.drive.wake).map(next)
+        })?;
+        if !ran {
+            return Ok(false);
+        }
+        // The last source to close ends it without asking.
+        self.settle_work(engine)?;
+        done()
     }
 
     // ----------------------------------------------------------- report
@@ -644,8 +682,9 @@ impl Host {
     /// Lets the application's time pass up to the next thing that is due:
     /// a timer, a frame of an animation. The Workers are given the real
     /// time until then first, `most` when nothing is due and never more
-    /// than `for_workers`, what is left to them of the whole wait. `done`
-    /// may come to hold with what they say.
+    /// than `for_workers`, what is left to them of the whole wait. So is a
+    /// server the application has a connection open to. `done` may come to
+    /// hold with what they say.
     pub(crate) fn advance_to_next(
         &self,
         engine: &Engine,
@@ -663,6 +702,14 @@ impl Host {
             return Ok(Next::Came { working: false });
         }
         let working = ran == WorkerTime::StillAtWork;
+        let end = clock.now() + most;
+        let next = |wake: Option<Time>| {
+            let due = engine.next_timer_deadline().into_iter().chain(wake).min();
+            Some(due.map_or(end, |due| due.min(end)))
+        };
+        if self.let_live_sources_run(engine, &next, done)? {
+            return Ok(Next::Came { working });
+        }
         let Some(next) = self.next_due(engine)? else {
             return Ok(Next::Nothing { working });
         };

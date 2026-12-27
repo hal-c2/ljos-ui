@@ -153,10 +153,12 @@ pub use worker::Worker;
 pub use worker_script::{
     WorkerInfo, WorkerScript, has_workers, let_workers_run, let_workers_run_until, panic_worker,
     recorded_workers, running_workers, set_retiring_grace, set_worker_time_limit,
-    set_workers_profiled, workers,
+    set_workers_profiled, workers, workers_at_rest,
 };
 #[cfg(not(feature = "worker"))]
-pub use workers_left_out::{has_workers, let_workers_run, let_workers_run_until, running_workers};
+pub use workers_left_out::{
+    has_workers, let_workers_run, let_workers_run_until, running_workers, workers_at_rest,
+};
 
 /// Registers `QtQuick.Dialogs`, `QtCore`, `Ljos.Platform`, `QtSensors`, `QtNetwork`'s
 /// `NetworkInformation`, `QtQml`'s `WorkerScript`, `Ljos.Core`'s `Worker`, `Qt.platform`,

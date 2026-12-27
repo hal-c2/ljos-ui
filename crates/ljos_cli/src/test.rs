@@ -268,8 +268,7 @@ impl Suite {
         };
 
         let mut files = HashMap::new();
-        // Each with where its error is: the file, or a module it reaches.
-        let mut broken: BTreeMap<String, (Option<String>, Diagnostic)> = BTreeMap::new();
+        let mut broken: BTreeMap<String, Broken> = BTreeMap::new();
         // What each test file imports, also of one that has a mistake: a
         // module that is not there is the first thing wrong with it.
         let mut modules: HashMap<String, Vec<String>> = HashMap::new();
@@ -293,19 +292,23 @@ impl Suite {
         let source = Files(Rc::new(FileMap {
             root: root.clone(),
             files,
+            failures: broken
+                .iter()
+                .map(|(key, b)| (key.clone(), (project.dialect(key), b.why.clone())))
+                .collect(),
         }));
         // Where each broken file is, read before the project is shared.
         let places: HashMap<&String, PathBuf> = broken
             .iter()
-            .map(|(key, (module, _))| {
-                let place = match module {
+            .map(|(key, broken)| {
+                let place = match &broken.module {
                     None => path_of(root, key, project.dialect(key)),
                     Some(module) => root.join(module),
                 };
                 (key, place)
             })
             .collect();
-        for (key, (_, diagnostic)) in &broken {
+        for (key, Broken { diagnostic, .. }) in &broken {
             // One of a test file is a failed test in the report.
             if !tests.contains(key) {
                 eprintln!("{}:{diagnostic}", places[key].display());
@@ -343,7 +346,7 @@ impl Suite {
                 );
                 continue;
             }
-            if let Some((_, diagnostic)) = broken.get(key) {
+            if let Some(Broken { diagnostic, .. }) = broken.get(key) {
                 let file = places[key].to_string_lossy().into_owned();
                 session.compile_failure(
                     stem,
@@ -359,7 +362,7 @@ impl Suite {
 
         let why: BTreeMap<String, String> = broken
             .iter()
-            .map(|(key, (_, diagnostic))| (key.clone(), diagnostic.message.clone()))
+            .map(|(key, broken)| (key.clone(), broken.diagnostic.message.clone()))
             .collect();
         let host: Rc<RefCell<dyn TestHost>> = Rc::new(RefCell::new(script::Host::new(
             root.clone(),
@@ -406,14 +409,22 @@ fn runtime_modules(file: &CompiledFile) -> Vec<String> {
         .collect()
 }
 
+/// A file that does not compile.
+struct Broken {
+    /// The module its error is in, if that is not the file itself.
+    module: Option<String>,
+    /// The first error.
+    diagnostic: Diagnostic,
+    /// What the engine says after the file's address when something needs it.
+    why: String,
+}
+
 /// The compiled file, or the first thing that was wrong with it. A file
 /// with a mistake is not loaded in part: Qt loads none of it either.
 ///
 /// The error is the file's own (`None`), or that of a module it reaches,
 /// with the module's key: a file whose module has an error does not run.
-fn compiled(
-    result: Result<Compiled, Vec<Diagnostic>>,
-) -> Result<CompiledFile, (Option<String>, Diagnostic)> {
+fn compiled(result: Result<Compiled, Vec<Diagnostic>>) -> Result<CompiledFile, Broken> {
     let first_error = |diagnostics: &[Diagnostic]| {
         diagnostics
             .iter()
@@ -428,12 +439,17 @@ fn compiled(
                 .map(|(module, d)| (module.map(str::to_owned), d.clone()));
             match error {
                 None => Ok(compiled.file),
-                Some(error) => Err(error),
+                Some((module, diagnostic)) => Err(Broken {
+                    why: compiled.failure_reason(),
+                    module,
+                    diagnostic,
+                }),
             }
         }
-        Err(diagnostics) => Err((
-            None,
-            first_error(&diagnostics).unwrap_or_else(|| {
+        Err(diagnostics) => Err(Broken {
+            why: ljos_compiler::failure_reason(&diagnostics),
+            module: None,
+            diagnostic: first_error(&diagnostics).unwrap_or_else(|| {
                 // Only a file the parser gave up on fails without saying why.
                 Diagnostic::error(
                     ljos_compiler::Code::Syntax,
@@ -441,7 +457,7 @@ fn compiled(
                     ljos_ir::SourceSpan::default(),
                 )
             }),
-        )),
+        }),
     }
 }
 
@@ -784,20 +800,29 @@ struct Files(Rc<FileMap>);
 struct FileMap {
     root: PathBuf,
     files: HashMap<String, Arc<CompiledFile>>,
+    /// The files that do not compile, each with its dialect and why.
+    failures: HashMap<String, (ljos_ir::Dialect, String)>,
 }
 
 impl Files {
     fn dialect(&self, key: &str) -> ljos_ir::Dialect {
-        self.0
-            .files
-            .get(key)
-            .map_or(ljos_ir::Dialect::Qml, |f| f.dialect)
+        let FileMap {
+            files, failures, ..
+        } = &*self.0;
+        let compiled = files.get(key).map(|f| f.dialect);
+        compiled
+            .or_else(|| failures.get(key).map(|(dialect, _)| *dialect))
+            .unwrap_or(ljos_ir::Dialect::Qml)
     }
 }
 
 impl ComponentSource for Files {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
         self.0.files.get(key).cloned()
+    }
+
+    fn failure(&self, key: &str) -> Option<String> {
+        self.0.failures.get(key).map(|(_, why)| why.clone())
     }
 
     /// The file itself, so that a message names what an editor can open.
@@ -878,6 +903,7 @@ mod tests {
         let files = Files(Rc::new(FileMap {
             root: PathBuf::from("/work/suite"),
             files: HashMap::new(),
+            failures: HashMap::new(),
         }));
         assert_eq!(files.url("deep/tst_a"), "file:///work/suite/deep/tst_a.qml");
         assert_eq!(files.key("file:///work/suite/deep/tst_a.qml"), "deep/tst_a");

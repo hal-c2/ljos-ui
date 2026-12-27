@@ -103,6 +103,36 @@ Feature: Test files, test cases and what they import
         Totals: 0 passed, 1 failed, 0 skipped
         """
 
+    @ljos-only
+    Scenario Outline: A test of a <file> that does not compile is told where the mistake is
+      Given the file "<file>":
+        """<language>
+        <import>
+
+        Item {
+          property int n:
+        }
+        """
+      And the file "tst_near.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        Item { Twice { id: t } TestCase { name: "Near"; function test_it() { verify(t) } } }
+        """
+      When the tests are run
+      Then the test report is:
+        """
+        FAIL!  : tst_near::compile() Unexpected token
+           Loc: [<file>(5)]
+        Totals: 0 passed, 1 failed, 0 skipped
+        """
+      And the test run exits with status 1
+
+      Examples:
+        | file       | language | import         |
+        | Twice.qml  | qml      | import QtQuick |
+        | Twice.ljos | ljos     | import Ljos    |
+
   Rule: The test cases of a file run when they are ready, the last one first
 
     @qt-parity
@@ -873,6 +903,98 @@ Feature: Test files, test cases and what they import
       Then the test report has the lines:
         """
         PASS   : Fetch::test_fetch()
+        """
+
+    # A server answers on the machine's time and a test's clock does not run on it, so a wait
+    # with a connection open is given as much of the machine's, and ends once what it waits
+    # for holds (#2037). A hundred echoes are more than arrive while no time is given.
+    @qt-parity
+    Scenario Outline: <wait> sees what a server says on an open connection
+      Given the file "tst_socket.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        import QtWebSockets
+        Item {
+          id: root
+          property int echoes: 0
+          WebSocket {
+            url: "$WS_SERVER/echo"; active: true
+            onStatusChanged: if (status === WebSocket.Open) sendTextMessage("ping")
+            onTextMessageReceived: (message) => { if (++root.echoes < 100) sendTextMessage(message) }
+          }
+          TestCase {
+            name: "Socket"
+            function test_it() { <wait>; compare(root.echoes, 100) }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Socket::test_it()
+        """
+
+      Examples:
+        | wait                                 |
+        | tryCompare(root, "echoes", 100)      |
+        | tryVerify(() => root.echoes === 100) |
+        | wait(3000)                           |
+
+    @qt-parity
+    Scenario: A test case whose "when" a server brings about is run
+      Given the file "tst_when.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        import QtWebSockets
+        Item {
+          id: root
+          property int echoes: 0
+          WebSocket {
+            url: "$WS_SERVER/echo"; active: true
+            onStatusChanged: if (status === WebSocket.Open) sendTextMessage("ping")
+            onTextMessageReceived: (message) => { if (++root.echoes < 100) sendTextMessage(message) }
+          }
+          TestCase { name: "When"; when: root.echoes === 100; function test_it() { compare(root.echoes, 100) } }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : When::test_it()
+        """
+
+    # The wait is a minute long; the scenario would not live through it.
+    @ljos-only
+    Scenario: A wait with a connection open ends once what it waits for holds
+      Given the file "tst_soon.qml":
+        """qml
+        import QtQuick
+        import QtTest
+        import QtWebSockets
+        Item {
+          id: root
+          property int echoes: 0
+          WebSocket {
+            url: "$WS_SERVER/echo"; active: true
+            onStatusChanged: if (status === WebSocket.Open) sendTextMessage("ping")
+            onTextMessageReceived: (message) => { if (++root.echoes < 100) sendTextMessage(message) }
+          }
+          TestCase {
+            name: "Soon"
+            function test_it() {
+              const from = Date.now()
+              tryCompare(root, "echoes", 100, 60000)
+              verify(Date.now() - from < 30000, "it ended early")
+            }
+          }
+        }
+        """
+      When the tests are run
+      Then the test report has the lines:
+        """
+        PASS   : Soon::test_it()
         """
 
   Rule: The results can be read by a program

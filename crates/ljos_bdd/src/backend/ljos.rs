@@ -1323,17 +1323,17 @@ impl Live {
         // settle here would make a frame with nothing new, and take back
         // the next frame a held press asked for.
         self.drive(|d| d.finish_promised())?;
-        self.drive(|d| d.let_workers_run(ms))?;
         loop {
-            self.rest_after_grace(advance.end());
-            let due = self.reload_due();
-            // A server answers on the wall clock: it is given the time
-            // before each stop, so what the application sent at one timer
-            // can be answered before the next fires.
+            // A worker and a server answer on the wall clock: they are given
+            // the time before each stop, so what the application sent at one
+            // timer can be answered before the next fires.
             // Not past the point where it gives up below, which waits for
             // the wait to end.
             let give_up = crate::watchdog::time_left()
                 .map(|left| std::time::Instant::now() + left.saturating_sub(TIME_PASSING_GIVES_UP));
+            self.drive(|d| d.let_workers_run(&advance, give_up))?;
+            self.rest_after_grace(advance.end());
+            let due = self.reload_due();
             if !self.drive(|d| d.let_live_sources_run(&advance, due, give_up))? {
                 let passed = self.clock.now() - from;
                 return Err(failed(slow_time(ms, passed, started.elapsed(), stops)));

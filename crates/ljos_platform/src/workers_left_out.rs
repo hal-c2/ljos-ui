@@ -46,6 +46,11 @@ pub fn running_workers(_engine: &Engine) -> usize {
     0
 }
 
+/// Whether every worker has answered: there are none that could not have.
+pub fn workers_at_rest(_engine: &Engine) -> bool {
+    true
+}
+
 /// Lets `engine`'s workers run for up to `budget`: there are none to wait
 /// on, so every one has answered.
 pub fn let_workers_run(_engine: &Engine, _budget: Duration) -> bool {
