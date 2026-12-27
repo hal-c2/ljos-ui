@@ -2405,8 +2405,8 @@ impl<'s> Pass<'s> {
             if let Some(look) = self.look_of(attached) {
                 return self.look_attached(look, binding, scope, root);
             }
-            self.scope.attached_layout(first, at)?;
-            if let Some(new) = self.scope.renamed_type(first)
+            let paged = self.scope.attached_layout(first, at)?;
+            if let Some(new) = paged.or_else(|| self.scope.renamed_type(first))
                 && let Some(range) = part_range(self.source, name, 0)
             {
                 self.change(range, new);
@@ -4505,16 +4505,37 @@ impl<'a> Visit<'a> for Script<'_, '_> {
         // An attached object read off an item: `item.Drag.active`. Of
         // anything else the name is a key of its own (`config.Drag`), and a
         // type that attaches nothing is never read off an object.
-        if name.starts_with(|c: char| c.is_ascii_uppercase())
-            && let Some(new) = self.pass.scope.renamed_type(name)
-            && self
+        let attaches = |of: Qt| {
+            let ty = self.pass.scope.modules.qt_type(&[of], name);
+            ty.is_some_and(|ty| ty.attached().is_some())
+        };
+        let renamed = if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            None
+        } else if self
+            .pass
+            .scope
+            .modules
+            .quick()
+            .type_named(name)
+            .is_some_and(|ty| ty.attached().is_some())
+        {
+            self.pass.scope.renamed_type(name)
+        } else if attaches(Qt::Layouts) {
+            match self
                 .pass
                 .scope
-                .modules
-                .quick()
-                .type_named(name)
-                .is_some_and(|ty| ty.attached().is_some())
-        {
+                .attached_layout(name, it.property.span.start as usize)
+            {
+                Ok(new) => new,
+                Err(kept) => {
+                    self.keep(kept.cause, it.property.span.start);
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        if let Some(new) = renamed {
             let on = match self.ty(&it.object) {
                 // The program's type attaches what the toolkit type it is
                 // built on does.
@@ -4678,11 +4699,23 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 && let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0)
             {
                 self.keep(kept.cause, it.span.start);
-            } else if name == "GridLayout" {
+            } else if matches!(name, "GridLayout" | "StackLayout") {
                 match self.pass.scope.of_layouts(name, it.span.start as usize) {
                     // Its enumerations: `GridLayout.TopToBottom` is `Grid`'s.
+                    // Or what it attaches: `StackLayout.index` is `Pages`'s.
                     Ok(true) => {
-                        if let Some(new) = rules::layout::new_name(name) {
+                        if let Err(kept) = self.pass.named_type(name, it.span.start as usize, 0) {
+                            self.keep(kept.cause, it.span.start);
+                        } else if let Some(new) = rules::layout::new_name(name) {
+                            if self.own.binds(new, it.span.start) {
+                                self.keep(
+                                    Cause::NameTaken {
+                                        name: new.to_owned(),
+                                        by: Taker::Local,
+                                    },
+                                    it.span.start,
+                                );
+                            }
                             self.pass
                                 .change(it.span.start as usize..it.span.end as usize, new);
                         }

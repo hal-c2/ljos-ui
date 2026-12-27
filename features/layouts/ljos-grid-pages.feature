@@ -608,18 +608,28 @@ Feature: GridLayout lowers to Grid, and StackLayout to Pages
         | Column       | Column |
 
     @ljos-only @headless
-    Scenario: A StackLayout whose attached properties a child reads is kept
+    Scenario: What a StackLayout attaches to its pages is read as Pages'
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Layouts
         StackLayout {
-          Rectangle { color: StackLayout.isCurrentItem ? "red" : "blue" }
+          currentIndex: 1
+          Item { id: first }
+          Item {
+            StackLayout.onIsCurrentItemChanged: console.log("current", StackLayout.isCurrentItem)
+            Component.onCompleted: {
+              console.log(StackLayout.index, StackLayout.isCurrentItem, first.StackLayout.isCurrentItem)
+              parent.currentIndex = 0
+              Qt.quit()
+            }
+          }
         }
         """
-      When the author runs "ljos migrate ."
-      Then the command prints:
-        """
-        kept ./Main.qml:4:22: `StackLayout`'s attached properties are not in Ljos.Layout yet
-        1 files, 0 lowered, 1 kept
-        """
+      When the author runs "ljos migrate --write ."
+      And the author runs "ljos run Main.ljos --headless"
+      Then the file "Main.ljos" mentions "Pages.onIsCurrentItemChanged"
+      And the file "Main.ljos" mentions "first.Pages.isCurrentItem"
+      And the command exits with status 0
+      And the command's output mentions "1 true false"
+      And the command's output mentions "current false"

@@ -1863,10 +1863,6 @@ const NOT_YET: &[(&str, &str)] = &[
         "QtQuick.Easing",
         "a singleton to Qt; here a type that only holds the enum, which is all a file reads of it",
     ),
-    (
-        "QtQuick.Layouts.StackLayout",
-        "does not attach `index`, `isCurrentItem` and `layout` yet",
-    ),
     // A gesture is a Controller here (DIALECT §4.20), whose default property
     // holds the Controllers that act on it as their host; Qt's handlers
     // have none.
