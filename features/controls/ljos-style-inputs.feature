@@ -35,14 +35,23 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
         import Ljos.Core
         import Ljos.Controls
         Item {
-          width: 480; height: 320
+          objectName: "root"; width: 480; height: 320
+          property string buttons: ""
+          function look() {
+            // By what they stand for: which comes first is the platform's.
+            for (const which of [Dialog.Ok, Dialog.Cancel]) {
+              match (dialog.standardButton(which)) {
+                when { let text, primary: true }: buttons += `${text} filled;`;
+                when { let text }: buttons += `${text};`;
+                default: buttons += "none;";
+              }
+            }
+          }
           Component.onCompleted: { Theme.canvas = "#ffffff"; Theme.text = "#000000"; Theme.accent = "#0066cc" }
           Dialog {
-            id: dialog
-            objectName: "dialog"
+            id: dialog; objectName: "dialog"
             title: "Delete the draft?"
-            modal: true
-            standardButtons: Dialog.Ok | Dialog.Cancel
+            modal: true; standardButtons: Dialog.Ok | Dialog.Cancel
             Label { text: "It cannot be brought back." }
           }
           Button { objectName: "ask"; text: "Ask"; onClicked: dialog.open() }
@@ -60,10 +69,8 @@ Feature: Ljós's own style: dialogs, text areas, rows, choices and the buttons o
     Scenario: The button that accepts it is filled and the other is not
       When the user clicks the "button" "Ask"
       And 200 milliseconds pass
-      Then the property "footer.contentChildren.0.text" of "dialog" is "OK"
-      And the property "footer.contentChildren.0.primary" of "dialog" is true
-      And the property "footer.contentChildren.1.text" of "dialog" is "Cancel"
-      And the property "footer.contentChildren.1.primary" of "dialog" is false
+      And the method "look" of "root" is called
+      Then the property "buttons" of "root" is "OK filled;Cancel;"
 
     Scenario: Escape closes it
       When the user clicks the "button" "Ask"
