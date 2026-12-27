@@ -1463,6 +1463,19 @@ impl<V: Clone + 'static> Graph<V> {
         Ok(())
     }
 
+    /// Freezes `scope` as [`Graph::set_frozen`] does, but at once: also the
+    /// effects the open batch has queued are parked. For what is left half
+    /// made between two batches, where nothing in it is to run before the
+    /// rest is there.
+    pub fn freeze_at_once(&self, scope: ScopeId) -> Result<(), ReactiveError> {
+        let mut g = self.inner.borrow_mut();
+        let s = g.scopes.get_mut(scope);
+        s.ok_or(ReactiveError::DeadScope(scope))?.frozen_self = true;
+        g.freeze_later.retain(|s| *s != scope);
+        g.refreeze(scope);
+        Ok(())
+    }
+
     /// Freezes the scopes `set_frozen` put off, now that nothing runs.
     fn freeze_waiting(&self) {
         let mut g = self.inner.borrow_mut();
@@ -1963,6 +1976,35 @@ impl<V: Clone + 'static> Graph<V> {
         )
     }
 
+    /// [`Graph::watch_ahead`] of a property that is still being set up: a
+    /// binding on it that has yet to run is not run here, and `handler` is
+    /// told of the value it gives, if that is another than the property
+    /// has now. `watch_ahead` runs it at once, and so tells nobody of its
+    /// first value.
+    ///
+    /// With no batch open the binding, and `handler` after it, run before
+    /// this returns.
+    pub fn watch_ahead_unrun(
+        &self,
+        scope: ScopeId,
+        target: NodeId,
+        mut handler: impl FnMut(&Graph<V>, &V) + 'static,
+    ) -> Result<NodeId, ReactiveError> {
+        let f: EffectFn<V> = Box::new(move |g: &Graph<V>| g.watched_ahead(target, &mut handler));
+        if !self.binding_due(target) {
+            return self.watch_with(scope, target, f, false);
+        }
+        let n = {
+            let mut g = self.inner.borrow_mut();
+            let n = g.link_watch(scope, target, f, false, NodeState::Check)?;
+            let i = &mut *g;
+            enqueue(&mut i.queues, n, &mut i.nodes[n]);
+            n
+        };
+        self.flush_if_idle();
+        Ok(n)
+    }
+
     #[inline(never)]
     fn watched_ahead(&self, target: NodeId, handler: &mut dyn FnMut(&Graph<V>, &V)) {
         let Some(v) = self.try_get(target) else {
@@ -2007,22 +2049,7 @@ impl<V: Clone + 'static> Graph<V> {
         // would stop at the already-dirty target and never reach us.
         self.try_get_untracked(target)?;
         let mut g = self.inner.borrow_mut();
-        let n = g.insert_node(scope, Kind::Effect(Some(f)), None, NodeState::Clean)?;
-        let i = &mut *g;
-        let h = i.nodes[target].height;
-        // `n` is new, so the target is its only source: index 0.
-        room::push_small(&mut i.nodes[target].observers, Edge { node: n, back: 0 });
-        let at = i.nodes[target].observers.len() as u32 - 1;
-        let node = &mut i.nodes[n];
-        node.sources.push(Edge {
-            node: target,
-            back: at,
-        });
-        node.height = (h & !BEHIND) + 1;
-        if behind {
-            node.height |= BEHIND;
-        }
-        Ok(n)
+        g.link_watch(scope, target, f, behind, NodeState::Clean)
     }
 
     /// An effect that is told of a change instead of running again. `run`
@@ -4421,7 +4448,7 @@ impl<V: Clone + 'static> Graph<V> {
     }
 
     /// Whether `n` is a property whose binding on top would run if read now.
-    fn binding_due(&self, n: NodeId) -> bool {
+    pub fn binding_due(&self, n: NodeId) -> bool {
         self.inner.borrow().nodes.get(n).is_some_and(|node| {
             matches!(node.state, NodeState::Dirty | NodeState::Check)
                 && matches!(&node.kind, Kind::Property(p) if p.is_bound())
@@ -5521,6 +5548,32 @@ impl<V: Clone + 'static> Inner<V> {
             }
         }
         level
+    }
+
+    /// A new effect that runs `f` when `target` changes, in `state`.
+    fn link_watch(
+        &mut self,
+        scope: ScopeId,
+        target: NodeId,
+        f: EffectFn<V>,
+        behind: bool,
+        state: NodeState,
+    ) -> Result<NodeId, ReactiveError> {
+        let n = self.insert_node(scope, Kind::Effect(Some(f)), None, state)?;
+        let h = self.nodes[target].height;
+        // `n` is new, so the target is its only source: index 0.
+        room::push_small(&mut self.nodes[target].observers, Edge { node: n, back: 0 });
+        let at = self.nodes[target].observers.len() as u32 - 1;
+        let node = &mut self.nodes[n];
+        node.sources.push(Edge {
+            node: target,
+            back: at,
+        });
+        node.height = (h & !BEHIND) + 1;
+        if behind {
+            node.height |= BEHIND;
+        }
+        Ok(n)
     }
 
     /// Pops the next runnable root, parking frozen ones and enforcing the

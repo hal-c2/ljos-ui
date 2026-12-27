@@ -1,7 +1,8 @@
-//! [`Graph::watch_ahead`]: a handler that runs before what depends on the
-//! property it watches, as a QML object's own `onXChanged` does in Qt.
+//! [`Graph::watch_ahead`] and [`Graph::watch_ahead_unrun`]: a handler that
+//! runs before what depends on the property it watches, as a QML object's
+//! own `onXChanged` does in Qt.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use ljos_reactive::{Graph, WriteKind};
@@ -272,5 +273,114 @@ fn a_write_in_a_handler_ahead_runs_only_what_it_reached() {
     );
     assert_eq!(g.get(shown), 10);
     assert_eq!(g.get(twice), 2);
+    g.check_invariants().unwrap();
+}
+
+/// Two handlers of a property whose binding has yet to run, as the files
+/// an object is made by each have one: `watch_ahead` runs the binding, and
+/// then neither is told of its first value.
+#[test]
+fn handlers_ahead_unrun_are_told_of_a_bindings_first_value_in_order() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 5).unwrap();
+    let runs = Rc::new(Cell::new(0));
+    let b = g.property(r, 0).unwrap();
+    let seen = log();
+    g.batch(|| {
+        let ran = runs.clone();
+        g.bind(b, move |g| {
+            ran.set(ran.get() + 1);
+            g.get(a) * 2
+        })
+        .unwrap();
+        for who in 1..=3 {
+            let s = seen.clone();
+            g.watch_ahead_unrun(r, b, move |_, v| s.borrow_mut().push((who, *v)))
+                .unwrap();
+        }
+        assert_eq!(runs.get(), 0);
+        // What the object is given last is what the binding reads.
+        g.set(a, 6);
+    });
+    assert_eq!(*seen.borrow(), vec![(1, 12), (2, 12), (3, 12)]);
+    assert_eq!(runs.get(), 1);
+    seen.borrow_mut().clear();
+    g.set(a, 7);
+    assert_eq!(*seen.borrow(), vec![(1, 14), (2, 14), (3, 14)]);
+    g.check_invariants().unwrap();
+}
+
+#[test]
+fn a_handler_ahead_unrun_is_not_told_of_the_value_there_was() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 5).unwrap();
+    let b = g.property(r, 5).unwrap();
+    let plain = g.property(r, 3).unwrap();
+    let seen = log();
+    g.batch(|| {
+        g.bind(b, move |g| g.get(a)).unwrap();
+        for n in [b, plain] {
+            let s = seen.clone();
+            g.watch_ahead_unrun(r, n, move |_, v| s.borrow_mut().push((0, *v)))
+                .unwrap();
+        }
+    });
+    assert!(seen.borrow().is_empty());
+    g.set(a, 6);
+    g.set(plain, 4);
+    assert_eq!(*seen.borrow(), vec![(0, 6), (0, 4)]);
+    g.check_invariants().unwrap();
+}
+
+/// A binding that has run is one like any other.
+#[test]
+fn a_handler_ahead_unrun_of_a_binding_that_ran_hears_of_changes_only() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let a = g.property(r, 5).unwrap();
+    let b = g.binding(r, 0, move |g| g.get(a) * 2).unwrap();
+    assert_eq!(g.get(b), 10);
+    let seen = log();
+    let s = seen.clone();
+    g.watch_ahead_unrun(r, b, move |_, v| s.borrow_mut().push((0, *v)))
+        .unwrap();
+    assert!(seen.borrow().is_empty());
+    g.set(a, 6);
+    assert_eq!(*seen.borrow(), vec![(0, 12)]);
+}
+
+/// What is left half made between two batches: `set_frozen` lets the
+/// batch's own queue run, `freeze_at_once` keeps it for later.
+#[test]
+fn a_scope_frozen_at_once_keeps_what_the_batch_has_queued() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let half = g.create_scope(r).unwrap();
+    let a = g.property(r, 5).unwrap();
+    let b = g.property(half, 0).unwrap();
+    let seen = log();
+    g.batch(|| {
+        g.bind(b, move |g| g.get(a) * 2).unwrap();
+        for who in 1..=2 {
+            let s = seen.clone();
+            g.watch_ahead_unrun(half, b, move |_, v| s.borrow_mut().push((who, *v)))
+                .unwrap();
+        }
+        g.freeze_at_once(half).unwrap();
+    });
+    assert!(seen.borrow().is_empty());
+    // Outside goes on.
+    g.set(a, 6);
+    assert!(seen.borrow().is_empty());
+    g.batch(|| {
+        g.set_frozen(half, false).unwrap();
+        let s = seen.clone();
+        g.watch_ahead_unrun(half, b, move |_, v| s.borrow_mut().push((3, *v)))
+            .unwrap();
+        assert!(seen.borrow().is_empty());
+    });
+    assert_eq!(*seen.borrow(), vec![(1, 12), (2, 12), (3, 12)]);
     g.check_invariants().unwrap();
 }
