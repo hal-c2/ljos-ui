@@ -71,6 +71,20 @@ Feature: Reordering a list by dragging its delegates
     And the user releases the pointer at 100, 150
     Then the property "log" of "root" is "dropped on C|BCA|"
 
+  Scenario Outline: Any delegate moves to the one it is dropped on: <from> to <to>
+    When the user presses the pointer at 100, <from>
+    And the user moves the pointer to 100, <on>
+    And the user moves the pointer to 100, <over>
+    And the user moves the pointer to 100, <to>
+    And the user releases the pointer at 100, <to>
+    Then the property "log" of "root" is "<log>"
+
+    Examples:
+      | from | on  | over | to  | log               |
+      | 90   | 110 | 130  | 150 | dropped on C\|ACB\| |
+      | 150  | 130 | 90   | 30  | dropped on A\|CAB\| |
+      | 90   | 70  | 50   | 30  | dropped on A\|BAC\| |
+
   # An application works a binding out when something reads it; in the
   # sandbox the list is dragged as in one.
   @desktop

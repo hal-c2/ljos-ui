@@ -74,6 +74,7 @@ mod components;
 mod context;
 mod cx;
 mod delayed_errors;
+mod delegate_row;
 mod delegates;
 mod describe;
 #[cfg(feature = "js")]
@@ -220,6 +221,7 @@ pub use components::{ComponentKind, LoadedComponent};
 pub use context::Context;
 pub use cx::Cx;
 pub use delayed_errors::BindingLayer;
+pub use delegate_row::DelegateRow;
 pub use delegates::{DelegateHost, Delegates, RemovalOrder};
 pub use delegates::{Made, Urgency, ViewDelegates, ViewHost};
 pub use describe::{

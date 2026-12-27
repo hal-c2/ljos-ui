@@ -28,7 +28,7 @@ impl DelegateModelItems {
     fn groups(cx: &Cx, of: Value, key: f64) -> Value {
         item(cx.engine, &of).map_or_else(
             || Value::list(Vec::new()),
-            |s| s.place_of(key as u64).groups_value(),
+            |s| s.place_of(key as u64).unwrap_or_default().groups_value(),
         )
     }
 
@@ -41,7 +41,9 @@ impl DelegateModelItems {
 
     #[ljos(invokable)]
     fn unresolved(cx: &Cx, of: Value, key: f64) -> bool {
-        item(cx.engine, &of).is_some_and(|s| s.place_of(key as u64).unresolved)
+        item(cx.engine, &of)
+            .and_then(|s| s.place_of(key as u64))
+            .is_some_and(|p| p.unresolved)
     }
 
     #[ljos(invokable, name = "isIn")]

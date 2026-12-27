@@ -14,6 +14,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use crate::collections::HashMap;
+use crate::delegate_row::{DelegateRow, RowFollowers};
 use crate::engine::Engine;
 use crate::ids::ObjectId;
 use crate::model::ItemModel;
@@ -31,12 +32,19 @@ pub enum OutOfUse {
 
 /// The items out of use. Most applications have none, and then this is not
 /// made and every question is one look for it.
+///
+/// Who follows a delegate's row is kept with them: as rare, and the record
+/// every engine has does not grow for it.
 #[derive(Default)]
-pub(crate) struct OutOfUseItems(RefCell<HashMap<ObjectId, OutOfUse>>);
+pub(crate) struct OutOfUseItems {
+    items: RefCell<HashMap<ObjectId, OutOfUse>>,
+    pub(crate) rows: RowFollowers,
+}
 
 impl OutOfUseItems {
     pub(crate) fn forget(&self, gone: &[ObjectId]) {
-        let mut items = self.0.borrow_mut();
+        self.rows.forget(gone);
+        let mut items = self.items.borrow_mut();
         if items.is_empty() {
             return;
         }
@@ -53,6 +61,8 @@ pub(crate) trait RowsView {
     fn let_go_all(self: Rc<Self>, engine: &Engine);
     /// The view is in use again: it asks for the rows it was refused.
     fn back_in_use(self: Rc<Self>, engine: &Engine);
+    /// The row `object` is the delegate of here.
+    fn row_of(&self, engine: &Engine, object: ObjectId) -> Option<DelegateRow>;
 }
 
 /// A view that has a model: the model, and the view's delegates.
@@ -68,7 +78,7 @@ impl Engine {
     pub fn put_out_of_use(&self, item: ObjectId, until: OutOfUse) {
         if self.is_alive(item) {
             let items = self.inner.out_of_use.made();
-            items.0.borrow_mut().insert(item, until);
+            items.items.borrow_mut().insert(item, until);
         }
     }
 
@@ -76,7 +86,7 @@ impl Engine {
     /// refused. Nothing for an item that was in use.
     pub fn put_in_use(&self, item: ObjectId) {
         let items = self.inner.out_of_use.get();
-        if items.is_some_and(|i| i.0.borrow_mut().remove(&item).is_some()) {
+        if items.is_some_and(|i| i.items.borrow_mut().remove(&item).is_some()) {
             self.back_in_use(item);
         }
     }
@@ -104,7 +114,7 @@ impl Engine {
     /// another visual parent, or none.
     pub(crate) fn moved_out_of_use(&self, item: ObjectId, parent: Option<ObjectId>) {
         let items = self.inner.out_of_use.get();
-        let own = items.and_then(|i| i.0.borrow().get(&item).copied());
+        let own = items.and_then(|i| i.items.borrow().get(&item).copied());
         match (own, parent) {
             (Some(OutOfUse::UntilPlaced), Some(_)) => self.put_in_use(item),
             (Some(_), _) => {}
@@ -120,7 +130,7 @@ impl Engine {
         let Some(items) = self.inner.out_of_use.get() else {
             return false;
         };
-        let items = items.0.borrow();
+        let items = items.items.borrow();
         if items.is_empty() {
             return false;
         }
@@ -138,7 +148,7 @@ impl Engine {
     /// Those of `items` that are out of use.
     pub(crate) fn out_of_use_among(&self, items: &[ObjectId]) -> Vec<ObjectId> {
         let out = self.inner.out_of_use.get();
-        if out.is_none_or(|out| out.0.borrow().is_empty()) {
+        if out.is_none_or(|out| out.items.borrow().is_empty()) {
             return Vec::new();
         }
         let items = items.iter().copied();
@@ -177,7 +187,7 @@ impl Engine {
         }
     }
 
-    fn rows_view(&self, view: ObjectId) -> Option<Rc<dyn RowsView>> {
+    pub(crate) fn rows_view(&self, view: ObjectId) -> Option<Rc<dyn RowsView>> {
         self.inner.shown.0.borrow().get(&view)?.rows.upgrade()
     }
 }
