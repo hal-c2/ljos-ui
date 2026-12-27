@@ -641,7 +641,7 @@ impl Engine {
                     continue;
                 }
                 for name in &t.missing {
-                    self.in_place_missing(&inst, t.def, name);
+                    self.in_place_missing(&inst, id, t.def, name);
                 }
                 for name in &t.names {
                     if gives(t.def, name) {
@@ -1967,7 +1967,7 @@ impl Engine {
 
     /// Tells of the member `name` that `od` gives through a name its
     /// object has not, as a fresh load does.
-    fn in_place_missing(&self, inst: &Rc<Instance>, od: &ObjectDef, name: &str) {
+    fn in_place_missing(&self, inst: &Rc<Instance>, obj: ObjectId, od: &ObjectDef, name: &str) {
         let (path, leaf) = match name.rsplit_once('.') {
             Some((p, l)) => (p.split('.').map(ljos_ir::Text::from).collect(), l),
             None => (Vec::<ljos_ir::Text>::new(), name),
@@ -1982,7 +1982,7 @@ impl Engine {
                 None => return,
             },
         };
-        self.no_property(inst, at.line, at.column, &path, leaf);
+        self.not_given(inst, obj, at, &path, leaf);
     }
 
     /// An anchor to nothing leaves an item where the anchor last put it,

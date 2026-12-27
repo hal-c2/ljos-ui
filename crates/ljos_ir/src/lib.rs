@@ -863,7 +863,9 @@ pub struct PropertyBinding {
 /// `onClicked: ...`: run when the object emits `signal`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Handler {
-    /// `clicked` for `onClicked`.
+    /// `clicked` for `onClicked`. Of what is attached, dotted as the names
+    /// of its other members are: `vertical.positionChanged` for
+    /// `ScrollBar.vertical.onPositionChanged`.
     pub signal: Text,
     pub expr: ExprId,
     /// Where `onClicked` is written; a function `onClicked` of a

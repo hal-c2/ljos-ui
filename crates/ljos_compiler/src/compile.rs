@@ -1840,8 +1840,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         let name_span = self.span(name_span);
         // `onIcon:` sets a property named `onIcon` where the object has
         // one, as in Qt; it handles a signal only where it does not.
-        let signal = handled(&name)
-            .filter(|_| may_handle && self.member_type(owner, &slot, &name).is_none());
+        // What is attached is named with its whole path there, so its handler
+        // is the last of that: `vertical.onPositionChanged`.
+        let (through, last) = name.rsplit_once('.').unwrap_or(("", name.as_str()));
+        let signal = handled(last)
+            .filter(|_| may_handle && self.member_type(owner, &slot, &name).is_none())
+            .map(|signal| match through {
+                "" => signal,
+                _ => format!("{through}.{signal}"),
+            });
         let target = self.describe(owner, &slot, &name);
         match value {
             LjosBindingValue::Expression(_) | LjosBindingValue::Statement(_)
@@ -2270,6 +2277,12 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     return Some(Vec::new());
                 }
                 let refs: Vec<&str> = parts.iter().map(String::as_str).collect();
+                // Of what a property there holds: `vertical.positionChanged`.
+                if let Some((through, signal)) = signal.rsplit_once('.') {
+                    let through = through.split('.').chain([signal]);
+                    let path: Vec<&str> = refs.into_iter().chain(through).collect();
+                    return self.tree.signal_along(self.types, owner, &path, signal);
+                }
                 let found = self.types.find(&refs)?;
                 let attached = oracle.attached(self.types.base(&found.kind)?)?;
                 oracle.signal(attached, signal)

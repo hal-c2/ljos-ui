@@ -684,6 +684,11 @@ The rest is in `git log`.
   group (`anchors`, `border`) and an attached object give theirs. Before,
   they gave nothing, so code that copied `{ ...item }` got an empty object
   and now gets the members. Listing them reads none of them.
+- A handler of what an attached property holds runs:
+  `ScrollBar.vertical.onPositionChanged`, `ScrollBar.vertical { … }` and
+  `ToolTip.toolTip.onTextChanged` were told of as properties that do not
+  exist. A member given through a property that holds no object says
+  `Cannot set properties on view as it is null`, as Qt does. (#1966)
 - `Qt.isQtObject` is true for QML's own objects only, not for a script's
   object with a `destroy` of its own, and `anchors.toString()` names the
   group's type.

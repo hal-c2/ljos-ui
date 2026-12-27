@@ -191,12 +191,14 @@ fn type_name(ty: &TypeRef) -> String {
     }
 }
 
-/// `clicked` as the handler is written: `onClicked`.
+/// `clicked` as the handler is written: `onClicked`; and
+/// `vertical.positionChanged`, `vertical.onPositionChanged`.
 fn handler_name(signal: &str) -> String {
+    let (of, signal) = signal.split_at(signal.rfind('.').map_or(0, |dot| dot + 1));
     let mut chars = signal.chars();
     match chars.next() {
-        Some(first) => format!("on{}{}", first.to_uppercase(), chars.as_str()),
-        None => "on".to_owned(),
+        Some(first) => format!("{of}on{}{}", first.to_uppercase(), chars.as_str()),
+        None => format!("{of}on"),
     }
 }
 
@@ -1180,6 +1182,10 @@ mod tests {
     fn a_handler_is_named_as_it_is_written() {
         assert_eq!(handler_name("clicked"), "onClicked");
         assert_eq!(handler_name("textChanged"), "onTextChanged");
+        assert_eq!(
+            handler_name("vertical.positionChanged"),
+            "vertical.onPositionChanged"
+        );
     }
 
     #[test]
