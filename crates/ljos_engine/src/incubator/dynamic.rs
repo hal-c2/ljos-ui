@@ -289,7 +289,27 @@ impl Engine {
     /// The class of the type named `name`, as a script sees it printed.
     pub(crate) fn class_named(&self, name: &Atom) -> String {
         self.lookup_type_any(name)
+            .or_else(|| self.file_type_named(name))
             .map_or_else(|| name.to_string(), |meta| self.printed_class(&meta))
+    }
+
+    /// The type of the loaded file whose type is named `name`: of the
+    /// program's own files no module registers one. `None` too while no
+    /// object of it has been made. Of two such files, the first by key.
+    fn file_type_named(&self, name: &Atom) -> Option<MetaRef> {
+        let loader = self.inner.loader.borrow();
+        loader
+            .files
+            .values()
+            .chain(loader.qml_types.loaded())
+            .filter_map(|file| {
+                let root = file.find_component(None)?;
+                let metas = file.metas.borrow();
+                let meta = metas.get(&(root.0, 0)).filter(|m| m.name == *name)?;
+                Some((&file.key, meta.clone()))
+            })
+            .min_by(|a, b| a.0.cmp(b.0))
+            .map(|(_, meta)| meta)
     }
 
     /// An object declaration names a property its type does not have.

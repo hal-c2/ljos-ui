@@ -341,6 +341,22 @@ The rest is in `git log`.
 - `rect.border === rect.border`: a script gets one object for a grouped or an
   attached property at every read, so it works as a key of a `Map` or a
   `WeakMap`.
+- A grouped or an attached property is an object where one is asked for, as
+  on Qt: `Connections { target: rect.border }`, `property QtObject held:
+  item.anchors`, a list of objects, an animation's `target`, a `Binding`'s
+  and a `PropertyChanges`', the parent of `createObject`. `held ===
+  rect.border` is true, and `held` is null once the rectangle is gone. A
+  property of another class refuses it, and any object, by the names of both
+  classes (`Unable to assign QQuickPen to QQuickItem`), and a signal's
+  parameter of another class is null, with a warning.
+- A `string` takes the text of a `Date` or a `URL`, and a `url` takes a
+  `URL`, but no longer any object with a `href`. A `Date`, a `URL` and a
+  `RegExp` that a property refuses are named by class, as on Qt (`Cannot
+  assign QDateTime to QPointF`).
+- `createObject` and `incubateObject` convert an object given for a point, a
+  size, a colour, a font or another value (`{ at: { x: 1, y: 2 } }`), as an
+  assignment does; they refused every one. A quaternion is made of
+  `{ scalar, x, y, z }` wherever such an object is given for one.
 - Under `pragma ValueTypeBehavior: Addressable`, `"text" as int` and
   `Qt.point(1, 2) as size` make a value of the type or give null, with Qt's
   warning, and `v instanceof point` asks; under `Assertable` nothing is
@@ -445,6 +461,10 @@ The rest is in `git log`.
   (`sub.width`) and an alias of a member. A state that changes one member
   leaves the others alone too: they go on following what they are bound to,
   and keep what a script gives them.
+- A `Binding` whose `value` is `undefined` gives a `bool` false and a `real`
+  NaN, one whose `value` is null leaves an `int` as it is, and a `url` leaves a
+  `bool` or a `real`, as on Qt; a member (`font.bold`) converts as a whole
+  property does.
 - A value a state gives that the property cannot take (`PropertyChanges {
   target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
   became NaN. An object of a script's given to a point, a size, a rectangle

@@ -321,6 +321,37 @@ fn a_file_whose_scripts_name_the_value_types_is_kept() {
     }
 }
 
+/// The reason a kept file gives is its first, whether the value type its
+/// scripts name comes after another reason or before it.
+#[test]
+fn a_file_that_names_a_value_type_gives_its_first_reason() {
+    const NAMED: &str = "property var a: 1 as rect";
+    const LOADED: &str = "Loader { source: page + \".qml\" }";
+    let named = |source: &str| Kept {
+        cause: Cause::ValueTypeNamed {
+            name: "rect".to_owned(),
+        },
+        at: source.find("rect").unwrap(),
+    };
+    let loaded = |source: &str| Kept {
+        cause: Cause::Loader(crate::cause::Loader::SourceMade),
+        at: source.find("source:").unwrap(),
+    };
+    for members in [[LOADED, NAMED], [NAMED, LOADED]] {
+        let [one, other] = members;
+        let source = format!(
+            "pragma ValueTypeBehavior: Addressable\nimport QtQuick\nItem {{\n    property string page\n    {one}\n    {other}\n}}\n"
+        );
+        let mut both = vec![named(&source), loaded(&source)];
+        both.sort_by_key(|reason| reason.at);
+        assert_eq!(reasons(&source, None, &no_locals), both, "{source}");
+        let Outcome::Kept(kept) = lower_as(&source, "Main", &no_locals) else {
+            panic!("{source} is not kept");
+        };
+        assert_eq!(kept, both[0], "{source}");
+    }
+}
+
 /// The pragma alone keeps no file, nor does a name of a value type's that is
 /// not read as the type.
 #[test]

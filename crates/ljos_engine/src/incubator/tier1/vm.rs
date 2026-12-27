@@ -445,6 +445,8 @@ impl Run<'_> {
     fn read(&self, o: ObjectId, p: PropIndex) -> Option<Value> {
         match self.e.try_read(o, p) {
             Ok(Value::List(_)) if self.hands_on(o, p) => None,
+            // An alias of a group, which JavaScript has as an object.
+            Ok(v) if self.e.read_a_group(&v, o, p) => None,
             Ok(v) => {
                 self.doubles.note(&v);
                 Some(v)

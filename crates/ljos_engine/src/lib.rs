@@ -94,6 +94,8 @@ mod fault;
 mod followed_files;
 mod foreign;
 mod freeze;
+#[cfg(feature = "js")]
+mod group_objects;
 mod held_members;
 pub use held_members::HeldMember;
 mod hooks;

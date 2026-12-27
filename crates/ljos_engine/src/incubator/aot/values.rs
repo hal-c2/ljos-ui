@@ -416,6 +416,8 @@ impl<'f> Frame<'f> {
             {
                 Err(self.stop())
             }
+            // An alias of a group, which JavaScript has as an object.
+            Ok(v) if self.e.read_a_group(&v, o, p) => Err(self.stop()),
             Ok(v) => Ok(v),
             Err(EngineError::DeadObject(_)) => Ok(Value::Undefined),
             Err(_) => Err(self.stop()),

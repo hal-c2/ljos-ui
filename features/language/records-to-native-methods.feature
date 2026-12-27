@@ -54,6 +54,31 @@ Feature: A native method is given the fields of an object literal
         function send() { script.sendMessage({ list: [1, 2], rec: { a: [3] }, recs: [{ n: 1 }] }) }
       }
       """
+    And the file "Values.qml":
+      """qml
+      import QtQuick
+
+      Item {
+        id: root
+        objectName: "root"
+
+        Component {
+          id: values
+          Item {
+            objectName: "made"
+            property point at
+            property size area
+            property quaternion turn
+            property color tint
+            property font face
+            property string text: [at, area, turn, tint, face.family, face.pixelSize, face.bold].join(" ")
+          }
+        }
+
+        function create() { values.createObject(root, { at: { x: 1, y: 2 }, area: { width: 4 }, turn: { x: 1 }, tint: { r: 1 }, face: { family: "given", pixelSize: 7, bold: true } }) }
+        function incubate() { values.incubateObject(root, { at: { x: 1, y: 2 }, area: { width: 4 }, turn: { x: 1 }, tint: { r: 1 }, face: { family: "given", pixelSize: 7, bold: true } }, Qt.Synchronous) }
+      }
+      """
 
   @ljos-only
   Rule: Code compiled ahead of time calls it
@@ -77,6 +102,18 @@ Feature: A native method is given the fields of an object literal
         | push     | box8   | 8  |      |
         | pushMany | box10  | 10 |      |
         | replace  | box11  | 11 |      |
+
+    # Issue #2066.
+    Scenario Outline: The value types of the object that <method> makes are made of the fields
+      When "Values.qml" is loaded
+      And the method "<method>" of "root" is called
+      Then the property "text" of "made" is "QPointF(1, 2) QSizeF(4, -1) QQuaternion(1, 1, 0, 0) #ff0000 given 7 true"
+      And the file "Values.qml" ran compiled code
+
+      Examples:
+        | method   |
+        | create   |
+        | incubate |
 
     Scenario: A worker is sent the fields, and an array in them as an array
       When "Main.qml" is loaded
@@ -103,6 +140,17 @@ Feature: A native method is given the fields of an object literal
         | push     | box8   | 8  |      |
         | pushMany | box10  | 10 |      |
         | replace  | box11  | 11 |      |
+
+    # Issue #2066. The same on Qt 6.11.2 and 6.12.1.
+    Scenario Outline: The value types of the object that <method> makes are made of the fields
+      When "Values.qml" is loaded
+      And the method "<method>" of "root" is called
+      Then the property "text" of "made" is "QPointF(1, 2) QSizeF(4, -1) QQuaternion(1, 1, 0, 0) #ff0000 given 7 true"
+
+      Examples:
+        | method   |
+        | create   |
+        | incubate |
 
     Scenario: A worker is sent the fields, and an array in them as an array
       When "Main.qml" is loaded

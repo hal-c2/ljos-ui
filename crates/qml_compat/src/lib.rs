@@ -606,10 +606,18 @@ fn lower_parsed(
         mut reasons,
         fills,
     } = lower_parsed_once(source, parsed, stem, locals, named, every.is_some());
-    if let Some(named) = value_types::named(&parsed.document)
-        && let Outcome::Kept(kept) = std::mem::replace(&mut outcome, Outcome::Kept(named))
-    {
-        reasons.push(kept);
+    if let Some(named) = value_types::named(&parsed.document) {
+        outcome = Outcome::Kept(match outcome {
+            Outcome::Kept(kept) if kept.at <= named.at => {
+                reasons.push(named);
+                kept
+            }
+            Outcome::Kept(kept) => {
+                reasons.push(kept);
+                named
+            }
+            Outcome::Lowered(_) | Outcome::Unchanged => named,
+        });
     }
     if let Some(every) = every {
         every.extend(reasons);

@@ -3319,6 +3319,10 @@ impl Engine {
                         continue;
                     }
                     cur = self.read(o, p);
+                    // An alias of a group.
+                    if self.read_a_group(&cur, o, p) {
+                        return None;
+                    }
                     from = Some((o, p));
                 }
                 None if name.as_str() == "parent" && self.find_member(o, name).is_none() => {
@@ -3372,11 +3376,16 @@ impl Engine {
             Arg::Property { object, name } => {
                 let o = inst.resolve(*object)?;
                 let of = inst.named_in(object.component);
+                // A group on its own is a JS object made for the occasion.
+                let read = |p| {
+                    let v = self.read(o, p);
+                    (!self.read_a_group(&v, o, p)).then_some(v)
+                };
                 if let Some(p) = plan.and_then(|p| self.linked_property(of, o, &p.prop, name)) {
-                    return Some(self.read(o, p));
+                    return read(p);
                 }
                 match self.member_from(of, o, name) {
-                    Some(MemberIndex::Property(p)) => Some(self.read(o, p)),
+                    Some(MemberIndex::Property(p)) => read(p),
                     Some(MemberIndex::Method(_) | MemberIndex::Signal(_)) => None,
                     None if OBJECT_METHODS.contains(&name.as_str()) => None,
                     None if self.is_alive(o) => Some(Value::Undefined),
@@ -3491,7 +3500,16 @@ impl Engine {
                     return f;
                 }
                 let Some(v) = self.arg_value_at(inst, arg, plan) else {
-                    return JsValue::Undefined;
+                    // A group is an object made for the script.
+                    return inst
+                        .resolve(*object)
+                        .and_then(|o| {
+                            let p =
+                                linked.or_else(|| self.property_from(Some(of), o, name).ok())?;
+                            let (owner, group) = self.group_at(o, p)?;
+                            crate::js::group_proxy(s, self, owner, &group).ok()
+                        })
+                        .unwrap_or(JsValue::Undefined);
                 };
                 // A native list is read through to the property.
                 let face = matches!(v, Value::List(_))

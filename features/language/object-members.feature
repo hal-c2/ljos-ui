@@ -700,10 +700,7 @@ Feature: An object's members are its own
       When the method "change" of "root" is called
       Then the property "log" of "root" is "own 6;held 7;alias #ff0000;"
 
-    # A group is no object of its own on Ljós (docs/ARCHITECTURE.md), so
-    # nothing that takes an object takes one: a `property QtObject` refuses
-    # it as this target does.
-    @backlog
+    # More of what takes a group as an object is in groups-as-objects.feature.
     Scenario: A Connections with a group for its target hears it
       Given the QML:
         """qml

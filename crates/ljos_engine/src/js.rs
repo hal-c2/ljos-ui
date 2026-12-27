@@ -399,7 +399,7 @@ impl JsState {
             (Some(Declared::Object), Some(base)) => {
                 format!("{}_QML_{}", self.printed(base), self.number(meta))
             }
-            _ => qt_class(meta),
+            _ => crate::group_objects::printed_as_group(meta).unwrap_or_else(|| qt_class(meta)),
         }
     }
 
@@ -889,6 +889,16 @@ impl HostObjects for EngineHost {
         self.engine().ok()?.type_statics(scope, ty)
     }
 
+    /// A group (`rect.border`), and `Qt` (group_objects.rs).
+    fn object_stood_for<'js>(&self, scope: &Scope<'js>, r: &JsRef) -> Option<u64> {
+        let engine = self.engine().ok()?;
+        engine.object_stood_for(scope, r).map(obj_to_u64)
+    }
+
+    fn stands_for<'js>(&self, scope: &Scope<'js>, obj: u64) -> Option<JsRef> {
+        self.engine().ok()?.group_face(scope, u64_to_obj(obj))
+    }
+
     fn attached_named<'js>(
         &self,
         scope: &Scope<'js>,
@@ -1159,7 +1169,7 @@ impl HostObjects for EngineHost {
         }
         // What Qt's engine calls the value when it is refused, where that
         // is not what the conversion calls it.
-        let from = match &value {
+        let called = match &value {
             JsValue::Number(n) if crate::types::is_whole_int(*n) => Some("int"),
             JsValue::Double(_) => Some("double"),
             JsValue::Null => Some("std::nullptr_t"),
@@ -1174,6 +1184,17 @@ impl HostObjects for EngineHost {
             _ => None,
         };
         let v = engine.js_to_value_kept(scope, value, &ty);
+        // An alias takes what the property it leads to takes.
+        let v = match &v {
+            Value::Js(_) if alias && engine.alias_member(id, p).is_none() => {
+                let (of, at) = engine.redirect(id, p);
+                match engine.meta_of(of).as_ref().and_then(|m| m.property(at)) {
+                    Some(info) => engine.typed(v, &info.ty),
+                    None => v,
+                }
+            }
+            _ => v,
+        };
         if engine.tier1_spying() {
             // Tier 1 would write a list where the script wrote its array.
             engine.tier1_spy(id, p, &engine.plain(&v));
@@ -1199,10 +1220,19 @@ impl HostObjects for EngineHost {
             // std::nullptr_t (Qt 6.11.2).
             EngineError::Convert(c) => HostError::msg(format!(
                 "Cannot assign {} to {}",
-                from.unwrap_or_else(|| match &held {
-                    Some(r) if scope.is_date(r) => "QDateTime",
-                    _ => &c.from,
-                }),
+                match (called, &held) {
+                    (Some(called), _) => called.to_owned(),
+                    (None, Some(r)) => match scope.qt_class(r) {
+                        Some(class) => class.to_owned(),
+                        // A group is an object like any other, or a value.
+                        None => match Engine::group_class_of(scope, r) {
+                            Some(g) if g.is_object => "QObject*".to_owned(),
+                            Some(g) => g.name,
+                            None => c.from,
+                        },
+                    },
+                    (None, None) => c.from,
+                },
                 // An enum is named as its type declares it.
                 match ty {
                     TypeTag::Enum(_) | TypeTag::Flags(_) => c.to,
@@ -1622,7 +1652,7 @@ fn connect_args(scope: &Scope<'_>, args: &[JsValue]) -> Result<(JsValue, JsRef),
 /// `rect.border` from JS: an object whose accessors reach the flattened
 /// `border.*` properties, so `rect.border.width = 2` writes through. It is
 /// the same object at each read, kept by the wrapper of the one it is of.
-fn group_proxy<'js>(
+pub(crate) fn group_proxy<'js>(
     scope: &Scope<'js>,
     engine: &Engine,
     obj: ObjectId,
@@ -1643,8 +1673,7 @@ fn group_proxy<'js>(
         return Ok(JsValue::Undefined);
     };
     let kind = js.group_kind(&meta, at, || group_kind(scope, &meta, at, name))?;
-    // An address of its own, which no two groups of an object share.
-    let address = obj_to_u64(obj) ^ (u64::from(at.0) + 1) << 48;
+    let address = crate::group_objects::group_address(obj, at);
     let kind = scope.to_value(&kind)?.get::<rquickjs::Function>()?;
     let v: rquickjs::Value = kind.call((wrapper, format!("{address:#x}")))?;
     scope.from_value(&v)
@@ -2211,7 +2240,8 @@ impl Engine {
 
     /// What a script's argument `i` is to a signal's parameter of type
     /// `ty`, as qml6 makes it; None where the parameter takes it as it is.
-    /// What a value type can't be made of is its empty value, and warned.
+    /// What a value type can't be made of is its empty value, and warned
+    /// unless it is an object.
     fn signal_argument(
         &self,
         scope: &Scope<'_>,
@@ -2251,24 +2281,61 @@ impl Engine {
                             .unwrap_or(Value::Color(Color::INVALID)),
                     ),
                     JsValue::Null => None,
-                    JsValue::String(_) if matches!(ty, TypeTag::Url) => {
+                    JsValue::String(_) | JsValue::Handle(_) if matches!(ty, TypeTag::Url) => {
                         ty.coerce(&self.js_to_value(scope, a.clone(), ty)).ok()
                     }
                     _ if matches!(ty, TypeTag::Url) => None,
+                    // An object with nothing to read (a Date, a function)
+                    // is the empty value without a word.
+                    JsValue::Handle(_) => Some(
+                        ty.coerce(&self.js_to_value(scope, a.clone(), ty))
+                            .unwrap_or_else(|_| ty.default_value()),
+                    ),
                     _ => ty.coerce(&self.js_to_value(scope, a.clone(), ty)).ok(),
                 };
                 taken.unwrap_or_else(|| {
-                    self.warn(format!(
-                        "\"Could not convert argument {i} from {} to {}\"",
-                        scope.display(a),
-                        ty.qt_name()
-                    ));
-                    self.warn("Passing incompatible arguments to signals is not supported.".into());
+                    self.incompatible_argument(scope, i, a, &ty.qt_name());
                     ty.default_value()
                 })
             }
+            TypeTag::Object(of) => {
+                let given = self.js_to_value(scope, a.clone(), ty);
+                if matches!(given, Value::Undefined | Value::Null) {
+                    return Some(Value::Null);
+                }
+                // A parameter a file declares as a `list<Item>` says `Item`
+                // here, so a list goes as it is.
+                if matches!(given, Value::List(_)) {
+                    return None;
+                }
+                let taken = {
+                    let store = self.inner.store.borrow();
+                    crate::engine::coerce_for(&store, None, ty, &given).is_ok()
+                };
+                // A name nothing goes by (`matrix4x4`) names no objects.
+                let known = |name: &Atom| self.lookup_type_any(name).is_some();
+                if taken {
+                    // An object by the name of a type stays that.
+                    return matches!(a, JsValue::Handle(r) if scope.wrapped(r).is_none())
+                        .then_some(given);
+                } else if of.as_ref().is_some_and(|name| !known(name)) {
+                    return None;
+                }
+                self.incompatible_argument(scope, i, a, &self.qt_type(ty));
+                Value::Null
+            }
             _ => return None,
         })
+    }
+
+    /// Qt's warning of a script's argument `i` to a signal, of which no
+    /// `ty` can be made.
+    fn incompatible_argument(&self, scope: &Scope<'_>, i: usize, a: &JsValue, ty: &str) {
+        self.warn(format!(
+            "\"Could not convert argument {i} from {} to {ty}\"",
+            scope.display(a),
+        ));
+        self.warn("Passing incompatible arguments to signals is not supported.".into());
     }
 
     /// A JS value as an engine value. `ty` is the type it is going to, so a
@@ -2299,7 +2366,7 @@ impl Engine {
             JsValue::String(s) => Value::String(s.into()),
             JsValue::Array(items) => {
                 let inner = match ty {
-                    TypeTag::List(Some(_)) => TypeTag::Object(None),
+                    TypeTag::List(_) => TypeTag::Object(None),
                     _ => TypeTag::Var,
                 };
                 Value::list(
@@ -2337,8 +2404,9 @@ impl Engine {
                 {
                     return Value::Object(u64_to_obj(o));
                 }
-                // A value type refuses a function and a Date by their names
-                // rather than reading them as an object without the fields.
+                // A value type refuses a function, a Date, a `URL` and a
+                // RegExp by their names rather than reading them as an
+                // object without the fields.
                 let value_type = matches!(
                     ty,
                     TypeTag::Point
@@ -2351,103 +2419,45 @@ impl Engine {
                         | TypeTag::Font
                         | TypeTag::Color
                 );
-                if value_type && (scope.is_function(&r) || scope.is_date(&r)) {
-                    return if matches!(ty, TypeTag::Color) && scope.is_date(&r) {
-                        // A colour makes no word of it.
-                        Value::Color(Color::INVALID)
-                    } else {
-                        Value::Js(JsHandle(r))
-                    };
+                if value_type {
+                    match scope.qt_class(&r) {
+                        // A colour makes no word of these two.
+                        Some("QDateTime" | "QUrl") if matches!(ty, TypeTag::Color) => {
+                            return Value::Color(Color::INVALID);
+                        }
+                        Some(_) => return Value::Js(JsHandle(r)),
+                        None if scope.is_function(&r) => return Value::Js(JsHandle(r)),
+                        None => {}
+                    }
                 }
-                let field = |k: &str| scope.get_field(&r, k).ok()?.as_number();
-                // A part the object has not keeps what the type has before
-                // it is given anything, as in qml6.
-                let num = |k: &str| field(k).unwrap_or(0.0);
+                let made = ty.of_fields(|k| {
+                    (scope.get_field(&r, k)).map_or(Value::Undefined, |v| {
+                        self.js_to_value(scope, v, &TypeTag::Var)
+                    })
+                });
+                if let Some(made) = made {
+                    return made;
+                }
                 match ty {
-                    TypeTag::Point => Value::point(num("x"), num("y")),
-                    TypeTag::Size => Value::size(
-                        field("width").unwrap_or(-1.0),
-                        field("height").unwrap_or(-1.0),
-                    ),
-                    TypeTag::Rect => Value::rect(num("x"), num("y"), num("width"), num("height")),
-                    TypeTag::Vector2d => Value::vector2d(num("x") as f32, num("y") as f32),
-                    TypeTag::Vector3d => {
-                        Value::vector3d(num("x") as f32, num("y") as f32, num("z") as f32)
-                    }
-                    TypeTag::Vector4d => Value::vector4d(
-                        num("x") as f32,
-                        num("y") as f32,
-                        num("z") as f32,
-                        num("w") as f32,
-                    ),
-                    // A colour object (`{r, g, b, a}`) from a JS helper; one
-                    // with none of those is no colour.
-                    TypeTag::Color if ["r", "g", "b", "a"].iter().all(|k| field(k).is_none()) => {
-                        Value::Color(Color::INVALID)
-                    }
-                    TypeTag::Color => Value::Color(Color::from_rgba_f(
-                        num("r"),
-                        num("g"),
-                        num("b"),
-                        field("a").unwrap_or(1.0),
-                    )),
-                    // A Date is its text; any other object a string refuses.
-                    TypeTag::String => match scope.date_text(&r) {
+                    // A Date is its text and a `URL` its address; any other
+                    // object a string refuses.
+                    TypeTag::String => match scope.date_text(&r).or_else(|| scope.url_text(&r)) {
                         Some(t) => Value::String(t.into()),
                         None => Value::Js(JsHandle(r)),
                     },
-                    // `Connections { target: Qt }`: the object `Qt` is.
-                    TypeTag::Object(_) => match scope.get_field(&r, "__ljosSelf") {
-                        Ok(JsValue::Object(id)) => Value::Object(u64_to_obj(id)),
-                        _ => Value::Js(JsHandle(r)),
-                    },
-                    // A script's `URL` object: the address it holds.
-                    TypeTag::Url => match scope.get_field(&r, "href") {
-                        Ok(JsValue::String(s)) => Value::Url(s.into()),
-                        _ => Value::Js(JsHandle(r)),
-                    },
-                    TypeTag::Font => {
-                        let mut f = Font::default();
-                        if let Ok(JsValue::String(s)) = scope.get_field(&r, "family") {
-                            f.set_family(s.into());
+                    // `Connections { target: Qt }`, or `rect.border`: the
+                    // object each is.
+                    ty if crate::group_objects::takes_objects(ty) => {
+                        match self.object_stood_for(scope, &r) {
+                            Some(o) => Value::Object(o),
+                            None => Value::Js(JsHandle(r)),
                         }
-                        let families = match scope.get_field(&r, "families") {
-                            Ok(JsValue::Array(items)) => Some(items),
-                            Ok(JsValue::Handle(a)) if a.is_array() => scope.array_items(&a).ok(),
-                            _ => None,
-                        };
-                        if let Some(items) = families {
-                            let names: Vec<Atom> = items
-                                .into_iter()
-                                .map(|i| match i {
-                                    JsValue::String(s) => Atom::from(s.as_str()),
-                                    other => self
-                                        .js_to_value(scope, other, &TypeTag::String)
-                                        .to_js_string(),
-                                })
-                                .collect();
-                            f.set_families(&names);
-                        }
-                        if let Some(n) = field("pointSize") {
-                            f.point_size = n;
-                        }
-                        // `size` is Ljós's name for the pixel size.
-                        for name in ["pixelSize", "size"] {
-                            if let Some(n) = field(name)
-                                && n >= 1.0
-                            {
-                                f.pixel_size = n as i32;
-                                f.point_size = -1.0;
-                            }
-                        }
-                        if let Ok(JsValue::Bool(b)) = scope.get_field(&r, "bold") {
-                            f.weight = if b { 700 } else { 400 };
-                        }
-                        if let Ok(JsValue::Bool(b)) = scope.get_field(&r, "italic") {
-                            f.italic = b;
-                        }
-                        Value::Font(Arc::new(f))
                     }
+                    // A script's `URL` object: the address it holds.
+                    TypeTag::Url => match scope.url_text(&r) {
+                        Some(t) => Value::Url(t.into()),
+                        None => Value::Js(JsHandle(r)),
+                    },
                     _ => Value::Js(JsHandle(r)),
                 }
             }
@@ -2749,7 +2759,13 @@ impl Engine {
             else {
                 return Ok(JsValue::Undefined);
             };
-            let Some(o) = scope.object_of(o) else {
+            // A group is none of a type that attaches.
+            let o = match o {
+                JsValue::Object(o) => Some(*o),
+                JsValue::Handle(r) => scope.wrapped(r),
+                _ => None,
+            };
+            let Some(o) = o else {
                 return Ok(JsValue::Undefined);
             };
             let engine = Engine::from_inner(inner);

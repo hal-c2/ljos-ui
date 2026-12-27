@@ -29,7 +29,6 @@ use core::cell::RefCell;
 
 use ljos_runtime::Lane;
 
-#[cfg(feature = "js")]
 use crate::TypeTag;
 use crate::boundary::APPLICATION_PROC;
 use crate::builtins::QtObject;
@@ -307,7 +306,9 @@ pub(crate) fn incubate_object(cx: &Cx, parent: Value, props: Value, mode: Value)
     }
     let synchronous =
         !matches!(mode, Value::Undefined | Value::Null) && mode.to_number() == SYNCHRONOUS;
-    match e.incubate_object(cx.this, parent.as_object(), props, synchronous) {
+    // A group (`rect.border`) is a parent too.
+    let parent = e.typed(parent, &TypeTag::Object(None)).as_object();
+    match e.incubate_object(cx.this, parent, props, synchronous) {
         Ok(inc) => Value::Object(inc),
         Err(err) => {
             e.warn(format!("Component.incubateObject: {err}"));

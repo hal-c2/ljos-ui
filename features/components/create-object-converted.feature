@@ -97,3 +97,108 @@ Feature: What createObject makes of its initial properties
       | 0     |
       | false |
       | ""    |
+
+  # Issue #2066. Qt 6.11.2 makes the object, a point at the origin and any other type with
+  # its own value; Qt 6.12.1 gives back null. Ljós follows 6.12, as above.
+  @qt-diverges
+  Scenario Outline: An initial <type> given <given> leaves no object
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property string seen
+        Component { id: component; QtObject { property <type> given: <own> } }
+        function run() { seen = String(component.createObject(root, { given: <given> })) }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "seen" of "maker" is "null"
+    And the log has a warning matching "Could not set initial property given"
+
+    Examples:
+      | type   | own            | given                   |
+      | point  | Qt.point(9, 9) | new Date(4)             |
+      | point  | Qt.point(9, 9) | new URL("http://a.b/c") |
+      | point  | Qt.point(9, 9) | /a/                     |
+      | color  | "blue"         | /a/                     |
+      | string | "own"          | /a/                     |
+      | url    | "x:y"          | new Date(4)             |
+
+  # Issue #2066. The same on Qt 6.11.2 and 6.12.1.
+  Scenario Outline: An initial <type> given <given> is <seen>
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property string seen
+        Component { id: component; QtObject { property <type> given: <own> } }
+        function run() { seen = String(component.createObject(root, { given: <given> }).given) }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "seen" of "maker" is "<seen>"
+    And the log has no warnings
+
+    Examples:
+      | type       | own                       | given                                  | seen                   |
+      | point      | Qt.point(9, 9)            | { x: 1, y: 2 }                         | QPointF(1, 2)          |
+      | point      | Qt.point(9, 9)            | { y: 2 }                               | QPointF(0, 2)          |
+      | point      | Qt.point(9, 9)            | {}                                     | QPointF(0, 0)          |
+      | point      | Qt.point(9, 9)            | function () { return 1 }               | QPointF(0, 0)          |
+      | size       | Qt.size(9, 9)             | { width: 4, height: 5 }                | QSizeF(4, 5)           |
+      | rect       | Qt.rect(9, 9, 9, 9)       | { x: 1, y: 2, width: 4, height: 5 }    | QRectF(1, 2, 4, 5)     |
+      | vector2d   | Qt.vector2d(9, 9)         | { x: 1, y: 2 }                         | QVector2D(1, 2)        |
+      | vector3d   | Qt.vector3d(9, 9, 9)      | { x: 1, y: 2, z: 3 }                   | QVector3D(1, 2, 3)     |
+      | vector4d   | Qt.vector4d(9, 9, 9, 9)   | { x: 1, y: 2, z: 3, w: 4 }             | QVector4D(1, 2, 3, 4)  |
+      | quaternion | Qt.quaternion(9, 9, 9, 9) | { scalar: 5, x: 1, y: 2, z: 3 }        | QQuaternion(5, 1, 2, 3) |
+      | color      | "blue"                    | { r: 1 }                               | #ff0000                |
+      | color      | "blue"                    | function () { return 1 }               | #000000                |
+      | color      | "blue"                    | new Date(4)                            | #000000                |
+      | color      | "blue"                    | new URL("http://a.b/c")                | #000000                |
+      | string     | "own"                     | new URL("http://a.b/c")                | http://a.b/c           |
+      | string     | "own"                     | new Date(NaN)                          |                        |
+      | url        | "x:y"                     | new URL("http://a.b/c")                | http://a.b/c           |
+
+  # Issue #2066. An assignment gives the text JavaScript prints for the Date. The same on Qt
+  # 6.11.2 and 6.12.1.
+  Scenario: An initial string given a Date is its ISO text to the millisecond
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property bool same
+        Component { id: component; QtObject { property string given } }
+        function run() {
+          same = component.createObject(root, { given: new Date(2026, 0, 2, 3, 4, 5, 6) }).given === "2026-01-02T03:04:05.006"
+        }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "same" of "maker" is true
+    And the log has no warnings
+
+  # Issue #2066. The same on Qt 6.11.2 and 6.12.1.
+  Scenario: An initial font given an object takes its fields and the type's own for the rest
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "maker"
+        property string seen
+        Component { id: component; Text { font.bold: true } }
+        function run() {
+          const font = component.createObject(root, { font: { family: "given", pixelSize: 7 } }).font
+          seen = [font.family, font.pixelSize, font.bold].join(" ")
+        }
+      }
+      """
+    When the method "run" of "maker" is called
+    Then the property "seen" of "maker" is "given 7 false"
+    And the log has no warnings

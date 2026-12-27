@@ -1056,6 +1056,209 @@ Feature: The Binding element
         | root   | face.pixelSize       | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
         | root   | inner.font.pixelSize | 20    | 20        | QPointF(1, 2) QRectF(1, 2, 3, 4) #ff0000 20 true #000000     |
 
+    # No row gives an int 0: a font takes no pixel size of 0, and an int property does. The
+    # same on Qt 6.11.2 and 6.12.1.
+    Scenario Outline: A member converts <value> as a whole property does
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property var given: 1; property bool on: false
+          property bool yes: true; property bool no: false
+          property int n: 5; property real r: 5
+          property string s: "own"
+          property point p: Qt.point(5, 5)
+          readonly property string flags: yes + " " + no
+          readonly property string flagsOfFont: t.font.bold + " " + t.font.italic
+          readonly property string amount: String(r)
+          readonly property string amountOfPoint: String(p.x)
+          Text { id: t; objectName: "t"; font { pixelSize: 5; bold: true; italic: false; family: "own" } }
+          Binding { target: root; property: "yes"; value: root.given; when: root.on }
+          Binding { target: root; property: "no"; value: root.given; when: root.on }
+          Binding { target: root; property: "n"; value: root.given; when: root.on }
+          Binding { target: root; property: "r"; value: root.given; when: root.on }
+          Binding { target: root; property: "s"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.bold"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.italic"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.pixelSize"; value: root.given; when: root.on }
+          Binding { target: t; property: "font.family"; value: root.given; when: root.on }
+          Binding { target: root; property: "p.x"; value: root.given; when: root.on }
+          function give() { given = <value>; on = true }
+        }
+        """
+      When the method "give" of "root" is called
+      Then the property "flags" of "root" is "<flags>"
+      And the property "flagsOfFont" of "root" is "<flags>"
+      And the property "n" of "root" is <number>
+      And the property "font.pixelSize" of "t" is <number>
+      And the property "amount" of "root" is "<amount>"
+      And the property "amountOfPoint" of "root" is "<amount>"
+      And the property "s" of "root" is "<words>"
+      And the property "font.family" of "t" is "<words>"
+      And the log has no warnings
+
+      Examples:
+        | value           | flags       | number | amount | words   |
+        | 2.6             | true true   | 3      | 2.6    | 2.6     |
+        | NaN             | false false | 5      | NaN    | nan     |
+        | true            | true true   | 1      | 1      | true    |
+        | null            | false false | 5      | 0      |         |
+        | undefined       | false false | 5      | NaN    | own     |
+        | ''              | false false | 5      | 0      |         |
+        | '12'            | true true   | 12     | 12     | 12      |
+        | 'abc'           | true true   | 5      | NaN    | abc     |
+        | 'false'         | true true   | 5      | NaN    | false   |
+        | []              | true true   | 5      | 0      |         |
+        | ['a', 'b']      | true true   | 5      | NaN    | ab      |
+        | ({ a: 1 })      | true true   | 5      | NaN    | own     |
+        | root            | true true   | 5      | NaN    | own     |
+        | Qt.point(1, 2)  | true true   | 5      | NaN    | own     |
+        | Qt.color('red') | true true   | 5      | NaN    | #ff0000 |
+
+    # What the property keeps is what the Binding gave it last, not what it had before. The
+    # same on Qt 6.11.2 and 6.12.1.
+    Scenario Outline: A Binding that holds 7 and is then given <value> gives what converts, and keeps 7 where nothing does
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property var given: 7
+          property bool yes
+          property int n
+          property real r
+          property string s
+          property point p
+          Text { id: t }
+          Binding { target: root; property: "yes"; value: root.given }
+          Binding { target: root; property: "n"; value: root.given }
+          Binding { target: root; property: "r"; value: root.given }
+          Binding { target: root; property: "s"; value: root.given }
+          Binding { target: t; property: "font.bold"; value: root.given }
+          Binding { target: t; property: "font.pixelSize"; value: root.given }
+          Binding { target: root; property: "p.x"; value: root.given }
+          Binding { target: t; property: "font.family"; value: root.given }
+          readonly property string whole: [yes, n, r, s].join(" ")
+          readonly property string members: [t.font.bold, t.font.pixelSize, p.x, t.font.family].join(" ")
+          function give() { given = <value> }
+          function giveNumber() { given = 8 }
+        }
+        """
+      Then the property "whole" of "root" is "true 7 7 7"
+      When the method "give" of "root" is called
+      Then the property "whole" of "root" is "<seen>"
+      And the property "members" of "root" is "<seen>"
+      When the method "giveNumber" of "root" is called
+      Then the property "whole" of "root" is "true 8 8 8"
+      And the property "members" of "root" is "true 8 8 8"
+      And the log has no warnings
+
+      Examples:
+        | value         | seen            |
+        | undefined     | false 7 NaN 7   |
+        | ({ a: 1 })    | true 7 NaN 7    |
+        | root          | true 7 NaN 7    |
+        | NaN           | false 7 NaN nan |
+
+    # The url comes from a url property by a binding: one a script holds (`given = address`) is
+    # its text in Ljós, and converts as a text does. The same on Qt 6.11.2 and 6.12.1.
+    Scenario: A url that a Binding gives leaves false false and a number as it was, whole or as a member
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property url address: "x:y"
+          property var held: address
+          property bool on: false
+          property bool yes: true; property bool no: false
+          property int n: 5; property real r: 5; property string s: "own"
+          property point p: Qt.point(5, 5)
+          readonly property string whole: [yes, no, n, r, s].join(" ")
+          readonly property string members: [t.font.bold, t.font.italic, t.font.pixelSize, p.x, t.font.family].join(" ")
+          Text { id: t; font { pixelSize: 5; bold: true; italic: false; family: "own" } }
+          Binding { target: root; property: "yes"; value: root.held; when: root.on }
+          Binding { target: root; property: "no"; value: root.held; when: root.on }
+          Binding { target: root; property: "n"; value: root.held; when: root.on }
+          Binding { target: root; property: "r"; value: root.held; when: root.on }
+          Binding { target: root; property: "s"; value: root.held; when: root.on }
+          Binding { target: t; property: "font.bold"; value: root.held; when: root.on }
+          Binding { target: t; property: "font.italic"; value: root.held; when: root.on }
+          Binding { target: t; property: "font.pixelSize"; value: root.held; when: root.on }
+          Binding { target: t; property: "font.family"; value: root.held; when: root.on }
+          Binding { target: root; property: "p.x"; value: root.held; when: root.on }
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "whole" of "root" is "true false 5 5 x:y"
+      And the property "members" of "root" is "true false 5 5 x:y"
+      And the log has no warnings
+
+    # The same on Qt 6.11.2 and 6.12.1.
+    Scenario: A Binding that gave 7 and then gives a url keeps 7 in a number
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property url address: "x:y"
+          property var held: 7
+          property bool on: false
+          property bool yes; property int n; property real r; property string s
+          property point p
+          Text { id: t }
+          Binding { target: root; property: "held"; value: root.address; when: root.on }
+          Binding { target: root; property: "yes"; value: root.held }
+          Binding { target: root; property: "n"; value: root.held }
+          Binding { target: root; property: "r"; value: root.held }
+          Binding { target: root; property: "s"; value: root.held }
+          Binding { target: t; property: "font.bold"; value: root.held }
+          Binding { target: t; property: "font.pixelSize"; value: root.held }
+          Binding { target: root; property: "p.x"; value: root.held }
+          Binding { target: t; property: "font.family"; value: root.held }
+          readonly property string whole: [yes, n, r, s].join(" ")
+          readonly property string members: [t.font.bold, t.font.pixelSize, p.x, t.font.family].join(" ")
+        }
+        """
+      When the property "on" of "root" is set to true
+      Then the property "whole" of "root" is "true 7 7 x:y"
+      And the property "members" of "root" is "true 7 7 x:y"
+      When the property "on" of "root" is set to false
+      Then the property "whole" of "root" is "true 7 7 7"
+      And the property "members" of "root" is "true 7 7 7"
+      And the log has no warnings
+
+    Scenario Outline: A Binding gives <type> <seen> for a Date, whole or as a member
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          readonly property var when: new Date(5000)
+          property var given: 7
+          property <type> held
+          property point p
+          Text { id: t }
+          Binding { target: root; property: "held"; value: root.given }
+          Binding { target: <object>; property: "<member>"; value: root.given }
+          readonly property bool whole: held === <seen>
+          readonly property bool part: <object>.<member> === <seen>
+          function give() { given = when }
+        }
+        """
+      When the method "give" of "root" is called
+      Then the property "whole" of "root" is true
+      And the property "part" of "root" is true
+      And the log has no warnings
+
+      Examples:
+        | type   | object | member         | seen         |
+        | bool   | t      | font.bold      | true         |
+        | int    | t      | font.pixelSize | 7            |
+        | real   | root   | p.x            | 5000         |
+        | string | t      | font.family    | String(when) |
+
     Scenario: A member of a value that is only read is not taken, and the Binding says why
       Given the QML:
         """qml
