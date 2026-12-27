@@ -347,6 +347,11 @@ The rest is in `git log`.
   size, a colour, a font or another value (`{ at: { x: 1, y: 2 } }`), as an
   assignment does; they refused every one. A quaternion is made of
   `{ scalar, x, y, z }` wherever such an object is given for one.
+- `createObject` and `incubateObject` say so when an argument is unsuitable,
+  as on Qt (`Unsuitable arguments passed to createObject()`, `createObject:
+  value is not an object`), and give null where the initial values are a
+  number, a bool, a text, an array or, for `createObject`, null. They made the
+  object without a word.
 - A `date` property is always a `Date`, as on Qt: an invalid one until it is
   given one, and the day a text names (`"2020-06-01"`). It refuses anything
   else and keeps what it has; it held whatever it was given.

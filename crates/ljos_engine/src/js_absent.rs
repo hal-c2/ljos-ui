@@ -195,12 +195,12 @@ impl Engine {
     }
 
     /// `None`: only a JS value is a Date, a `URL` or a RegExp.
-    pub(crate) fn js_qt_class(&self, _v: &Value) -> Option<&'static str> {
+    pub fn js_qt_class(&self, _v: &Value) -> Option<&'static str> {
         None
     }
 
     /// `false`: only a JS value is an array of the script's.
-    pub(crate) fn is_js_array(&self, _v: &Value) -> bool {
+    pub fn is_js_array(&self, _v: &Value) -> bool {
         false
     }
 

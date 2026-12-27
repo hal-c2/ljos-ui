@@ -3189,21 +3189,9 @@ impl ViewShared {
     }
 }
 
-/// Told at the delegate's component, as Qt does, before what stopped it:
-/// a `Component` written as one, or else the object written as the
-/// delegate (the `Component` made around it has no place of its own).
+/// Told at the delegate's component, as Qt does, before what stopped it.
 fn cannot_create(engine: &Engine, component: ObjectId) {
-    let at = engine
-        .declared_at(component)
-        .or_else(|| {
-            let t = engine.component_template(component).ok()?;
-            let o = t.file.ir.component(t.comp).objects.first()?;
-            Some(format!(
-                "{}:{}:{}: ",
-                t.file.url, o.span.line, o.span.column
-            ))
-        })
-        .unwrap_or_default();
+    let at = engine.component_place(component).unwrap_or_default();
     engine.log(
         LogLevel::Info,
         "qml",

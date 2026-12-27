@@ -195,15 +195,16 @@ impl Component {
     #[ljos(invokable, name = "createObject")]
     fn create_object(cx: &Cx, parent: Value, props: Value) -> Value {
         // A group (`rect.border`) is a parent too.
-        let parent = cx
-            .engine
-            .typed(parent, &crate::TypeTag::Object(None))
-            .as_object();
+        let parent = cx.engine.typed(parent, &crate::TypeTag::Object(None));
         let Ok(template) = cx.engine.component_template(cx.this) else {
             cx.engine
                 .warn("QQmlComponent: Component is not ready".to_owned());
             return Value::Null;
         };
+        if !cx.engine.takes_arguments(cx.this, Some(&parent), &props) {
+            return Value::Null;
+        }
+        let parent = parent.as_object();
         let props = cx.engine.js_initial_values(&props);
         // Asked once the properties are read, as in Qt: a getter among them
         // may let the component's tree go.
@@ -1779,6 +1780,83 @@ impl Engine {
         Ok(fresh)
     }
 
+    /// Where `component` is written, as its warnings begin: a `Component`
+    /// written as one, or else the object its instances are made from (the
+    /// `Component` made around that has no place of its own).
+    pub(crate) fn component_place(&self, component: ObjectId) -> Option<String> {
+        self.declared_at(component).or_else(|| {
+            let t = self.component_template(component).ok()?;
+            let o = t.file.ir.component(t.comp).objects.first()?;
+            Some(format!(
+                "{}:{}:{}: ",
+                t.file.url, o.span.line, o.span.column
+            ))
+        })
+    }
+
+    /// Whether `component` makes an object of a script's initial values
+    /// `props`, under `parent` where it is asked for one: Qt's words where
+    /// either is not what it takes, though it may make the object anyway.
+    // Qt 6.11: `createObject` only warns of a wrong parent, a Date, a RegExp
+    // and a value type; no number, text or array is an object to read.
+    pub(crate) fn takes_arguments(
+        &self,
+        component: ObjectId,
+        parent: Option<&Value>,
+        props: &Value,
+    ) -> bool {
+        // A list of the engine's too: compiled, a script's array is one.
+        let refused = matches!(
+            props,
+            Value::Bool(_)
+                | Value::Int(_)
+                | Value::Real(_)
+                | Value::Enum(_)
+                | Value::String(_)
+                | Value::List(_)
+        ) || self.is_js_array(props)
+            || (parent.is_some() && matches!(props, Value::Null));
+        let suitable = match props {
+            Value::Undefined | Value::Map(_) => true,
+            Value::Js(_) => !matches!(
+                self.js_qt_class(props),
+                Some("QDateTime" | "QRegularExpression")
+            ),
+            _ => false,
+        };
+        let warned = parent.is_some_and(|parent| {
+            let under = match parent {
+                Value::Object(_) | Value::Null => true,
+                Value::Undefined => matches!(props, Value::Undefined),
+                _ => false,
+            };
+            !under || !suitable || refused
+        });
+        if !warned && !refused {
+            return true;
+        }
+        // A file's component is written nowhere.
+        let of_a_file = self.declared_at(component).is_none()
+            && self
+                .component_template(component)
+                .is_ok_and(|t| t.outer.is_none());
+        let at = match self.component_place(component) {
+            Some(at) if !of_a_file => at,
+            _ => "<Unknown File>: ".to_owned(),
+        };
+        if warned {
+            self.warn(format!(
+                "{at}QML Component: Unsuitable arguments passed to createObject(). The first argument should be a QObject* or null, and the second argument should be a JavaScript object or a QVariantMap"
+            ));
+        }
+        if refused {
+            self.warn(format!(
+                "{at}QML Component: createObject: value is not an object"
+            ));
+        }
+        !refused
+    }
+
     /// Whether the template of `component` is written in a file of Ljós's
     /// API (`import Ljos.Ui`).
     pub(crate) fn written_in_ljos_ui(&self, component: ObjectId) -> bool {
@@ -1867,7 +1945,7 @@ impl Engine {
 
     /// The C++ class of a Date, a `URL` or a RegExp; `None` for any other
     /// value.
-    pub(crate) fn js_qt_class(&self, v: &Value) -> Option<&'static str> {
+    pub fn js_qt_class(&self, v: &Value) -> Option<&'static str> {
         let Value::Js(h) = v else {
             return None;
         };
@@ -1876,7 +1954,7 @@ impl Engine {
     }
 
     /// Whether `v` is an array a script made.
-    pub(crate) fn is_js_array(&self, v: &Value) -> bool {
+    pub fn is_js_array(&self, v: &Value) -> bool {
         matches!(v, Value::Js(h) if h.0.is_array())
     }
 
