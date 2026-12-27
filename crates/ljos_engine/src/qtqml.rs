@@ -948,8 +948,8 @@ pub(crate) fn register(engine: &Engine) {
     // A file that imports `QtQml` has the models too.
     engine.register_import("QtQml", "QtQml.Models");
     // Handlers for another object's signals, and the roles of a row.
-    engine.register_open_body(Connections::static_meta());
-    engine.register_open_body(crate::listmodel::ListElement::static_meta());
+    engine.register_open_body::<Connections>();
+    engine.register_open_body::<crate::listmodel::ListElement>();
 }
 
 /// Drops the timers of destroyed objects.

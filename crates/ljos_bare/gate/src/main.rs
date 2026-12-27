@@ -49,9 +49,16 @@ use ljos_runtime::{CountingAlloc, Time};
 static ALLOC: CountingAlloc<System> = CountingAlloc::new(System);
 
 /// The runtime's heap high-water mark, in bytes, as measured on
-/// 2026-12-26 (x86_64-unknown-linux-gnu, rustc 1.98.1). A
+/// 2026-12-27 (x86_64-unknown-linux-gnu, rustc 1.98.1). A
 /// change that lowers it lowers this with it.
-const PINNED_RUNTIME: usize = 88_129;
+///
+/// What holds it: 15,360 the band buffer; 5,143 the descriptions of the
+/// types the program uses (`Item` 2,354, `Component` 1,776, `Rectangle`
+/// 714, `QtObject` 299); 5,128 the registry's entries for every type; the
+/// rest the engine's own tables and the loaded program. A type the program
+/// never uses holds only its entry: descriptions of those are what a rise
+/// was until 2026-12-27 (92,974 before, #1898).
+const PINNED_RUNTIME: usize = 47_752;
 /// How far the measurement may stray from the pin, in bytes, before the
 /// gate asks for a look: allocation sizes are exact, but a dependency's
 /// small change of layout should not fail a build that changed nothing of

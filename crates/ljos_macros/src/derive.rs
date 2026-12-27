@@ -885,10 +885,11 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
 
         impl #e::LjosType for #ty {
             const PROPERTY_COUNT: u32 = #base_count #(+ #count)*;
+            const TYPE_NAME: &'static str = #qml_name;
 
             fn static_meta() -> &'static #e::MetaObject {
                 #(#accessors)*
-                static META: #p::LazyLock<#e::MetaObject> = #p::LazyLock::new(|| {
+                static META: #p::LazyLock<#e::MetaObject> = #p::LazyLock::new(|| #p::describe(|| {
                     #[allow(unused_imports)]
                     use #p::{ImplFallback as _, ImplViaTrait as _};
                     let meta = #e::MetaBuilder::new(#qml_name)
@@ -915,7 +916,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
                         #qml_name,
                     );
                     meta
-                });
+                }));
                 &META
             }
         }

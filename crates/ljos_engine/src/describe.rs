@@ -17,6 +17,8 @@ use core::cell::RefCell;
 
 use crate::engine::Engine;
 use crate::meta::MetaObject;
+use crate::object::LjosType;
+use crate::registry::NativeType;
 use crate::types::TypeTag;
 use crate::value_custom::{self, CustomValue};
 
@@ -265,7 +267,7 @@ struct Imports(RefCell<Vec<(String, String)>>);
 
 /// The types whose body is not only members of theirs.
 #[derive(Default)]
-struct OpenBodies(RefCell<Vec<&'static MetaObject>>);
+struct OpenBodies(RefCell<Vec<NativeType>>);
 
 impl Engine {
     /// Says that what is written in an object of this type is not only
@@ -273,12 +275,9 @@ impl Engine {
     /// another object, a `ListElement` the roles of its row. Whatever reads
     /// QML before the engine does then holds no name in such a body to be
     /// a mistake.
-    pub fn register_open_body(&self, meta: &'static MetaObject) {
+    pub fn register_open_body<T: LjosType>(&self) {
         let bodies = self.extension::<OpenBodies>();
-        let mut bodies = bodies.0.borrow_mut();
-        if !bodies.iter().any(|known| core::ptr::eq(*known, meta)) {
-            bodies.push(meta);
-        }
+        bodies.0.borrow_mut().push(NativeType::of::<T>());
     }
 
     /// Whether the type itself was registered with
@@ -290,7 +289,7 @@ impl Engine {
             .0
             .borrow()
             .iter()
-            .any(|known| core::ptr::eq(*known, meta))
+            .any(|known| core::ptr::eq(known.meta(), meta))
     }
 
     /// Says that a file which imports `uri` has the types of `imported`

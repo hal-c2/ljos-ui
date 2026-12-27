@@ -146,7 +146,7 @@ impl RoleKind {
 fn is_list_model(engine: &Engine, obj: ObjectId) -> bool {
     engine
         .meta_of(obj)
-        .is_some_and(|m| m.inherits(<ListModel as LjosType>::static_meta()))
+        .is_some_and(|m| m.inherits_native::<ListModel>())
 }
 
 #[derive(Debug)]

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::atom::Atom;
 use crate::meta::{MetaObject, MetaRef, PropertyAccess, PropertyFlags};
+use crate::object::LjosType;
 use crate::parts::{Part, RegisteredType};
 use crate::types::TypeTag;
 
@@ -47,19 +48,46 @@ impl fmt::Display for Version {
     }
 }
 
+/// A native type as a module lists it: by name, with the way to its
+/// description, which is made when something first asks for it.
+#[derive(Clone, Copy, Debug)]
+pub struct NativeType {
+    name: &'static str,
+    meta: fn() -> &'static MetaObject,
+}
+
+impl NativeType {
+    pub const fn of<T: LjosType>() -> Self {
+        NativeType {
+            name: T::TYPE_NAME,
+            meta: T::static_meta,
+        }
+    }
+
+    /// The name the type is written by.
+    pub const fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Its description, made now if nothing asked before.
+    pub fn meta(&self) -> &'static MetaObject {
+        (self.meta)()
+    }
+}
+
 /// What [`module!`](crate::module) produces: one module version and the
 /// native types it exports.
 #[derive(Clone, Debug)]
 pub struct ModuleDef {
     pub uri: &'static str,
     pub version: Version,
-    pub types: Vec<fn() -> &'static MetaObject>,
+    pub types: Vec<NativeType>,
 }
 
 impl ModuleDef {
     /// `version` as written in `module!` (`2.15`). Panics on a malformed
     /// version, which is a typo in the source.
-    pub fn new(uri: &'static str, version: &str, types: Vec<fn() -> &'static MetaObject>) -> Self {
+    pub fn new(uri: &'static str, version: &str, types: Vec<NativeType>) -> Self {
         let version = Version::parse(version)
             .unwrap_or_else(|| panic!("module! {uri}: bad version {version:?}"));
         ModuleDef {
@@ -82,7 +110,7 @@ macro_rules! module {
         $crate::ModuleDef::new(
             $uri,
             stringify!($version),
-            vec![$(<$ty as $crate::LjosType>::static_meta as fn() -> &'static $crate::MetaObject),*],
+            vec![$($crate::NativeType::of::<$ty>()),*],
         )
     };
 }
@@ -102,6 +130,10 @@ struct Entry {
 #[derive(Clone, Debug)]
 pub(crate) enum Slot {
     Meta(MetaRef),
+    /// A type written in Rust, by the way to its description. A device
+    /// registers the engine's own types and uses a few of them, and the
+    /// description of one is some kilobytes of heap.
+    Native(fn() -> &'static MetaObject),
     /// A type written in QML whose description is made the first time it
     /// is looked up, from the library file of this key: a library
     /// registers many more types than a program uses.
@@ -109,9 +141,12 @@ pub(crate) enum Slot {
 }
 
 impl Slot {
-    fn meta(&self) -> Option<&MetaRef> {
+    /// The type's description, made now for a type written in Rust; `None`
+    /// for one written in QML that has none yet, which takes the engine.
+    fn meta(&self) -> Option<MetaRef> {
         match self {
-            Slot::Meta(m) => Some(m),
+            Slot::Meta(m) => Some(m.clone()),
+            Slot::Native(meta) => Some(MetaRef::Static(meta())),
             Slot::Qml(_) => None,
         }
     }
@@ -142,10 +177,11 @@ impl Registry {
 
     /// Registers every type of `def` under its module and version. A type
     /// registered again (a later version re-exporting it) keeps its first
-    /// version.
+    /// version. None of them is described before it is looked up.
     pub fn register_module(&mut self, def: ModuleDef) {
         for ty in def.types {
-            self.register_type(def.uri, def.version, MetaRef::Static(ty()));
+            let name = Atom::intern(ty.name);
+            self.register_slot(def.uri, def.version, name, Slot::Native(ty.meta));
         }
     }
 
@@ -221,15 +257,15 @@ impl Registry {
             let module = &self.modules[uri];
             for name in &module.order {
                 let entry = &module.types[name];
-                let (meta, file) = match &entry.meta {
-                    Slot::Meta(meta) => (Some(meta.clone()), None),
-                    Slot::Qml(key) => (None, Some(key.to_string())),
+                let file = match &entry.meta {
+                    Slot::Qml(key) => Some(key.to_string()),
+                    Slot::Meta(_) | Slot::Native(_) => None,
                 };
                 out.push(RegisteredType {
                     module: uri.to_string(),
                     name: name.to_string(),
                     owners: entry.owners.clone(),
-                    meta,
+                    meta: entry.meta.meta(),
                     file,
                 });
             }
@@ -244,18 +280,18 @@ impl Registry {
     /// The type `name` of module `uri`, at any version. A QML type not yet
     /// described is not found here; the engine's lookups describe it.
     pub fn lookup(&self, uri: &str, name: &str) -> Option<MetaRef> {
-        self.slot(uri, name)?.meta().cloned()
+        self.slot(uri, name)?.meta()
     }
 
     /// The type `name` in whichever module has it, first registered first.
     pub fn lookup_any(&self, name: &str) -> Option<MetaRef> {
-        self.slot_any(name)?.meta().cloned()
+        self.slot_any(name)?.meta()
     }
 
     /// The type `name` as an `import uri version` sees it: types added in
     /// a later version are hidden.
     pub fn lookup_versioned(&self, uri: &str, version: Version, name: &str) -> Option<MetaRef> {
-        self.slot_versioned(uri, version, name)?.meta().cloned()
+        self.slot_versioned(uri, version, name)?.meta()
     }
 
     pub(crate) fn slot(&self, uri: &str, name: &str) -> Option<Slot> {
@@ -331,7 +367,8 @@ impl Registry {
                         uri: uri.to_string(),
                         versions: m.versions.iter().map(Version::to_string).collect(),
                         types: exact(m.order.iter().filter_map(|n| {
-                            let mut entry = type_entry(m.types[n].meta.meta()?, m.types[n].since);
+                            let meta = m.types[n].meta.meta()?;
+                            let mut entry = type_entry(&meta, m.types[n].since);
                             // The name the module exports it by, which
                             // `register_type_as` makes another than its own.
                             entry.name = n.to_string();
@@ -346,9 +383,7 @@ impl Registry {
             .iter()
             .flat_map(|uri| {
                 let m = &self.modules[uri];
-                m.order
-                    .iter()
-                    .filter_map(|n| m.types[n].meta.meta().cloned())
+                m.order.iter().filter_map(|n| m.types[n].meta.meta())
             })
             .collect();
         dump.unnamed = reached(&dump, &metas);
@@ -801,7 +836,56 @@ pub struct ParamEntry {
 
 #[cfg(test)]
 mod tests {
+    use core::sync::atomic::{AtomicUsize, Ordering};
+
     use super::*;
+
+    /// How often `Watched` was described: its description asks for its enums.
+    static DESCRIBED: AtomicUsize = AtomicUsize::new(0);
+
+    fn watched_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
+        DESCRIBED.fetch_add(1, Ordering::Relaxed);
+        Vec::new()
+    }
+
+    #[derive(Debug, Default, crate::LjosObject)]
+    #[ljos(module = "Test", name = "Watched", enums = watched_enums)]
+    struct Watched {
+        #[ljos(notify)]
+        value: f64,
+    }
+
+    /// A device's heap held the description of every type of the engine's
+    /// own modules, most of which its program never names (#1898).
+    #[test]
+    fn a_native_type_is_described_when_it_is_looked_up() {
+        let engine = crate::Engine::new();
+        engine.register_module(crate::module!("Test" 1.0 => [Watched]));
+        engine.register_module(crate::module!("Test.Again" 1.0 => [Watched]));
+        engine.register_open_body::<Watched>();
+        assert!(engine.has_module("Test"));
+        assert!(engine.lookup_type("Test", "Other").is_none());
+        assert_eq!(DESCRIBED.load(Ordering::Relaxed), 0);
+
+        let meta = engine.lookup_type("Test", "Watched").expect("registered");
+        assert_eq!(meta.name, "Watched");
+        assert!(meta.property_index("value").is_some());
+        assert_eq!(DESCRIBED.load(Ordering::Relaxed), 1);
+
+        // Another module that has it, and all that lists the types, give
+        // the one description.
+        let again = engine.lookup_type_any("Watched").expect("registered");
+        assert!(MetaRef::ptr_eq(&meta, &again));
+        assert!(engine.has_open_body(&meta));
+        let dump = engine.type_dump();
+        for uri in ["Test", "Test.Again"] {
+            let entry = dump.type_entry(uri, "Watched").expect("listed");
+            assert_eq!(entry.properties.len(), 1);
+        }
+        let listed = engine.registered_types();
+        assert!(listed.iter().all(|t| t.meta.is_some()));
+        assert_eq!(DESCRIBED.load(Ordering::Relaxed), 1);
+    }
 
     #[test]
     fn a_type_has_its_own_implied_and_inherited_signals() {

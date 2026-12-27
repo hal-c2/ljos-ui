@@ -293,8 +293,9 @@ pub use qtqml::{
     Component, ComponentAttached, Connections, LocaleEnums, RunningTimer, Timer, handler_name,
 };
 pub use registry::{
-    BlockEntry, EnumEntry, MethodEntry, ModuleDef, ModuleDump, ParamEntry, PropertyEntry,
-    PropertyKind, Registry, SignalEntry, TypeDump, TypeDumpError, TypeEntry, TypeSignals, Version,
+    BlockEntry, EnumEntry, MethodEntry, ModuleDef, ModuleDump, NativeType, ParamEntry,
+    PropertyEntry, PropertyKind, Registry, SignalEntry, TypeDump, TypeDumpError, TypeEntry,
+    TypeSignals, Version,
 };
 pub use script_owned::ScriptMemory;
 pub use signal::Handler;
@@ -345,6 +346,12 @@ pub mod __private {
     pub use ljos_runtime::sync::{LazyLock, OnceLock};
 
     pub use crate::meta::{ImplFallback, ImplViaTrait, Probe};
+
+    /// Describes a native type. It happens at the type's first use, which may
+    /// be in the app's own work; the description is the runtime's memory.
+    pub fn describe(of: fn() -> crate::MetaObject) -> crate::MetaObject {
+        ljos_runtime::runtime_work(of)
+    }
 
     /// Which of the two setter forms a `#[ljos(write = ..)]` path is: the
     /// derive passes trampolines for both, and the method's signature

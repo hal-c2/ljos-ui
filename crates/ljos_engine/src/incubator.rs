@@ -1688,7 +1688,7 @@ impl Engine {
                     };
                     if self
                         .meta_of(id)
-                        .is_some_and(|m| m.inherits(<Component as LjosType>::static_meta()))
+                        .is_some_and(|m| m.inherits_native::<Component>())
                     {
                         self.set_template(id, t);
                     } else if let Ok(c) = self.make_component_object(Some(id), t)
@@ -2784,7 +2784,7 @@ impl Engine {
         // named like a change of its own (`onTargetChanged`), as in Qt.
         let connections = self
             .meta_of(obj)
-            .is_some_and(|m| m.inherits(<Connections as LjosType>::static_meta()));
+            .is_some_and(|m| m.inherits_native::<Connections>());
         if connections {
             if let Err(e) = self.connections_add(obj, signal, handler) {
                 self.warn(e.to_string());
