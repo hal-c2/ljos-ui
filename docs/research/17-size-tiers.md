@@ -257,7 +257,7 @@ What it leaves, by family, and what could still go:
 `docs/BENCHMARKS.md`; without either, hello is 27,683,360 B.
 
 - **DECISION: a setting and not reach.** Nothing in a program's files says which desktops its users
-  have. So `mise run bundle` keeps both parts, and `--no-x11` and `--no-title-bar` leave them out. A program
+  have. So `ljos bundle` keeps both parts, and `--no-x11` and `--no-title-bar` leave them out. A program
   built without its default features names `x11` and `title-bar` itself.
 - **DECISION: the title bar is winit's, made a feature,** and Ljós draws none of its own. Without it a
   compositor that draws no title bars shows a plain dark frame: it moves, resizes, minimizes,
@@ -381,7 +381,7 @@ plugin sandbox.
 ljos new counter            # Main.ljos, Cargo.toml, a test
 cd counter
 ljos run Main.ljos
-ljos bundle                 # one file in dist/, and what it weighs
+ljos bundle                 # one program in target/bundle/, and what it weighs
 ljos bundle --tier compact  # the same files, smaller
 ```
 
@@ -395,10 +395,18 @@ ljos bundle --tier compact  # the same files, smaller
   sets the tier of its build alone: `ljos check --tier device` checks the application's files for it.
 - **DECISION: a tier is a starting point, not a lock.** `--with` and `--without` still add and remove
   parts, and the report says how the program differs from its tier.
-- **`ljos bundle` replaces the task for people outside this repository** (#2002). It writes the crate
-  that `examples/packed-app` is, against the Ljós that `ljos` was built from. `mise run bundle` calls
-  the same code. A device's build script is a call into `ljos::build` (`Device`, #2010), which
+- **`ljos bundle` replaces the task for people outside this repository** (#2002, built). It builds
+  `examples/packed-app` in the Ljós that `ljos` was built from: the tree cargo keeps after `cargo
+  install --git`, or the revision, which cargo fetches. `mise run bundle` calls the same code. A
+  device's build script is a call into `ljos::build` (`Device`, #2010), which
   `ljos bundle --tier device` makes too.
+- **DECISION: the program is built inside that tree, not by a crate written into the app that names
+  Ljós as a dependency.** Cargo reads the profiles, the patches and the lock file of the workspace it
+  builds, never a dependency's. A written crate would need a copy of each, and its program would be
+  another one than the budgets here measure.
+- **DECISION: what is built goes below `target/`, not into `dist/`.** Every build of a directory reads
+  its files, and skips `target/`. A program in `dist/` would be carried by the next build that keeps
+  every file.
 - **DECISION: a program on the shared runtime needs no Rust compiler** (#2024). The runtime is the same
   file for every program of a release, and an app is a pack of compiled QML. So Ljós can ship the
   runtime, its modules and a small runner, and `ljos bundle --dylib` lays the pack beside them. This
@@ -475,7 +483,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G2 | The size report by module, and who keeps it | G1 | #1999 |
 | G3 | **Done.** The small set's type table (`crates/qt_types/src/ljos_device.txt`) | PR #1988 | #2000 |
 | G4 | **Done.** The `tier` setting, and `ljos check --tier` | G3 | #2001 |
-| G5 | `ljos bundle`, outside the repository | — | #2002 |
+| G5 | **Done.** `ljos bundle`, outside the repository | — | #2002 |
 | G6 | `ljos new` | G5 | #2003 |
 | G7 | What an import costs: `ljos check --costs` | G2, G5 | #2004 |
 | G8 | **Done.** Linux programs without wgpu and naga | G1 | #2005 |

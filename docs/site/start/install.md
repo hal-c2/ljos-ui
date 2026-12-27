@@ -15,7 +15,17 @@ Ljós is written in Rust (2024 edition) and uses [`mise`](https://mise.jdx.dev/)
 
 Nothing else needs to be installed to run `.ljos` and `.qml` applications, check files with `ljos check`, format `.ljos` and `.qml` files and `.lts` and `.ts` modules with `ljos fmt`, or run `tst_*.ljos` and `tst_*.qml` tests with `ljos test`: Ljós reads both against its own type descriptions. Measuring an app against Qt needs a local `qml6` (Qt 6.11 or newer); see [Bringing existing QML](../language/porting-from-qt.md).
 
-<!-- check: verify whether pre-built binaries or `cargo install` instructions should be added once a release channel is published; the source bundle only covers `mise install` and workspace path dependencies -->
+Building an application into a program of its own (`ljos bundle`) and writing native types need Rust 1.98 or newer, from [rustup](https://rustup.rs).
+
+## Install the command
+
+No release is published yet, so cargo builds `ljos` from the repository:
+
+```sh
+cargo install --locked --git https://github.com/hal-c2/ljos-ui ljos_cli
+```
+
+It is all you need to write, run, check, test and build an application. The rest of this page is for working on Ljós itself, or in Rust.
 
 ## Set up the toolchain from the repository
 
@@ -34,8 +44,6 @@ Here is what each task does:
 - `mise run check` runs the formatter check, `clippy` and `parse_check`.
 - `mise run test` runs the Rust unit and integration tests across the workspace crates.
 - `mise run features` runs the Gherkin behaviour scenarios headlessly on a software adapter (no GPU is required) and prints an `ok`/`FAILED` summary.
-
-<!-- check: verify the exact CLI invocation or `cargo build --bin ljos` / `PATH` step recommended for putting the `ljos` binary on the user's `PATH` -->
 
 Once built, check that the `ljos` command is available:
 
@@ -79,6 +87,10 @@ Commands:
   update   Make an update of an installed program's QML: compile a directory into a pack for the
            program (`--for` its binary or the `kept.json` its build wrote) and say whether it takes
            it. Exits with 2, writing nothing, when the update reaches what a shaken program left out
+  bundle   Build a directory of `.ljos` and `.qml` files into one small program that needs neither
+           `ljos` nor the files, with the parts of the toolkit its QML reaches and no others. Needs
+           Rust; the first build compiles the toolkit. With `--dylib`, a program and the shared
+           runtime it loads
   bench    Measure QML applications on Ljós and on Qt inside a limit on memory and CPU (a systemd
            scope); writes `report.json` and `report.md`. Exits with 2 when an application was not
            inside the limit asked for

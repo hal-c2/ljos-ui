@@ -1,0 +1,486 @@
+//! `ljos bundle` with a Rust that builds nothing: what it asks cargo for,
+//! where, and with which variables, which no dry run shows. The last test
+//! has cargo fetch a toolkit and build a program with it.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+const HOST: &str = "x86_64-unknown-linux-gnu";
+const BOARD: &str = "aarch64-unknown-linux-gnu";
+
+/// Notes where it ran, its words and the variables that matter, and makes
+/// the program where cargo would for the machine it is told.
+const CARGO: &str = r#"#!/bin/sh
+case " $* " in
+  *" metadata "*)
+    echo '{"build_directory":"'"${METADATA_SAYS:-$BENCH/built}"'"}'
+    exit 0 ;;
+esac
+{
+  echo "cargo $*"
+  echo "in $(pwd -P)"
+  env | grep -E '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|LJOS_APP_)' | sort
+} >>"$BENCH/notes"
+target="${CARGO_BUILD_TARGET:-$SETTINGS_TARGET}" into='' was=''
+for word in "$@"; do
+  [ "$was" != --target ] || target="$word"
+  [ "$was" != --target-dir ] || into="$word"
+  was="$word"
+done
+made="$into/${target:+$target/}small"
+mkdir -p "$made"
+printf built >"$made/packed-app"
+echo '{"reason":"compiler-artifact","target":{"name":"packed-app"},"executable":"'"$made/packed-app"'"}'
+"#;
+
+const RUSTC: &str = "#!/bin/sh\n\
+    [ \"$1\" != -vV ] || echo 'host: x86_64-unknown-linux-gnu'\n\
+    [ \"$1\" != --version ] || echo 'rustc 1.0.0'\n";
+
+const RUSTUP: &str = "#!/bin/sh\necho x86_64-unknown-linux-gnu\necho aarch64-unknown-linux-gnu\n";
+
+/// Stands for `scripts/size_report.py`, which strips the program.
+const PYTHON: &str = r#"#!/bin/sh
+echo "report $*" >>"$BENCH/notes"
+was=''
+for word in "$@"; do
+  [ "$was" != --stripped ] || printf stripped >"$word"
+  was="$word"
+done
+"#;
+
+struct Bench {
+    dir: tempfile::TempDir,
+}
+
+impl Bench {
+    fn new() -> Self {
+        let bench = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        for (tool, script) in [
+            ("cargo", CARGO),
+            ("rustc", RUSTC),
+            ("rustup", RUSTUP),
+            ("python3", PYTHON),
+            ("board-cc", "#!/bin/sh\n"),
+        ] {
+            bench.tool(tool, script);
+        }
+        bench.write("toolkit/examples/packed-app/Cargo.toml", "");
+        bench.write("sysroot/pc/fontconfig.pc", "");
+        bench.write("app/Main.ljos", "import Ljos.Ui\n\nItem {}\n");
+        bench
+    }
+
+    fn root(&self) -> PathBuf {
+        self.dir.path().canonicalize().unwrap()
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        self.root().join(path)
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let file = self.at(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+
+    fn tool(&self, name: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let path = format!("bin/{name}");
+        self.write(&path, script);
+        std::fs::set_permissions(self.at(&path), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// `ljos bundle` in the application's directory, with nothing the
+    /// caller's shell or `cargo test` says of a build.
+    fn command(&self) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_ljos"));
+        command.arg("bundle").current_dir(self.at("app"));
+        for (name, _) in std::env::vars_os() {
+            let text = name.to_string_lossy();
+            if text.contains("PKG_CONFIG")
+                || text.contains("RUSTFLAGS")
+                || text.starts_with("CARGO")
+                || text.starts_with("RUSTC")
+                || text.starts_with("LJOS_BUNDLE")
+                || text.starts_with("LJOS_TOOLKIT")
+            {
+                command.env_remove(name);
+            }
+        }
+        command
+    }
+
+    fn bundle(&self, words: &[&str], variables: &[(&str, &str)]) -> Output {
+        let path = std::env::var("PATH").unwrap_or_default();
+        self.write("notes", "");
+        self.command()
+            .arg("--toolkit")
+            .arg(self.at("toolkit"))
+            .args(words)
+            .env("PATH", format!("{}:{path}", self.at("bin").display()))
+            .env("BENCH", self.root())
+            .env("SETTINGS_TARGET", "")
+            // Not the settings of whoever runs the tests.
+            .env("CARGO_HOME", self.at("cargo"))
+            .env(
+                "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER",
+                self.at("bin/board-cc"),
+            )
+            .env(
+                "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER",
+                self.at("bin/board-cc"),
+            )
+            .envs(variables.iter().copied())
+            .output()
+            .unwrap()
+    }
+
+    /// Cargo's settings of `dir`, where `variable` is the stand-in's for
+    /// them.
+    fn settings(&self, dir: &str, (variable, triple): (&str, &str)) {
+        let text = if variable == "SETTINGS_TARGET" && !triple.is_empty() {
+            format!("[build]\ntarget = \"{triple}\"\n")
+        } else {
+            String::new()
+        };
+        self.write(&format!("{dir}/.cargo/config.toml"), &text);
+    }
+
+    fn notes(&self) -> String {
+        std::fs::read_to_string(self.at("notes")).unwrap()
+    }
+}
+
+fn said(output: &Output) -> String {
+    format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    )
+}
+
+#[track_caller]
+fn passed(output: &Output) -> String {
+    let said = said(output);
+    assert!(output.status.success(), "{said}");
+    said
+}
+
+#[test]
+fn a_program_goes_below_the_applications_target_directory() {
+    let bench = Bench::new();
+    let said = passed(&bench.bundle(&[], &[]));
+    let work = bench.at("app/target/bundle");
+    let program = work.join("app");
+    assert_eq!(std::fs::read_to_string(&program).unwrap(), "built");
+    assert!(
+        said.contains(&format!("{}: 5 bytes (small profile", program.display())),
+        "{said}"
+    );
+    // The run's own directory is gone with the run.
+    let left: Vec<_> = std::fs::read_dir(&work)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    assert_eq!(left, ["app"]);
+
+    let notes = bench.notes();
+    for line in [
+        // A checkout is built in as its developer builds it.
+        format!("in {}", bench.at("toolkit").display()),
+        format!("CARGO_BUILD_BUILD_DIR={}", bench.at("built").display()),
+        format!("LJOS_APP_DIR={}", bench.at("app").display()),
+        "LJOS_APP_ROOT=Main".to_owned(),
+    ] {
+        assert!(notes.lines().any(|noted| noted == line), "{line}\n{notes}");
+    }
+    assert!(notes.contains("\nLJOS_APP_FILES="), "{notes}");
+}
+
+/// A tree cargo keeps is shared by everything that names its revision:
+/// nothing is built in it, and its lock file is not written.
+#[test]
+fn a_toolkit_cargo_keeps_is_not_built_in() {
+    let bench = Bench::new();
+    bench.write("toolkit/.cargo-ok", "");
+    let toolkit = bench.at("toolkit");
+    let own = toolkit.join("target");
+    passed(&bench.bundle(&[], &[("METADATA_SAYS", own.to_str().unwrap())]));
+    let notes = bench.notes();
+    assert!(
+        notes.contains(&format!(
+            "cargo build --manifest-path {} --locked ",
+            toolkit.join("Cargo.toml").display()
+        )),
+        "{notes}"
+    );
+    for line in [
+        format!("in {}", bench.at("app").display()),
+        format!(
+            "CARGO_BUILD_BUILD_DIR={}",
+            bench.at("app/target/ljos/toolkit").display()
+        ),
+    ] {
+        assert!(notes.lines().any(|noted| noted == line), "{line}\n{notes}");
+    }
+}
+
+/// Build scripts run on this machine and read the plain names.
+#[test]
+fn a_boards_libraries_are_given_under_the_boards_name() {
+    let bench = Bench::new();
+    let sysroot = bench.at("sysroot");
+    let sysroot = sysroot.to_str().unwrap();
+    let libraries = format!("{sysroot}/pc");
+    let set = [
+        ("PKG_CONFIG_SYSROOT_DIR", sysroot),
+        ("PKG_CONFIG_PATH", libraries.as_str()),
+        ("RUSTFLAGS", "-C target-cpu=cortex-a53"),
+    ];
+    for (words, more) in [
+        (vec!["--target", BOARD], None),
+        (vec![], Some(("CARGO_BUILD_TARGET", BOARD))),
+    ] {
+        let variables: Vec<_> = set.into_iter().chain(more).collect();
+        let said = passed(&bench.bundle(&words, &variables));
+        let notes = bench.notes();
+        for line in [
+            format!("PKG_CONFIG_PATH_aarch64_unknown_linux_gnu={libraries}"),
+            format!("PKG_CONFIG_SYSROOT_DIR_aarch64_unknown_linux_gnu={sysroot}"),
+            "RUSTFLAGS=-C target-cpu=cortex-a53".to_owned(),
+        ] {
+            assert!(notes.lines().any(|noted| noted == line), "{line}\n{notes}");
+        }
+        for plain in ["PKG_CONFIG_PATH=", "PKG_CONFIG_SYSROOT_DIR="] {
+            assert!(!notes.contains(&format!("\n{plain}")), "{notes}");
+        }
+        assert!(said.contains(&format!("small profile, {BOARD}")), "{said}");
+    }
+}
+
+/// However cargo was told of the machine: a budget of one machine's
+/// program is not held to another's, and another's tools read its files.
+#[test]
+fn a_report_names_the_machine_cargo_built_for() {
+    let bench = Bench::new();
+    let sysroot = bench.at("sysroot");
+    let sysroot = ("PKG_CONFIG_SYSROOT_DIR", sysroot.to_str().unwrap());
+    for (words, more, triple, cross) in [
+        (vec![], ("SETTINGS_TARGET", ""), HOST, false),
+        (vec!["--target", HOST], ("SETTINGS_TARGET", ""), HOST, false),
+        (
+            vec!["--target", BOARD],
+            ("SETTINGS_TARGET", ""),
+            BOARD,
+            true,
+        ),
+        (vec![], ("CARGO_BUILD_TARGET", BOARD), BOARD, true),
+        (vec![], ("SETTINGS_TARGET", BOARD), BOARD, true),
+    ] {
+        let words: Vec<_> = ["--report", "--js"].into_iter().chain(words).collect();
+        bench.settings("toolkit", more);
+        passed(&bench.bundle(&words, &[sysroot, more]));
+        let notes = bench.notes();
+        let reports: Vec<_> = notes
+            .lines()
+            .filter(|line| line.starts_with("report "))
+            .collect();
+        let [report] = reports.as_slice() else {
+            panic!("not one report: {notes}");
+        };
+        assert!(report.contains(&format!("--target {triple} ")), "{report}");
+        assert_eq!(report.contains(" --cross "), cross, "{report}");
+    }
+}
+
+#[test]
+fn a_report_of_a_program_without_the_js_engine_weighs_it_with_it_too() {
+    let bench = Bench::new();
+    let said = passed(&bench.bundle(&["--report"], &[]));
+    let notes = bench.notes();
+    let builds: Vec<_> = notes
+        .lines()
+        .filter(|line| line.starts_with("cargo build "))
+        .map(|line| line.contains("--no-default-features"))
+        .collect();
+    assert_eq!(builds, [true, false], "{notes}");
+    let out = bench.at("app/target/bundle/app");
+    assert_eq!(std::fs::read_to_string(&out).unwrap(), "stripped");
+    assert!(out.with_file_name("app.with-js").is_file());
+    assert!(said.contains("leaving it out saves 0 bytes"), "{said}");
+}
+
+/// `--target` sets `CARGO_BUILD_TARGET` aside, and a set names its machine.
+#[test]
+fn a_set_is_built_for_the_machine_cargo_build_target_names() {
+    let bench = Bench::new();
+    for (variables, triple) in [(vec![], HOST), (vec![("CARGO_BUILD_TARGET", BOARD)], BOARD)] {
+        let said = passed(&bench.bundle(&["--dylib", "--dry"], &variables));
+        assert!(said.contains(&format!(" --target {triple} ")), "{said}");
+        assert_eq!(bench.notes(), "");
+    }
+}
+
+/// Those of the directory cargo runs in: a developer's checkout, or the
+/// application for a toolkit cargo keeps.
+#[test]
+fn cargos_settings_name_the_machine() {
+    let bench = Bench::new();
+    bench.settings("app", ("SETTINGS_TARGET", BOARD));
+    let dry = |words: &[&str]| {
+        let words: Vec<_> = ["--dylib", "--dry"].iter().chain(words).copied().collect();
+        bench.bundle(&words, &[])
+    };
+    let said = passed(&dry(&[]));
+    assert!(said.contains(&format!(" --target {HOST} ")), "{said}");
+    bench.write("toolkit/.cargo-ok", "");
+    let said = passed(&dry(&[]));
+    assert!(said.contains(&format!(" --target {BOARD} ")), "{said}");
+
+    bench.write(
+        "app/.cargo/config.toml",
+        &format!("[build]\ntarget = [\"{HOST}\", \"{BOARD}\"]\n"),
+    );
+    let refused = dry(&[]);
+    let said = self::said(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("name it with --target") && said.contains(&format!("({BOARD}, {HOST})")),
+        "{said}"
+    );
+    let said = passed(&dry(&["--target", "host-tuple"]));
+    assert!(said.contains(&format!(" --target {HOST} ")), "{said}");
+}
+
+#[test]
+fn what_there_is_no_layout_or_reader_for_is_refused_before_any_build() {
+    let bench = Bench::new();
+    for flag in ["--dylib", "--report"] {
+        let refused = bench.bundle(
+            &[flag, "--js"],
+            &[("CARGO_BUILD_TARGET", "aarch64-apple-darwin")],
+        );
+        let said = said(&refused);
+        assert_eq!(refused.status.code(), Some(1), "{said}");
+        assert!(
+            said.contains(&format!("{flag} ")) && said.contains("aarch64-apple-darwin"),
+            "{said}"
+        );
+        assert_eq!(bench.notes(), "");
+    }
+}
+
+#[test]
+fn a_machine_without_rust_is_told_where_to_get_it() {
+    let bench = Bench::new();
+    let nothing = bench.at("sysroot");
+    let refused = bench.bundle(&[], &[("PATH", nothing.to_str().unwrap())]);
+    let said = said(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains("https://rustup.rs") && said.contains(env!("CARGO_PKG_RUST_VERSION")),
+        "{said}"
+    );
+}
+
+/// The whole way of an author with nothing but `ljos`: cargo fetches the
+/// revision and builds the program in it, by its own lock file. The
+/// repository here holds a toolkit of two small crates.
+#[test]
+fn a_toolkit_is_fetched_by_its_revision_and_kept() {
+    let bench = Bench::new();
+    for (file, text) in [
+        (
+            "Cargo.toml",
+            "[workspace]\nresolver = \"3\"\nmembers = [\"crates/ljos_child\", \"examples/packed-app\"]\n\
+             [profile.small]\ninherits = \"release\"\n",
+        ),
+        (
+            "Cargo.lock",
+            "# This file is automatically @generated by Cargo.\n\
+             # It is not intended for manual editing.\n\
+             version = 4\n\n[[package]]\nname = \"ljos_child\"\nversion = \"0.0.0\"\n\n\
+             [[package]]\nname = \"ljos_example_packed_app\"\nversion = \"0.0.0\"\n",
+        ),
+        (
+            "crates/ljos_child/Cargo.toml",
+            "[package]\nname = \"ljos_child\"\nversion = \"0.0.0\"\nedition = \"2024\"\n",
+        ),
+        ("crates/ljos_child/src/lib.rs", ""),
+        (
+            "examples/packed-app/Cargo.toml",
+            "[package]\nname = \"ljos_example_packed_app\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
+             [[bin]]\nname = \"packed-app\"\npath = \"src/main.rs\"\n\
+             [features]\ndefault = [\"js\", \"gl\"]\njs = []\ngl = []\n",
+        ),
+        (
+            "examples/packed-app/src/main.rs",
+            "fn main() { println!(\"{} js={}\", env!(\"LJOS_APP_ROOT\"), cfg!(feature = \"js\")); }\n",
+        ),
+    ] {
+        bench.write(&format!("repository/{file}"), text);
+    }
+    let repository = bench.at("repository");
+    let git = |words: &[&str]| {
+        let output = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(words)
+            .current_dir(&repository)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .output()
+            .unwrap();
+        passed(&output);
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    git(&["commit", "--quiet", "--message", "A toolkit"]);
+    let revision = git(&["rev-parse", "HEAD"]);
+
+    // The cargo that runs this test, with a home of its own to keep the
+    // repository in. `rustc` beside it is of the same toolchain.
+    let cargo = std::env::var_os("CARGO").map_or_else(|| env!("CARGO").into(), PathBuf::from);
+    let rustc = cargo.with_file_name("rustc");
+    let url = format!("file://{}", repository.display());
+    let bundle = |revision: &str| {
+        let mut command = bench.command();
+        if rustc.is_file() {
+            command.env("RUSTC", &rustc);
+        }
+        let output = command
+            .args(["--toolkit", revision])
+            .env("CARGO", &cargo)
+            .env("CARGO_HOME", bench.at("home"))
+            .env("LJOS_TOOLKIT_GIT", &url)
+            .output()
+            .unwrap();
+        passed(&output)
+    };
+    let said = bundle(&revision);
+    assert!(said.contains(&url) && said.contains(&revision), "{said}");
+    let program = bench.at("app/target/bundle/app");
+    let ran = |program: &Path| passed(&Command::new(program).output().unwrap());
+    assert_eq!(ran(&program), "Main js=false\n");
+
+    // Another `ljos` brings another revision, and takes nothing the first
+    // one built.
+    bench.write(
+        "repository/examples/packed-app/src/main.rs",
+        "fn main() { println!(\"newer {}\", env!(\"LJOS_APP_ROOT\")); }\n",
+    );
+    git(&["commit", "--quiet", "--all", "--message", "A newer toolkit"]);
+    let newer = git(&["rev-parse", "HEAD"]);
+    bundle(&newer);
+    assert_eq!(ran(&program), "newer Main\n");
+
+    // The second time nothing is fetched: the repository may be gone.
+    std::fs::remove_dir_all(&repository).unwrap();
+    std::fs::remove_file(&program).unwrap();
+    bundle(&revision);
+    assert_eq!(ran(&program), "Main js=false\n");
+}

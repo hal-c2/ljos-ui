@@ -102,9 +102,13 @@ dhat = { workspace = true, optional = true }
 anyhow.workspace = true
 clap.workspace = true
 serde_json = { workspace = true, features = ["std"] }
+# `ljos bundle`: cargo's own settings, which it reads.
+toml.workspace = true
 # `signal` and `macros`: `ljos android run --watch` takes its reverse away
 # on SIGINT and SIGTERM, and `ljos migrate --write` undoes what it did.
 tokio = { workspace = true, features = ["net", "rt", "signal", "macros"] }
+# `ljos bundle`: a directory of its own for each run.
+tempfile.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
@@ -136,7 +140,6 @@ webrtc = ["dep:ljos_webrtc"]
 dhat-heap = ["dep:dhat"]
 
 [dev-dependencies]
-tempfile.workspace = true
 # `tests/it/own_types.rs` asks which table of types the build has.
 qt_types = { path = "../qt_types" }
 # `tests/it/tsc_accepts.rs` reads the scenarios' files, and asks which of them

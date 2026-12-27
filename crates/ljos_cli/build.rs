@@ -1,9 +1,13 @@
-//! Link options of the `ljos` binary.
+//! Link options of the `ljos` binary, and the revision it is built from.
 
 use std::path::Path;
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=LJOS_TOOLKIT_REV");
+    if let Some(revision) = revision() {
+        println!("cargo:rustc-env=LJOS_BUILT_FROM={revision}");
+    }
     let os = std::env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     // With `webengine`, CEF's libcef.so is beside the binary, as cef-dll-sys
     // copies it into the target directory and as an installed app ships it.
@@ -35,6 +39,34 @@ fn main() {
         );
         println!("cargo:rustc-link-arg-bins=-Wl,--no-warn-symbol-ordering");
     }
+}
+
+/// The revision `ljos bundle` has cargo fetch where the sources `ljos` was
+/// built from are gone: the one a release names, or that of the tree cargo
+/// checked out for `cargo install --git`. A developer's checkout has none,
+/// as a commit would then link `ljos` again.
+fn revision() -> Option<String> {
+    let whole = |text: String| {
+        let text = text.trim().to_ascii_lowercase();
+        (text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())).then_some(text)
+    };
+    if let Ok(named) = std::env::var("LJOS_TOOLKIT_REV")
+        && !named.is_empty()
+    {
+        let revision = whole(named);
+        assert!(
+            revision.is_some(),
+            "LJOS_TOOLKIT_REV is not a revision's 40 hex digits"
+        );
+        return revision;
+    }
+    let tree = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    if !tree.join(".cargo-ok").is_file() {
+        return None;
+    }
+    std::fs::read_to_string(tree.join(".git/HEAD"))
+        .ok()
+        .and_then(whole)
 }
 
 /// Whether this is the `dist` profile. Cargo tells a build script only the

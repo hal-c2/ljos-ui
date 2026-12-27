@@ -269,7 +269,7 @@ With `ljostypes.json` in place, the compiler checks every member on your native 
 To try a change to Ljós itself, a `[patch]` can point your `git` dependency at a local checkout:
 
 ```toml
-[patch."https://github.com/olafura/ljos-ui"]
+[patch."https://github.com/hal-c2/ljos-ui"]
 ljos = { path = "../ljos-ui/crates/ljos" }
 ```
 

@@ -400,9 +400,6 @@ fn registered_source(
     register: impl Fn(&Engine),
     style: Option<ControlsStyle>,
 ) -> Result<(MapSource, EngineOracle, Engine), BuildError> {
-    for dir in dirs {
-        rerun_if_changed(dir);
-    }
     let engine = crate::engine();
     for krate in crates {
         (krate.register)(&engine);
@@ -537,6 +534,9 @@ pub struct Options {
     update_key: Option<String>,
     /// The key an update is signed with ([`signing`](Self::signing)).
     signing: Option<Seed>,
+    /// Whether cargo is asked to watch the QML's directories
+    /// ([`without_watching`](Self::without_watching)).
+    watching: bool,
 }
 
 /// A signing key's seed, which never shows in a build's debug output.
@@ -690,6 +690,7 @@ impl Default for Options {
             loaded: Vec::new(),
             update_key: None,
             signing: None,
+            watching: true,
         }
     }
 }
@@ -715,6 +716,25 @@ impl Options {
     pub fn without_sources(mut self) -> Self {
         self.sources = false;
         self
+    }
+
+    /// The build script does not ask cargo to run it again when a file
+    /// under the QML's directories changes. For a build that writes below
+    /// them (an application's own `target/`), which would ask for itself
+    /// each time: the script then watches something else that tells its
+    /// files have changed.
+    #[must_use]
+    pub fn without_watching(mut self) -> Self {
+        self.watching = false;
+        self
+    }
+
+    fn watch(&self, dirs: &[&Path]) {
+        if self.watching {
+            for dir in dirs {
+                rerun_if_changed(dir);
+            }
+        }
     }
 
     /// The pack carries the files under the QML's directories with these
@@ -1604,6 +1624,7 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<(), BuildError> {
+        self.watch(dirs);
         let (source, oracle, engine) = registered_source(
             dirs,
             &self.compiled_against(),
@@ -1621,6 +1642,7 @@ impl Options {
         register: impl Fn(&Engine),
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
+        self.watch(dirs);
         let (source, oracle, engine) = registered_source(
             dirs,
             &self.compiled_against(),
@@ -1638,6 +1660,7 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<(), BuildError> {
+        self.watch(dirs);
         let (source, oracle, engine) = typed_source(
             dirs,
             types,
@@ -1655,6 +1678,7 @@ impl Options {
         types: &Path,
         out: &Path,
     ) -> Result<Vec<CompiledFile>, BuildError> {
+        self.watch(dirs);
         let (source, oracle, engine) = typed_source(
             dirs,
             types,
@@ -2063,6 +2087,7 @@ impl Options {
                 Some(_) => {}
             }
         }
+        self.watch(dirs);
         let (source, oracle, engine) =
             registered_source(dirs, &self.crates, register, self.controls_style(dirs))?;
         let (pack, wants) = self.update_pack(&source, dirs, &engine, &oracle)?;
@@ -2472,9 +2497,6 @@ fn typed_source(
     crates: &[Crate],
     style: Option<ControlsStyle>,
 ) -> Result<(MapSource, EngineOracle, Engine), BuildError> {
-    for dir in dirs {
-        rerun_if_changed(dir);
-    }
     println!("cargo:rerun-if-changed={}", types.display());
     println!("cargo:rerun-if-env-changed={}", crate::types::WRITE_VAR);
     let writing = crate::types::writing();

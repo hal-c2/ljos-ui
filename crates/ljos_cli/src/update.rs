@@ -55,7 +55,7 @@ pub struct Update {
     /// Make a key to sign updates with: its secret half into this file
     /// (mode 0600, never written over), its public half into the file of
     /// this name and `.pub`, which a program is built with
-    /// (`mise run bundle --update-key`, `ljos check --kept --update-key`).
+    /// (`ljos bundle --update-key`, `ljos check --kept --update-key`).
     #[arg(
         long,
         value_name = "KEYFILE",
@@ -65,6 +65,17 @@ pub struct Update {
 }
 
 impl Update {
+    /// The update of `dir` for `program`, written to `out` if there is one.
+    pub fn of(dir: PathBuf, program: PathBuf, out: Option<PathBuf>, sign: Option<PathBuf>) -> Self {
+        Self {
+            dir: Some(dir),
+            program: Some(program),
+            out,
+            sign,
+            new_key: None,
+        }
+    }
+
     /// 0 when the program takes the update, 2 when it does not.
     pub fn run(self) -> anyhow::Result<u8> {
         if let Some(file) = &self.new_key {

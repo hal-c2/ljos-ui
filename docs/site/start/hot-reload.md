@@ -146,7 +146,7 @@ Item {
 
 The parser and hot-reload watcher live behind the `dev` feature of `ljos_shell`; a release shell built without `dev` links no parser at all.
 
-For shipped applications, `mise run bundle DIR` compiles the QML into a pack the program carries and, by default, shakes the program: it keeps only the types, style files and dependencies the QML reaches. The program carries what it kept, and its build writes the same as `kept.json` beside the pack.
+For shipped applications, [`ljos bundle DIR`](./cli.md#ljos-bundle) compiles the QML into a pack the program carries and, by default, shakes the program: it keeps only the types, style files and dependencies the QML reaches. The program carries what it kept, and its build writes the same as `kept.json` beside the pack.
 
 An update of a shaken program's QML must reach only what the program kept. Make it for the program, and ask whether it fits before you ship it:
 
@@ -156,7 +156,7 @@ ljos update new-qml --for ./my-app --out my-app.update
 # wrote my-app.update (…)
 ```
 
-`--for` takes the installed program's binary or its `kept.json`; `mise run bundle new-qml --update-for ./my-app` does the same. An update that reaches a type, style file or dependency the program was built without prints `does not fit`, names what is missing and the `--keep` (of a type or a style file) or `--with` that would keep it, exits with status 2 and writes nothing. The program checks again before it runs an update (`ljos::App::update`, `packed-app --update FILE`): it refuses one that does not fit with an error naming what is missing, and keeps running the pack it was built with. A program its users may change, built with the compiler or with `--shake none`, keeps everything and takes any update. An update made by another release of Ljós, whose pack or compiled QML the program does not read, is refused, and the refusal names both releases.
+`--for` takes the installed program's binary or its `kept.json`; `ljos bundle new-qml --update-for ./my-app` does the same. An update that reaches a type, style file or dependency the program was built without prints `does not fit`, names what is missing and the `--keep` (of a type or a style file) or `--with` that would keep it, exits with status 2 and writes nothing. The program checks again before it runs an update (`ljos::App::update`, `packed-app --update FILE`): it refuses one that does not fit with an error naming what is missing, and keeps running the pack it was built with. A program its users may change, built with the compiler or with `--shake none`, keeps everything and takes any update. An update made by another release of Ljós, whose pack or compiled QML the program does not read, is refused, and the refusal names both releases.
 
 The planned production bundle adds a signed manifest (an `ed25519` signature, a BLAKE3 hash per file, the `rquickjs` bytecode version) and A/B slots that promote a new bundle only after a healthy start. These are not built yet. Bundles contain only compiled QML, JavaScript and assets, never native machine code, so they stay within Apple App Store and Google Play rules for interpreted updates.
 

@@ -239,7 +239,7 @@ default features off where it brings its own loop:
 
 ```toml
 [dependencies]
-ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…" }
+ljos = { git = "https://github.com/hal-c2/ljos-ui", rev = "…" }
 ```
 
 Every code block in this section is compiled on every test run: the

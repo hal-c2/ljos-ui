@@ -1,0 +1,155 @@
+# `ljos bundle`: a program out of a directory of QML, with `ljos` alone and
+# no checkout of the toolkit (docs/research/17-size-tiers.md section 6).
+#
+# Every scenario here is a dry one: what a real build does is held by
+# `features/tooling/bundle.feature`, whose `mise-tasks/bundle` runs this
+# command on this checkout.
+@ljos-only @headless
+Feature: ljos bundle
+  An application's author has `ljos` installed and nothing else of the
+  toolkit. `ljos bundle` makes one file of their application, which starts
+  on a machine with nothing of Ljós on it.
+
+  Rule: The command works in any directory
+
+    Scenario: A dry bundle says what it would build, and for which tier
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "tier app"
+      And the command's output mentions "--profile small"
+      And the command's output mentions "LJOS_APP_ROOT=Main"
+
+    Scenario: The program goes where a build that carries every file does not look
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle --dry"
+      Then the command exits with status 0
+      And the command's output mentions "target/bundle/"
+      And the project has no "target"
+
+    Scenario: A root it does not have is named
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle . --root Missing --dry"
+      Then the command exits with status 1
+      And the command's output mentions "has no Missing.ljos or Missing.qml"
+
+  Rule: The program is for the machine cargo builds for
+
+    Scenario: Cargo's settings beside the application name another machine
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file ".cargo/config.toml":
+        """
+        [build]
+        target = "aarch64-linux-android"
+        """
+      When the author runs "ljos bundle . --dry --toolkit 0123456789abcdef0123456789abcdef01234567"
+      Then the command exits with status 0
+      And the command's output mentions "draws with wgpu, as every program for aarch64-linux-android does"
+
+    Scenario: --target sets them aside
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file ".cargo/config.toml":
+        """
+        [build]
+        target = ["aarch64-linux-android", "aarch64-apple-darwin"]
+        """
+      When the author runs "ljos bundle . --dry --toolkit 0123456789abcdef0123456789abcdef01234567 --target x86_64-unknown-linux-gnu"
+      Then the command exits with status 0
+      And the command's output mentions "draws with GL, and on the processor where GL cannot be had"
+
+    Scenario: Settings that name two are not chosen between
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file ".cargo/config.toml":
+        """
+        [build]
+        target = ["aarch64-linux-android", "aarch64-apple-darwin"]
+        """
+      When the author runs "ljos bundle . --dry --toolkit 0123456789abcdef0123456789abcdef01234567"
+      Then the command exits with status 1
+      And the command's output mentions "name it with --target"
+
+  Rule: The program is built with a Ljós the author can name
+
+    Scenario: A revision is fetched from the repository
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle . --dry --toolkit 0123456789abcdef0123456789abcdef01234567"
+      Then the command exits with status 0
+      And the command's output mentions "https://github.com/hal-c2/ljos-ui"
+      And the command's output mentions "0123456789abcdef0123456789abcdef01234567"
+
+    Scenario: What is neither a checkout nor a revision is refused
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle . --dry --toolkit newest"
+      Then the command exits with status 1
+      And the command's output mentions "newest is neither"
+
+  Rule: The application's Cargo.toml may name its tier
+
+    Scenario: A tier there is no program for yet is refused
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file "Cargo.toml":
+        """
+        [package]
+        name = "counter"
+
+        [package.metadata.ljos]
+        tier = "device"
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 1
+      And the command's output mentions "tier device"
+      And the command's output mentions "does not build yet"
+
+    Scenario: A tier nobody knows is answered with the five there are
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file "Cargo.toml":
+        """
+        [package]
+        name = "counter"
+
+        [package.metadata.ljos]
+        tier = "tiny"
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 1
+      And the command's output mentions "device, panel, compact, app, full"

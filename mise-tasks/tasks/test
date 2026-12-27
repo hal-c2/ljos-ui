@@ -2929,8 +2929,8 @@ fi
 
 # A copy of the tasks, with a cargo and a rustc that build nothing: each build
 # notes the variables it was given, and makes programs that are scripts, where
-# cargo would put them for the target it was given. The ljos one says a file
-# reaches nothing. size_report.py notes the machine it is told.
+# cargo would put them for the target it was given. The ljos one notes its
+# words and the same variables. size_report.py notes the machine it is told.
 crossed="$real/crossed"
 board=aarch64-unknown-linux-gnu
 board_var=aarch64_unknown_linux_gnu
@@ -2959,7 +2959,7 @@ esac
   echo "build \$*"
   env | grep -E '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_TARGET=)' | sort
 } >>"$crossed/builds"
-target="\${CARGO_BUILD_TARGET:-\${SETTINGS_TARGET:-}}" program=packed-app was=
+target="\${CARGO_BUILD_TARGET:-}" program=packed-app was=
 for word in "\$@"; do
   [ "\$was" != --target ] || target="\$word"
   [ "\$word" != ljos_cli ] || program=ljos
@@ -2967,9 +2967,17 @@ for word in "\$@"; do
 done
 made="\$CARGO_TARGET_DIR/\${target:+\$target/}debug"
 mkdir -p "\$made"
-printf '#!/bin/sh\necho reaches\n' >"\$made/\$program"
+cp "$crossed/bin/ljos-made" "\$made/\$program"
 chmod +x "\$made/\$program"
 echo '{"reason":"compiler-artifact","executable":"'"\$made/\$program"'"}'
+EOF
+cat >"$crossed/bin/ljos-made" <<EOF
+#!/bin/sh
+{
+  echo "ljos \$*"
+  echo "in \$(pwd -P)"
+  env | grep -E '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_TARGET=|CARGO=|LJOS_BUNDLE_DIR=)' | sort
+} >>"$crossed/builds"
 EOF
 cat >"$crossed/scripts/size_report.py" <<EOF
 import sys
@@ -2997,8 +3005,9 @@ crossing() {
       ${vars[@]+"${vars[@]}"} bash "$crossed/mise-tasks/$1" "${@:2}" 2>&1
   )" || true
 }
-# build_given <n>: the nth build and what it was given.
-build_given() { awk -v n="$1" '/^build /{ i++ } i == n' "$crossed/builds"; }
+# build_given <n>: the nth program that ran, a build or the ljos one made, and
+# what it was given.
+build_given() { awk -v n="$1" '/^(build|ljos) /{ i++ } i == n' "$crossed/builds"; }
 # Plain names, which every build script reads.
 plain='^(PKG_CONFIG(_PATH|_SYSROOT_DIR|_LIBDIR|_ALLOW_CROSS)?)='
 for how in "CROSSED= -- bundle $crossed/app --target $board --out $crossed/out" \
@@ -3019,13 +3028,18 @@ for how in "CROSSED= -- bundle $crossed/app --target $board --out $crossed/out" 
       ;;
     *) bad "$said_as did not build ljos first" "$(cat "$crossed/builds")" "$crossed_said" ;;
   esac
-  if printf '%s\n' "$program" | grep -qxF "PKG_CONFIG_PATH_$board_var=$crossed/sysroot/pc" &&
-    printf '%s\n' "$program" | grep -qxF "PKG_CONFIG_SYSROOT_DIR_$board_var=$crossed/sysroot" &&
-    printf '%s\n' "$program" | grep -qxF "RUSTFLAGS=-C target-cpu=cortex-a53" &&
-    ! printf '%s\n' "$program" | grep -qE "$plain"; then
-    ok "$said_as builds the program with the board's libraries, under the board's own names"
+  # The bundler sorts out itself what is the board's (crates/ljos_cli/tests/it/bundle.rs),
+  # so it is given what the author set, as it was set.
+  handed="${how#* -- bundle }" missed=''
+  for line in "ljos bundle --toolkit $crossed $handed" "PKG_CONFIG_PATH=$crossed/sysroot/pc" \
+    "PKG_CONFIG_SYSROOT_DIR=$crossed/sysroot" "RUSTFLAGS=-C target-cpu=cortex-a53" \
+    "CARGO=$crossed/scripts/bundle-cargo.sh"; do
+    printf '%s\n' "$program" | grep -qxF -- "$line" || missed+="$line"$'\n'
+  done
+  if [ -z "$missed" ]; then
+    ok "$said_as hands ljos bundle the author's words and variables, and this checkout to build in"
   else
-    bad "$said_as did not give the program the board's libraries under the board's names" "$program" "$crossed_said"
+    bad "$said_as did not hand ljos bundle everything" "missing: $missed" "$program" "$crossed_said"
   fi
 done
 for how in "BENCH_TRIPLE=$board -- bench/cross" "CARGO_BUILD_TARGET=$board -- bench/size --cli"; do
@@ -3039,35 +3053,40 @@ for how in "BENCH_TRIPLE=$board -- bench/cross" "CARGO_BUILD_TARGET=$board -- be
     bad "${how#* -- } gives build scripts, which run here, the board's libraries" "$program" "$crossed_said"
   fi
 done
-# A report names the machine cargo built for, however cargo was told, and
-# reads another machine's program with that machine's tools (--cross).
-host=x86_64-unknown-linux-gnu
-reported() {
-  local want="$1" said_as="$2" got
-  shift 2
-  crossing PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" "$@"
-  got="$(grep '^report ' "$crossed/builds" | sort -u)" || true
-  if [ "$got" = "report $want" ]; then ok "$said_as is reported as $want"; else bad "$said_as is not reported as $want" "$got" "$crossed_said"; fi
-}
-weighed=(bundle "$crossed/app" --out "$crossed/out" --report --js)
-reported "$host" "bundle" -- "${weighed[@]}"
-reported "$host" "bundle --target, this machine's own," -- "${weighed[@]}" --target "$host"
-reported "$board --cross" "bundle --target" -- "${weighed[@]}" --target "$board"
-reported "$board --cross" "bundle with CARGO_BUILD_TARGET" CARGO_BUILD_TARGET="$board" -- "${weighed[@]}"
-reported "$board --cross" "bundle with build.target set" SETTINGS_TARGET="$board" -- "${weighed[@]}"
-reported "$board --cross" "bench:size --app with CARGO_BUILD_TARGET" CARGO_BUILD_TARGET="$board" -- bench/size --app hello
-reported "$board --cross" "bench:size --cli with CARGO_BUILD_TARGET" CARGO_BUILD_TARGET="$board" -- bench/size --cli
-# A shared runtime's set is built with its target named, which would set
-# CARGO_BUILD_TARGET aside.
-crossing CARGO_BUILD_TARGET="$board" -- bundle "$crossed/app" --out "$crossed/set" --dylib
+# A size held to a budget is of the machine cargo built for, and another
+# machine's program is read with that machine's tools (--cross). What a bundle
+# reports is the bundler's own to say.
+crossing CARGO_BUILD_TARGET="$board" PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" -- bench/size --cli
+got="$(grep '^report ' "$crossed/builds" | sort -u)" || true
+if [ "$got" = "report $board --cross" ]; then
+  ok "bench:size --cli with CARGO_BUILD_TARGET is reported as that machine's"
+else
+  bad "bench:size --cli with CARGO_BUILD_TARGET is not reported as $board --cross" "$got" "$crossed_said"
+fi
+crossing CARGO_BUILD_TARGET="$board" PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" -- bench/size --app hello
 program="$(build_given 2)"
-case "$program" in
-  *" --target $board"*) ok "bundle --dylib with CARGO_BUILD_TARGET builds the set for that machine" ;;
-  *) bad "bundle --dylib with CARGO_BUILD_TARGET builds the set for another machine" "$program" "$crossed_said" ;;
-esac
-# Settings that name two machines: which one is the author's to say, and the
+if printf '%s\n' "$program" | grep -qE '^ljos bundle .* --report( |$)' &&
+  printf '%s\n' "$program" | grep -qxF "CARGO_BUILD_TARGET=$board"; then
+  ok "bench:size --app with CARGO_BUILD_TARGET has the bundler report on that machine's program"
+else
+  bad "bench:size --app with CARGO_BUILD_TARGET did not have the bundler report on $board" "$program" "$crossed_said"
+fi
+# Settings that name one machine are said to the bundler, whose cargo runs in
+# the checkout with them; of two, which one is the author's to say, and the
 # ljos that reads the QML is still this machine's.
 mkdir -p "$crossed/.cargo"
+host=x86_64-unknown-linux-gnu
+printf '[build]\ntarget = "%s"\n' "$board" >"$crossed/.cargo/config.toml"
+crossing CROSSED= -- bundle "$crossed/app" --out "$crossed/out"
+case "$(build_given 1)" in
+  *"-p ljos_cli --bin ljos --target $host"*) ok "bundle with build.target set builds the ljos that runs here for this machine" ;;
+  *) bad "bundle with build.target set builds ljos otherwise" "$(cat "$crossed/builds")" "$crossed_said" ;;
+esac
+if printf '%s\n' "$(build_given 2)" | grep -qxF "CARGO_BUILD_TARGET=$board"; then
+  ok "bundle with build.target set tells the bundler that machine"
+else
+  bad "bundle with build.target set does not tell the bundler that machine" "$(cat "$crossed/builds")" "$crossed_said"
+fi
 printf '[build]\ntarget = ["%s", "aarch64-linux-android"]\n' "$board" >"$crossed/.cargo/config.toml"
 crossing CROSSED= -- bundle "$crossed/app" --out "$crossed/out"
 case "$(cat "$crossed/builds")/$crossed_said" in
@@ -3080,18 +3099,6 @@ case "$(build_given 1)" in
   *) bad "bundle --target, with two machines in the settings, builds ljos otherwise" "$(cat "$crossed/builds")" "$crossed_said" ;;
 esac
 rm "$crossed/.cargo/config.toml"
-# What the task has no layout or reader for is refused before any build.
-for how in --dylib --report; do
-  crossing CARGO_BUILD_TARGET=aarch64-apple-darwin -- bundle "$crossed/app" --out "$crossed/set" "$how" --js
-  if grep -q 'packed-app' "$crossed/builds"; then
-    bad "bundle $how builds for a Mac CARGO_BUILD_TARGET names" "$(cat "$crossed/builds")"
-  else
-    case "$crossed_said" in
-      *"$how "*aarch64-apple-darwin*) ok "bundle $how refuses a Mac CARGO_BUILD_TARGET names" ;;
-      *) bad "bundle $how did not refuse a Mac CARGO_BUILD_TARGET names" "$crossed_said" ;;
-    esac
-  fi
-done
 # The names the pkg-config crate reads first stand, and this machine's own
 # build keeps the plain ones.
 moved() {

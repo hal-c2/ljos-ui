@@ -1,0 +1,237 @@
+//! What a bundle builds: the features of `examples/packed-app` an
+//! application asks for and reaches, the words cargo is given, and the
+//! variables that crate's build script reads. Nothing here runs anything.
+
+use std::fmt::Write as _;
+
+use super::reach::Report;
+
+/// The crate every program is built from.
+const PROGRAM: &str = "ljos_example_packed_app";
+/// The program that crate builds.
+pub const BINARY: &str = "packed-app";
+
+/// A part a set carries as a library of its own, by its `--with` name
+/// (docs/research/15-runtime-modules.md §4.1): the program leaves it out
+/// (packed-app's build.rs, `LOADED`) and the runtime loads it the first
+/// time a file imports one of its URIs, or, for the compiler, which
+/// registers none, when the user's first file comes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Module {
+    pub part: &'static str,
+    pub krate: &'static str,
+    /// Its file in the set's `lib/ljos/`.
+    pub file: &'static str,
+    pub uris: &'static [&'static str],
+    pub provides: &'static [&'static str],
+}
+
+const MODULES: &[Module] = &[
+    Module {
+        part: "lottie",
+        krate: "ljos_lottie_module",
+        file: "libljos_lottie.so",
+        uris: &["Qt.labs.lottieqt"],
+        provides: &[],
+    },
+    Module {
+        part: "user-qml",
+        krate: "ljos_compiler_module",
+        file: "libljos_compiler.so",
+        uris: &[],
+        provides: &["compiler"],
+    },
+];
+
+/// The opt-in crate that registers a module, by its feature of
+/// packed-app. `Ljos.Models` is the JSON model's and some of QtQuick's
+/// too: a program that reaches it builds the crate in.
+fn feature_of(module: &str) -> Option<&'static str> {
+    Some(match module {
+        "QtQuick3D" => "quick3d",
+        _ if module.starts_with("QtQuick3D.") => "quick3d",
+        "Qt.labs.folderlistmodel" => "folderlistmodel",
+        "QtQuick.LocalStorage" => "localstorage",
+        "QtQml.XmlListModel" => "xml",
+        "Ljos.Models" => "jsonmodel",
+        "Qt.labs.lottieqt" => "lottie",
+        "QtQuick.Timeline" => "timeline",
+        "QtPositioning" => "positioning",
+        _ => return None,
+    })
+}
+
+/// The features the program is built with: those asked for, then those of
+/// the modules reached, then the dependencies its QML needs, each once,
+/// in the order first named.
+pub fn features(asked: &[String], report: &Report) -> Vec<String> {
+    let reached = report.modules.iter().filter_map(|m| feature_of(m));
+    let needs = report.needs.iter().flatten().map(String::as_str);
+    let mut features: Vec<String> = Vec::new();
+    for feature in asked.iter().map(String::as_str).chain(reached).chain(needs) {
+        if !features.iter().any(|named| named == feature) {
+            features.push(feature.to_owned());
+        }
+    }
+    features
+}
+
+/// The modules a set with `features` carries.
+pub fn modules(features: &[String]) -> Vec<&'static Module> {
+    features
+        .iter()
+        .filter_map(|feature| MODULES.iter().find(|module| module.part == feature))
+        .collect()
+}
+
+/// The words cargo builds the program with, `build` first. A set's
+/// modules are built in the same run as the program, so that cargo unifies
+/// the runtime's features and they link the one runtime it builds: a
+/// module built alone would link another, and the loader would refuse it.
+pub fn cargo_words(
+    profile: &str,
+    features: &[String],
+    defaults: bool,
+    modules: &[&Module],
+    target: Option<&str>,
+) -> Vec<String> {
+    let mut words: Vec<String> = vec!["build".into(), "-p".into(), PROGRAM.into()];
+    if modules.is_empty() {
+        words.extend(["--bin".into(), BINARY.into()]);
+    }
+    for module in modules {
+        words.extend(["-p".into(), module.krate.into()]);
+    }
+    words.extend(["--profile".into(), profile.into()]);
+    if !features.is_empty() {
+        // With more than one package, cargo takes a feature only by its
+        // package's name.
+        let named: Vec<String> = features
+            .iter()
+            .map(|feature| match feature.as_str() {
+                feature if modules.is_empty() => feature.to_owned(),
+                // The program and the runtime read a user's directory
+                // with no compiler of their own: the module brings it.
+                "user-qml" => format!("{PROGRAM}/user-qml-module"),
+                feature => format!("{PROGRAM}/{feature}"),
+            })
+            .collect();
+        words.extend(["--features".into(), named.join(",")]);
+    }
+    if let Some(target) = target {
+        words.extend(["--target".into(), target.into()]);
+    }
+    if !defaults {
+        words.push("--no-default-features".into());
+    }
+    words
+}
+
+/// The variable that has a profile keep its symbols. Cargo names a
+/// profile's variables in capitals, with `_` for `-`.
+pub fn strip_variable(profile: &str) -> String {
+    format!(
+        "CARGO_PROFILE_{}_STRIP",
+        profile.replace('-', "_").to_uppercase()
+    )
+}
+
+/// `text` as a shell reads it back, for a line that is to be read and
+/// copied.
+pub fn quote(text: &str) -> String {
+    if text.is_empty() {
+        return "''".to_owned();
+    }
+    if text.chars().any(char::is_control) {
+        let mut quoted = String::from("$'");
+        for c in text.chars() {
+            match c {
+                '\n' => quoted.push_str("\\n"),
+                '\t' => quoted.push_str("\\t"),
+                '\\' | '\'' => quoted.extend(['\\', c]),
+                c if c.is_control() => {
+                    let _ = write!(quoted, "\\u{:04x}", u32::from(c));
+                }
+                c => quoted.push(c),
+            }
+        }
+        quoted.push('\'');
+        return quoted;
+    }
+    let mut quoted = String::new();
+    for (at, c) in text.char_indices() {
+        if " !\"$&'()*,;<>?[\\]^`{|}".contains(c) || at == 0 && "#~".contains(c) {
+            quoted.push('\\');
+        }
+        quoted.push(c);
+    }
+    quoted
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn owned(words: &[&str]) -> Vec<String> {
+        words.iter().map(|&word| word.to_owned()).collect()
+    }
+
+    #[test]
+    fn a_feature_is_named_once_in_the_order_first_asked() {
+        let report = Report::read(
+            "reaches QtQuick, QtQuick3D.Helpers, Qt.labs.folderlistmodel\nneeds network, regex\n",
+        );
+        assert_eq!(
+            features(&owned(&["regex", "quick3d"]), &report),
+            ["regex", "quick3d", "folderlistmodel", "network"]
+        );
+        assert_eq!(
+            features(&[], &Report::read("reaches\nneeds nothing\n")),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn a_program_of_its_own_is_one_binary() {
+        assert_eq!(
+            cargo_words("small", &[], true, &[], None).join(" "),
+            "build -p ljos_example_packed_app --bin packed-app --profile small"
+        );
+        assert_eq!(
+            cargo_words("small", &owned(&["xml", "woff"]), false, &[], Some("t")).join(" "),
+            "build -p ljos_example_packed_app --bin packed-app --profile small --features xml,woff --target t --no-default-features"
+        );
+    }
+
+    #[test]
+    fn a_set_builds_its_modules_with_the_program() {
+        let features = owned(&["user-qml", "dylib", "lottie"]);
+        let modules = modules(&features);
+        assert_eq!(
+            cargo_words("dylib", &features, true, &modules, Some("t")).join(" "),
+            "build -p ljos_example_packed_app -p ljos_compiler_module -p ljos_lottie_module --profile dylib \
+             --features ljos_example_packed_app/user-qml-module,ljos_example_packed_app/dylib,ljos_example_packed_app/lottie \
+             --target t"
+        );
+    }
+
+    #[test]
+    fn a_profiles_variable_is_in_capitals() {
+        assert_eq!(strip_variable("my-small"), "CARGO_PROFILE_MY_SMALL_STRIP");
+    }
+
+    #[test]
+    fn a_shell_reads_back_what_is_quoted() {
+        for (text, quoted) in [
+            ("", "''"),
+            ("Main", "Main"),
+            ("My app", "My\\ app"),
+            ("pages/*.qml\nimg/~a", "$'pages/*.qml\\nimg/~a'"),
+            ("it's", "it\\'s"),
+            ("~a#b", "\\~a#b"),
+            ("Ljós", "Ljós"),
+        ] {
+            assert_eq!(quote(text), quoted);
+        }
+    }
+}
