@@ -66,8 +66,9 @@ pub struct Tree<'a, T> {
     /// What a PropertyChanges or an AnchorChanges changes, and the object it
     /// is written in: it is evaluated as a binding of the target's.
     changes: Vec<(Span, usize)>,
-    /// The id each of them, or a Connections, names as its `target`.
-    targets: HashMap<usize, &'a str>,
+    /// What each of them, or a Connections, names as its `target`: an id, or
+    /// the names of a property's path (`root.dial`).
+    targets: HashMap<usize, Vec<&'a str>>,
     /// The PropertyChanges among them: what one changes is given its target.
     given: HashSet<usize>,
     /// Where a template goes, a binding or property whose value names a
@@ -236,7 +237,9 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
     /// The object a PropertyChanges or a Connections names as its `target`,
     /// when it names it by its id.
     pub fn target(&self, owner: usize) -> Option<usize> {
-        let id = self.targets.get(&owner)?;
+        let [id] = self.target_path(owner)? else {
+            return None;
+        };
         let mut context = Some(self.objects[owner].context);
         while let Some(at) = context {
             if let Some(target) = self.id_in(at, id) {
@@ -245,6 +248,12 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
             context = self.contexts[at].outer;
         }
         None
+    }
+
+    /// What a PropertyChanges or a Connections names as its `target`, name by
+    /// name: `root` and `dial` of `target: root.dial`.
+    pub fn target_path(&self, owner: usize) -> Option<&[&'a str]> {
+        self.targets.get(&owner).map(Vec::as_slice)
     }
 
     /// The object `id` names in the context `context` itself.
@@ -869,10 +878,11 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
             if special == Some(Special::PropertyChanges) {
                 self.tree.given.insert(owner);
             }
-        } else if let (["target"], LjosBindingValue::Expression(Expression::Identifier(id))) =
-            (path, &binding.value)
+        } else if let (["target"], LjosBindingValue::Expression(target)) = (path, &binding.value)
+            && let Some((first, mut rest)) = member_path(target)
         {
-            self.tree.targets.insert(owner, id.name.as_str());
+            rest.insert(0, first);
+            self.tree.targets.insert(owner, rest);
         }
     }
 
@@ -1123,6 +1133,12 @@ pub fn alias_target<'a>(property: &LjosPropertyDeclaration<'a>) -> Option<(&'a s
     let Some(LjosBindingValue::Expression(expression)) = property.value.as_ref() else {
         return None;
     };
+    let (id, path) = member_path(expression)?;
+    Some((id, path.join(".")))
+}
+
+/// The first name of `id.path` and those after it.
+fn member_path<'a>(expression: &Expression<'a>) -> Option<(&'a str, Vec<&'a str>)> {
     let mut expression = expression;
     let mut path = Vec::new();
     while let Expression::StaticMemberExpression(member) = expression {
@@ -1133,7 +1149,7 @@ pub fn alias_target<'a>(property: &LjosPropertyDeclaration<'a>) -> Option<(&'a s
         return None;
     };
     path.reverse();
-    Some((id.name.as_str(), path.join(".")))
+    Some((id.name.as_str(), path))
 }
 
 /// The `id` an object gives itself.

@@ -169,6 +169,23 @@ impl<O: TypeOracle> Names<'_, '_, '_, O> {
         Some(resolution)
     }
 
+    /// What a Connections names as its `target`: an object of the file, and
+    /// the path of the property of it that holds the target, empty for the
+    /// object itself (`target: dial`).
+    pub fn connected(&self, connections: usize) -> Option<(usize, Vec<&str>)> {
+        let path = self.tree.target_path(connections)?;
+        if let Some(object) = self.tree.target(connections) {
+            return Some((object, Vec::new()));
+        }
+        let (first, rest) = path.split_first()?;
+        let start = self.tree.objects[connections].span.start;
+        match self.lookup(first, start)?.target? {
+            Target::Id(object) => Some((object, rest.to_vec())),
+            Target::Property { object, .. } => Some((object, path.to_vec())),
+            _ => None,
+        }
+    }
+
     /// Whether the object has the member `name`: one its type or the file
     /// says it has, one Ljós adds to a type of Qt's table, which that
     /// table does not list, [`DESTROY`], or one of [`OBJECT_METHODS`].

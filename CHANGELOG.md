@@ -387,6 +387,9 @@ The rest is in `git log`.
   properties, with those of the components they are built on. The parameters of
   such a handler were `unknown`, so a file `ljos check` accepts was refused.
   `ljos check` types them too where the signal names a type of its own file's.
+- A handler in a `Connections` on a property (`target: root.dial`) takes its
+  parameters' types from the signal, in `ljos check` and `ljos check --tsc`. It
+  was told to write them.
 - `contentChildren[0] = item` and `splice(0, 1, item)` on the content lists of
   a `Pane`, a `Popup` and an `ApplicationWindow` put the item in the place of
   the old one, as on Qt. The assignment did nothing and `splice` threw.
