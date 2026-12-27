@@ -10,10 +10,10 @@ use ljos_ir::{Script, ScriptImport};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{BindingPattern, Statement};
 use oxc_parser::{Parser, ParserReturn};
-use oxc_span::{SourceType, Span};
+use oxc_span::SourceType;
 
 use crate::attached::{Attached, attached_edits};
-use crate::compile::{HELD, MAKERS, PLACE, PLACE_OF, VALUE_AT, VALUE_HELD, VALUE_IN};
+use crate::compile::{HELD, MAKERS, VALUE_AT, VALUE_HELD, VALUE_IN};
 use crate::js::{Edit, ValueSource};
 
 pub(crate) mod directives;
@@ -229,92 +229,20 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
     // keeps where its value was read from beside it.
     let mut placed: HashSet<u32> = HashSet::new();
     for place in &analysis.places {
-        let crosses = |at: u32| {
-            edits
-                .iter()
-                .any(|edit| edit.span.start < at && edit.span.end > at)
+        // A global has no place to go back to.
+        let base = |start: u32| {
+            let mut found = analysis.free.iter();
+            let free = found.find(|free| free.span.start == start && through(&free.name))?;
+            Some((free.span, SCOPE.to_owned(), free.name.clone()))
         };
-        let held = format!("{}{HELD}", place.name);
-        let rest = place.given(&held);
-        let made = match &place.source {
-            ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
-                Edit {
-                    span: Span::new(place.binding.start, object.start),
-                    text: format!("{held} = {PLACE}("),
-                },
-                Edit {
-                    span: Span::new(object.end, *end),
-                    text: format!(", {name:?}){rest}"),
-                },
-            ],
-            ValueSource::Element { object, key, end }
-                if !crosses(object.end) && !crosses(key.start) && !crosses(key.end) =>
-            {
-                vec![
-                    Edit {
-                        span: Span::new(place.binding.start, object.start),
-                        text: format!("{held} = {PLACE}("),
-                    },
-                    Edit {
-                        span: Span::new(object.end, key.start),
-                        text: ", ".into(),
-                    },
-                    Edit {
-                        span: Span::new(key.end, *end),
-                        text: format!("){rest}"),
-                    },
-                ]
-            }
-            // A name of the document's: it covers the edit made for the
-            // name itself. A global has no place to go back to.
-            ValueSource::Free(start) => analysis
-                .free
-                .iter()
-                .find(|free| free.span.start == *start && through(&free.name))
-                .map(|free| {
-                    vec![Edit {
-                        span: Span::new(place.binding.start, free.span.end),
-                        text: format!("{held} = {PLACE}({SCOPE}, {:?}){rest}", free.name),
-                    }]
-                })
-                .unwrap_or_default(),
-            ValueSource::Local { span, name, symbol } if placed.contains(symbol) => vec![Edit {
-                span: Span::new(place.binding.start, span.end),
-                text: format!("{held} = {PLACE_OF}({name}, {name}{HELD}){rest}"),
-            }],
-            _ => Vec::new(),
-        };
-        if !made.is_empty() {
-            place.move_cast(&mut edits);
-            edits.extend(made);
+        if place.keep(text, &mut edits, &placed, base) {
             placed.insert(place.symbol);
         }
     }
     for write in &analysis.member_writes {
         match write {
-            ValueSource::Member { object, name, end } => {
-                edits.push(Edit {
-                    span: Span::new(object.start, object.start),
-                    text: format!("{VALUE_AT}("),
-                });
-                edits.push(Edit {
-                    span: Span::new(object.end, *end),
-                    text: format!(", {name:?})"),
-                });
-            }
-            ValueSource::Element { object, key, end } => {
-                edits.push(Edit {
-                    span: Span::new(object.start, object.start),
-                    text: format!("{VALUE_AT}("),
-                });
-                edits.push(Edit {
-                    span: Span::new(object.end, key.start),
-                    text: ", ".into(),
-                });
-                edits.push(Edit {
-                    span: Span::new(key.end, *end),
-                    text: ")".into(),
-                });
+            ValueSource::Member { .. } | ValueSource::Element { .. } => {
+                edits.extend(write.edits(text));
             }
             ValueSource::Local { span, name, symbol } => edits.push(Edit {
                 span: *span,

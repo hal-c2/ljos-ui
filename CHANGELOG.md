@@ -277,6 +277,10 @@ The rest is in `git log`.
   through an alias, a script file or a variable that holds the font) ends the
   binding of that member alone, as on Qt; it ended the bindings of all of
   them. `label.font.pixelSize = Qt.binding(…)` binds the member.
+- `const p = (item.spot); p.x = 5` writes `item.spot`, as on Qt, and as
+  `const p = item.spot` did: so do any parentheses, `satisfies` and casts to
+  a value type around what a variable is given. They changed the variable
+  alone.
 - `rect.border === rect.border`: a script gets one object for a grouped or an
   attached property at every read, so it works as a key of a `Map` or a
   `WeakMap`.

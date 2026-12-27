@@ -13,7 +13,7 @@ use ljos_ir::*;
 use ljos_syntax::Span;
 
 use super::{
-    Compiler, HELD, PLACE, PLACE_OF, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
+    Compiler, HELD, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
     VALUE_TYPES_ASSERTED, block, held, import_source, is_key_name, is_script_source, or_throw,
     read_or_throw, scripts_given, the_type, type_name, value_in,
 };
@@ -471,71 +471,15 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // already made runs across where the place is cut.
         let mut placed: HashSet<u32> = HashSet::new();
         for place in &analysis.places {
-            let crosses = |at: u32| {
-                edits
-                    .iter()
-                    .any(|edit| edit.span.start < at && edit.span.end > at)
+            // A name read through the object that has it; one the engine
+            // passes in by value has no place to go back to.
+            let through = |start: u32| {
+                let free = analysis.free.iter().find(|free| free.span.start == start)?;
+                let plan = plans.get(&key(free))?;
+                plan.replace.is_none().then_some(())?;
+                Some((free.span, plan.rewrite.clone()?, free.name.clone()))
             };
-            let held = format!("{}{HELD}", place.name);
-            let rest = place.given(&held);
-            let made = match &place.source {
-                js::ValueSource::Member { object, name, end } if !crosses(object.end) => vec![
-                    js::Edit {
-                        span: Span::new(place.binding.start, object.start),
-                        text: format!("{held} = {PLACE}("),
-                    },
-                    js::Edit {
-                        span: Span::new(object.end, *end),
-                        text: format!(", {name:?}){rest}"),
-                    },
-                ],
-                js::ValueSource::Element { object, key, end }
-                    if !crosses(object.end) && !crosses(key.start) && !crosses(key.end) =>
-                {
-                    vec![
-                        js::Edit {
-                            span: Span::new(place.binding.start, object.start),
-                            text: format!("{held} = {PLACE}("),
-                        },
-                        js::Edit {
-                            span: Span::new(object.end, key.start),
-                            text: ", ".into(),
-                        },
-                        js::Edit {
-                            span: Span::new(key.end, *end),
-                            text: format!("){rest}"),
-                        },
-                    ]
-                }
-                js::ValueSource::Free(start) => {
-                    // A name read through the object that has it; one the
-                    // engine passes in by value has no place to go back to.
-                    let found = analysis.free.iter().find(|free| free.span.start == *start);
-                    let through = found.and_then(|free| {
-                        let plan = plans.get(&key(free))?;
-                        plan.replace.is_none().then_some(())?;
-                        Some((free, plan.rewrite.clone()?))
-                    });
-                    match through {
-                        // Covers the edit made for the name itself.
-                        Some((free, through)) => vec![js::Edit {
-                            span: Span::new(place.binding.start, free.span.end),
-                            text: format!("{held} = {PLACE}({through}, {:?}){rest}", free.name),
-                        }],
-                        None => Vec::new(),
-                    }
-                }
-                js::ValueSource::Local { span, name, symbol } if placed.contains(symbol) => {
-                    vec![js::Edit {
-                        span: Span::new(place.binding.start, span.end),
-                        text: format!("{held} = {PLACE_OF}({name}, {name}{HELD}){rest}"),
-                    }]
-                }
-                _ => Vec::new(),
-            };
-            if !made.is_empty() {
-                place.move_cast(&mut edits);
-                edits.extend(made);
+            if place.keep(text, &mut edits, &placed, through) {
                 placed.insert(place.symbol);
             }
         }
@@ -543,29 +487,8 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         // place, this one is the outer call.
         for write in &analysis.member_writes {
             match write {
-                js::ValueSource::Member { object, name, end } => {
-                    edits.push(js::Edit {
-                        span: Span::new(object.start, object.start),
-                        text: format!("{VALUE_AT}("),
-                    });
-                    edits.push(js::Edit {
-                        span: Span::new(object.end, *end),
-                        text: format!(", {name:?})"),
-                    });
-                }
-                js::ValueSource::Element { object, key, end } => {
-                    edits.push(js::Edit {
-                        span: Span::new(object.start, object.start),
-                        text: format!("{VALUE_AT}("),
-                    });
-                    edits.push(js::Edit {
-                        span: Span::new(object.end, key.start),
-                        text: ", ".into(),
-                    });
-                    edits.push(js::Edit {
-                        span: Span::new(key.end, *end),
-                        text: ")".into(),
-                    });
+                js::ValueSource::Member { .. } | js::ValueSource::Element { .. } => {
+                    edits.extend(write.edits(text));
                 }
                 js::ValueSource::Local { span, name, symbol } => edits.push(js::Edit {
                     span: *span,
