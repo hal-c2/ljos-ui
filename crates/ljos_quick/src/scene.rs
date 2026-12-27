@@ -4619,7 +4619,7 @@ impl QuickScene {
             // An item's pointer handlers see the event before the item.
             for h in resources_in(engine, obj) {
                 if !is_a::<TapHandler>(engine, h)
-                    || !engine.read(h, TapHandler::ENABLED.index).to_boolean()
+                    || !crate::input::tap_handler_enabled(engine, h)
                     || num(engine, h, TapHandler::ACCEPTED_BUTTONS.index) as i32
                         & button.bits() as i32
                         == 0

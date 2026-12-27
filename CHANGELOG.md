@@ -317,6 +317,10 @@ The rest is in `git log`.
   `DragThreshold`, the default, used to tap wherever it was let go within
   the drag distance. A button that is easier to hit than it looks sets a
   `margin`.
+- A `TapHandler` takes no press while the item it is in, or one around it, is
+  not enabled, as on Qt: the press goes to what lies beneath. It asked only
+  for its own `enabled`. The `enabled` of a `MouseArea` it is in does not
+  count.
 - The popups of a `Window` that no host shows (off-screen, in a test) are
   over that window: it has an overlay of its own, as large as it is, where
   its popups used to be in the overlay of the window it was declared in,

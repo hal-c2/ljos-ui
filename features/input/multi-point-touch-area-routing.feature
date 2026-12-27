@@ -31,6 +31,7 @@ Feature: A finger goes to a MultiPointTouchArea only when nothing above it takes
           onCanceled: root.log += "C "
         }
         Rectangle {
+          objectName: "button"
           x: 0; width: 100; height: 100
           TapHandler { gesturePolicy: TapHandler.WithinBounds; onTapped: root.log += "tap " }
         }
@@ -45,6 +46,14 @@ Feature: A finger goes to a MultiPointTouchArea only when nothing above it takes
       0 at 50, 50
       """
     Then the property "log" of "root" is "tap "
+
+  Scenario: A TapHandler in an item that is not enabled leaves the finger to the area
+    When the property "enabled" of "button" is set to false
+    And the user's fingers go through these positions:
+      """
+      0 at 50, 50
+      """
+    Then the property "log" of "root" is "P R "
 
   Scenario: A MouseArea above the area has the finger
     When the user's fingers go through these positions:

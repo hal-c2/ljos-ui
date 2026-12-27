@@ -633,6 +633,13 @@ pub fn tap_handler_target(engine: &Engine, h: ObjectId) -> Option<ObjectId> {
     .filter(|o| crate::item::is_item(engine, *o))
 }
 
+/// Whether a TapHandler hears a press that comes now: it is enabled, and so
+/// is the item it acts on.
+pub(crate) fn tap_handler_enabled(engine: &Engine, h: ObjectId) -> bool {
+    engine.read(h, TapHandler::ENABLED.index).to_boolean()
+        && tap_handler_target(engine, h).is_none_or(|item| crate::scene::item_enabled(engine, item))
+}
+
 /// The properties of a TapHandler's `point` group.
 struct PointProps {
     position: PropIndex,
