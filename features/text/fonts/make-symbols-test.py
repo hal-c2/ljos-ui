@@ -21,6 +21,10 @@ Even Test" at 600 and 601 units: a monospace face with one character a unit
 off, as some hand-tuned and patched monospace fonts have. fontconfig still
 calls it monospace, and Qt fixed-pitch.
 
+Also writes LjosLetterTest-Regular.ttf, the same characters and an "x" of
+600 units in family "Ljos Letter Test": a font of letters, for what is
+measured by them.
+
 Run it from this directory: `python3 make-symbols-test.py`. Only the standard
 library is used, so the file can be made again anywhere.
 """
@@ -33,6 +37,7 @@ GLYPHS = [
     (0xF8F0, 600, [(50, 0), (550, 0), (550, 700), (50, 700)]),
     (0x10FFF0, 700, [(50, 0), (650, 350), (50, 700)]),
 ]
+LETTER_X = (0x78, 600, [(50, 0), (550, 0), (550, 480), (50, 480)])
 NOTDEF_ADVANCE = 500
 
 
@@ -108,9 +113,9 @@ def name_table(family):
     return struct.pack(">HHH", 0, count, 6 + 12 * count) + entries + strings
 
 
-def cmap_table():
-    # Format 4 for the BMP character, format 12 for every character.
-    bmp = [(c, i + 1) for i, (c, _, _) in enumerate(GLYPHS) if c <= 0xFFFF]
+def cmap_table(glyphs):
+    # Format 4 for the BMP characters, format 12 for every character.
+    bmp = [(c, i + 1) for i, (c, _, _) in enumerate(glyphs) if c <= 0xFFFF]
     segs = [(c, c, gid - c) for c, gid in bmp] + [(0xFFFF, 0xFFFF, 1)]
     n = len(segs)
     search = 2 ** (n.bit_length() - 1)
@@ -122,7 +127,7 @@ def cmap_table():
     f4 += b"".join(struct.pack(">H", d & 0xFFFF) for _, _, d in segs)
     f4 += b"".join(struct.pack(">H", 0) for _ in segs)
     f4 = f4[:2] + struct.pack(">H", len(f4)) + f4[4:]
-    groups = [(c, c, i + 1) for i, (c, _, _) in enumerate(GLYPHS)]
+    groups = [(c, c, i + 1) for i, (c, _, _) in enumerate(glyphs)]
     f12 = struct.pack(">HHIII", 12, 0, 16 + 12 * len(groups), 0, len(groups))
     f12 += b"".join(struct.pack(">III", *g) for g in groups)
     header = struct.pack(">HH", 0, 2)
@@ -132,16 +137,17 @@ def cmap_table():
     return header + f4 + f12
 
 
-def build(family, advance=None, tracked=False, advances=None) -> bytes:
+def build(family, advance=None, tracked=False, advances=None, glyphs=GLYPHS) -> bytes:
+    # `glyphs` in the order of their code points.
     glyf = b""
     loca = [0]
-    outlines = [None] + [g[2] for g in GLYPHS]
+    outlines = [None] + [g[2] for g in glyphs]
     for points in outlines:
         if points:
             glyf += glyph(points)
         loca.append(len(glyf))
-    advances = [NOTDEF_ADVANCE] + (advances or [advance or g[1] for g in GLYPHS])
-    all_points = [p for g in GLYPHS for p in g[2]]
+    advances = [NOTDEF_ADVANCE] + (advances or [advance or g[1] for g in glyphs])
+    all_points = [p for g in glyphs for p in g[2]]
     x_min = min(p[0] for p in all_points)
     x_max = max(p[0] for p in all_points)
     y_max = max(p[1] for p in all_points)
@@ -164,7 +170,7 @@ def build(family, advance=None, tracked=False, advances=None) -> bytes:
     tables[b"hmtx"] = b"".join(struct.pack(">Hh", a, 0) for a in advances)
     tables[b"loca"] = b"".join(struct.pack(">I", o) for o in loca)
     tables[b"glyf"] = glyf
-    tables[b"cmap"] = cmap_table()
+    tables[b"cmap"] = cmap_table(glyphs)
     tables[b"name"] = name_table(family)
     if tracked:
         tables[b"trak"] = trak_table()
@@ -174,7 +180,7 @@ def build(family, advance=None, tracked=False, advances=None) -> bytes:
         ">HhHHHhhhhhhhhhhh10sIIII4sHHHhhhHHII",
         4, 600, 400, 5, 0, 650, 700, 0, 140, 650, 700, 0, 480, 50, 250, 0,
         b"\0" * 10, 0, 1 << 28, 0, 0, b"LJOS", 0x40,
-        0xF8F0, 0xFFFF, 800, -200, 0, 800, 200, 1, 0,
+        glyphs[0][0], 0xFFFF, 800, -200, 0, 800, 200, 1, 0,
     )
     tables[b"OS/2"] += struct.pack(">hhHHH", 500, 700, 0, 0x20, 0)
 
@@ -205,3 +211,5 @@ if __name__ == "__main__":
         f.write(build("Ljos Track Test", tracked=True))
     with open("LjosEvenTest-Regular.ttf", "wb") as f:
         f.write(build("Ljos Even Test", advances=[600, 601]))
+    with open("LjosLetterTest-Regular.ttf", "wb") as f:
+        f.write(build("Ljos Letter Test", glyphs=[LETTER_X, *GLYPHS]))

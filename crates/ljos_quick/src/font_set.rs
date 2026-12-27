@@ -5,7 +5,8 @@
 //! font registered later, or another text engine, can be the face a family
 //! resolves to from then on. Every change to the set goes through
 //! [`changed`], which tells every engine on the thread that follows it
-//! before it returns. A `FontLoader` tells it inside the batch that
+//! before it returns, and has every scene lay its texts out again on its
+//! next frame. A `FontLoader` tells it inside the batch that
 //! publishes its result, so a handler of its `status` sees the face it
 //! loaded, not the one there was before.
 //!
@@ -118,6 +119,7 @@ pub(crate) fn changed(now: Option<u64>) {
             }
         }
     });
+    crate::scene::fonts_changed();
 }
 
 /// Runs `f` inside the batch of every one of `engines`, so that their

@@ -1428,6 +1428,31 @@ fn wake(shared: &SharedRc) {
     }
 }
 
+thread_local! {
+    /// The scenes of this thread, of every engine: one text engine lays out
+    /// the texts of them all.
+    static ON_THREAD: RefCell<Vec<std::rc::Weak<RefCell<Shared>>>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// The fonts of the thread's text engine changed: every scene that shows
+/// something asks for a frame, which lays its texts out in them
+/// ([`QuickScene::follow_text_engine`]). One that shows nothing yet looks
+/// at them on its first frame.
+pub(crate) fn fonts_changed() {
+    // Out of the list before any is woken: a host may make a scene then.
+    let scenes: SmallVec<[SharedRc; 2]> = ON_THREAD.with(|all| {
+        let mut all = all.borrow_mut();
+        all.retain(|w| w.strong_count() > 0);
+        all.iter().filter_map(std::rc::Weak::upgrade).collect()
+    });
+    for s in &scenes {
+        if s.try_borrow().is_ok_and(|s| s.marks.len() > 0) {
+            wake(s);
+        }
+    }
+}
+
 /// The covers that make `visible`/`enabled` read false under a hidden or
 /// disabled ancestor. Every item under one has them, whatever its own
 /// value: a write of its own value while covered is kept under the cover
@@ -1734,6 +1759,11 @@ impl QuickScene {
     #[allow(deprecated)]
     pub fn new(viewport: kurbo::Size) -> Self {
         let shared = SharedRc::default();
+        ON_THREAD.with(|all| {
+            let mut all = all.borrow_mut();
+            all.retain(|w| w.strong_count() > 0);
+            all.push(Rc::downgrade(&shared));
+        });
         let weak = Rc::downgrade(&shared);
         let a11y = A11yPass::new(Rc::new(move || {
             if let Some(s) = weak.upgrade() {
@@ -2047,8 +2077,10 @@ impl QuickScene {
     }
 
     /// Follows the UI thread's text engine: another engine, or other fonts
-    /// in the same one, lay every Text out again. Checked on frames that
-    /// run anyway. No two engines share a generation, so it alone tells.
+    /// in the same one, lay every Text out again. Looked at on frames, for
+    /// which a change asks ([`fonts_changed`]), but for one a host makes on
+    /// the engine itself: that is found on a frame that runs anyway. No two
+    /// engines share a generation, so it alone tells.
     fn follow_text_engine(&mut self) {
         let current = text::text_engine();
         let generation = current.borrow().generation();
@@ -2062,6 +2094,14 @@ impl QuickScene {
         self.text = current;
         self.text_generation = generation;
         self.refresh_text();
+    }
+
+    /// Whether the text engine has other fonts by now than the texts were
+    /// last laid out in.
+    fn behind_text_engine(&self) -> bool {
+        // One still being made on another thread is another one.
+        text::text_engine_unless_coming()
+            .is_none_or(|t| t.borrow().generation() != self.text_generation)
     }
 
     /// Called (unborrowed, at most once per frame) when the scene goes from
@@ -2226,6 +2266,8 @@ impl QuickScene {
         drop(phase);
         phase = engine.enter_phase(Phase::Polish);
         crate::controller::tell_updated(engine);
+        // A font that a timer or an answer above brought is in this frame.
+        self.follow_text_engine();
         let polishes = reads.polishes();
         self.polish(engine);
         lap(&mut laps, &mut steps.layout);
@@ -2324,7 +2366,9 @@ impl QuickScene {
         }
         let pending = {
             let mut s = self.shared.borrow_mut();
+            // A font that came after the texts were laid out is the next's.
             let p = s.pending()
+                || self.behind_text_engine()
                 || self.a11y.pending()
                 || crate::controller::pending(engine)
                 || crate::grab::waiting(engine, |item| self.items.contains(item))

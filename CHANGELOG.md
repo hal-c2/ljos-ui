@@ -468,6 +468,10 @@ The rest is in `git log`.
   that has one, as its `textRole` does.
 - `Text.fontInfo` tells the font a text is shown in, and `ljos check` types
   a bare `toString()` in a Ljós file.
+- A font that a `FontLoader` brings after the text that names it is in
+  `TextMetrics` and `FontMetrics`, and in what is bound to them; they kept
+  the numbers of the font there was before. A window at rest lays its texts
+  out in it at once, where it waited for something else to change.
 - `Qt.exit(code)` and `App.exit(code)` end the application with a code.
   `run`, `run_headless` and `App`'s `run` methods return it as an `Exit`
   where they returned `()`: a `main` that ends with one of them returns

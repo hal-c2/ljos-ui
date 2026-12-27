@@ -105,9 +105,9 @@ pub(crate) fn text_engine_unless_coming() -> Option<SharedTextEngine> {
 
 /// Makes `engine` the UI thread's text engine, for example one made by
 /// [`TextEngine::with_system_fonts`]. What a font resolves to (`FontInfo`)
-/// follows it at once. A scene picks it up on its next frame and lays its
-/// text out again; install it before the first frame, or call
-/// [`crate::QuickScene::refresh_text`] to ask for that frame.
+/// follows it at once. A scene that shows something asks for a frame, and
+/// lays its text out again on it; install it before the first frame to lay
+/// text out once.
 pub fn set_text_engine(engine: TextEngine) -> SharedTextEngine {
     COMING.with(|c| c.borrow_mut().take());
     let generation = engine.generation();

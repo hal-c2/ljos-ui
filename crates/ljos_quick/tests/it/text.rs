@@ -6,13 +6,17 @@
 
 use crate::common;
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use common::*;
 use ljos_engine::{Atom, Engine, ObjectId, TypeTag, Value};
 use ljos_quick::enums::{align, elide, wrap_mode};
 use ljos_quick::{Item, QuickScene, Text, TextEngine, TextStyle, set_text_engine, text_engine};
 use ljos_render::{Decorations, DrawOp, GlyphRun, kurbo};
+use ljos_runtime::{Clock, Time, VirtualClock};
 
 const BASELINE: f64 = 12.671875;
 const LINE: f64 = 16.0;
@@ -479,4 +483,137 @@ fn a_text_is_measured_once_by_its_completion_and_first_frame() {
     // The first frame lays the wrapped one out and finds the plain one in
     // the cache.
     assert_eq!(te.borrow().stats().layout_misses, 2);
+}
+
+/// Three characters that Ljos Even Test (features/text/fonts) has, each
+/// 600 units of 1000 wide, and the bundled font has not.
+const EVEN: &str = "\u{f8f0}\u{f8f0}\u{f8f0}";
+
+/// A scene at rest with a text in Ljos Even Test, which nothing has loaded
+/// yet, and `members` beside it. Returns the root, the text and the file.
+fn waits_for_a_font(e: &Engine, members: &str) -> (ObjectId, ObjectId, String) {
+    let file = format!(
+        "file://{}/../../features/text/fonts/LjosEvenTest-Regular.ttf",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let root = load(
+        e,
+        &format!(
+            r#"import QtQuick
+Item {{
+    width: 300; height: 300
+    property string file: "{file}"
+    FontLoader {{ id: loader; objectName: "loader" }}
+    Text {{ objectName: "text"; text: "{EVEN}"; font {{ family: "Ljos Even Test"; pixelSize: 40 }} }}
+    {members}
+}}"#
+        ),
+    );
+    let t = find(e, root, "text");
+    (root, t, file)
+}
+
+/// How wide a new engine that has Ljos Even Test sets [`EVEN`] at 40 px.
+fn even_width() -> f64 {
+    let mut te = TextEngine::new();
+    te.register_font_faces(
+        std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../features/text/fonts/LjosEvenTest-Regular.ttf"
+        ))
+        .unwrap(),
+    )
+    .unwrap();
+    let style = TextStyle {
+        family: "Ljos Even Test".into(),
+        pixel_size: 40.0,
+        ..TextStyle::default()
+    };
+    te.advance_width(EVEN, &style)
+}
+
+fn woken(s: &mut QuickScene) -> Rc<Cell<u32>> {
+    let woke = Rc::new(Cell::new(0));
+    let w = Rc::clone(&woke);
+    s.set_waker(move || w.set(w.get() + 1));
+    woke
+}
+
+/// A font that a timer loads is there when the frame that ran the timer
+/// lays its texts out, and no frame is asked for after it.
+#[test]
+fn a_font_that_a_frame_brings_is_in_that_frame() {
+    let e = engine();
+    set_text_engine(TextEngine::new());
+    let clock = Arc::new(VirtualClock::new());
+    e.set_clock(Rc::new(Arc::clone(&clock)));
+    let (root, t, _) = waits_for_a_font(
+        &e,
+        "Timer { interval: 100; running: true; onTriggered: loader.source = parent.file }",
+    );
+    let mut s = scene(&e, root, 300.0, 300.0);
+    s.frame(&e, clock.now());
+    let before = num(&e, t, "implicitWidth");
+    assert_ne!(before, even_width());
+    clock.advance(Duration::from_millis(100));
+    let out = s.frame(&e, clock.now());
+    assert_eq!(num(&e, t, "implicitWidth"), even_width());
+    assert!(out.changed);
+    assert_eq!(out.next_wake, None);
+    assert!(!s.needs_frame());
+}
+
+/// A font loaded while a frame lays out (here by what hears the width that
+/// a Row takes then) is the next frame's, which is asked for: a host that
+/// frames only when asked shows it too.
+#[test]
+fn a_font_that_comes_with_the_layout_asks_for_the_next_frame() {
+    let e = engine();
+    set_text_engine(TextEngine::new());
+    let (root, t, _) = waits_for_a_font(
+        &e,
+        r#"Row {
+        onWidthChanged: if (width > 50) loader.source = parent.file
+        Item { objectName: "box"; width: 10; height: 10 }
+    }"#,
+    );
+    let mut s = scene(&e, root, 300.0, 300.0);
+    frame(&mut s, &e);
+    let loader = find(&e, root, "loader");
+    set(&e, find(&e, root, "box"), "width", Value::Real(60.0));
+    assert_eq!(num(&e, loader, "status"), 0.0, "a Row waits for the frame");
+    let now = Time::from_millis(16);
+    let out = s.frame(&e, now);
+    assert_eq!(num(&e, loader, "status"), 1.0);
+    assert_eq!(out.next_wake, Some(now));
+    let out = s.frame(&e, Time::from_millis(32));
+    assert_eq!(num(&e, t, "implicitWidth"), even_width());
+    assert_eq!(out.next_wake, None);
+}
+
+/// One text engine lays out the texts of every engine of the thread, so a
+/// font that one of them loads wakes the scenes of the others too. A scene
+/// that shows nothing has nothing to lay out.
+#[test]
+fn a_font_that_one_engine_loads_wakes_the_scenes_of_the_others() {
+    set_text_engine(TextEngine::new());
+    let (here, there) = (engine(), engine());
+    let (root, _, file) = waits_for_a_font(&here, "");
+    let (other_root, t, _) = waits_for_a_font(&there, "");
+    let mut s = scene(&here, root, 300.0, 300.0);
+    let mut other = scene(&there, other_root, 300.0, 300.0);
+    let mut empty = QuickScene::new(kurbo::Size::new(300.0, 300.0));
+    frame(&mut s, &here);
+    frame(&mut other, &there);
+    frame(&mut empty, &there);
+    let (woke, woke_empty) = (woken(&mut other), woken(&mut empty));
+    // No font, nothing to do.
+    let loader = find(&here, root, "loader");
+    set(&here, loader, "source", string("file:///no-such-font.ttf"));
+    assert_eq!(woke.get(), 0);
+    set(&here, loader, "source", string(&file));
+    assert_eq!((woke.get(), woke_empty.get()), (1, 0));
+    let out = other.frame(&there, Time::from_millis(16));
+    assert_eq!(num(&there, t, "implicitWidth"), even_width());
+    assert_eq!(out.next_wake, None);
 }
