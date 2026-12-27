@@ -9,6 +9,10 @@ The rest is in `git log`.
   shown and no longer goes through `navigationRequested`, as on Qt. A handler
   that refused such an address there is not asked any more: check an address
   from outside before giving it to `url`.
+- A `WebEngineView` given another `profile` loads its page again in that one,
+  as on Qt, where it used to stay in the old one: its history and what the
+  page held are gone. Right after a `stop()` or `reload()` that drops a `url`
+  just written, `url` still says the one written, until the handler is done.
 - `RuntimeLoader` is a type of `QtQuick3D.AssetUtils`, as on Qt, and no
   longer of `QtQuick3D`: a file that names it writes
   `import QtQuick3D.AssetUtils`.
