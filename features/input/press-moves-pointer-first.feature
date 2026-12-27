@@ -105,6 +105,32 @@ Feature: A press or release elsewhere moves the pointer there first
     And the user releases the pointer at 250, 60
     Then the property "log" of "root" is "exited released:false "
 
+  # Positions are written down only until the press: while the finger is down
+  # Qt tells the place again when the window happens to be drawn in between,
+  # and says nothing when it isn't (6.11.2 and 6.12.1 both do both).
+  @api-QtQuick.MouseArea.positionChanged
+  Scenario: A finger's press is no move
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root; objectName: "root"
+        width: 400; height: 200
+        property string log: ""
+        MouseArea {
+          x: 20; y: 20; width: 100; height: 100; hoverEnabled: true
+          onEntered: root.log += "entered "
+          onExited: root.log += "exited "
+          onPositionChanged: (mouse) => { if (!pressed) root.log += "pos:" + mouse.x + " " }
+          onPressed: (mouse) => root.log += "pressed:" + mouse.x + " "
+          onReleased: (mouse) => root.log += "released:" + mouse.x + " "
+        }
+      }
+      """
+    When the user moves the pointer to 300, 60
+    And the user taps 60, 60 with a finger
+    Then the property "log" of "root" is "entered pressed:40 released:40 exited "
+
   Rule: The move comes before the button wherever it lands
 
     Background:
@@ -144,9 +170,3 @@ Feature: A press or release elsewhere moves the pointer there first
       And the user presses the pointer at 60, 60
       And the user releases the pointer at 60, 60
       Then the property "log" of "root" is "entered pos:40 pressed:40 released:40 "
-
-    @api-QtQuick.MouseArea.positionChanged
-    Scenario: A finger's press is no move
-      When the user moves the pointer to 300, 60
-      And the user taps 60, 60 with a finger
-      Then the property "log" of "root" is "entered pressed:40 released:40 exited "

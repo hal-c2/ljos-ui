@@ -396,20 +396,23 @@ Feature: AbstractButton
         }
         """
 
+    # Held presses and the double-click step: on Qt "the user touches" ends
+    # with the pointer moving away, and no click after that is a double one.
     Scenario: A click on another button in between starts afresh
-      When the user touches 40, 15
+      When the user presses the pointer at 40, 15
+      And the user releases the pointer at 40, 15
       And 100 milliseconds pass
-      And the user touches 40, 45
+      And the user presses the pointer at 40, 45
+      And the user releases the pointer at 40, 45
       And 100 milliseconds pass
-      And the user touches 40, 15
+      And the user presses the pointer at 40, 15
+      And the user releases the pointer at 40, 15
       Then the property "n" of "root" is 3
       And the property "doubles" of "root" is 0
 
     Scenario: Two quick clicks on one button are still a double click after another was clicked
-      When the user touches 40, 45
-      And 100 milliseconds pass
-      And the user touches 40, 15
-      And 100 milliseconds pass
-      And the user touches 40, 15
+      When the user presses the pointer at 40, 45
+      And the user releases the pointer at 40, 45
+      And the user double-clicks at 40, 15
       Then the property "n" of "root" is 2
       And the property "doubles" of "root" is 1
