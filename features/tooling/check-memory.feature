@@ -56,6 +56,9 @@ Feature: A program with no JS engine runs on the bare-metal host within the runt
       90000
       """
     And the author's environment has "PATH" set to "{project}/bin:{PATH}"
+    # A target of the scenario's own: one that checkouts share is swept of
+    # old builds first, and the sweep asks this cargo where they are.
+    And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
 
   Scenario: The gate runs on its own workspace with a device's budget for the runtime
     When the author runs "mise-tasks/check/memory"
