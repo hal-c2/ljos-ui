@@ -33,6 +33,7 @@ mod bindings;
 mod cause;
 mod given;
 mod group;
+mod handlers;
 mod lowering;
 mod migrated;
 mod modules;
@@ -54,6 +55,7 @@ use std::{
 };
 
 use bindings::{Bindings, Node};
+use handlers::{Given, Handlers};
 use ljos_edit::Change;
 use ljos_syntax::{
     Allocator, JsText as _,
@@ -297,6 +299,9 @@ pub struct Root {
     /// The properties, functions and signals it declares: names in sight
     /// of a file built on it.
     pub declares: Vec<String>,
+    /// The signals it declares, each with the names of its parameters,
+    /// which the script of a handler of it reads undeclared.
+    pub signals: Vec<(String, Vec<String>)>,
     /// Whether its file is kept in Qt's QML. A lowered file that uses its
     /// type binds Qt's names on it, as written: the type is Qt's, and Ljós
     /// reads its names as its file declares them.
@@ -440,6 +445,13 @@ pub trait Natives {
 
     /// What its property `name` holds; None when it has no such property.
     fn property(&self, ty: Native, name: &str) -> Option<Holds>;
+
+    /// The names of its signal `name`'s parameters, empty for one that has
+    /// none; None where the description does not say, or has no such
+    /// signal.
+    fn signal_parameters(&self, _ty: Native, _name: &str) -> Option<Vec<String>> {
+        None
+    }
 
     /// The module and name of the toolkit type it is built on, whose
     /// members it has under Qt's names.
@@ -842,9 +854,14 @@ fn lower_unaliased(
             .map(|c| c.span.start as usize..c.span.end as usize)
             .collect(),
         look_values: Vec::new(),
+        handlers: Handlers::of(&parsed.document),
         every: every.then(Vec::new),
     };
-    let mut unqualified = Unqualified::default();
+    let mut unqualified = Unqualified {
+        handlers: &pass.handlers,
+        found: Vec::new(),
+        own: Bindings::default(),
+    };
     unqualified.object(&parsed.document.root);
     pass.unqualified = unqualified.found;
     let done = pass.document(&parsed.document);
@@ -1052,6 +1069,16 @@ impl Root {
                     _ => None,
                 })
                 .collect(),
+            signals: object
+                .members
+                .iter()
+                .filter_map(|member| match member {
+                    LjosMember::Signal(signal) => {
+                        Some((signal.name.name.to_string(), handlers::parameters(signal)))
+                    }
+                    _ => None,
+                })
+                .collect(),
             kept: false,
             kept_alone: false,
             under: Vec::new(),
@@ -1214,6 +1241,8 @@ enum Ty {
 
 struct Pass<'s> {
     source: &'s str,
+    /// What the file says of the signals its handlers handle.
+    handlers: Handlers,
     /// The names the file wrote as `Q.Name` ([`unalias`]).
     aliased: &'s [unalias::Named],
     /// What a name means in the file.
@@ -2884,14 +2913,40 @@ impl<'s> Pass<'s> {
         }
     }
 
+    /// The names `node` has from the signal it handles, none where it
+    /// handles none; else the handler's name, where the pass cannot see
+    /// what declares the signal.
+    fn given_names(&self, node: Node<'_, '_>) -> Result<Vec<String>, String> {
+        let Some(handler) = self.handlers.handler(node) else {
+            return Ok(Vec::new());
+        };
+        let names = match &handler.given {
+            Given::Names(names) => Some(names.clone()),
+            Given::Elsewhere(handled) => self.scope.signal_parameters(handled),
+            Given::Unseen => None,
+        };
+        names.ok_or_else(|| handler.name.clone())
+    }
+
     fn script(&mut self, scope: Ty, root: Ty, node: Node<'_, '_>) -> Step {
+        let (given, unseen) = match self.given_names(node) {
+            Ok(names) => (names, None),
+            Err(handler) => (Vec::new(), Some(handler)),
+        };
+        // A name the lowering brings (`size` for `Qt.size`) would read as
+        // the signal's of that name.
+        for name in &given {
+            self.members.declared(name);
+        }
         let mut script = Script {
             pass: self,
             scope,
             root,
             kept: None,
             declared: Vec::new(),
-            own: Bindings::of(node),
+            own: Bindings::of(node, &given),
+            given,
+            unseen,
             row: RowEdits::default(),
             called: Vec::new(),
         };
@@ -3492,14 +3547,14 @@ fn is_type_name(name: &str) -> bool {
 /// Where the scripts of a file name unqualified a member a rule asks about
 /// ([`rules::unqualified`]). A name a script binds itself (a parameter, a
 /// local) is the script's, as [`Script`] reads it, and no object's member.
-#[derive(Default)]
-struct Unqualified {
+struct Unqualified<'h> {
+    handlers: &'h Handlers,
     found: Vec<(u32, &'static str)>,
     /// What the script being read binds.
     own: Bindings,
 }
 
-impl Unqualified {
+impl Unqualified<'_> {
     fn object(&mut self, object: &LjosObject<'_>) {
         for member in &object.members {
             match member {
@@ -3527,12 +3582,12 @@ impl Unqualified {
     }
 
     fn script(&mut self, node: Node<'_, '_>) {
-        self.own = Bindings::of(node);
+        self.own = Bindings::of(node, self.handlers.declared_here(node));
         node.visit(self);
     }
 }
 
-impl<'a> Visit<'a> for Unqualified {
+impl<'a> Visit<'a> for Unqualified<'_> {
     fn visit_identifier_reference(&mut self, it: &IdentifierReference<'a>) {
         let Some(name) = rules::unqualified().find(|name| *name == it.name.as_str()) else {
             return;
@@ -3700,8 +3755,13 @@ struct Script<'p, 's> {
     kept: Option<Kept>,
     /// The locals it declares that a delegate's row has names of.
     declared: Vec<String>,
-    /// Every name it binds itself, and where each is seen.
+    /// Every name it binds itself or is given, and where each is seen.
     own: Bindings,
+    /// The names it has from the signal it handles.
+    given: Vec<String>,
+    /// The handler it is of, where what declares the signal is not seen:
+    /// any name it reads may then be the signal's.
+    unseen: Option<String>,
     row: RowEdits,
     /// Where the names that are called start: a called name is a method,
     /// and every member Ljós renames is a property (`model.remove(0)`).
@@ -3932,7 +3992,7 @@ impl Script<'_, '_> {
 
     fn member_ty(&self, on: Ty, name: &str) -> Ty {
         if let Ty::Native(ty, _) = on {
-            return self.native_member_ty(ty, name);
+            return self.pass.scope.native_member_ty(ty, name);
         }
         member_ty(on, name)
     }
@@ -4049,7 +4109,7 @@ fn member_ty(on: Ty, name: &str) -> Ty {
 impl Script<'_, '_> {
     /// What `model` is here.
     fn model(&self) -> Model {
-        if self.pass.scope.id("model").is_some() {
+        if self.given.iter().any(|name| name == "model") || self.pass.scope.id("model").is_some() {
             return Model::Own;
         }
         let behind = self
@@ -4064,6 +4124,55 @@ impl Script<'_, '_> {
                 Model::Row(self.pass.delegate.as_ref().map(|d| d.rows.clone()))
             }
         }
+    }
+
+    /// Keeps the file for `name`, which the script of a handler reads as
+    /// what the pass would rewrite, where it may be the signal's. True
+    /// where it does.
+    fn kept_as_maybe_given(&mut self, name: &str, at: u32) -> bool {
+        let Some(handler) = &self.unseen else {
+            return false;
+        };
+        let cause = Cause::MaybeParameter {
+            name: name.to_owned(),
+            handler: handler.clone(),
+        };
+        self.keep(cause, at);
+        true
+    }
+
+    /// Writes `new` for the member `name` read unqualified at `span`, the
+    /// scope object's or, `of_root`, the root's; or keeps the file, where
+    /// one of the two names is something else's there.
+    fn rename_read(&mut self, name: &str, new: String, of_root: bool, span: oxc_span::Span) {
+        if self.kept_as_maybe_given(name, span.start) {
+            return;
+        }
+        let taker = match self.meaning(&new, span.start) {
+            Meaning::Own => Some(Taker::Local),
+            Meaning::Id(_) => Some(Taker::Id),
+            _ if of_root && self.scope_has(&new) => Some(Taker::Member),
+            _ => None,
+        };
+        match taker {
+            Some(by) => self.keep(Cause::NameTaken { name: new, by }, span.start),
+            None => self
+                .pass
+                .change(span.start as usize..span.end as usize, new),
+        }
+    }
+
+    /// Whether the scope object has a member `name`, its own or one the
+    /// files its type is declare.
+    fn scope_has(&self, name: &str) -> bool {
+        let declares = |names: &[String]| names.iter().any(|n| n == name);
+        let of_type = match self.scope {
+            Ty::Exact(ty) | Ty::Derived(ty) => {
+                ty.property(name).is_some() || ty.signal(name).is_some() || ty.has_method(name)
+            }
+            _ => false,
+        };
+        of_type || declares(&self.pass.declared) || declares(&self.pass.built)
     }
 
     /// Whether `name`, read unqualified at `at`, is the row's.
@@ -4193,36 +4302,6 @@ impl Script<'_, '_> {
         }
         self.pass.changes.extend(row.changes);
     }
-
-    /// The type of the member `name` of something of the program's type
-    /// `ty`: its toolkit base's, as Qt types it, else what the description
-    /// says it holds.
-    fn native_member_ty(&self, ty: Native, name: &str) -> Ty {
-        let Some(natives) = self.pass.scope.natives else {
-            return Ty::Unknown;
-        };
-        if let Some(base) = self.pass.scope.toolkit_base(ty)
-            && base.property(name).is_some()
-        {
-            return self.member_ty(Ty::Derived(base), name);
-        }
-        match natives.property(ty, name) {
-            Some(Holds::Native(held)) => Ty::Native(held, false),
-            Some(Holds::Toolkit { module, name }) => qt_types::module(&module)
-                .and_then(|m| m.type_named(&name))
-                .map_or(Ty::Unknown, |held| {
-                    if held.is_value && held.name == "font" {
-                        Ty::Font
-                    } else if held.is_value {
-                        Ty::Plain
-                    } else {
-                        Ty::Derived(held)
-                    }
-                }),
-            Some(Holds::Value) => Ty::Plain,
-            None => Ty::Unknown,
-        }
-    }
 }
 
 impl<'a> Visit<'a> for Script<'_, '_> {
@@ -4335,7 +4414,9 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                     return;
                 }
                 Model::Row(rows) => {
-                    self.row_member(it, rows);
+                    if !self.kept_as_maybe_given("model", it.span.start) {
+                        self.row_member(it, rows);
+                    }
                     return;
                 }
             }
@@ -4525,6 +4606,9 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 Model::Unsure => {
                     self.row_keep(Row::ModelMaybeMember, it.span.start);
                 }
+                Model::Row(_) if self.unseen.is_some() => {
+                    self.kept_as_maybe_given("model", it.span.start);
+                }
                 Model::Row(Some(Rows::Roles)) => {
                     self.row.read.get_or_insert(it.span.start);
                     self.row_write(it.span, "modelData", "model");
@@ -4660,7 +4744,7 @@ impl<'a> Visit<'a> for Script<'_, '_> {
             return;
         }
         // An unqualified member: the scope object's, else the root's.
-        let on = match self.pass.member(name, self.scope) {
+        let (on, of_root) = match self.pass.member(name, self.scope) {
             Rename::Keep if self.member_ty(self.scope, name).is_known() => return,
             // What a kept type has is not known: the name may be its own,
             // Qt's and kept as written, or the root's, which Ljós renames.
@@ -4675,13 +4759,11 @@ impl<'a> Visit<'a> for Script<'_, '_> {
                 }
                 return;
             }
-            Rename::Keep => self.root,
-            _ => self.scope,
+            Rename::Keep => (self.root, true),
+            _ => (self.scope, false),
         };
         match self.pass.member(name, on) {
-            Rename::To(new) => self
-                .pass
-                .change(it.span.start as usize..it.span.end as usize, new),
+            Rename::To(new) => self.rename_read(name, new, of_root, it.span),
             Rename::Keep => {}
             Rename::No(cause) => self.keep(cause, it.span.start),
             Rename::Unknown => self.keep(

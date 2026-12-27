@@ -308,6 +308,17 @@ does.
 | `color: "#fff"` | the same, or a theme role (§4.12) | a string is a `color` only where `color` is declared | none: the checker enforces it in Ljós files |
 | `Component.onCompleted` | kept | ordering is real | none |
 
+DECISION: a rename follows what a name is where it is read. A parameter of
+the signal a handler handles is the signal's, so `signal picked(string
+color); onPicked: shown = color` keeps its `color` on a `Rectangle`, also
+where an inline component, a `Connections`' target or another file of the
+project declares the signal. A file is kept, and says so, where the pass
+does not see what declares the signal and the script reads a name it would
+rename, and where Ljós's name (`fill`) is a local, an id or a nearer
+object's member there. Qt's own change signals that are given their
+property's value under its name (`onTextFormatChanged` has a `textFormat`)
+are read as the property on the object itself.
+
 The phase-1 slice (`crates/ljos_quick/src/ljos_ui.rs`):
 
 - `Rectangle` with `fill`, a face of Qt Quick's `Rectangle`;

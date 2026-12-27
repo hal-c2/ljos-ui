@@ -102,6 +102,10 @@ impl<O: TypeOracle> qml_compat::Natives for OracleNatives<'_, O> {
         })
     }
 
+    fn signal_parameters(&self, ty: Native, name: &str) -> Option<Vec<String>> {
+        self.oracle.signal(self.ty(ty), name)
+    }
+
     fn toolkit_base(&self, ty: Native) -> Option<(String, String)> {
         let ty = self.ty(ty);
         let oracle = self.oracle;

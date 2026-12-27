@@ -8,6 +8,7 @@ mod dialogs;
 mod effects;
 mod gestures;
 mod groups;
+mod handlers;
 mod layout;
 mod loader;
 mod local_storage;

@@ -12,7 +12,7 @@ use oxc_ast::ast::{
     FunctionType, Statement, SwitchStatement, VariableDeclaration,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_span::Span;
+use oxc_span::{GetSpan, Span};
 use oxc_syntax::scope::ScopeFlags;
 
 /// A script as the QML file holds it: a binding's expression, a handler's
@@ -25,6 +25,15 @@ pub(crate) enum Node<'n, 'a> {
 }
 
 impl<'a> Node<'_, 'a> {
+    /// Where the script starts, which no other script of its file does.
+    pub(crate) fn start(self) -> u32 {
+        match self {
+            Node::Expression(expression) => expression.span().start,
+            Node::Statement(statement) => statement.span().start,
+            Node::Function(function) => function.span.start,
+        }
+    }
+
     pub(crate) fn visit(self, visitor: &mut impl Visit<'a>) {
         match self {
             Node::Expression(expression) => visitor.visit_expression(expression),
@@ -41,11 +50,15 @@ pub(crate) struct Bindings {
 }
 
 impl Bindings {
-    pub(crate) fn of(script: Node<'_, '_>) -> Self {
+    /// The names `script` binds, and those it is `given`: a handler's, of
+    /// the signal it handles ([`crate::handlers`]).
+    pub(crate) fn of(script: Node<'_, '_>, given: &[String]) -> Self {
+        // What the script itself declares is seen all through it, and so is
+        // what it is given.
+        let all = Span::new(0, u32::MAX);
         let mut collect = Collect {
-            // What the script itself declares is seen all through it.
-            scopes: vec![(Span::new(0, u32::MAX), true)],
-            bound: Vec::new(),
+            scopes: vec![(all, true)],
+            bound: given.iter().map(|name| (name.clone(), all)).collect(),
         };
         script.visit(&mut collect);
         Bindings {
