@@ -30,11 +30,20 @@ fn main() {
     };
     let text = path
         .and_then(|path| {
-            // Watching a missing file makes cargo rerun this script each
-            // build, which is what notices a table generated after the
-            // first build.
-            println!("cargo::rerun-if-changed={}", path.display());
-            fs::read_to_string(path).ok()
+            // Cargo runs a build script that watches a missing file again in
+            // every build, and builds this crate and all that is on top of
+            // it with it. A checkout without a table watches the directory
+            // one would appear in instead: a new file changes that. A path
+            // of the caller's own stays watched itself: what is beside it
+            // may be anything.
+            let sources = manifest.join("src");
+            let watched = if path.starts_with(&sources) && !path.exists() {
+                &sources
+            } else {
+                &path
+            };
+            println!("cargo::rerun-if-changed={}", watched.display());
+            fs::read_to_string(&path).ok()
         })
         .filter(|text| text.lines().any(|line| line.starts_with("module ")))
         .unwrap_or_default();
