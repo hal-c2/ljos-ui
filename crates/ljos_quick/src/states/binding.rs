@@ -271,25 +271,58 @@ fn take(engine: &Engine, me: ObjectId, place: &Place) -> Option<Hold> {
     if is_item(engine, target) {
         let _ = init_item(engine, target);
     }
-    // Taking the property is never delayed, only a later value.
-    let v = match given(engine, me, place) {
-        Some(v) if !matches!(v, Value::Real(n) if n.is_nan()) => v,
-        // Qt 6.11: what it does not convert, and NaN, ends the binding the
-        // property had of its own, which does not come back.
-        other => {
-            let v = other.or_else(|| place.shown(engine))?;
-            let _ = place.assign(engine, v.clone());
-            v
-        }
-    };
-    match &place.member {
+    let hold = |v: Value| match &place.member {
         Some(member) => {
             let at = engine.declared_at(me).unwrap_or_default();
             let held = engine.hold_member(target, prop, member, Lent::Value(v), &at);
             held.ok().map(Hold::Member)
         }
         None => Hold::whole(engine, target, prop, OverrideContent::Value(v)),
+    };
+    // Taking the property is never delayed, only a later value.
+    let ty = place.ty(engine);
+    let (stays, lent) = match given(engine, me, place) {
+        Some(v) if ends_own(&ty, &v) => (ty.coerce(&v).ok(), None),
+        v => (None, v),
+    };
+    if let Some(held) = lent.and_then(&hold) {
+        return Some(held);
     }
+    // What the property refuses leaves what is shown, and ends its own
+    // binding too.
+    let v = stays.or_else(|| place.shown(engine))?;
+    let _ = place.assign(engine, v.clone());
+    hold(v)
+}
+
+/// Whether `v`, given to a place of the type `ty`, ends the binding the place
+/// had of its own, which does not come back when the Binding lets go.
+// Qt 6.11: NaN of a real and a `var` does, null given to an object, and what
+// is of another type given to a value type, unless it is a text or a script's
+// object or array.
+fn ends_own(ty: &TypeTag, v: &Value) -> bool {
+    let of_the_type = match ty {
+        TypeTag::Var | TypeTag::Real => {
+            return matches!(ty.coerce(v), Ok(Value::Real(n)) if n.is_nan());
+        }
+        TypeTag::Object(_) => return matches!(v, Value::Null),
+        TypeTag::Color => matches!(v, Value::Color(_)),
+        TypeTag::Font => matches!(v, Value::Font(_)),
+        TypeTag::Point => matches!(v, Value::Point(_) | Value::IntPoint(_)),
+        TypeTag::Size => matches!(v, Value::Size(_) | Value::IntSize(_)),
+        TypeTag::Rect => matches!(v, Value::Rect(_)),
+        TypeTag::Vector2d => matches!(v, Value::Vector2d(_)),
+        TypeTag::Vector3d => matches!(v, Value::Vector3d(_)),
+        TypeTag::Vector4d => matches!(v, Value::Vector4d(_)),
+        TypeTag::Quaternion => matches!(v, Value::Quaternion(_)),
+        _ => return false,
+    };
+    // `undefined` and a script's own object that got here are refused.
+    let converts = matches!(
+        v,
+        Value::Undefined | Value::String(_) | Value::List(_) | Value::Map(_) | Value::Js(_)
+    );
+    !of_the_type && !converts
 }
 
 /// Takes or lets go of the property, as `target`, `property` and `when`
@@ -547,7 +580,22 @@ fn given(engine: &Engine, me: ObjectId, place: &Place) -> Option<Value> {
     }
     let ty = place.ty(engine);
     let function = engine.is_callable(&v);
+    let class = engine.js_qt_class(&v);
+    let is_value = matches!(
+        ty,
+        TypeTag::Color
+            | TypeTag::Font
+            | TypeTag::Point
+            | TypeTag::Size
+            | TypeTag::Rect
+            | TypeTag::Vector2d
+            | TypeTag::Vector3d
+            | TypeTag::Vector4d
+            | TypeTag::Quaternion
+    );
     let v = match &ty {
+        // As a url the engine holds.
+        TypeTag::Real | TypeTag::Bool if class == Some("QUrl") => return None,
         TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise | TypeTag::Bool => v,
         TypeTag::Real if function => Value::Real(f64::NAN),
         // A script's object is the number JavaScript makes of it.
@@ -564,19 +612,11 @@ fn given(engine: &Engine, me: ObjectId, place: &Place) -> Option<Value> {
                 _ => Value::Null,
             }
         }
-        TypeTag::Color
-        | TypeTag::Font
-        | TypeTag::Point
-        | TypeTag::Size
-        | TypeTag::Rect
-        | TypeTag::Vector2d
-        | TypeTag::Vector3d
-        | TypeTag::Vector4d
-        | TypeTag::Quaternion
-            if function =>
-        {
-            Value::Null
-        }
+        _ if is_value && function => Value::Null,
+        // No colour, as null is none.
+        TypeTag::Color if matches!(class, Some("QDateTime" | "QUrl")) => Value::Null,
+        // Qt 6.11: any array is the type's empty value.
+        _ if is_value && engine.is_js_array(&v) => Value::list(Vec::new()),
         _ if function => return None,
         _ => v,
     };

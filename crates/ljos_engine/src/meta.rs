@@ -1092,7 +1092,7 @@ impl MetaObject {
     }
 
     /// Whether the group `name` is one whose type says it is a value.
-    pub(crate) fn is_value_group(&self, name: &str) -> bool {
+    pub fn is_value_group(&self, name: &str) -> bool {
         self.properties.iter().any(|p| {
             matches!(p.access, PropertyAccess::Group { meta, .. } if meta.plain_object)
                 && p.name

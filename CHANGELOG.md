@@ -475,6 +475,16 @@ The rest is in `git log`.
   last counts, as on Qt, and not the one that took hold last. A value the
   property refuses ends the binding of the `Binding` that gave it, and no
   other's.
+- A property goes back to its own binding after a `Binding` lets it go, unless
+  the `Binding` gave it a value of a kind that ends that, which is Qt's list:
+  null for a point or a colour, `NaN` for a `real`, an object that is no item
+  for an `Item`. A `Binding` leaves a `real` and a `bool` as they are when it
+  gives a `URL`, and a state leaves a colour as it is when it gives a `RegExp`,
+  with a warning.
+- `Binding { property: "icon.color.b" }` and a state's `icon.color.b` are
+  refused with a warning, as on Qt: `icon` is a value, and only a member of it
+  can be named. `border.color.b` and `color.b` can. A script writes any of
+  them.
 - A value a state gives that the property cannot take (`PropertyChanges {
   target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
   became NaN. An object of a script's given to a point, a size, a rectangle

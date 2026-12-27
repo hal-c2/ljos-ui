@@ -1701,3 +1701,113 @@ Feature: The Binding element
         | p.x      | null      | 1 0 0 2 3                     |
         | b        | undefined | true false false false false  |
         | v        | undefined | 1 undefined undefined 2 3     |
+
+    # https://github.com/hal-c2/ljos-ui/issues/2162
+    Scenario Outline: A <type> given <given> does not follow its own binding again
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property bool on: false
+          property var loose: <given>
+          property <type> held: <own>
+          property string is
+          Item { id: one; objectName: "one" }
+          Item { id: two; objectName: "two" }
+          Binding { target: root; property: "held"; value: root.loose; when: root.on }
+          function look() { is += (is ? " " : "") + <read> }
+          function run() {
+            look(); on = true; look(); n = 2; look(); on = false; look(); n = 3; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "<before> <then> <then> <then> <then>"
+
+      Examples:
+        | type     | own                          | given                    | read               | before  | then    |
+        | color    | n == 1 ? "red" : "blue"      | null                     | held               | #ff0000 | #000000 |
+        | color    | n == 1 ? "red" : "blue"      | 5                        | held               | #ff0000 | #000000 |
+        | color    | n == 1 ? "red" : "blue"      | true                     | held               | #ff0000 | #000000 |
+        | color    | n == 1 ? "red" : "blue"      | Qt.point(7, 8)           | held               | #ff0000 | #000000 |
+        | color    | n == 1 ? "red" : "blue"      | new Date(5)              | held               | #ff0000 | #000000 |
+        | color    | n == 1 ? "red" : "blue"      | new URL("http://a.b/c")  | held               | #ff0000 | #000000 |
+        | color    | n == 1 ? "red" : "blue"      | /a/                      | held               | #ff0000 | #ff0000 |
+        | point    | Qt.point(n, 0)               | null                     | held.x             | 1       | 0       |
+        | point    | Qt.point(n, 0)               | Qt.rect(7, 8, 9, 9)      | held.x             | 1       | 7       |
+        | point    | Qt.point(n, 0)               | new Date(5)              | held.x             | 1       | 1       |
+        | size     | Qt.size(n, 1)                | true                     | held.width         | 1       | 1       |
+        | rect     | Qt.rect(n, 0, 1, 1)          | Qt.point(7, 8)           | held.x             | 1       | 7       |
+        | vector3d | Qt.vector3d(n, 0, 0)         | 5                        | held.x             | 1       | 1       |
+        | font     | Qt.font({ pixelSize: n })    | 5                        | held.pixelSize     | 1       | 1       |
+        | Item     | n == 1 ? one : two           | null                     | held?.objectName   | one     | undefined |
+        | real     | n                            | one                      | held               | 1       | NaN     |
+        | real     | n                            | new URL("http://a.b/c")  | held               | 1       | 1       |
+        | bool     | n != 2                       | new URL("http://a.b/c")  | held               | true    | true    |
+
+    # https://github.com/hal-c2/ljos-ui/issues/2162
+    Scenario Outline: A <type> given <given> follows its own binding again
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 1
+          property bool on: false
+          property var loose: <given>
+          property <type> held: <own>
+          property string is
+          Binding { target: root; property: "held"; value: root.loose; when: root.on }
+          function look() { is += (is ? " " : "") + <read> }
+          function run() {
+            look(); on = true; look(); n = 2; look(); on = false; look(); n = 3; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "<is>"
+
+      Examples:
+        | type     | own                          | given          | read           | is                                      |
+        | color    | n == 1 ? "red" : "blue"      | "nothing"      | held           | #ff0000 #000000 #000000 #0000ff #0000ff |
+        | color    | n == 1 ? "red" : "blue"      | [7]            | held           | #ff0000 #000000 #000000 #0000ff #0000ff |
+        | color    | n == 1 ? "red" : "blue"      | ({ x: 3 })     | held           | #ff0000 #000000 #000000 #0000ff #0000ff |
+        | point    | Qt.point(n, 0)               | ({ x: 3 })     | held.x         | 1 3 3 2 3                               |
+        | point    | Qt.point(n, 0)               | [7]            | held.x         | 1 0 0 2 3                               |
+        | rect     | Qt.rect(n, 0, 1, 1)          | []             | held.x         | 1 0 0 2 3                               |
+        | vector3d | Qt.vector3d(n, 0, 0)         | "nothing"      | held.x         | 1 0 0 2 3                               |
+        | vector3d | Qt.vector3d(n, 0, 0)         | [7]            | held.x         | 1 0 0 2 3                               |
+        | real     | n                            | new Date(5)    | held           | 1 5 5 2 3                               |
+        | bool     | n != 2                       | NaN            | held           | true false false false true             |
+        | string   | "s" + n                      | NaN            | held           | s1 nan nan s2 s3                        |
+
+    # https://github.com/hal-c2/ljos-ui/issues/2057
+    # `icon` is a value the control holds, where `border` is an object: a file names a member of
+    # it, and no member of that. A script may write one. The same on Qt 6.11.2 and 6.12.1.
+    Scenario: A member of a member of a group that is a value does not exist
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Templates as T
+        Item {
+          id: root; objectName: "root"
+          T.Button { id: button; icon.color: "#102030" }
+          Rectangle { id: box; border.color: "#102030" }
+          Binding { target: button; property: "icon.color.b"; value: 1 }
+          Binding { target: box; property: "border.color.b"; value: 1 }
+          states: State { name: "on"; PropertyChanges { target: button; icon.color.b: 1 } }
+          function write() { button.icon.color.b = 1 }
+          property string is: button.icon.color + " " + box.border.color
+        }
+        """
+      Then the property "is" of "root" is "#102030 #1020ff"
+      And the log has a warning matching "QML Binding: Property 'icon.color.b' does not exist on \w+"
+      When the property "state" of "root" is set to "on"
+      Then the property "is" of "root" is "#102030 #1020ff"
+      And the log has a warning matching "QML PropertyChanges: Cannot assign to non-existent property .icon.color.b."
+      When the method "write" of "root" is called
+      Then the property "is" of "root" is "#1020ff #1020ff"

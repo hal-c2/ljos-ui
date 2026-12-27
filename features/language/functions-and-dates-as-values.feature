@@ -274,3 +274,27 @@ Feature: A function or a Date given to a property of another type
       """
     When the method "run" of "root" is called
     Then the property "seen" of "root" is "5,1590969600000,NaN"
+
+  # https://github.com/hal-c2/ljos-ui/issues/2162
+  Scenario Outline: A <how> that gives a colour a RegExp leaves it as it was
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: root
+        objectName: "root"
+        property bool on: false
+        property var pattern: /a/
+        property color tint: "blue"
+        state: on ? "on" : ""
+        <what>
+      }
+      """
+    When the property "on" of "root" is set to true
+    Then the property "tint" of "root" is "#0000ff"
+    And the log has <warnings> warnings matching "Unable to assign QRegularExpression to QColor"
+
+    Examples:
+      | how     | what                                                                                | warnings |
+      | Binding | Binding { target: root; property: "tint"; value: root.pattern; when: root.on }      | 0        |
+      | state   | states: State { name: "on"; PropertyChanges { target: root; tint: root.pattern } }  | 1        |

@@ -410,8 +410,9 @@ fn text(engine: &Engine, obj: ObjectId, prop: PropIndex) -> String {
 /// converts it otherwise than an assignment does (measured on qml6): a
 /// function is refused by every type but a `var` and a bool; a colour given
 /// a bool, a number, an array or another object is an invalid colour,
-/// without a warning; and an int given an array or an object is refused,
-/// with a warning. `None` for what converts as an assignment does.
+/// without a warning, but a RegExp is refused; and an int given an array or
+/// an object is refused, with a warning. `None` for what converts as an
+/// assignment does.
 fn converted(engine: &Engine, ty: &TypeTag, v: &Value) -> Option<Result<Value, &'static str>> {
     let takes_functions = matches!(
         ty,
@@ -421,6 +422,9 @@ fn converted(engine: &Engine, ty: &TypeTag, v: &Value) -> Option<Result<Value, &
         (_, Value::Js(_)) if !takes_functions && engine.is_callable(v) => Some(Err(
             "Unable to assign a function to a property of any type other than var.",
         )),
+        (TypeTag::Color, Value::Js(_)) if engine.js_qt_class(v) == Some("QRegularExpression") => {
+            Some(Err("Unable to assign QRegularExpression to QColor"))
+        }
         (
             TypeTag::Color,
             Value::Bool(_)

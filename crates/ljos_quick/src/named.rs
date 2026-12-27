@@ -63,6 +63,13 @@ impl<'n> Named<'n> {
     /// The property that holds the value it names a member of, and which.
     pub fn member(&self, engine: &Engine) -> Option<(PropIndex, &'n str)> {
         let (whole, member) = self.name.rsplit_once('.')?;
+        // Qt 6.11: of a group that is a value (`button.icon`) a file names a
+        // member, but no member of that (`icon.color.b`).
+        if let Some((group, _)) = whole.split_once('.')
+            && engine.meta_of(self.object)?.is_value_group(group)
+        {
+            return None;
+        }
         let p = engine
             .property_index_for(self.writer, self.object, whole)
             .ok()?;
