@@ -410,3 +410,69 @@ Feature: Button boxes and menu bars are containers
         | DialogButtonBox | Button    | insertItem |
         | SwipeView       | Item      | insertItem |
         | SplitView       | Item      | insertItem |
+
+  Rule: A container without a content item holds its items all the same
+
+    # A SwipeView is left out: Qt 6.11.2 crashes when an item is put in one.
+    Scenario Outline: What is put in a container that has lost its content item is not shown anywhere (<type>)
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"; width: 400; height: 200
+          property string seen
+          function names() { let all = ""; for (let i = 0; i < box.count; ++i) all += box.itemAt(i).objectName; return all }
+          function edit() {
+            box.contentItem = null
+            const c = extra.createObject(root, { objectName: "c" }), d = extra.createObject(root, { objectName: "d" })
+            box.insertItem(0, c); seen = `${names()} ${c.parent}`
+            box.moveItem(0, 2); seen += ` ${names()}`
+            box.takeItem(0); seen += ` ${names()}`
+            box.contentData.push(d); seen += ` ${names()} ${d.parent}`
+          }
+          Component { id: extra; <child> { } }
+          <type> { id: box; objectName: "box"; <child> { objectName: "a" } <child> { objectName: "b" } }
+        }
+        """
+      When the method "edit" of "root" is called
+      Then the property "seen" of "root" is "cab null abc bc bcd null"
+      And the property "count" of "box" is 3
+      And the log has no warnings
+
+      Examples:
+        | type            | child     |
+        | Container       | Item      |
+        | TabBar          | TabButton |
+        | DialogButtonBox | Button    |
+
+    Scenario Outline: One made without a content item takes what is inserted while it is made (<type>)
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"; width: 400; height: 200
+          property string seen: "nothing was inserted"
+          function names() { let all = ""; for (let i = 0; i < box.count; ++i) all += box.itemAt(i).objectName; return all }
+          Item { id: other; objectName: "other" }
+          <type> {
+            id: box; objectName: "box"; contentItem: null
+            <child> { objectName: "a"; parent: other } <child> { id: b; objectName: "b" }
+            Instantiator {
+              delegate: <child> { objectName: "i" }
+              onObjectAdded: (index, made) => { box.insertItem(1, made); root.seen = `${root.names()} ${made.parent}` }
+            }
+          }
+          function parents() { seen = `${names()} ${box.itemAt(0).parent?.objectName} ${b.parent} ${box.contentItem}` }
+        }
+        """
+      Then the property "seen" of "root" is "aib null"
+      When the method "parents" of "root" is called
+      Then the property "seen" of "root" is "aib other null null"
+      And the log has no warnings
+
+      Examples:
+        | type      | child     |
+        | Container | Item      |
+        | TabBar    | TabButton |

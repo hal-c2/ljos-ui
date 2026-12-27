@@ -39,6 +39,8 @@ pub(crate) struct ContainerState {
     /// What was declared in the container is taken in, or is being: from
     /// here on what comes is taken in as it comes.
     begun: Cell<bool>,
+    /// All that was declared in the container is taken in.
+    settled: Cell<bool>,
     items: RefCell<Vec<ObjectId>>,
     /// The `ObjectModel` that `contentModel` reads.
     model: Cell<Option<ObjectId>>,
@@ -452,6 +454,9 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     })?;
     rehome(e, me)?;
     changed(e, me, Change::Declared)?;
+    if let Some(st) = state_of(e, me) {
+        st.settled.set(true);
+    }
     taking::accept(e, me, "container", take_child);
     Ok(())
 }
@@ -563,8 +568,12 @@ fn take_in_item(
     let last = st.items.borrow().len();
     if !known {
         admit(e, me, obj)?;
-        if let Some(home) = home_of(e, me) {
-            set_parent_item(e, obj, Some(home))?;
+        // One put in later leaves where it was shown even when there is no
+        // content item to show it in. One declared here keeps the parent it
+        // was written with (both measured on Qt 6.11.2).
+        let home = home_of(e, me);
+        if home.is_some() || st.settled.get() {
+            set_parent_item(e, obj, home)?;
         }
     }
     keep(e, me, obj)?;
