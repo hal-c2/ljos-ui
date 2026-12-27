@@ -381,6 +381,13 @@ The rest is in `git log`.
   transitions of `Ljos.Layout`'s `Row` and `Column`, `Capture.item`, a PDF
   type's `document` and the camera and microphone of a `MediaTrack`. A handler
   held by an object that is no item has no `parent` and no `target`, as on Qt.
+- What an `Instantiator` inserts in a `MenuBar`, `TabBar`, `DialogButtonBox`,
+  `SwipeView` or `SplitView` that is still being made is in the content item at
+  once, as on Qt. Its `parent` was the component the style gives.
+- A `SplitView` takes what is given through its `contentItem`
+  (`contentItem.z: 2`), as the other controls do. It was refused.
+- An item put in a container whose `contentItem` is null has no parent, as on
+  Qt. It stayed where it was shown before.
 - `ljos check --tsc` knows the project's own components: what their signals
   hand a handler, however it is written (`onTurned`, `dial.onTurned`, in a
   `Connections`), the arguments of their signals and functions, and their
