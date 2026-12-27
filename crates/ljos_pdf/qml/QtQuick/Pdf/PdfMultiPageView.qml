@@ -110,16 +110,18 @@ Item {
         // widest is wider than it.
         readonly property real middle: (contentWidth - root.width - 12) / 2
 
-        function show(page, location) {
+        function show(page: int, location: point) {
             placing = true
             positionViewAtIndex(page, ListView.Beginning)
             // Kept in bounds at once: a rebound would scroll after this,
             // and the page the scroll ends on would be taken for the one
             // gone to.
-            const within = (at, origin, size, view) => Math.max(origin, Math.min(at, origin + size - view))
             contentX = within(middle + location.x * root.renderScale, originX, contentWidth, width)
             contentY = within(contentY + location.y * root.renderScale, originY, contentHeight, height)
             placing = false
+        }
+        function within(at: real, origin: real, size: real, view: real): real {
+            return Math.max(origin, Math.min(at, origin + size - view))
         }
         function showCurrentPage() { show(navigator.currentPage, Qt.point(0, 0)) }
 

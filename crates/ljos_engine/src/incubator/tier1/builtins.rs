@@ -155,6 +155,8 @@ pub(crate) fn call(e: &Engine, f: Builtin, args: &[Value]) -> Option<Value> {
         }
         Builtin::QtLighter => shade(args, 1.5, Color::lighter),
         Builtin::QtDarker => shade(args, 2.0, Color::darker),
+        Builtin::QtAlpha => with_alpha(args),
+        Builtin::QtTint => tint(args),
         Builtin::QsTr => {
             // The first register is the file's translation context.
             let (context, args) = args.split_first()?;
@@ -475,20 +477,26 @@ fn ch(v: f64) -> f64 {
     round(unit(v) * 65535.0)
 }
 
-/// The host's colour maker: sixteen bits of each channel.
-/// `Qt.lighter` and `Qt.darker` as the colour script (`value_faces.rs`)
-/// has them, step for step: of a colour, by a factor that is a number or
-/// none. Anything else that would be a colour is the script's to read.
+/// The colour script's `colorOf` (`value_faces.rs`): a colour, or the one a
+/// string names. `Some(None)` for what is no colour, `None` for a value
+/// only the script can tell.
+fn colour_of(v: &Value) -> Option<Option<Color>> {
+    match v {
+        Value::Color(c) => Some(Some(*c)),
+        Value::String(s) => Some(Color::parse(s.as_str())),
+        Value::Undefined | Value::Null | Value::Bool(_) | Value::Real(_) => Some(None),
+        _ => None,
+    }
+}
+
+/// `Qt.lighter` and `Qt.darker` as the colour script has them, step for
+/// step, by a factor that is a number or none.
 fn shade(args: &[Value], usual: f64, by: fn(Color, f64) -> Color) -> Option<Value> {
     if !(1..=2).contains(&args.len()) {
         return None;
     }
-    let c = match &args[0] {
-        Value::Color(c) => *c,
-        Value::Undefined | Value::Null | Value::Bool(_) | Value::Real(_) => {
-            return Some(Value::Null);
-        }
-        _ => return None,
+    let Some(c) = colour_of(&args[0])? else {
+        return Some(Value::Null);
     };
     let factor = match args.get(1) {
         None | Some(Value::Undefined) => usual,
@@ -504,6 +512,56 @@ fn shade(args: &[Value], usual: f64, by: fn(Color, f64) -> Color) -> Option<Valu
     Some(Value::Color(by(c, percent)))
 }
 
+/// A colour's channels as a script reads them: single-precision fractions.
+fn fractions(c: Color) -> [f64; 4] {
+    [c.r, c.g, c.b, c.a].map(|ch| f64::from((f64::from(ch) / 65535.0) as f32))
+}
+
+/// `Qt.alpha`, step for step as the colour script has it.
+fn with_alpha(args: &[Value]) -> Option<Value> {
+    if !(1..=2).contains(&args.len()) {
+        return None;
+    }
+    let Some(c) = colour_of(&args[0])? else {
+        return Some(Value::Null);
+    };
+    let a = ops::number(args.get(1).unwrap_or(&Value::Undefined))?;
+    let a = if a.is_nan() { 0.0 } else { a };
+    if c.is_valid() {
+        let [r, g, b, _] = fractions(c);
+        return Some(color(to16(r), to16(g), to16(b), to16(a)));
+    }
+    // The alpha of an invalid colour is set, and it stays invalid.
+    let a = round(f64::from(unit(a) as f32) * 65535.0) as u16;
+    Some(Value::Color(Color::rgba16(c.r, c.g, c.b, a).invalidated()))
+}
+
+/// `Qt.tint`, step for step as the colour script has it.
+fn tint(args: &[Value]) -> Option<Value> {
+    let [base, over] = args else {
+        return None;
+    };
+    let (Some(b), Some(t)) = (colour_of(base)?, colour_of(over)?) else {
+        return Some(Value::Null);
+    };
+    let ([br, bg, bb, ba], [tr, tg, tb, a]) = (fractions(b), fractions(t));
+    if a == 1.0 || !t.is_valid() {
+        return Some(Value::Color(t));
+    }
+    if a == 0.0 {
+        return Some(Value::Color(b));
+    }
+    let rest = 1.0 - a;
+    let mixed = |t: f64, b: f64| to16(t * a + b * rest);
+    Some(color(
+        mixed(tr, br),
+        mixed(tg, bg),
+        mixed(tb, bb),
+        to16(a + ba * rest),
+    ))
+}
+
+/// The host's colour maker: sixteen bits of each channel.
 fn color(r: f64, g: f64, b: f64, a: f64) -> Value {
     let c = |n: f64| n.clamp(0.0, 65535.0) as u16;
     Value::Color(Color::rgba16(c(r), c(g), c(b), c(a)))

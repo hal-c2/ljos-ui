@@ -376,6 +376,9 @@ The rest is in `git log`.
   are shown in. `moveItem()` of a bar moves the menu of the item too.
 - A menu given to `addMenu()` or `insertMenu()` of a `MenuBar` it is in already
   stays where it is and is warned about, as on Qt.
+- A program that uses the toolkit's own controls no longer needs the JavaScript
+  engine for them, but for `QtQuick.Pdf`'s views, whose links open in the
+  browser.
 - Properties of the controls that hold an object say of which type, as in Qt:
   `AbstractButton.action` is an `Action`, `MenuBarItem.menu` a `Menu`,
   `Popup.enter` a `Transition`, `ButtonGroup.group` a `ButtonGroup` and so on.

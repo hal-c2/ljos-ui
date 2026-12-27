@@ -1061,8 +1061,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }
             Target::Global(global) => {
                 if name == "Qt"
-                    && let Some(key) = chain.first().filter(|key| is_key_name(key))
-                    && let Some(value) = self.qt_enum(key)
+                    && let Some(value) = self.qt_key(chain)
                 {
                     return Plan {
                         resolved: Resolved::Enum(value),
@@ -1080,6 +1079,20 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     replace: None,
                 }
             }
+        }
+    }
+
+    /// The key of `Qt` a script reads by `chain`: `Qt.AlignLeft`, or
+    /// `Qt.ColorScheme.Dark`.
+    fn qt_key(&self, chain: &[String]) -> Option<EnumRef> {
+        match chain {
+            [scope, key, ..]
+                if ljos_ir::QT_SCOPED_ENUMS.contains(&scope.as_str()) && is_key_name(key) =>
+            {
+                self.qt_enum(Some(scope), key)
+            }
+            [key, ..] if is_key_name(key) => self.qt_enum(None, key),
+            _ => None,
         }
     }
 

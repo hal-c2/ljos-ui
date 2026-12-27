@@ -446,7 +446,7 @@ module Ljos.Controls
 		prop secondValueText QtQml.string named
 		signal firstValueTextChanged
 		signal secondValueTextChanged
-		method valueText
+		method valueText returns:string
 	type Ljos/Controls/RoundButton.qml RoundButton
 		prototype QtQuick.Templates.RoundButton named
 		prop iconName QtQml.string named
@@ -585,7 +585,9 @@ module Ljos.Controls
 		signal iconSizeSmallChanged
 		method stroke
 		method mix returns:color
+		method mixChannel returns:real
 		method luminance returns:real
+		method linearChannel returns:real
 		method contrast returns:real
 		method reach returns:color
 		method lift returns:color

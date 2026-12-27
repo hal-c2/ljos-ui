@@ -567,38 +567,21 @@ impl Program {
 }
 
 /// `Qt.<key>` when it is a number: an enum key, or one of the colours Qt
-/// names by number. Where two share a name the later is the one the `Qt`
-/// object ends up with, and the keys are assigned after the colours.
+/// names by number. Where two tables have a name the later is the one the
+/// `Qt` object ends up with. A key of a scoped enum has the enum's name in
+/// front of it.
 fn qt_key(key: &str) -> Option<f64> {
-    const COLORS: &[&str] = &[
-        "color0",
-        "color1",
-        "black",
-        "white",
-        "darkGray",
-        "gray",
-        "lightGray",
-        "red",
-        "green",
-        "blue",
-        "cyan",
-        "magenta",
-        "yellow",
-        "darkRed",
-        "darkGreen",
-        "darkBlue",
-        "darkCyan",
-        "darkMagenta",
-        "darkYellow",
-        "transparent",
-    ];
+    if let Some((scope, key)) = key.split_once('.') {
+        return crate::qt_enums::scoped_key(scope, key).map(|v| v as f64);
+    }
     crate::js::QT_ENUM_KEYS
         .iter()
         .chain(crate::qt_keys::QT_KEY_ENUMS)
         .rev()
         .find(|(k, _)| *k == key)
-        .map(|(_, v)| *v as f64)
-        .or_else(|| COLORS.iter().position(|c| *c == key).map(|i| i as f64))
+        .map(|(_, v)| *v)
+        .or_else(|| crate::qt_enums::key(key))
+        .map(|v| v as f64)
 }
 
 /// Whether a field is the zero JavaScript's `x + 0` does away with.
@@ -1513,6 +1496,9 @@ mod tests {
         assert_eq!(qt_key("AlignLeft"), Some(1.0));
         assert_eq!(qt_key("red"), Some(7.0));
         assert_eq!(qt_key("transparent"), Some(19.0));
+        assert_eq!(qt_key("Dark"), Some(2.0));
+        assert_eq!(qt_key("ColorScheme.Dark"), Some(2.0));
+        assert_eq!(qt_key("ColorScheme"), None);
         assert_eq!(qt_key("platform"), None);
     }
 }

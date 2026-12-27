@@ -2586,13 +2586,14 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         }
     }
 
-    fn qt_enum(&self, key: &str) -> Option<EnumRef> {
+    /// The key `Qt.key`, or `Qt.scope.key`.
+    fn qt_enum(&self, scope: Option<&str>, key: &str) -> Option<EnumRef> {
         let oracle = self.types.oracle;
         let ty = match self.qt {
             Some(qt) => {
                 // With a table, only what it lists; without one, any
                 // capitalised member of `Qt` is an enum key.
-                if !oracle.has_enum_key(qt, None, key) {
+                if !oracle.has_enum_key(qt, scope, key) {
                     return None;
                 }
                 TypeRef::Native {
@@ -2607,9 +2608,9 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         };
         Some(EnumRef {
             ty,
-            scope: None,
+            scope: scope.map(str::to_string),
             key: key.to_string(),
-            value: self.qt.and_then(|qt| oracle.enum_value(qt, None, key)),
+            value: self.qt.and_then(|qt| oracle.enum_value(qt, scope, key)),
         })
     }
 
@@ -2875,7 +2876,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             Target::Global(_) if name == "Qt" && self.ljos_ui => return None,
             Target::Global(_) if name == "Qt" => {
                 return match members.as_slice() {
-                    [key] if is_key_name(key) => self.qt_enum(key),
+                    [key] if is_key_name(key) => self.qt_enum(None, key),
                     _ => None,
                 };
             }

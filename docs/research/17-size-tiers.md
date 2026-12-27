@@ -299,6 +299,12 @@ which the program compiles and registers already. An update carries a pack and n
 an update, and those of a program that takes signed updates (`--update-key`), are counted by the two
 tiers alone.
 
+**Built, #2007:** the build writes Rust for `Qt.alpha`, `Qt.tint`, a string's `split`, what a type
+attaches to an object (`control.Accessible.name`), several names in one declaration, `void`, and a
+member the object lacks. Five of the controls' files are written another way. Three handlers of the PDF
+views still need the engine: they open a link in the browser, which only a script can ask for. A test
+holds the controls to those three. The styles in `ljos_styles` are not part of this.
+
 #2005 and #2008 are done, and hello is 28.9 MB as `bundle` builds it: #2008 takes 1.26 MB only from a
 program whose author asks for it. The script engine (#2006, #2007) and the bold face (#2009) are 1.2 MB
 more: **about 27.7 MB for hello, and 26.5 MB without X11 and the title bar, estimated**. #1999 may find more, and is the only step that could find much more.
@@ -500,7 +506,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G7 | What an import costs: `ljos check --costs` | G2, G5 | #2004 |
 | G8 | **Done.** Linux programs without wgpu and naga | G1 | #2005 |
 | G9 | **Done.** Packed programs run the Rust compiled ahead of time | G1 | #2006 |
-| G10 | The toolkit's controls need no script engine | G9 | #2007 |
+| G10 | **Done.** The toolkit's controls need no script engine | G9 | #2007 |
 | G11 | **Done.** The drawn title bar and X11 are features | G1 | #2008 |
 | G12 | The bold face by reach | G1 | #2009 |
 | G13 | **Done.** `ljos::build` builds a device program (`build::Device`) | — | #2010 |

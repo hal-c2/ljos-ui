@@ -344,7 +344,7 @@ impl<'f> Frame<'f> {
         let meta = &store.objects.get(o.id)?.meta;
         match member_named(meta, self.level(o, meta), name, None)? {
             Member::Read(p) | Member::Leaf(p) => Some(p),
-            Member::Parent | Member::Group => None,
+            Member::Parent | Member::Group | Member::Missing => None,
         }
     }
 
@@ -419,6 +419,7 @@ impl<'f> Frame<'f> {
             Member::Parent => Ok(self.e.visual_parent(o).map_or(Value::Null, Value::Object)),
             // A group on its own is a JS object made for the occasion.
             Member::Group => Err(self.stop()),
+            Member::Missing => Ok(Value::Undefined),
         }
     }
 
@@ -438,6 +439,24 @@ impl<'f> Frame<'f> {
             Ok(v) => Ok(v),
             Err(EngineError::DeadObject(_)) => Ok(Value::Undefined),
             Err(_) => Err(self.stop()),
+        }
+    }
+
+    /// `v.Name` where `name` is a type of `module`, as `__ljos_att` reads
+    /// it: what the type attaches to the object `v`, made at its first use,
+    /// and else a member by the name.
+    pub fn attached(&self, v: &Value, module: &str, name: &str) -> Result<Value, Stop> {
+        // An effect held back may be what gives the object its attached one.
+        if self.held.is_some() && self.effects.get() {
+            return Err(Stop::Unknown);
+        }
+        let found = match v {
+            Value::Object(o) => self.e.attached_by_name(*o, module, name),
+            _ => None,
+        };
+        match found {
+            Some(a) => Ok(Value::Object(a)),
+            None => self.get(v, name),
         }
     }
 
@@ -580,15 +599,17 @@ impl<'f> Frame<'f> {
             Value::Object(o) => {
                 let store = self.e.inner.store.borrow();
                 let meta = &store.objects.get(*o).ok_or_else(|| self.stop())?.meta;
-                if member_named(meta, None, name, None).is_some()
-                    || meta.method_index(name).is_some()
-                    || meta.signal_index(name).is_some()
-                {
-                    Ok(true)
-                } else {
+                match member_named(meta, None, name, None) {
+                    Some(Member::Missing) => Ok(false),
+                    Some(_) => Ok(true),
+                    None if meta.method_index(name).is_some()
+                        || meta.signal_index(name).is_some() =>
+                    {
+                        Ok(true)
+                    }
                     // What else the object's script face has is not known
                     // here.
-                    Err(self.stop())
+                    None => Err(self.stop()),
                 }
             }
             _ => Err(self.stop()),
@@ -896,7 +917,7 @@ fn method_builtin(name: &str) -> Option<Builtin> {
 }
 
 /// The methods a string has of those an array runs in [`list_method`].
-const TEXT_METHODS: &[&str] = &["slice", "indexOf", "includes", "concat"];
+const TEXT_METHODS: &[&str] = &["slice", "indexOf", "includes", "concat", "split"];
 
 /// [`TEXT_METHODS`] on a string, counted in the UTF-16 code units the
 /// standard counts in. `None` where the answer is not known here (an
@@ -960,6 +981,45 @@ fn text_method(s: &str, name: &str, args: &[Value]) -> Option<Value> {
                 out.push_str(more.as_str());
             }
             Some(Value::String(Atom::intern(&out)))
+        }
+        "split" => {
+            // `ToUint32` of a limit that is one; another is the script's.
+            let most = match int(args.get(1))? {
+                None => u32::MAX,
+                Some(n) if (0.0..=f64::from(u32::MAX)).contains(&n) => n as u32,
+                Some(_) => return None,
+            };
+            let part = |units: &[u16]| {
+                let part = alloc::string::String::from_utf16(units).ok()?;
+                Some(Value::String(Atom::intern(&part)))
+            };
+            let parts: Option<Vec<Value>> = match args.first() {
+                None | Some(Value::Undefined) => Some(Vec::from([part(&units)?])),
+                Some(Value::String(by)) => {
+                    let by: Vec<u16> = by.as_str().encode_utf16().collect();
+                    if by.is_empty() {
+                        units.chunks(1).map(part).collect()
+                    } else {
+                        let mut out = Vec::new();
+                        let (mut from, mut at) = (0, 0);
+                        while at + by.len() <= units.len() {
+                            if units[at..].starts_with(&by) {
+                                out.push(part(&units[from..at]));
+                                at += by.len();
+                                from = at;
+                            } else {
+                                at += 1;
+                            }
+                        }
+                        out.push(part(&units[from..]));
+                        out.into_iter().collect()
+                    }
+                }
+                Some(_) => return None,
+            };
+            let mut parts = parts?;
+            parts.truncate(most as usize);
+            Some(Value::list(parts))
         }
         _ => None,
     }

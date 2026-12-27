@@ -62,11 +62,11 @@ T.Popup {
             top = top.parent
         }
         const at = anchor.mapToItem(top, 0, 0, anchorWidth, anchorHeight)
-        const margin = (m) => Math.max(m, 0)
-        const above = at.y - margin(topMargin) - gap
-        const below = top.height - margin(bottomMargin) - at.y - at.height - gap
-        const before = at.x - margin(leftMargin) - gap
-        const after = top.width - margin(rightMargin) - at.x - at.width - gap
+        // A margin that is not set is -1.
+        const above = at.y - Math.max(topMargin, 0) - gap
+        const below = top.height - Math.max(bottomMargin, 0) - at.y - at.height - gap
+        const before = at.x - Math.max(leftMargin, 0) - gap
+        const after = top.width - Math.max(rightMargin, 0) - at.x - at.width - gap
         const side = edge === Qt.TopEdge ? (above < height && below > above ? Qt.BottomEdge : edge)
                    : edge === Qt.BottomEdge ? (below < height && above > below ? Qt.TopEdge : edge)
                    : edge === Qt.LeftEdge ? (before < width && after > before ? Qt.RightEdge : edge)

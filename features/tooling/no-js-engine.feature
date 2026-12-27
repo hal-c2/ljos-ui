@@ -293,6 +293,21 @@ Feature: A program that does not need the JS engine carries none
       And the command's output mentions "fits app.kept.json (shaken as types)"
       And the command's output mentions "wrote regex.pack"
 
+  Rule: The toolkit's own controls run without the JS engine
+
+    Scenario: A program with a button needs no JS engine
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Controls
+        Item {
+          Button { text: "Save" }
+        }
+        """
+      When the author runs "ljos check --reaches ."
+      Then the command exits with status 0
+      And the command's output mentions "runs without the JS engine"
+
   Rule: A program without the JS engine refuses what only the engine runs
 
     Scenario: A binding only the JS engine can run is refused with the reason when the JS engine is left out

@@ -642,12 +642,11 @@ fn members_of_objects_and_value_types() {
         "[i, s, [r, yes], null, undefined]",
         "[pt.x, sz.height]",
     ]);
-    // Reads tier 1 hands to JavaScript: a member the type does not
-    // declare, a member of nothing.
+    // Reads tier 1 hands to JavaScript: a member of nothing, one a value
+    // does not have, one of a value as a string.
     agree(&[
         "none.width",
         "undef.x",
-        "other.nonesuch",
         "pt.nonesuch",
         "rc.left + rc.right + rc.top + rc.bottom",
         "list[\"length\"]",
@@ -666,6 +665,33 @@ fn members_of_objects_and_value_types() {
         "list.nonesuch",
         "i.nonesuch",
         "s.nonesuch",
+    ]);
+}
+
+#[test]
+fn a_member_an_object_lacks_is_undefined() {
+    exact(&[
+        "other.nonesuch",
+        "other.nonesuch === undefined",
+        "other.nonesuch ?? r",
+        "typeof other.nonesuch",
+        "root.nonesuch === undefined ? i : j",
+    ]);
+    // What an object has besides its type's members is the script's to
+    // tell: functions, signals and their handlers, enum keys, and what
+    // every object inherits.
+    agree(&[
+        "typeof root.twice",
+        "typeof other.widthChanged",
+        "typeof other.onWidthChanged",
+        "typeof other.onNonesuch",
+        "typeof other.Nonesuch",
+        "typeof other.TopLeft",
+        "typeof other.toString",
+        "typeof other.hasOwnProperty",
+        "typeof other.destroy",
+        "typeof other.__nonesuch",
+        "other.nonesuch.deeper",
     ]);
 }
 
@@ -933,6 +959,14 @@ fn the_qt_object_makes_values() {
         "Qt.lighter(color, 1 / 0)",
         "Qt.lighter(other)",
         "Qt.lighter(color, 1.2).hsvHue",
+        "Qt.alpha()",
+        "Qt.alpha(color, 0.5, 1)",
+        "Qt.alpha(other, 0.5)",
+        "Qt.alpha(color, other)",
+        "Qt.tint(color)",
+        "Qt.tint(color, color, 1)",
+        "Qt.tint(other, color)",
+        "Qt.tint(color, list)",
     ]);
     exact(&[
         "Qt.darker(color)",
@@ -951,6 +985,43 @@ fn the_qt_object_makes_values() {
         "Qt.darker(nothing)",
         "Qt.lighter(i)",
         "Qt.darker(color).r + Qt.lighter(color, 1.2).g",
+        "Qt.darker(\"#336699\")",
+        "Qt.lighter(\"steelblue\", 1.3)",
+        "Qt.darker(\"nonesuch\")",
+    ]);
+}
+
+#[test]
+fn a_colour_is_made_clearer_and_tinted() {
+    exact(&[
+        "Qt.alpha(color, 0.5)",
+        "Qt.alpha(color, 0)",
+        "Qt.alpha(color, 1)",
+        "Qt.alpha(color, 2)",
+        "Qt.alpha(color, -1)",
+        "Qt.alpha(color, zero / zero)",
+        "Qt.alpha(color, 1 / zero)",
+        "Qt.alpha(color, undef)",
+        "Qt.alpha(color, nothing)",
+        "Qt.alpha(color)",
+        "Qt.alpha(Qt.rgba(0.2, 0.4, 0.6, 0.5), 0.3)",
+        "Qt.alpha(\"#336699\", 0.25)",
+        "Qt.alpha(\"red\", 0.25)",
+        "Qt.alpha(\"nonesuch\", 0.25)",
+        "Qt.alpha(nothing, 0.5)",
+        "Qt.alpha(undef, 0.5)",
+        "Qt.alpha(i, 0.5)",
+        "Qt.alpha(color, 0.5).a",
+        "Qt.tint(color, Qt.rgba(1, 0, 0, 0.5))",
+        "Qt.tint(color, Qt.rgba(1, 0, 0, 0))",
+        "Qt.tint(color, Qt.rgba(1, 0, 0, 1))",
+        "Qt.tint(Qt.rgba(0.2, 0.4, 0.6, 0.5), Qt.rgba(0.9, 0.1, 0.3, 0.7))",
+        "Qt.tint(color, \"#80ff0000\")",
+        "Qt.tint(\"#336699\", \"#10ffffff\")",
+        "Qt.tint(color, \"nonesuch\")",
+        "Qt.tint(\"nonesuch\", \"#80ff0000\")",
+        "Qt.tint(nothing, color)",
+        "Qt.tint(color, undef)",
     ]);
 }
 

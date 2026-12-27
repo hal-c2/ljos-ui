@@ -37,6 +37,21 @@ pub(crate) fn key(key: &str) -> Option<i64> {
         .map(|(_, v)| *v)
 }
 
+/// The number of `Qt.<scope>.<key>`, of an enum `Qt` has as an object of its
+/// own ([`ljos_ir::QT_SCOPED_ENUMS`]).
+pub(crate) fn scoped_key(scope: &str, key: &str) -> Option<i64> {
+    // Ljós's own, which is not in the namespace Qt describes.
+    const MOTION: &[(&str, i64)] = &[("NoPreference", 0), ("ReducedMotion", 1)];
+    if !ljos_ir::QT_SCOPED_ENUMS.contains(&scope) {
+        return None;
+    }
+    let keys = match scope {
+        "MotionPreference" => MOTION,
+        _ => qt_enum(scope)?.keys,
+    };
+    keys.iter().find(|(k, _)| *k == key).map(|(_, v)| *v)
+}
+
 pub(crate) const QT_ENUMS: &[QtEnum] = &[
     QtEnum {
         name: "GlobalColor",
@@ -982,6 +997,19 @@ mod tests {
         assert!(qt_enum("LayoutDirection").is_some());
         assert!(qt_enum("").is_none());
         assert!(qt_enum("Nowhere").is_none());
+    }
+
+    #[test]
+    fn a_scoped_enum_is_read_by_its_own_keys() {
+        assert_eq!(scoped_key("ColorScheme", "Dark"), Some(2));
+        assert_eq!(scoped_key("MotionPreference", "ReducedMotion"), Some(1));
+        assert_eq!(scoped_key("ColorScheme", "AlignLeft"), None);
+        // `Qt.Alignment` is no object of `Qt`.
+        assert_eq!(scoped_key("Alignment", "AlignLeft"), None);
+        for scope in ljos_ir::QT_SCOPED_ENUMS {
+            let first = ["Unknown", "NoPreference"].map(|k| scoped_key(scope, k));
+            assert!(first.contains(&Some(0)), "{scope}");
+        }
     }
 
     #[test]

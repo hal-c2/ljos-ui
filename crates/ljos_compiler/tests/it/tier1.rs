@@ -70,6 +70,21 @@ fn the_program_is_kept_in_the_binding_beside_its_function() {
 }
 
 #[test]
+fn a_key_of_a_scoped_enum_of_qt_is_named_with_its_enum() {
+    let file = compile("property int o: Qt.ColorScheme.Dark\nproperty int p: Qt.AlignLeft");
+    let named = |nth| {
+        let program = program(&file, BindingKind::Property, nth);
+        assert_eq!(count(&program, |op| matches!(op, Op::Get { .. })), 0);
+        let key = program.code.iter().find_map(|op| match op {
+            Op::QtKey { key, .. } => Some(program.names[usize::from(*key)].clone()),
+            _ => None,
+        });
+        key.expect("a key of Qt")
+    };
+    assert_eq!(named(0), "ColorScheme.Dark");
+}
+
+#[test]
 fn a_chain_of_operators_needs_no_register_for_each() {
     let short = compile("property var o: a + b");
     let long = compile("property var o: a + b * 2 - a / b + a * a - b + a + b + a + b + a + b");

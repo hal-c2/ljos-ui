@@ -24,7 +24,7 @@ T.RangeSlider {
     property string firstValueText: control.valueText(first.value)
     property string secondValueText: control.valueText(second.value)
 
-    function valueText(v) {
+    function valueText(v: real): string {
         const s = String(control.stepSize)
         const places = control.stepSize > 0 ? (s.split(".")[1] || "").length : 2
         return String(Number(v.toFixed(places)))

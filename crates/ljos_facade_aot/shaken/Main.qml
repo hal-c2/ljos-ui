@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick as Quick
 import "logic.js" as Logic
 
 // `Logic` runs as Rust. Nothing makes `Unmade`, whose binding has none and
@@ -12,9 +13,33 @@ Item {
     // A path like `root.pressed`, but for what it starts at.
     readonly property var names: Logic.names
 
+    // What an object has attached, read off the object.
+    Accessible.name: "Logic"
+    readonly property string named: root.Accessible.name
+
+    // A key read through the enum of `Qt` that has it.
+    readonly property bool dark: 2 === Qt.ColorScheme.Dark
+
     signal press
+    signal again
+    signal align
 
     onPress: pressed = Logic.twice(pressed) + 1
+    onAgain: {
+        let first = Logic.twice(pressed), second = first + 1;
+        void first;
+        pressed = second;
+    }
+
+    // Keys of a type and of `Qt`, in a loop: neither of the compiler's own
+    // tiers runs one.
+    onAlign: {
+        let found = 0;
+        for (let i = 0; i < 3; i++)
+            if (i === Qt.ColorScheme.Dark)
+                found = Quick.Text.AlignHCenter;
+        pressed = found;
+    }
 
     component Unmade: Item {
         visible: /^a+$/.test("aaa")

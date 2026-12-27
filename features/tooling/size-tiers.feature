@@ -288,22 +288,6 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output mentions "accessibility"
 
-  @backlog
-  Rule: The toolkit's own controls run without the script engine
-
-    Scenario: A program with a button needs no script engine
-      Given the file "Main.ljos":
-        """ljos
-        import Ljos.Ui
-        import Ljos.Controls
-        Item {
-          Button { text: "Save" }
-        }
-        """
-      When the author runs "ljos check --reaches ."
-      Then the command exits with status 0
-      And the command's output mentions "runs without the JS engine"
-
   # The small modules (the XML list model, local storage and the rest) load
   # so today, and Lottie: features/tooling/runtime-modules.feature.
   @backlog
