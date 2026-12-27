@@ -60,6 +60,7 @@ use crate::value::{Color, Value};
 use crate::{Provenance, WriteKind};
 use alias_ways::{DeclaredWay, Later, OwnAliases, OwnLater, Pick};
 pub use caller::Caller;
+use lost::Member;
 use request::{Allocated, By, Request, Source};
 
 pub(crate) mod alias_ways;
@@ -70,6 +71,7 @@ pub(crate) mod direct_methods;
 pub(crate) mod dynamic;
 pub(crate) mod initial;
 pub(crate) mod lists_read;
+mod lost;
 #[cfg(feature = "js")]
 pub(crate) mod named;
 pub(crate) mod outcome;
@@ -1856,11 +1858,18 @@ impl Engine {
                     ));
                 }
             }
-            Err(_) => self.not_assignable(format!(
-                "{}Cannot assign to non-existent property \"{}\"",
-                at(),
-                on.join(".")
-            )),
+            Err(_) => {
+                let lost = Member {
+                    inst,
+                    owner: obj,
+                    on: obj,
+                    attached: None,
+                    names: on.to_vec(),
+                    is_handler: false,
+                    at: at(),
+                };
+                self.lost_member(&lost, &mut Vec::new());
+            }
         }
     }
 
@@ -2073,6 +2082,20 @@ impl Engine {
         let slot =
             |slots: fn(&MembersPlan) -> &[Slot], k: usize| plan.and_then(|p| slots(p).get(k));
         let mut to_aliases = ToAliases::default();
+        let lost = |name: &str, is_handler, at| Member {
+            inst,
+            owner: scope,
+            on: obj,
+            attached: (obj != scope)
+                .then(|| self.attached_as(inst, scope, |of| core::ptr::eq(of, m)))
+                .flatten(),
+            names: lost::names(path, name),
+            is_handler,
+            at,
+        };
+        let place = |at: SourceSpan| format!("{}:{}:{}: ", inst.url(), at.line, at.column);
+        // What was said of the members that are not there.
+        let mut said: Vec<String> = Vec::new();
         for (k, a) in m.assignments.iter().enumerate() {
             if !pick.assignment(k) {
                 continue;
@@ -2083,7 +2106,7 @@ impl Engine {
                 Ok((t, _)) => self.apply_assignment(inst, a, t, told),
                 Err(_) => {
                     if !self.keep_foreign_literal(inst, obj, path, a) {
-                        self.not_given(inst, obj, a.span, path, &a.name);
+                        self.lost_member(&lost(&a.name, false, place(a.span)), &mut said);
                     }
                 }
             }
@@ -2097,13 +2120,8 @@ impl Engine {
                 Ok((t, _)) if self.is_alias(&t) => to_aliases.objects.push((oa, t)),
                 Ok((t, _)) => self.apply_object_values(inst, oa, &t),
                 Err(_) => {
-                    let at = self.declared_at(obj).unwrap_or_default();
-                    self.not_assignable(match self.null_step(inst, obj, path, &oa.name) {
-                        Some(step) => format!("{at}{}", null_said(&step)),
-                        None => {
-                            format!("{at}Cannot assign to non-existent property \"{}\"", oa.name)
-                        }
-                    });
+                    let at = self.declared_at(scope).unwrap_or_default();
+                    self.lost_member(&lost(&oa.name, false, at), &mut said);
                 }
             }
         }
@@ -2135,7 +2153,7 @@ impl Engine {
             // object (an alias of an id, often), and the handler is that
             // object's, written where the group is used. A group itself
             // (`border.onWidthChanged`) has the signal by its dotted name.
-            let place = self
+            let found = self
                 .place_of_path(Some(inst), obj, path)
                 .and_then(|(at, group)| {
                     if group.is_empty() {
@@ -2145,12 +2163,11 @@ impl Engine {
                     self.signal_index(at, &signal).ok()?;
                     Some((at, signal))
                 });
-            if let Some((at, signal)) = place {
+            if let Some((at, signal)) = found {
                 self.connect_handler(inst, at, &signal, h, scope, Order::OwnMade);
             } else {
-                let b = inst.file.ir.expr(h.expr);
-                let name = crate::qtqml::handler_name(signal);
-                self.not_given(inst, obj, b.span, path, &name);
+                let at = place(inst.file.ir.expr(h.expr).span);
+                self.lost_member(&lost(&h.signal, true, at), &mut said);
             }
         }
         for (k, pb) in m.bindings.iter().enumerate() {
@@ -2161,9 +2178,9 @@ impl Engine {
             let (t, planned) = match self.planned_target(inst, obj, path, &pb.name, at) {
                 Ok(t) => t,
                 Err(_) => {
-                    let b = inst.file.ir.expr(pb.expr);
                     if !self.keep_foreign_binding(inst, obj, path, pb) {
-                        self.not_given(inst, obj, b.span, path, &pb.name);
+                        let at = place(inst.file.ir.expr(pb.expr).span);
+                        self.lost_member(&lost(&pb.name, false, at), &mut said);
                     }
                     continue;
                 }
@@ -2492,51 +2509,6 @@ impl Engine {
         let span = handler_place(&inst.file.ir, h.expr);
         let value = ForeignValue::Handler(self.make_handler(inst, obj, &h.signal, h, scope));
         self.keep_foreign(inst, obj, (path, &h.signal), span, value, None)
-    }
-
-    /// Tells that what `path` leads to from `obj` is not given its `name`:
-    /// it has none, or a step of the way holds nothing yet.
-    fn not_given(
-        &self,
-        inst: &Instance,
-        obj: ObjectId,
-        at: SourceSpan,
-        path: &[ljos_ir::Text],
-        name: &str,
-    ) {
-        let (line, col) = (at.line, at.column);
-        match self.null_step(inst, obj, path, name) {
-            Some(step) => {
-                self.not_assignable(format!("{}:{line}:{col}: {}", inst.url(), null_said(&step)))
-            }
-            None => self.no_property(inst, line, col, path, name),
-        }
-    }
-
-    /// The first step of the way to `path.name`, from `obj`, that is a
-    /// property for an object and holds none.
-    fn null_step(
-        &self,
-        inst: &Instance,
-        obj: ObjectId,
-        path: &[ljos_ir::Text],
-        name: &str,
-    ) -> Option<String> {
-        // What is attached is written with its whole path.
-        let dotted = dotted(path, name);
-        let (way, _) = dotted.rsplit_once('.')?;
-        let way: Vec<ljos_ir::Text> = way.split('.').map(ljos_ir::Text::from).collect();
-        (0..way.len()).find_map(|i| {
-            let (at, mut step) = self.place_of_path(Some(inst), obj, &way[..i])?;
-            if !step.is_empty() {
-                step.push('.');
-            }
-            step.push_str(&way[i]);
-            let p = self.property_from(Some(inst), at, &step).ok()?;
-            let holds_none = !self.property_flags(at, p).contains(PropertyFlags::GROUP)
-                && matches!(self.untrack(|| self.read(at, p)), Value::Null);
-            holds_none.then(|| way[i].to_string())
-        })
     }
 
     fn no_property(
@@ -2983,14 +2955,20 @@ impl Engine {
                 }
             }
             Err(_) => {
-                let b = inst.file.ir.expr(expr);
-                self.no_property(
+                let of = |m: &Members| m.handlers.iter().any(|h| h.expr == expr);
+                let at = inst.file.ir.expr(expr).span;
+                let lost = Member {
                     inst,
-                    b.span.line,
-                    b.span.column,
-                    &[],
-                    &crate::qtqml::handler_name(signal),
-                );
+                    owner: scope,
+                    on: obj,
+                    attached: (obj != scope)
+                        .then(|| self.attached_as(inst, scope, of))
+                        .flatten(),
+                    names: lost::names(&[], signal),
+                    is_handler: true,
+                    at: format!("{}:{}:{}: ", inst.url(), at.line, at.column),
+                };
+                self.lost_member(&lost, &mut Vec::new());
             }
         }
     }
@@ -4512,11 +4490,6 @@ impl Engine {
     pub fn has_incubations(&self) -> bool {
         !self.inner.loader.borrow().incubating.is_empty()
     }
-}
-
-/// What Qt says of a member given through `step`, which holds no object.
-fn null_said(step: &str) -> String {
-    format!("Cannot set properties on {step} as it is null")
 }
 
 /// `path.name` as one string, made as it is looked up.

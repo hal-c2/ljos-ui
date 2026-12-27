@@ -379,6 +379,7 @@ mod tests {
                 js: Default::default(),
                 invocable: Default::default(),
                 scripts: Default::default(),
+                through: Default::default(),
                 stripped: None,
                 named: Default::default(),
                 docs: Docs::default(),

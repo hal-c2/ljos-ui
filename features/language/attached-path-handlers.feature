@@ -102,9 +102,8 @@ Feature: Handlers of what an attached property holds
 
   Rule: A way that leads through nothing refuses the object
 
-    # Qt: an object declaration that gives a member of an object a property does not hold is
-    # not made. Ljós says the same, and makes the object without the member where the file
-    # was compiled (`not_assignable`); a text a script makes is refused by both.
+    # An object declaration that gives a member of an object a property does not hold is not
+    # made (features/components/members-of-a-null-object.feature).
     Scenario Outline: <what> through a property that holds no object
       Given the QML:
         """qml

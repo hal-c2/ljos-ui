@@ -448,6 +448,18 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
         Walk::in_tree(types, self).end(index, path)
     }
 
+    /// Whether the property `path`, written on the object at `index`, may
+    /// hold no object while the object is made: false for a value, and for
+    /// an object the runtime makes with the one it is of.
+    pub fn may_hold_none<O: TypeOracle<Type = T>>(
+        &self,
+        types: Types<'_, O>,
+        index: usize,
+        path: &[&str],
+    ) -> bool {
+        Walk::in_tree(types, self).may_hold_none(index, path)
+    }
+
     /// What a handler written on the object handles, if it is one of its own
     /// declarations.
     pub fn own(&self, index: usize, name: &str) -> Option<Own> {

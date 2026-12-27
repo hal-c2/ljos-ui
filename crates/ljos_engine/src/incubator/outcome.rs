@@ -38,8 +38,9 @@ pub(crate) enum Asked {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ended<'a> {
     Made,
-    /// A `required property` left unset: Qt's lines for it.
-    RequiredNotSet(&'a str),
+    /// Refused for what it was given: a `required property` left unset, or
+    /// a member through a property that holds no object. Qt's lines for it.
+    Refused(&'a str),
     /// Any other failure.
     Failed,
 }
@@ -48,7 +49,9 @@ impl<'a> From<Result<(), &'a EngineError>> for Ended<'a> {
     fn from(r: Result<(), &'a EngineError>) -> Self {
         match r {
             Ok(()) => Self::Made,
-            Err(EngineError::RequiredNotSet(why)) => Self::RequiredNotSet(why),
+            Err(EngineError::RequiredNotSet(why) | EngineError::NullMember(why)) => {
+                Self::Refused(why)
+            }
             Err(_) => Self::Failed,
         }
     }
@@ -67,10 +70,10 @@ pub(crate) enum Change<'a> {
 /// What `ended` does to a `Component` in `status`, which has a template
 /// or not, for an object `asked` for. Measured on qml6 (6.11, 6.12):
 ///
-/// | asked     | made                 | a required property unset | other |
-/// |-----------|----------------------|---------------------------|-------|
-/// | Created   | Ready, if it was Error and can make | Error             | keep  |
-/// | Incubated | keep                 | keep (the Incubator is Error) | keep |
+/// | asked     | made                                | refused                       | other |
+/// |-----------|-------------------------------------|-------------------------------|-------|
+/// | Created   | Ready, if it was Error and can make | Error                         | keep  |
+/// | Incubated | keep                                | keep (the Incubator is Error) | keep  |
 pub(crate) fn after<'a>(
     asked: Asked,
     status: i32,
@@ -78,7 +81,7 @@ pub(crate) fn after<'a>(
     ended: Ended<'a>,
 ) -> Change<'a> {
     match (asked, ended) {
-        (Asked::Created, Ended::RequiredNotSet(why)) => Change::Error(why),
+        (Asked::Created, Ended::Refused(why)) => Change::Error(why),
         (Asked::Created, Ended::Made) if status == status::ERROR && has_template => Change::Ready,
         (Asked::Created, _) | (Asked::Incubated, _) => Change::Keep,
     }
@@ -158,12 +161,15 @@ mod tests {
     const LOADING: i32 = 2;
 
     #[test]
-    fn create_object_puts_a_component_in_error_for_a_required_property() {
-        for s in [status::READY, status::ERROR] {
-            assert_eq!(
-                after(Asked::Created, s, true, Ended::RequiredNotSet("w")),
-                Change::Error("w")
-            );
+    fn create_object_puts_a_component_in_error_for_what_it_was_given() {
+        for e in [EngineError::RequiredNotSet, EngineError::NullMember] {
+            let e = e("w".into());
+            for s in [status::READY, status::ERROR] {
+                assert_eq!(
+                    after(Asked::Created, s, true, Err(&e).into()),
+                    Change::Error("w")
+                );
+            }
         }
     }
 
@@ -197,7 +203,7 @@ mod tests {
 
     #[test]
     fn incubate_object_leaves_the_component_as_it_is() {
-        for ended in [Ended::Made, Ended::RequiredNotSet("w"), Ended::Failed] {
+        for ended in [Ended::Made, Ended::Refused("w"), Ended::Failed] {
             for s in [status::READY, status::ERROR] {
                 assert_eq!(after(Asked::Incubated, s, true, ended), Change::Keep);
             }

@@ -101,7 +101,7 @@ pub type ComponentTextCompiler =
     Rc<dyn Fn(ComponentText<'_>) -> Result<CompiledFile, Vec<ComponentTextError>>>;
 
 #[derive(Default)]
-struct Dynamic {
+pub(super) struct Dynamic {
     compiler: RefCell<Option<ComponentTextCompiler>>,
     /// Texts made so far: each is a module of its own.
     texts: Cell<u64>,
@@ -111,6 +111,10 @@ struct Dynamic {
     with_scripts: RefCell<Vec<Weak<LoadedFile>>>,
     /// While a text is made: the properties it names that no type has.
     refused: RefCell<Option<Vec<String>>>,
+    /// The objects being made that are given a member through a property
+    /// which holds none, and Qt's words for it
+    /// ([`Engine::check_reached`]).
+    pub(super) nulls: RefCell<Vec<(ObjectId, String)>>,
 }
 
 #[cfg(feature = "js")]
@@ -316,7 +320,8 @@ impl Engine {
     ///
     /// Qt refuses the whole document. A compiled file is made without the
     /// property and says so; a text is refused as Qt refuses it, since the
-    /// script that made it is there to be told.
+    /// script that made it is there to be told. A property that is there and
+    /// null is another matter ([`Engine::lost_member`]).
     pub(crate) fn not_assignable(&self, message: String) {
         let state = self.extension::<Dynamic>();
         let kept = match &mut *state.refused.borrow_mut() {
@@ -451,6 +456,7 @@ impl Engine {
             js: ljos_ir::JsModule::default(),
             invocable: ljos_ir::List::new(),
             scripts: ljos_ir::List::new(),
+            through: ljos_ir::List::new(),
             stripped: None,
             named: ljos_ir::List::new(),
             docs: ljos_ir::Docs::default(),

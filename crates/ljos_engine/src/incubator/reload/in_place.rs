@@ -53,6 +53,7 @@ use ljos_reactive::NodeId;
 use super::{Phases, ReloadOutcome, resets};
 use crate::engine::{By, Engine, Free, Onto};
 use crate::ids::ObjectId;
+use crate::incubator::lost::{self, Member};
 use crate::incubator::value_members::Given;
 use crate::incubator::{AllocFrame, Allocation, Creation, Instance, RootSpec, Target, Template};
 use crate::loader::LoadedFile;
@@ -1441,7 +1442,10 @@ impl Engine {
         });
         self.release_held(&cr);
         if self
-            .check_required(&cr)
+            .check_reached(&cr.all)
+            // An animation that was added may be on a member of one that stays.
+            .and_then(|()| self.check_reached(&new.objects))
+            .and_then(|()| self.check_required(&cr))
             .and_then(|()| self.check_assignable())
             .is_err()
         {
@@ -1968,10 +1972,7 @@ impl Engine {
     /// Tells of the member `name` that `od` gives through a name its
     /// object has not, as a fresh load does.
     fn in_place_missing(&self, inst: &Rc<Instance>, obj: ObjectId, od: &ObjectDef, name: &str) {
-        let (path, leaf) = match name.rsplit_once('.') {
-            Some((p, l)) => (p.split('.').map(ljos_ir::Text::from).collect(), l),
-            None => (Vec::<ljos_ir::Text>::new(), name),
-        };
+        let leaf = name.rsplit('.').next().unwrap_or(name);
         let Some((m, _)) = held_in(od, name) else {
             return;
         };
@@ -1982,7 +1983,16 @@ impl Engine {
                 None => return,
             },
         };
-        self.not_given(inst, obj, at, &path, leaf);
+        let lost = Member {
+            inst,
+            owner: obj,
+            on: obj,
+            attached: None,
+            names: lost::names(&[], name),
+            is_handler: false,
+            at: format!("{}:{}:{}: ", inst.url(), at.line, at.column),
+        };
+        self.lost_member(&lost, &mut Vec::new());
     }
 
     /// An anchor to nothing leaves an item where the anchor last put it,

@@ -230,7 +230,7 @@ impl Component {
             }
             Ok((o, _)) => Value::Object(o),
             // Qt's words, which say where, a line for each property.
-            Err(e @ EngineError::RequiredNotSet(_)) => {
+            Err(e @ (EngineError::RequiredNotSet(_) | EngineError::NullMember(_))) => {
                 for line in e.said() {
                     cx.engine.warn(line);
                 }

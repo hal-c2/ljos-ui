@@ -74,7 +74,7 @@ pub const PRELUDE: &[&str] = &["Ljos.Ui", "Ljos.Layout", "Ljos.Core"];
 /// Bumped whenever the serialised shape changes, or what the compiled
 /// functions ask of the engine, so a cache written by an older compiler is
 /// rebuilt instead of misread.
-pub const IR_VERSION: u32 = 30;
+pub const IR_VERSION: u32 = 31;
 
 macro_rules! index {
     ($(#[$doc:meta])* $name:ident) => {
@@ -132,6 +132,9 @@ pub struct CompiledFile {
     pub invocable: List<Invocable>,
     /// The script files the file imports by path (`import "calc.js" as Calc`).
     pub scripts: List<Script>,
+    /// Where the file writes each property it gives members through (`sub`,
+    /// of `sub.x: 5`), for the engine to name where one holds no object.
+    pub through: List<ThroughPlace>,
     /// blake3 of the text [`CompiledFile::strip_script_text`] dropped, or
     /// `None` for a file that has all of it. The text is gone, but what was
     /// compiled from it is not: the scripts' compiled code runs in their
@@ -158,6 +161,19 @@ pub struct CompiledFile {
     /// cutting them off the end of the serialised file, so a file with its
     /// descriptions dropped still runs the compiled code made for it.
     pub docs: Docs,
+}
+
+/// Where a file first writes a property it gives members through.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ThroughPlace {
+    /// The object it is written on.
+    pub at: ObjRef,
+    /// The names down to the property's own, after those of the type that
+    /// attaches the first: `sub`, `sub.mid`, `ScrollBar.vertical`.
+    pub path: Text,
+    /// Of the property's own name, from one.
+    pub line: u32,
+    pub column: u32,
 }
 
 /// Whether an import's path names a file of script: JavaScript (`.js`,

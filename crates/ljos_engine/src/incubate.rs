@@ -231,12 +231,16 @@ impl Engine {
                 );
                 status::READY
             }
-            // Qt says nothing of a required property left out: the
-            // incubator's status is all the script is told. Nor of a tree
-            // let go while the object was made of a component in it: a
-            // component that is asked after that is refused with a warning
-            // before there is an incubator.
-            Err(EngineError::RequiredNotSet(_) | EngineError::InvalidContext) => status::ERROR,
+            // Qt says nothing of a required property left out, nor of a
+            // member given to no object: the incubator's status is all the
+            // script is told. Nor of a tree let go while the object was
+            // made of a component in it: a component that is asked after
+            // that is refused with a warning before there is an incubator.
+            Err(
+                EngineError::RequiredNotSet(_)
+                | EngineError::NullMember(_)
+                | EngineError::InvalidContext,
+            ) => status::ERROR,
             Err(e) => {
                 self.warn(format!("Component.incubateObject: {e}"));
                 status::ERROR
