@@ -24,8 +24,8 @@ use parley::{
 use parley_engine::itemize::Segment;
 use parley_engine::shape::CharCluster;
 use parley_engine::{
-    Analysis, AnalysisOptions, Analyzer, FontInstanceRef, FontSelector, LineBreakConfig,
-    ShapeOptions, ShapedText, Shaper,
+    Analysis, AnalysisOptions, Analyzer, FontInstance, FontInstanceRef, FontSelector,
+    LineBreakConfig, ShapeOptions, ShapedText, Shaper,
 };
 use rustc_hash::{FxHashMap, FxHasher};
 
@@ -254,6 +254,36 @@ impl Vertical {
     }
 }
 
+/// How tall the fonts are that a text asks for. A line is at least as tall
+/// as the font each of its characters asks for, and taller where another
+/// font has the character (measured on Qt 6.11).
+#[derive(Clone, Copy)]
+struct NamedFonts<'a> {
+    /// Of the text's own style.
+    base: Vertical,
+    /// Of the spans, by tag and sorted by it: only those with a character
+    /// their font lacks, as the others are set in that font.
+    spans: &'a [(u32, Vertical)],
+}
+
+impl NamedFonts<'_> {
+    /// A text without spans.
+    fn plain(base: Vertical) -> Self {
+        Self { base, spans: &[] }
+    }
+
+    /// `line` with room for the font that characters tagged `tag` ask for.
+    fn at_least(self, tag: u32, line: Vertical) -> Vertical {
+        if tag == 0 {
+            return line.max(self.base);
+        }
+        match self.spans.binary_search_by_key(&tag, |s| s.0) {
+            Ok(at) => line.max(self.spans[at].1),
+            Err(_) => line,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct RawRun {
     font: FontData,
@@ -416,13 +446,21 @@ impl FirstFont {
         }
     }
 
-    /// Whether the font has a glyph for every character of `text`, all
-    /// below [`PINNED_BELOW`] or the ellipsis.
+    fn pinned(&self) -> PinnedFont {
+        PinnedFont {
+            family: self.family.clone(),
+            font: FontData::new(self.blob.clone(), self.index),
+            source: self.source.clone(),
+            synthesis: self.synthesis,
+        }
+    }
+
+    /// Whether the font has a glyph for every character of `text`.
     fn covers(&mut self, text: &str) -> bool {
         let mut charmap = None;
         for c in text.chars() {
-            if c == ELLIPSIS_CHAR {
-                // Only an elided text has it; not worth a bit.
+            if c as usize >= PINNED_BELOW {
+                // Seldom asked for; not worth a bit.
                 let Some(map) = self.charmap.charmap(self.blob.as_ref()) else {
                     return false;
                 };
@@ -595,6 +633,21 @@ impl Families {
         {
             return None;
         }
+        self.with_first_font(fcx, asked, weight, italic, |first| {
+            first.covers(text).then(|| first.pinned())
+        })
+    }
+
+    /// What `read` makes of the font the stack yields first
+    /// ([`Self::first_font`]), which is looked up once.
+    fn with_first_font<T>(
+        &self,
+        fcx: &mut FontContext,
+        asked: Asked<'_>,
+        weight: FontWeight,
+        italic: bool,
+        read: impl FnOnce(&mut FirstFont) -> Option<T>,
+    ) -> Option<T> {
         let mut fonts = self.first_fonts.borrow_mut();
         let entries = match asked.rest {
             None => {
@@ -620,13 +673,7 @@ impl Families {
                 entries.len() - 1
             }
         };
-        let first = entries[at].2.as_mut()?;
-        first.covers(text).then(|| PinnedFont {
-            family: first.family.clone(),
-            font: FontData::new(first.blob.clone(), first.index),
-            source: first.source.clone(),
-            synthesis: first.synthesis,
-        })
+        read(entries[at].2.as_mut()?)
     }
 
     /// The font Fontique's query yields first for `family`'s stack: for each
@@ -774,7 +821,7 @@ impl Default for TextEngine {
     }
 }
 
-fn floor64(v: f64) -> f64 {
+pub(crate) fn floor64(v: f64) -> f64 {
     (v * 64.0).floor() / 64.0
 }
 
@@ -1704,7 +1751,7 @@ fn break_lines(shape: &mut Shape, max: Option<f32>, justify: bool) {
 /// advance ([`snapped_widths_kept`]), where the caller has them.
 fn extract(
     shape: &Shape,
-    fallback: Vertical,
+    named: NamedFonts<'_>,
     justify_width: Option<f32>,
     objects: &[InlineObject],
     known: Option<&Snapped>,
@@ -1723,7 +1770,7 @@ fn extract(
         reason: line.break_reason(),
         range: line.text_range(),
     });
-    extract_lines(lines, known, fallback, justify_width, objects)
+    extract_lines(lines, known, named, justify_width, objects)
 }
 
 /// What [`extract_lines`] takes from a line besides its glyphs.
@@ -1739,7 +1786,7 @@ struct LineFacts {
 fn extract_lines(
     lines: impl ExactSizeIterator<Item = LineFacts>,
     known: &Snapped,
-    fallback: Vertical,
+    named: NamedFonts<'_>,
     justify_width: Option<f32>,
     objects: &[InlineObject],
 ) -> Vec<RawLine> {
@@ -1789,12 +1836,8 @@ fn extract_lines(
             let fm = run.metrics;
             let chosen = face::vertical(&run.font, run.font_size, shaped_vertical(&fm));
             let (ascent, descent) = (floor64(chosen.ascent), floor64(chosen.descent));
-            let tall = |v: Option<Vertical>| {
-                Some(v.map_or(Vertical { ascent, descent }, |v| Vertical {
-                    ascent: v.ascent.max(ascent),
-                    descent: v.descent.max(descent),
-                }))
-            };
+            let own = named.at_least(run.tag, Vertical { ascent, descent });
+            let tall = |v: Option<Vertical>| Some(v.map_or(own, |v| v.max(own)));
             let (placed, advances) = known.glyphs(run);
             // A run that draws nothing (the character an editor keeps for
             // an image) is as tall as its font only on a line without
@@ -1893,7 +1936,7 @@ fn extract_lines(
                 descent: 0.0,
             }
         } else {
-            vertical.unwrap_or(fallback)
+            vertical.unwrap_or(named.base)
         };
         for b in &boxes {
             vertical = vertical.with_box(f64::from(b.height), b.align);
@@ -2212,7 +2255,7 @@ fn wrap_direct(
         reason: line.reason,
         range: starts(&atoms, line).0,
     });
-    let raw = extract_lines(facts, &broken, fallback, None, objects);
+    let raw = extract_lines(facts, &broken, NamedFonts::plain(fallback), None, objects);
     let Snapped {
         glyphs,
         qt_advances: qt,
@@ -2552,7 +2595,8 @@ fn direct_line(shaped: &Snapped, len: usize, fallback: Vertical) -> Vec<RawLine>
         reason: BreakReason::None,
         range: 0..len,
     };
-    extract_lines(std::iter::once(line), shaped, fallback, None, &[])
+    let named = NamedFonts::plain(fallback);
+    extract_lines(std::iter::once(line), shaped, named, None, &[])
 }
 
 /// `heights[k]`: height of the first `k + 1` lines.
@@ -3134,11 +3178,18 @@ impl TextEngine {
         let mut probe = self.shape_plain("x", style, BaseDirection::Ltr);
         break_lines(&mut probe, None, false);
         let x_advance = f64::from(probe.full_width());
-        let run = probe.lines().flat_map(|line| line.runs()).next();
-        let fm = run.as_ref().map(|run| *run.font_metrics());
-        let tables = run
-            .as_ref()
-            .and_then(|run| measure::font_tables(run.font()));
+        // The x is there to find the font. One that has no x (a font of
+        // symbols) is asked itself, not the font the x was found in.
+        let (fm, tables) = match self.font_without_x(style) {
+            Some((fm, font)) => (Some(fm), measure::font_tables(&font)),
+            None => {
+                let run = probe.lines().flat_map(|line| line.runs()).next();
+                let tables = run
+                    .as_ref()
+                    .and_then(|run| measure::font_tables(run.font()));
+                (run.map(|run| *run.font_metrics()), tables)
+            }
+        };
         let size = f64::from(style.pixel_size.clamp(0.0, MAX_FONT_SIZE));
         let font = match fm {
             Some(fm) => {
@@ -3194,6 +3245,75 @@ impl TextEngine {
         };
         self.styles.insert(style.clone(), metrics);
         metrics
+    }
+
+    /// The font `style` names and its metrics, when it has no x.
+    fn font_without_x(&mut self, style: &TextStyle) -> Option<(parley::FontMetrics, FontData)> {
+        let weight = FontWeight::new(finite_weight(style.weight));
+        let asked = Asked::of(style);
+        let pinned =
+            self.families
+                .with_first_font(&mut self.fcx, asked, weight, style.italic, |first| {
+                    (!first.covers("x")).then(|| first.pinned())
+                })?;
+        let size = usable_size(style.pixel_size);
+        let optical = optical_size(Platform::CURRENT, size);
+        let variations = match &optical {
+            Some(FontVariations::List(list)) => &list[..],
+            _ => &[],
+        };
+        let font = FontInstance {
+            font: pinned.font,
+            synthesis: pinned.synthesis,
+        };
+        let metrics = parley::FontMetrics::from_font_instance(&font, size, variations)?;
+        Some((metrics, font.font))
+    }
+
+    /// The spans of `text` with a character their font lacks, for
+    /// [`NamedFonts`]: their tags and how tall their fonts are.
+    fn lacking(
+        &mut self,
+        text: &str,
+        style: &TextStyle,
+        spans: &[StyleSpan],
+    ) -> Vec<(u32, Vertical)> {
+        let mut out = Vec::new();
+        for span in spans {
+            // A line break that ends the text is no longer in it.
+            let end = span.range.end.min(text.len());
+            let part = text.get(span.range.start..end).unwrap_or("");
+            let asked = match &span.family {
+                Some(family) => Asked {
+                    family,
+                    rest: span.fallback_families.as_ref(),
+                },
+                None => Asked::of(style),
+            };
+            let weight = FontWeight::new(finite_weight(span.weight));
+            let tall =
+                self.families
+                    .with_first_font(&mut self.fcx, asked, weight, span.italic, |first| {
+                        // The line break that ends a paragraph is no letter.
+                        if part.lines().all(|line| first.covers(line)) {
+                            return None;
+                        }
+                        let font = FontData::new(first.blob.clone(), first.index);
+                        let tables = measure::font_tables(&font)?;
+                        let size = f64::from(usable_size(span.pixel_size));
+                        let chosen = face::chosen(&tables, size);
+                        Some(Vertical {
+                            ascent: floor64(chosen.ascent),
+                            descent: floor64(chosen.descent),
+                        })
+                    });
+            out.extend(tall.map(|tall| (span.tag, tall)));
+        }
+        // Spans may share a tag, as small capitals do; then they share a
+        // font too.
+        out.sort_by_key(|(tag, _)| *tag);
+        out.dedup_by_key(|(tag, _)| *tag);
+        out
     }
 
     /// Shape without caching: probes and elide candidates are used once.
@@ -3527,6 +3647,11 @@ impl TextEngine {
                 (Vec::new(), (0.0, 0.0), false, None)
             } else {
                 let class = BreakClass::of(wrap);
+                let lacking = self.lacking(text, style, ranged.spans);
+                let named = NamedFonts {
+                    base: fallback,
+                    spans: &lacking,
+                };
                 // A wrapped text needs Parley's lines only when it turns out
                 // too wide; a ranged or justified one always does.
                 let key = self.shaped_key(text, style, &ranged, class, !places && !justify);
@@ -3557,7 +3682,7 @@ impl TextEngine {
                         let unbroken = entry.broken == (None, false);
                         let mut lines = extract(
                             shape,
-                            fallback,
+                            named,
                             max_advance.filter(|_| justify),
                             ranged.objects,
                             unbroken.then_some(&entry.advances),
@@ -3792,7 +3917,12 @@ impl TextEngine {
         let Some(shape) = shape else {
             return RawLine::empty(fallback);
         };
-        let Some(mut line) = extract(&shape, fallback, None, &part.objects, None)
+        let lacking = self.lacking(text, style, &part.spans);
+        let named = NamedFonts {
+            base: fallback,
+            spans: &lacking,
+        };
+        let Some(mut line) = extract(&shape, named, None, &part.objects, None)
             .into_iter()
             .next()
         else {

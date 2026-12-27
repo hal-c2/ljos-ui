@@ -653,6 +653,10 @@ The rest is in `git log`.
   `model.model` throws, as in Qt, where it did nothing.
 - A ComboBox whose `valueRole` is `modelData` gives the one field of a row
   that has one, as its `textRole` does.
+- A font without an x, as one of symbols, is measured by its own numbers in
+  `FontMetrics`, and a line of `Text`, `TextInput` or `TextEdit` is at least
+  as tall as the font it asks for, as on Qt. An empty text in an icon font
+  may have another height than before.
 - `Text.fontInfo` tells the font a text is shown in, and `ljos check` types
   a bare `toString()` in a Ljós file.
 - `ljos check` knows what a method of Ljós's types gives when it is a colour,

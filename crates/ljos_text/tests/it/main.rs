@@ -6,6 +6,7 @@ mod bounds;
 mod cache;
 mod fallback;
 mod layout;
+mod no_letters;
 mod no_woff;
 mod ranged;
 mod rich_fuzz;

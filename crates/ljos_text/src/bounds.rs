@@ -3,13 +3,17 @@
 //! The rounding follows what Qt 6.11 reports (measured as a black box): every
 //! glyph's ink is widened to whole pixels where it stands, the text's box is
 //! widened to whole pixels again, and ink that overshoots the baseline by less
-//! than half a pixel sits on it, the way a hinted outline does.
+//! than half a pixel sits on it, the way a hinted outline does. The box is at
+//! least as tall as the fonts the glyphs are set in, which need not be the font
+//! the style names.
 
 use ljos_render::glyph_ink_bounds;
 use ljos_render::kurbo::Rect;
 
-use crate::engine::TextEngine;
+use crate::engine::{TextEngine, floor64};
+use crate::face;
 use crate::layout::TextBounds;
+use crate::measure::font_tables;
 use crate::style::{LayoutParams, TextStyle};
 
 /// The ink of a text in pixels, y down from the baseline, before the text's
@@ -58,8 +62,8 @@ impl TextEngine {
         if text.is_empty() {
             return TextBounds::default();
         }
-        let font = self.font_metrics(style);
         let mut pen = 0.0;
+        let mut fonts: Option<(f64, f64)> = None;
         // Where glyphs stand, inked or not: a space has no ink but it does
         // widen the box.
         let mut span: Option<(f64, f64)> = None;
@@ -71,6 +75,11 @@ impl TextEngine {
             let layout = self.layout(part, style, &LayoutParams::default());
             for run in layout.lines.iter().flat_map(|line| &line.runs) {
                 let base = f64::from(run.glyphs.baseline);
+                if let Some(tables) = font_tables(&run.glyphs.font) {
+                    let font = face::chosen(&tables, f64::from(run.glyphs.font_size));
+                    let (above, under) = fonts.unwrap_or_default();
+                    fonts = Some((above.max(font.ascent), under.max(font.descent)));
+                }
                 let boxes = glyph_ink_bounds(&run.glyphs);
                 for (glyph, bounds) in run.glyphs.glyphs.iter().zip(boxes) {
                     let origin = pen + f64::from(glyph.x);
@@ -108,9 +117,16 @@ impl TextEngine {
             }
             None => (Rect::ZERO, 0.0, 0.0),
         };
+        let (ascent, descent) = match fonts {
+            Some((ascent, descent)) => (floor64(ascent), floor64(descent)),
+            None => {
+                let font = self.font_metrics(style);
+                (font.ascent, font.descent)
+            }
+        };
         TextBounds {
             advance: pen,
-            bounding: Rect::new(x0, -font.ascent.max(top), x1, font.descent.max(bottom)),
+            bounding: Rect::new(x0, -ascent.max(top), x1, descent.max(bottom)),
             tight,
         }
     }
