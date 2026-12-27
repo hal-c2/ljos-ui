@@ -90,7 +90,8 @@ Feature: A native method is given the fields of an object literal
     Scenario Outline: The object that <method> makes has the properties it was given
       When "Main.qml" is loaded
       And the method "<method>" of "root" is called
-      Then the property "n" of "<object>" is <n>
+      Then no compiled code has fallen back to a script
+      And the property "n" of "<object>" is <n>
       And the property "deep" of "<object>" is "<deep>"
       And the file "Main.qml" ran compiled code
 
@@ -120,7 +121,8 @@ Feature: A native method is given the fields of an object literal
       And 300 milliseconds pass
       And the method "send" of "root" is called
       And 300 milliseconds pass
-      Then the property "answer" of "root" is "true {'list':[1,2],'rec':{'a':[3]},'recs':[{'n':1}]}"
+      Then no compiled code has fallen back to a script
+      And the property "answer" of "root" is "true {'list':[1,2],'rec':{'a':[3]},'recs':[{'n':1}]}"
       And the file "Main.qml" ran compiled code
 
   @qt-parity

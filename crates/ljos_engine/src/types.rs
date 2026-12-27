@@ -47,7 +47,7 @@ use alloc::vec::Vec;
 use crate::atom::Atom;
 use crate::ids::ObjectId;
 use crate::number::to_int32;
-use crate::value::{Color, EnumValue, Font, Point, Rect, Size, Value};
+use crate::value::{Color, EnumValue, Font, Point, Rect, Size, Value, field_of, of_object};
 use crate::value_types::{IntPoint, Quaternion, Vector2d, Vector3d, Vector4d, area, extent, list};
 
 /// The declared type of a property, signal parameter or method return.
@@ -246,76 +246,6 @@ impl TypeTag {
         }
     }
 
-    /// What this type is made of an object's fields (`{x, y}` for a point),
-    /// `field` reading one, `undefined` where the object has none. A part
-    /// that is no number is what the type has before it is given anything,
-    /// as in qml6. `None` for a type an object's fields do not make.
-    pub(crate) fn of_fields(&self, field: impl Fn(&str) -> Value) -> Option<Value> {
-        let part = |k: &str| field(k).as_number();
-        let num = |k: &str| part(k).unwrap_or(0.0);
-        let single = |k: &str| num(k) as f32;
-        Some(match self {
-            TypeTag::Point => Value::point(num("x"), num("y")),
-            TypeTag::Size => Value::size(
-                part("width").unwrap_or(-1.0),
-                part("height").unwrap_or(-1.0),
-            ),
-            TypeTag::Rect => Value::rect(num("x"), num("y"), num("width"), num("height")),
-            TypeTag::Vector2d => Value::vector2d(single("x"), single("y")),
-            TypeTag::Vector3d => Value::vector3d(single("x"), single("y"), single("z")),
-            TypeTag::Vector4d => {
-                Value::vector4d(single("x"), single("y"), single("z"), single("w"))
-            }
-            TypeTag::Quaternion => Value::quaternion(
-                part("scalar").unwrap_or(1.0) as f32,
-                single("x"),
-                single("y"),
-                single("z"),
-            ),
-            // `{r, g, b, a}` from a script's helper; an object with none of
-            // those is no colour.
-            TypeTag::Color => Value::Color(match ["r", "g", "b", "a"].map(part) {
-                [None, None, None, None] => Color::INVALID,
-                [r, g, b, a] => Color::from_rgba_f(
-                    r.unwrap_or(0.0),
-                    g.unwrap_or(0.0),
-                    b.unwrap_or(0.0),
-                    a.unwrap_or(1.0),
-                ),
-            }),
-            TypeTag::Font => {
-                let mut f = Font::default();
-                if let Value::String(s) = field("family") {
-                    f.set_family(s);
-                }
-                if let Value::List(names) = field("families") {
-                    let names: Vec<Atom> = names.iter().map(Value::to_js_string).collect();
-                    f.set_families(&names);
-                }
-                if let Some(n) = part("pointSize") {
-                    f.point_size = n;
-                }
-                // `size` is Ljós's name for the pixel size.
-                for name in ["pixelSize", "size"] {
-                    if let Some(n) = part(name)
-                        && n >= 1.0
-                    {
-                        f.pixel_size = n as i32;
-                        f.point_size = -1.0;
-                    }
-                }
-                if let Value::Bool(b) = field("bold") {
-                    f.weight = if b { 700 } else { 400 };
-                }
-                if let Value::Bool(b) = field("italic") {
-                    f.italic = b;
-                }
-                Value::Font(Arc::new(f))
-            }
-            _ => return None,
-        })
-    }
-
     /// Converts `v` for a parameter of this type, of a method or a signal.
     /// It is [`TypeTag::coerce`], but that a number is the text JavaScript
     /// has for it.
@@ -326,6 +256,24 @@ impl TypeTag {
             (TypeTag::String, Value::Real(_)) => Ok(Value::String(v.to_js_string())),
             _ => self.coerce(v),
         }
+    }
+
+    /// Whether an object gives the type its members, as `{x, y}` gives a
+    /// `point` its own: a colour, a font, a point, size, rect, vector or
+    /// quaternion.
+    pub fn made_of_members(&self) -> bool {
+        matches!(
+            self,
+            TypeTag::Color
+                | TypeTag::Font
+                | TypeTag::Point
+                | TypeTag::Size
+                | TypeTag::Rect
+                | TypeTag::Vector2d
+                | TypeTag::Vector3d
+                | TypeTag::Vector4d
+                | TypeTag::Quaternion
+        )
     }
 
     /// Converts `v` for assignment to a property of this type. See the
@@ -341,6 +289,11 @@ impl TypeTag {
             )
         {
             return fail();
+        }
+        if let Value::Map(fields) = v
+            && let Some(made) = of_object(self, &mut |name, _| field_of(fields, name))
+        {
+            return Ok(made);
         }
         let numeric = |v: &Value| match v {
             Value::Int(_)
@@ -1346,7 +1299,9 @@ mod tests {
     fn a_value_type_is_made_of_an_objects_fields() {
         let made = |ty: &str, fields: &[(&str, Value)]| {
             let record = Value::map(fields.iter().map(|(k, v)| (*k, v.clone())));
-            TypeTag::parse(ty).of_fields(|k| record.record_member(k).unwrap_or_default())
+            of_object(&TypeTag::parse(ty), &mut |k, _| {
+                record.record_member(k).unwrap_or_default()
+            })
         };
         let text = |ty: &str, fields: &[(&str, Value)]| {
             (made(ty, fields)).map(|v| v.to_js_string().to_string())
@@ -1356,15 +1311,16 @@ mod tests {
             text("point", &[("x", one.clone()), ("y", two)]).unwrap(),
             "QPointF(1, 2.5)"
         );
-        // A part it has not, or that is no number, is the empty value's.
+        // A part it has not is the empty value's, and one that is no number
+        // is what JavaScript makes a number of it.
         assert_eq!(
-            text(
-                "size",
-                &[("width", one.clone()), ("height", Value::from("a"))]
-            )
-            .unwrap(),
+            text("size", &[("width", one.clone())]).unwrap(),
             "QSizeF(1, -1)"
         );
+        let Some(Value::Size(size)) = made("size", &[("width", Value::from("a"))]) else {
+            panic!("no size");
+        };
+        assert!(size.width.is_nan() && size.height < 0.0, "{size:?}");
         assert_eq!(
             text("quaternion", &[("x", one.clone())]).unwrap(),
             "QQuaternion(1, 1, 0, 0)"

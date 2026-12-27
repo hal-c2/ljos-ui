@@ -2576,6 +2576,10 @@ impl Probes for LjosBackend {
         Ok((ran, live.engine.aot_stats().runs))
     }
 
+    fn compiled_fallbacks(&mut self) -> Result<u64> {
+        Ok(self.live()?.engine.aot_stats().fallbacks)
+    }
+
     fn count_backdrops(&mut self) -> Result<()> {
         let live = self.live()?;
         live.scene.count_backdrops(true);

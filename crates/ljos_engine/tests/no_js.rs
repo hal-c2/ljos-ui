@@ -395,6 +395,53 @@ fn a_binding_reads_the_fields_of_an_object_literal() {
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 
+/// Records on their way to a value type, with no JS engine to ask either.
+/// What Qt 6.11 makes of the same objects is in
+/// features/language/objects-to-value-types.feature.
+const TO_VALUE_TYPES: &str = r#"
+import QtQuick
+
+Item {
+    property var data: ({x: 3, y: "4", other: 9})
+    property var sides: ({height: true})
+    property var shades: ({r: 1, a: 0.5})
+    property var letters: ({weight: 300, pixelSize: 20, bold: true})
+    property point spot: data
+    property size extent: sides
+    property rect area: data
+    property vector2d two: data
+    property vector3d three: data
+    property vector4d four: data
+    property quaternion turn: data
+    property color tint: shades
+    property font face: letters
+}
+"#;
+
+#[test]
+fn an_object_gives_a_value_type_its_members() {
+    let h = support::engine();
+    let root = h.load(TO_VALUE_TYPES);
+    for (prop, want) in [
+        ("spot", "QPointF(3, 4)"),
+        // A member the object has not is as the type has it.
+        ("extent", "QSizeF(-1, 1)"),
+        ("area", "QRectF(3, 4, 0, 0)"),
+        ("two", "QVector2D(3, 4)"),
+        ("three", "QVector3D(3, 4, 0)"),
+        ("four", "QVector4D(3, 4, 0, 0)"),
+        ("turn", "QQuaternion(1, 3, 4, 0)"),
+        ("tint", "#80ff0000"),
+    ] {
+        assert_eq!(h.get(root, prop).to_js_string().as_str(), want, "{prop}");
+    }
+    let Value::Font(face) = h.get(root, "face") else {
+        panic!("{:?}", h.get(root, "face"));
+    };
+    assert_eq!((face.pixel_size, face.weight), (20, 300));
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
 /// What a file that is refused stood in for is not on record, and its
 /// warning is still said for the first file that loads with it.
 #[cfg(not(feature = "js"))]

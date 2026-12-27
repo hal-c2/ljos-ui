@@ -407,8 +407,8 @@ fn text(engine: &Engine, obj: ObjectId, prop: PropIndex) -> String {
 
 /// How a state's change gives `v` to a property of type `ty` where Qt
 /// converts it otherwise than an assignment does (measured on qml6): a
-/// colour given a bool, a number, an array or an object is an invalid
-/// colour, without a warning, but one given a function is refused; and an
+/// colour given a bool, a number or an array is an invalid colour, without
+/// a warning, but one given a function is refused; and an
 /// int given an array or an object is refused, with a warning. `None` for
 /// what converts as an assignment does.
 fn converted(engine: &Engine, ty: &TypeTag, v: &Value) -> Option<Result<Value, &'static str>> {
@@ -418,12 +418,7 @@ fn converted(engine: &Engine, ty: &TypeTag, v: &Value) -> Option<Result<Value, &
         )),
         (
             TypeTag::Color,
-            Value::Bool(_)
-            | Value::Int(_)
-            | Value::Real(_)
-            | Value::List(_)
-            | Value::Map(_)
-            | Value::Js(_),
+            Value::Bool(_) | Value::Int(_) | Value::Real(_) | Value::List(_) | Value::Js(_),
         ) => Some(Ok(Value::Color(Color::INVALID))),
         (TypeTag::Int, Value::List(_) | Value::Map(_) | Value::Js(_)) => {
             Some(Err("Unable to assign QJSValue to int"))

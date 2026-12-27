@@ -95,6 +95,14 @@ The rest is in `git log`.
 - `#[ljos(invokable, reads_only)]` says a native method only looks something
   up. Code compiled ahead of time that uses what it gives stays compiled.
   `MethodDecl` and `MethodInfo` have the field `reads_only`.
+- An object given to a `point`, `size`, `rect`, vector, `quaternion`, `color` or
+  `font` gives it its members wherever it is given, each converted as
+  JavaScript does, as on Qt 6.11: `"3"` is 3, `null` is 0, `"3px"` is NaN, and
+  one the object lacks stays as the type has it. Code compiled ahead of time
+  gave `0, 0` through a `Binding`, a state, a signal or a list. A `font` takes
+  all its members and not six of them, a `color` its `hsvHue` and the others
+  too. A `PropertyAnimation`'s `from` and `to` and a `PropertyAction`'s `value`
+  give the empty value of an object, as on Qt.
 - In a QtTest file, `wait`, `tryCompare`, `tryVerify`, `SignalSpy.wait` and a
   case's `when` give a `Worker` or `WorkerScript` the time it needs, up to as
   long as the wait is. They passed no real time at all, so an answer was seen

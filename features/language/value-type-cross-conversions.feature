@@ -8,7 +8,7 @@
 Feature: What a value type makes of a value of another type
   A point, size, rect or vector given another of them keeps the parts the two share: a
   rect's corner is a point, its size a size, and a point is a rect with no size. One of them
-  given a list, an object or a colour is its empty value, and a colour given what is no
+  given a list, a QML object or a colour is its empty value, and a colour given what is no
   colour is an invalid one, all without a word; a number or a bool is refused and warned
   about. A string given a list is a character for each item, and a font is Qt's text of it.
   A script's write is converted by the same rules, and throws where a binding warns.

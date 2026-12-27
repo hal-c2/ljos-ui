@@ -5,7 +5,9 @@
 
 use crate::support;
 
-use ljos_engine::{Font, OverrideContent, RestoreMode, Value, Vector3d};
+use std::sync::Arc;
+
+use ljos_engine::{Atom, Font, OverrideContent, RestoreMode, TypeTag, Value, Vector3d};
 use support::engine;
 
 #[test]
@@ -583,4 +585,85 @@ Item {{
         assert_eq!(looped.count(), loops, "{does}: {warnings:?}");
         assert_eq!(warnings.len(), loops, "{does}: {warnings:?}");
     }
+}
+
+/// A record as compiled code makes it of an object literal.
+fn record(fields: &[(&str, Value)]) -> Value {
+    let fields = fields.iter().map(|(k, v)| (Atom::intern(k), v.clone()));
+    Value::Map(Arc::new(fields.collect()))
+}
+
+#[test]
+fn a_record_gives_a_value_type_what_a_scripts_object_does() {
+    let h = engine();
+    let root = h.load(
+        r##"import QtQuick
+Item {
+  property var four: { let a = []; a.push(4); return a }
+  property var object: { let o = {}; o.a = 1; return o }
+  property var call: () => 1
+  property var point: { let o = {}; o.x = four; o.y = "3px"; return o }
+}
+"##,
+    );
+    let four = h.get(root, "four");
+    let cases = [
+        (record(&[("x", 3.into()), ("y", "4".into())]), "3, 4"),
+        (
+            record(&[("x", Value::Bool(true)), ("y", Value::Null)]),
+            "1, 0",
+        ),
+        (
+            record(&[("x", "3px".into()), ("y", Value::Undefined)]),
+            "nan, 0",
+        ),
+        // The last of two of one name is the one an object keeps.
+        (record(&[("x", 1.into()), ("x", 2.into())]), "2, 0"),
+        // What a script made and compiled code put in a record.
+        (
+            record(&[("x", four), ("y", h.get(root, "object"))]),
+            "4, nan",
+        ),
+        (record(&[("x", h.get(root, "call"))]), "nan, 0"),
+        (record(&[]), "0, 0"),
+        (h.get(root, "point"), "4, nan"),
+    ];
+    for (given, want) in cases {
+        let made = h.engine.typed(given.clone(), &TypeTag::Point);
+        let text = made.to_js_string();
+        assert_eq!(text.as_str(), format!("QPointF({want})"), "{given:?}");
+    }
+    // Nothing else is read for members.
+    for other in [
+        Value::Null,
+        3.into(),
+        h.get(root, "four"),
+        h.get(root, "call"),
+    ] {
+        assert_eq!(h.engine.typed(other.clone(), &TypeTag::Point), other);
+    }
+    let given = record(&[("x", 1.into())]);
+    assert_eq!(h.engine.typed(given.clone(), &TypeTag::Var), given);
+    assert!(h.warnings().is_empty(), "{:?}", h.warnings());
+}
+
+#[test]
+fn an_animation_gives_a_value_type_nothing_of_an_object() {
+    let h = engine();
+    let root = h.load(
+        r##"import QtQuick
+Item { property var object: { let o = {}; o.width = 5; return o } }
+"##,
+    );
+    for given in [record(&[("width", 5.into())]), h.get(root, "object")] {
+        let made = h.engine.typed_for_animation(&given, &TypeTag::Size);
+        assert_eq!(made, Some(Value::size(-1.0, -1.0)), "{given:?}");
+    }
+    let own = Value::size(1.0, 2.0);
+    let made = h.engine.typed_for_animation(&own, &TypeTag::Size);
+    assert_eq!(made, Some(own));
+    assert_eq!(
+        h.engine.typed_for_animation(&3.into(), &TypeTag::Size),
+        None
+    );
 }
