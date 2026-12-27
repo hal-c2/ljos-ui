@@ -112,10 +112,17 @@ impl Engine {
         let made = self
             .create_with(meta, Box::new(native), Some(owner))
             .and_then(|made| {
-                for (alias, member) in members {
-                    self.set_alias(made, alias, owner, Some(member))?;
+                let aliased = members.into_iter().try_for_each(|(alias, member)| {
+                    self.set_alias(made, alias, owner, Some(member))
+                });
+                // The owner has it already: one that is not whole goes.
+                match aliased {
+                    Ok(()) => self.complete_made(made),
+                    Err(e) => {
+                        self.destroy_now(made);
+                        Err(e)
+                    }
                 }
-                self.complete_made(made)
             });
         let made = match made {
             Ok(made) => made,
