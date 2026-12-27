@@ -4304,7 +4304,7 @@ impl Engine {
         prop: PropIndex,
     ) -> Result<(ScopeId, NodeId), EngineError> {
         self.tell_watched(obj, prop);
-        let n = self.watched_node(obj, prop)?;
+        let n = self.watched_node(obj, prop, false)?;
         Ok((self.ensure_scope(obj)?, n))
     }
 

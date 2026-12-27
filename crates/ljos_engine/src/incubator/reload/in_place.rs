@@ -1434,7 +1434,7 @@ impl Engine {
                 for i in 0..cr.units.len() {
                     self.apply_unit(&mut cr, i);
                 }
-                self.apply_by_way(&mut cr);
+                self.units_applied(&mut cr);
             });
             cr.held = held;
             self.run_held(&cr);

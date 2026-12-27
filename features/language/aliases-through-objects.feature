@@ -1,6 +1,6 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qtqml-syntax-objectattributes.html#property-aliases
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen); what an alias tells, on 6.11.2 too.
 
 @qt-parity
 Feature: An alias through an object that a property holds
@@ -226,8 +226,9 @@ Feature: An alias through an object that a property holds
       Then the property "shown" of "root" is "6 7 6"
       And the log has no warnings
 
-    # Qt 6.12.1 tells a binding that reads the alias of no other object: it
-    # stays at 6 until the property of the new one changes.
+    # Qt tells a binding that reads the alias of no other object: it stays at 6
+    # through every later change of the new one, and of the old one where the
+    # file that uses the component gave it.
     @qt-diverges
     Scenario: A binding that reads the alias follows it to another object
       When "Main.qml" is loaded
@@ -311,6 +312,107 @@ Feature: An alias through an object that a property holds
       Then the property "heard" of "root" is "lit6 bound8 "
       When the method "write" of "root" is called
       Then the property "heard" of "root" is "lit9 "
+
+    Scenario: The first value of a binding on the object's property is told
+      Given the file "First.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: own
+          property string log: ""
+          property real five: 5
+          property Item held: Item { z: own.five }
+          property alias heldZ: own.held.z
+          onHeldZChanged: log += "own " + heldZ + ";"
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        First {
+          objectName: "root"
+          onHeldZChanged: log += "outside " + heldZ + ";"
+          Component.onCompleted: log += "made;"
+        }
+        """
+      Then the property "log" of "root" is "own 5;outside 5;made;"
+      When the property "five" of "root" is set to 8
+      Then the property "log" of "root" is "own 5;outside 5;made;own 8;outside 8;"
+
+    # Whom Qt tells of a change through such an alias depends on the property
+    # (of x, y, width and height no handler ever hears), on which file gave the
+    # object, and on what listens: nobody hears of another object in its place,
+    # nor of what that one changes, and some still hear of the one that is
+    # gone. Ljós tells everybody of what changes the alias's value (#2064).
+    @qt-diverges
+    Scenario Outline: Whatever listens is told of each change of the value: <target>, given by the <giver>
+      Given the file "Held.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: own
+          property string log: ""
+          property Item held: Item { width: 5; z: 5 }
+          property alias seen: own.held.<target>
+          property real bound: seen
+          onSeenChanged: log += "own" + seen + " "
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: r
+          objectName: "root"
+          property string log: ""
+          property real bound: held.seen
+          property Item before
+          Item { id: first; width: 5; z: 5 }
+          Item { id: second; width: 20; z: 20 }
+          Held { id: held; <given> onSeenChanged: log += "outside" + seen + " " }
+          Connections { target: held; function onSeenChanged() { held.log += "Connections" + held.seen + " " } }
+          function show() { log = held.log + "| " + bound + " " + held.bound; held.log = "" }
+          function change() { before = held.held; before.<target> = 7; show() }
+          function replace() { held.held = second; show() }
+          function changeNew() { second.<target> = 21; show() }
+          function changeOld() { before.<target> = 30; show() }
+          Component.onCompleted: show()
+        }
+        """
+      Then the property "log" of "root" is "| 5 5"
+      When the method "change" of "root" is called
+      Then the property "log" of "root" is "own7 outside7 Connections7 | 7 7"
+      When the method "replace" of "root" is called
+      Then the property "log" of "root" is "own20 outside20 Connections20 | 20 20"
+      When the method "changeNew" of "root" is called
+      Then the property "log" of "root" is "own21 outside21 Connections21 | 21 21"
+      When the method "changeOld" of "root" is called
+      Then the property "log" of "root" is "| 21 21"
+
+      Examples:
+        | target | giver                    | given        |
+        | z      | file that declares it    |              |
+        | width  | file that declares it    |              |
+        | z      | file that uses the other | held: first; |
+        | width  | file that uses the other | held: first; |
+
+    # As for a change: Qt tells no handler of x, y, width or height.
+    @qt-diverges
+    Scenario: The first value of the object's own geometry is told too
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: own
+          objectName: "root"
+          property string log: ""
+          property real five: 5
+          property Item held: Item { y: own.five }
+          property alias heldY: own.held.y
+          onHeldYChanged: log += heldY + ";"
+        }
+        """
+      Then the property "log" of "root" is "5;"
 
     Scenario: A Binding on the alias sets the property of the object
       Given the QML:

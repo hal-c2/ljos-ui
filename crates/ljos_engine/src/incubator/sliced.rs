@@ -22,9 +22,13 @@
 //! 5. **Handlers**: `Component.onCompleted` and what listens to the
 //!    attached object, or `Component.onReloaded` for what a reload kept.
 //!
-//! What a stop changes: the batch the first stage runs in ends with the
-//! slice, so change handlers of what has run so far are called before the
-//! rest of it runs, not after all of it.
+//! A stop in the first stage ends its batch, but not its hold on what
+//! waits for the end of it: change handlers of what has run so far, and
+//! other effects of the objects being made, are parked
+//! ([`Engine::park_half_made`]) and run after all of the stage, as for a
+//! creation made at once. Without that a handler of the component would
+//! hear a value the file that uses it has yet to replace, and that file's
+//! own handler of the property nothing at all.
 //!
 //! Made inside a batch, as a view makes its delegates, the first two
 //! stages run with that batch lifted over a queue of their own
@@ -65,6 +69,9 @@ pub(super) struct Making {
     /// It has paused, and what has yet to hear that it is complete is kept
     /// from hearing that it goes ([`Making::hush`]).
     hushed: bool,
+    /// It has paused while it settles, and its effects wait
+    /// ([`Engine::park_half_made`]).
+    parked: bool,
 }
 
 enum Stage {
@@ -136,6 +143,7 @@ impl Making {
             due: false,
             withheld: false,
             hushed: false,
+            parked: false,
         }
     }
 
@@ -229,6 +237,7 @@ impl Making {
                     let root = self.root;
                     let due = &mut self.due;
                     let withheld = &mut self.withheld;
+                    let parked = &mut self.parked;
                     // Qt 6.11: an initial property's handler runs as the
                     // property is written, before the object's bindings
                     // run; a binding the handler reads runs there, its own
@@ -237,7 +246,7 @@ impl Making {
                     // features/components/creation-order.feature). Ljós
                     // settles the properties and bindings in this batch,
                     // and the handlers run after it in height order (#331).
-                    let stopped = e.batch(|| {
+                    let mut settle = || {
                         if todo.is_none() {
                             let (stop, held) = e.hold_eager(|| {
                                 if !aliased {
@@ -251,7 +260,7 @@ impl Making {
                                         return true;
                                     }
                                 }
-                                e.apply_by_way(cr);
+                                e.units_applied(cr);
                                 if !props.is_empty() {
                                     let url = cr.top.as_ref().map(|t| t.file.url.clone());
                                     match e.set_initial(
@@ -276,6 +285,17 @@ impl Making {
                             return false;
                         };
                         e.run_held_from(cr, order, next, due, check)
+                    };
+                    let stopped = e.batch(|| {
+                        if core::mem::take(parked) {
+                            e.unpark_half_made(root);
+                        }
+                        let stopped = settle();
+                        if stopped {
+                            e.park_half_made(root);
+                            *parked = true;
+                        }
+                        stopped
                     });
                     if stopped {
                         self.hush(e);

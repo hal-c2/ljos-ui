@@ -40,6 +40,5 @@ Feature: A binding that gives the default value while the object is made
       }
       """
 
-  @backlog
   Scenario: A font or a colour bound to the value it had is told as changed
     Then the property "log" of "root" is "font;color;"

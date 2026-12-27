@@ -12,6 +12,10 @@
 //! What a file gives such an alias (`Panel { open: 9 }`) waits until every
 //! object of the creation has what its file gives it
 //! ([`Engine::apply_by_way`]): only then is the way there to go.
+//!
+//! What a file gives an alias it declares itself waits too, whatever the
+//! alias leads to, but only until the objects written in the alias's own
+//! object have what the file gives them ([`Engine::apply_own_aliases`]).
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -21,10 +25,10 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_ir::{Members, SourceSpan, Text};
+use ljos_ir::{Members, PropertyDecl, SourceSpan, Text};
 use ljos_reactive::{NodeId, OverrideId};
 
-use super::{Creation, Instance, ValueFields, whole_binding};
+use super::{Creation, Instance, Unit, ValueFields, whole_binding};
 use crate::Provenance;
 use crate::atom::Atom;
 use crate::collections::FxHashMap;
@@ -149,17 +153,42 @@ pub(super) struct DeclaredWay {
     pub(super) at: SourceSpan,
 }
 
-/// What of a declaration goes to an alias by a way: the places of each
-/// kind in [`Members`].
-#[derive(Default)]
-pub(super) struct ByWay {
+/// Some of a declaration's members, those that go to an alias by a way or
+/// to one of the file's own: the places of each kind in [`Members`].
+#[derive(Clone, Default)]
+pub(super) struct Places {
     assignments: Vec<usize>,
     objects: Vec<usize>,
     handlers: Vec<usize>,
     bindings: Vec<usize>,
 }
 
-impl ByWay {
+impl Places {
+    fn each(&mut self) -> [&mut Vec<usize>; 4] {
+        [
+            &mut self.assignments,
+            &mut self.objects,
+            &mut self.handlers,
+            &mut self.bindings,
+        ]
+    }
+
+    fn leave_out(&mut self, other: &Self) {
+        let mut other = other.clone();
+        for (mine, theirs) in self.each().into_iter().zip(other.each()) {
+            mine.retain(|k| !theirs.contains(k));
+        }
+    }
+
+    /// These and the `other` ones.
+    fn and(mut self, other: &Self) -> Self {
+        let mut other = other.clone();
+        for (mine, theirs) in self.each().into_iter().zip(other.each()) {
+            mine.append(theirs);
+        }
+        self
+    }
+
     fn is_empty(&self) -> bool {
         self.assignments.is_empty()
             && self.objects.is_empty()
@@ -167,9 +196,27 @@ impl ByWay {
             && self.bindings.is_empty()
     }
 
+    /// Those of `m` that give a property `given` holds of a value, and the
+    /// handlers of a signal it holds of `heard`.
+    fn of(m: &Members, given: impl Fn(&str) -> bool, heard: impl Fn(&str) -> bool) -> Self {
+        fn at<'n>(names: impl Iterator<Item = &'n Text>, is: impl Fn(&str) -> bool) -> Vec<usize> {
+            names
+                .enumerate()
+                .filter(|(_, name)| is(name))
+                .map(|(k, _)| k)
+                .collect()
+        }
+        Places {
+            assignments: at(m.assignments.iter().map(|a| &a.name), &given),
+            objects: at(m.objects.iter().map(|o| &o.name), &given),
+            handlers: at(m.handlers.iter().map(|h| &h.signal), heard),
+            bindings: at(m.bindings.iter().map(|b| &b.name), &given),
+        }
+    }
+
     /// All of `m`.
     fn all(m: &Members) -> Self {
-        ByWay {
+        Places {
             assignments: (0..m.assignments.len()).collect(),
             objects: (0..m.objects.len()).collect(),
             handlers: (0..m.handlers.len()).collect(),
@@ -185,12 +232,12 @@ pub(super) enum Pick<'a> {
     /// All but the fields of values
     /// ([`Engine::apply_value_members`] gives those).
     NoFields(&'a ValueFields),
-    /// All but what goes to an alias by a way.
-    NoWay(&'a ByWay),
-    /// Of what does, the handlers.
-    WayHandlers(&'a ByWay),
-    /// Of what does, the rest.
-    WayGiven(&'a ByWay),
+    /// All but these, which wait.
+    Without(&'a Places),
+    /// Of these, the handlers.
+    HandlersOf(&'a Places),
+    /// Of these, the rest.
+    GivenOf(&'a Places),
 }
 
 impl Pick<'_> {
@@ -198,27 +245,27 @@ impl Pick<'_> {
         match self {
             Pick::All => true,
             Pick::NoFields(f) => !f.assignments.contains(&k),
-            Pick::NoWay(w) => !w.assignments.contains(&k),
-            Pick::WayHandlers(_) => false,
-            Pick::WayGiven(w) => w.assignments.contains(&k),
+            Pick::Without(w) => !w.assignments.contains(&k),
+            Pick::HandlersOf(_) => false,
+            Pick::GivenOf(w) => w.assignments.contains(&k),
         }
     }
 
     pub(super) fn object(self, k: usize) -> bool {
         match self {
             Pick::All | Pick::NoFields(_) => true,
-            Pick::NoWay(w) => !w.objects.contains(&k),
-            Pick::WayHandlers(_) => false,
-            Pick::WayGiven(w) => w.objects.contains(&k),
+            Pick::Without(w) => !w.objects.contains(&k),
+            Pick::HandlersOf(_) => false,
+            Pick::GivenOf(w) => w.objects.contains(&k),
         }
     }
 
     pub(super) fn handler(self, k: usize) -> bool {
         match self {
             Pick::All | Pick::NoFields(_) => true,
-            Pick::NoWay(w) => !w.handlers.contains(&k),
-            Pick::WayHandlers(w) => w.handlers.contains(&k),
-            Pick::WayGiven(_) => false,
+            Pick::Without(w) => !w.handlers.contains(&k),
+            Pick::HandlersOf(w) => w.handlers.contains(&k),
+            Pick::GivenOf(_) => false,
         }
     }
 
@@ -226,22 +273,23 @@ impl Pick<'_> {
         match self {
             Pick::All => true,
             Pick::NoFields(f) => !f.bindings.contains(&k),
-            Pick::NoWay(w) => !w.bindings.contains(&k),
-            Pick::WayHandlers(_) => false,
-            Pick::WayGiven(w) => w.bindings.contains(&k),
+            Pick::Without(w) => !w.bindings.contains(&k),
+            Pick::HandlersOf(_) => false,
+            Pick::GivenOf(w) => w.bindings.contains(&k),
         }
     }
 }
 
-/// What a unit of the creation gives an alias by a way.
+/// What a unit of the creation gives an alias by a way, or one of its own.
 pub(super) enum Later {
     /// Members of the object's own, or of its `group`-th group: all of
-    /// them where the group itself is reached by the way.
+    /// them where the group itself is reached by the way, or is such an
+    /// alias.
     Members {
         unit: usize,
         group: Option<usize>,
         whole: bool,
-        by_way: ByWay,
+        places: Places,
     },
     /// The value source (`Type on alias {}`) that is this object.
     Source { unit: usize, child: usize },
@@ -251,6 +299,37 @@ pub(super) enum Later {
         prop: PropIndex,
         child: ObjectId,
     },
+}
+
+/// The aliases a definition declares on an object, and what it gives them.
+pub(super) struct OwnAliases<'a> {
+    /// Its properties, or nothing if none is an alias.
+    declared: &'a [PropertyDecl],
+    given: Vec<Later>,
+}
+
+impl<'a> OwnAliases<'a> {
+    pub(super) fn new(properties: &'a [PropertyDecl]) -> Self {
+        let any = properties.iter().any(|p| p.alias.is_some());
+        OwnAliases {
+            declared: if any { properties } else { &[] },
+            given: Vec::new(),
+        }
+    }
+
+    fn has(&self, name: &str) -> bool {
+        let mut declared = self.declared.iter();
+        declared.any(|p| p.alias.is_some() && &*p.name == name)
+    }
+}
+
+/// What an object of the creation gives the aliases its definition declares
+/// on it.
+pub(super) struct OwnLater {
+    unit: usize,
+    /// The last of the file's objects that is written in it.
+    end: usize,
+    given: Vec<Later>,
 }
 
 impl Engine {
@@ -517,10 +596,15 @@ impl Engine {
     ///
     /// Qt 6.12.1 tells nobody when the object on the way is replaced: a
     /// binding on such an alias goes on showing what the old one had.
+    ///
+    /// `unrun` is for a handler of the object being made: a binding on the
+    /// property the way leads to that has yet to run is not run here, so
+    /// that the value it gives is a change to the alias too.
     pub(crate) fn watched_node(
         &self,
         obj: ObjectId,
         prop: PropIndex,
+        unrun: bool,
     ) -> Result<NodeId, EngineError> {
         if self.alias_way(obj, prop).is_none() {
             return self.ensure_node(obj, prop);
@@ -534,7 +618,8 @@ impl Engine {
         if let Some(n) = there.filter(|n| g.is_bound(*n)) {
             return Ok(n);
         }
-        let now = self.untrack(|| self.read(obj, prop));
+        let before = unrun.then(|| self.before_its_binding(obj, prop)).flatten();
+        let now = before.unwrap_or_else(|| self.untrack(|| self.read(obj, prop)));
         let n = match there {
             Some(n) => n,
             None => {
@@ -562,6 +647,15 @@ impl Engine {
         // this binding, which nobody wrote.
         g.mark_following(n)?;
         Ok(n)
+    }
+
+    /// The value the property that the alias `prop` of `obj` leads to has
+    /// until its binding runs, if that has yet to.
+    fn before_its_binding(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
+        let (on, prop) = self.redirect(obj, prop);
+        let n = self.inner.store.borrow().objects.get(on)?.node(prop)?;
+        let g = &self.inner.graph;
+        g.binding_due(n).then(|| g.peek(n)).flatten()
     }
 
     /// Notes that the layer `id`, put on `prop` of `obj`, is on `on`.
@@ -663,14 +757,7 @@ impl Engine {
 
     /// What of `m`, the members `inst`'s file gives the group `path` of
     /// `obj`, goes to an alias by a way.
-    fn members_by_way(&self, inst: &Instance, obj: ObjectId, m: &Members, path: &[Text]) -> ByWay {
-        fn of<'n>(names: impl Iterator<Item = &'n Text>, by: impl Fn(&str) -> bool) -> Vec<usize> {
-            names
-                .enumerate()
-                .filter(|(_, name)| by(name))
-                .map(|(k, _)| k)
-                .collect()
-        }
+    fn members_by_way(&self, inst: &Instance, obj: ObjectId, m: &Members, path: &[Text]) -> Places {
         let given = |name: &str| self.goes_by_way(inst, obj, path, name);
         let heard = |signal: &str| {
             if let Some((name, through)) = path.split_last()
@@ -687,18 +774,62 @@ impl Engine {
             });
             changes.is_some_and(|p| self.alias_way(at, p).is_some())
         };
-        ByWay {
-            assignments: of(m.assignments.iter().map(|a| &a.name), given),
-            objects: of(m.objects.iter().map(|o| &o.name), given),
-            handlers: of(m.handlers.iter().map(|h| &h.signal), heard),
-            bindings: of(m.bindings.iter().map(|b| &b.name), given),
+        Places::of(m, given, heard)
+    }
+
+    /// Of the members `m` of object `unit`, `id` of `inst`, or of its
+    /// `group`, what waits: for the ways, or for the rest of the file where
+    /// it goes to one of `own`, the aliases the object declares. `None`
+    /// where nothing does. `path` is the group's.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn wait_for_aliases(
+        &self,
+        cr: &mut Creation,
+        unit: usize,
+        inst: &Instance,
+        id: ObjectId,
+        m: &Members,
+        group: Option<(usize, &[Text])>,
+        own: &mut OwnAliases<'_>,
+    ) -> Waits {
+        let ways = self.wait_for_ways(cr, unit, inst, id, m, group);
+        if own.declared.is_empty() || matches!(ways, Waits::All) {
+            return ways;
         }
+        let whole = group.is_some() && matches!(ways, Waits::None);
+        let mut places = match group {
+            Some((_, path)) if own.has(&path[0]) => Places::all(m),
+            Some(_) => return ways,
+            None => Places::of(
+                m,
+                |name| own.has(name),
+                |signal| signal.strip_suffix("Changed").is_some_and(|p| own.has(p)),
+            ),
+        };
+        if let Waits::Some(by_way) = &ways {
+            places.leave_out(by_way);
+        }
+        if places.is_empty() {
+            return ways;
+        }
+        let now = match ways {
+            _ if whole => Waits::All,
+            Waits::Some(by_way) => Waits::Some(by_way.and(&places)),
+            _ => Waits::Some(places.clone()),
+        };
+        own.given.push(Later::Members {
+            unit,
+            group: group.map(|g| g.0),
+            whole,
+            places,
+        });
+        now
     }
 
     /// Of the members `m` of object `unit`, `id` of `inst`, or of its
     /// `group`, what waits for the ways; `None` where nothing does. `path`
     /// is the group's.
-    pub(super) fn wait_for_ways(
+    fn wait_for_ways(
         &self,
         cr: &mut Creation,
         unit: usize,
@@ -715,22 +846,23 @@ impl Engine {
             .split_last()
             .is_some_and(|(name, through)| self.goes_by_way(inst, id, through, name));
         let by_way = match whole {
-            true => ByWay::all(m),
+            true => Places::all(m),
             false => self.members_by_way(inst, id, m, path),
         };
         if by_way.is_empty() {
             return Waits::None;
         }
+        let waits = match whole {
+            true => Waits::All,
+            false => Waits::Some(by_way.clone()),
+        };
         cr.later.push(Later::Members {
             unit,
             group: group.map(|g| g.0),
             whole,
-            by_way,
+            places: by_way,
         });
-        match whole {
-            true => Waits::All,
-            false => Waits::Some(cr.later.len() - 1),
-        }
+        waits
     }
 
     /// Leaves the value source `child` of object `unit`, `id` of `inst`,
@@ -793,37 +925,85 @@ impl Engine {
         }
     }
 
+    /// Leaves what object `unit` gives its own aliases (`own`) for when the
+    /// objects written in it are through.
+    pub(super) fn leave_own_aliases(cr: &mut Creation, unit: usize, own: OwnAliases<'_>) {
+        if own.given.is_empty() {
+            return;
+        }
+        let Unit { inst, obj } = &cr.units[unit];
+        let objects = &inst.file.ir.component(inst.comp).objects;
+        let is_in = |j: usize| {
+            let mut at = Some(j);
+            while let Some(o) = at.filter(|o| o != obj) {
+                at = objects[o].parent.map(|p| p.index());
+            }
+            at.is_some()
+        };
+        let end = (*obj..objects.len()).rev().find(|j| is_in(*j));
+        cr.own.push(OwnLater {
+            unit,
+            end: end.unwrap_or(*obj),
+            given: own.given,
+        });
+    }
+
+    /// Gives the aliases that objects of the creation declare themselves
+    /// what their own file gives them, where `unit` was the last object
+    /// written in theirs.
+    ///
+    /// Qt gives an object's aliases their values and connects their
+    /// handlers when the objects in it are there. So a file's value for its
+    /// own alias wins over what it gives the property the alias leads to,
+    /// and its handler of the alias is not told of the latter.
+    pub(super) fn apply_own_aliases(&self, cr: &mut Creation, unit: usize) {
+        while let Some(last) = cr.own.last() {
+            let inst = &cr.units[last.unit].inst;
+            let next = cr.units.get(unit + 1);
+            if next.is_some_and(|n| Rc::ptr_eq(&n.inst, inst) && n.obj <= last.end) {
+                return;
+            }
+            let given = cr.own.pop().map(|o| o.given).unwrap_or_default();
+            self.apply_all_later(cr, &given);
+        }
+    }
+
     /// Gives the aliases by a way what the creation's files give them, now
-    /// that every object on their ways is in its place. The handlers come
-    /// first: Qt 6.12.1 tells those written on such an alias of what it is
-    /// given as it is made, a literal too.
+    /// that every object on their ways is in its place.
     pub(super) fn apply_by_way(&self, cr: &mut Creation) {
         for w in core::mem::take(&mut cr.ways) {
             self.tell_lost_way(&w.inst, w.obj, w.prop, w.at);
         }
         let later = core::mem::take(&mut cr.later);
-        for l in &later {
+        self.apply_all_later(cr, &later);
+    }
+
+    /// The handlers come first: Qt tells those written on an alias of what
+    /// it is given as it is made, a literal too.
+    fn apply_all_later(&self, cr: &mut Creation, later: &[Later]) {
+        for l in later {
             self.apply_later(cr, l, true);
         }
-        for l in &later {
+        for l in later {
             self.apply_later(cr, l, false);
         }
     }
 
-    fn apply_later(&self, cr: &Creation, l: &Later, handlers: bool) {
+    fn apply_later(&self, cr: &mut Creation, l: &Later, handlers: bool) {
         let unit = match l {
             Later::Members { unit, .. }
             | Later::Source { unit, .. }
             | Later::Child { unit, .. } => &cr.units[*unit],
         };
-        let inst = &unit.inst;
-        let od = &inst.file.ir.component(inst.comp).objects[unit.obj];
-        let id = inst.objects[unit.obj];
+        let inst = &unit.inst.clone();
+        let obj = unit.obj;
+        let od = &inst.file.ir.component(inst.comp).objects[obj];
+        let id = inst.objects[obj];
         match l {
             Later::Members {
                 group,
                 whole,
-                by_way,
+                places,
                 ..
             } => {
                 let group = group.map(|k| (k, &od.grouped[k]));
@@ -845,16 +1025,16 @@ impl Engine {
                     return;
                 }
                 let pick = match handlers {
-                    true => Pick::WayHandlers(by_way),
-                    false => Pick::WayGiven(by_way),
+                    true => Pick::HandlersOf(places),
+                    false => Pick::GivenOf(places),
                 };
                 let plans = inst.file.plans();
-                let plan = plans.object(&inst.file.ir, inst.comp.0, unit.obj);
+                let plan = plans.object(&inst.file.ir, inst.comp.0, obj);
                 let plan = match group {
                     Some((k, _)) => plan.and_then(|p| p.grouped.get(k)).map(|g| &g.members),
                     None => plan.map(|p| &p.members),
                 };
-                self.apply_members(inst, id, m, path, id, plan, pick);
+                self.apply_members(inst, id, m, path, id, plan, pick, &mut cr.told);
             }
             _ if handlers => {}
             Later::Source { child, .. } => {
@@ -879,24 +1059,20 @@ enum Held {
     Other,
 }
 
-/// What of a set of members waits ([`Engine::wait_for_ways`]).
+/// What of a set of members waits ([`Engine::wait_for_aliases`]).
 pub(super) enum Waits {
     None,
-    /// What [`Creation::later`] has at this place.
-    Some(usize),
+    Some(Places),
     All,
 }
 
 impl Waits {
     /// Which are applied now; `None` where all of them wait.
-    pub(super) fn now<'a>(&self, cr: &'a Creation) -> Option<Pick<'a>> {
+    pub(super) fn now(&self) -> Option<Pick<'_>> {
         match self {
             Waits::None => Some(Pick::All),
             Waits::All => None,
-            Waits::Some(k) => match &cr.later[*k] {
-                Later::Members { by_way, .. } => Some(Pick::NoWay(by_way)),
-                Later::Source { .. } | Later::Child { .. } => Some(Pick::All),
-            },
+            Waits::Some(places) => Some(Pick::Without(places)),
         }
     }
 }

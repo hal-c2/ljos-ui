@@ -47,6 +47,35 @@ impl Engine {
         Ok(())
     }
 
+    /// Parks the effects of `root`, whose creation pauses, and of what is
+    /// made with it: also what the open batch has queued. Its timers and
+    /// animations have not started yet.
+    pub(crate) fn park_half_made(&self, root: ObjectId) {
+        // An object that went meanwhile has no effects.
+        if let Ok(scope) = self.ensure_scope(root) {
+            let _ = self.inner.graph.freeze_at_once(scope);
+        }
+    }
+
+    /// Lets the effects [`Engine::park_half_made`] parked run once the open
+    /// batch ends. If `root` was frozen meanwhile it is so again after
+    /// that, as if it had been made at once.
+    pub(crate) fn unpark_half_made(&self, root: ObjectId) {
+        let Ok(scope) = self.ensure_scope(root) else {
+            return;
+        };
+        let frozen = {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(root);
+            h.is_some_and(|h| h.flags.contains(ObjectFlags::FROZEN))
+        };
+        let g = &self.inner.graph;
+        let _ = g.set_frozen(scope, false);
+        if frozen {
+            let _ = g.set_frozen(scope, true);
+        }
+    }
+
     /// Whether `obj` or an object that owns it is frozen.
     pub fn is_frozen(&self, obj: ObjectId) -> bool {
         // Asked for each animation in every frame, where nearly always

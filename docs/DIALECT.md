@@ -1711,13 +1711,29 @@ and `features/components/creation-order.feature` records both logs.
 made when `x` is bound and its first value is not the property's default:
 `width: parent.width` under a parent 300 wide says `onWidthChanged`, and
 `b: root.a * 2` says `onBChanged` when it is not 0. A value written as it
-is (`width: 100`) and a property left alone say nothing. Qt 6.11 does the
-same (`features/bindings/equal-value-at-creation.feature` runs on both), so
+is (`width: 100`) and a property left alone say nothing. An array or an
+object literal (`rows: [1, 2]`) is made by running it, so it is told as a
+binding is. Qt 6.11 does the same
+(`features/bindings/equal-value-at-creation.feature` runs on both), so
 it is the rule and not a quirk: a handler that is to see the first value
 whatever it is reads it in `Component.onCompleted` too. A font and a colour
-are the exception on Qt: bound to the value they already had, they still
-say they changed. That feature records it as backlog, as Ljós does not yet
-do it.
+are the exception: bound to the value they already had, they still say they
+changed. On Qt so do an object, a `list` and a border's width, which
+`features/bindings/first-value-handlers.feature` records as backlog, as Ljós
+does not yet do it.
+
+Every file an object is made by is told, whichever of them bound the
+property: the component's own handler first, then that of the file using it,
+and so outwards, however the object is made (in a file, by a `Loader`, a
+view or `createObject`, at once or in slices). All of them run once every
+binding of the object has its value.
+`features/bindings/first-value-handlers.feature` runs on both.
+
+**A value for the file's own alias.** What a file gives an alias it declares
+itself (`property alias size: box.width` and `size: 20`) goes in after what
+the file gives the alias's target, so it is the value there is, and the
+alias's handler is told of it as of a binding's first value.
+`features/language/aliases-given-in-their-file.feature` runs on both.
 
 ### 4.12 Theming
 
