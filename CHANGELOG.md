@@ -219,6 +219,10 @@ The rest is in `git log`.
 - `moveItem()`, `takeItem()` and `removeItem()` of a `Container`, `TabBar`,
   `SwipeView`, `MenuBar` or `SplitView` tell `contentChildren` first and
   `currentIndex` after it, once, with the item that is current then (#2129).
+- `contentModel` of a `Container` or a `Menu` is there from its creation, as
+  on Qt, so a view declared inside keeps the `currentIndex` it is given. A
+  native type makes what bindings find from the start in
+  `#[ljos(on_create)]` (#2127).
 - `ljos::accessible::register_accessible_defaults::<T>` gives a native type
   its role, name and description for an assistive technology, with no
   dependency on `ljos_quick`. What the author says with `Accessible` wins.

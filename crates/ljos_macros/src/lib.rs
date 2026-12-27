@@ -147,7 +147,11 @@
 //!   Code compiled ahead of time then goes on with what the call gives,
 //!   where after any other native call it cannot know what was done. Such a
 //!   method takes `&self`, a `&Cx` or neither, never `&mut self`;
-//! - `#[ljos(on_complete)]` marks the completion hook.
+//! - `#[ljos(on_complete)]` marks the completion hook;
+//! - `#[ljos(on_create)]` marks the creation hook: it runs as the object is
+//!   made, before anything is written in it, and is for what bindings find
+//!   there from the start (an object the type owns). A type built on
+//!   another with such a hook runs its own instead, if it has one.
 //!
 //! Exposed methods take `&self`, `&mut self`, a `cx: &Cx` first parameter
 //! or none of these, never both a receiver and a `Cx` (see

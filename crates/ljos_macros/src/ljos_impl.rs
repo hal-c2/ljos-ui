@@ -15,6 +15,7 @@ use crate::{camel, engine_path, is_ljos_attr};
 pub(crate) enum Kind {
     Signal,
     Invokable,
+    Create,
     Complete,
 }
 
@@ -44,6 +45,8 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
                 kind = Some(Kind::Signal);
             } else if m.path.is_ident("invokable") {
                 kind = Some(Kind::Invokable);
+            } else if m.path.is_ident("on_create") {
+                kind = Some(Kind::Create);
             } else if m.path.is_ident("on_complete") {
                 kind = Some(Kind::Complete);
             } else if m.path.is_ident("name") {
@@ -54,7 +57,7 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
                 reads_only = Some(m.path.span());
             } else {
                 return Err(m.error(
-                    "expected one of: signal, invokable, reads_only, on_complete, name, object",
+                    "expected one of: signal, invokable, reads_only, on_create, on_complete, name, object",
                 ));
             }
             Ok(())
@@ -64,7 +67,7 @@ pub(crate) fn take_member(attrs: &mut Vec<Attribute>) -> Result<Option<Member>> 
             (Ok(()), None) => {
                 err = Some(Error::new(
                     a.span(),
-                    "expected #[ljos(signal)], #[ljos(invokable)] or #[ljos(on_complete)]",
+                    "expected #[ljos(signal)], #[ljos(invokable)], #[ljos(on_create)] or #[ljos(on_complete)]",
                 ))
             }
             (Ok(()), Some(kind)) => match reads_only {
@@ -243,6 +246,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
     let mut signals = Vec::new();
     let mut methods = Vec::new();
     let mut generated = Vec::new();
+    let mut on_create = None;
     let mut on_complete = None;
     let mut kept = Vec::new();
 
@@ -340,7 +344,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                     }
                 });
             }
-            Kind::Invokable | Kind::Complete => {
+            Kind::Invokable | Kind::Create | Kind::Complete => {
                 let Some(body_item) = body_item else {
                     return Err(Error::new(fn_ident.span(), "this method needs a body"));
                 };
@@ -369,17 +373,25 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                     ),
                     None => (quote!(), quote!(())),
                 };
-                if matches!(member.kind, Kind::Complete) {
+                let hook = match member.kind {
+                    Kind::Create => Some(("on_create", &mut on_create)),
+                    Kind::Complete => Some(("on_complete", &mut on_complete)),
+                    _ => None,
+                };
+                if let Some((hook, given)) = hook {
                     if !s.args.is_empty() {
                         return Err(Error::new(
                             sig.inputs.span(),
-                            "#[ljos(on_complete)] takes no arguments besides `self` or a `Cx`",
+                            format!("#[ljos({hook})] takes no arguments besides `self` or a `Cx`"),
                         ));
                     }
-                    if on_complete.is_some() {
-                        return Err(Error::new(fn_ident.span(), "only one #[ljos(on_complete)]"));
+                    if given.is_some() {
+                        return Err(Error::new(
+                            fn_ident.span(),
+                            format!("only one #[ljos({hook})]"),
+                        ));
                     }
-                    let thunk = format_ident!("__qml_complete_{}", fn_ident);
+                    let thunk = format_ident!("__qml_{}_{}", hook, fn_ident);
                     generated.push(quote! {
                         #[doc(hidden)]
                         fn #thunk(cx: &#e::Cx<'_>) -> #p::Result<(), #e::EngineError> {
@@ -390,7 +402,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                             #p::Result::Ok(())
                         }
                     });
-                    on_complete = Some(quote!(Self::#thunk));
+                    *given = Some(quote!(Self::#thunk));
                     continue;
                 }
                 let thunk = format_ident!("__qml_thunk_{}", fn_ident);
@@ -434,10 +446,10 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
         }
     }
     item.items = kept;
-    let on_complete = match on_complete {
+    let [on_create, on_complete] = [on_create, on_complete].map(|hook| match hook {
         Some(t) => quote!(#p::Option::Some(#t)),
         None => quote!(#p::Option::None),
-    };
+    });
     let generated = quote! {
         #[allow(dead_code)]
         impl #self_ty {
@@ -449,6 +461,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                 #e::ImplInfo {
                     signals: #p::Vec::from([#(#signals),*]),
                     methods: #p::Vec::from([#(#methods),*]),
+                    on_create: #on_create,
                     on_complete: #on_complete,
                 }
             }

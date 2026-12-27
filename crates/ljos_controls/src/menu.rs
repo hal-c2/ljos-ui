@@ -376,6 +376,15 @@ impl Menu {
         close_chain(cx.engine, cx.this)
     }
 
+    #[ljos(on_create)]
+    fn created(cx: &Cx) -> Result<(), EngineError> {
+        let model = crate::container::own_model(cx)?;
+        cx.with_mut(|m: &mut Menu| {
+            m.state.model.set(Some(model));
+            m.content_model = Value::Object(model);
+        })
+    }
+
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_menu(cx.engine, cx.this)
@@ -556,12 +565,6 @@ fn put(cx: &Cx, child: ObjectId, anchor: Option<ObjectId>) -> Result<(), EngineE
 }
 
 fn init_menu(e: &Engine, menu: ObjectId) -> Result<(), EngineError> {
-    let model = e.create_native_incomplete(ObjectModel::default(), Some(menu))?;
-    e.complete(model)?;
-    if let Some(st) = state_of(e, menu) {
-        st.model.set(Some(model));
-    }
-    set_computed(e, menu, Menu::CONTENT_MODEL.index, Value::Object(model))?;
     take_in_declared(e, menu)?;
     home_early(e, menu)?;
     sync_count(e, menu)?;

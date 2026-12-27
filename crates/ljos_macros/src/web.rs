@@ -680,6 +680,13 @@ pub(crate) fn ljos_impl(mut item: ItemImpl, w: &TokenStream2) -> Result<TokenStr
         };
         let Some(member) = member else { continue };
         let fn_ident = sig.ident.clone();
+        if matches!(member.kind, Kind::Create) {
+            // The page makes the object, and tells it only that it is complete.
+            return Err(Error::new(
+                fn_ident.span(),
+                "#[ljos(on_create)] is not run on the web; use #[ljos(on_complete)]",
+            ));
+        }
         let qml_name = member
             .name
             .clone()

@@ -127,6 +127,7 @@ impl LjosImplInfo for Task {
                     reads_only: false,
                 },
             ],
+            on_create: None,
             on_complete: Some(completed),
         }
     }

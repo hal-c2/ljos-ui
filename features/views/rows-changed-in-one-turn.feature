@@ -17,7 +17,7 @@ Feature: What a view's current row is after a script changed the rows
       import QtQuick
       Item {
         id: root; objectName: "root"; width: 200; height: 100
-        property string seen
+        property string seen; property string toldAtOnce
         ListModel { id: rows; Component.onCompleted: root.fill(4, "a") }
         ListView { id: list; objectName: "list"; width: 99; height: 99; model: rows; delegate: cell; property string told
           onCurrentIndexChanged: told += currentIndex + ";"; onCountChanged: told += count + " rows;" }
@@ -30,7 +30,7 @@ Feature: What a view's current row is after a script changed the rows
         function change(name, steps) {
           const v = name === "list" ? list : grid; v.told = ""
           for (const [method, ...args] of steps) { (["fill", "choose"].includes(method) ? root : rows)[method](...args) }
-          seen = `${v.currentIndex} ${v.currentItem?.row ?? "none"}`
+          seen = `${v.currentIndex} ${v.currentItem?.row ?? "none"}`; toldAtOnce = v.told
         }
       }
       """
@@ -39,7 +39,7 @@ Feature: What a view's current row is after a script changed the rows
     When the property "currentIndex" of "<view>" is set to 1
     And the method "change" of "root" is called with "<view>", <steps>
     Then the property "seen" of "root" is "<at once>"
-    And the property "told" of "<view>" is ""
+    And the property "toldAtOnce" of "root" is ""
     When 50 milliseconds pass
     Then the property "currentIndex" of "<view>" is <index>
     And the property "told" of "<view>" is "<told>"
@@ -80,7 +80,7 @@ Feature: What a view's current row is after a script changed the rows
   Scenario Outline: The first row of a <view> is current after <change>
     When the property "currentIndex" of "<view>" is set to 1
     And the method "change" of "root" is called with "<view>", <steps>
-    Then the property "told" of "<view>" is ""
+    Then the property "toldAtOnce" of "root" is ""
     When 50 milliseconds pass
     Then the property "currentIndex" of "<view>" is <index>
     And the property "told" of "<view>" is "<told>"
@@ -95,7 +95,7 @@ Feature: What a view's current row is after a script changed the rows
   Scenario Outline: No row of a <view> is current after all are taken, and the first of the next ones is
     When the property "currentIndex" of "<view>" is set to 1
     And the method "change" of "root" is called with "<view>", [["clear"]]
-    Then the property "told" of "<view>" is ""
+    Then the property "toldAtOnce" of "root" is ""
     When 50 milliseconds pass
     Then the property "told" of "<view>" is "-1;0 rows;"
     When the method "change" of "root" is called with "<view>", [["fill", 3, "b"]]

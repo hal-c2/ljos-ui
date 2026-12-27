@@ -300,6 +300,15 @@ impl Container {
         }
     }
 
+    #[ljos(on_create)]
+    fn created(cx: &Cx) -> Result<(), EngineError> {
+        let model = own_model(cx)?;
+        cx.with_mut(|c: &mut Container| {
+            c.state.model.set(Some(model));
+            c.content_model = Value::Object(model);
+        })
+    }
+
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         begin(cx.engine, cx.this)
@@ -308,6 +317,15 @@ impl Container {
 
 pub(crate) fn state_of(engine: &Engine, me: ObjectId) -> Option<Rc<ContainerState>> {
     engine.with::<Container, _>(me, |c| c.state.clone()).ok()
+}
+
+/// Makes the `contentModel` of a container or a menu: there from its
+/// creation, as on Qt. A view declared inside is complete before the
+/// container is, and one that found its model only then would have it for
+/// another model, which starts at the first row again.
+pub(crate) fn own_model(cx: &Cx) -> Result<ObjectId, EngineError> {
+    cx.engine
+        .create_native(ObjectModel::default(), Some(cx.this))
 }
 
 /// The items, in order.
@@ -391,12 +409,6 @@ pub(crate) fn begin(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
 }
 
 fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
-    let model = e.create_native_incomplete(ObjectModel::default(), Some(me))?;
-    e.complete(model)?;
-    if let Some(st) = state_of(e, me) {
-        st.model.set(Some(model));
-    }
-    set_computed(e, me, Container::CONTENT_MODEL.index, Value::Object(model))?;
     // When a method begins it the style's is still the component it is made
     // from, which holds no items: on qml6 the content item is there from
     // when it is first asked for.

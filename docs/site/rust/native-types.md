@@ -128,6 +128,7 @@ You can control how fields and methods are exposed to `.ljos` files with `#[ljos
 - `#[ljos(reset)]` allows script code or a binding to assign `undefined` to restore the property's default value; without `reset`, assigning `undefined` is rejected with a type error.
 - `enumeration = "Name"` and `flags = "Name"` associate a property with a registered enum or bitflags type.
 - `#[ljos(on_complete)]` on a method in `#[ljos_impl]` runs during component creation right before `Component.onCompleted`.
+- `#[ljos(on_create)]` on a method in `#[ljos_impl]` runs as the object is created, before any property is set on it. Use it for what bindings should find there from the start, such as an object the type owns.
 
 When a property needs a custom setter that clamps or rejects values, use `#[ljos(write = Self::name)]`:
 

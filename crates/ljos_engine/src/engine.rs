@@ -818,11 +818,19 @@ impl Engine {
         if let Some(t) = downcast_chain_mut::<crate::qtqml::Timer>(&mut *native) {
             t.parent = owner;
         }
+        let on_create = meta.on_create;
         let mut header = ObjectHeader::new(meta, native, context);
         header.owner = owner;
         let id = store.objects.insert(header);
         if let Some(o) = owner {
             room::push(&mut store.objects[o].children, id);
+        }
+        drop(store);
+        if let Some(f) = on_create
+            && let Err(err) = f(&Cx::new(self, id))
+        {
+            self.destroy_now(id);
+            return Err(err);
         }
         Ok(id)
     }

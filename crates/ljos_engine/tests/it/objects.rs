@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use common::{Border, Item, Rectangle, engine};
 use ljos_engine::{
-    Color, Cx, EngineError, LjosType, MetaBuilder, MetaObject, MetaRef, PropIndex, PropertyFlags,
-    Provenance, TypeTag, Value, Version, WriteKind,
+    Color, Cx, EngineError, LjosObject, LjosType, MetaBuilder, MetaObject, MetaRef, ObjectId,
+    PropIndex, PropertyFlags, Provenance, TypeTag, Value, Version, WriteKind, ljos_impl,
 };
 
 fn rect(e: &ljos_engine::Engine) -> ljos_engine::ObjectId {
@@ -965,6 +965,72 @@ fn an_object_made_from_rust_is_complete() {
         e.complete(r).unwrap();
         assert_eq!(e.with(r, |x: &Rectangle| x.completed_runs), Ok(1));
     }
+}
+
+/// A native type that owns an object from the start.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Holder", extends = Item)]
+struct Holder {
+    #[ljos(base)]
+    base: Item,
+    #[ljos(notify, readonly)]
+    part: Option<ObjectId>,
+    /// Its creation fails.
+    #[ljos(skip)]
+    refuses: bool,
+}
+
+#[ljos_impl]
+impl Holder {
+    #[ljos(on_create)]
+    fn created(cx: &Cx) -> Result<(), String> {
+        let part = cx
+            .engine
+            .create_native(Item::default(), Some(cx.this))
+            .map_err(|e| e.to_string())?;
+        cx.with_mut(|h: &mut Holder| h.part = Some(part))
+            .map_err(|e| e.to_string())?;
+        match cx.with(|h: &Holder| h.refuses) {
+            Ok(false) => Ok(()),
+            _ => Err("refused".to_owned()),
+        }
+    }
+}
+
+/// Built on it, without a creation hook of its own.
+#[derive(Debug, Default, LjosObject)]
+#[ljos(module = "Test", name = "Wider", extends = Holder)]
+struct Wider {
+    #[ljos(base)]
+    base: Holder,
+}
+
+#[test]
+fn what_a_type_makes_as_it_is_created_is_there_before_it_is_complete() {
+    let e = engine();
+    e.register_module(ljos_engine::module!("Test" 1.2 => [Holder, Wider]));
+    for ty in ["Holder", "Wider"] {
+        let meta = e.lookup_type("Test", ty).unwrap();
+        let holder = e.create(meta, None).unwrap();
+        let part = e.get(holder, Holder::PART).unwrap().expect(ty);
+        assert_eq!(e.owner(part), Some(holder), "{ty}");
+        e.complete(holder).unwrap();
+        assert_eq!(e.get(holder, Holder::PART), Ok(Some(part)), "{ty}");
+        e.destroy_now(holder);
+        assert!(!e.is_alive(part), "{ty}");
+    }
+}
+
+#[test]
+fn an_object_whose_creation_hook_fails_is_not_handed_out() {
+    let e = engine();
+    let owner = e.create_by_name("Test", "Item", None).unwrap();
+    let refused = Holder {
+        refuses: true,
+        ..Holder::default()
+    };
+    assert!(e.create_native(refused, Some(owner)).is_err());
+    assert!(e.children(owner).is_empty());
 }
 
 #[test]
