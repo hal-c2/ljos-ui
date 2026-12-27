@@ -51,7 +51,7 @@ use crate::loader::LoadedFile;
 use crate::meta::{
     Declared, MemberIndex, MetaBuilder, MetaRef, OBJECT_METHODS, Place, PropertyFlags, Reset,
 };
-use crate::object::{AliasTo, BindingLoc, LjosType, Location};
+use crate::object::{AliasTarget, AliasTo, BindingLoc, LjosType, Location};
 use crate::plan::{ArgPlan, MembersPlan, Slot};
 use crate::qtqml::{Component, Connections};
 use crate::signal::Order;
@@ -2602,16 +2602,26 @@ impl Engine {
         Some((t.obj, t.prop, name))
     }
 
-    /// The property a whole-property alias (`frame: box.border`) leads to;
-    /// `t` itself for any other property.
+    /// The property a whole-property alias (`frame: box.border`) leads to,
+    /// through any aliases before it; `t` itself for any other property,
+    /// an alias of an alias of one member too.
     fn unalias(&self, t: Target) -> Target {
-        let whole = self
-            .alias_target(t.obj, t.prop)
-            .is_some_and(|a| a.prop.is_some() && a.member.is_none());
-        if !whole {
-            return t;
+        let mut at = (t.obj, t.prop);
+        // Bounded as `redirect` is.
+        for _ in 0..32 {
+            match self.alias_target(at.0, at.1) {
+                Some(AliasTarget {
+                    object,
+                    prop: Some(prop),
+                    member: None,
+                }) => at = (object, prop),
+                Some(AliasTarget {
+                    member: Some(_), ..
+                }) => return t,
+                _ => break,
+            }
         }
-        let (obj, prop) = self.redirect(t.obj, t.prop);
+        let (obj, prop) = at;
         Target { obj, prop }
     }
 

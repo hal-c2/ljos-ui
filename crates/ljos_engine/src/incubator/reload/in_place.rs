@@ -1903,7 +1903,7 @@ impl Engine {
                     self.beside_whole(inst, obj, od, name).is_some()
                         || self.any_lent((o, p, None)) && self.is_value(inst, obj, name)
                 });
-                self.under_lent(o, p, || {
+                self.under_lent(at.obj, at.prop, || {
                     if whole.is_none() {
                         self.in_place_member(inst, &at, &members, &leaf);
                     }
@@ -2274,6 +2274,10 @@ impl Engine {
             },
         }
         .map_err(|_| "a member no longer given is not found")?;
+        if self.alias_target(at.obj, at.prop).is_some() {
+            // What it leads to may be given where that is written.
+            return Err("a member no longer given is an alias");
+        }
         if apply {
             // A template written in the member goes with it: a fresh load
             // never makes its `Component`.
