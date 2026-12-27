@@ -11,18 +11,20 @@ use ljos_front::{
     types::Kind as QKind,
 };
 use ljos_syntax::{
-    GetSpan, Span,
+    GetSpan, JsText as _, Span,
     js::{
         Argument, ArrayExpressionElement, ArrowFunctionBody, AssignmentOperator, AssignmentTarget,
         AssignmentTargetMaybeDefault, AssignmentTargetProperty, BinaryOperator, BindingPattern,
         CallExpression, ChainElement, ComputedMemberExpression, Expression, FormalParameters,
         Function, IdentifierReference, LogicalOperator, MemberExpression, ObjectPropertyKind,
-        PropertyKey, PropertyKind, SimpleAssignmentTarget, SpreadElement, Statement,
-        StaticMemberExpression, TSIndexSignature, TSLiteral, TSQualifiedName, TSTupleElement,
-        TSType, TSTypeAnnotation, TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
+        PropertyKey, SimpleAssignmentTarget, SpreadElement, Statement, StaticMemberExpression,
+        TSIndexSignature, TSLiteral, TSQualifiedName, TSTupleElement, TSType, TSTypeAnnotation,
+        TSTypeName, TSTypeOperatorOperator, TSTypeParameterDeclaration,
         TSTypeParameterInstantiation, TSTypePredicateName, TSTypeQuery, TSTypeQueryExprName,
-        UnaryOperator, VariableDeclaration, VariableDeclarationKind, YieldExpression,
+        TemplateElement, UnaryOperator, VariableDeclaration, VariableDeclarationKind,
+        YieldExpression,
     },
+    key_name,
 };
 use oxc_ast_visit::Visit;
 
@@ -44,6 +46,7 @@ use super::{
     web,
 };
 use crate::Code;
+use crate::members::{self, Member, members};
 
 /// What a function's body is: statements, or an arrow's expression.
 #[derive(Clone, Copy)]
@@ -258,11 +261,9 @@ fn written_member<'b, 'a>(value: &'b Expression<'a>, name: &str) -> Option<&'b E
         return None;
     };
     for property in object.properties.iter().rev() {
-        let ObjectPropertyKind::ObjectProperty(property) = property else {
-            return None;
-        };
-        if property.key.static_name()? == name {
-            return (property.kind == PropertyKind::Init).then_some(&property.value);
+        let member = Member::of(property)?;
+        if key_name(member.key)? == name {
+            return member.given.value();
         }
     }
     None
@@ -1445,10 +1446,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .map(Expression::without_parentheses)
             {
                 Some(Expression::ObjectExpression(forms)) if index == 1 => {
-                    for property in &forms.properties {
-                        if let ObjectPropertyKind::ObjectProperty(property) = property {
-                            self.expr(&property.value, None);
-                        }
+                    for form in members(forms) {
+                        self.member_given(form.given, None);
                     }
                 }
                 Some(expression) => {
@@ -2318,7 +2317,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// written, or else the index as written.
     fn script_index(&mut self, object: Ty, index: &Expression<'a>) -> bool {
         let name = match index {
-            Expression::StringLiteral(s) => s.value.to_string(),
+            Expression::StringLiteral(s) => s.value.exact().into_owned(),
             other => format!("[{}]", self.text(other.span())),
         };
         self.script_member(object, &name, index.span())
@@ -6136,6 +6135,22 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         ty
     }
 
+    /// `expr` of what a member of an object literal is given. The function
+    /// of a method, a getter or a setter is typed as one written after a
+    /// `:` is.
+    pub(super) fn member_given(&mut self, given: members::Given<'_, 'a>, want: Option<Ty>) -> Ty {
+        match (given.value(), given.function()) {
+            (Some(value), _) => self.expr(value, want),
+            (None, Some(function)) => {
+                let returned = std::mem::replace(&mut self.own_literal, Keep::No).returned();
+                self.const_literal = false;
+                let ty = self.function_expression(function, want, returned);
+                self.made_for(ty, want)
+            }
+            (None, None) => Ty::ERROR,
+        }
+    }
+
     /// `ty`, what an expression gives, where `want` is what it is written
     /// for: a generic function that is not called is made what is wanted.
     fn made_for(&mut self, ty: Ty, want: Option<Ty>) -> Ty {
@@ -6225,15 +6240,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.specialize(f, &with)
     }
 
+    fn function_expression(
+        &mut self,
+        function: &Function<'a>,
+        want: Option<Ty>,
+        returned: Keep,
+    ) -> Ty {
+        self.nested += 1;
+        self.next_fn.keep = returned;
+        let ty = self.function(function, want);
+        self.nested -= 1;
+        ty
+    }
+
     fn expr_of(&mut self, e: &Expression<'a>, want: Option<Ty>) -> Ty {
         let keep = std::mem::replace(&mut self.own_literal, Keep::No);
         let own = keep != Keep::No;
-        // How a function reads what it returns: `satisfies` says nothing of
-        // that.
-        let returned = match keep {
-            Keep::Infer | Keep::Hint => keep,
-            Keep::No | Keep::Satisfies => Keep::No,
-        };
+        let returned = keep.returned();
         let constant = std::mem::take(&mut self.const_literal);
         // `[1] as const` is a tuple too: tsc's `readonly [1]`.
         let array = match e {
@@ -6277,7 +6300,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Ty::ERROR
             }
             Expression::NumericLiteral(n) => self.arena.num(n.value),
-            Expression::StringLiteral(s) => self.arena.str(s.value.as_str()),
+            Expression::StringLiteral(s) => self.arena.str(&s.value.exact()),
             Expression::TemplateLiteral(t) => {
                 let holes: Vec<Hole> = t
                     .expressions
@@ -6317,12 +6340,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             })
                         })
                     });
-                let texts: Option<Vec<&str>> = t
-                    .quasis
-                    .iter()
-                    .map(|quasi| quasi.value.cooked.as_ref().map(|text| text.as_str()))
-                    .collect();
-                match texts {
+                match cooked(&t.quasis) {
                     // One tsc works out is the string it makes.
                     Some(_) if templated && let Some(value) = self.constant(e) => {
                         self.arena.str(&value.text())
@@ -6527,66 +6545,70 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let mut untyped = false;
                 for (at, property) in object.properties.iter().enumerate() {
                     let (first, bracketed) = self.key_written(&mut twice, property);
-                    let property = match property {
-                        ObjectPropertyKind::ObjectProperty(property) => property,
-                        ObjectPropertyKind::SpreadProperty(from) => {
-                            untyped |= !self.spread_into(&mut makings, &mut written, from);
-                            continue;
-                        }
+                    if let ObjectPropertyKind::SpreadProperty(from) = property {
+                        untyped |= !self.spread_into(&mut makings, &mut written, from);
+                    }
+                    let Some(member) = Member::of(property) else {
+                        continue;
                     };
-                    let number;
                     let mut symbol = false;
-                    let numeric = matches!(property.key, PropertyKey::NumericLiteral(_));
-                    let name = match &property.key {
-                        PropertyKey::StaticIdentifier(id) => id.name.as_str(),
-                        PropertyKey::StringLiteral(s) => s.value.as_str(),
+                    let numeric = matches!(
+                        member.key,
+                        PropertyKey::StaticNumericLiteral(_) | PropertyKey::NumericLiteral(_)
+                    );
+                    let name = match member.key {
+                        PropertyKey::StaticIdentifier(id) => Cow::Borrowed(id.name.as_str()),
+                        PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => {
+                            s.value.exact()
+                        }
                         // `{ 0: x }` is the member `"0"`, as JavaScript names it.
-                        PropertyKey::NumericLiteral(n) => {
-                            number = number_key(n.value);
-                            number.as_str()
+                        PropertyKey::StaticNumericLiteral(n) | PropertyKey::NumericLiteral(n) => {
+                            Cow::Owned(number_key(n.value))
                         }
                         PropertyKey::StaticMemberExpression(m)
-                            if property.computed
-                                && let Some(name) = self.symbol_member(&m.object, &m.property) =>
+                            if let Some(name) = self.symbol_member(&m.object, &m.property) =>
                         {
                             let Some((_, field, _)) =
                                 SYMBOLS.iter().find(|(symbol, ..)| *symbol == name)
                             else {
-                                self.expr(&property.value, None);
+                                self.member_given(member.given, None);
                                 self.forbidden(&format!("Symbol.{name}"), SYMBOL_RULE, m.span);
                                 untyped = true;
                                 continue;
                             };
                             symbol = true;
-                            field
+                            Cow::Borrowed(*field)
                         }
                         _ => {
-                            self.expr(&property.value, None);
-                            if property.kind == PropertyKind::Init
+                            self.member_given(member.given, None);
+                            if !member.is_accessor()
                                 && spreads.is_some_and(|last| at < last)
                                 && let Some((name, symbol)) = &bracketed
                             {
-                                written.insert(name, *symbol, (first, property.key.span().start));
+                                written.insert(name, *symbol, (first, member.key.span().start));
                             }
                             // Said once a literal: one says it of them all,
                             // as does a spread already said to have no type.
                             if !std::mem::replace(&mut untyped, true) {
-                                let key = self.text(property.key.span());
+                                let key = self.text(member.key.span());
                                 self.untyped(
                                     key,
                                     "write each member of the object as `name: value`",
-                                    property.key.span(),
+                                    member.key.span(),
                                 );
                             }
                             continue;
                         }
                     };
+                    let name = &*name;
                     let wanted = want.and_then(|want| self.member_want(want, name, symbol));
                     let field_want = wanted.map(|field| field.0);
                     self.own_literal = keep;
                     self.const_literal = constant;
-                    let key = self.key_span(property);
-                    let ty = self.placed(Some(key), |this| this.expr(&property.value, field_want));
+                    let key = self.key_span(&member);
+                    let ty = self.placed(Some(key), |this| {
+                        this.member_given(member.given, field_want)
+                    });
                     // What `satisfies` is given keeps its own type, which
                     // is a literal only where one is wanted (`{ n: 1 }`
                     // satisfying `{ n: number }` has a `number`).
@@ -6600,7 +6622,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         None if constant => ty,
                         None => {
                             let mut written = Vec::new();
-                            self.fresh(&property.value, &mut written);
+                            if let Some(value) = member.given.value() {
+                                self.fresh(value, &mut written);
+                            }
                             self.arena.widen_parts(ty, &written)
                         }
                     };
@@ -6615,7 +6639,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                                 && self.takes_as(field_want, ty, false) =>
                         {
                             let word = self.word(field_want);
-                            self.check_assign(name, field_want, &word, ty, property.value.span());
+                            self.check_assign(name, field_want, &word, ty, member.given.span());
                             field_want
                         }
                         _ => ty,
@@ -6626,7 +6650,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         && self.arena.has_undefined(ty)
                         && !self.arena.has_undefined(wanted)
                     {
-                        self.optional_exact(name, property.value.span());
+                        self.optional_exact(name, member.given.span());
                         optional = true;
                     }
                     let ty = if optional {
@@ -6634,18 +6658,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     } else {
                         ty
                     };
-                    let nested = self.renested(&property.value, ty).then(|| Nested {
-                        name: name.into(),
-                        symbol,
-                        value: &property.value,
-                        read: ty,
-                        beside: Vec::new(),
-                    });
+                    let nested = member
+                        .given
+                        .value()
+                        .filter(|value| self.renested(value, ty))
+                        .map(|value| Nested {
+                            name: name.into(),
+                            symbol,
+                            value,
+                            read: ty,
+                            beside: Vec::new(),
+                        });
                     // An accessor is no member a spread overwrites, as tsc
                     // says it: its getter still runs.
-                    if property.kind == PropertyKind::Init && spreads.is_some_and(|last| at < last)
-                    {
-                        written.insert(name, symbol, (first, property.key.span().start));
+                    if !member.is_accessor() && spreads.is_some_and(|last| at < last) {
+                        written.insert(name, symbol, (first, member.key.span().start));
                     }
                     let field = Field {
                         name: name.into(),
@@ -7187,11 +7214,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 })
             }
             Expression::FunctionExpression(function) => {
-                self.nested += 1;
-                self.next_fn.keep = returned;
-                let ty = self.function(function, want);
-                self.nested -= 1;
-                ty
+                self.function_expression(function, want, returned)
             }
             Expression::TSAsExpression(cast) => {
                 let constant = is_const(&cast.type_annotation);
@@ -7424,18 +7447,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 continue;
             };
             let name = match &property.key {
-                PropertyKey::StaticIdentifier(id) => id.name.as_str(),
-                PropertyKey::StringLiteral(s) => s.value.as_str(),
+                PropertyKey::StaticIdentifier(id) => Cow::Borrowed(id.name.as_str()),
+                PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => {
+                    s.value.exact()
+                }
                 _ => continue,
             };
             let literal = match &property.value {
-                Expression::StringLiteral(s) => self.arena.str(s.value.as_str()),
+                Expression::StringLiteral(s) => self.arena.str(&s.value.exact()),
                 Expression::NumericLiteral(n) => self.arena.num(n.value),
                 Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
                 _ => continue,
             };
             fits.retain(|part| {
-                self.record_field(*part, name)
+                self.record_field(*part, &name)
                     .is_some_and(|(field, _)| self.takes(field, literal))
             });
         }
@@ -7453,28 +7478,28 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             .properties
             .iter()
             .rev()
-            .map(|property| match property {
-                ObjectPropertyKind::ObjectProperty(property) => self
-                    .literal_key(property)
-                    .is_some_and(|key| !later.insert(key)),
-                ObjectPropertyKind::SpreadProperty(_) => false,
+            .map(|property| {
+                Member::of(property)
+                    .and_then(|member| self.literal_key(&member))
+                    .is_some_and(|key| !later.insert(key))
             })
             .collect();
         again.reverse();
         again
     }
 
-    /// The member an object literal's `property` writes, and whether its
-    /// key is a symbol, which `name` then spells.
-    pub(super) fn literal_key(
-        &self,
-        property: &oxc_ast::ast::ObjectProperty<'a>,
-    ) -> Option<(String, bool)> {
-        match &property.key {
+    /// The name an object literal's `member` has, and whether its key is a
+    /// symbol, which the name then spells.
+    pub(super) fn literal_key(&self, member: &Member<'_, 'a>) -> Option<(String, bool)> {
+        match member.key {
             PropertyKey::StaticIdentifier(id) => Some((id.name.to_string(), false)),
-            PropertyKey::StringLiteral(s) => Some((s.value.to_string(), false)),
-            PropertyKey::NumericLiteral(n) => Some((number_key(n.value), false)),
-            PropertyKey::StaticMemberExpression(m) if property.computed => {
+            PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => {
+                Some((s.value.exact().into_owned(), false))
+            }
+            PropertyKey::StaticNumericLiteral(n) | PropertyKey::NumericLiteral(n) => {
+                Some((number_key(n.value), false))
+            }
+            PropertyKey::StaticMemberExpression(m) => {
                 let name = self.symbol_member(&m.object, &m.property)?;
                 SYMBOLS
                     .iter()
@@ -7661,10 +7686,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// member's or an element's own type, which the literal's type has
     /// lost (`[xs, words]` is a `(number[] | string[])[]`).
     fn read_quietly(&mut self, value: &Expression<'a>, want: Ty) -> Ty {
+        self.quietly(|this| this.expr(value, Some(want)))
+    }
+
+    fn quietly(&mut self, read: impl FnOnce(&mut Self) -> Ty) -> Ty {
         self.quiet += 1;
         // What is elaborated within the value is its own, not the spread's.
         let over = std::mem::replace(&mut self.spread_over, false);
-        let ty = self.expr(value, Some(want));
+        let ty = read(self);
         self.spread_over = over;
         self.quiet -= 1;
         ty
@@ -7731,13 +7760,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         for (place, property) in object.properties.iter().enumerate() {
             // A spread's keys are not written here, nor are an accessor's
             // values: tsc says them at the place.
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
+            let Some(member) = Member::of(property).filter(|member| !member.is_accessor()) else {
                 continue;
             };
-            if property.kind != oxc_ast::ast::PropertyKind::Init {
-                continue;
-            }
-            let Some((name, symbol)) = self.literal_key(property) else {
+            let Some((name, symbol)) = self.literal_key(&member) else {
                 continue;
             };
             // What the member reads as: an optional one may be missing,
@@ -7769,15 +7795,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .flatten();
             let got = match whole {
                 Some((ty, _)) => ty,
-                None => self.read_quietly(&property.value, want),
+                None => self.quietly(|this| this.member_given(member.given, Some(want))),
             };
             if !self.refuses(want, got) {
                 continue;
             }
             said_any = true;
             // A computed key is said with its brackets, as tsc says it.
-            let at = self.key_span(property);
-            let mut value = (!property.method && !property.shorthand).then_some(&property.value);
+            let at = self.key_span(&member);
+            let mut value = member.given.value().filter(|_| !member.shorthand);
             let said = said.member(&name);
             let was = std::mem::replace(&mut self.spread_over, whole.is_some());
             // A literal that goes there itself, whatever is written over
@@ -7924,17 +7950,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if fits.len() < 2 {
             return want;
         }
-        for property in &object.properties {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
+        for member in members(object) {
+            let Some((name, symbol)) = self.literal_key(&member) else {
                 continue;
             };
-            let Some((name, symbol)) = self.literal_key(property) else {
-                continue;
-            };
-            let literal = match &property.value {
-                Expression::StringLiteral(s) => self.arena.str(s.value.as_str()),
-                Expression::NumericLiteral(n) => self.arena.num(n.value),
-                Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
+            let literal = match member.given.value() {
+                Some(Expression::StringLiteral(s)) => self.arena.str(&s.value.exact()),
+                Some(Expression::NumericLiteral(n)) => self.arena.num(n.value),
+                Some(Expression::BooleanLiteral(b)) => self.arena.boolean(b.value),
                 _ => continue,
             };
             let fields: Option<Vec<Ty>> = fits
@@ -8004,15 +8027,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // says in place of a key the type does not name: the place says it.
         let again = self.written_again(object);
         for (at, property) in object.properties.iter().enumerate() {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
+            let Some(member) = Member::of(property) else {
                 continue;
             };
-            let Some((name, symbol)) = self.literal_key(property) else {
+            let Some((name, symbol)) = self.literal_key(&member) else {
                 continue;
             };
             // The object has the last of a member written twice, and a
             // spread's where one after it always writes it.
-            if again[at] || self.is_overwritten(property) {
+            if again[at] || self.is_overwritten(&member) {
                 continue;
             }
             let values: Vec<Ty> = candidates
@@ -8029,10 +8052,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // What the object is given has its literals widened where no
             // one object type was wanted (`kind: string`); a literal
             // written is its own literal, as tsc keeps it there.
-            let own = match &property.value {
-                Expression::StringLiteral(_)
-                | Expression::NumericLiteral(_)
-                | Expression::BooleanLiteral(_) => self.expr(&property.value, Some(value)),
+            let own = match member.given.value() {
+                Some(
+                    literal @ (Expression::StringLiteral(_)
+                    | Expression::NumericLiteral(_)
+                    | Expression::BooleanLiteral(_)),
+                ) => self.expr(literal, Some(value)),
                 _ => self.given_at(given, &name, symbol),
             };
             if !self.takes_as(value, own, false) && !self.meets_some(value, own) {
@@ -8046,16 +8071,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut last_said: HashMap<(String, bool), bool> = HashMap::new();
         for property in object.properties.iter().rev() {
             // A spread's keys are not written here, and tsc lets them by.
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
+            let Some(member) = Member::of(property) else {
                 continue;
             };
-            let Some(key) = self.literal_key(property) else {
+            let Some(key) = self.literal_key(&member) else {
                 continue;
             };
             let last = last_said.get(&key).copied();
-            let looked_at = last.unwrap_or_else(|| !self.is_overwritten(property));
+            let looked_at = last.unwrap_or_else(|| !self.is_overwritten(&member));
             let mut found = false;
-            if looked_at {
+            // What a method returns is held to its place as any function's
+            // is, not by what it writes too many.
+            if looked_at && let Some(written) = member.given.value() {
                 let (name, symbol) = &key;
                 let values: Vec<Ty> = candidates
                     .iter()
@@ -8067,7 +8094,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 if !values.is_empty() {
                     let value = self.arena.union(values);
                     let given = self.given_at(given, name, *symbol);
-                    found = self.excess(&property.value, value, given, &said.member(name));
+                    found = self.excess(written, value, given, &said.member(name));
                 }
             }
             if last.is_none() {
@@ -8082,14 +8109,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if self.open.contains(&(self.module, object.span.start)) {
             return false;
         }
-        for property in &object.properties {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
+        for member in members(object) {
+            let Some((name, symbol)) = self.literal_key(&member) else {
                 continue;
             };
-            let Some((name, symbol)) = self.literal_key(property) else {
-                continue;
-            };
-            if self.is_overwritten(property) {
+            if self.is_overwritten(&member) {
                 continue;
             }
             // DECISION: a string index signature knows a symbol's key too:
@@ -8106,7 +8130,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             if !known {
                 let word = format!("`{}`", self.arena.display(target, &|o| self.obj_name(o)));
                 let message = format!("{} {word}, which has no `{name}`", said.subject());
-                self.report(Code::TsAssignType, message, property.key.span());
+                self.report(Code::TsAssignType, message, member.key.span());
                 return true;
             }
         }
@@ -8115,8 +8139,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// Whether a spread after the member always writes it again, which is
     /// then all that is said of it.
-    fn is_overwritten(&self, property: &oxc_ast::ast::ObjectProperty<'a>) -> bool {
-        let at = (self.module, property.key.span().start);
+    fn is_overwritten(&self, member: &Member<'_, 'a>) -> bool {
+        let at = (self.module, member.key.span().start);
         self.overwritten.contains(&at)
     }
 
@@ -8264,16 +8288,17 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let again = self.written_again(object);
         let mut members = Vec::new();
         for (at, property) in object.properties.iter().enumerate() {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
-                return None;
-            };
-            let key = self.literal_key(property)?;
+            let member = Member::of(property)?;
+            let key = self.literal_key(&member)?;
             let Some(field) = self.arena.position(read, &key.0, key.1) else {
                 continue;
             };
             // A key written again is the later one's.
-            if !again[at] && self.renested(&property.value, fields[field].ty) {
-                members.push((field, key, &property.value));
+            if !again[at]
+                && let Some(value) = member.given.value()
+                && self.renested(value, fields[field].ty)
+            {
+                members.push((field, key, value));
             }
         }
         'parts: for part in self.arena.parts(want).to_vec() {
@@ -9778,7 +9803,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             AssignmentTarget::ArrayAssignmentTarget(array) => {
                 self.no_iterator("`[…]`", given, false, array.span);
                 for (at, element) in array.elements.iter().enumerate() {
-                    let Some(element) = element else {
+                    let Some(element) = element.as_assignment_target_maybe_default() else {
                         continue;
                     };
                     let defaulted = matches!(
@@ -10025,6 +10050,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             AssignmentTarget::ArrayAssignmentTarget(array) => {
                 let mut elems = Vec::with_capacity(array.elements.len() + 1);
                 for element in &array.elements {
+                    let element = element.as_assignment_target_maybe_default();
                     let place = match element {
                         Some(AssignmentTargetMaybeDefault::AssignmentTargetWithDefault(_)) => {
                             Slot::Optional
@@ -10066,11 +10092,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             (it.binding.name.to_string(), ty)
                         }
                         AssignmentTargetProperty::AssignmentTargetPropertyProperty(it) => {
-                            let Some(name) = it.name.static_name() else {
+                            let Some(name) = key_name(&it.name) else {
                                 continue;
                             };
-                            let name = name.into_owned();
-                            (name, self.part_want(&it.binding))
+                            (name.into_owned(), self.part_want(&it.binding))
                         }
                     };
                     // A member taken twice goes into two targets, and
@@ -10576,7 +10601,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         Some(match e.without_parentheses() {
             Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
             Expression::NumericLiteral(n) => self.arena.num(n.value),
-            Expression::StringLiteral(s) => self.arena.str(s.value.as_str()),
+            Expression::StringLiteral(s) => self.arena.str(&s.value.exact()),
             _ => return None,
         })
     }
@@ -10878,7 +10903,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
             }
             BindingPattern::ArrayPattern(array) => {
-                for element in array.elements.iter().flatten() {
+                for element in array.elements.iter().filter_map(|e| e.as_binding_pattern()) {
                     self.bind_dead(element);
                 }
                 if let Some(rest) = &array.rest {
@@ -10923,7 +10948,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             BindingPattern::ArrayPattern(array) => {
                 self.no_iterator("`[…]`", ty, false, array.span);
                 for (at, element) in array.elements.iter().enumerate() {
-                    let Some(element) = element else {
+                    let Some(element) = element.as_binding_pattern() else {
                         continue;
                     };
                     let defaulted = matches!(element, BindingPattern::AssignmentPattern(_));
@@ -11168,16 +11193,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// hole or other unary operator gives no literal.
     pub(super) fn fresh(&mut self, e: &Expression<'a>, written: &mut Vec<Ty>) {
         match e.without_parentheses() {
-            Expression::StringLiteral(s) => written.push(self.arena.str(s.value.as_str())),
+            Expression::StringLiteral(s) => written.push(self.arena.str(&s.value.exact())),
             // A template of no hole is the string it writes, fresh as a
             // string literal is: tsc widens `let s = `a``.
             Expression::TemplateLiteral(t) if t.expressions.is_empty() => {
-                if let Some(text) = t
-                    .quasis
-                    .first()
-                    .and_then(|quasi| quasi.value.cooked.as_ref())
-                {
-                    written.push(self.arena.str(text.as_str()));
+                if let Some(text) = t.quasis.first().and_then(|quasi| quasi.value.cooked) {
+                    written.push(self.arena.str(&text.exact()));
                 }
             }
             Expression::NumericLiteral(n) => written.push(self.arena.num(n.value)),
@@ -11487,12 +11508,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         hole => Hole::Of(self.annot(hole), hole.span()),
                     });
                 }
-                let texts: Option<Vec<&str>> = template
-                    .quasis
-                    .iter()
-                    .map(|quasi| quasi.value.cooked.as_ref().map(|text| text.as_str()))
-                    .collect();
-                match texts {
+                match cooked(&template.quasis) {
                     Some(texts) => self.templated(&texts, holes, false, template.span),
                     None => Ty::ERROR,
                 }
@@ -11549,18 +11565,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             TSType::TSLiteralType(literal) => match &literal.literal {
                 TSLiteral::BooleanLiteral(b) => self.arena.boolean(b.value),
                 TSLiteral::NumericLiteral(n) => self.arena.num(n.value),
-                TSLiteral::StringLiteral(s) => self.arena.str(s.value.as_str()),
-                TSLiteral::TemplateLiteral(template) => {
-                    let texts: Option<Vec<&str>> = template
-                        .quasis
-                        .iter()
-                        .map(|quasi| quasi.value.cooked.as_ref().map(|text| text.as_str()))
-                        .collect();
-                    match texts {
-                        Some(texts) => self.templated(&texts, Vec::new(), false, template.span),
-                        None => Ty::ERROR,
-                    }
-                }
+                TSLiteral::StringLiteral(s) => self.arena.str(&s.value.exact()),
+                TSLiteral::TemplateLiteral(template) => match cooked(&template.quasis) {
+                    Some(texts) => self.templated(&texts, Vec::new(), false, template.span),
+                    None => Ty::ERROR,
+                },
                 TSLiteral::UnaryExpression(unary) => match &unary.argument {
                     Expression::NumericLiteral(n)
                         if unary.operator == UnaryOperator::UnaryNegation =>
@@ -12503,14 +12512,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let mut fields = fields.to_vec();
         let mut nested = false;
         for property in &object.properties {
-            let ObjectPropertyKind::ObjectProperty(property) = property else {
-                return None;
-            };
-            let (name, symbol) = self.literal_key(property)?;
+            let member = Member::of(property)?;
+            let (name, symbol) = self.literal_key(&member)?;
             let Some(at) = self.arena.position(ty, &name, symbol) else {
                 continue;
             };
-            if let Some(nest) = self.nest_of(&property.value, fields[at].ty) {
+            if let Some(value) = member.given.value()
+                && let Some(nest) = self.nest_of(value, fields[at].ty)
+            {
                 fields[at].ty = nest;
                 nested = true;
             }
@@ -13244,9 +13253,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `never` makes the template `never`, however many patterns the holes
     /// before it make. A type of more than `MOST_PATTERNS` patterns is said
     /// at `span`, as tsc's TS2590; a value's is a string.
-    fn templated(&mut self, texts: &[&str], holes: Vec<Hole>, lenient: bool, span: Span) -> Ty {
+    fn templated(
+        &mut self,
+        texts: &[Cow<'a, str>],
+        holes: Vec<Hole>,
+        lenient: bool,
+        span: Span,
+    ) -> Ty {
         let written = |text: &str| vec![vec![Piece::Text(text.into())]];
-        let mut parts: Vec<Vec<Vec<Piece>>> = vec![written(texts[0])];
+        let mut parts: Vec<Vec<Vec<Piece>>> = vec![written(&texts[0])];
         // tsc says each hole that does not fit, so one does not stop the rest.
         let mut unfit = false;
         for (hole, text) in holes.into_iter().zip(&texts[1..]) {
@@ -13555,6 +13570,15 @@ fn written_in_place(e: &Expression<'_>) -> Option<bool> {
         }
         _ => None,
     }
+}
+
+/// The texts a template writes between its holes, each as it reads: `None`
+/// where one is written as no string can be, `\u{`, which only a tag reads.
+fn cooked<'a>(quasis: &[TemplateElement<'a>]) -> Option<Vec<Cow<'a, str>>> {
+    quasis
+        .iter()
+        .map(|quasi| Some(quasi.value.cooked?.exact()))
+        .collect()
 }
 
 /// Whether an object or array literal has an `[]` within it, in place.

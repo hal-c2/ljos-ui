@@ -13,14 +13,16 @@
 
 use std::borrow::Cow;
 
+use ljos_syntax::key_name;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    ArrowFunctionExpression, BinaryOperator, Declaration, Expression, ObjectExpression,
-    ObjectPropertyKind, Statement, TSType, UnaryOperator,
+    ArrowFunctionExpression, BinaryOperator, Declaration, Expression, Function, ObjectExpression,
+    Statement, TSType, UnaryOperator,
 };
 use oxc_parser::Parser;
 use oxc_span::GetSpan;
 
+use crate::members::Given;
 use crate::script::module;
 
 /// The name every module has for making a Controller.
@@ -132,21 +134,18 @@ fn declares_maker(body: &[Statement<'_>]) -> bool {
 }
 
 /// The members of the spec: each key, and what it is given.
-pub(crate) fn members<'b, 'a>(
+fn members<'b, 'a>(
     spec: &'b ObjectExpression<'a>,
-) -> impl Iterator<Item = (Cow<'a, str>, &'b Expression<'a>)> {
-    spec.properties.iter().filter_map(|p| match p {
-        ObjectPropertyKind::ObjectProperty(p) if !p.computed => {
-            Some((p.key.static_name()?, &p.value))
-        }
-        _ => None,
-    })
+) -> impl Iterator<Item = (Cow<'a, str>, Given<'b, 'a>)> {
+    crate::members::members(spec)
+        .filter(|member| !member.key.is_computed())
+        .filter_map(|member| Some((key_name(member.key)?, member.given)))
 }
 
 /// The text of the file of the Controller `name` the module `script` (the
 /// module's file name) exports.
 fn file(script: &str, name: &str, spec: &ObjectExpression<'_>, source: &str) -> String {
-    let at = |e: &Expression<'_>| {
+    let at = |e: Given<'_, '_>| {
         let span = e.span();
         &source[span.start as usize..span.end as usize]
     };
@@ -164,7 +163,7 @@ fn file(script: &str, name: &str, spec: &ObjectExpression<'_>, source: &str) -> 
     for (key, value) in members(spec) {
         match &*key {
             "properties" => {
-                let Expression::ObjectExpression(properties) = value.without_parentheses() else {
+                let Some(Expression::ObjectExpression(properties)) = written(value) else {
                     continue;
                 };
                 for (property, value) in members(properties) {
@@ -178,7 +177,7 @@ fn file(script: &str, name: &str, spec: &ObjectExpression<'_>, source: &str) -> 
                 }
             }
             "bindings" => {
-                let Expression::ObjectExpression(bindings) = value.without_parentheses() else {
+                let Some(Expression::ObjectExpression(bindings)) = written(value) else {
                     continue;
                 };
                 for (binding, value) in members(bindings) {
@@ -215,9 +214,14 @@ fn file(script: &str, name: &str, spec: &ObjectExpression<'_>, source: &str) -> 
     lines.join("\n")
 }
 
+/// What a member is given, where that is an expression.
+fn written<'b, 'a>(given: Given<'b, 'a>) -> Option<&'b Expression<'a>> {
+    given.value().map(Expression::without_parentheses)
+}
+
 /// The QML type of a property given a literal, written as it is.
-fn literal(value: &Expression<'_>) -> Option<&'static str> {
-    match value.without_parentheses() {
+fn literal(value: Given<'_, '_>) -> Option<&'static str> {
+    match written(value)? {
         Expression::NumericLiteral(_) => Some("real"),
         Expression::StringLiteral(_) => Some("string"),
         Expression::BooleanLiteral(_) => Some("bool"),
@@ -236,15 +240,18 @@ fn literal(value: &Expression<'_>) -> Option<&'static str> {
 // DECISION: a binding's type is read from its written return type or the
 // shape of the expression an arrow returns; the checker infers it fully,
 // and the file only needs a property type the runtime converts to.
-fn returned(value: &Expression<'_>) -> &'static str {
-    let arrow: &ArrowFunctionExpression<'_> = match value.without_parentheses() {
-        Expression::ArrowFunctionExpression(arrow) => arrow,
-        Expression::FunctionExpression(f) => {
-            return f
-                .return_type
-                .as_ref()
-                .map_or("var", |t| annotated(&t.type_annotation));
-        }
+fn returned(value: Given<'_, '_>) -> &'static str {
+    let function = |f: &Function<'_>| {
+        f.return_type
+            .as_ref()
+            .map_or("var", |t| annotated(&t.type_annotation))
+    };
+    if let Some(f) = value.function() {
+        return function(f);
+    }
+    let arrow: &ArrowFunctionExpression<'_> = match written(value) {
+        Some(Expression::ArrowFunctionExpression(arrow)) => arrow,
+        Some(Expression::FunctionExpression(f)) => return function(f),
         _ => return "var",
     };
     if let Some(t) = &arrow.return_type {

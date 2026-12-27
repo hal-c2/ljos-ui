@@ -70,7 +70,7 @@ fn emit(source: &str) -> Result<String, Vec<(Span, String)>> {
     let allocator = Allocator::default();
     let text = desugared.text.as_str();
     let parsed = Parser::new(&allocator, text, SourceType::ts().with_module(true)).parse();
-    if parsed.panicked || !parsed.diagnostics.is_empty() {
+    if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         return Err(Vec::new());
     }
     let declared = IsolatedDeclarations::new(&allocator, IsolatedDeclarationsOptions::default())

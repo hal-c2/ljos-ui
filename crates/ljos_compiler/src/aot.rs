@@ -11,12 +11,13 @@
 
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, ScriptModule, Stmt, UnaryOp};
 use ljos_ir::{CompiledFile, Script};
+use ljos_syntax::JSStr;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
     BindingPattern, ChainElement, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
-    ObjectPropertyKind, PropertyKey, PropertyKind, SimpleAssignmentTarget, Statement,
-    TemplateLiteral, VariableDeclarationKind,
+    Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement, TemplateLiteral,
+    VariableDeclarationKind,
 };
 use oxc_parser::Parser;
 use oxc_span::SourceType;
@@ -24,6 +25,7 @@ use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
 
+use crate::members::{Given, Member};
 use crate::tier1::{self, Reason};
 
 /// Files written as Rust a device reads in place, beside the code
@@ -169,16 +171,18 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                     return Err(wrapper());
                 };
                 for p in &object.properties {
-                    let ObjectPropertyKind::ObjectProperty(p) = p else {
+                    let Some(Member {
+                        key,
+                        given: Given::Getter(getter),
+                        ..
+                    }) = Member::of(p)
+                    else {
                         return Err(wrapper());
                     };
-                    let name = p.key.static_name().ok_or_else(wrapper)?;
-                    if p.kind != PropertyKind::Get {
-                        return Err(wrapper());
-                    }
+                    let name = ljos_syntax::key_name(key).ok_or_else(wrapper)?;
                     // `export { a as b }` is `get b() { return a; }`: a name
                     // exported as another is not one the code has under it.
-                    if returned_name(&p.value).as_deref() != Some(&*name) {
+                    if returned_name(getter).as_deref() != Some(&*name) {
                         return Err(refused(
                             "script export",
                             format!("`{name}`, exported under a name it is not declared as"),
@@ -201,11 +205,8 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
 }
 
 /// The name a getter returns, when its body is `return name;` alone.
-fn returned_name(getter: &Expression<'_>) -> Option<String> {
-    let Expression::FunctionExpression(f) = getter else {
-        return None;
-    };
-    let [Statement::ReturnStatement(r)] = &f.body.as_ref()?.statements[..] else {
+fn returned_name(getter: &Function<'_>) -> Option<String> {
+    let [Statement::ReturnStatement(r)] = &getter.body.as_ref()?.statements[..] else {
         return None;
     };
     match r.argument.as_ref()?.without_parentheses() {
@@ -501,18 +502,20 @@ fn call_expr(it: &oxc_ast::ast::CallExpression<'_>) -> Result<Expr, Refused> {
     })
 }
 
+/// A string of the script as Rust's, which has no half of a surrogate pair.
+fn unicode(s: JSStr<'_>) -> Result<String, Refused> {
+    s.as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| refused("literal", "a string that is not Unicode"))
+}
+
 fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
     Ok(match e {
         Expression::ParenthesizedExpression(it) => expr(&it.expression)?,
         Expression::BooleanLiteral(it) => Expr::Bool(it.value),
         Expression::NullLiteral(_) => Expr::Null,
         Expression::NumericLiteral(it) => Expr::Number(it.value),
-        Expression::StringLiteral(it) => {
-            if it.lone_surrogates {
-                return Err(refused("literal", "a string that is not Unicode"));
-            }
-            Expr::String(it.value.to_string())
-        }
+        Expression::StringLiteral(it) => Expr::String(unicode(it.value)?),
         Expression::TemplateLiteral(it) => template(it)?,
         Expression::Identifier(it) => match it.name.as_str() {
             "undefined" => Expr::Undefined,
@@ -654,15 +657,18 @@ fn expr(e: &Expression<'_>) -> Result<Expr, Refused> {
         Expression::ObjectExpression(it) => {
             let mut fields: Vec<(String, Expr)> = Vec::with_capacity(it.properties.len());
             for p in &it.properties {
-                let ObjectPropertyKind::ObjectProperty(p) = p else {
-                    return Err(refused("object literal", "spread"));
+                let p = match p {
+                    ObjectPropertyKind::ObjectProperty(p) if !p.key.is_computed() => p,
+                    ObjectPropertyKind::SpreadProperty(_) => {
+                        return Err(refused("object literal", "spread"));
+                    }
+                    _ => return Err(refused("object literal", "a method or a computed key")),
                 };
-                if p.kind != PropertyKind::Init || p.method || p.computed {
-                    return Err(refused("object literal", "a method or a computed key"));
-                }
                 let key = match &p.key {
                     PropertyKey::StaticIdentifier(id) => id.name.to_string(),
-                    PropertyKey::StringLiteral(s) if !s.lone_surrogates => s.value.to_string(),
+                    PropertyKey::StaticStringLiteral(s) if !s.value.has_lone_surrogate() => {
+                        unicode(s.value)?
+                    }
                     _ => return Err(refused("object literal", "a key that is not a name")),
                 };
                 // A key written twice keeps its first place and its last
@@ -693,9 +699,8 @@ fn template(it: &TemplateLiteral<'_>) -> Result<Expr, Refused> {
         let cooked = it.quasis[i]
             .value
             .cooked
-            .as_ref()
             .ok_or_else(|| refused("literal", "a template with an invalid escape"))?;
-        Ok(Expr::String(cooked.to_string()))
+        Ok(Expr::String(unicode(cooked)?))
     };
     let mut out = text(0)?;
     for (i, e) in it.expressions.iter().enumerate() {

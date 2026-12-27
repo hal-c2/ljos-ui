@@ -295,7 +295,7 @@ Feature: Formatting QML from the command line
       When the author runs "ljos fmt app/Broken.lts"
       Then the command prints:
         """text
-        app/Broken.lts:2:1: error: Expected `)` but found `EOF`
+        app/Broken.lts:2:1: error: Unexpected token
         1 files, 0 formatted, 1 not parsed
         """
       And the command exits with status 2

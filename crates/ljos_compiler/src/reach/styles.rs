@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 
 use ljos_ir::Literal;
+use ljos_syntax::JsText as _;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::Expression;
 use oxc_parser::Parser;
@@ -412,7 +413,7 @@ fn written(expression: &Expression<'_>, out: &mut Vec<Value>) -> bool {
     match expression {
         Expression::NumericLiteral(number) => out.push(Value::Number(number.value)),
         Expression::BooleanLiteral(b) => out.push(Value::Bool(b.value)),
-        Expression::StringLiteral(text) => out.push(Value::Text(text.value.to_string())),
+        Expression::StringLiteral(text) => out.push(Value::Text(text.value.text().into_owned())),
         Expression::UnaryExpression(unary) if unary.operator == UnaryOperator::UnaryNegation => {
             let mut inner = Vec::new();
             if !written(&unary.argument, &mut inner) {

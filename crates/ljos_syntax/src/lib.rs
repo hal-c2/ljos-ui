@@ -103,11 +103,13 @@ mod imports;
 mod literals;
 mod pragmas;
 mod sugar;
+mod text;
 
 pub use globals::JS_GLOBALS;
 pub use literals::multiline_literals;
 pub use pragmas::{pragma_says, pragma_sets, translator};
 pub use sugar::{Desugared, Lowered, SpanMap, desugar, parse_lowered, parse_lowered_as};
+pub use text::{JSStr, JsText, key_name};
 
 /// What [`parse`] gives back.
 #[derive(Debug)]
@@ -188,7 +190,7 @@ pub fn parse_alone<'a>(allocator: &'a Allocator, text: &str) -> Option<Alone<'a>
 fn parse_alone_in<'a>(allocator: &'a Allocator, head: &str, text: &str) -> Option<Alone<'a>> {
     let source = allocator.alloc_str(&format!("{head}{text}\n}}"));
     let parsed = Parser::new(allocator, source, SourceType::ts()).parse_qml_script();
-    if parsed.panicked || !parsed.diagnostics.is_empty() {
+    if parsed.fatal_error || !parsed.diagnostics.is_empty() {
         return None;
     }
     let program: &js::Program<'_> = allocator.alloc(parsed.program);

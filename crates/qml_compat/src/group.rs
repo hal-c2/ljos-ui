@@ -453,9 +453,7 @@ impl<'f, 's> Walk<'f, 's> {
             })
         };
         let string = |name: &str| match binding(name) {
-            Some(LjosBindingValue::Expression(Expression::StringLiteral(s))) => {
-                Some(s.value.as_str())
-            }
+            Some(LjosBindingValue::Expression(Expression::StringLiteral(s))) => s.value.as_str(),
             _ => None,
         };
         let mut found: Vec<(&'f str, String)> = Vec::new();
@@ -632,9 +630,7 @@ impl<'f, 's> Walk<'f, 's> {
             let property = bindings()
                 .find(|b| b.name.as_simple() == Some("property"))
                 .and_then(|b| match &b.value {
-                    LjosBindingValue::Expression(Expression::StringLiteral(s)) => {
-                        Some(s.value.as_str())
-                    }
+                    LjosBindingValue::Expression(Expression::StringLiteral(s)) => s.value.as_str(),
                     _ => None,
                 });
             if let (Some(ty), Some(name)) = (target, property) {
@@ -758,8 +754,10 @@ impl Strings<'_, '_> {
 
 impl<'a> Visit<'a> for Strings<'_, '_> {
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
-        if it.value.ends_with(".qml") {
-            self.found.files.push(it.value.to_string());
+        if let Some(path) = it.value.as_str()
+            && path.ends_with(".qml")
+        {
+            self.found.files.push(path.to_owned());
         }
         // `q["createQmlObject"](…)`.
         if it.value == "createQmlObject" {

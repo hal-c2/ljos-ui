@@ -9,8 +9,8 @@
 # will likely look very different (and much more reasonable).
 # See Cargo.toml.orig for the original contents.
 
-# Ljós's copy of rquickjs-core 0.14.0 (see ../QUICKJS.md), there only to
-# reach the forked rquickjs-sys by path. Changed from the published
+# Ljós's copy of rquickjs-core 0.14.0 (see ../QUICKJS.md), which
+# reaches the forked rquickjs-sys by path. Changed from the published
 # manifest: the package name, `description`, `publish` and the path of
 # rquickjs-sys. The library keeps its name, `rquickjs_core`.
 

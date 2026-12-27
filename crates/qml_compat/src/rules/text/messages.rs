@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use ljos_edit::Change;
+use ljos_syntax::JsText as _;
 use oxc_ast::ast::{Argument, CallExpression, Expression};
 use oxc_span::GetSpan;
 
@@ -875,12 +876,12 @@ fn range(span: oxc_span::Span) -> Range<usize> {
 /// template without values.
 fn literal(argument: &Argument<'_>) -> Option<String> {
     match argument.as_expression()?.without_parentheses() {
-        Expression::StringLiteral(s) => Some(s.value.to_string()),
+        Expression::StringLiteral(s) => Some(s.value.text().into_owned()),
         Expression::TemplateLiteral(t) if t.expressions.is_empty() => t
             .quasis
             .first()
-            .and_then(|q| q.value.cooked.as_ref())
-            .map(|c| c.to_string()),
+            .and_then(|q| q.value.cooked)
+            .map(|c| c.text().into_owned()),
         _ => None,
     }
 }

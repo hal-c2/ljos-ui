@@ -23,7 +23,7 @@ use ljos_front::{
     types::{Kind as QKind, Types},
 };
 use ljos_syntax::{
-    GetSpan, Span,
+    GetSpan, JsText as _, Span,
     ast::{LjosBindingValue, LjosDocument, LjosMember, LjosObject},
     js::{
         Argument, BindingPattern, CallExpression, Declaration, Expression, FormalParameter,
@@ -323,7 +323,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         let (path, span) = match value {
             LjosBindingValue::Expression(Expression::StringLiteral(text)) => {
-                (text.value.as_str(), text.span)
+                (text.value.path(), text.span)
             }
             LjosBindingValue::Expression(expression) => {
                 self.report(
@@ -622,7 +622,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             );
             return true;
         };
-        let path = literal.value.as_str();
+        let path = literal.value.path();
         let span = literal.span;
         let key = self.c.project.front().import_dir(self.c.key, path);
         let module = (relative(path) && erase::is_module(path))

@@ -44,7 +44,7 @@ pub fn script(source: &str) -> Option<Code<'_>> {
     let (parsed, _) = Parser::new(&allocator, source, source_type)
         .with_config(TokensParserConfig)
         .parse_with_sugar();
-    (!parsed.panicked && parsed.diagnostics.is_empty()).then(|| code(source, &parsed.tokens))
+    (!parsed.fatal_error && parsed.diagnostics.is_empty()).then(|| code(source, &parsed.tokens))
 }
 
 fn code<'s>(source: &'s str, tokens: &[Token]) -> Code<'s> {

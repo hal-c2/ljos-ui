@@ -6,7 +6,7 @@
 
 use ljos_front::TypeOracle;
 use ljos_syntax::{
-    Span,
+    JsText as _, Span,
     js::{
         ArrayExpressionElement, AssignmentPattern, Expression, ObjectExpression,
         ObjectPropertyKind, PropertyKey,
@@ -16,6 +16,7 @@ use ljos_syntax::{
 use super::ty::{Field, Indexed, Kind, Ty, is_number_name, number_key};
 use super::{Binding, Checker};
 use crate::Code;
+use crate::members::Member;
 
 /// Where the value a pattern takes apart comes from.
 #[derive(Clone, Default)]
@@ -161,19 +162,23 @@ impl<'e, 'a> Source<'e, 'a> {
 fn written_name(key: &PropertyKey<'_>) -> Option<String> {
     match key {
         PropertyKey::StaticIdentifier(id) => Some(id.name.to_string()),
-        PropertyKey::StringLiteral(s) => Some(s.value.to_string()),
-        PropertyKey::NumericLiteral(n) => Some(number_key(n.value)),
+        PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => {
+            Some(s.value.exact().into_owned())
+        }
+        PropertyKey::StaticNumericLiteral(n) | PropertyKey::NumericLiteral(n) => {
+            Some(number_key(n.value))
+        }
         _ => None,
     }
 }
 
 /// The names of the members `object` writes, None where it has others.
 fn written_names(object: &ObjectExpression<'_>) -> Option<Vec<String>> {
-    let names = object.properties.iter().map(|property| match property {
-        ObjectPropertyKind::ObjectProperty(property) => written_name(&property.key),
-        ObjectPropertyKind::SpreadProperty(_) => None,
-    });
-    names.collect()
+    object
+        .properties
+        .iter()
+        .map(|property| written_name(Member::of(property)?.key))
+        .collect()
 }
 
 /// The key of a pattern's name, as the value is read by it.

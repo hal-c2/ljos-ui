@@ -16,7 +16,7 @@ use ljos_front::{
     types::Types,
 };
 use ljos_syntax::{
-    Allocator, GetSpan, Span,
+    Allocator, GetSpan, JsText as _, Span,
     ast::{LjosDocument, LjosImportSource},
     js::{
         BindingPattern, Class, Declaration, ImportDeclaration, ImportDeclarationSpecifier,
@@ -336,10 +336,10 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
         for statement in &parsed.program.body {
             let (path, at) = match statement {
                 Statement::ImportDeclaration(import) => {
-                    (import.source.value.as_str(), import.source.span)
+                    (import.source.value.path(), import.source.span)
                 }
                 Statement::ExportFromDeclaration(export) => {
-                    (export.source.value.as_str(), export.source.span)
+                    (export.source.value.path(), export.source.span)
                 }
                 _ => continue,
             };
@@ -864,10 +864,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     .iter()
                     .any(|s| s.export_kind != ImportOrExportKind::Type)
             {
-                self.worker_javascript(export.source.value.as_str(), export.source.span);
+                self.worker_javascript(export.source.value.path(), export.source.span);
             }
             if let Statement::ImportDeclaration(import) = statement {
-                let path = import.source.value.as_str();
+                let path = import.source.value.path();
                 // What `@ljos/core` gives is the file's thread's: the
                 // runtime holds it there only (docs/DIALECT.md §4.28).
                 if module.worker && path == erase::CORE_MODULE && imports_values(import) {
@@ -1459,7 +1459,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                     }
                 }
                 Statement::ExportFromDeclaration(export) => {
-                    let path = export.source.value.as_str();
+                    let path = export.source.value.path();
                     let reached = reached(directory, path);
                     if let Some(script) = self.bare_javascript(directory, path, reached.as_deref())
                     {

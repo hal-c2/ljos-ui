@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use ljos_front::TypeOracle;
 use ljos_syntax::{
-    GetSpan, Span,
+    GetSpan, JsText as _, Span,
     js::{Expression, PropertyKey, TSMethodSignatureKind, TSSignature},
 };
 
@@ -95,7 +95,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let body = bodies.read;
         bodies.read += 1;
         for member in members {
-            let (key, computed, span) = match member {
+            let (key, span) = match member {
                 TSSignature::TSIndexSignature(signature) => {
                     if bodies.untyped {
                         continue;
@@ -113,12 +113,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     }
                     continue;
                 }
-                TSSignature::TSPropertySignature(property) => {
-                    (&property.key, property.computed, property.span)
-                }
-                TSSignature::TSMethodSignature(method) => {
-                    (&method.key, method.computed, method.span)
-                }
+                TSSignature::TSPropertySignature(property) => (&property.key, property.span),
+                TSSignature::TSMethodSignature(method) => (&method.key, method.span),
                 _ => {
                     bodies.untyped = true;
                     continue;
@@ -130,7 +126,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 bodies.untyped = true;
                 continue;
             };
-            let key = self.bracketed_key(key.span(), span, computed);
+            let key = self.bracketed_key(key.span(), span, key.is_computed());
             // Of a type let by, only what it writes twice is said.
             let read = !bodies.untyped;
             let (form, ty, optional, readonly) = match member {
@@ -420,7 +416,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// The name the key of a member gives it: `x`, `"x"`, `0`, a well-known
     /// symbol, or a constant's text (`[key]`). None for any other key.
     fn signature_name(&mut self, key: &PropertyKey<'a>) -> Option<Named> {
-        let numeric = matches!(key, PropertyKey::NumericLiteral(_));
+        let numeric = matches!(
+            key,
+            PropertyKey::StaticNumericLiteral(_) | PropertyKey::NumericLiteral(_)
+        );
         let early = |name: Box<str>| Named {
             name,
             symbol: false,
@@ -429,9 +428,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         match key {
             PropertyKey::StaticIdentifier(id) => return Some(early(id.name.as_str().into())),
-            PropertyKey::StringLiteral(s) => return Some(early(s.value.as_str().into())),
+            PropertyKey::StaticStringLiteral(s) | PropertyKey::StringLiteral(s) => {
+                return Some(early(s.value.exact().into()));
+            }
             // `{ 0: number }` is the field `"0"`, as JavaScript names it.
-            PropertyKey::NumericLiteral(n) => return Some(early(number_key(n.value).into())),
+            PropertyKey::StaticNumericLiteral(n) | PropertyKey::NumericLiteral(n) => {
+                return Some(early(number_key(n.value).into()));
+            }
             _ => {}
         }
         if let Some(name) = self.symbol_key(key) {

@@ -22,6 +22,7 @@
 
 use oxc_ast::ast::Expression;
 use oxc_span::{GetSpan, Span};
+use oxc_str::Str;
 
 use super::{Edit, Piece, text};
 use crate::{ParserConfig, ParserImpl, lexer::Kind};
@@ -55,7 +56,9 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
             }
         };
         self.sugar.edits.push(Edit { span, pieces: vec![text(name, span)], keyword: None });
-        Expression::new_identifier(span, self.ident("$topic"), self)
+        // The parser holds a tree to text of the source or the arena.
+        let name = Str::from_str_in("$topic", self).as_str();
+        Expression::new_identifier(span, self.ident(name), self)
     }
 
     /// `head |> body`, at `|>`, after a head that is a short-circuit

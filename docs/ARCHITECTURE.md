@@ -185,7 +185,7 @@ Conventions are copied from qml-solid:
 ```
 ljos-ui/
 ├── Cargo.toml  mise.toml  rust-toolchain via mise
-├── vendor/oxc_parser/          oxc_parser 0.144.0 fork with QML mode            [shared]
+├── vendor/oxc_parser/          oxc_parser 0.164.0 fork with QML mode            [shared]
 │                               (package ljos_oxc_parser, by path: no [patch])
 ├── crates/
 │   ├── ljos_syntax/             re-exports + parse helpers + member-level recovery [shared]
@@ -2329,7 +2329,7 @@ All decided by the user on 2026-10-10, except D17 (2026-12-06). Every decision e
 | Physics | rapier3d 0.36.1 (Apache-2.0), `f32`, only through `ljos_physics` and an app's opt-in `ljos_quick3d_physics` |
 | Shaders | naga 30.0.1 (wgpu's), in `ljos_shader`'s `compile` feature only |
 | Core | slotmap 1.1.1, salsa 0.28.5 (compiler only), postcard |
-| Parser | oxc_parser 0.144.0 fork |
+| Parser | oxc_parser 0.164.0 fork |
 | Async and network | tokio 1.x, tokio-tungstenite 0.30.0, reqwest 0.13.5, rustls-platform-verifier 0.7.1 |
 | Mobile | android-activity 0.6.1 (game-activity), cargo-ndk 4.x, Android API 26+ |
 | Localisation | ICU4X 2.3, quick-xml 0.42 |

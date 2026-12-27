@@ -46,6 +46,8 @@ fn a_component_is_written_down_where_a_script_reads_its_name() {
         "property var a: parent[\"Panel\"]",
         "function a(it) { const { Panel } = it; return Panel }",
         "function a(it) { const { Panel: found } = it; return found }",
+        "function a(it) { const { \"Panel\": found } = it; return found }",
+        "function a(it) { const { [`Panel`]: found } = it; return found }",
         "function a(it) { let Panel; ({ Panel } = it); return Panel }",
         "function a(it) { let found; ({ Panel: found } = it); return found }",
     ] {
@@ -62,6 +64,16 @@ fn a_text_is_a_name_where_a_script_reads_by_a_key() {
         "function a(it) { const { [key]: found } = it; return found }",
     ] {
         assert_eq!(named(&format!("{key}{read}")), ["Panel"], "{read}");
+    }
+    // A key of an object the script makes, whichever way it is written.
+    for made in [
+        "Panel: 1",
+        "\"Panel\": 1",
+        "Panel() {}",
+        "get Panel() { return 1 }",
+    ] {
+        let read = format!("function a(it) {{ for (const k in {{ {made} }}) return it[k] }}");
+        assert_eq!(named(&read), ["Panel"], "{read}");
     }
     for read in ["property var a: key", "property var a: [1, 2][0]"] {
         assert!(named(&format!("{key}{read}")).is_empty(), "{read}");

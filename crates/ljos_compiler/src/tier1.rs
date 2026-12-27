@@ -31,6 +31,7 @@ use ljos_ir::{
     Arg, BinaryOp, Binding, BindingKind, Builtin, CompIdx, CompiledFile, Const, ExprId, InlineArg,
     ObjRef, Op, Reg, Tier1, UnaryOp,
 };
+use ljos_syntax::JsText as _;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
@@ -167,7 +168,7 @@ impl<'p, 'a> Module<'p, 'a> {
                             && let Some(Expression::CallExpression(call)) = &declarator.init
                             && let [Argument::StringLiteral(context)] = &call.arguments[..]
                         {
-                            module.context = Some(context.value.to_string());
+                            module.context = Some(context.value.text().into_owned());
                         }
                     }
                 }
@@ -1305,10 +1306,10 @@ impl<'p, 'a> Gen<'p, 'a> {
             Expression::NullLiteral(_) => self.constant(dst, Const::Null),
             Expression::NumericLiteral(it) => self.number(dst, it.value),
             Expression::StringLiteral(it) => {
-                if it.lone_surrogates {
+                let Some(text) = it.value.as_str() else {
                     return Err(Reason::with("literal", "a string that is not Unicode"));
-                }
-                self.constant(dst, Const::String(it.value.to_string()))
+                };
+                self.constant(dst, Const::String(text.to_owned()))
             }
             Expression::TemplateLiteral(it) => self.template(it, dst),
             Expression::Identifier(it) => self.identifier(&it.name, dst),
@@ -1511,12 +1512,9 @@ impl<'p, 'a> Gen<'p, 'a> {
         }
         let mut parts = Vec::new();
         for (index, quasi) in it.quasis.iter().enumerate() {
-            let Some(text) = &quasi.value.cooked else {
+            let Some(text) = quasi.value.cooked.and_then(|text| text.as_str()) else {
                 return Err(Reason::with("literal", "a string that is not Unicode"));
             };
-            if quasi.lone_surrogates {
-                return Err(Reason::with("literal", "a string that is not Unicode"));
-            }
             if !text.is_empty() {
                 parts.push(Part::Text(text.to_string()));
             }
@@ -2116,10 +2114,7 @@ fn value_at<'p, 'a>(expression: &'p Expression<'a>) -> Option<(&'p Expression<'a
     let [object, Argument::StringLiteral(name)] = &call.arguments[..] else {
         return None;
     };
-    if name.lone_surrogates {
-        return None;
-    }
-    Some((object.as_expression()?, name.value.as_str()))
+    Some((object.as_expression()?, name.value.as_str()?))
 }
 
 /// The names the generator gives a meaning of its own.

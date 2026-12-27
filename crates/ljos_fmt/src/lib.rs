@@ -213,7 +213,8 @@ fn same_module(a: &str, b: &str) -> Result<(), String> {
     let allocator = ljos_syntax::Allocator::default();
     let pa = oxc_parser::Parser::new(&allocator, a, source_type).parse();
     let pb = oxc_parser::Parser::new(&allocator, b, source_type).parse();
-    if pa.panicked || pb.panicked || !pa.diagnostics.is_empty() || !pb.diagnostics.is_empty() {
+    if pa.fatal_error || pb.fatal_error || !pa.diagnostics.is_empty() || !pb.diagnostics.is_empty()
+    {
         return Err("a desugared module does not parse".to_owned());
     }
     if !pa.program.content_eq(&pb.program) {

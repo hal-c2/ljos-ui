@@ -25,22 +25,22 @@ ndk-context = "0.1.1"
 log = "0.4.34"
 # Where Android's `log` lines and panics go: logcat.
 android_logger = { version = "0.15.1", default-features = false }
-# Parser (vendored fork of oxc_parser 0.144 with the QML mode, see vendor/FORK.md).
+# Parser (vendored fork of oxc_parser 0.164 with the QML mode, see vendor/FORK.md).
 # The fork is a package of its own, so a crate that depends on Ljós gets it
 # by path and needs no `[patch]` of its own; the code still says `oxc_parser`.
-oxc_allocator = "0.144"
-oxc_ast = "0.144"
-oxc_ast_visit = "0.144"
+oxc_allocator = "0.164"
+oxc_ast = "0.164"
+oxc_ast_visit = "0.164"
 # The declaration of an `.lts` module (docs/DIALECT.md §4.21): TypeScript's
 # isolated-declarations emit of the desugared text, printed as TS prints it.
-oxc_codegen = "0.144"
-oxc_diagnostics = "0.144"
-oxc_parser = { package = "ljos_oxc_parser", version = "0.144.0", path = "vendor/oxc_parser" }
-oxc_isolated_declarations = "0.144"
-oxc_semantic = "0.144"
-oxc_span = "0.144"
-oxc_str = "0.144"
-oxc_syntax = "0.144"
+oxc_codegen = "0.164"
+oxc_diagnostics = "0.164"
+oxc_parser = { package = "ljos_oxc_parser", version = "0.164.0", path = "vendor/oxc_parser" }
+oxc_isolated_declarations = "0.164"
+oxc_semantic = "0.164"
+oxc_span = "0.164"
+oxc_str = "0.164"
+oxc_syntax = "0.164"
 
 # Engine
 # std left to the crate (features = ["std"]): FxHashMap needs it, the
@@ -69,8 +69,9 @@ critical-section = "1.2"
 once_cell = { version = "1.21", default-features = false, features = ["critical-section"] }
 bitflags = "2.13"
 # QuickJS through Ljós's fork of rquickjs-sys, whose dtoa writes the
-# shortest digits (vendor/QUICKJS.md). rquickjs-core is copied only to
-# reach it by path; `rquickjs` re-exports nothing else that is used.
+# shortest digits (vendor/QUICKJS.md). rquickjs-core is copied to reach it
+# by path, and reads half of a character in a script's string; `rquickjs`
+# re-exports nothing else that is used.
 rquickjs = { package = "ljos_rquickjs_core", version = "0.14.0", path = "vendor/rquickjs-core", default-features = false }
 salsa = "0.28.5"
 # Without heapless, which only its fixed-size buffers use; ljos_ir writes to a Vec.

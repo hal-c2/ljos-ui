@@ -56,7 +56,7 @@ use std::{
 use bindings::{Bindings, Node};
 use ljos_edit::Change;
 use ljos_syntax::{
-    Allocator,
+    Allocator, JsText as _,
     ast::{
         LjosBinding, LjosBindingValue, LjosDocument, LjosImportSource, LjosMember, LjosObject,
         LjosPropertyDeclaration, LjosQualifiedName, LjosTypeName,
@@ -4498,11 +4498,12 @@ impl<'a> Visit<'a> for Script<'_, '_> {
 
     fn visit_computed_member_expression(&mut self, it: &ComputedMemberExpression<'a>) {
         if let Expression::StringLiteral(key) = &it.expression
-            && (is_renamed_member(&key.value) || font::is_member(&key.value))
+            && let name = key.value.text()
+            && (is_renamed_member(&name) || font::is_member(&name))
         {
             self.keep(
                 Cause::ComputedRenamed {
-                    key: key.value.to_string(),
+                    key: name.into_owned(),
                 },
                 key.span.start,
             );

@@ -4,6 +4,7 @@
 //! by them (`` { a: 1, [`${key}`]: 2 } ``), whatever its holes' types are.
 
 use ljos_front::{TypeOracle, names::Target, project::Source};
+use ljos_syntax::JsText as _;
 use ljos_syntax::js::{BinaryOperator, Expression, UnaryOperator};
 
 use super::Checker;
@@ -107,7 +108,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     pub(super) fn constant(&self, e: &Expression<'a>) -> Option<Value> {
         let value = match e {
             Expression::StringLiteral(s) if s.value.len() <= LONGEST => {
-                Value::Text(s.value.to_string())
+                Value::Text(s.value.exact().into_owned())
             }
             Expression::NumericLiteral(n) => Value::Number(n.value),
             Expression::ParenthesizedExpression(inner) => return self.constant(&inner.expression),
@@ -124,7 +125,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::TemplateLiteral(template) => {
                 let mut text = String::new();
                 for (at, quasi) in template.quasis.iter().enumerate() {
-                    text.push_str(quasi.value.cooked.as_ref()?.as_str());
+                    text.push_str(&quasi.value.cooked?.exact());
                     if let Some(hole) = template.expressions.get(at) {
                         text.push_str(&self.constant(hole)?.text());
                     }

@@ -1050,7 +1050,7 @@ fn es_module(file: &str, text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> 
         module::source_type()
     };
     let (parsed, _) = Parser::new(&allocator, text, source_type).parse_with_sugar();
-    if parsed.panicked {
+    if parsed.fatal_error {
         return Vec::new();
     }
     parsed
@@ -1063,7 +1063,7 @@ fn es_module(file: &str, text: &str, named: &dyn Fn(&str) -> bool) -> Vec<Span> 
             Statement::ExportAllDeclaration(export) => Some(&export.source),
             _ => None,
         })
-        .filter(|source| named(source.value.as_str()))
+        .filter(|source| source.value.as_str().is_some_and(&named))
         // Inside the quotes.
         .map(|source| Span::new(source.span.start + 1, source.span.end - 1))
         .collect()

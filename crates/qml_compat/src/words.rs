@@ -244,7 +244,7 @@ fn tokens(source: &str) -> Option<Vec<(Kind, Range<usize>)>> {
     let script = Parser::new(&allocator, source, SourceType::ts())
         .with_config(TokensParserConfig)
         .parse_qml_script();
-    (!script.panicked && script.diagnostics.is_empty())
+    (!script.fatal_error && script.diagnostics.is_empty())
         .then(|| script.tokens.iter().map(span).collect())
 }
 

@@ -333,9 +333,9 @@ impl<'o, 'a> Bound<'o, 'a> {
 
     pub fn string(&self) -> Option<&'o str> {
         match self.expression()? {
-            Expression::StringLiteral(s) => Some(s.value.as_str()),
+            Expression::StringLiteral(s) => s.value.as_str(),
             Expression::TemplateLiteral(t) if t.expressions.is_empty() => {
-                t.quasis.first()?.value.cooked.as_ref().map(|c| c.as_str())
+                t.quasis.first()?.value.cooked?.as_str()
             }
             _ => None,
         }
@@ -350,7 +350,7 @@ impl<'o, 'a> Bound<'o, 'a> {
         match self.expression()?.without_parentheses() {
             Expression::CallExpression(c) if matches!(&c.callee, Expression::Identifier(id) if id.name == "qsTr") => {
                 match c.arguments.first()?.as_expression()? {
-                    Expression::StringLiteral(s) => Some(s.value.as_str()),
+                    Expression::StringLiteral(s) => s.value.as_str(),
                     _ => None,
                 }
             }

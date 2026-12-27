@@ -27,6 +27,7 @@
 use std::ops::Range;
 
 use ljos_edit::Change;
+use ljos_syntax::JsText as _;
 use oxc_ast::ast::{
     Argument, ArrowFunctionBody, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
     BinaryOperator, BlockStatement, CallExpression, Expression, Function, FunctionBody,
@@ -379,7 +380,7 @@ impl<'s> Request<'s> {
                 }
                 match method {
                     Argument::StringLiteral(literal) => {
-                        let verb = literal.value.to_ascii_uppercase();
+                        let verb = literal.value.text().to_ascii_uppercase();
                         method_gets = verb == "GET" || verb == "HEAD";
                         if verb != "GET" {
                             let text = request.text(literal.span);
@@ -442,9 +443,9 @@ impl<'s> Request<'s> {
                 }
                 match key {
                     Argument::StringLiteral(literal)
-                        if !names.contains(&literal.value.to_ascii_lowercase()) =>
+                        if !names.contains(&literal.value.text().to_ascii_lowercase()) =>
                     {
-                        names.push(literal.value.to_ascii_lowercase());
+                        names.push(literal.value.text().to_ascii_lowercase());
                     }
                     _ => keyed = false,
                 }
@@ -478,7 +479,7 @@ impl<'s> Request<'s> {
         }
         let read = match kind {
             None => Read::Text,
-            Some(Expression::StringLiteral(literal)) => match literal.value.as_str() {
+            Some(Expression::StringLiteral(literal)) => match &*literal.value.text() {
                 "" | "text" => Read::Text,
                 "json" => Read::Json,
                 "arraybuffer" => Read::Bytes,

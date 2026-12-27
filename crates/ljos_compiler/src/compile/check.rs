@@ -350,7 +350,7 @@ fn string_binding<'a>(object: &LjosObject<'a>, name: &str) -> Option<Option<(&'a
         LjosMember::Binding(binding) if binding.name.as_simple() == Some(name) => {
             Some(match &binding.value {
                 LjosBindingValue::Expression(Expression::StringLiteral(text)) => {
-                    Some((text.value.as_str(), text.span))
+                    text.value.as_str().map(|written| (written, text.span))
                 }
                 _ => None,
             })
@@ -532,6 +532,17 @@ enum Keep {
     /// What a generic call reads its type parameters from: that too, with
     /// the literals where `unknown` stands for a type parameter.
     Infer,
+}
+
+impl Keep {
+    /// How a function reads what it returns: `satisfies` says nothing of
+    /// that.
+    fn returned(self) -> Self {
+        match self {
+            Self::Infer | Self::Hint => self,
+            Self::No | Self::Satisfies => Self::No,
+        }
+    }
 }
 
 /// What `callable` is to know of the function it walks next, which only

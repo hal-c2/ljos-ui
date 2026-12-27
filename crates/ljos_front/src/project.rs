@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::Entry};
 
 use ljos_syntax::{
-    Allocator, Span,
+    Allocator, JsText as _, Span,
     ast::*,
     js::{Expression, Function, IdentifierReference, TSType, TSTypeName},
     pragma_says,
@@ -265,7 +265,7 @@ impl BoundValue {
         };
         match expression.without_parentheses() {
             Expression::BooleanLiteral(b) => Self::Boolean(b.value),
-            Expression::StringLiteral(s) => Self::String(s.value.to_string()),
+            Expression::StringLiteral(s) => Self::String(s.value.text().into_owned()),
             Expression::StaticMemberExpression(m) => match &m.object {
                 Expression::Identifier(id) => {
                     Self::Member(id.name.to_string(), m.property.name.to_string())
@@ -1089,7 +1089,7 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
         {
             shape
                 .strings
-                .insert(name.to_string(), text.value.to_string());
+                .insert(name.to_string(), text.value.text().into_owned());
         }
     }
     shape.mentions = std::mem::take(&mut names.mentions)

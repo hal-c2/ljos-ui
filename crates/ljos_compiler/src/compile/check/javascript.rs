@@ -30,7 +30,7 @@
 
 use ljos_front::{TypeOracle, project};
 use ljos_syntax::{
-    Allocator, Span,
+    Allocator, JsText as _, Span,
     ast::{LjosDocument, LjosImportSource},
 };
 use oxc_ast::ast::{IdentifierReference, Statement};
@@ -185,7 +185,7 @@ pub(crate) fn read(key: &str, source: &str) -> JavaScript {
             Statement::ExportAllDeclaration(export) => Some(&export.source),
             _ => None,
         })
-        .map(|source| source.value.as_str())
+        .map(|source| source.value.path())
         // A URL is fetched, not one of the project's files.
         .filter(|path| !path.contains(':'))
         .map(str::to_owned)

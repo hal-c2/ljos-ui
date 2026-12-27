@@ -160,3 +160,32 @@ fn a_frozen_value_that_crosses_again_is_not_made_again() {
     assert_eq!(call(&host, &m2, "grow", std::slice::from_ref(&n)), once);
     assert_eq!(call(&host, &m2, "grow", &[n]), once);
 }
+
+/// A script's string may hold half of a surrogate pair, and Rust's may not:
+/// one character stands for it, so the text keeps its length.
+#[test]
+fn half_of_a_character_crosses_as_one() {
+    let host = JsHost::new(JsConfig::default()).unwrap();
+    let m = module(
+        &host,
+        r#"export function half() { return "😀"[0]; }
+           export function last() { return "a" + "😀"[1]; }
+           export function among() { return "é\ud83d\ud83d\ude00\ude00z"; }
+           export function names() { return { ["\ud83dk"]: 1 }; }
+           export function whole() { return "😀"[0] + "😀"[1]; }"#,
+    );
+    let text = |name| match call(&host, &m, name, &[]) {
+        JsValue::String(text) => text,
+        other => panic!("{name} gave {other:?}"),
+    };
+    assert_eq!(text("half"), "\u{fffd}");
+    assert_eq!(text("last"), "a\u{fffd}");
+    assert_eq!(text("among"), "é\u{fffd}😀\u{fffd}z");
+    assert_eq!(text("whole"), "😀");
+    let JsValue::Handle(object) = call(&host, &m, "names", &[]) else {
+        panic!("an object is kept");
+    };
+    let entries = host.enter("names", host.config().slice, |s| s.entries(&object));
+    let one = JsValue::Number(1.0);
+    assert_eq!(entries.unwrap(), [("\u{fffd}k".to_owned(), one)]);
+}

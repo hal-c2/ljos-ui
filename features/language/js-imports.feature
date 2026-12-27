@@ -950,6 +950,34 @@ Feature: JavaScript files imported by name
       Then the property "hidden" of "root" is true
       And the log has no warnings
 
+    # A script may name something `await`, but nothing can follow a name as
+    # `{`, `!` or, inside brackets, a call on the next line follows these: the
+    # file is an error as a script, and none as a module.
+    @qt-diverges
+    Scenario Outline: A `.js` file whose `await` could be no script's name is an ECMAScript module: <kind>
+      Given the file "ready.js":
+        """js
+        <line>
+        const hidden = answer
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "ready.js" as Ready
+        Item {
+          objectName: "root"
+          property bool hidden: Ready.hidden === undefined
+        }
+        """
+      Then the property "hidden" of "root" is true
+      And the log has no warnings
+
+      Examples:
+        | kind               | line                                                |
+        | an object          | const answer = await { then(done) { done(42) } }    |
+        | a `!`              | const answer = await !1                             |
+        | a line in brackets | const answer = String(await\n Promise.resolve(42))   |
+
     # Qt 6.12.1 loads no object from a script with an `async` function in it
     # ("Did not load any objects"): its engine has none.
     @qt-diverges

@@ -102,11 +102,11 @@ pub(super) fn is_accessibly_described(object: &LjosObject<'_>) -> bool {
 /// A string literal's text, if the expression is exactly one.
 pub(super) fn string_literal<'e>(value: &'e LjosBindingValue<'_>) -> Option<&'e str> {
     match value {
-        LjosBindingValue::Expression(Expression::StringLiteral(s)) => Some(s.value.as_str()),
+        LjosBindingValue::Expression(Expression::StringLiteral(s)) => s.value.as_str(),
         LjosBindingValue::Expression(Expression::TemplateLiteral(t))
             if t.expressions.is_empty() =>
         {
-            t.quasis.first()?.value.cooked.as_ref().map(|c| c.as_str())
+            t.quasis.first()?.value.cooked?.as_str()
         }
         _ => None,
     }

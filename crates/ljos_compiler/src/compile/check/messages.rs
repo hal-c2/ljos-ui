@@ -5,7 +5,7 @@
 
 use ljos_front::{TypeOracle, names::Target};
 use ljos_syntax::{
-    GetSpan, Span,
+    GetSpan, JsText as _, Span,
     js::{BinaryExpression, BinaryOperator, Expression},
 };
 
@@ -120,7 +120,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         };
         for part in rest {
             match part.without_parentheses() {
-                Expression::StringLiteral(s) => one.push_str(&in_template(&s.value)),
+                Expression::StringLiteral(s) => one.push_str(&in_template(&s.value.text())),
                 Expression::TemplateLiteral(t) => one.push_str(inside(self.text(t.span))),
                 Expression::TaggedTemplateExpression(t) if matches!(&t.tag, Expression::Identifier(id) if id.name == "t") =>
                 {

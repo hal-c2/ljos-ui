@@ -11,14 +11,13 @@
 use ljos_front::TypeOracle;
 use ljos_syntax::{
     GetSpan, Span,
-    js::{
-        ArrayExpressionElement, AssignmentOperator, Expression, LogicalOperator, ObjectPropertyKind,
-    },
+    js::{ArrayExpressionElement, AssignmentOperator, Expression, LogicalOperator},
 };
 
 use super::expr::is_const;
 use super::ty::{Field, Kind, Ty};
 use super::{Checker, Keep};
+use crate::members::members;
 
 /// What to write where an `[]` has no type.
 pub(super) const EMPTY: &str = "write the array's type where it goes (`const xs: number[] = []`)";
@@ -124,19 +123,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 return;
             }
             Expression::ObjectExpression(object) => {
-                let mut members = Vec::new();
-                for property in &object.properties {
-                    if let ObjectPropertyKind::ObjectProperty(property) = property
-                        && let Some((name, symbol)) = self.literal_key(property)
+                let mut found = Vec::new();
+                for member in members(object) {
+                    // A method, a getter or a setter gives no literal.
+                    if let Some(value) = member.given.value()
+                        && let Some((name, symbol)) = self.literal_key(&member)
                     {
                         let mut within = Vec::new();
-                        self.literals_in(&property.value, constant, &mut within);
+                        self.literals_in(value, constant, &mut within);
                         if !within.is_empty() {
-                            members.push((name, symbol, within));
+                            found.push((name, symbol, within));
                         }
                     }
                 }
-                Holds::Members(members)
+                Holds::Members(found)
             }
             Expression::ArrayExpression(array) => {
                 let mut within = Vec::new();
