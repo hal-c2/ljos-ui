@@ -528,6 +528,12 @@ The rest is in `git log`.
   property no longer takes the place of the value it holds, and is what the
   property has once that lets go. The edit was shown at once and gone when
   the state was left. A value taken out of the file meanwhile is gone too.
+  An edited binding that fails leaves the property what it had of its own,
+  not the state's value.
+- A group of a palette (`palette.active: other.palette.active`) taken out of
+  the file by an edit goes with all it gave, whether or not a state holds a
+  colour of the palette. Colours stayed behind, and what the file gives
+  beside the group (`palette.button`) was lost.
 - A value a state gives that the property cannot take (`PropertyChanges {
   target: item; opacity: "x" }`) leaves it as it is, as on Qt, where a `real`
   became NaN. An object of a script's given to a point, a size, a rectangle

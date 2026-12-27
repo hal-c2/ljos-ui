@@ -220,7 +220,7 @@ impl Engine {
     /// What `member` of `prop`, which holds a `ty`, has of its own, where
     /// it is lent now. The first to take it holds that: a later one holds
     /// what the first gave.
-    fn own_of_lent(
+    pub(crate) fn own_of_lent(
         &self,
         obj: ObjectId,
         prop: PropIndex,
@@ -234,16 +234,6 @@ impl Engine {
             .iter()
             .filter(|(m, _)| **m == *member)
             .find_map(|(_, own)| own.upgrade())
-    }
-
-    pub(crate) fn is_lent(
-        &self,
-        obj: ObjectId,
-        prop: PropIndex,
-        ty: &TypeTag,
-        member: &str,
-    ) -> bool {
-        self.own_of_lent(obj, prop, ty, member).is_some()
     }
 
     /// Makes `own` what `member` of `prop` has of its own, where it is lent
@@ -265,25 +255,30 @@ impl Engine {
         }
     }
 
+    /// The members lent of the layer `at` now, each with what keeps what it
+    /// has of its own.
+    pub(crate) fn lent_now(&self, at: LayerOf) -> Vec<(Atom, Rc<RefCell<Own>>)> {
+        let mut lent: Vec<(Atom, Rc<RefCell<Own>>)> = Vec::new();
+        let all = self.extension::<LentMembers>();
+        let of = all.of.borrow();
+        // The first to take a member holds what that has of its own.
+        for (name, own) in of.get(&at).into_iter().flatten() {
+            if lent.iter().all(|(n, _)| n != name)
+                && let Some(own) = own.upgrade()
+            {
+                lent.push((name.clone(), own));
+            }
+        }
+        lent
+    }
+
     /// Runs `change`, by which the file gives the whole value `prop` holds
     /// anew, or nothing any more (hot reload). The members lent now stay
     /// lent over that, and go back to what it gave them.
     pub(crate) fn under_lent(&self, obj: ObjectId, prop: PropIndex, change: impl FnOnce()) {
         let (obj, prop) = self.redirect(obj, prop);
         let layer = (obj, prop, None);
-        let mut lent: Vec<(Atom, Rc<RefCell<Own>>)> = Vec::new();
-        {
-            let all = self.extension::<LentMembers>();
-            let of = all.of.borrow();
-            // The first to take a member holds what that has of its own.
-            for (name, own) in of.get(&layer).into_iter().flatten() {
-                if lent.iter().all(|(n, _)| n != name)
-                    && let Some(own) = own.upgrade()
-                {
-                    lent.push((name.clone(), own));
-                }
-            }
-        }
+        let lent = self.lent_now(layer);
         let ty = lent
             .first()
             .and_then(|(name, _)| self.check_member(obj, prop, name).ok());

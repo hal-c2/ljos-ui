@@ -3513,8 +3513,15 @@ impl Engine {
             return self.bind_list(obj, prop, f.alone());
         }
         let g = &self.inner.graph;
+        // The value that shows is the state's, which is not the one to stay
+        // at when this fails.
+        let last = match onto {
+            Onto::Own if g.override_count(n) > 0 => self.last_own(obj, prop, n).unwrap_or(last),
+            _ => last,
+        };
         // Under a state's value it first runs when the state is left, and
-        // that change is one a `Behavior` animates.
+        // that change is one a `Behavior` animates. A cover or a hold is no
+        // state: that it goes writes nothing, so nothing is animated.
         let waits = onto == Onto::Own && g.written_override(n).is_some();
         let free = if waits && free == Free::First {
             Free::Never
@@ -4155,7 +4162,7 @@ impl Engine {
         let g = &self.inner.graph;
         g.batch(|| {
             g.remove_override(n, id, mode)?;
-            self.take_back_uncovered(obj, prop, n)?;
+            self.take_back_uncovered(obj, prop, n);
             self.sync_field(obj, prop, n);
             Ok(())
         })
@@ -4178,7 +4185,7 @@ impl Engine {
         g.batch(|| {
             let left = g.let_go_override(n, id, mode)?;
             self.members_let_go((obj, prop), id, left);
-            self.take_back_uncovered(obj, prop, n)?;
+            self.take_back_uncovered(obj, prop, n);
             self.sync_field(obj, prop, n);
             Ok(())
         })
