@@ -2039,7 +2039,7 @@ impl Engine {
                 Ok((t, _)) => self.apply_assignment(inst, a, t, told),
                 Err(_) => {
                     if !self.keep_foreign_literal(inst, obj, path, a) {
-                        self.no_property(inst, a.span.line, a.span.column, path, &a.name);
+                        self.not_given(inst, obj, a.span, path, &a.name);
                     }
                 }
             }
@@ -2053,12 +2053,13 @@ impl Engine {
                 Ok((t, _)) if self.is_alias(&t) => to_aliases.objects.push((oa, t)),
                 Ok((t, _)) => self.apply_object_values(inst, oa, &t),
                 Err(_) => {
-                    let at = self.declared_at(obj);
-                    self.not_assignable(format!(
-                        "{}Cannot assign to non-existent property \"{}\"",
-                        at.unwrap_or_default(),
-                        oa.name
-                    ));
+                    let at = self.declared_at(obj).unwrap_or_default();
+                    self.not_assignable(match self.null_step(inst, obj, path, &oa.name) {
+                        Some(step) => format!("{at}{}", null_said(&step)),
+                        None => {
+                            format!("{at}Cannot assign to non-existent property \"{}\"", oa.name)
+                        }
+                    });
                 }
             }
         }
@@ -2072,8 +2073,18 @@ impl Engine {
             if !own && self.keep_foreign_handler(inst, obj, path, h, scope) {
                 continue;
             }
+            // What is attached is written with its whole path
+            // (`vertical.positionChanged` of `ScrollBar`).
+            let whole: Vec<ljos_ir::Text>;
+            let (path, signal) = match h.signal.rsplit_once('.') {
+                Some((through, signal)) if path.is_empty() => {
+                    whole = through.split('.').map(ljos_ir::Text::from).collect();
+                    (&whole[..], signal)
+                }
+                _ => (path, h.signal.as_str()),
+            };
             if path.is_empty() {
-                self.connect_handler(inst, obj, &h.signal, h, scope, Order::OwnMade);
+                self.connect_handler(inst, obj, signal, h, scope, Order::OwnMade);
                 continue;
             }
             // `form.button.onClicked`: the group is a property that holds an
@@ -2084,9 +2095,9 @@ impl Engine {
                 .place_of_path(Some(inst), obj, path)
                 .and_then(|(at, group)| {
                     if group.is_empty() {
-                        return Some((at, h.signal.to_string()));
+                        return Some((at, signal.to_owned()));
                     }
-                    let signal = format!("{group}.{}", h.signal);
+                    let signal = format!("{group}.{signal}");
                     self.signal_index(at, &signal).ok()?;
                     Some((at, signal))
                 });
@@ -2094,13 +2105,8 @@ impl Engine {
                 self.connect_handler(inst, at, &signal, h, scope, Order::OwnMade);
             } else {
                 let b = inst.file.ir.expr(h.expr);
-                self.no_property(
-                    inst,
-                    b.span.line,
-                    b.span.column,
-                    path,
-                    &crate::qtqml::handler_name(&h.signal),
-                );
+                let name = crate::qtqml::handler_name(signal);
+                self.not_given(inst, obj, b.span, path, &name);
             }
         }
         for (k, pb) in m.bindings.iter().enumerate() {
@@ -2113,7 +2119,7 @@ impl Engine {
                 Err(_) => {
                     let b = inst.file.ir.expr(pb.expr);
                     if !self.keep_foreign_binding(inst, obj, path, pb) {
-                        self.no_property(inst, b.span.line, b.span.column, path, &pb.name);
+                        self.not_given(inst, obj, b.span, path, &pb.name);
                     }
                     continue;
                 }
@@ -2442,6 +2448,51 @@ impl Engine {
         let span = handler_place(&inst.file.ir, h.expr);
         let value = ForeignValue::Handler(self.make_handler(inst, obj, &h.signal, h, scope));
         self.keep_foreign(inst, obj, (path, &h.signal), span, value, None)
+    }
+
+    /// Tells that what `path` leads to from `obj` is not given its `name`:
+    /// it has none, or a step of the way holds nothing yet.
+    fn not_given(
+        &self,
+        inst: &Instance,
+        obj: ObjectId,
+        at: SourceSpan,
+        path: &[ljos_ir::Text],
+        name: &str,
+    ) {
+        let (line, col) = (at.line, at.column);
+        match self.null_step(inst, obj, path, name) {
+            Some(step) => {
+                self.not_assignable(format!("{}:{line}:{col}: {}", inst.url(), null_said(&step)))
+            }
+            None => self.no_property(inst, line, col, path, name),
+        }
+    }
+
+    /// The first step of the way to `path.name`, from `obj`, that is a
+    /// property for an object and holds none.
+    fn null_step(
+        &self,
+        inst: &Instance,
+        obj: ObjectId,
+        path: &[ljos_ir::Text],
+        name: &str,
+    ) -> Option<String> {
+        // What is attached is written with its whole path.
+        let dotted = dotted(path, name);
+        let (way, _) = dotted.rsplit_once('.')?;
+        let way: Vec<ljos_ir::Text> = way.split('.').map(ljos_ir::Text::from).collect();
+        (0..way.len()).find_map(|i| {
+            let (at, mut step) = self.place_of_path(Some(inst), obj, &way[..i])?;
+            if !step.is_empty() {
+                step.push('.');
+            }
+            step.push_str(&way[i]);
+            let p = self.property_from(Some(inst), at, &step).ok()?;
+            let holds_none = !self.property_flags(at, p).contains(PropertyFlags::GROUP)
+                && matches!(self.untrack(|| self.read(at, p)), Value::Null);
+            holds_none.then(|| way[i].to_string())
+        })
     }
 
     fn no_property(
@@ -4417,6 +4468,11 @@ impl Engine {
     pub fn has_incubations(&self) -> bool {
         !self.inner.loader.borrow().incubating.is_empty()
     }
+}
+
+/// What Qt says of a member given through `step`, which holds no object.
+fn null_said(step: &str) -> String {
+    format!("Cannot set properties on {step} as it is null")
 }
 
 /// `path.name` as one string, made as it is looked up.

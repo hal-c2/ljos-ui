@@ -2127,12 +2127,13 @@ impl Engine {
     }
 }
 
-/// `foo` → `onFoo`.
+/// `foo` → `onFoo`, and `border.widthChanged` → `border.onWidthChanged`.
 pub fn handler_name(signal: &str) -> String {
+    let (of, signal) = signal.split_at(signal.rfind('.').map_or(0, |dot| dot + 1));
     let mut c = signal.chars();
     match c.next() {
-        Some(f) => format!("on{}{}", f.to_uppercase(), c.as_str()),
-        None => "on".into(),
+        Some(f) => format!("{of}on{}{}", f.to_uppercase(), c.as_str()),
+        None => format!("{of}on"),
     }
 }
 
