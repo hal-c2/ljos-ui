@@ -81,6 +81,9 @@ public final class LjosWebView {
     private static final int OP_COMMIT = 14;
     private static final int OP_REDRAW = 15;
     private static final int OP_CLOSE = 16;
+    private static final int OP_AGENT = 17;
+    private static final int OP_JAVASCRIPT = 18;
+    private static final int OP_BACKGROUND = 19;
 
     // What a page says; system/android.rs `ev`.
     private static final int EV_PAGE_STARTED = 0;
@@ -263,6 +266,7 @@ public final class LjosWebView {
         double zoom;
         boolean hidden;
         boolean javascript;
+        boolean bridged;
         int background;
         String userAgent;
         /** What runs in every page as it starts loading. */
@@ -386,14 +390,21 @@ public final class LjosWebView {
             web.setInitialScale(initialScale());
             web.setWebViewClient(new Client(this));
             web.setWebChromeClient(new Chrome(this));
-            if (javascript && !bridge.isEmpty()) {
-                web.addJavascriptInterface(new Bridge(this), bridge);
-            }
+            bridged = false;
+            addBridge();
             starting = null;
             startEarly();
             web.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
             holder(activity).layout.addView(web, params());
             read();
+        }
+
+        /** The page's way to its view, once its pages run scripts. */
+        void addBridge() {
+            if (javascript && !bridged && !bridge.isEmpty()) {
+                bridged = true;
+                web.addJavascriptInterface(new Bridge(this), bridge);
+            }
         }
 
         /** The WebView's scale in percent: 0 is its own, the device's. */
@@ -536,6 +547,22 @@ public final class LjosWebView {
                     break;
                 case OP_CLOSE:
                     close();
+                    break;
+                case OP_AGENT:
+                    // The WebView loads the page again when it is told one.
+                    if (!text.equals(userAgent)) {
+                        userAgent = text;
+                        web.getSettings().setUserAgentString(text);
+                    }
+                    break;
+                case OP_JAVASCRIPT:
+                    javascript = a != 0;
+                    web.getSettings().setJavaScriptEnabled(javascript);
+                    addBridge();
+                    break;
+                case OP_BACKGROUND:
+                    background = (int) (long) a;
+                    web.setBackgroundColor(background);
                     break;
                 default:
                     Log.w(TAG, "unknown op " + op);

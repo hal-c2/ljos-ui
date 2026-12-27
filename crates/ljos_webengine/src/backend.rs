@@ -231,6 +231,15 @@ pub trait Browser {
     }
     /// `settings.errorPageEnabled` changed, see [`Start::error_pages`].
     fn set_error_pages(&self, _on: bool) {}
+    /// What the profile calls itself to the page shown and the ones after
+    /// it, and the languages it asks for them in; told again unchanged, it
+    /// is no news.
+    fn set_agent(&self, _user_agent: &str, _accept_language: &str) {}
+    /// `settings.javascriptEnabled` changed.
+    fn set_javascript(&self, _on: bool) {}
+    /// What a page with no background of its own is drawn on, as the
+    /// red, green, blue and alpha of [`Start::background`].
+    fn set_background(&self, _color: [u8; 4]) {}
     fn go_back(&self);
     fn go_forward(&self);
     fn reload(&self);
@@ -303,6 +312,9 @@ struct Queue {
     /// The view is being handed some of `events`, and what comes meanwhile
     /// waits for its turn.
     delivering: bool,
+    /// The browser went: nothing more of it reaches the view, which may
+    /// show another by now.
+    closed: bool,
 }
 
 impl std::fmt::Debug for Sink {
@@ -351,10 +363,24 @@ impl Sink {
             .count()
     }
 
+    /// The browser goes: the view hears nothing of it from now on, not
+    /// even what waits to be handed over.
+    #[cfg_attr(not(any(web_cef, web_system)), allow(dead_code))]
+    pub fn close(&self) {
+        let mut queue = self.lock();
+        queue.closed = true;
+        queue.events.clear();
+        queue.messages = 0;
+        queue.bytes = 0;
+    }
+
     /// Hands `event` to the view; the first of a batch wakes the Engine
     /// thread, the rest wait with it.
     pub fn send(&self, event: Event) {
         let mut queue = self.lock();
+        if queue.closed {
+            return;
+        }
         let first = queue.events.is_empty();
         // A newer picture of the page makes an older one not shown yet
         // worth nothing.
@@ -618,6 +644,18 @@ mod tests {
         }
         assert_eq!(sink.messages(), MESSAGES_WAITING);
         assert_eq!(sink.notes(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_browser_that_went_says_nothing_more_not_even_what_waited() {
+        let engine = Engine::new();
+        let sink = sink(&engine);
+        sink.send(Event::Message("before".to_owned()));
+        sink.close();
+        assert_eq!(sink.messages(), 0);
+        sink.send(Event::Message("after".to_owned()));
+        assert_eq!(sink.messages(), 0);
+        assert!(sink.lock().events.is_empty());
     }
 
     #[test]
