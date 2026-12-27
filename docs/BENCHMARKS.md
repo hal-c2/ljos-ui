@@ -458,7 +458,7 @@ application replaces that row. The other rows are cited from that comparison
 
 | Toolkit | Shipped size, stripped |
 |---|---|
-| Ljós, `bench/hello` bundled at `small` | 32.2 MB (32,172,328 B) |
+| Ljós, `bench/hello` bundled at `small` | 32.3 MB (32,262,296 B) |
 | Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
 | Flutter | 24.8 MB |
 | Slint | 22.6 MB |
@@ -467,10 +467,11 @@ application replaces that row. The other rows are cited from that comparison
 | gpui | 44.7 MB |
 
 Ljós's row is the measurement behind the budget, `--shake types` (the bundle's default):
-x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-27, with one copy of the engine's
-binding and effect functions instead of one per closure (#1999). Without that, on the same commit
-(`4059bc4b67`), it was 33,385,384 B; main `dc3b40ccd`, 2026-12-26, is below. The budget's first run, 2026-12-05, before shaking was built, and
-`mise run bundle bench/hello --report --profile release`, measured:
+x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-27, commit `16d8d17490` (#2151). That
+one has one copy of the engine's binding and effect functions instead of one per closure (#1999),
+which was measured on its own on `4059bc4b67`: 33,385,384 B without it and 32,172,328 B with it.
+Main `dc3b40ccd`, 2026-12-26, is below. The budget's first run, 2026-12-05, before shaking was
+built, and `mise run bundle bench/hello --report --profile release`, measured:
 
 | Program | Stripped | gzip -9 | `.text` | `.rodata` | Unwinding tables | Largest families |
 |---|---:|---:|---:|---:|---:|---|
