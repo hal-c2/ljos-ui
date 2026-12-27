@@ -198,6 +198,27 @@ The rest is in `git log`.
 - `itemAtIndex`, `itemAt` and `indexAt` of a `ListView` or `GridView` answer
   only for rows the view has laid out, not for a current row it was scrolled
   away from; `currentItem` still has that one (#1952).
+- A `ListView` or `GridView` given another `model` has the first of its rows
+  current, as on Qt, and no longer the number it had: `currentIndex`,
+  `currentItem` and `count` are the new model's at once, and in
+  `onModelChanged`, which may choose another row. A `currentIndex` given in the
+  same change stays, and so does a -1 that a script gave. A `PathView` whose
+  rows are all taken, or whose `DelegateModel` gets another model, starts again
+  at its first row too (#2127).
+- What a script does to the rows of a `ListView` or `GridView` in one turn is
+  told once, with the layout: `currentIndex` after a `move()`, and neither
+  `currentIndex` nor `count` for what was changed back. A `currentIndex` a
+  script gives after it changed the rows is one of the rows as they are then,
+  also when it is the number that was read before (#2127).
+- `positionViewAtIndex()` of a `ListView` or `GridView` with a `snapMode`, or
+  with `StrictlyEnforceRange`, goes to the nearest place the view can rest at,
+  as on Qt, and `SnapPosition` puts the row where the highlight range begins
+  (#2127).
+- `count` of a `DelegateModel` is 0 while it has no `delegate`, as on Qt. The
+  rows are counted by its `items.count` meanwhile (#2127).
+- `moveItem()`, `takeItem()` and `removeItem()` of a `Container`, `TabBar`,
+  `SwipeView`, `MenuBar` or `SplitView` tell `contentChildren` first and
+  `currentIndex` after it, once, with the item that is current then (#2129).
 - `ljos::accessible::register_accessible_defaults::<T>` gives a native type
   its role, name and description for an assistive technology, with no
   dependency on `ljos_quick`. What the author says with `Accessible` wins.

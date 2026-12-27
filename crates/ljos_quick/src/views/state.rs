@@ -343,6 +343,34 @@ pub(crate) fn snap_target(
     Some(nearer(nearer(row, first), last))
 }
 
+/// Where a view that snaps rests when a method asks it to go `to`: at the
+/// last place it can be at when that is there or past it, or else at the
+/// nearest of the starts of the rows, `begin` before each, and of the first
+/// place, halfway between two at the first of them (Qt 6.11.2). `None`
+/// where `slots`, some of `lines` lines, do not reach around `to`.
+pub(crate) fn asked_snap<'a>(
+    slots: impl Iterator<Item = &'a Slot>,
+    lines: usize,
+    begin: f64,
+    to: f64,
+    (first, last): (f64, f64),
+) -> Option<f64> {
+    if to >= last {
+        return Some(last);
+    }
+    let (mut from, mut past) = (false, false);
+    let mut best = first;
+    for slot in slots {
+        let top = slot.top() - begin;
+        from |= top <= to || slot.line == 0;
+        past |= top >= to || slot.line + 1 == lines;
+        if (top - to).abs() < (best - to).abs() {
+            best = top;
+        }
+    }
+    (from && past).then(|| best.max(first))
+}
+
 /// The whole number rows are taken to be long where none was measured:
 /// Qt estimates with a rounded average too (observed on qml6).
 pub(crate) fn average(slots: &[Slot]) -> Option<f64> {
@@ -452,17 +480,18 @@ pub(crate) struct ViewState {
     /// A change waiting for that pass moved rows the last pass placed, so
     /// what it left in `slots` is not where those rows are now.
     pub slots_stale: Cell<bool>,
-    /// `count` was given the model's count without telling anyone: the
-    /// pass that lays those rows out tells.
-    pub count_untold: Cell<bool>,
+    /// The `count` last told, since the view was given the model's count
+    /// without telling anyone: the pass that lays those rows out tells,
+    /// unless there are as many again.
+    pub count_told: Cell<Option<i32>>,
     /// Another model was given: the pass that lays its rows out tells
     /// `count` as part of the change of `model` ([`Fresh::remake`]).
     ///
     /// [`Fresh::remake`]: ljos_engine::Fresh::remake
     pub new_model: Cell<bool>,
     /// Where `currentIndex` goes when the rows are next laid out: rows
-    /// came or went before the current one, and qml6 tells its new
-    /// number with the layout, not at the change.
+    /// came, went or moved, and qml6 tells its new number with the layout,
+    /// not at the change.
     pub current_due: Cell<Option<i32>>,
     /// The row a key moved the current one to, or [`KEY_STEPPING`] while
     /// the key's step runs: that row's item, when it becomes current, is
@@ -718,7 +747,7 @@ impl Default for ViewState {
             due: Cell::new(false),
             between: Cell::new(false),
             slots_stale: Cell::new(false),
-            count_untold: Cell::new(false),
+            count_told: Cell::new(None),
             new_model: Cell::new(false),
             current_due: Cell::new(None),
             key_moved: Cell::new(None),
@@ -1064,6 +1093,22 @@ mod tests {
         assert_eq!(snap(83.0, (0.0, 110.0)), Some(80.0));
         assert_eq!(snap(20.0, (-10.0, 1000.0)), Some(-10.0));
         assert_eq!(snap_target(std::iter::empty(), 95.0, far), None);
+        // Asked to go somewhere, as qml6 does: the starts count where they
+        // are, past the ends too, and the end only from there on.
+        let ask = |to, ends| asked_snap(slots.iter(), 5, 0.0, to, ends);
+        assert_eq!(ask(100.0, far), Some(80.0));
+        assert_eq!(ask(101.0, far), Some(120.0));
+        assert_eq!(ask(170.0, far), Some(160.0));
+        assert_eq!(ask(105.0, (0.0, 107.0)), Some(120.0));
+        assert_eq!(ask(107.0, (0.0, 107.0)), Some(107.0));
+        assert_eq!(ask(300.0, (0.0, 107.0)), Some(107.0));
+        assert_eq!(ask(85.0, (110.0, 200.0)), Some(110.0));
+        // A highlight range begins 15 into the view.
+        assert_eq!(asked_snap(slots.iter(), 5, 15.0, 120.0, far), Some(105.0));
+        // Rows before the first one there, or after the last, may be nearer.
+        assert_eq!(ask(60.0, far), None);
+        assert_eq!(asked_snap(slots.iter(), 9, 0.0, 170.0, far), None);
+        assert_eq!(asked_snap([].iter(), 5, 0.0, 85.0, far), None);
         assert_eq!(average(&slots), Some(40.0));
         assert_eq!(average(&slots[2..]), None);
     }

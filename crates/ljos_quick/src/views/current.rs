@@ -39,10 +39,15 @@ pub(crate) enum Step {
 
 /// Settles which row is the current one for this pass, and returns it if
 /// there is such a row. Without a word from the author the first row is.
+/// Between two changes of a turn it is the one the rows have so far, and
+/// nobody is told of it.
 pub(crate) fn normalise(e: &Engine, view: ObjectId, st: &ViewState, rows: usize) -> Option<usize> {
     let p = ItemView::CURRENT_INDEX.index;
     let ci = pass::rd(e, view, p) as i32;
     let first_pass = st.seen_index.get().is_none();
+    if st.between.get() && st.seen_index.get() == Some(ci) {
+        return current_row(st).filter(|i| *i < rows);
+    }
     if st.seen_index.get() != Some(ci) {
         // Somebody's assignment (or, on the first pass, declaration).
         let carried = st.carried.take().filter(|_| first_pass);
@@ -414,9 +419,12 @@ pub(crate) fn sync(
     track(e, view);
 }
 
-/// The row the current index names.
+/// The row the current index names, or is to name once a turn's changes
+/// are over.
 fn current_row(st: &ViewState) -> Option<usize> {
-    st.seen_index.get().and_then(|i| usize::try_from(i).ok())
+    let told = st.seen_index.get()?;
+    let due = st.current_due.get().filter(|_| st.between.get());
+    usize::try_from(due.unwrap_or(told)).ok()
 }
 
 /// Whether the current row is where the last pass says: the cells of a

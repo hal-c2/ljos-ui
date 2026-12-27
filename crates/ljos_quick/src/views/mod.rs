@@ -34,7 +34,7 @@ use std::rc::Rc;
 
 use ljos_engine::{
     Atom, Cx, Engine, EngineError, Fresh, LjosObject, LjosType, LogLevel, MetaRef, Migrate, NodeId,
-    ObjectId, QtObject, Value, Version, ViewDelegates, WriteKind, ljos_impl,
+    ObjectId, PropIndex, QtObject, Value, Version, ViewDelegates, WriteKind, ljos_impl,
 };
 use rustc_hash::FxHashMap;
 
@@ -201,7 +201,7 @@ pub struct ItemView {
     pub flickable: Flickable,
     /// A `ListModel`, a number, an array, a list of objects or a native
     /// model ([`ljos_engine::LjosListModel`]).
-    #[ljos(notify)]
+    #[ljos(notify, change = model_changed)]
     pub model: Value,
     #[ljos(notify, object = "Component")]
     pub delegate: Option<ObjectId>,
@@ -211,7 +211,7 @@ pub struct ItemView {
     pub key: String,
     #[ljos(notify, readonly)]
     pub count: i32,
-    #[ljos(notify)]
+    #[ljos(notify, given = index_given)]
     pub current_index: i32,
     #[ljos(notify, readonly, holds = "Item")]
     pub current_item: Option<ObjectId>,
@@ -574,6 +574,31 @@ pub fn view_layout_passes(e: &Engine, view: ObjectId) -> u64 {
     }
 }
 
+/// Another model is taken at once: what hears of `model` finds the rows it
+/// has, the first of them current. What else waits for the change waits on.
+fn model_changed(cx: &Cx<'_>, _: PropIndex) {
+    let (e, me) = (cx.engine, cx.this);
+    if let Some(n) = state_of(e, me).and_then(|st| st.source.get()) {
+        let _own = e.own_queue(e.changes_so_far());
+        e.graph().run_if_due(n);
+    }
+}
+
+/// The author names the current row, by a number the rows have now. Where
+/// rows came, went or moved since `currentIndex` was last told, that can be
+/// the number it was told with, which is then the number of another row.
+fn index_given(cx: &Cx<'_>, prop: PropIndex) {
+    let Some(st) = state_of(cx.engine, cx.this) else {
+        return;
+    };
+    if st.current_due.take().is_some() {
+        st.cleared.set(pass::rd(cx.engine, cx.this, prop) < 0.0);
+        st.auto_index.set(false);
+        st.follow.set(true);
+        st.sent.set(None);
+    }
+}
+
 /// Rows that came or went since the last layout move no current row:
 /// what fills the view says which row is current. A container keeps its
 /// current index when it gains an item (qml6), so the view it shows its
@@ -775,7 +800,8 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
         let generation = e.track_model(&model);
         e.untrack(|| {
             let rest = models::rest(delegate, generation, [Value::from(key.as_str())]);
-            match seen.fresh(e, &model, rest) {
+            let fresh = seen.fresh(e, &model, rest);
+            match fresh {
                 Fresh::Same => return,
                 Fresh::Remade => {}
                 Fresh::Model => source.new_model.set(true),
@@ -788,7 +814,11 @@ fn start(cx: &Cx, grid: bool) -> Result<(), EngineError> {
             };
             changes::forget(e, me, &source);
             delegates.set_source(e, Some(model), delegate);
-            pass::bump(e, &source);
+            if fresh == Fresh::Model {
+                changes::of_another_model(e, me, &source);
+            } else {
+                pass::bump(e, &source);
+            }
         });
     })?;
     st.source.set(Some(taking));
