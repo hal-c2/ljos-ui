@@ -710,6 +710,51 @@ Feature: A web page in a WebEngineView
     And 2 seconds pass
     Then the property "seen" of "root" is "0 opener, named"
 
+  # The remove transition is turned off once the row has left, so nothing
+  # shows the row out and it goes at the next layout. On Qt, as above, the
+  # order the browser does it in decides.
+  @qt-diverges @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn @api-QtQuick.ListView.remove
+  Scenario: A page whose ListView row goes without its remove transition gets no window
+    Given the text file "opener.html":
+      """
+      <!doctype html><html><head><title>waiting</title></head>
+      <body style="margin:0"><div onclick="var w = window.open('popup.html'); if (w) w.name = 'named'" style="height:100px; background:#ff0000"></div></body></html>
+      """
+    And the text file "popup.html":
+      """
+      <!doctype html><html><head><title>popup</title></head><body><script>
+      document.title = (window.opener ? "opener" : "no opener") + ", " + (window.name || "not named")
+      </script></body></html>
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      import QtWebEngine
+      Item {
+        id: root; objectName: "root"
+        width: 200; height: 200
+        ListModel { id: tabs; ListElement { page: "opener.html" } }
+        ListView {
+          width: 200; height: 100; model: tabs
+          remove: Transition { id: exit; NumberAnimation { property: "opacity"; to: 0; duration: 60000 } }
+          delegate: WebEngineView {
+            required property string page
+            required property int index
+            width: 200; height: 100
+            url: Qt.resolvedUrl(page)
+            onNewWindowRequested: request => { request.openIn(popup); tabs.remove(index); exit.enabled = false }
+          }
+        }
+        WebEngineView { id: popup; y: 100; width: 200; height: 100 }
+        property string seen: tabs.count + " " + popup.title
+      }
+      """
+    When 2 seconds pass
+    And the user presses the pointer at 100, 50
+    And the user releases the pointer at 100, 50
+    And 2 seconds pass
+    Then the property "seen" of "root" is "0 no opener, not named"
+
   @api-QtWebEngine.WebEngineView.newWindowRequested @api-QtWebEngine.WebEngineNewWindowRequest.openIn @api-QtQuick.ListView.delayRemove
   Scenario: A page whose ListView row is held by delayRemove opens a window as any other
     Given the text file "opener.html":

@@ -571,24 +571,37 @@ ListView {
 }
 
 /// Of the rows that leave in one change, each that is shown out stays for its
-/// transition; the others go at the layout, and are told as leaving.
+/// transition; the others go at the layout, and are told as leaving. Which it
+/// is, is up to the transition the layout finds: a script can turn it on or
+/// off, or take it away, once the rows have left.
 #[test]
 fn of_rows_that_leave_together_those_shown_out_are_not_leaving() {
     // The view shows the first two alone, and the rest have nobody to be
     // shown out to.
-    for (enabled, leaving) in [(true, [false, false, true]), (false, [true; 3])] {
+    let out = [false, false, true];
+    for (enabled, duration, after, leaving) in [
+        (true, 200, "", out),
+        (false, 200, "", [true; 3]),
+        // Over there and then, it keeps no row.
+        (true, 0, "", [true; 3]),
+        (true, 200, "exit.enabled = false", [true; 3]),
+        (true, 200, "remove = null", [true; 3]),
+        (true, 200, "fade.duration = 0", [true; 3]),
+        (false, 200, "exit.enabled = true", out),
+    ] {
         let e = engine();
         let qml = r##"import QtQuick
 ListView {
   width: 200; height: 40
   model: lm
-  function drop() { lm.remove(0, 3) }
+  function drop() { lm.remove(0, 3); AFTER }
   ListModel { id: lm
     ListElement { name: "a" } ListElement { name: "b" }
     ListElement { name: "c" } ListElement { name: "d" } }
   remove: Transition {
+    id: exit
     enabled: ENABLED
-    NumberAnimation { property: "opacity"; to: 0; duration: 200 }
+    NumberAnimation { id: fade; property: "opacity"; to: 0; duration: DURATION }
   }
   delegate: Item {
     required property string name
@@ -596,21 +609,26 @@ ListView {
   }
 }
 "##;
-        let root = load(&e, &qml.replace("ENABLED", &enabled.to_string()));
+        let case = format!("enabled: {enabled}, duration: {duration}, then {after:?}");
+        let qml = (qml.replace("ENABLED", &enabled.to_string()))
+            .replace("DURATION", &duration.to_string())
+            .replace("AFTER", after);
+        let root = load(&e, &qml);
         let mut s = settled(&e, root);
         let gone = ["ra", "rb", "rc"].map(|n| row(&e, root, n));
         e.invoke_by_name(root, "drop", &[]).unwrap();
-        assert_eq!(gone.map(|o| e.is_alive(o)), [true; 3]);
-        assert_eq!(gone.map(|o| view_delegate_leaving(&e, o)), leaving);
+        assert_eq!(gone.map(|o| e.is_alive(o)), [true; 3], "{case}");
+        let told = gone.map(|o| view_delegate_leaving(&e, o));
+        assert_eq!(told, leaving, "{case}");
         for i in 0..4 {
             s.frame(&e, Time::from_millis(1000 + i * 16));
         }
         // What was told as leaving has left, and nothing else.
-        assert_eq!(gone.map(|o| !e.is_alive(o)), leaving);
+        assert_eq!(gone.map(|o| !e.is_alive(o)), leaving, "{case}");
         settle(&mut s, &e, 1100);
-        assert_eq!(gone.map(|o| e.is_alive(o)), [false; 3]);
-        assert_eq!(rows(&e, root), ["rd"]);
-        assert_eq!(warnings(&e), Vec::<String>::new());
+        assert_eq!(gone.map(|o| e.is_alive(o)), [false; 3], "{case}");
+        assert_eq!(rows(&e, root), ["rd"], "{case}");
+        assert_eq!(warnings(&e), Vec::<String>::new(), "{case}");
     }
 }
 
