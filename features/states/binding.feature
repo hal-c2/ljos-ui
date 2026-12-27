@@ -1604,6 +1604,44 @@ Feature: The Binding element
         | width          |
         | font.pixelSize |
 
+    # https://github.com/hal-c2/ljos-ui/issues/2164
+    # Qt's later holder keeps the first one's 10, which it found, and gives that back though the
+    # first has let go: "10 20 20 10 10 ", and the property never follows its own binding again.
+    # The same on Qt 6.11.2 and 6.12.1. In Ljós a value goes with the one that gave it, in any
+    # order, so the property is its own binding's once nobody holds it. This stays so.
+    @qt-diverges
+    Scenario Outline: <property>, let go by its first holder and then by <later>, follows its own binding
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int own: 5
+          property bool first: false
+          property bool second: false
+          property string is
+          Text { id: t; width: root.own; font.pixelSize: root.own }
+          Binding { target: t; property: "<property>"; value: 10; when: root.first }
+          Binding { target: t; property: "<property>"; value: 20; when: root.second }
+          states: State { name: "on"; PropertyChanges { t.<property>: 20 } }
+          function look() { is += t.<property> + " " }
+          function run() {
+            first = true; look(); <on>; look()
+            first = false; look(); <off>; look(); own = 8; look()
+          }
+        }
+        """
+      When the method "run" of "root" is called
+      Then the property "is" of "root" is "10 20 20 5 8 "
+
+      Examples:
+        | property       | later            | on            | off            |
+        | width          | a second Binding | second = true | second = false |
+        | font.pixelSize | a second Binding | second = true | second = false |
+        | width          | a state          | state = "on"  | state = ""     |
+        | font.pixelSize | a state          | state = "on"  | state = ""     |
+
     Scenario Outline: A Binding on <property> whose value a state took back lets go of nothing
       Given the QML:
         """qml
