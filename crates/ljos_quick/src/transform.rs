@@ -419,12 +419,12 @@ pub(crate) fn matrix_of(e: &Engine, v: &Value) -> Option<[f64; 16]> {
 /// that is not a transform.
 pub fn of_transform(e: &Engine, t: ObjectId) -> Option<Projective> {
     let meta = e.meta_of(t)?;
-    if meta.inherits(Translate::static_meta()) {
+    if meta.is::<Translate>() {
         let x = num(e, t, Translate::X.index);
         let y = num(e, t, Translate::Y.index);
         return Some(Projective::translate(x, y));
     }
-    if meta.inherits(Scale::static_meta()) {
+    if meta.is::<Scale>() {
         let sx = num(e, t, Scale::X_SCALE.index);
         let sy = num(e, t, Scale::Y_SCALE.index);
         let o = vec3(e, t, Scale::ORIGIN.index);
@@ -433,7 +433,7 @@ pub fn of_transform(e: &Engine, t: ObjectId) -> Option<Projective> {
             Projective::from_affine(Affine::scale_non_uniform(sx, sy)),
         ));
     }
-    if meta.inherits(Rotation::static_meta()) {
+    if meta.is::<Rotation>() {
         let angle = num(e, t, Rotation::ANGLE.index);
         let a = vec3(e, t, Rotation::AXIS.index);
         let d = num(e, t, Rotation::DISTANCE_TO_PLANE.index);
@@ -441,7 +441,7 @@ pub fn of_transform(e: &Engine, t: ObjectId) -> Option<Projective> {
         let axis = [f64::from(a.x), f64::from(a.y), f64::from(a.z)];
         return Some(about(o, rotation(angle, axis, d)));
     }
-    if meta.inherits(Shear::static_meta()) {
+    if meta.is::<Shear>() {
         // A factor and an angle add up (measured on qml6).
         let fx =
             num(e, t, Shear::X_FACTOR.index) + num(e, t, Shear::X_ANGLE.index).to_radians().tan();
@@ -453,7 +453,7 @@ pub fn of_transform(e: &Engine, t: ObjectId) -> Option<Projective> {
             Projective([[1.0, fx, 0.0], [fy, 1.0, 0.0], [0.0, 0.0, 1.0]]),
         ));
     }
-    if meta.inherits(Matrix4x4::static_meta()) {
+    if meta.is::<Matrix4x4>() {
         let v = e.read(t, Matrix4x4::MATRIX.index);
         let Some(m) = matrix_of(e, &v) else {
             return Some(Projective::IDENTITY);

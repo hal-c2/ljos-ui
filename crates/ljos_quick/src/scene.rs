@@ -52,8 +52,8 @@ pub(crate) fn polishes() -> u64 {
 }
 
 use ljos_engine::{
-    Engine, EngineError, JournalKind, LjosType, LogLevel, MetaObject, NodeId as GraphNode,
-    ObjectId, OverrideContent, OverrideId, PropIndex, Provenance, RestoreMode, Value,
+    Engine, EngineError, JournalKind, LogLevel, MetaObject, NodeId as GraphNode, ObjectId,
+    OverrideContent, OverrideId, PropIndex, Provenance, RestoreMode, Value,
 };
 use ljos_render::{
     ClipSpec, DisplayList, FrameSnapshot, ImageHandle, NodeId, RenderTree, hit_test_beyond,
@@ -176,33 +176,32 @@ struct ItemClass {
 
 impl ItemClass {
     fn of_type(m: &MetaObject) -> ItemClass {
-        let is = |t: &MetaObject| m.inherits(t);
-        let kind = if is(crate::text_input::TextEditor::static_meta()) {
+        let kind = if m.is::<crate::text_input::TextEditor>() {
             Kind::Editor
-        } else if is(Text::static_meta()) {
+        } else if m.is::<Text>() {
             Kind::Text
-        } else if is(Rectangle::static_meta()) {
+        } else if m.is::<Rectangle>() {
             Kind::Rectangle
-        } else if is(crate::image::ImageBase::static_meta()) {
+        } else if m.is::<crate::image::ImageBase>() {
             Kind::Image
-        } else if is(Row::static_meta()) {
+        } else if m.is::<Row>() {
             Kind::Row
-        } else if is(Column::static_meta()) {
+        } else if m.is::<Column>() {
             Kind::Column
         } else if crate::layouts::managed_type(m) {
             Kind::Managed
-        } else if is(crate::shapes::Shape::static_meta()) {
+        } else if m.is::<crate::shapes::Shape>() {
             Kind::Shape
-        } else if is(crate::canvas::Canvas::static_meta()) {
+        } else if m.is::<crate::canvas::Canvas>() {
             Kind::Canvas
-        } else if is(crate::effects::MultiEffect::static_meta()) {
+        } else if m.is::<crate::effects::MultiEffect>() {
             Kind::MultiEffect
-        } else if is(crate::shader_effect::ShaderEffect::static_meta())
-            || is(crate::shader_effect::ShaderItem::static_meta())
+        } else if m.is::<crate::shader_effect::ShaderEffect>()
+            || m.is::<crate::shader_effect::ShaderItem>()
         {
             Kind::Shader
-        } else if is(crate::shader_effect::ShaderEffectSource::static_meta())
-            || is(crate::shader_effect::Capture::static_meta())
+        } else if m.is::<crate::shader_effect::ShaderEffectSource>()
+            || m.is::<crate::shader_effect::Capture>()
         {
             Kind::Source
         } else {
@@ -210,10 +209,10 @@ impl ItemClass {
         };
         ItemClass {
             kind,
-            item: is(Item::static_meta()),
-            loader: is(Loader::static_meta()),
-            mouse_area: is(MouseArea::static_meta()),
-            flickable: is(crate::flickable::Flickable::static_meta()),
+            item: m.is::<Item>(),
+            loader: m.is::<Loader>(),
+            mouse_area: m.is::<MouseArea>(),
+            flickable: m.is::<crate::flickable::Flickable>(),
         }
     }
 

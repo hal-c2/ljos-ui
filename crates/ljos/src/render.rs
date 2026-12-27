@@ -36,7 +36,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ljos_engine::{Engine, LjosType as _, ObjectId, Value};
+use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::{QuickScene, TextEngine};
 
 use ljos_drive::{DriveState, Driver};
@@ -196,9 +196,7 @@ impl Picture {
         let mut scene = self.scene(engine, root)?;
         let mut state = DriveState::default();
         let mut run = Driver::new(engine, &mut scene, &*self.clock, &mut state);
-        let window = engine
-            .meta_of(root)
-            .is_some_and(|m| m.inherits(ljos_controls::Window::static_meta()));
+        let window = engine.is::<ljos_controls::Window>(root);
         if window && !self.window_colour {
             // A window is a Rectangle underneath: its fill goes.
             engine.write_by_name(root, "color", Value::from("transparent"))?;

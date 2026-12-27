@@ -208,7 +208,7 @@ impl Animation {
 }
 
 pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
-    engine.inherits(obj, T::static_meta())
+    engine.is::<T>(obj)
 }
 
 /// Whether something else runs this animation: the group it is in, or

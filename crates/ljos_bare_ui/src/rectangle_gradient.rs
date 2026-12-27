@@ -12,9 +12,7 @@ use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use ljos_engine::{
-    Cx, Engine, LjosType, LogLevel, ObjectFlags, ObjectId, PropIndex, Value, WriteKind,
-};
+use ljos_engine::{Cx, Engine, LogLevel, ObjectFlags, ObjectId, PropIndex, Value, WriteKind};
 use ljos_render::kurbo::{Point, Rect};
 use ljos_render::{GradientStop as RenderStop, LinearGradient, Paint};
 
@@ -24,7 +22,7 @@ use crate::shapes::gradient::{self, Gradient};
 /// The gradient `v` names, if it is one.
 fn as_gradient(engine: &Engine, v: &Value) -> Option<ObjectId> {
     v.as_object()
-        .filter(|g| engine.is_alive(*g) && engine.inherits(*g, Gradient::static_meta()))
+        .filter(|g| engine.is_alive(*g) && engine.is::<Gradient>(*g))
 }
 
 /// What `gradient`, a `Rectangle.gradient` value, paints over `rect`

@@ -2,7 +2,7 @@
 
 use std::cell::RefCell;
 
-use ljos_engine::{Engine, LjosObject, LjosType, MetaRef, ObjectId};
+use ljos_engine::{Engine, LjosObject, MetaRef, ObjectId};
 
 use crate::item::Item;
 
@@ -35,7 +35,7 @@ pub fn is_focus_scope(engine: &Engine, obj: ObjectId) -> bool {
     let Some(meta) = engine.meta_of(obj) else {
         return false;
     };
-    if meta.inherits(FocusScope::static_meta()) {
+    if meta.is::<FocusScope>() {
         return true;
     }
     let reg = engine.extension::<Registry>();

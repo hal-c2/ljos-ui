@@ -461,15 +461,15 @@ fn attacher() -> MetaRef {
 }
 
 fn is_layout(e: &Engine, obj: ObjectId) -> bool {
-    e.inherits(obj, Arrangement::static_meta())
+    e.is::<Arrangement>(obj)
 }
 
 fn vertical(e: &Engine, obj: ObjectId) -> bool {
-    e.inherits(obj, Column::static_meta())
+    e.is::<Column>(obj)
 }
 
 fn is_grid(e: &Engine, obj: ObjectId) -> bool {
-    e.inherits(obj, Grid::static_meta())
+    e.is::<Grid>(obj)
 }
 
 fn children(e: &Engine, obj: ObjectId) -> Vec<ObjectId> {
@@ -1042,7 +1042,7 @@ fn measure(e: &Engine, obj: ObjectId) -> Result<bool, EngineError> {
     }
     let children: Vec<ObjectId> = children(e, obj)
         .into_iter()
-        .filter(|c| e.is_alive(*c) && !e.inherits(*c, crate::repeater::Repeater::static_meta()))
+        .filter(|c| e.is_alive(*c) && !e.is::<crate::repeater::Repeater>(*c))
         .collect();
     let visible: Vec<ObjectId> = children
         .iter()

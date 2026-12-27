@@ -39,7 +39,7 @@
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
 
-use ljos_engine::{Engine, LjosType, ObjectId, Value};
+use ljos_engine::{Engine, ObjectId, Value};
 use ljos_render::ImageHandle;
 
 use crate::FxHashMap;
@@ -569,7 +569,7 @@ pub(crate) fn texture(
 ) -> Texture {
     let layers = engine.extension::<Layers>();
     let budget = engine.extension::<PictureBudget>();
-    if !engine.is_alive(item) || !engine.untrack(|| engine.inherits(item, Item::static_meta())) {
+    if !engine.is_alive(item) || !engine.untrack(|| engine.is::<Item>(item)) {
         layers.read_by(shape, reader, None, &budget);
         return Texture::None;
     }

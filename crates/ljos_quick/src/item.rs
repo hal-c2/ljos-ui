@@ -1464,7 +1464,7 @@ pub fn is_item(engine: &Engine, obj: ObjectId) -> bool {
 
 /// Whether the object's type derives from `T`.
 pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
-    engine.inherits(obj, T::static_meta())
+    engine.is::<T>(obj)
 }
 
 /// Writes a value Ljós works out (an implicit size) from native code, as an

@@ -20,8 +20,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use ljos_engine::{
-    Color, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, LogLevel, ObjectId, Prop,
-    QtObject, Value, ljos_impl,
+    Color, Cx, Engine, EngineError, LjosList, LjosObject, LogLevel, ObjectId, Prop, QtObject,
+    Value, ljos_impl,
 };
 use ljos_render::kurbo::Point;
 use ljos_render::{Brush, BrushGradient, GradientGeometry, GradientStop as RenderStop, Spread};
@@ -145,7 +145,7 @@ pub(crate) fn stops(engine: &Engine, gradient: ObjectId) -> Vec<(f64, Color)> {
     let mut stops: Vec<(f64, Color)> = list
         .iter()
         .filter_map(Value::as_object)
-        .filter(|s| engine.inherits(*s, GradientStop::static_meta()))
+        .filter(|s| engine.is::<GradientStop>(*s))
         .filter_map(|s| {
             let position = engine.read(s, GradientStop::POSITION.index).to_number();
             let color = match engine.read(s, GradientStop::COLOR.index) {
@@ -257,20 +257,19 @@ pub struct ConicalGradient {
 /// one of the three gradients.
 pub(crate) fn brush(engine: &Engine, gradient: ObjectId) -> Option<Brush> {
     let n = |p: Prop<f64>| num(engine, gradient, p.index);
-    let is = |meta| engine.inherits(gradient, meta);
-    let geometry = if is(LinearGradient::static_meta()) {
+    let geometry = if engine.is::<LinearGradient>(gradient) {
         GradientGeometry::Linear {
             start: Point::new(n(LinearGradient::X1), n(LinearGradient::Y1)),
             end: Point::new(n(LinearGradient::X2), n(LinearGradient::Y2)),
         }
-    } else if is(RadialGradient::static_meta()) {
+    } else if engine.is::<RadialGradient>(gradient) {
         GradientGeometry::Radial {
             focal: Point::new(n(RadialGradient::FOCAL_X), n(RadialGradient::FOCAL_Y)),
             focal_radius: n(RadialGradient::FOCAL_RADIUS),
             center: Point::new(n(RadialGradient::CENTER_X), n(RadialGradient::CENTER_Y)),
             radius: n(RadialGradient::CENTER_RADIUS),
         }
-    } else if is(ConicalGradient::static_meta()) {
+    } else if engine.is::<ConicalGradient>(gradient) {
         GradientGeometry::Conical {
             center: Point::new(n(ConicalGradient::CENTER_X), n(ConicalGradient::CENTER_Y)),
             angle: n(ConicalGradient::ANGLE),

@@ -15,7 +15,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::cell::RefCell;
 
-use ljos_engine::{Engine, EngineError, LjosType, MetaObject, ObjectId, Value, WeakEngine};
+use ljos_engine::{Engine, EngineError, MetaObject, ObjectId, Value, WeakEngine};
 use ljos_render::kurbo::{Affine, Rect, Size};
 use ljos_render::{
     ClipSpec, DisplayListBuilder, FrameSnapshot, FrameView, GlyphMasks, ImageHandle, NodeId,
@@ -587,7 +587,7 @@ fn attach(
     if let Some(kind) = kind {
         effects.push(paint_effect(engine, state, obj, node, kind)?);
     }
-    if engine.untrack(|| engine.inherits(obj, MultiEffect::static_meta())) {
+    if engine.untrack(|| engine.is::<MultiEffect>(obj)) {
         effects.push(glow_effect(engine, state, obj, node)?);
     }
     effects.push(children_effect(engine, state, kinds, obj, node)?);
