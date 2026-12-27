@@ -103,7 +103,7 @@ pub fn takes_press(engine: &Engine, obj: ObjectId) -> bool {
             || pointer_item(engine, obj).is_some()
             || crate::tree::resources(engine, obj).into_iter().any(|h| {
                 is_a::<TapHandler>(engine, h)
-                    && engine.read(h, TapHandler::ENABLED.index).to_boolean()
+                    && crate::input::tap_handler_enabled(engine, h)
                     && engine.read(h, TapHandler::GESTURE_POLICY.index).to_number() as i32
                         != crate::enums::gesture_policy::DRAG_THRESHOLD
             })

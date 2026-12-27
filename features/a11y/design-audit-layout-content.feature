@@ -1214,6 +1214,25 @@ Feature: The design audit checks layout and content in the live tree
         """
       Then the design audit reports "layout-occluded" at line 6
 
+    Scenario: A button under a layer that is not enabled
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Rectangle {
+          width: 320; height: 200
+          color: "white"
+          Button { x: 20; y: 20; text: "Press me" }
+          Item {
+            anchors.fill: parent
+            z: 1
+            enabled: false
+            TapHandler { gesturePolicy: TapHandler.WithinBounds }
+          }
+        }
+        """
+      Then the design audit does not report "layout-occluded"
+
     # What a press beside it closes covers the page only until then, as a
     # menu does, and a command palette stays non-modal so that the window's
     # shortcuts still reach it (#1682).
