@@ -130,16 +130,17 @@ Feature: An edit of what a state or a Binding holds
       Then the property "is" of "root" is "<back>"
 
       Examples: The property has what it last had of its own, as after the same edit with no state on
-        | was                        | now                                | state                  | read                                                                   | on            | back           |
-        | width: 5                   | width: root.nothing.z              | width: 50              | label.width + ""                                                       | 50            | 5              |
-        | width: root.n              | width: root.nothing.z              | width: 50              | label.width + ""                                                       | 50            | 5              |
-        | width: root.n              | width: root.nothing.z              | width: root.n * 9      | label.width + ""                                                       | 45            | 5              |
-        | opacity: 0.5               | opacity: root.nothing.z            | opacity: 0.25          | label.opacity + ""                                                     | 0.25          | 0.5            |
-        | anchors.leftMargin: root.n | anchors.leftMargin: root.nothing.z | anchors.leftMargin: 50 | label.anchors.leftMargin + ""                                          | 50            | 5              |
-        | font.pixelSize: 5          | font.pixelSize: root.nothing.z     | font.pixelSize: 33     | label.font.pixelSize + ""                                              | 33            | 5              |
-        | font.pixelSize: root.n     | font.pixelSize: root.nothing.z     | font.pixelSize: 33     | label.font.pixelSize + ""                                              | 33            | 5              |
-        | font.italic: true          | font.italic: root.nothing.z        | font.italic: false     | label.font.italic + ""                                                 | false         | true           |
-        | font: root.face            | font: root.nothing.z               | font.italic: true      | label.font.pixelSize + " " + label.font.italic + " " + label.font.bold | 15 true false | 15 false false |
+        | was                        | now                                | state                                   | read                                                                   | on            | back           |
+        | width: 5                   | width: root.nothing.z              | width: 50                               | label.width + ""                                                       | 50            | 5              |
+        | width: root.n              | width: root.nothing.z              | width: 50                               | label.width + ""                                                       | 50            | 5              |
+        | width: root.n              | width: root.nothing.z              | width: root.n * 9                       | label.width + ""                                                       | 45            | 5              |
+        | width: root.n              | width: root.nothing.z              | width: root.n * 9; label.height: root.n | label.width + ""                                                       | 45            | 5              |
+        | opacity: 0.5               | opacity: root.nothing.z            | opacity: 0.25                           | label.opacity + ""                                                     | 0.25          | 0.5            |
+        | anchors.leftMargin: root.n | anchors.leftMargin: root.nothing.z | anchors.leftMargin: 50                  | label.anchors.leftMargin + ""                                          | 50            | 5              |
+        | font.pixelSize: 5          | font.pixelSize: root.nothing.z     | font.pixelSize: 33                      | label.font.pixelSize + ""                                              | 33            | 5              |
+        | font.pixelSize: root.n     | font.pixelSize: root.nothing.z     | font.pixelSize: 33                      | label.font.pixelSize + ""                                              | 33            | 5              |
+        | font.italic: true          | font.italic: root.nothing.z        | font.italic: false                      | label.font.italic + ""                                                 | false         | true           |
+        | font: root.face            | font: root.nothing.z               | font.italic: true                       | label.font.pixelSize + " " + label.font.italic + " " + label.font.bold | 15 true false | 15 false false |
 
   Rule: What is taken out of the file while the state holds it is as if it had never been given
 
