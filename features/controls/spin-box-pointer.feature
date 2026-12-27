@@ -183,6 +183,9 @@ Feature: Stepping a SpinBox with the pointer
   @qt-parity
   Rule: The box knows which button the pointer is over
 
+    Background:
+      When the property "hoverEnabled" of "s" is set to true
+
     @api-QtQuick.Controls.SpinBox.up.hovered
     Scenario: Over the button that steps up
       When the user moves the pointer to 140, 40

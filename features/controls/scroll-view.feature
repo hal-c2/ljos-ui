@@ -440,7 +440,8 @@ Feature: ScrollView
       Then the property "contentItem.contentY" of "view" is within 0.01 of 75
 
     Scenario: Both bars show while the pointer is over one of them
-      When the user moves the pointer to 195, 50
+      When the property "down.hoverEnabled" of "view" is set to true
+      And the user moves the pointer to 195, 50
       Then the property "down.hovered" of "view" is true
       And the property "down.active" of "view" is true
       And the property "across.active" of "view" is true

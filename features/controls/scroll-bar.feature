@@ -55,9 +55,15 @@ Feature: ScrollBar
         | snapMode              | 0     |
         | interactive           | true  |
         | visible               | true  |
-        | hoverEnabled          | true  |
         | wheelEnabled          | false |
         | focusPolicy           | 0     |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property              | value |
+        | hoverEnabled          | true  |
 
     Scenario Outline: The handle of an upright bar is as long as the share in view
       Then the property "<property>" of "tall" is <value>
@@ -226,7 +232,8 @@ Feature: ScrollBar
 
     @api-QtQuick.Controls.ScrollBar.active
     Scenario: A bar under the pointer is active
-      When the user moves the pointer to 105, 100
+      When the property "hoverEnabled" of "bar" is set to true
+      And the user moves the pointer to 105, 100
       Then the property "hovered" of "bar" is true
       And the property "active" of "bar" is true
       When the user moves the pointer to 200, 100

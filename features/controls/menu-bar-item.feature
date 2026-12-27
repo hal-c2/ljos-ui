@@ -62,7 +62,6 @@ Feature: MenuBarItem
         | focusPolicy               | 0           |
         | checkable                 | false       |
         | display                   | 2           |
-        | hoverEnabled              | true        |
         | highlighted               | false       |
         | down                      | false       |
         | text                      | "File"      |
@@ -75,6 +74,13 @@ Feature: MenuBarItem
         | background.implicitWidth  | 40          |
         | background.implicitHeight | 40          |
         | contentItem.color         | "#26282a"   |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property                  | value       |
+        | hoverEnabled              | true        |
 
     Scenario: The items stand side by side
       Then the property "second.x" of "root" is 60
@@ -211,6 +217,11 @@ Feature: MenuBarItem
       And the property "first.highlighted" of "root" is false
 
   Rule: The pointer over an item highlights it
+
+    Background:
+      When the property "hoverEnabled" of "bar" is set to true
+      And the property "first.hoverEnabled" of "root" is set to true
+      And the property "second.hoverEnabled" of "root" is set to true
 
     @api-QtQuick.Controls.MenuBarItem.highlighted
     Scenario: The item under the pointer is highlighted

@@ -47,7 +47,6 @@ Feature: ComboBox
         | implicitContentWidthPolicy | 0           |
         | focusPolicy                | 11          |
         | activeFocusOnTab           | true        |
-        | hoverEnabled               | true        |
         | wheelEnabled               | false       |
         | padding                    | 0           |
         | leftPadding                | 0           |
@@ -57,6 +56,13 @@ Feature: ComboBox
         | implicitHeight             | 40          |
         | width                      | 140         |
         | height                     | 40          |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property                   | value       |
+        | hoverEnabled               | true        |
 
     @api-QtQuick.Controls.ComboBox.popup
     Scenario Outline: Its popup starts with <property> <value>
@@ -826,6 +832,12 @@ Feature: ComboBox
       Examples:
         | key    |
         | Space  |
+
+      # Off-screen, Qt has no platform theme, and only Space opens it. With
+      # GTK's theme these keys do too, as they do in Ljós everywhere.
+      @qt-diverges
+      Examples:
+        | key    |
         | Return |
         | Enter  |
 
@@ -1006,7 +1018,6 @@ Feature: ComboBox
         | spacing                   | 8         |
         | focusPolicy               | 0         |
         | activeFocusOnTab          | false     |
-        | hoverEnabled              | true      |
         | display                   | 2         |
         | icon.width                | 24        |
         | icon.height               | 24        |
@@ -1018,6 +1029,13 @@ Feature: ComboBox
         | background.color          | "#f6f6f6" |
         | contentItem.x             | 12        |
         | contentItem.color         | "#353637" |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property                  | value     |
+        | hoverEnabled              | true      |
 
     Scenario Outline: A highlighted item delegate has <property> <value>
       Then the property "<property>" of "sized" is <value>

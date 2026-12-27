@@ -59,9 +59,15 @@ Feature: TextArea
         | lineCount                | 1     |
         | activeFocusOnTab         | true  |
         | selectByMouse            | true  |
-        | hoverEnabled             | true  |
         | hovered                  | false |
         | focusReason              | 7     |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property                 | value |
+        | hoverEnabled             | true  |
 
     Scenario Outline: Its colours are those of the palette
       Then the property "<property>" of "a" is <value>
@@ -185,7 +191,9 @@ Feature: TextArea
 
     @api-QtQuick.Controls.TextArea.hovered
     Scenario: The pointer over the area
-      When the user moves the pointer to 50, 35
+      When the property "hoverEnabled" of "a" is set to true
+      And the property "hoverEnabled" of "other" is set to true
+      And the user moves the pointer to 50, 35
       Then the property "hovered" of "a" is true
       And the property "hovered" of "other" is false
       When the user moves the pointer to 300, 250

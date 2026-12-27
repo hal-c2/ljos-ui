@@ -51,6 +51,12 @@ Feature: AbstractButton
         | icon.height        | 0     |
         | icon.name          | ""    |
         | implicitWidth      | 0     |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property           | value |
         | hoverEnabled       | true  |
 
     @api-QtQuick.Controls.AbstractButton.clicked

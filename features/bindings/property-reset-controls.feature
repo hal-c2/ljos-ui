@@ -143,6 +143,12 @@ Feature: Resetting a property of a control with undefined
         | rightInset   | 5     | 0     |
         | bottomInset  | 5     | 0     |
         | spacing      | 9     | 0     |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property     | given | after |
         | hoverEnabled | false | true  |
 
     Scenario Outline: <property> has no reset and refuses undefined
@@ -189,9 +195,15 @@ Feature: Resetting a property of a control with undefined
         | Label     | rightInset   | 5     | 0     |
         | TextField | leftInset    | 5     | 0     |
         | TextField | bottomInset  | 5     | 0     |
-        | TextField | hoverEnabled | false | true  |
         | TextArea  | topInset     | 5     | 0     |
         | TextArea  | rightInset   | 5     | 0     |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | type      | property     | given | after |
+        | TextField | hoverEnabled | false | true  |
         | TextArea  | hoverEnabled | false | true  |
 
   Rule: A popup takes back what a control does, and its place

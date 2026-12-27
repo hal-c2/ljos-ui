@@ -76,7 +76,6 @@ Feature: MenuBar
       | contentHeight             | 40        |
       | padding                   | 0         |
       | focusPolicy               | 2         |
-      | hoverEnabled              | true      |
       | activeFocusOnTab          | false     |
       | contentItem.x             | 0         |
       | contentItem.width         | 400       |
@@ -85,6 +84,13 @@ Feature: MenuBar
       | background.color          | "#e0e0e0" |
       | background.width          | 400       |
       | background.implicitHeight | 40        |
+
+    # Off-screen, Qt has no platform theme and says false. With a desktop's
+    # theme (GTK's, for one) it says true, as Ljós does everywhere.
+    @qt-diverges
+    Examples:
+      | property                  | value     |
+      | hoverEnabled              | true      |
 
   @api-QtQuick.Controls.MenuBar.contentWidth
   Scenario: A menu bar asks for the width of its items
