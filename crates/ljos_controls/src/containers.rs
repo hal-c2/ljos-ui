@@ -20,6 +20,7 @@ use crate::control::Control;
 use crate::dialog::DialogButtonBox;
 use crate::parts::{PartKind, manage_part};
 use crate::popup::{POPUP, Popup};
+use crate::split_view::SplitView;
 use crate::util::{bind_default, check, flag, is_a, num, object};
 use crate::window::Window;
 
@@ -101,6 +102,13 @@ pub(crate) fn host_insert(
     host_put(cx, child, Some(anchor), host)
 }
 
+/// The content item of a host, untracked. None too where something that is
+/// no item is in its place, which can hold no child.
+fn content_item_of(e: &Engine, obj: ObjectId, host: Host) -> Option<ObjectId> {
+    e.untrack(|| object(e, obj, host.content_item))
+        .filter(|c| is_item(e, *c))
+}
+
 fn host_put(
     cx: &Cx,
     child: ObjectId,
@@ -113,9 +121,7 @@ fn host_put(
         .is_some_and(|f| f.contains(ObjectFlags::COMPLETED));
     if complete
         && follows(e, cx.this, host)
-        && let Some(ci) = e
-            .untrack(|| object(e, cx.this, host.content_item))
-            .filter(|c| is_item(e, *c))
+        && let Some(ci) = content_item_of(e, cx.this, host)
     {
         // The content item keeps it, and the lists are read off that.
         if is_item(e, child) {
@@ -154,7 +160,7 @@ fn host_put(
             }
         }
         put(host.content_data)?;
-        if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
+        if complete && let Some(ci) = content_item_of(e, cx.this, host) {
             ljos_quick::controller::adopt(e, child, holder(e, cx.this, ci))?;
         }
         return Ok(());
@@ -162,7 +168,7 @@ fn host_put(
     // Until the host is complete its content item may still be replaced
     // (the style's, then the application's); `host_complete` moves what
     // was declared in.
-    if complete && let Some(ci) = e.untrack(|| object(e, cx.this, host.content_item)) {
+    if complete && let Some(ci) = content_item_of(e, cx.this, host) {
         let to = holder(e, cx.this, ci);
         match anchor {
             Some(a) => drop(set_parent_item_before(e, child, to, a)?),
@@ -392,6 +398,8 @@ pub(crate) fn content_item_reached(engine: &Engine, obj: ObjectId) -> Result<(),
         make_content_item(engine, obj, POPUP)
     } else if is_a::<DialogButtonBox>(engine, obj) {
         make_content_item(engine, obj, crate::container::HOST)
+    } else if is_a::<SplitView>(engine, obj) {
+        crate::split_view::make_content_item(engine, obj)
     } else if is_a::<Window>(engine, obj) {
         crate::window::content_item_reached(engine, obj)
     } else {

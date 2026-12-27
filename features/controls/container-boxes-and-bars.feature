@@ -374,3 +374,39 @@ Feature: Button boxes and menu bars are containers
       And 50 milliseconds pass
       Then the property "seen" of "root" is "one,spare;spare;"
       And the property "gone" of "root" is 1
+
+  Rule: An item inserted while the container is made is in its content item
+
+    Scenario Outline: What an Instantiator inserts has its parent at once (<type>)
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"; width: 400; height: 200
+          property string seen: "nothing was inserted"
+          function look(item) {
+            const content = box.contentItem, home = content.contentItem ?? content
+            seen = `${box.count} ${item.parent === home}`
+          }
+          <type> {
+            id: box; objectName: "box"
+            <child> { }
+            Instantiator {
+              delegate: <child> { }
+              onObjectAdded: (index, made) => { box.<insert>(1, made); root.look(box.itemAt(1)) }
+            }
+          }
+        }
+        """
+      Then the property "seen" of "root" is "2 true"
+      And the property "count" of "box" is 2
+      And the log has no warnings
+
+      Examples:
+        | type            | child     | insert     |
+        | MenuBar         | Menu      | insertMenu |
+        | TabBar          | TabButton | insertItem |
+        | DialogButtonBox | Button    | insertItem |
+        | SwipeView       | Item      | insertItem |
+        | SplitView       | Item      | insertItem |

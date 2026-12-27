@@ -397,6 +397,10 @@ fn init(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
         st.model.set(Some(model));
     }
     set_computed(e, me, Container::CONTENT_MODEL.index, Value::Object(model))?;
+    // When a method begins it the style's is still the component it is made
+    // from, which holds no items: on qml6 the content item is there from
+    // when it is first asked for.
+    crate::parts::make_content_part(e, me);
     if makes_its_content_item(e, me) {
         make_content_item(e, me, HOST)?;
     }
@@ -464,7 +468,7 @@ fn take_child(e: &Engine, me: ObjectId, child: ObjectId) -> Result<(), EngineErr
         return Ok(());
     };
     let part = |prop: PropIndex| object(e, me, prop);
-    let content = part(Control::CONTENT_ITEM.index);
+    let content = part(Control::CONTENT_ITEM.index).filter(|c| is_item(e, *c));
     if content.is_none()
         || content == Some(child)
         || part(Control::BACKGROUND.index) == Some(child)
@@ -484,14 +488,19 @@ fn take_child(e: &Engine, me: ObjectId, child: ObjectId) -> Result<(), EngineErr
     changed(e, me, Change::Added)
 }
 
+/// What holds the items: the content item, or what it scrolls. None while
+/// there is no content item, or something that is no item in its place.
+fn home_of(e: &Engine, me: ObjectId) -> Option<ObjectId> {
+    e.untrack(|| object(e, me, Control::CONTENT_ITEM.index))
+        .filter(|ci| is_item(e, *ci))
+        .map(|ci| rows::home(e, ci))
+}
+
 /// Refuses `obj` if the container is it or is inside it. It is listed no
 /// more either, which one declared or inserted is by now: the lists and
 /// `count` tell what the container holds.
 fn admit(e: &Engine, me: ObjectId, obj: ObjectId) -> Result<(), EngineError> {
-    let home = e
-        .untrack(|| object(e, me, Control::CONTENT_ITEM.index))
-        .map(|ci| rows::home(e, ci));
-    if !is_inside(e, me, obj) && !home.is_some_and(|h| is_inside(e, h, obj)) {
+    if !is_inside(e, me, obj) && !home_of(e, me).is_some_and(|h| is_inside(e, h, obj)) {
         return Ok(());
     }
     e.list_remove(me, Container::CONTENT_DATA.index, obj)?;
@@ -542,8 +551,8 @@ fn take_in_item(
     let last = st.items.borrow().len();
     if !known {
         admit(e, me, obj)?;
-        if let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) {
-            set_parent_item(e, obj, Some(rows::home(e, ci)))?;
+        if let Some(home) = home_of(e, me) {
+            set_parent_item(e, obj, Some(home))?;
         }
     }
     keep(e, me, obj)?;
@@ -603,8 +612,8 @@ fn take_in_repeater(e: &Engine, me: ObjectId, repeater: ObjectId) -> Result<(), 
     })?;
     // The repeater makes its items beside itself, which is among the
     // container's items.
-    if let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) {
-        Repeater::carry_to(e, repeater, rows::home(e, ci))?;
+    if let Some(home) = home_of(e, me) {
+        Repeater::carry_to(e, repeater, home)?;
     }
     for (index, item) in rows::made_by(e, repeater) {
         let at = repeated_place(e, me, repeater, index);
@@ -867,7 +876,10 @@ impl Drop for Unset<'_> {
 /// order of the items (a `Row` places them so). A box places its buttons
 /// itself, and a menu bar has its own way ([`crate::menu_bar::put_in_order`]).
 fn restack(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
-    let Some(ci) = e.untrack(|| object(e, me, Control::CONTENT_ITEM.index)) else {
+    let Some(ci) = e
+        .untrack(|| object(e, me, Control::CONTENT_ITEM.index))
+        .filter(|c| is_item(e, *c))
+    else {
         return Ok(());
     };
     if is_a::<ItemView>(e, ci) {
