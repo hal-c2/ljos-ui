@@ -253,6 +253,69 @@ Feature: Asking which tier a binding runs in
       And the answer's "/expressions/0/rewrite/source" is "root.total / 2"
       And the answer's "/expressions/0/rewrite/tier" is "1"
 
+    # A project is walked for its files without the hidden directories and
+    # the build output, and with a `.ljos` file in place of the `.qml` one
+    # of its name.
+    Scenario: A `.ljos` file in a directory that a walk leaves out is read as TypeScript too
+      Given the file ".drafts/Counter.ljos":
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            property int total: 0
+            scale: (function() { return root.total / 2 })()
+
+            function as(n: number): string { root.total = n; return "" }
+            function start(): void {
+                let first = 1
+                as(first)!.toString()
+            }
+        }
+        """
+      When the agent calls the tool "binding_tier_explain" with:
+        """json
+        {"file": ".drafts/Counter.ljos", "property": "scale"}
+        """
+      Then the answer's "/expressions/0/tier" is "js"
+      And the answer's "/expressions/0/rewrite/source" is "root.total / 2"
+
+    # A line that starts with `as` goes on with a cast in a `.qml` file; a
+    # `.ljos` file with the same lines does not parse.
+    Scenario Outline: Of a `.qml` and a `.ljos` file of one name, the one that is named is explained
+      Given the file "Counter.qml":
+        """qml
+        import QtQuick
+
+        Item {
+            property int count: 3
+            property Item holder: parent
+                as Item
+            visible: count > 1
+        }
+        """
+      And the file "Counter.ljos":
+        """qml
+        import Ljos.UI
+
+        Item {
+            id: root
+            property int total: 0
+            visible: root.total > 0
+        }
+        """
+      When the agent calls the tool "binding_tier_explain" with:
+        """json
+        {"file": "<file>", "property": "visible"}
+        """
+      Then the answer's "/expressions/0/source" is "<source>"
+      And the answer's "/expressions/0/tier" is "1"
+
+      Examples:
+        | file         | source         |
+        | Counter.qml  | count > 1      |
+        | Counter.ljos | root.total > 0 |
+
     Scenario: Where no cheaper form means the same, none is made up
       Given the file "Main.qml":
         """qml
