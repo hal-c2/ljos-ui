@@ -1640,14 +1640,15 @@ impl<V: Clone + 'static> Graph<V> {
         scope: ScopeId,
         f: impl FnMut(&Graph<V>) + 'static,
     ) -> Result<NodeId, ReactiveError> {
+        self.effect_boxed(scope, Box::new(f))
+    }
+
+    /// [`Graph::effect`] of a closure in its box already. A caller that is
+    /// generic over the closure itself keeps no copy of what follows.
+    pub fn effect_boxed(&self, scope: ScopeId, f: EffectFn<V>) -> Result<NodeId, ReactiveError> {
         let n = {
             let mut i = self.inner.borrow_mut();
-            let n = i.insert_node(
-                scope,
-                Kind::Effect(Some(Box::new(f))),
-                None,
-                NodeState::Dirty,
-            )?;
+            let n = i.insert_node(scope, Kind::Effect(Some(f)), None, NodeState::Dirty)?;
             let Inner { nodes, queues, .. } = &mut *i;
             enqueue(queues, n, &mut nodes[n]);
             n
@@ -1666,14 +1667,18 @@ impl<V: Clone + 'static> Graph<V> {
         scope: ScopeId,
         f: impl FnMut(&Graph<V>) + 'static,
     ) -> Result<NodeId, ReactiveError> {
+        self.effect_now_boxed(scope, Box::new(f))
+    }
+
+    /// [`Graph::effect_now`] of a closure in its box already.
+    pub fn effect_now_boxed(
+        &self,
+        scope: ScopeId,
+        f: EffectFn<V>,
+    ) -> Result<NodeId, ReactiveError> {
         let (n, now) = {
             let mut i = self.inner.borrow_mut();
-            let n = i.insert_node(
-                scope,
-                Kind::Effect(Some(Box::new(f))),
-                None,
-                NodeState::Dirty,
-            )?;
+            let n = i.insert_node(scope, Kind::Effect(Some(f)), None, NodeState::Dirty)?;
             let now = !i.scopes[scope].frozen;
             if !now {
                 let Inner { nodes, queues, .. } = &mut *i;
@@ -2968,7 +2973,12 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         f: impl FnMut(&Graph<V>) -> V + 'static,
     ) -> Result<(), ReactiveError> {
-        self.bind_from(n, Box::new(f), BoundBy::Author)
+        self.bind_boxed(n, Box::new(f))
+    }
+
+    /// [`Graph::bind`] of a closure in its box already.
+    pub fn bind_boxed(&self, n: NodeId, f: BindingFn<V>) -> Result<(), ReactiveError> {
+        self.bind_from(n, f, BoundBy::Author)
     }
 
     /// [`Graph::bind`] of what a type works out for a property of its own
@@ -2981,7 +2991,12 @@ impl<V: Clone + 'static> Graph<V> {
         n: NodeId,
         f: impl FnMut(&Graph<V>) -> V + 'static,
     ) -> Result<(), ReactiveError> {
-        self.bind_from(n, Box::new(f), BoundBy::Type)
+        self.bind_made_boxed(n, Box::new(f))
+    }
+
+    /// [`Graph::bind_made`] of a closure in its box already.
+    pub fn bind_made_boxed(&self, n: NodeId, f: BindingFn<V>) -> Result<(), ReactiveError> {
+        self.bind_from(n, f, BoundBy::Type)
     }
 
     fn bind_from(&self, n: NodeId, f: BindingFn<V>, from: BoundBy) -> Result<(), ReactiveError> {

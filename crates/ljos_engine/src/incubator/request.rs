@@ -302,10 +302,26 @@ impl Engine {
     /// Makes what `req` asks for at once. The object comes with what
     /// became of its initial properties.
     pub fn make<A: Allocated>(&self, req: Request<A>) -> Result<(ObjectId, Settled), EngineError> {
+        // There is a copy of this per hook, so the making is not in it.
+        let (req, allocated) = req.split();
+        let mut allocated = Some(allocated);
+        self.make_telling(req, &mut |engine, root, context| {
+            if let Some(allocated) = allocated.take() {
+                allocated.allocated(engine, root, context);
+            }
+        })
+    }
+
+    /// [`Engine::make`], with the request's [`Allocated`] apart from it.
+    fn make_telling(
+        &self,
+        req: Request,
+        allocated: &mut dyn FnMut(&Engine, ObjectId, ContextId),
+    ) -> Result<(ObjectId, Settled), EngineError> {
         match req.by {
-            By::Native => self.make_now(req),
+            By::Native => self.make_now(req, allocated),
             By::Script => {
-                let made = self.native_for_script(|| self.make_now(req));
+                let made = self.native_for_script(|| self.make_now(req, allocated));
                 if let Ok((obj, settled)) = &made
                     && !settled.withheld
                 {
@@ -417,8 +433,11 @@ impl Engine {
 
     /// The steps of a [`CreationJob`] ([`sliced::Making`]) with nothing to
     /// stop them, on the stack.
-    fn make_now<A: Allocated>(&self, req: Request<A>) -> Result<(ObjectId, Settled), EngineError> {
-        let (mut req, allocated) = req.split();
+    fn make_now(
+        &self,
+        mut req: Request,
+        allocated: &mut dyn FnMut(&Engine, ObjectId, ContextId),
+    ) -> Result<(ObjectId, Settled), EngineError> {
         let record = self.reload_asked(&mut req);
         let scripted = record.as_ref().is_some_and(Request::remade_as_script);
         let loaded = req.loads_a_root();
@@ -456,7 +475,7 @@ impl Engine {
                     self.add_context(root, ctx);
                 }
                 if let Some(top) = &cr.top {
-                    allocated.allocated(self, root, top.context);
+                    allocated(self, root, top.context);
                 }
                 // After `allocated`: a delegate's path has its row in it.
                 self.reload_assign(&cr, root, scripted);

@@ -2999,12 +2999,13 @@ impl Engine {
             // (`data: root.things` makes each item a child), not the
             // value given: each run gives the list again, entry by entry,
             // as assigning to a list property does in Qt.
-            let r = self.bind_list(obj, prop, move |e| {
+            let given = move |e: &Engine| {
                 let (i, expr) = code.get();
                 e.run_binding(obj, prop, || {
                     e.eval_expr_as(&i, expr, &hint, &[], false, kept)
                 })
-            });
+            };
+            let r = self.bind_list(obj, prop, Box::new(given));
             if let Err(e) = r {
                 self.warn(format!(
                     "{}:{}:{}: {e}",

@@ -3333,7 +3333,16 @@ impl Engine {
         prop: PropIndex,
         f: impl Fn(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
-        let f: crate::incubator::reload::DefaultBinding = Rc::new(f);
+        self.bind_default_shared(obj, prop, Rc::new(f))
+    }
+
+    /// The part of [`Engine::bind_default`] every default shares.
+    fn bind_default_shared(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        f: crate::incubator::reload::DefaultBinding,
+    ) -> Result<(), EngineError> {
         self.reload_default(obj, prop, &f);
         if matches!(
             self.provenance(obj, prop),
@@ -3411,6 +3420,10 @@ impl Engine {
         f: impl FnMut(&Engine) -> Value + 'static,
     ) -> Result<(), EngineError> {
         self.bind_computed(obj, prop, f)?;
+        self.mark_following(obj, prop)
+    }
+
+    fn mark_following(&self, obj: ObjectId, prop: PropIndex) -> Result<(), EngineError> {
         let (obj, prop) = self.redirect(obj, prop);
         let n = self.ensure_node(obj, prop)?;
         self.inner.graph.mark_following(n)?;
@@ -3420,52 +3433,61 @@ impl Engine {
     /// Installs `f` as the binding of `prop`. The creator's closure goes
     /// into the graph's box with the wrapper around it: one allocation per
     /// binding, where a box of its own made it two (B26).
-    pub(crate) fn bind_free<F>(
+    pub(crate) fn bind_free(
         &self,
         obj: ObjectId,
         prop: PropIndex,
-        f: F,
+        f: impl FnMut(&Engine) -> Option<Value> + 'static,
         internal: bool,
         free: Free,
         by: By,
-    ) -> Result<(), EngineError>
-    where
-        F: FnMut(&Engine) -> Option<Value> + 'static,
-    {
+    ) -> Result<(), EngineError> {
+        // There is a copy of this per closure, so all it does is to say how
+        // to box it.
+        self.install_unboxed(obj, prop, &mut Unboxed(Some(f)), internal, free, by)
+    }
+
+    fn install_unboxed(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        f: &mut dyn ToBox,
+        internal: bool,
+        free: Free,
+        by: By,
+    ) -> Result<(), EngineError> {
         let to = self.redirect(obj, prop);
         if to != (obj, prop) {
-            let f = self.traced_as_alias(obj, prop, to, Box::new(f));
+            let f = self.traced_as_alias(obj, prop, to, f.alone());
+            let f = &mut Unboxed(Some(f));
             return self.bind_redirected((obj, prop), to, f, internal, free, by);
         }
         self.bind_redirected((obj, prop), to, f, internal, free, by)
     }
 
-    fn bind_redirected<F>(
+    fn bind_redirected(
         &self,
         (obj, prop): (ObjectId, PropIndex),
         to: (ObjectId, PropIndex),
-        f: F,
+        f: &mut dyn ToBox,
         internal: bool,
         free: Free,
         by: By,
-    ) -> Result<(), EngineError>
-    where
-        F: FnMut(&Engine) -> Option<Value> + 'static,
-    {
+    ) -> Result<(), EngineError> {
         if let Some(target) = self.alias_member(obj, prop) {
             return self
-                .bind_member(target, Box::new(f), internal, free)
+                .bind_member(target, f.alone(), internal, free)
                 .map_err(|e| self.told_of_alias(obj, prop, e));
         }
         let (obj, prop) = to;
         let (n, ty, last) = self.binding_target(obj, prop, internal)?;
         if matches!(ty, TypeTag::List(_)) && self.list_appends_through_hook(obj, prop) {
-            return self.bind_list(obj, prop, f);
+            return self.bind_list(obj, prop, f.alone());
         }
-        let wrapper = self.binding_wrapper(obj, prop, ty, last, f, free);
+        let f = f.within(self.wrapped(obj, prop, ty, last, free));
         match by {
-            By::Author => self.inner.graph.bind(n, wrapper)?,
-            By::Type => self.inner.graph.bind_made(n, wrapper)?,
+            By::Author => self.inner.graph.bind_boxed(n, f)?,
+            By::Type => self.inner.graph.bind_made_boxed(n, f)?,
         }
         self.binding_installed(n, obj, prop)?;
         self.tell_given(obj, prop);
@@ -3624,7 +3646,20 @@ impl Engine {
     where
         F: FnMut(&Engine) -> Option<Value> + 'static,
     {
-        let mut w = Wrapped {
+        let mut w = self.wrapped(obj, prop, ty, last, free);
+        move |_g| w.run(&mut f)
+    }
+
+    /// What a binding of `prop` keeps between runs, before its first.
+    fn wrapped(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        ty: TypeTag,
+        last: Value,
+        free: Free,
+    ) -> Wrapped {
+        Wrapped {
             weak: Rc::downgrade(&self.inner),
             obj,
             prop,
@@ -3634,8 +3669,7 @@ impl Engine {
             reset: self.reset_of(obj, prop),
             slot: None,
             sought: false,
-        };
-        move |_g| w.run(&mut f)
+        }
     }
 
     /// Tells observers that a field changed behind the engine's back (a
@@ -4146,11 +4180,25 @@ impl Engine {
         obj: ObjectId,
         mut f: impl FnMut(&Engine) + 'static,
     ) -> Result<NodeId, EngineError> {
+        let weak = Rc::downgrade(&self.inner);
+        let run = Box::new(move |_g: &Graph<Value>| run_effect_of(&weak, obj, &mut f));
+        self.effect_boxed(obj, run, false)
+    }
+
+    /// What [`Engine::effect_in`] and [`Engine::effect_now_in`] do with an
+    /// effect once it is boxed.
+    fn effect_boxed(
+        &self,
+        obj: ObjectId,
+        run: ljos_reactive::EffectFn<Value>,
+        now: bool,
+    ) -> Result<NodeId, EngineError> {
         let scope = self.ensure_scope(obj)?;
-        self.effect_scoped(scope, move |e| {
-            if !e.destruction_told(obj) {
-                f(e);
-            }
+        let g = &self.inner.graph;
+        Ok(if now {
+            g.effect_now_boxed(scope, run)?
+        } else {
+            g.effect_boxed(scope, run)?
         })
     }
 
@@ -4164,15 +4212,9 @@ impl Engine {
         obj: ObjectId,
         mut f: impl FnMut(&Engine) + 'static,
     ) -> Result<NodeId, EngineError> {
-        let scope = self.ensure_scope(obj)?;
         let weak = Rc::downgrade(&self.inner);
-        Ok(self.inner.graph.effect_now(scope, move |_g| {
-            run_effect(&weak, &mut |e: &Engine| {
-                if !e.destruction_told(obj) {
-                    f(e);
-                }
-            })
-        })?)
+        let run = Box::new(move |_g: &Graph<Value>| run_effect_of(&weak, obj, &mut f));
+        self.effect_boxed(obj, run, true)
     }
 
     /// [`Engine::effect_in`] that, once `f` has run, is told of a change of
@@ -4246,14 +4288,24 @@ impl Engine {
         prop: PropIndex,
         f: impl Fn(&Engine, &Value) + 'static,
     ) -> Result<NodeId, EngineError> {
-        self.tell_watched(obj, prop);
-        let n = self.watched_node(obj, prop)?;
-        let scope = self.ensure_scope(obj)?;
+        let (scope, n) = self.watch_place(obj, prop)?;
         let weak = Rc::downgrade(&self.inner);
         Ok(self
             .inner
             .graph
             .watch(scope, n, move |_g, v| heard(&weak, v, &f))?)
+    }
+
+    /// Where [`Engine::watch`] puts a handler: the scope it dies with and
+    /// the node it hears.
+    fn watch_place(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+    ) -> Result<(ScopeId, NodeId), EngineError> {
+        self.tell_watched(obj, prop);
+        let n = self.watched_node(obj, prop)?;
+        Ok((self.ensure_scope(obj)?, n))
     }
 
     fn effect_scoped(
@@ -5260,6 +5312,17 @@ fn run_effect(weak: &Weak<Inner>, f: &mut dyn FnMut(&Engine)) {
     }
 }
 
+/// [`run_effect`] for an effect `obj` owns, which stops once `obj`'s
+/// destruction has been told.
+#[inline(never)]
+fn run_effect_of(weak: &Weak<Inner>, obj: ObjectId, f: &mut dyn FnMut(&Engine)) {
+    run_effect(weak, &mut |e| {
+        if !e.destruction_told(obj) {
+            f(e);
+        }
+    });
+}
+
 /// The error of a borrow as the wrong type: built out of line, as it is
 /// in every typed borrow and taken by almost none.
 #[cold]
@@ -5287,6 +5350,34 @@ fn primitive(v: &Value) -> bool {
         Value::Int(_) | Value::Real(_) | Value::Bool(_) | Value::String(_)
     )
 }
+
+/// A binding's closure on its way to where it is kept. Installing it is the
+/// same work whatever the closure is, except for the box it goes in: this is
+/// that part, and the only one there is a copy of per closure.
+trait ToBox {
+    /// In a box of its own. Asked once, as [`ToBox::within`] is, and only
+    /// one of the two.
+    fn alone(&mut self) -> BindingFn;
+
+    /// In the graph's box, with `w` around it.
+    fn within(&mut self, w: Wrapped) -> ljos_reactive::BindingFn<Value>;
+}
+
+/// A closure no box has taken yet.
+struct Unboxed<F>(Option<F>);
+
+impl<F: FnMut(&Engine) -> Option<Value> + 'static> ToBox for Unboxed<F> {
+    fn alone(&mut self) -> BindingFn {
+        Box::new(self.0.take().expect(BOXED_ONCE))
+    }
+
+    fn within(&mut self, mut w: Wrapped) -> ljos_reactive::BindingFn<Value> {
+        let mut f = self.0.take().expect(BOXED_ONCE);
+        Box::new(move |_g| w.run(&mut f))
+    }
+}
+
+const BOXED_ONCE: &str = "a binding's closure is boxed once";
 
 /// What a binding keeps between runs (see [`Engine::binding_wrapper`]).
 struct Wrapped {
