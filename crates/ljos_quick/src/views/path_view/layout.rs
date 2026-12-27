@@ -11,8 +11,7 @@
 use std::rc::Rc;
 
 use ljos_engine::{
-    DelegateSource, Engine, LogLevel, ModelChange, ObjectId, PropIndex, Urgency, Value, ViewHost,
-    WriteKind,
+    DelegateSource, Engine, ModelChange, ObjectId, PropIndex, Urgency, Value, ViewHost, WriteKind,
 };
 use ljos_render::kurbo;
 
@@ -30,16 +29,12 @@ use crate::views::warn;
 pub(crate) struct Host(pub ObjectId);
 
 impl ViewHost for Host {
+    fn refuses(&self, e: &Engine, object: ObjectId) -> Option<&'static str> {
+        (!is_item(e, object)).then_some("Item")
+    }
+
     fn allocated(&self, e: &Engine, _: usize, object: ObjectId) {
         let view = self.0;
-        if !is_item(e, object) {
-            e.log(
-                LogLevel::Warning,
-                "qml",
-                "QML PathView: Delegate must be of Item type".to_owned(),
-            );
-            return;
-        }
         enrol(e, object, view);
         e.batch(|| {
             warn(e, "parent", tree::set_parent_item(e, object, Some(view)));

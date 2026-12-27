@@ -1030,6 +1030,65 @@ fn a_table_view_stays_where_it_is_while_it_asks_its_hidden_rows_again() {
 }
 
 #[test]
+fn a_table_view_asks_a_bounded_number_of_columns_in_a_pass_and_each_once() {
+    let e = engine();
+    let turns = Turns::new(&e);
+    let root = load(
+        &e,
+        &format!(
+            r#"import QtQuick
+import Qt.labs.qmlmodels
+TableView {{
+  width: 200; height: 100
+  property var seen: ({{ calls: 0 }})
+  function calls() {{ return seen.calls }}
+  function shows(column) {{ return itemAtCell(column, 0) !== null }}
+  columnWidthProvider: c => {{ seen.calls++; return c < 2500 ? 0 : 50 }}
+  delegate: Item {{ implicitWidth: 50; implicitHeight: 20 }}
+  model: TableModel {{ rows: [{{ a: 1 }}]; {} }}
+}}
+"#,
+            "TableModelColumn { display: \"a\" } ".repeat(3000)
+        ),
+    );
+    let mut s = scene(&e, root, 400.0, 400.0);
+    let calls = || e.invoke_by_name(root, "calls", &[]).unwrap().to_number() as u64;
+    let passes = view_layout_passes(&e, root);
+    assert!(
+        calls() <= passes * ASKED_IN_A_PASS,
+        "{} in {passes}",
+        calls()
+    );
+    // Each turn goes on where the one before stopped, so the column behind
+    // the hidden ones is found, and no column is asked twice for it.
+    for _ in 0..10 {
+        let (passes, calls) = passes_and_calls(&e, root, || turns.run(&e, &mut s, 1));
+        assert!(calls <= passes * ASKED_IN_A_PASS, "{calls} in {passes}");
+    }
+    assert_eq!(num(&e, root, "leftColumn"), 2500.0);
+    assert_eq!(num(&e, root, "rightColumn"), 2503.0);
+    assert!(shows(&e, root, 2500));
+    assert!((2504..2520).contains(&calls()), "{} in all", calls());
+
+    // A move within the columns in sight asks none, one that brings a
+    // column into sight asks that one: before it has cells and after.
+    let rest = passes_and_calls(&e, root, || turns.run(&e, &mut s, 1));
+    assert_eq!(rest, (0, 0));
+    let mut moved = |x: f64| {
+        let (_, calls) = passes_and_calls(&e, root, || {
+            set(&e, root, "contentX", Value::Real(x));
+            turns.run(&e, &mut s, 2);
+        });
+        calls
+    };
+    assert_eq!(moved(5.0), 2);
+    assert_eq!(moved(10.0), 0);
+    assert_eq!(moved(60.0), 2);
+    assert_eq!(moved(0.0), 0);
+    assert_eq!(warnings(&e), Vec::<String>::new());
+}
+
+#[test]
 fn a_table_view_forced_again_while_it_takes_a_model_lays_out_the_new_cells() {
     // Taking the model closes the editor, whose onDestruction forces a
     // layout of the cells there still are: the layout forced after the

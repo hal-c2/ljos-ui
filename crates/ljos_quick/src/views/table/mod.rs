@@ -11,12 +11,14 @@
 //! in the tree (`depth`, `expanded`, `hasChildren`, `isTreeNode`).
 
 mod cells;
+mod columns;
 mod delegates;
 mod edit;
 mod layout;
 mod nav;
 mod resize;
 mod select;
+pub(crate) mod told;
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -148,12 +150,18 @@ pub(crate) struct TableState {
     /// The rows in sight that said they are hidden, which the passes ask
     /// no more ([`layout::ask_hidden_rows`]).
     pub said_hidden: RefCell<HashSet<usize>>,
-    /// Whether a pass is on the way for the rows the last one had not
-    /// asked.
+    /// Whether a pass is on the way for the rows and columns the last one
+    /// had not asked.
     pub asks_on: Cell<bool>,
     /// How wide each column's delegates are, as far as they were
     /// measured; `NaN` not yet.
     pub widths: RefCell<Vec<f64>>,
+    /// What the `columnWidthProvider` said of each column it was asked for
+    /// ([`columns`]).
+    pub answers: RefCell<Vec<Option<columns::Answer>>>,
+    /// Whether the next pass tells the views synced to this one that some
+    /// of those answers are to be asked for again.
+    pub asks_anew: Cell<bool>,
     /// Where each row starts and how wide each column is, as laid out.
     pub row_y: RefCell<Vec<f64>>,
     pub column_x: RefCell<Vec<(f64, f64)>>,
@@ -179,6 +187,8 @@ pub(crate) struct TableState {
     pub select: select::SelectState,
     /// The sizes given its columns and rows, and the press resizing one.
     pub resize: resize::ResizeState,
+    /// When it says that it was laid out.
+    pub told: told::Told,
 }
 
 impl std::fmt::Debug for TableState {
@@ -218,11 +228,14 @@ impl TableState {
                 | ModelChange::ModelReset
         ) {
             self.heights.borrow_mut().clear();
+            columns::ask_anew(self);
+            self.told.other_cells();
         }
         // What gives the heights may go by what the model has.
         layout::ask_hidden_rows(self);
         if matches!(change, ModelChange::ModelReset) {
             self.widths.borrow_mut().clear();
+            columns::forget(self);
         }
         layout::bump(e, self);
     }
@@ -270,7 +283,10 @@ pub struct TableView {
     /// none: as tall as its tallest delegate.
     #[ljos(notify, change = row_heights_changed)]
     pub row_height_provider: Value,
-    #[ljos(notify)]
+    /// A function of the column that gives its width; a negative width or
+    /// none: as wide as was set, or as its widest delegate. What it gives
+    /// is kept until `forceLayout()`.
+    #[ljos(notify, change = column_widths_changed)]
     pub column_width_provider: Value,
     #[ljos(notify)]
     pub model: Value,
@@ -452,12 +468,12 @@ fn warn_of(e: &Engine, view: ObjectId, what: &str) {
 struct Host(ObjectId);
 
 impl ViewHost for Host {
+    fn refuses(&self, e: &Engine, object: ObjectId) -> Option<&'static str> {
+        (!is_item(e, object)).then_some("Item")
+    }
+
     fn allocated(&self, e: &Engine, index: usize, object: ObjectId) {
         let view = self.0;
-        if !is_item(e, object) {
-            warn_of(e, view, "Delegate must be of Item type");
-            return;
-        }
         let Some(content) = flickable::content_item(e, view) else {
             return;
         };
@@ -646,6 +662,7 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
                 .unwrap_or_default();
             source.heights.borrow_mut().clear();
             source.widths.borrow_mut().clear();
+            columns::forget(&source);
             source.cells.set_tree(tree, root);
             // The delegates go with the old source, hidden or not.
             for obj in source.hidden.take() {
@@ -670,6 +687,7 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
                 }
             }
             *source.read_of.borrow_mut() = read_of;
+            source.told.other_cells();
             layout::bump(e, &source);
         });
     })?;
@@ -707,6 +725,7 @@ fn start(cx: &Cx, is_tree: bool) -> Result<(), EngineError> {
         });
         layout::read_sizes(e, &lay);
     })?;
+    e.once_completed(move |e| told::made(e, me));
     Ok(())
 }
 
@@ -733,6 +752,7 @@ fn in_range(st: &TableState, row: i64, column: i64) -> Option<(usize, usize)> {
 fn row_heights_changed(cx: &Cx<'_>, _: PropIndex) {
     if let Some(st) = state_of(cx.engine, cx.this) {
         layout::ask_hidden_rows(&st);
+        st.told.other_cells();
     }
 }
 
@@ -744,15 +764,39 @@ fn sync_view_changed(cx: &Cx<'_>, _: PropIndex) {
     }
 }
 
+/// The change hook of `columnWidthProvider`.
+fn column_widths_changed(cx: &Cx<'_>, _: PropIndex) {
+    if let Some(st) = state_of(cx.engine, cx.this) {
+        columns::forget(&st);
+        st.told.other_cells();
+    }
+}
+
 /// The cells are in another order: the delegates of a model that brings
 /// them are not told, as their rows are where they were in it.
 fn relay(e: &Engine, st: &TableState) {
+    columns::ask_anew(st);
+    st.told.other_cells();
+    layout::bump(e, st);
     if st.brought.get() {
         st.heights.borrow_mut().clear();
         st.widths.borrow_mut().clear();
         edit::follow(e, st);
-        layout::bump(e, st);
     }
+}
+
+/// Whether a cell of row or column `line` has a delegate; `line_of` says
+/// which one a cell is in, by its index and how many columns there are.
+fn is_line_loaded(cx: &Cx, line: i32, line_of: impl Fn(usize, usize) -> usize) -> bool {
+    let Some(st) = state_of(cx.engine, cx.this) else {
+        return false;
+    };
+    let (Some(d), Ok(line)) = (st.delegates(), usize::try_from(line)) else {
+        return false;
+    };
+    let cols = st.cells.columns();
+    let live = d.live(cx.engine);
+    cols > 0 && live.iter().any(|(i, _)| line_of(*i, cols) == line)
 }
 
 /// Moves the view's row or column `source` to `destination`; a move out
@@ -767,6 +811,9 @@ fn reorder(cx: &Cx, columns: bool, source: i32, destination: i32) {
         return;
     };
     let moved = st.cells.move_line(e, columns, from, to);
+    if moved.is_empty() {
+        return;
+    }
     relay(e, &st);
     let signal = if columns { "columnMoved" } else { "rowMoved" };
     for (logical, old, new) in moved {
@@ -801,7 +848,7 @@ fn delegate_at(e: &Engine, me: ObjectId, row: i64, column: i64) -> Value {
     };
     in_range(&st, row, column)
         .and_then(|(r, c)| st.delegates()?.object_at(e, r * st.cells.columns() + c))
-        .filter(|o| !edit::is_away(&st, *o))
+        .filter(|o| is_item(e, *o) && !edit::is_away(&st, *o))
         .map_or(Value::Null, Value::Object)
 }
 
@@ -817,11 +864,21 @@ impl TableView {
         start(cx, tree)
     }
 
-    /// `forceLayout()`: lays the cells out once more.
+    /// `forceLayout()`: lays the cells out once more. A handler of
+    /// `layoutChanged` cannot.
     #[ljos(invokable, name = "forceLayout")]
     fn force_layout(cx: &Cx) {
         if let Some(st) = state_of(cx.engine, cx.this) {
+            if !st.told.force() {
+                warn_of(
+                    cx.engine,
+                    cx.this,
+                    "Cannot do an immediate re-layout during an ongoing layout!",
+                );
+                return;
+            }
             layout::ask_hidden_rows(&st);
+            columns::ask_anew(&st);
         }
         layout::refresh(cx.engine, cx.this);
     }
@@ -938,21 +995,12 @@ impl TableView {
     /// `isRowLoaded(row)`: whether the row has its delegates now.
     #[ljos(invokable, reads_only, name = "isRowLoaded")]
     fn is_row_loaded(cx: &Cx, row: i32) -> bool {
-        let (e, me) = (cx.engine, cx.this);
-        !delegate_at(e, me, i64::from(row), 0).is_nullish()
+        is_line_loaded(cx, row, |i, cols| i / cols)
     }
 
     #[ljos(invokable, reads_only, name = "isColumnLoaded")]
     fn is_column_loaded(cx: &Cx, column: i32) -> bool {
-        let (e, me) = (cx.engine, cx.this);
-        let Some(st) = state_of(e, me) else {
-            return false;
-        };
-        let (Some(d), Ok(column)) = (st.delegates(), usize::try_from(column)) else {
-            return false;
-        };
-        let cols = st.cells.columns();
-        column < cols && d.live(e).iter().any(|(i, _)| i % cols == column)
+        is_line_loaded(cx, column, |i, cols| i % cols)
     }
 
     /// `columnWidth(column)`: as laid out; -1 for a column that is not
@@ -1122,6 +1170,9 @@ impl TableView {
     #[ljos(signal, name = "rowMoved")]
     fn row_moved(logical_index: i32, old_visual_index: i32, new_visual_index: i32);
 
+    /// The cells were laid out otherwise: told at once for `forceLayout()`
+    /// and where a scroll brings a row or column in or takes one out, else
+    /// once for all that changed until the next frame.
     #[ljos(signal, name = "layoutChanged")]
     fn layout_changed();
 }

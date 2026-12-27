@@ -9,14 +9,13 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ljos_engine::{Engine, LogLevel, ModelChange, ObjectId, Value, ViewHost};
+use ljos_engine::{Engine, ModelChange, ObjectId, Value, ViewHost};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use super::state::{Departed, FirstLine, OpKind, PendingOp, SharedTargets, Targets, ViewState};
 use super::view_transition::run_through;
 use super::{
-    ItemView, Part, ViewAttached, attached_of, enrol, pass, put, stack, state_of, strike,
-    type_name, warn,
+    ItemView, Part, ViewAttached, attached_of, enrol, pass, put, stack, state_of, strike, warn,
 };
 use crate::animation::{Passage, Transition, transition};
 use crate::flickable;
@@ -111,7 +110,8 @@ pub(crate) fn lay_out_later(e: &Engine, view: ObjectId, st: &ViewState) {
 
 /// The scene has laid its items out: the views that waited for that lay
 /// their rows out with the lengths the delegates have now, and those whose
-/// model changed lay out what it has now. Whether one did.
+/// model changed lay out what it has now. Whether one did. The tables that
+/// changed say so.
 pub(crate) fn polish_ends(e: &Engine) -> bool {
     let changed = std::mem::take(&mut *e.extension::<Changed>().0.borrow_mut());
     let mut due = std::mem::take(&mut *e.extension::<Polishing>().0.borrow_mut());
@@ -128,6 +128,7 @@ pub(crate) fn polish_ends(e: &Engine) -> bool {
             laid = true;
         }
     }
+    super::table::told::polish_ends(e);
     laid
 }
 
@@ -135,19 +136,12 @@ pub(crate) fn polish_ends(e: &Engine) -> bool {
 pub(crate) struct Host(pub ObjectId);
 
 impl ViewHost for Host {
+    fn refuses(&self, e: &Engine, object: ObjectId) -> Option<&'static str> {
+        (!is_item(e, object)).then_some("Item")
+    }
+
     fn allocated(&self, e: &Engine, _: usize, object: ObjectId) {
         let view = self.0;
-        if !is_item(e, object) {
-            e.log(
-                LogLevel::Warning,
-                "qml",
-                format!(
-                    "QML {}: Delegate must be of Item type",
-                    e.warning_type_name(view, type_name(e, view))
-                ),
-            );
-            return;
-        }
         let Some(content) = flickable::content_item(e, view) else {
             return;
         };

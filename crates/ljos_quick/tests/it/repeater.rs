@@ -234,14 +234,14 @@ fn a_delegate_that_is_not_an_item_is_refused() {
         r#"
 import QtQuick
 Item {
-    Repeater { objectName: "rep"; model: 1; QtObject { objectName: "plain" } }
+    Repeater { objectName: "rep"; model: 3; QtObject { objectName: "plain" } }
 }
 "#,
     );
     let w = warnings(&e);
+    assert_eq!(w.len(), 1, "{w:?}");
     assert!(
-        w.iter()
-            .any(|m| m.contains("Delegate must be of Item type")),
+        w[0].ends_with(":4:45: QML Component: Delegate must be of Item type"),
         "{w:?}"
     );
     assert_eq!(names(&e, &list(&e, root, "children")), "rep");

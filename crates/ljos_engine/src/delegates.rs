@@ -58,6 +58,15 @@ use crate::{NodeId, Provenance, WriteKind};
 /// What a view does with its delegates. Called with nothing borrowed:
 /// an implementation may call back into its [`Delegates`].
 pub trait DelegateHost {
+    /// What `object` had to be to be shown here ("Item"), when it is not
+    /// that. It stays its row's delegate, with no place in the view:
+    /// [`DelegateHost::allocated`] is not called for it, and the user is
+    /// told once, not for each row.
+    fn refuses(&self, engine: &Engine, object: ObjectId) -> Option<&'static str> {
+        let _ = (engine, object);
+        None
+    }
+
     /// The root of the delegate for row `index` exists and nothing in it
     /// has run yet: the place to give it a visual parent, so that
     /// `parent` reads right inside it. `before` is the delegate of the
@@ -225,6 +234,57 @@ pub(crate) fn panic_message(payload: &(dyn core::any::Any + Send)) -> String {
     }
 }
 
+/// The delegate a view last said it cannot show ([`DelegateHost::refuses`]):
+/// it says so once for each it is given, however many rows it shows with it.
+#[derive(Default)]
+struct Refusal(Cell<Option<ObjectId>>);
+
+impl Refusal {
+    /// The view `owner`, given `component`, cannot show `object` as it is
+    /// no `wanted`.
+    fn tell(
+        &self,
+        engine: &Engine,
+        owner: ObjectId,
+        model: Option<&Rc<dyn ItemModel>>,
+        component: Option<ObjectId>,
+        object: ObjectId,
+        wanted: &str,
+    ) {
+        let component = match model.map(|m| m.delegate_source()) {
+            Some(DelegateSource::Component(c)) => component.or(c),
+            Some(DelegateSource::Rows) => None,
+            Some(DelegateSource::View) | None => component,
+        };
+        // Objects that show themselves are told of as one.
+        let told = Some(component.unwrap_or(owner));
+        if self.0.replace(told) == told {
+            return;
+        }
+        let place = |o| engine.declared_at(o);
+        let (at, who) = match component {
+            Some(c) => (place(c).or_else(|| place(object)), "Component".to_owned()),
+            None => {
+                let mut native = engine.meta_of(owner);
+                while let Some(m) = native.as_ref().filter(|m| m.declared.is_some()) {
+                    native = m.base.clone();
+                }
+                let native = native.map_or_else(String::new, |m| m.name.to_string());
+                (place(owner), engine.warning_type_name(owner, &native))
+            }
+        };
+        let at = at.unwrap_or_default();
+        engine.warn(format!("{at}QML {who}: Delegate must be of {wanted} type"));
+    }
+
+    /// The view was given `new` in place of `old`.
+    fn given(&self, old: Option<ObjectId>, new: Option<ObjectId>) {
+        if new.is_none() || new != old {
+            self.0.set(None);
+        }
+    }
+}
+
 /// Says that the delegate of a row is made again after `wait`.
 fn again_in(engine: &Engine, component: ObjectId, err: &EngineError, wait: Duration) {
     let place = engine.declared_at(component).unwrap_or_default();
@@ -380,6 +440,7 @@ struct Shared {
     /// Shows what it holds of a model's shared row objects once the view
     /// that showed them lets go ([`Delegates::set_takes_freed`]).
     takes_freed: Cell<bool>,
+    refusal: Refusal,
 }
 
 impl Drop for Shared {
@@ -472,6 +533,7 @@ impl Delegates {
                 plans: RowPlans::default(),
                 placed: Cell::new(None),
                 takes_freed: Cell::new(false),
+                refusal: Refusal::default(),
             }),
         }
     }
@@ -509,6 +571,7 @@ impl Delegates {
             }
             let old = {
                 let mut st = s.state.borrow_mut();
+                s.refusal.given(st.component, component);
                 st.component = component;
                 st.model.take().map(|m| (m, st.subscription))
             };
@@ -903,8 +966,28 @@ impl Shared {
                 st.rows[i].data = Some(data);
             }
         }
-        self.host.allocated(engine, index, root, before);
+        self.allocated(engine, index, root, before);
         model.delegate_allocated(engine, index, root);
+    }
+
+    /// The row `index` has `object`, whose place in the view is the host's
+    /// to give.
+    fn allocated(&self, engine: &Engine, index: usize, object: ObjectId, before: Option<ObjectId>) {
+        let Some(wanted) = self.host.refuses(engine, object) else {
+            return self.host.allocated(engine, index, object, before);
+        };
+        let (model, component) = {
+            let st = self.state.borrow();
+            (st.model.clone(), st.component)
+        };
+        self.refusal.tell(
+            engine,
+            self.owner,
+            model.as_ref(),
+            component,
+            object,
+            wanted,
+        );
     }
 
     /// Shows `object`, which a row here held while another view showed
@@ -933,7 +1016,7 @@ impl Shared {
         };
         self.adopt_data(engine, object, index);
         self.placed_changed(engine);
-        self.host.allocated(engine, index, object, before);
+        self.allocated(engine, index, object, before);
         self.host.added(engine, index, object);
         TookFreed::Placed
     }
@@ -990,7 +1073,7 @@ impl Shared {
         };
         self.placed_changed(engine);
         if shows {
-            self.host.allocated(engine, index, object, before);
+            self.allocated(engine, index, object, before);
             self.host.added(engine, index, object);
         }
     }
@@ -1877,6 +1960,12 @@ pub enum Made {
 /// nothing borrowed: an implementation may call back into its
 /// [`ViewDelegates`].
 pub trait ViewHost {
+    /// [`DelegateHost::refuses`].
+    fn refuses(&self, engine: &Engine, object: ObjectId) -> Option<&'static str> {
+        let _ = (engine, object);
+        None
+    }
+
     /// The root of the delegate for row `index` exists and nothing in it
     /// has run yet: the place to give it a visual parent, so that
     /// `parent` reads right inside it.
@@ -1959,6 +2048,17 @@ struct ViewState {
     created: u64,
 }
 
+impl ViewState {
+    /// Whether the delegate of `held` can show another row.
+    fn can_pool(&self, engine: &Engine, held: &Held) -> bool {
+        let chooses = |c| crate::chooser::is_chooser(engine, c);
+        !self.component.is_some_and(chooses)
+            && !held.own
+            && !held.taken
+            && held.data.as_ref().is_some_and(Given::poolable)
+    }
+}
+
 struct ViewShared {
     owner: ObjectId,
     host: Rc<dyn ViewHost>,
@@ -1969,6 +2069,7 @@ struct ViewShared {
     forcing: Cell<bool>,
     /// [`ViewDelegates::set_yields_shown_rows`].
     yields: Cell<bool>,
+    refusal: Refusal,
 }
 
 impl Drop for ViewShared {
@@ -2020,6 +2121,7 @@ impl ViewDelegates {
                 plans: RowPlans::default(),
                 forcing: Cell::new(false),
                 yields: Cell::new(false),
+                refusal: Refusal::default(),
             }),
         }
     }
@@ -2066,6 +2168,7 @@ impl ViewDelegates {
             s.destroy_all(engine);
             let old = {
                 let mut st = s.state.borrow_mut();
+                s.refusal.given(st.component, component);
                 st.component = component;
                 st.model.take().map(|m| (m, st.subscription))
             };
@@ -2168,6 +2271,12 @@ impl ViewDelegates {
             .iter()
             .filter_map(|h| Some((h.index?, h.object?)))
             .collect()
+    }
+
+    /// Whether any row has a complete delegate.
+    pub fn has_any(&self) -> bool {
+        let live = &self.shared.state.borrow().live;
+        live.iter().any(|h| h.index.is_some() && h.object.is_some())
     }
 
     /// The rows whose delegate is being made.
@@ -2423,16 +2532,8 @@ impl ViewDelegates {
             let Some(i) = st.live.iter().position(|h| h.object == Some(object)) else {
                 return false;
             };
-            let chooser = st
-                .component
-                .is_some_and(|c| crate::chooser::is_chooser(engine, c));
-            let h = st.live.swap_remove(i);
-            let poolable = reuse
-                && !chooser
-                && !h.own
-                && !h.taken
-                && h.data.as_ref().is_some_and(Given::poolable);
-            (h, poolable)
+            let poolable = reuse && st.can_pool(engine, &st.live[i]);
+            (st.live.swap_remove(i), poolable)
         };
         let (mut held, poolable) = held;
         // Another view holds it: it is not this view's to reuse or end.
@@ -2444,6 +2545,19 @@ impl ViewDelegates {
         }
         s.end(engine, held, go);
         false
+    }
+
+    /// Whether [`release`](Self::release) can keep `object` to show another
+    /// row with, and a row of this model can take it: what a view that
+    /// makes delegates ahead for its pool asks first.
+    pub fn is_reusable(&self, engine: &Engine, object: ObjectId) -> bool {
+        let st = self.shared.state.borrow();
+        let held = st.live.iter().find(|h| h.object == Some(object));
+        let shown = |h: &Held| {
+            let row = h.index?;
+            st.model.as_ref()?.row_object(row)
+        };
+        held.is_some_and(|h| st.can_pool(engine, h) && shown(h).is_none())
     }
 
     /// The view is done with `object`, but its existing owner keeps it
@@ -2539,7 +2653,7 @@ impl ViewShared {
         }
         // In one place at a time: a list takes it from where it was.
         model.hold_delegate(engine, index, object, self.owner, true);
-        self.host.allocated(engine, index, object);
+        self.allocated(engine, index, object);
         Some((object, Made::Created))
     }
 
@@ -2579,7 +2693,7 @@ impl ViewShared {
         if let Some(d) = data {
             d.show(engine, model, index);
         }
-        self.host.allocated(engine, index, object);
+        self.allocated(engine, index, object);
         Some((object, Made::Created))
     }
 
@@ -2624,7 +2738,7 @@ impl ViewShared {
         if let Some(d) = data {
             d.show(engine, model, index);
         }
-        self.host.allocated(engine, index, object);
+        self.allocated(engine, index, object);
         Some((object, Made::Created))
     }
 
@@ -2727,7 +2841,7 @@ impl ViewShared {
         if let Some(d) = data {
             d.show(engine, &model, index);
         }
-        s.host.allocated(engine, index, other);
+        s.allocated(engine, index, other);
         Some(other)
     }
 
@@ -2814,8 +2928,28 @@ impl ViewShared {
                 }
             }
         }
-        self.host.allocated(engine, index, root);
+        self.allocated(engine, index, root);
         model.delegate_allocated(engine, index, root);
+    }
+
+    /// The row `index` has `object`, whose place in the view is the host's
+    /// to give.
+    fn allocated(&self, engine: &Engine, index: usize, object: ObjectId) {
+        let Some(wanted) = self.host.refuses(engine, object) else {
+            return self.host.allocated(engine, index, object);
+        };
+        let (model, component) = {
+            let st = self.state.borrow();
+            (st.model.clone(), st.component)
+        };
+        self.refusal.tell(
+            engine,
+            self.owner,
+            model.as_ref(),
+            component,
+            object,
+            wanted,
+        );
     }
 
     fn finish(
