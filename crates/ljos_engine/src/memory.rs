@@ -196,7 +196,10 @@ fn native_may_hold_js(p: &PropertyInfo) -> bool {
         p.access,
         PropertyAccess::Field { .. } | PropertyAccess::Group { .. }
     ) && p.list_field().is_none()
-        && matches!(p.ty, TypeTag::Var | TypeTag::Copied | TypeTag::List(None))
+        && matches!(
+            p.ty,
+            TypeTag::Var | TypeTag::Copied | TypeTag::AsPassed | TypeTag::List(None)
+        )
 }
 
 /// The objects of one type.

@@ -354,6 +354,7 @@ impl<'a> Types<'a> {
             TypeTag::Var
             | TypeTag::Data
             | TypeTag::Copied
+            | TypeTag::AsPassed
             | TypeTag::Object(None)
             | TypeTag::List(None)
             | TypeTag::Enum(_)

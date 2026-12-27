@@ -248,7 +248,7 @@ impl Engine {
     /// type is a pointer to its class, a list of values a sequence.
     pub(crate) fn qt_type(&self, ty: &TypeTag) -> String {
         let name = match ty {
-            TypeTag::Var | TypeTag::Data | TypeTag::Copied => "QVariant",
+            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::AsPassed => "QVariant",
             // What Qt's own promise-giving methods return.
             TypeTag::Promise => "QJSValue",
             TypeTag::Bool => "bool",

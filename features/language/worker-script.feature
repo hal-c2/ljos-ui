@@ -44,7 +44,7 @@
 # - A `list<>` property, sent whole or inside a value, is not an array: it is
 #   an object of its indices. A list of values (`list<int>`) has no `length`;
 #   a list of objects has its objects `undefined` and a `length`. A `var`
-#   holding an array stays an array.
+#   holding an array stays an array (arrays-to-a-worker.feature).
 # - A ListModel sent to the worker is the same model: what the worker appends
 #   shows in the UI after the worker calls `sync()`, and not before.
 # - Destroying a WorkerScript while its script works: no reply arrives and

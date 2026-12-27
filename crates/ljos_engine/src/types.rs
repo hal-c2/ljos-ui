@@ -65,6 +65,11 @@ pub enum TypeTag {
     /// the way down, read as the method is called; a date in it is a new
     /// date and a function `undefined`. Anything else as a `var` holds it.
     Copied,
+    /// A `var` a native method takes as its caller passes it
+    /// ([`AsPassed`]): an array of a script's is that array, where a `var`
+    /// is given a list of its entries and cannot tell it from a `list<>`
+    /// property. Anything else as a `var` is given it.
+    AsPassed,
     Bool,
     Int,
     Real,
@@ -126,7 +131,7 @@ impl TypeTag {
     /// The name as QML writes it and the type dump records it.
     pub fn name(&self) -> String {
         match self {
-            TypeTag::Var | TypeTag::Data | TypeTag::Copied => "var".into(),
+            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::AsPassed => "var".into(),
             TypeTag::Bool => "bool".into(),
             TypeTag::Int => "int".into(),
             TypeTag::Real => "real".into(),
@@ -221,6 +226,7 @@ impl TypeTag {
             TypeTag::Var
             | TypeTag::Data
             | TypeTag::Copied
+            | TypeTag::AsPassed
             | TypeTag::Promise
             | TypeTag::Group(_)
             | TypeTag::Void => Value::Undefined,
@@ -285,7 +291,11 @@ impl TypeTag {
         if matches!(v, Value::Undefined)
             && !matches!(
                 self,
-                TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise
+                TypeTag::Var
+                    | TypeTag::Data
+                    | TypeTag::Copied
+                    | TypeTag::AsPassed
+                    | TypeTag::Promise
             )
         {
             return fail();
@@ -305,7 +315,11 @@ impl TypeTag {
             _ => None,
         };
         Ok(match self {
-            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise => v.clone(),
+            TypeTag::Var
+            | TypeTag::Data
+            | TypeTag::Copied
+            | TypeTag::AsPassed
+            | TypeTag::Promise => v.clone(),
             TypeTag::Bool => match v {
                 Value::Bool(_) => v.clone(),
                 _ => Value::Bool(v.to_boolean()),
@@ -898,6 +912,16 @@ impl LjosValue for Value {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Copied(pub Value);
 
+/// A value a native method takes as its caller passes it
+/// ([`TypeTag::AsPassed`]): a method to which an array and a `list<>`
+/// property are two things is given a script's array as a [`Value::Js`],
+/// which [`Engine::with_js_value`] reads, and the property's list as a
+/// [`Value::List`].
+///
+/// [`Engine::with_js_value`]: crate::Engine::with_js_value
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AsPassed(pub Value);
+
 /// A promise a native method gives ([`TypeTag::Promise`]): the method
 /// returns at once and settles it when its work is done. The checker
 /// types the call as a `Promise`, so a typed script may chain `then` on
@@ -926,6 +950,18 @@ impl LjosValue for Copied {
     }
     fn from_value(v: &Value) -> Result<Self, ConvertError> {
         Ok(Copied(v.clone()))
+    }
+}
+
+impl LjosValue for AsPassed {
+    fn type_tag() -> TypeTag {
+        TypeTag::AsPassed
+    }
+    fn to_value(&self) -> Value {
+        self.0.clone()
+    }
+    fn from_value(v: &Value) -> Result<Self, ConvertError> {
+        Ok(AsPassed(v.clone()))
     }
 }
 

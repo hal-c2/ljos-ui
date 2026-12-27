@@ -745,7 +745,11 @@ impl Sink {
     pub(super) fn of(ty: &TypeTag) -> Self {
         match ty {
             TypeTag::String => Sink::Text,
-            TypeTag::Var | TypeTag::Data | TypeTag::Copied | TypeTag::Promise => Sink::Kept,
+            TypeTag::Var
+            | TypeTag::Data
+            | TypeTag::Copied
+            | TypeTag::AsPassed
+            | TypeTag::Promise => Sink::Kept,
             TypeTag::List(None) => Sink::Kept,
             TypeTag::List(Some(item)) if item.as_str() == "var" => Sink::Kept,
             _ => Sink::Other,

@@ -34,6 +34,22 @@ impl Sink {
     fn maybe(&mut self, names: Option<Vec<String>>) {
         self.seen.push(format!("maybe {names:?}"));
     }
+    #[ljos(invokable)]
+    fn var(&mut self, value: Value) {
+        self.seen.push(kind(&value).into());
+    }
+    #[ljos(invokable)]
+    fn passed(&mut self, value: AsPassed) {
+        self.seen.push(kind(&value.0).into());
+    }
+}
+
+fn kind(v: &Value) -> &'static str {
+    match v {
+        Value::Js(_) => "a script's",
+        Value::List(_) => "a list",
+        _ => "another",
+    }
 }
 
 const MAIN: &str = r#"
@@ -101,4 +117,57 @@ fn a_data_parameter_takes_what_json_would_and_names_what_it_refuses() {
     assert_eq!(run("sizes"), ok(r#"sizes [("a", 1), ("b", 2)]"#));
     assert_eq!(run("maybeMissing"), ok("maybe None"));
     assert_eq!(run("maybeEmpty"), ok("maybe Some([])"));
+}
+
+const PASSED: &str = r#"
+import QtQuick
+import Example
+Item {
+    id: root
+    property alias sink: s
+    property list<int> ints: [1, 2]
+    property var held: [1, 2]
+    property var copy: ints
+    property var chosen: held.length > 0 ? ints : []
+    Sink { id: s }
+    function varArray() { s.var([1, 2]) }
+    function array() { s.passed([1, 2]) }
+    function empty() { s.passed([]) }
+    function holding() { s.passed(held) }
+    function made() { s.passed(ints.slice()) }
+    function list() { s.passed(ints) }
+    function listNamed() { const l = ints; s.passed(l) }
+    function listCopied() { s.passed(copy) }
+    function listChosen() { s.passed(chosen) }
+    function other() { s.passed(3) }
+}
+"#;
+
+/// Which of an array and a `list<>` property it was given is what a `var`
+/// parameter cannot tell, and an [`AsPassed`] one can.
+#[test]
+fn a_parameter_as_passed_tells_a_script_s_array_from_a_list_property() {
+    let engine = ljos::engine();
+    engine.register_module(ljos::module!("Example" 1.0 => [Sink]));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Main.qml"), PASSED).unwrap();
+    let source = ljos::dev::compile_dir_with(dir.path(), &engine).unwrap();
+    let root = ljos::create_root(&engine, source, "Main").unwrap();
+    let sink = engine.read_by_name(root, "sink").as_object().unwrap();
+    for (function, given) in [
+        ("varArray", "a list"),
+        ("array", "a script's"),
+        ("empty", "a script's"),
+        ("holding", "a script's"),
+        ("made", "a script's"),
+        ("list", "a list"),
+        ("listNamed", "a list"),
+        ("listCopied", "a list"),
+        ("listChosen", "a list"),
+        ("other", "another"),
+    ] {
+        engine.invoke_by_name(root, function, &[]).unwrap();
+        let seen = engine.with_mut::<Sink, _>(sink, |s| s.seen.pop()).unwrap();
+        assert_eq!(seen.as_deref(), Some(given), "{function}");
+    }
 }
