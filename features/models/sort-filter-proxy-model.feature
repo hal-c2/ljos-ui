@@ -396,6 +396,50 @@ Feature: SortFilterProxyModel
       Then the property "shown" of "root" is "c,a,b,d"
       And the log has no warnings
 
+    Scenario: Each array the model is bound to takes the place of the one before
+      When the property "roleName" of "rs" is set to "cost"
+      And the method "people" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "d,a,b,c"
+      When the method "objects" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "a,b,c"
+      When the method "people" of "root" is called
+      And the method "show" of "root" is called
+      Then the property "shown" of "root" is "d,a,b,c"
+      And the log has no warnings
+
+    # The names were measured with a ListModel on Qt 6.12.1, whose
+    # documentation has "sourceModel": it is "model" from the start.
+    Scenario: The model is the one property by either of its names
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml.Models
+        Item {
+          id: root; objectName: "named"
+          property var rows: [{ name: "b" }, { name: "a" }]
+          property string shown: ""
+          function show() {
+            var s = []; for (var i = 0; i < rep.count; ++i) s.push(rep.itemAt(i).tag)
+            shown = s.join(",") + " " + pm.model.length + " " + pm.sourceModel.length
+          }
+          function next() { rows = [{ name: "e" }, { name: "c" }, { name: "d" }] }
+          function other() { pm.model = [{ name: "g" }, { name: "f" }] }
+          SortFilterProxyModel { id: pm; sourceModel: root.rows; sorters: [ StringSorter { roleName: "name" } ] }
+          Repeater { id: rep; model: pm; Item { property string tag: modelData.name } }
+        }
+        """
+      When the method "show" of "named" is called
+      Then the property "shown" of "named" is "a,b 2 2"
+      When the method "next" of "named" is called
+      And the method "show" of "named" is called
+      Then the property "shown" of "named" is "c,d,e 3 3"
+      When the method "other" of "named" is called
+      And the method "show" of "named" is called
+      Then the property "shown" of "named" is "f,g 2 2"
+      And the log has no warnings
+
     Scenario: A proxy of a proxy of an array sorts what the first one leaves
       Given the QML:
         """qml
