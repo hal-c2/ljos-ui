@@ -71,6 +71,35 @@ Feature: Lines in a font without letters
         | TextEdit  | "LjosTallTest-Regular.ttf"         |
         | TextEdit  | "Ljos" + face + "Test-Regular.ttf" |
 
+    # The objects of a declaration are complete from the last one to the first,
+    # so the editor after the loader is complete before it.
+    Scenario Outline: A <type> declared <where> a loader is laid out in its font the first time
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property string told
+          <first>
+          <second>
+          component Loader: FontLoader { source: "LjosTallTest-Regular.ttf" }
+          component Editor: <type> {
+            font { family: "Ljos Tall Test"; pixelSize: 40 }
+            onImplicitHeightChanged: root.told += "told " + implicitHeight + ", "
+            Component.onCompleted: root.told += "complete at " + implicitHeight
+          }
+        }
+        """
+      Then the property "told" of "root" is "told 120, complete at 120"
+
+      Examples:
+        | type      | where  | first     | second    |
+        | TextInput | before | Editor {} | Loader {} |
+        | TextInput | after  | Loader {} | Editor {} |
+        | TextEdit  | before | Editor {} | Loader {} |
+        | TextEdit  | after  | Loader {} | Editor {} |
+
     Scenario Outline: The letters in a <type> stand on the font's baseline
       Given the QML:
         """qml
