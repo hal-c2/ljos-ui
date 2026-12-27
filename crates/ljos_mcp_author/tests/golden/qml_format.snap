@@ -145,7 +145,7 @@ expression: value
           },
           {
             "const": "refused",
-            "description": "Does not parse (see `diagnostics`), or could not be read or\nwritten. Left as it was.",
+            "description": "Does not parse (see `diagnostics`), could not be read or written, or\nwas changed after it was read. Left as it is.",
             "type": "string"
           }
         ]

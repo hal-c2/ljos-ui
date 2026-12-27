@@ -152,7 +152,10 @@ impl Staged {
         let was = if self.there {
             Some(kept(&self.path)?)
         } else if self.path.symlink_metadata().is_ok() {
-            return Err(Error::from(ErrorKind::AlreadyExists));
+            return Err(Error::new(
+                ErrorKind::AlreadyExists,
+                "a file was put there after it was looked for, and is left; run this again",
+            ));
         } else {
             None
         };
@@ -190,6 +193,17 @@ impl Drop for Staged {
             let _ = std::fs::remove_file(beside);
         }
     }
+}
+
+/// Puts `text` in the place of the file at `path`, whose text `read` it was
+/// worked out from, or that there was no file: for a command that writes one
+/// file and has nothing to put back if a later one fails.
+///
+/// # Errors
+/// `text` cannot be written there, or the file holds something else than
+/// `read` by now ([`Staged::over`]). It is then as it was.
+pub fn rewrite(path: &Path, read: Option<&str>, text: &str) -> Result<()> {
+    Staged::new(path, text)?.over(read).place().map(drop)
 }
 
 /// Why a text is not put over what a file holds by now.
@@ -940,6 +954,28 @@ mod tests {
         assert_eq!(failed.kind(), ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "another's");
         assert_eq!(names(dir.path()), ["New.lts"]);
+    }
+
+    /// A command that writes one file leaves an edit, and a file that is
+    /// there now, and nothing beside them.
+    #[test]
+    fn one_file_is_rewritten_over_the_text_it_was_read_with() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("Main.qml");
+        let read = || std::fs::read_to_string(&file).unwrap();
+
+        rewrite(&file, None, "first").unwrap();
+        assert_eq!(read(), "first");
+        rewrite(&file, Some("first"), "second").unwrap();
+        assert_eq!(read(), "second");
+
+        std::fs::write(&file, "edit").unwrap();
+        for before in [Some("second"), None] {
+            let why = rewrite(&file, before, "third").unwrap_err().to_string();
+            assert!(why.ends_with("; run this again"), "{why}");
+            assert_eq!(read(), "edit");
+        }
+        assert_eq!(names(dir.path()), ["Main.qml"]);
     }
 
     /// A step that cannot be noted is not made.
