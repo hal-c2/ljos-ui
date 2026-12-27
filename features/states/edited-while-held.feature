@@ -504,3 +504,233 @@ Feature: An edit of what a state or a Binding holds
       Then the property "between" of "root" is true
       When 2 seconds pass
       Then the property "is" of "root" is 8
+
+    Scenario Outline: It does through <kind>
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          readonly property real is: label.<given>
+          readonly property bool between: root.is > 9 && root.is < 49
+          component Bare: Text { <inside> }
+          component Tag: Item {
+            id: tag
+            property alias wide: inner.width
+            property alias wideAgain: tag.wide
+            property alias size: inner.font.pixelSize
+            property alias sizeAgain: tag.size
+            property alias face: inner.font
+            Text { id: inner; <inside> }
+          }
+          component Outer: Item {
+            property alias size: deep.sizeAgain
+            property alias face: deep.face
+            Tag { id: deep }
+          }
+          <type> { id: label; <given>: root.n }
+          states: State { name: "on"; PropertyChanges { label.<held>: 50 } }
+        }
+        """
+      When the property "state" of "root" is set to "on"
+      And 2 seconds pass
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          readonly property real is: label.<given>
+          readonly property bool between: root.is > 9 && root.is < 49
+          component Bare: Text { <inside> }
+          component Tag: Item {
+            id: tag
+            property alias wide: inner.width
+            property alias wideAgain: tag.wide
+            property alias size: inner.font.pixelSize
+            property alias sizeAgain: tag.size
+            property alias face: inner.font
+            Text { id: inner; <inside> }
+          }
+          component Outer: Item {
+            property alias size: deep.sizeAgain
+            property alias face: deep.face
+            Tag { id: deep }
+          }
+          <type> { id: label; <given>: root.n + 3 }
+          states: State { name: "on"; PropertyChanges { label.<held>: 50 } }
+        }
+        """
+      And a reload happens
+      Then the property "is" of "root" is 50
+      When the property "state" of "root" is set to ""
+      Then the property "is" of "root" is 50
+      When 500 milliseconds pass
+      Then the property "between" of "root" is true
+      When 2 seconds pass
+      Then the property "is" of "root" is 8
+      When the property "n" of "root" is set to 6
+      And 2 seconds pass
+      Then the property "is" of "root" is 9
+
+      Examples:
+        | kind                                  | type  | inside                                                            | given          | held           |
+        | a member by its own name              | Bare  | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | font.pixelSize | font.pixelSize |
+        | an alias of a property                | Tag   | Behavior on width { NumberAnimation { duration: 1000 } }          | wide           | wide           |
+        | an alias of an alias of a property    | Tag   | Behavior on width { NumberAnimation { duration: 1000 } }          | wideAgain      | wideAgain      |
+        | an alias of a member                  | Tag   | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | size           | size           |
+        | an alias of an alias of a member      | Tag   | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | sizeAgain      | sizeAgain      |
+        | an alias, held by another of the same | Tag   | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | sizeAgain      | size           |
+        | an alias in a component of an alias   | Outer | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | size           | size           |
+        | a member of an aliased font           | Tag   | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | face.pixelSize | face.pixelSize |
+        | a member of a font aliased twice      | Outer | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | face.pixelSize | face.pixelSize |
+        | a member of a font, held by its alias | Outer | Behavior on font.pixelSize { NumberAnimation { duration: 1000 } } | face.pixelSize | size           |
+
+  Rule: An edit through an alias does what one of the property itself does
+
+    Scenario Outline: `<was>` of an alias is edited to `<now>` under `<holder>`
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          property bool on: false
+          readonly property string is: <read>
+          component Tag: Item {
+            id: tag
+            property alias wide: inner.width
+            property alias wideAgain: tag.wide
+            property alias size: inner.font.pixelSize
+            property alias sizeAgain: tag.size
+            property alias face: inner.font
+            Text { id: inner }
+          }
+          Tag { id: plain }
+          Tag { id: label; <was> }
+          <holder>
+        }
+        """
+      When the property "on" of "root" is set to true
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          property bool on: false
+          readonly property string is: <read>
+          component Tag: Item {
+            id: tag
+            property alias wide: inner.width
+            property alias wideAgain: tag.wide
+            property alias size: inner.font.pixelSize
+            property alias sizeAgain: tag.size
+            property alias face: inner.font
+            Text { id: inner }
+          }
+          Tag { id: plain }
+          Tag { id: label; <now> }
+          <holder>
+        }
+        """
+      And a reload happens
+      Then there is no reload error
+      And the property "is" of "root" is "<on>"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "<back>"
+      When the property "n" of "root" is set to 10
+      Then the property "is" of "root" is "<later>"
+      And the log has no warnings
+
+      Examples: Another binding, or a value
+        | was               | now                        | holder                                                                               | read                 | on | back | later |
+        | wideAgain: root.n | wideAgain: 20              | states: State { name: "on"; when: root.on; PropertyChanges { label.wideAgain: 50 } } | label.wideAgain + "" | 50 | 20   | 20    |
+        | wideAgain: 5      | wideAgain: root.n + 3      | states: State { name: "on"; when: root.on; PropertyChanges { label.wide: 50 } }      | label.wideAgain + "" | 50 | 8    | 13    |
+        | size: root.n      | size: 20                   | states: State { name: "on"; when: root.on; PropertyChanges { label.sizeAgain: 50 } } | label.sizeAgain + "" | 50 | 20   | 20    |
+        | sizeAgain: root.n | sizeAgain: 20              | states: State { name: "on"; when: root.on; PropertyChanges { label.sizeAgain: 50 } } | label.sizeAgain + "" | 50 | 20   | 20    |
+        | sizeAgain: 5      | sizeAgain: root.n + 3      | states: State { name: "on"; when: root.on; PropertyChanges { label.sizeAgain: 50 } } | label.sizeAgain + "" | 50 | 8    | 13    |
+        | sizeAgain: root.n | size: root.n + 3           | states: State { name: "on"; when: root.on; PropertyChanges { label.sizeAgain: 50 } } | label.sizeAgain + "" | 50 | 8    | 13    |
+        | sizeAgain: root.n | face.pixelSize: root.n + 3 | states: State { name: "on"; when: root.on; PropertyChanges { label.sizeAgain: 50 } } | label.sizeAgain + "" | 50 | 8    | 13    |
+
+      Examples: Another member of the font is held
+        | was                                   | now                                            | holder                                                                                   | read                                      | on      | back     | later    |
+        | sizeAgain: root.n                     | sizeAgain: root.n + 3                          | states: State { name: "on"; when: root.on; PropertyChanges { label.face.italic: true } } | label.sizeAgain + " " + label.face.italic | 8 true  | 8 false  | 13 false |
+        | sizeAgain: root.n                     | sizeAgain: 20                                  | states: State { name: "on"; when: root.on; PropertyChanges { label.face.italic: true } } | label.sizeAgain + " " + label.face.italic | 20 true | 20 false | 20 false |
+        | sizeAgain: root.n; face.italic: false | sizeAgain: root.n + 3; face.italic: root.n > 7 | states: State { name: "on"; when: root.on; PropertyChanges { label.face.italic: true } } | label.sizeAgain + " " + label.face.italic | 8 true  | 8 false  | 13 true  |
+
+      Examples: A Binding holds it
+        | was               | now                   | holder                                                                         | read                                      | on     | back    | later    |
+        | wideAgain: root.n | wideAgain: root.n + 3 | Binding { target: label; property: "wideAgain"; value: 50; when: root.on }     | label.wideAgain + ""                      | 50     | 8       | 13       |
+        | size: root.n      | size: root.n + 3      | Binding { target: label; property: "sizeAgain"; value: 50; when: root.on }     | label.sizeAgain + ""                      | 50     | 8       | 13       |
+        | sizeAgain: root.n | sizeAgain: root.n + 3 | Binding { target: label; property: "sizeAgain"; value: 50; when: root.on }     | label.sizeAgain + ""                      | 50     | 8       | 13       |
+        | sizeAgain: root.n | sizeAgain: 20         | Binding { target: label; property: "size"; value: 50; when: root.on }          | label.sizeAgain + ""                      | 50     | 20      | 20       |
+        | sizeAgain: root.n | sizeAgain: root.n + 3 | Binding { target: label; property: "face.italic"; value: true; when: root.on } | label.sizeAgain + " " + label.face.italic | 8 true | 8 false | 13 false |
+
+      Examples: Nothing any more
+        | was               | now | holder                                                                               | read                                       | on    | back | later |
+        | wideAgain: root.n |     | states: State { name: "on"; when: root.on; PropertyChanges { label.wideAgain: 50 } } | (label.wideAgain === plain.wideAgain) + "" | false | true | true  |
+        | size: root.n      |     | states: State { name: "on"; when: root.on; PropertyChanges { label.size: 50 } }      | (label.size === plain.size) + ""           | false | true | true  |
+        | sizeAgain: root.n |     | states: State { name: "on"; when: root.on; PropertyChanges { label.sizeAgain: 50 } } | (label.sizeAgain === plain.sizeAgain) + "" | false | true | true  |
+        | sizeAgain: root.n |     | Binding { target: label; property: "sizeAgain"; value: 50; when: root.on }           | (label.sizeAgain === plain.sizeAgain) + "" | false | true | true  |
+
+    Scenario Outline: `deep.<alias>: <was>` is taken out, and the component's own is back
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          property bool on: false
+          readonly property string is: label.deep.<alias> + " " + label.deep.face.italic
+          component Tag: Item {
+            property alias wide: inner.width
+            property alias size: inner.font.pixelSize
+            property alias face: inner.font
+            Text { id: inner; width: 9; font.pixelSize: 9; font.italic: true }
+          }
+          component Outer: Item { property alias deep: tag; Tag { id: tag } }
+          Outer { id: label; deep.<alias>: <was> }
+          states: State { name: "on"; when: root.on; PropertyChanges { label.deep.<alias>: 50 } }
+        }
+        """
+      When the property "on" of "root" is set to true
+      And the file "Scenario.qml" is changed to:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property int n: 5
+          property bool on: false
+          readonly property string is: label.deep.<alias> + " " + label.deep.face.italic
+          component Tag: Item {
+            property alias wide: inner.width
+            property alias size: inner.font.pixelSize
+            property alias face: inner.font
+            Text { id: inner; width: 9; font.pixelSize: 9; font.italic: true }
+          }
+          component Outer: Item { property alias deep: tag; Tag { id: tag } }
+          Outer { id: label }
+          states: State { name: "on"; when: root.on; PropertyChanges { label.deep.<alias>: 50 } }
+        }
+        """
+      And a reload happens
+      Then there is no reload error
+      And the property "is" of "root" is "50 true"
+      When the property "on" of "root" is set to false
+      Then the property "is" of "root" is "9 true"
+      And the log has no warnings
+
+      Examples:
+        | alias | was    |
+        | wide  | root.n |
+        | wide  | 5      |
+        | size  | root.n |
+        | size  | 5      |

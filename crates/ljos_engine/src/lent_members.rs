@@ -274,17 +274,25 @@ impl Engine {
 
     /// Runs `change`, by which the file gives the whole value `prop` holds
     /// anew, or nothing any more (hot reload). The members lent now stay
-    /// lent over that, and go back to what it gave them.
+    /// lent over that, and go back to what it gave them. Where `prop` is an
+    /// alias of one member, that is the only one `change` gives.
     pub(crate) fn under_lent(&self, obj: ObjectId, prop: PropIndex, change: impl FnOnce()) {
-        let (obj, prop) = self.redirect(obj, prop);
+        let ((obj, prop), only) = self.member_place(obj, prop);
         let layer = (obj, prop, None);
-        let lent = self.lent_now(layer);
+        let mut lent = self.lent_now(layer);
         let ty = lent
             .first()
             .and_then(|(name, _)| self.check_member(obj, prop, name).ok());
         let Some(ty) = ty else {
             return change();
         };
+        if let Some(only) = only {
+            let only = Value::member_key(&ty, &only);
+            lent.retain(|(name, _)| **name == *only);
+            if lent.is_empty() {
+                return change();
+            }
+        }
         let before = self.members_under(obj, prop);
         let stood = before.as_ref().and_then(|m| m.borrow().stands());
         let stood = match stood {
