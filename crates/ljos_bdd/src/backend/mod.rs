@@ -2109,6 +2109,15 @@ pub trait Probes: Backend {
         })
     }
 
+    /// How many times compiled code has stopped and a script has run the
+    /// expression in its place.
+    fn compiled_fallbacks(&mut self) -> Result<u64> {
+        Err(BackendError::Unsupported {
+            backend: self.name(),
+            what: "seeing which compiled code fell back to a script",
+        })
+    }
+
     /// Starts counting the application's wakes: each time time that passes
     /// stops because a timer, a frame or an answer is due, as a host's
     /// event loop would wake. The oracle's event loop cannot be read.

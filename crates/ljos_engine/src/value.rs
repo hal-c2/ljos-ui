@@ -845,6 +845,85 @@ fn map(v: &Value) -> Option<Value> {
     matches!(v, Value::Js(_) | Value::Map(_) | Value::List(_)).then(|| v.clone())
 }
 
+/// The field `name` of a record, `undefined` where it has none. Of two of
+/// one name the last is the one an object keeps.
+pub(crate) fn field_of(fields: &[(Atom, Value)], name: &str) -> Value {
+    let field = fields.iter().rev().find(|(k, _)| k.as_str() == name);
+    field.map_or(Value::Undefined, |(_, v)| v.clone())
+}
+
+/// What the value type `ty` makes of an object: its empty value with each
+/// member the object has, converted as JavaScript does. `member` gives one
+/// by its name, for the type it is going to; `undefined` leaves the member
+/// as the empty value has it. `None` where an object gives `ty` no members
+/// ([`TypeTag::made_of_members`]).
+pub(crate) fn of_object(
+    ty: &TypeTag,
+    member: &mut dyn FnMut(&str, &TypeTag) -> Value,
+) -> Option<Value> {
+    let mut n = |name: &str, empty: f64| match member(name, &TypeTag::Real) {
+        Value::Undefined => empty,
+        // A script's function.
+        Value::Js(_) => f64::NAN,
+        v => real(&v).unwrap_or(empty),
+    };
+    Some(match ty {
+        TypeTag::Point => Value::point(n("x", 0.0), n("y", 0.0)),
+        TypeTag::Size => Value::size(n("width", -1.0), n("height", -1.0)),
+        TypeTag::Rect => Value::rect(n("x", 0.0), n("y", 0.0), n("width", 0.0), n("height", 0.0)),
+        TypeTag::Vector2d => Value::vector2d(n("x", 0.0) as f32, n("y", 0.0) as f32),
+        TypeTag::Vector3d => {
+            Value::vector3d(n("x", 0.0) as f32, n("y", 0.0) as f32, n("z", 0.0) as f32)
+        }
+        TypeTag::Vector4d => Value::vector4d(
+            n("x", 0.0) as f32,
+            n("y", 0.0) as f32,
+            n("z", 0.0) as f32,
+            n("w", 0.0) as f32,
+        ),
+        TypeTag::Quaternion => Value::Quaternion(Arc::new(Quaternion {
+            scalar: n("scalar", 1.0) as f32,
+            x: n("x", 0.0) as f32,
+            y: n("y", 0.0) as f32,
+            z: n("z", 0.0) as f32,
+        })),
+        TypeTag::Color => with_members_of(ty, Value::Color(Color::INVALID), member),
+        TypeTag::Font => with_members_of(ty, Value::Font(Arc::default()), member),
+        _ => return None,
+    })
+}
+
+/// `empty` with each member that `member` gives, whatever order the object
+/// has them in. One the type takes nothing of stays as it is.
+// Qt 6.11: they go in in the type's own order, so the hue of a colour wins
+// over its `r`, and the `weight` of a font over its `bold`.
+fn with_members_of(
+    ty: &TypeTag,
+    empty: Value,
+    member: &mut dyn FnMut(&str, &TypeTag) -> Value,
+) -> Value {
+    let mut made = GivenMembers::new(empty);
+    let is_last = |name: &str| name == "weight";
+    let names = || {
+        crate::describe::members_of(ty)
+            .iter()
+            .map(|(name, _)| *name)
+    };
+    let ordered = names()
+        .filter(|n| !is_last(n))
+        .chain(names().filter(|n| is_last(n)));
+    for name in ordered {
+        let of = crate::describe::member_type(ty, name).unwrap_or(TypeTag::Data);
+        let v = member(name, &of);
+        // Data that is still a script's own is a function, which is no map.
+        let refused = matches!((&of, &v), (TypeTag::Data, Value::Js(_)));
+        if !refused && !matches!(v, Value::Undefined) {
+            let _ = made.give(ty, name, &v);
+        }
+    }
+    made.into_value()
+}
+
 impl Font {
     pub const MIXED_CASE: i32 = 0;
     pub const ALL_UPPERCASE: i32 = 1;
@@ -988,7 +1067,8 @@ impl Font {
             && self.variable_axes() == other.variable_axes()
     }
 
-    /// `font.features`: the JS map as assigned, `Undefined` when never.
+    /// `font.features`: the map as assigned (a script's object or a
+    /// record), `Undefined` when never.
     pub fn features(&self) -> &Value {
         self.rare
             .0
@@ -996,7 +1076,8 @@ impl Font {
             .map_or(&Value::Undefined, |r| &r.features)
     }
 
-    /// `font.variableAxes`: the JS map as assigned, `Undefined` when never.
+    /// `font.variableAxes`: the map as assigned (a script's object or a
+    /// record), `Undefined` when never.
     pub fn variable_axes(&self) -> &Value {
         self.rare
             .0
@@ -1004,20 +1085,20 @@ impl Font {
             .map_or(&Value::Undefined, |r| &r.variable_axes)
     }
 
-    /// Keeps `map` as `font.features`; what is not a JS map clears it.
+    /// Keeps `map` as `font.features`; what is not a map clears it.
     pub fn set_features(&mut self, map: Value) {
-        let map = Self::js_map(map);
+        let map = Self::only_map(map);
         self.with_rare(|r| r.features = map);
     }
 
-    /// Keeps `map` as `font.variableAxes`; what is not a JS map clears it.
+    /// Keeps `map` as `font.variableAxes`; what is not a map clears it.
     pub fn set_variable_axes(&mut self, map: Value) {
-        let map = Self::js_map(map);
+        let map = Self::only_map(map);
         self.with_rare(|r| r.variable_axes = map);
     }
 
-    fn js_map(v: Value) -> Value {
-        if matches!(v, Value::Js(_)) {
+    fn only_map(v: Value) -> Value {
+        if matches!(v, Value::Js(_) | Value::Map(_)) {
             v
         } else {
             Value::Undefined

@@ -350,7 +350,7 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                 if reads_only && matches!(s.receiver, Receiver::Mut) {
                     return Err(Error::new(
                         sig.inputs.span(),
-                        "a `reads_only` method takes `&self` or a `&Cx`",
+                        "a `reads_only` method cannot take `&mut self`",
                     ));
                 }
                 let idents: Vec<Ident> =

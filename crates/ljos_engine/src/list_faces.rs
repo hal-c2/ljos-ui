@@ -271,7 +271,9 @@ fn entry(e: &Engine, kind: Entry, ty: &TypeTag, from: Origin, v: &Value) -> Valu
             Value::String(s) => Value::Url(s.clone()),
             _ => Value::Url(Atom::EMPTY),
         },
-        (Entry::Typed, _) => ty.coerce(v).unwrap_or_else(|_| ty.default_value()),
+        (Entry::Typed, _) => ty
+            .coerce(&e.typed(v.clone(), ty))
+            .unwrap_or_else(|_| ty.default_value()),
     }
 }
 

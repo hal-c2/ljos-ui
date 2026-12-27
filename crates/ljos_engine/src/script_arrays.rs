@@ -32,7 +32,9 @@ use crate::meta::PropertyAccess;
 use crate::types::TypeTag;
 #[cfg(feature = "js")]
 use crate::value::JsHandle;
-use crate::value::Value;
+#[cfg(feature = "js")]
+use crate::value::field_of;
+use crate::value::{Value, of_object};
 
 #[cfg(feature = "js")]
 /// What a property is to an array on its way in.
@@ -105,40 +107,38 @@ impl Engine {
     }
 
     #[cfg(feature = "js")]
-    /// `v` on its way to a `ty` that an object of a script's is made into:
-    /// one read for its fields (`{x, y}` for a point), a real, which any
-    /// object makes a number for, a string or a url, which a Date or a
-    /// `URL` is the text of, and an object, which a group (`rect.border`)
-    /// is one of. Whichever tier or `var` it comes from; anything else is
-    /// `v`.
+    /// `v` on its way to a `ty` that an object is made into: one that takes
+    /// its members (`{x, y}` a point's), a real, which any object makes a
+    /// number for, a string or a url, which a Date or a `URL` is the text
+    /// of, and an object, which a group (`rect.border`) is one of. The object
+    /// is a script's, or for the first a record of compiled code too,
+    /// whichever tier or `var` it comes from; anything else is `v`.
     pub fn typed(&self, v: Value, ty: &TypeTag) -> Value {
-        let Value::Js(h) = &v else {
-            return v;
+        let read = |r: &JsRef, of: &TypeTag| {
+            let r = r.clone();
+            self.run_js("object", |s| {
+                Ok(self.js_to_value(s, JsValue::Handle(r), of))
+            })
         };
-        let made = matches!(
-            ty,
-            TypeTag::Real
-                | TypeTag::String
-                | TypeTag::Url
-                | TypeTag::Color
-                | TypeTag::Point
-                | TypeTag::Size
-                | TypeTag::Rect
-                | TypeTag::Vector2d
-                | TypeTag::Vector3d
-                | TypeTag::Vector4d
-                | TypeTag::Quaternion
-                | TypeTag::Font
-        ) || crate::group_objects::takes_objects(ty);
-        // `[3]` is the number 3, and an array is nothing else here.
-        if !made || (h.0.is_array() && !matches!(ty, TypeTag::Real)) {
-            return v;
-        }
-        let r = h.0.clone();
-        self.run_js("object", |s| {
-            Ok(self.js_to_value(s, JsValue::Handle(r), ty))
-        })
-        .unwrap_or(v)
+        let made = match &v {
+            // `[3]` is the number 3, and an array is nothing else here.
+            Value::Js(h) if h.0.is_array() && !matches!(ty, TypeTag::Real) => None,
+            Value::Js(h)
+                if ty.made_of_members()
+                    || matches!(ty, TypeTag::Real | TypeTag::String | TypeTag::Url)
+                    || crate::group_objects::takes_objects(ty) =>
+            {
+                read(&h.0, ty)
+            }
+            Value::Map(fields) => of_object(ty, &mut |name, of| match field_of(fields, name) {
+                // An array or a Date in the record is the number a script
+                // makes of it.
+                Value::Js(h) => read(&h.0, of).unwrap_or_default(),
+                v => v,
+            }),
+            _ => None,
+        };
+        made.unwrap_or(v)
     }
 
     #[cfg(feature = "js")]
@@ -350,6 +350,28 @@ impl Engine {
     }
 }
 
+impl Engine {
+    /// What the `var` of an animation gives a property of type `ty`: a
+    /// PropertyAnimation's `to`, a PropertyAction's `value`. `None` where the
+    /// type refuses it.
+    // Qt 6.11: an object's members are not read here, unlike in a binding, a
+    // state or a script's write: it makes the type's empty value, and so do
+    // an array, a Date, a `URL` and a RegExp.
+    pub fn typed_for_animation(&self, v: &Value, ty: &TypeTag) -> Option<Value> {
+        let is_object = ty.made_of_members()
+            && match v {
+                Value::Map(_) | Value::List(_) => true,
+                // Told without reading it: a getter would run.
+                Value::Js(_) => !self.is_callable(v),
+                _ => false,
+            };
+        if is_object {
+            return of_object(ty, &mut |_, _| Value::Undefined);
+        }
+        ty.coerce(v).ok()
+    }
+}
+
 /// Without the JS engine no script holds an array: every list is the
 /// engine's own, so what native code reads is the value itself.
 #[cfg(not(feature = "js"))]
@@ -360,9 +382,13 @@ impl Engine {
         v.clone()
     }
 
-    /// `v` on its way to a `ty`: without the JS engine, `v` itself.
-    pub fn typed(&self, v: Value, _ty: &TypeTag) -> Value {
-        v
+    /// `v` on its way to a `ty`: what a type that an object gives its
+    /// members makes of a record, and anything else itself.
+    pub fn typed(&self, v: Value, ty: &TypeTag) -> Value {
+        match &v {
+            Value::Map(_) if ty.made_of_members() => ty.coerce(&v).unwrap_or(v),
+            _ => v,
+        }
     }
 
     /// What `v` is once it is in the property `prop` of `obj`: a list

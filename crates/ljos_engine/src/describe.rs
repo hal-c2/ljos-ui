@@ -172,10 +172,16 @@ fn built_in(ty: &TypeTag) -> Option<&'static ValueType> {
     VALUE_TYPES.iter().find(|value| (value.tag)() == *ty)
 }
 
+/// The members of the built-in value type `ty` ([`ValueType::members`]),
+/// each with the name of its type; none for another type.
+pub(crate) fn members_of(ty: &TypeTag) -> &'static [(&'static str, &'static str)] {
+    built_in(ty).map_or(&[], |value| value.members)
+}
+
 /// The name of the type of the member `name` of the built-in value type
 /// `ty`, one a file can give it ([`ValueType::members`]).
 pub(crate) fn member_named(ty: &TypeTag, name: &str) -> Option<&'static str> {
-    let mut members = built_in(ty)?.members.iter();
+    let mut members = members_of(ty).iter();
     members.find_map(|(member, of)| (*member == name).then_some(*of))
 }
 

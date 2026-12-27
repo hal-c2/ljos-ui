@@ -146,11 +146,12 @@
 //!   no property, emits no signal, warns of nothing and calls no script.
 //!   Code compiled ahead of time then goes on with what the call gives,
 //!   where after any other native call it cannot know what was done. Such a
-//!   method takes `&self` or a `&Cx`;
+//!   method takes `&self`, a `&Cx` or neither, never `&mut self`;
 //! - `#[ljos(on_complete)]` marks the completion hook.
 //!
-//! Exposed methods take `&self`, `&mut self`, or a `cx: &Cx` first
-//! parameter, never both a receiver and a `Cx` (see `ljos_engine::Cx`).
+//! Exposed methods take `&self`, `&mut self`, a `cx: &Cx` first parameter
+//! or none of these, never both a receiver and a `Cx` (see
+//! `ljos_engine::Cx`).
 //! All take `name = "..."` to override the camelCase name.
 //!
 //! # `#[ljos_singleton]`
@@ -385,6 +386,6 @@ mod tests {
                 fn count(&mut self) -> i32 { 1 }
             }
         });
-        assert_eq!(changes, "a `reads_only` method takes `&self` or a `&Cx`");
+        assert_eq!(changes, "a `reads_only` method cannot take `&mut self`");
     }
 }

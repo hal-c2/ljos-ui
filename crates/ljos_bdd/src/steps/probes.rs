@@ -1643,3 +1643,15 @@ fn ran_compiled_code(w: &mut LjosWorld, file: String, no: String) -> StepResult 
         }
     })
 }
+
+// "ran compiled code" is met by any run, a binding's too: it does not say
+// that the function a scenario calls was not the script's in the end.
+#[then(regex = r"^no compiled code has fallen back to a script$")]
+fn no_compiled_code_fell_back(w: &mut LjosWorld) -> StepResult {
+    w.each(|b| match b.probes()?.compiled_fallbacks()? {
+        0 => Ok(()),
+        n => Err(BackendError::Failed(format!(
+            "compiled code stopped and left its expression to a script {n} times"
+        ))),
+    })
+}

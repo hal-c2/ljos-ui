@@ -15,7 +15,7 @@ crate::float::float_methods!();
 use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
@@ -32,7 +32,7 @@ use crate::js::obj_to_u64;
 use crate::meta::{MetaRef, PropertyFlags};
 use crate::role_text::date_text;
 use crate::types::TypeTag;
-use crate::value::{Color, Value};
+use crate::value::{Color, Value, field_of, of_object};
 
 /// How the initial properties are set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -379,11 +379,9 @@ impl Engine {
         let mut settled = Settled::default();
         for (name, v) in props {
             let reached = self.initial_reached(mode, root, name, v);
-            let read = match (&reached, v) {
-                (Ok(r), Value::Js(_) | Value::Map(_)) if r.facts.member.is_none() => {
-                    (r.facts.ty.as_ref()).and_then(|ty| self.initial_object(mode, ty, v))
-                }
-                _ => None,
+            let read = match &reached {
+                Ok(r) => self.initial_object(mode, url, &r.facts, v),
+                Err(_) => None,
             };
             let refused = matches!(read, Some(ReadAs::Refused(_)));
             let given = v;
@@ -430,35 +428,33 @@ impl Engine {
         Ok(settled)
     }
 
-    /// What a property of type `ty` is given of `v`, an object of a
-    /// script's (a group, `{x, y}`, a Date) or the record compiled code
+    /// What the property that `facts` tells of is given of `v`, an object of
+    /// a script's (a group, `{x, y}`, a Date) or the record compiled code
     /// has for one, in its place; `None` where `v` itself goes on to
     /// [`initial_value`].
-    fn initial_object(&self, mode: Mode<'_>, ty: &TypeTag, v: &Value) -> Option<ReadAs> {
+    fn initial_object(
+        &self,
+        mode: Mode<'_>,
+        url: &str,
+        facts: &Facts,
+        v: &Value,
+    ) -> Option<ReadAs> {
+        let ty = facts.ty.as_ref()?;
+        if facts.member.is_some() || facts.binding || !matches!(v, Value::Js(_) | Value::Map(_)) {
+            return None;
+        }
+        if matches!(v, Value::Map(_)) {
+            return (ty.made_of_members())
+                .then(|| ReadAs::Taken(self.initial_members(mode, url, ty, v)));
+        }
         let created = matches!(mode, Mode::Created(_));
         let incubated = matches!(mode, Mode::Incubated(_));
-        if matches!(v, Value::Map(_)) {
-            return (created || incubated)
-                .then(|| ty.of_fields(|k| v.record_member(k).unwrap_or_default()))
-                .flatten()
-                .map(ReadAs::Taken);
-        }
         let read = match ty {
             // A group (`rect.border`) is an object to what holds objects.
             TypeTag::Object(_) | TypeTag::List(_) => true,
             TypeTag::Real => incubated,
-            TypeTag::String
-            | TypeTag::Url
-            | TypeTag::Color
-            | TypeTag::Point
-            | TypeTag::Size
-            | TypeTag::Rect
-            | TypeTag::Vector2d
-            | TypeTag::Vector3d
-            | TypeTag::Vector4d
-            | TypeTag::Quaternion
-            | TypeTag::Font => created || incubated,
-            _ => false,
+            TypeTag::String | TypeTag::Url => created || incubated,
+            ty => ty.made_of_members(),
         };
         if !read {
             return None;
@@ -471,30 +467,24 @@ impl Engine {
         {
             return Some(ReadAs::Taken(Value::String(date_text(ms).into())));
         }
-        let value_type = !matches!(
-            ty,
-            TypeTag::Object(_)
-                | TypeTag::List(_)
-                | TypeTag::Real
-                | TypeTag::String
-                | TypeTag::Url
-                | TypeTag::Color
-        );
+        if !ty.made_of_members() {
+            return Some(ReadAs::Taken(self.typed(v.clone(), ty)));
+        }
         // Qt 6.11: createObject makes a value type's default of a function,
         // and no colour. incubateObject makes the default of a Date, a `URL`
         // and a RegExp, and tells that it cannot assign them all the same.
+        let colour = matches!(ty, TypeTag::Color);
         if created && self.is_callable(v) {
-            if matches!(ty, TypeTag::Color) {
-                return Some(ReadAs::Taken(Value::Color(Color::INVALID)));
-            }
-            if value_type {
-                return Some(ReadAs::Taken(ty.default_value()));
-            }
+            return Some(ReadAs::Taken(if colour {
+                Value::Color(Color::INVALID)
+            } else {
+                ty.default_value()
+            }));
         }
-        if value_type && incubated && self.js_qt_class(v).is_some() {
+        if !colour && incubated && self.js_qt_class(v).is_some() {
             return Some(ReadAs::Refused(ty.default_value()));
         }
-        Some(ReadAs::Taken(self.typed(v.clone(), ty)))
+        Some(ReadAs::Taken(self.initial_members(mode, url, ty, v)))
     }
 
     /// What the name of an initial property leads to, as `mode` looks
@@ -535,6 +525,53 @@ impl Engine {
             },
             binding,
         })
+    }
+
+    /// What the object `v` makes of a type that takes its members
+    /// ([`TypeTag::made_of_members`]), or `v` itself where it is none with
+    /// members (an array, a function, a Date).
+    ///
+    /// `createObject` converts each member as it does a property: one it can
+    /// make nothing of is told, and stays as the type has it.
+    fn initial_members(&self, mode: Mode<'_>, url: &str, ty: &TypeTag, v: &Value) -> Value {
+        let plain = || self.typed(v.clone(), ty);
+        // A Date, a `URL` and a RegExp have no members to copy.
+        if !matches!(mode, Mode::Created(_)) || self.js_qt_class(v).is_some() {
+            return plain();
+        }
+        // The one time its members are read: a getter runs once, as on Qt.
+        let Value::Map(fields) = self.deep_copy(v) else {
+            return plain();
+        };
+        of_object(ty, &mut |name, of| {
+            let given = field_of(&fields, name);
+            if matches!(given, Value::Undefined) {
+                return given;
+            }
+            initial_value(of, &given, true).unwrap_or_else(|| {
+                self.warn(format!(
+                    "{}: Could not convert {} to {} for property {name}",
+                    self.created_at(mode, url),
+                    self.assigned_type(&given),
+                    self.qt_type(of),
+                ));
+                Value::Undefined
+            })
+        })
+        .unwrap_or_else(plain)
+    }
+
+    /// Where a `createObject` tells what it does while it is still in its
+    /// call: the place of the script running now (Qt 6.11 and 6.12 both tell
+    /// it), or, in a reload, the one its call had.
+    fn created_at(&self, mode: Mode<'_>, url: &str) -> String {
+        match mode {
+            Mode::Created(Some(p)) => At::Call(&p.at).to_string(),
+            _ => match self.js_origin() {
+                Some(here) => At::Call(&here).to_string(),
+                None => url.to_owned(),
+            },
+        }
     }
 
     /// Carries out `write`; `Err` when the property is not set, with the
@@ -599,17 +636,10 @@ impl Engine {
         let message = match told {
             Told::NoObjectMember => {
                 let leaf = name.rsplit('.').next().unwrap_or(name);
-                // createObject is still in its call: the place is that of
-                // the script running now (Qt 6.11 and 6.12 both tell it),
-                // or, in a reload, the one its call had.
-                let given = match mode {
-                    Mode::Created(Some(p)) => Some(At::Call(&p.at)),
-                    _ => at,
+                let at = match at {
+                    Some(at) => at.to_string(),
+                    None => self.created_at(mode, url),
                 };
-                let here = given.is_none().then(|| self.js_origin()).flatten();
-                let at = given
-                    .or(here.as_ref().map(At::Call))
-                    .unwrap_or(At::File(url));
                 format!("{at}: Error: Cannot assign to non-existent property \"{leaf}\"")
             }
             Told::NoProperty => {

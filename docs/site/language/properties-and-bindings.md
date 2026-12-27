@@ -40,6 +40,8 @@ A component can also mark one property as `default property`. Children written i
 
 Ljós includes structured value types (`point`, `size`, `rect`, `vector2d`, `vector3d`, `vector4d`, `quaternion`, `color`, and `font`). Two value-type instances with the same contents compare equal with `===` (and with `==` in Qt's QML). Most value-type properties start at zero when declared without a value, except `size`, which starts at `-1` by `-1`, and `color`, which starts as an invalid colour (`unset.valid === false`, while reading as `"#000000"`).
 
+An object given to one of these types gives it the members it has: `property point spot: ({ x: 3 })` is `point(3, 0)`. Each member is converted as JavaScript converts it (`"3"` is 3, `null` is 0), and one the object lacks stays as the type has it before it is given anything. An initial property of `createObject` is stricter: a number's member given `null`, `"3px"`, `{}` or `[4]` is warned about and stays as the type has it. The `from` and `to` of a `PropertyAnimation` and the `value` of a `PropertyAction` do not read an object's members: write `point(3, 0)` there.
+
 You can bind or assign individual fields of a value-type property, grouped property, or attached property using either dotted notation or a group block:
 
 ```ljos

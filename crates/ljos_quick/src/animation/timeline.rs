@@ -2426,7 +2426,9 @@ impl ActionNode {
             };
             // Like an animated value, it leaves the property's binding in
             // place.
-            let v = slot.ty.coerce(value).unwrap_or(value.clone());
+            let v = engine
+                .typed_for_animation(value, &slot.ty)
+                .unwrap_or(value.clone());
             slot.write(engine, v);
         }
     }
@@ -2534,7 +2536,7 @@ impl PropNode {
                     // Kept as written: a whole-number property passes
                     // through the fractions on its way.
                     Kind::Number | Kind::Rotation(_) => Some(v.clone()),
-                    Kind::Any | Kind::Quaternion { .. } => slot.ty.coerce(v).ok(),
+                    Kind::Any | Kind::Quaternion { .. } => engine.typed_for_animation(v, &slot.ty),
                 };
                 let own = self.to.as_ref();
                 let to = own

@@ -41,7 +41,7 @@ use crate::log::LogLevel;
 use crate::meta::{Declared, MemberIndex, MetaRef, PropertyAccess, PropertyFlags};
 use crate::object::ObjectFlags;
 use crate::types::TypeTag;
-use crate::value::{Color, Font, JsHandle, Value};
+use crate::value::{Color, Font, JsHandle, Value, of_object};
 use crate::value_faces;
 
 /// `fileName` and `lineNumber` of an error, as Qt's engine gives them: the
@@ -2208,7 +2208,7 @@ impl Engine {
             | Value::Vector2d(_)
             | Value::Vector3d(_)
             | Value::Vector4d(_)
-            | Value::Quaternion(_) => value_faces::to_js(v).unwrap_or_default(),
+            | Value::Quaternion(_) => value_faces::to_js(v, |m| self.to_js(m)).unwrap_or_default(),
             Value::Custom(c) => self.custom_to_js(c),
             Value::Object(id) if self.is_alive(*id) => JsValue::Object(obj_to_u64(*id)),
             Value::Object(_) => JsValue::Null,
@@ -2407,19 +2407,7 @@ impl Engine {
                 // A value type refuses a function, a Date, a `URL` and a
                 // RegExp by their names rather than reading them as an
                 // object without the fields.
-                let value_type = matches!(
-                    ty,
-                    TypeTag::Point
-                        | TypeTag::Size
-                        | TypeTag::Rect
-                        | TypeTag::Vector2d
-                        | TypeTag::Vector3d
-                        | TypeTag::Vector4d
-                        | TypeTag::Quaternion
-                        | TypeTag::Font
-                        | TypeTag::Color
-                );
-                if value_type {
+                if ty.made_of_members() {
                     match scope.qt_class(&r) {
                         // A colour makes no word of these two.
                         Some("QDateTime" | "QUrl") if matches!(ty, TypeTag::Color) => {
@@ -2430,12 +2418,11 @@ impl Engine {
                         None => {}
                     }
                 }
-                let made = ty.of_fields(|k| {
-                    (scope.get_field(&r, k)).map_or(Value::Undefined, |v| {
-                        self.js_to_value(scope, v, &TypeTag::Var)
-                    })
-                });
-                if let Some(made) = made {
+                let mut member = |name: &str, of: &TypeTag| match scope.get_field(&r, name) {
+                    Ok(v) => self.js_to_value(scope, v, of),
+                    Err(_) => Value::Undefined,
+                };
+                if let Some(made) = of_object(ty, &mut member) {
                     return made;
                 }
                 match ty {
