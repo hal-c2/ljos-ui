@@ -2839,8 +2839,9 @@ fi
 # --- What is set for another machine's build stays that build's ----------------
 
 # A copy of the tasks, with a cargo and a rustc that build nothing: each build
-# notes the variables it was given, and makes programs that are scripts. The
-# ljos one says a file reaches nothing.
+# notes the variables it was given, and makes programs that are scripts, where
+# cargo would put them for the target it was given. The ljos one says a file
+# reaches nothing. size_report.py notes the machine it is told.
 crossed="$real/crossed"
 board=aarch64-unknown-linux-gnu
 board_var=aarch64_unknown_linux_gnu
@@ -2856,7 +2857,7 @@ case "\$1" in
   *) echo "rustc $(rust_pin version) (stand-in)" ;;
 esac
 EOF
-printf '#!/bin/sh\necho %s\n' "$board" >"$crossed/bin/rustup"
+printf '#!/bin/sh\necho %s\necho x86_64-unknown-linux-gnu\n' "$board" >"$crossed/bin/rustup"
 printf '#!/bin/sh\nexit 0\n' >"$crossed/bin/board-tool"
 cat >"$crossed/bin/cargo" <<EOF
 #!/bin/sh
@@ -2869,18 +2870,31 @@ esac
   echo "build \$*"
   env | grep -E '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_TARGET=)' | sort
 } >>"$crossed/builds"
-case " \$* " in
-  *" ljos_cli "*) program=ljos ;;
-  *) exit 1 ;;
-esac
-mkdir -p "\$CARGO_TARGET_DIR/debug"
-printf '#!/bin/sh\necho reaches\n' >"\$CARGO_TARGET_DIR/debug/\$program"
-chmod +x "\$CARGO_TARGET_DIR/debug/\$program"
-echo '{"reason":"compiler-artifact","executable":"'"\$CARGO_TARGET_DIR/debug/\$program"'"}'
+target="\${CARGO_BUILD_TARGET:-\${SETTINGS_TARGET:-}}" program=packed-app was=
+for word in "\$@"; do
+  [ "\$was" != --target ] || target="\$word"
+  [ "\$word" != ljos_cli ] || program=ljos
+  was="\$word"
+done
+made="\$CARGO_TARGET_DIR/\${target:+\$target/}debug"
+mkdir -p "\$made"
+printf '#!/bin/sh\necho reaches\n' >"\$made/\$program"
+chmod +x "\$made/\$program"
+echo '{"reason":"compiler-artifact","executable":"'"\$made/\$program"'"}'
+EOF
+cat >"$crossed/scripts/size_report.py" <<EOF
+import sys
+given = sys.argv[1:]
+after = lambda flag: given[given.index(flag) + 1]
+if given[0] == "report":
+    open(after("--stripped"), "w").close()
+    with open("$crossed/builds", "a") as notes:
+        print("report", after("--target"), *[word for word in given if word == "--cross"], file=notes)
 EOF
 chmod +x "$crossed/bin/"*
 # crossing <NAME=value>... -- <task> <word>...: the task's exit status is
-# dropped, as no program is made in the end; what it said is in crossed_said.
+# dropped, as no program that could run is made; what it said is in
+# crossed_said.
 crossing() {
   local vars=()
   while [ "$1" != -- ]; do vars+=("$1"); shift; done
@@ -2890,6 +2904,7 @@ crossing() {
     unset LJOS_BIN RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_TARGET BENCH_TRIPLE "${!PKG_CONFIG@}" "${!TARGET_PKG_CONFIG@}"
     env GIT_CEILING_DIRECTORIES="$real" PATH="$crossed/bin:$PATH" \
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$crossed/bin/board-tool" \
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER="$crossed/bin/board-tool" \
       ${vars[@]+"${vars[@]}"} bash "$crossed/mise-tasks/$1" "${@:2}" 2>&1
   )" || true
 }
@@ -2933,6 +2948,44 @@ for how in "BENCH_TRIPLE=$board -- bench/cross" "CARGO_BUILD_TARGET=$board -- be
     ok "${how#* -- } gives the board's libraries to the board's build, not to its build scripts"
   else
     bad "${how#* -- } gives build scripts, which run here, the board's libraries" "$program" "$crossed_said"
+  fi
+done
+# A report names the machine cargo built for, however cargo was told, and
+# reads another machine's program with that machine's tools (--cross).
+host=x86_64-unknown-linux-gnu
+reported() {
+  local want="$1" said_as="$2" got
+  shift 2
+  crossing PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" "$@"
+  got="$(grep '^report ' "$crossed/builds" | sort -u)" || true
+  if [ "$got" = "report $want" ]; then ok "$said_as is reported as $want"; else bad "$said_as is not reported as $want" "$got" "$crossed_said"; fi
+}
+weighed=(bundle "$crossed/app" --out "$crossed/out" --report --js)
+reported "$host" "bundle" -- "${weighed[@]}"
+reported "$host" "bundle --target, this machine's own," -- "${weighed[@]}" --target "$host"
+reported "$board --cross" "bundle --target" -- "${weighed[@]}" --target "$board"
+reported "$board --cross" "bundle with CARGO_BUILD_TARGET" CARGO_BUILD_TARGET="$board" -- "${weighed[@]}"
+reported "$board --cross" "bundle with build.target set" SETTINGS_TARGET="$board" -- "${weighed[@]}"
+reported "$board --cross" "bench:size --app with CARGO_BUILD_TARGET" CARGO_BUILD_TARGET="$board" -- bench/size --app hello
+reported "$board --cross" "bench:size --cli with CARGO_BUILD_TARGET" CARGO_BUILD_TARGET="$board" -- bench/size --cli
+# A shared runtime's set is built with its target named, which would set
+# CARGO_BUILD_TARGET aside.
+crossing CARGO_BUILD_TARGET="$board" -- bundle "$crossed/app" --out "$crossed/set" --dylib
+program="$(build_given 2)"
+case "$program" in
+  *" --target $board"*) ok "bundle --dylib with CARGO_BUILD_TARGET builds the set for that machine" ;;
+  *) bad "bundle --dylib with CARGO_BUILD_TARGET builds the set for another machine" "$program" "$crossed_said" ;;
+esac
+# What the task has no layout or reader for is refused before any build.
+for how in --dylib --report; do
+  crossing CARGO_BUILD_TARGET=aarch64-apple-darwin -- bundle "$crossed/app" --out "$crossed/set" "$how" --js
+  if grep -q 'packed-app' "$crossed/builds"; then
+    bad "bundle $how builds for a Mac CARGO_BUILD_TARGET names" "$(cat "$crossed/builds")"
+  else
+    case "$crossed_said" in
+      *"$how "*aarch64-apple-darwin*) ok "bundle $how refuses a Mac CARGO_BUILD_TARGET names" ;;
+      *) bad "bundle $how did not refuse a Mac CARGO_BUILD_TARGET names" "$crossed_said" ;;
+    esac
   fi
 done
 # The names the pkg-config crate reads first stand, and this machine's own
