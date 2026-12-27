@@ -475,6 +475,11 @@ The rest is in `git log`.
   (`NativeType::of::<T>()`), `LjosType` has the type's `TYPE_NAME`, and
   `Engine::register_open_body` takes the type as a parameter
   (`register_open_body::<T>()`).
+- A question about a type no longer links the type: a program that asks
+  whether an object is a `MenuBar` and has none leaves the `MenuBar` out.
+  `Engine::is::<T>()` and `MetaObject::is::<T>()` ask by the Rust type, which
+  `LjosType::NATIVE` (a `ljos_engine::TypeKey`) names. `Prop::new` and
+  `Engine::emit_typed` take that in place of the type's description.
 - `CountingAlloc` counts what the compute pool keeps for a waiting job, and
   for a `when_room` that waits, as the runtime's. It was the app's where the
   app's scope was open. What the job itself holds is still its maker's.
