@@ -54,11 +54,11 @@ dylib = ["dep:ljos_dylib"]
 media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
 
 [dependencies]
-ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
-ljos_dylib = { git = "https://github.com/olafura/ljos-ui", rev = "…", optional = true, default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
+ljos = { git = "https://github.com/hal-c2/ljos-ui", rev = "…", default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
+ljos_dylib = { git = "https://github.com/hal-c2/ljos-ui", rev = "…", optional = true, default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
 
 [build-dependencies]
-ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["build"] }
+ljos = { git = "https://github.com/hal-c2/ljos-ui", rev = "…", default-features = false, features = ["build"] }
 ```
 
 From a local checkout instead, both are paths into it: `ljos = { path = "../ljos-ui/crates/ljos", … }` and `ljos_dylib = { path = "../ljos-ui/crates/ljos_dylib", … }`. `ljos_dylib`'s build script reads the checkout it sits in (`crates/`, `vendor/`, `Cargo.toml`, `Cargo.lock`) to compute the runtime's set id, so it builds only inside a whole checkout of Ljós, which a git or path dependency is.

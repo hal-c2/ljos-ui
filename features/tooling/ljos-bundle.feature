@@ -1,3 +1,7 @@
+# Sources:
+#   docs/ARCHITECTURE.md section 4, crate rules (the parser is the application's choice)
+#   docs/research/17-size-tiers.md section 6 (what an author does)
+#
 # `ljos bundle`: a program out of a directory of QML, with `ljos` alone and
 # no checkout of the toolkit (docs/research/17-size-tiers.md section 6).
 #

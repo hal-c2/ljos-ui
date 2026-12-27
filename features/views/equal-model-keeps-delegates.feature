@@ -1,7 +1,7 @@
 # Sources:
 #   https://doc.qt.io/qt-6/qml-qtquick-repeater.html#model-prop
 #   https://doc.qt.io/qt-6/qtquick-modelviewsdata-modelview.html
-#   https://github.com/olafura/ljos-ui/issues/125
+#   https://github.com/hal-c2/ljos-ui/issues/125
 #
 # Verified on Qt 6.11.2 (qml6, offscreen).
 

@@ -371,7 +371,7 @@ plugin sandbox.
 |---|---|
 | start an app | copies an example. There is no `ljos new` |
 | run it | `ljos run Main.ljos` |
-| build a program | clones ljos-ui, sets it up, and runs `mise run bundle <dir>` in it; or copies `examples/packed-app` and points it at a git checkout, since no crate is published. `ljos --help` lists no command that builds a desktop program |
+| build a program | `ljos bundle`, with Rust installed (#2002, built) |
 | build for a device | writes a cargo workspace whose build script calls `ljos::build::Device` (`examples/smartwatch/device`), and the firmware around it |
 | see what it costs | reads `ljos check --reaches` (what is kept, no bytes) and `bundle --report` (bytes by Rust crate, no QML). Nothing joins them |
 
