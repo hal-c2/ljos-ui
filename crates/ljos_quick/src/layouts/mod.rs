@@ -1510,7 +1510,7 @@ fn arrange(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
             arrangement::place_at(e, obj, at, *c, i, [g[0], g[1]], |p, v| {
                 write_placed(e, *c, p, Value::Real(v))
             })?;
-            proxy::sync_placed_proxy(e, *c, g[2], g[3])?;
+            proxy::sync_placed_proxy(e, *c)?;
         }
         if plan.kind == Kind::Stack && visible {
             for (i, c) in plan.cells.iter().enumerate() {

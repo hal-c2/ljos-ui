@@ -259,6 +259,13 @@ The rest is in `git log`.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.
+- `LayoutItemProxy` has `effectiveTarget()`: the target while the proxy is
+  the one that shows it, else `null`. A binding that calls it follows the
+  target, which one on Qt does not. As on Qt, the target's implicit size goes
+  over one the proxy was given; a proxy shows its target until it is hidden,
+  also when a script moves the target to another item; and a proxy that is
+  destroyed, by a `Loader` say, hands the target to another visible one or
+  leaves it hidden.
 - Without a window host, only the scene's own root `Window` is drawn while
   it is not shown. A hidden `Window` declared in an `Item`, or made by a
   `Loader` or a `StackView`, is no longer drawn there: show it.

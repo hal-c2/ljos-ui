@@ -2,16 +2,19 @@
 //! inside a layout so the same item can live in alternative layouts that
 //! switch by visibility.
 
-use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, PropIndex, Value, WriteKind, ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, NodeId, ObjectId, Point, PropIndex, SignalIndex,
+    Value, WriteKind, ljos_impl,
 };
 
 use super::{Attached, H, LayoutAttached, MAX_CELLS, V, attacher};
-use crate::item::{Item, is_a, is_unset, is_unset_tracked, num, write_placed};
+use crate::item::{
+    Item, bump_node, is_a, is_unset, is_unset_tracked, map_point, num, write_layout_implicit,
+    write_placed,
+};
 use crate::tree::set_parent_item;
 
 /// `LayoutItemProxy` (`QtQuick.Layouts`).
@@ -33,6 +36,18 @@ struct ProxyState {
     /// Effective visibility at the last run, `None` before the first.
     was_visible: Option<bool>,
     initialized: bool,
+    /// The target while this proxy is the one that shows it. No more than
+    /// one proxy of a target holds it, and it does so until it is hidden,
+    /// pointed elsewhere or gone, wherever a program puts the target.
+    held: Option<ObjectId>,
+    /// Counts the changes of `held` for the bindings that read it, made
+    /// when the first one does.
+    held_node: Option<NodeId>,
+    /// This proxy's own `x`, `y`, `width` and `height` when it last placed
+    /// what it holds.
+    placed: Option<[f64; 4]>,
+    /// The target whose implicit sizes this proxy last took on, and those.
+    given: Option<(ObjectId, [f64; 2])>,
 }
 
 /// Which properties on a proxy's `LayoutAttached` still hold their
@@ -47,6 +62,17 @@ pub(crate) struct ProxyAttachedState {
 
 #[ljos_impl]
 impl LayoutItemProxy {
+    /// The target while this proxy is the one that shows it; `null` for
+    /// one that is hidden, or whose target another proxy shows. A binding
+    /// that calls it runs again when that changes. Qt's keeps its first
+    /// value, which is the target already; here a proxy takes its target
+    /// only once every binding has run.
+    #[ljos(invokable, reads_only, name = "effectiveTarget", object = "Item")]
+    fn effective_target(cx: &Cx) -> Value {
+        track_held(cx.engine, cx.this);
+        held(cx.engine, cx.this).map_or(Value::Null, Value::Object)
+    }
+
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         init_proxy(cx.engine, cx.this)
@@ -280,50 +306,90 @@ pub(crate) fn init_proxy(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
     if let Some(att) = e.existing_attached_object(me, &attacher()) {
         setup_proxy_attached(e, me, att);
     }
-    for (imp, target_imp) in [
-        (Item::IMPLICIT_WIDTH.index, Item::IMPLICIT_WIDTH.index),
-        (Item::IMPLICIT_HEIGHT.index, Item::IMPLICIT_HEIGHT.index),
-    ] {
-        if e.untrack(|| is_unset(e, me, imp)) {
-            // Losing the target keeps the last size (probed on 6.11).
-            let last = Cell::new(0.0);
-            e.bind_computed(me, imp, move |e| {
-                match e.read(me, LayoutItemProxy::TARGET.index).as_object() {
-                    Some(t) if e.is_alive(t) => {
-                        let v = e.read(t, target_imp).to_number();
-                        last.set(v);
-                        Value::Real(v)
-                    }
-                    _ => Value::Real(last.get()),
-                }
-            })?;
-        }
-    }
+    // Now, not when the batch ends: the layout around the proxy measures it
+    // in the same one.
+    e.effect_now_in(me, move |e| {
+        let target = live_target(e, me).map(|t| {
+            let sizes = IMPLICIT.map(|p| num(e, t, p));
+            (t, sizes)
+        });
+        e.untrack(|| warn(e, take_implicit_size(e, me, target)));
+    })?;
     e.effect_in(me, move |e| {
         if !e.is_alive(me) {
             return;
         }
         // Only these are tracked. Qt reacts to the proxy's own target,
-        // visibility and size; it never pulls the target back when
+        // visibility and geometry; it never pulls the target back when
         // something else reparents or moves it (probed on 6.11).
-        let target = e
-            .read(me, LayoutItemProxy::TARGET.index)
-            .as_object()
-            .filter(|t| e.is_alive(*t));
+        let target = live_target(e, me);
         let vis = effective_visible(e, me);
-        let w = num(e, me, Item::WIDTH.index);
-        let h = num(e, me, Item::HEIGHT.index);
-        e.untrack(|| {
-            if let Err(err) = update_proxy(e, me, target, vis, w, h) {
-                e.log(
-                    LogLevel::Warning,
-                    "qml.layouts",
-                    format!("LayoutItemProxy update failed: {err}"),
-                );
-            }
-        });
+        let _ = geometry(e, me);
+        e.untrack(|| warn(e, update_proxy(e, me, target, vis)));
+    })?;
+    // While everything is still there: once the proxy is gone, so is the
+    // place of an item it showed.
+    e.connect(me, SignalIndex::DESTROYED, move |e, _| {
+        if let Some(t) = held(e, me).filter(|t| !e.destruction_told(*t)) {
+            warn(e, give_away(e, me, t, true));
+        }
     })?;
     Ok(())
+}
+
+fn warn(e: &Engine, done: Result<(), EngineError>) {
+    if let Err(err) = done {
+        e.log(
+            LogLevel::Warning,
+            "qml.layouts",
+            format!("LayoutItemProxy update failed: {err}"),
+        );
+    }
+}
+
+const IMPLICIT: [PropIndex; 2] = [Item::IMPLICIT_WIDTH.index, Item::IMPLICIT_HEIGHT.index];
+
+fn live_target(e: &Engine, proxy: ObjectId) -> Option<ObjectId> {
+    e.read(proxy, LayoutItemProxy::TARGET.index)
+        .as_object()
+        .filter(|t| e.is_alive(*t))
+}
+
+fn geometry(e: &Engine, item: ObjectId) -> [f64; 4] {
+    [
+        Item::X.index,
+        Item::Y.index,
+        Item::WIDTH.index,
+        Item::HEIGHT.index,
+    ]
+    .map(|p| num(e, item, p))
+}
+
+/// Gives the proxy its target's implicit size. As in Qt, a new target gives
+/// both sides and one that changes the side that did, over what the program
+/// set there; a binding stays and gives its value again when that changes.
+/// Losing the target keeps the last size.
+fn take_implicit_size(
+    e: &Engine,
+    me: ObjectId,
+    target: Option<(ObjectId, [f64; 2])>,
+) -> Result<(), EngineError> {
+    let before = e.with_mut(me, |p: &mut LayoutItemProxy| {
+        std::mem::replace(&mut p.state.given, target)
+    })?;
+    let Some((t, sizes)) = target else {
+        return Ok(());
+    };
+    let before = before.filter(|(had, _)| *had == t).map(|(_, s)| s);
+    // Both before anyone hears of either (`show_implicit_size`).
+    e.batch(|| {
+        for (axis, p) in IMPLICIT.into_iter().enumerate() {
+            if before.is_none_or(|b| b[axis].to_bits() != sizes[axis].to_bits()) {
+                write_layout_implicit(e, me, p, Value::Real(sizes[axis]))?;
+            }
+        }
+        Ok(())
+    })
 }
 
 /// Whether `proxy` and all its visual ancestors have `visible: true`.
@@ -354,27 +420,28 @@ fn shown(e: &Engine, p: ObjectId) -> bool {
 /// Reacts to what changed since the last run. Qt's proxy is event driven:
 /// a proxy takes its target when it gets one or becomes visible, unless
 /// another visible proxy of that target holds it; it gives the target away
-/// only when it is hidden; and it moves the target only while holding it.
+/// only when it is hidden, pointed elsewhere or gone; and it places the
+/// target only while holding it, when its own geometry changes.
 fn update_proxy(
     e: &Engine,
     me: ObjectId,
     target: Option<ObjectId>,
     visible: bool,
-    w: f64,
-    h: f64,
 ) -> Result<(), EngineError> {
-    let (old_target, was_visible) = e.with_mut(me, |p: &mut LayoutItemProxy| {
+    let (old_target, held_before, was_visible) = e.with_mut(me, |p: &mut LayoutItemProxy| {
         (
             std::mem::replace(&mut p.state.registered_target, target),
+            p.state.held,
             p.state.was_visible.replace(visible),
         )
     })?;
     if old_target != target {
+        set_held(e, me, None)?;
         if let Some(old) = old_target.filter(|o| e.is_alive(*o)) {
             unregister_proxy_from_target(e, me, old)?;
             // A retargeted proxy keeps its old target as a child unless
             // another visible proxy of it can take it.
-            if e.visual_parent(old) == Some(me)
+            if held_before == Some(old)
                 && let Some(next) = visible_proxy_of(e, old, me)
             {
                 take(e, next, old)?;
@@ -399,24 +466,35 @@ fn update_proxy(
     {
         if visible {
             grab(e, me, t)?;
-        } else if e.visual_parent(t) == Some(me) {
-            match visible_proxy_of(e, t, me) {
-                Some(next) => take(e, next, t)?,
-                None => {
-                    set_parent_item(e, t, None)?;
-                    // Unparenting runs the other proxies' effects; one
-                    // that took the target meanwhile has shown it.
-                    if e.visual_parent(t).is_none() {
-                        hide_own(e, t)?;
-                    }
-                }
-            }
+        } else if held(e, me) == Some(t) {
+            // One that a program put elsewhere stays there.
+            let unparent = e.visual_parent(t) == Some(me);
+            give_away(e, me, t, unparent)?;
         }
     }
-    if let Some(t) = target
-        && e.visual_parent(t) == Some(me)
-    {
-        place_target(e, t, w, h)?;
+    follow(e, me)
+}
+
+/// Has the next visible proxy of `target` take it over from `me`, which
+/// holds it. Where there is none it is hidden, and `unparent` takes it out
+/// of the tree first.
+fn give_away(
+    e: &Engine,
+    me: ObjectId,
+    target: ObjectId,
+    unparent: bool,
+) -> Result<(), EngineError> {
+    set_held(e, me, None)?;
+    if let Some(next) = visible_proxy_of(e, target, me) {
+        return take(e, next, target);
+    }
+    if unparent {
+        set_parent_item(e, target, None)?;
+    }
+    // Unparenting runs the other proxies' effects; one that took the target
+    // meanwhile has shown it.
+    if holder_of(e, target).is_none() {
+        hide_own(e, target)?;
     }
     Ok(())
 }
@@ -439,13 +517,61 @@ fn hide_own(e: &Engine, target: ObjectId) -> Result<(), EngineError> {
     }
 }
 
-/// The visible proxy that currently holds `target`, if any.
+/// The target `proxy` holds, if it holds one. Tracks nothing.
+fn held(e: &Engine, proxy: ObjectId) -> Option<ObjectId> {
+    let held = e
+        .with(proxy, |p: &LayoutItemProxy| p.state.held)
+        .ok()
+        .flatten()?;
+    // Inside a batch the target may have changed before the effect that
+    // lets the old one go has run.
+    (e.untrack(|| live_target(e, proxy)) == Some(held)).then_some(held)
+}
+
+/// Makes the running binding or effect depend on what `proxy` holds.
+fn track_held(e: &Engine, proxy: ObjectId) {
+    if !e.graph().is_tracking() {
+        return;
+    }
+    let known = e.with(proxy, |p: &LayoutItemProxy| p.state.held_node);
+    let node = known.ok().flatten().or_else(|| {
+        // A binding may ask before the proxy has any node, and so a scope.
+        e.property_node(proxy, LayoutItemProxy::TARGET.index).ok()?;
+        let scope = e.object_scope(proxy)?;
+        let n = e.graph().property(scope, Value::Int(0)).ok()?;
+        e.with_mut(proxy, |p: &mut LayoutItemProxy| p.state.held_node = Some(n))
+            .ok()?;
+        Some(n)
+    });
+    if let Some(n) = node {
+        let _ = e.graph().get(n);
+    }
+}
+
+/// Sets what `proxy` holds and tells the bindings that read it.
+fn set_held(e: &Engine, proxy: ObjectId, holds: Option<ObjectId>) -> Result<(), EngineError> {
+    let readers = e.with_mut(proxy, |p: &mut LayoutItemProxy| {
+        let changed = std::mem::replace(&mut p.state.held, holds) != holds;
+        p.state.held_node.filter(|_| changed)
+    })?;
+    if let Some(n) = readers {
+        bump_node(e, n);
+    }
+    Ok(())
+}
+
+/// The proxy that holds `target`, if any. It does so by having taken it,
+/// whatever item a program has made the target's parent since.
+fn holder_of(e: &Engine, target: ObjectId) -> Option<ObjectId> {
+    live_proxies(e, target)
+        .into_iter()
+        .find(|p| held(e, *p) == Some(target))
+}
+
+/// The proxy that holds `target`, unless it has been hidden and has yet to
+/// give the target away.
 fn held_by_visible_proxy(e: &Engine, target: ObjectId) -> Option<ObjectId> {
-    e.visual_parent(target).filter(|p| {
-        is_a::<LayoutItemProxy>(e, *p)
-            && e.read(*p, LayoutItemProxy::TARGET.index).as_object() == Some(target)
-            && shown(e, *p)
-    })
+    holder_of(e, target).filter(|p| shown(e, *p))
 }
 
 /// The first visible proxy of `target` other than `except`, in the order
@@ -464,16 +590,25 @@ fn grab(e: &Engine, me: ObjectId, target: ObjectId) -> Result<(), EngineError> {
     }
 }
 
-/// Reparents `target` to `proxy`, shows it and gives it the proxy's
-/// geometry.
+/// Has `proxy` hold `target`: reparents it to `proxy`, shows it and gives
+/// it the proxy's geometry.
 fn take(e: &Engine, proxy: ObjectId, target: ObjectId) -> Result<(), EngineError> {
-    if e.visual_parent(target) != Some(proxy) {
-        set_parent_item(e, target, Some(proxy))?;
+    // Before the target moves, for the other proxies' effects and the
+    // program's handlers that this runs. As one change, so that no binding
+    // sees two holders.
+    e.batch(|| {
+        live_proxies(e, target)
+            .into_iter()
+            .try_for_each(|p| set_held(e, p, (p == proxy).then_some(target)))
+    })?;
+    if e.visual_parent(target) != Some(proxy)
+        && let Err(refused) = set_parent_item(e, target, Some(proxy))
+    {
+        set_held(e, proxy, None)?;
+        return Err(refused);
     }
     write_placed(e, target, Item::VISIBLE.index, Value::Bool(true))?;
-    let w = num(e, proxy, Item::WIDTH.index);
-    let h = num(e, proxy, Item::HEIGHT.index);
-    place_target(e, target, w, h)
+    place(e, proxy, target, geometry(e, proxy))
 }
 
 fn register_proxy_on_target(
@@ -502,7 +637,8 @@ fn unregister_proxy_from_target(
     Ok(())
 }
 
-/// The proxies registered on `target` that are alive and still target it.
+/// The proxies registered on `target` that still target it and are neither
+/// gone nor on their way.
 fn live_proxies(e: &Engine, target: ObjectId) -> Vec<ObjectId> {
     let Some(ta) = e.existing_attached_object(target, &attacher()) else {
         return Vec::new();
@@ -513,36 +649,49 @@ fn live_proxies(e: &Engine, target: ObjectId) -> Vec<ObjectId> {
         .with(ta, |a: &LayoutAttached| a.proxy.proxies.clone())
         .unwrap_or_default();
     proxies.retain(|p| {
-        e.is_alive(*p) && e.read(*p, LayoutItemProxy::TARGET.index).as_object() == Some(target)
+        !e.destruction_told(*p)
+            && e.read(*p, LayoutItemProxy::TARGET.index).as_object() == Some(target)
     });
     proxies
 }
 
-fn place_target(e: &Engine, target: ObjectId, w: f64, h: f64) -> Result<(), EngineError> {
-    write_placed(e, target, Item::X.index, Value::Real(0.0))?;
-    write_placed(e, target, Item::Y.index, Value::Real(0.0))?;
+/// Puts what `proxy` holds at the proxy's place and size if its own
+/// geometry changed since it last did. Between two changes the target keeps
+/// what a program gives it, also when an ancestor of the proxy moves.
+fn follow(e: &Engine, proxy: ObjectId) -> Result<(), EngineError> {
+    let Some(target) = held(e, proxy) else {
+        return Ok(());
+    };
+    let now = geometry(e, proxy);
+    if e.with(proxy, |p: &LayoutItemProxy| p.state.placed == Some(now))? {
+        return Ok(());
+    }
+    place(e, proxy, target, now)
+}
+
+/// Puts `target` over `proxy`, whatever item a program has made its parent
+/// since the proxy took it. `at` is `proxy`'s own geometry, whose size
+/// `target` gets as it is, scaled by neither parent.
+fn place(e: &Engine, proxy: ObjectId, target: ObjectId, at: [f64; 4]) -> Result<(), EngineError> {
+    e.with_mut(proxy, |p: &mut LayoutItemProxy| p.state.placed = Some(at))?;
+    let [_, _, w, h] = at;
+    let corner = Point { x: 0.0, y: 0.0 };
+    let corner = match e.visual_parent(target) {
+        Some(parent) if parent != proxy => map_point(e, Some(proxy), Some(parent), corner),
+        _ => corner,
+    };
+    write_placed(e, target, Item::X.index, Value::Real(corner.x))?;
+    write_placed(e, target, Item::Y.index, Value::Real(corner.y))?;
     write_placed(e, target, Item::WIDTH.index, Value::Real(w))?;
     write_placed(e, target, Item::HEIGHT.index, Value::Real(h))?;
     Ok(())
 }
 
-/// Called by `arrange` in `layouts/mod.rs` right after a layout places a
-/// child `c` at width `w` and height `h`: Qt resizes the held target in
-/// the same turn as the proxy.
-pub(crate) fn sync_placed_proxy(
-    e: &Engine,
-    c: ObjectId,
-    w: f64,
-    h: f64,
-) -> Result<(), EngineError> {
-    if !is_a::<LayoutItemProxy>(e, c) {
-        return Ok(());
-    }
-    let Some(target) = e.read(c, LayoutItemProxy::TARGET.index).as_object() else {
-        return Ok(());
-    };
-    if e.is_alive(target) && e.visual_parent(target) == Some(c) {
-        place_target(e, target, w, h)?;
+/// Called by `arrange` in `layouts/mod.rs` right after a layout places its
+/// child `c`: Qt resizes the held target in the same turn as the proxy.
+pub(crate) fn sync_placed_proxy(e: &Engine, c: ObjectId) -> Result<(), EngineError> {
+    if is_a::<LayoutItemProxy>(e, c) {
+        e.untrack(|| follow(e, c))?;
     }
     Ok(())
 }

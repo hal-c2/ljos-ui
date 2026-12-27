@@ -4205,8 +4205,11 @@ impl Engine {
     }
 
     /// Whether `obj` is gone or `Component.onDestruction` has been told for
-    /// it: what it runs would see a half torn-down object.
-    pub(crate) fn destruction_told(&self, obj: ObjectId) -> bool {
+    /// it: what it runs would see a half torn-down object. A handler of
+    /// [`SignalIndex::DESTROYED`](crate::SignalIndex::DESTROYED) can ask it
+    /// of any object, as all that go together are marked before the first
+    /// is told.
+    pub fn destruction_told(&self, obj: ObjectId) -> bool {
         self.inner
             .store
             .borrow()

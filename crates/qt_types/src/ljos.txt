@@ -14784,6 +14784,7 @@ module QtQuick.Layouts
 		prototype QtQuick.Item named
 		prop target QtQuick.Item named pointer
 		signal targetChanged
+		method effectiveTarget returns:Item
 	type QtQuick.Layouts.RowLayout RowLayout
 		prototype QtQuick.Layouts.Layout named
 		prop spacing QtQml.real named

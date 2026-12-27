@@ -1618,3 +1618,77 @@ fn a_box_laid_out_again_from_its_implicit_width_handler_keeps_the_newer_least() 
         assert_eq!(num(&e, attached, "minimumHeight"), 30.0, "{of_cell}");
     }
 }
+
+/// Two proxies of one box, both shown. `first` has the box, and `bound`
+/// says who a binding on `effectiveTarget()` believes has it.
+const PROXIES: &str = r#"
+import QtQuick
+import QtQuick.Layouts
+Item {
+    id: root; width: 300; height: 200
+    property string bound: [first, second].map(p => p.effectiveTarget() ? p.objectName : "-").join(" ")
+    Rectangle { id: box; objectName: "box"; implicitWidth: 30; implicitHeight: 20 }
+    Item {
+        objectName: "around"
+        LayoutItemProxy { id: first; objectName: "first"; width: 40; height: 40; target: box }
+    }
+    LayoutItemProxy { id: second; objectName: "second"; width: 50; height: 40; target: box }
+}
+"#;
+
+/// Ljós only: Qt's binding keeps the value it got first.
+#[test]
+fn a_binding_on_a_proxys_effective_target_follows_the_target() {
+    let e = engine();
+    let root = load(&e, PROXIES);
+    let bound = || get(&e, root, "bound").to_js_string().as_str().to_owned();
+    let [first, second] = ["first", "second"].map(|n| find(&e, root, n));
+    assert_eq!(bound(), "first -");
+    set(&e, first, "visible", Value::Bool(false));
+    assert_eq!(bound(), "- second");
+    set(&e, second, "target", Value::Null);
+    assert_eq!(bound(), "- -");
+    set(&e, first, "visible", Value::Bool(true));
+    assert_eq!(bound(), "first -");
+    assert_eq!(complaints(&e), Vec::<String>::new());
+}
+
+/// Ljós only: on Qt the box is then in no item and hidden, while the other
+/// proxy says that it shows it.
+#[test]
+fn a_destroyed_proxy_gives_its_target_to_another_that_is_shown() {
+    // By itself, and with the item around it.
+    for gone in ["first", "around"] {
+        let e = engine();
+        let root = load(&e, PROXIES);
+        let [box_, second] = ["box", "second"].map(|n| find(&e, root, n));
+        assert_eq!(num(&e, box_, "width"), 40.0);
+        assert!(e.destroy_now(find(&e, root, gone)));
+        assert_eq!(e.visual_parent(box_), Some(second), "{gone}");
+        assert!(get(&e, box_, "visible").to_boolean(), "{gone}");
+        assert_eq!(num(&e, box_, "width"), 50.0, "{gone}");
+    }
+}
+
+#[test]
+fn a_proxy_and_its_target_that_go_together_say_nothing() {
+    let e = engine();
+    let root = load(
+        &e,
+        r#"
+import QtQuick
+import QtQuick.Layouts
+Item {
+    Item {
+        objectName: "group"
+        LayoutItemProxy { objectName: "before"; width: 40; height: 40; target: box }
+        Rectangle { id: box; implicitWidth: 30; implicitHeight: 20 }
+        LayoutItemProxy { objectName: "after"; width: 50; height: 40; target: box }
+    }
+}
+"#,
+    );
+    complaints(&e);
+    assert!(e.destroy_now(find(&e, root, "group")));
+    assert_eq!(complaints(&e), Vec::<String>::new());
+}

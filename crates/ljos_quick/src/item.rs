@@ -1231,7 +1231,14 @@ fn map_arguments(
     Value::rect(x0, y0, x1 - x0, y1 - y0)
 }
 
-fn map_point(engine: &Engine, from: Option<ObjectId>, to: Option<ObjectId>, p: Point) -> Point {
+/// `p` of `from` as `to` sees it; `None` is the scene. `p` itself where
+/// there is no answer.
+pub(crate) fn map_point(
+    engine: &Engine,
+    from: Option<ObjectId>,
+    to: Option<ObjectId>,
+    p: Point,
+) -> Point {
     // Exact, perspective and all, as Qt maps: the render tree's affine
     // fit is only for the picture.
     use crate::transform::{Projective, scene_map};
