@@ -250,8 +250,13 @@ impl Writer<'_, '_> {
     }
 }
 
-/// The generated `line`, whose names are those of the declarations, where the
-/// module has something else by the names in `hidden`.
+/// Before a name in a generated line that is the file's own, as it wrote it:
+/// `M.Box` of an `import "rows.ts" as M`. [`qualified`] takes it out.
+pub(super) const OWN: char = '\u{1}';
+
+/// The generated `line`, whose names are those of the declarations but the
+/// ones after [`OWN`], where the module has something else by the names in
+/// `hidden`.
 pub(super) fn qualified(line: &str, hidden: &HashSet<String>) -> String {
     let mut out = String::with_capacity(line.len());
     let mut written = 0;
@@ -260,6 +265,7 @@ pub(super) fn qualified(line: &str, hidden: &HashSet<String>) -> String {
         let after = line[word.end..].trim_start();
         if hidden.contains(&line[word.clone()])
             && !is_member(&line[..word.start])
+            && !line[..word.start].ends_with(OWN)
             && !after.starts_with(':')
             && !quoted.iter().any(|quoted| quoted.contains(&word.start))
         {
@@ -269,6 +275,7 @@ pub(super) fn qualified(line: &str, hidden: &HashSet<String>) -> String {
         }
     }
     out.push_str(&line[written..]);
+    out.retain(|c| c != OWN);
     out
 }
 
@@ -340,6 +347,10 @@ mod tests {
             (
                 "    a: readonly Button[];",
                 "    a: readonly globalThis.Button[];",
+            ),
+            (
+                "    a: readonly \u{1}Button.Row[]; b: Button;",
+                "    a: readonly Button.Row[]; b: globalThis.Button;",
             ),
         ] {
             assert_eq!(qualified(line, &hidden), expected);

@@ -357,6 +357,8 @@ pub fn check_project(
         bodies.push(declared);
     }
     let mut findings: Vec<Finding> = Vec::new();
+    // What TypeScript says of the lines a file's module has for another file.
+    let mut others: Vec<Finding> = Vec::new();
     let mut elsewhere: Vec<String> = Vec::new();
     // The bodies first: what TypeScript says of an `.lts` module's
     // declaration, read in a set's run, is said at its body when the body
@@ -426,12 +428,16 @@ pub fn check_project(
                 ));
                 continue;
             };
-            if extracted.is_others(said.line) {
-                continue;
-            }
-            let (line, column) = extracted.position(said.line, said.column).unwrap_or((1, 1));
-            findings.push(Finding {
-                key: key.clone(),
+            let (into, key, at) = match extracted.other(said.line) {
+                Some(other) => (&mut others, other, None),
+                None => {
+                    let at = extracted.position(said.line, said.column);
+                    (&mut findings, key.as_str(), at)
+                }
+            };
+            let (line, column) = at.unwrap_or((1, 1));
+            into.push(Finding {
+                key: key.to_owned(),
                 suffix: match project.dialect(key) {
                     ljos_ir::Dialect::Ljos => ".ljos",
                     ljos_ir::Dialect::Qml => ".qml",
@@ -439,8 +445,21 @@ pub fn check_project(
                 line,
                 column,
                 code: said.code,
-                message: said.message,
+                message: extracted.said(&said.message),
             });
+        }
+    }
+    // A component is written for each file that uses it from what its own
+    // file declares, where TypeScript mostly says the same at its line. What
+    // it does not say there is said at the start of that file: TypeScript may
+    // not be given the file at all (`pragma Scripts: JavaScript`), and an
+    // error nobody is told of may hide others.
+    for other in others {
+        let is_told = |f: &Finding| {
+            (&f.key, &f.code, &f.message) == (&other.key, &other.code, &other.message)
+        };
+        if !findings.iter().any(is_told) {
+            findings.push(other);
         }
     }
     if !elsewhere.is_empty() {

@@ -63,9 +63,13 @@ pub struct Extracted {
     /// columns (docs/DIALECT.md §4.21): TypeScript reads `match` and `is`
     /// written away.
     pub origins: Vec<Option<Origin>>,
-    /// The lines of `text`, from 0, that say what the project's other files
-    /// declare: what TypeScript says of those is not this file's.
-    pub others: std::ops::Range<usize>,
+    /// The lines of `text`, from 0, that say what the project's components
+    /// declare, with the key of the file each is of: what TypeScript says of
+    /// those is that file's.
+    pub others: HashMap<usize, String>,
+    /// What the project calls the components those lines give the names
+    /// `__M0`, `__C0` and `__K0` on.
+    pub components: Vec<String>,
     /// From the desugared file back to the file as written, when the two
     /// differ.
     pub back: Option<Back>,
@@ -88,9 +92,36 @@ impl Extracted {
         )
     }
 
-    /// Whether TypeScript's `line` (from 1) is one of [`others`](Self::others).
-    pub fn is_others(&self, line: u32) -> bool {
-        self.others.contains(&(line as usize).saturating_sub(1))
+    /// The file TypeScript's `line` (from 1) is of when it is one of
+    /// [`others`](Self::others).
+    pub fn other(&self, line: u32) -> Option<&str> {
+        let line = (line as usize).checked_sub(1)?;
+        self.others.get(&line).map(String::as_str)
+    }
+
+    /// `message` with the project's components called what the project calls
+    /// them: their names here are of this module alone.
+    pub fn said(&self, message: &str) -> String {
+        let mut parts = message.split("__");
+        let mut said = parts.next().unwrap_or_default().to_owned();
+        for part in parts {
+            let named = part.strip_prefix(['M', 'C', 'K']).and_then(|rest| {
+                let end = rest.find(|c: char| !c.is_ascii_digit());
+                let (number, rest) = rest.split_at(end.unwrap_or(rest.len()));
+                Some((self.components.get(number.parse::<usize>().ok()?)?, rest))
+            });
+            match named {
+                Some((name, rest)) => {
+                    said.push_str(name);
+                    said.push_str(rest);
+                }
+                None => {
+                    said.push_str("__");
+                    said.push_str(part);
+                }
+            }
+        }
+        said
     }
 
     fn line(&mut self, text: &str, origin: Option<Origin>) {
@@ -102,9 +133,6 @@ impl Extracted {
     /// Says the global names in the lines written for the file, those `at`
     /// is true of, as `globalThis`'s where the module hides them.
     fn qualify(&mut self, hidden: &HashSet<String>, at: impl Fn(usize) -> bool) {
-        if hidden.is_empty() {
-            return;
-        }
         let mut text = String::with_capacity(self.text.len());
         for (i, (line, origin)) in self.text.lines().zip(&self.origins).enumerate() {
             if at(i) && !origin.is_some_and(|origin| origin.verbatim) {
@@ -360,10 +388,11 @@ pub fn extract(
         writer.out.line(&line, None);
     }
     let said = first..writer.out.origins.len();
-    for line in writer.components.interfaces() {
+    for (file, line) in writer.components.interfaces() {
+        writer.out.others.insert(writer.out.origins.len(), file);
         writer.out.line(&line, None);
     }
-    writer.out.others = first..writer.out.origins.len();
+    writer.out.components = writer.components.called();
     bound.extend(declared);
     writer
         .out
@@ -488,7 +517,7 @@ impl<'a> Writer<'_, 'a, '_> {
         let name = ty.name.to_string();
         let module_typed = matches!(&ty.name.parts[..], [namespace, _] if self.namespaces.iter().any(|n| n == namespace));
         let mapped = if module_typed {
-            name
+            format!("{}{name}", names::OWN)
         } else if name == "alias" {
             "unknown".to_string()
         } else if let Some(found) = self.components.named(&self.names.types, &name) {
@@ -498,9 +527,10 @@ impl<'a> Writer<'_, 'a, '_> {
             // declarations have under it.
             self.found_type(&ty.name).unwrap_or_else(|| {
                 match self.api.written_type(&name) {
-                    // Nothing finds an unnamed one: written as it is,
-                    // TypeScript cannot either.
-                    Some(Written::Declared(ts) | Written::Unnamed(ts)) => ts,
+                    // An unnamed one is what a script the file imports
+                    // calls so, or nothing: TypeScript finds which.
+                    Some(Written::Declared(ts)) => ts,
+                    Some(Written::Unnamed(ts)) => format!("{}{ts}", names::OWN),
                     None => "never".to_string(),
                 }
             })
@@ -572,15 +602,12 @@ impl<'a> Writer<'_, 'a, '_> {
     }
 
     fn signal_params(&self, signal: &LjosSignalDeclaration<'_>) -> String {
-        signal
-            .params
+        let names = dts::param_names(signal.params.iter().map(|p| p.name.name.as_str()));
+        names
             .iter()
-            .map(|param| {
-                format!(
-                    "{}: {}",
-                    param.name.name,
-                    self.declared_type(param.type_name.as_ref())
-                )
+            .zip(signal.params.iter())
+            .map(|(name, param)| {
+                format!("{name}: {}", self.declared_type(param.type_name.as_ref()))
             })
             .collect::<Vec<_>>()
             .join(", ")
@@ -1189,4 +1216,21 @@ fn task_run<'o, 'a>(object: &'o LjosObject<'a>) -> Option<&'o Expression<'a>> {
         }
         _ => None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_message_calls_a_component_what_the_project_does() {
+        let extracted = Extracted {
+            components: vec!["Dial".to_owned(), "Knob".to_owned()],
+            ..Extracted::default()
+        };
+        assert_eq!(
+            extracted.said("Interface '__M1' extends '__C0', not '__M7', '__o1' or 'a__Mb'."),
+            "Interface 'Knob' extends 'Dial', not '__M7', '__o1' or 'a__Mb'."
+        );
+    }
 }

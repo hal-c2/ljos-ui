@@ -1667,9 +1667,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             return ty;
         }
         // `Text.HAlignment`: an enum the type declares, as `annot` reads it in
-        // the declaring file.
+        // the declaring file. That one reads a script's type first, whose
+        // name may be the same: `import * as Text from "./rows.ts"`.
         if let Some((left, right)) = name.split_once('.')
             && !right.contains('.')
+            && types.script_type(name).is_none()
             && let Some(found) = types.find(&[left])
             && types.declared_enum(&found.kind, right) == Some(true)
         {

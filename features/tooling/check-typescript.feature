@@ -406,6 +406,138 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Gauge.ljos:7:71: error: Type 'number' is not assignable to type 'string'. [TS2322]
         """
 
+    # `Text.HAlignment` and `Gauge.Mode` are Dial's own `rows.ts`, though a type in scope has an enum
+    # of each name: they were read as the enums where Dial is used, and as the records in Dial.
+    Scenario: A component's script types are not taken for the enums of their names
+      Given the file "rows.ts":
+        """ts
+        export type HAlignment = { label: string }
+        export type Mode = { level: number }
+        """
+      And the file "Gauge.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { enum Mode { Off, On } }
+        """
+      And the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        import * as Text from "./rows.ts"
+        import * as Gauge from "./rows.ts"
+        Item {
+          signal picked(value: Text.HAlignment, mode: Gauge.Mode)
+          function take(value: Text.HAlignment): string { return value.label }
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import * as Rows from "./rows.ts"
+        Item {
+          id: root
+          property string word: ""
+          function first(): Rows.Mode { return { level: 1 } }
+          Dial { id: dial; onPicked: (value, mode) => { root.word = value.label; root.word = mode.level } }
+          function press(): void { dial.picked({ label: "a" }, first()); root.word = dial.take({ label: "a" }) }
+          function wrong(): void { dial.take({ label: 1 }) }
+        }
+        """
+      When the files are checked with TypeScript
+      Then the check reports the lines:
+        """
+        Main.ljos:7:82: error: `word` is a string; this gives it a number [ts-assign-type]
+        Main.ljos:9:48: error: `value.label` is a string; this gives it a number [ts-assign-type]
+        """
+      And TypeScript reports only the lines:
+        """
+        Main.ljos:7:82: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        Main.ljos:9:48: error: Type 'number' is not assignable to type 'string'. [TS2322]
+        """
+
+    # TypeScript refuses a list of parameters that says `class` or one name twice. What `ljos check`
+    # writes for it says neither, whatever the component calls its own.
+    Scenario: A component's parameters may have any names for TypeScript
+      Given the file "Log.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          signal odd(arg1: int, class: int)
+          signal twice(a: int, a: string)
+          function write(rest: string, ...more: number[]): void { console.log(rest, more) }
+          function pick({ a }: { a: number }, arg0: number): number { return a + arg0 }
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Log { id: log }
+          function good(): void { log.odd(1, 2); log.twice(1, "x"); log.write("x", 1, 2); log.pick({ a: 1 }, 2) }
+          function wrong(): void { log.write("x", "y"); log.odd(1, "x") }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Main.ljos:5:51: error: Argument of type 'string' is not assignable to parameter of type 'number'. [TS2345]
+        Main.ljos:5:68: error: Argument of type 'string' is not assignable to parameter of type 'number'. [TS2345]
+        """
+
+    # Dial is not given to TypeScript itself, so what is wrong with its signal is seen only where
+    # Dial is used. It was said nowhere.
+    Scenario: What TypeScript says of a component it is not given is said once, in the component's file
+      Given the file "rows.ts":
+        """ts
+        export type Box<T> = { item: T }
+        """
+      And the file "Dial.ljos":
+        """ljos
+        pragma Scripts: JavaScript; import Ljos.Ui
+        import * as Rows from "./rows.ts"
+        Item {
+          signal picked(value: Rows.Box)
+        }
+        """
+      And the file "Panel.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { Dial { } }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { Panel { } Dial { } }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Dial.ljos:1:1: error: Generic type 'Box' requires 1 type argument(s). [TS2314]
+        """
+
+    Scenario: What TypeScript says of a component in its own file is not said again
+      Given the file "rows.ts":
+        """ts
+        export type Box<T> = { item: T }
+        """
+      And the file "Dial.ljos":
+        """ljos
+        import Ljos.Ui
+        import * as Rows from "./rows.ts"
+        Item {
+          signal picked(value: Rows.Box)
+        }
+        """
+      And the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item { Dial { } }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Dial.ljos:4:11: error: Generic type 'Box' requires 1 type argument(s). [TS2314]
+        """
+
     # What a file reads of a type is typed whichever module it imports it from, not only as the
     # prelude's: the members of a control, a model and a singleton were `unknown`.
     Scenario: The types of every module a file imports have their members for TypeScript
