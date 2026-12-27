@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use ljos_engine::{Engine, ObjectId};
 use ljos_render::kurbo;
 
-use super::{TableState, TableView, layout, state_of};
+use super::{TableState, TableView, columns, layout, state_of};
 use crate::flickable::Flickable;
 use crate::item::{Item, is_a};
 
@@ -63,7 +63,7 @@ fn direction(axis: usize) -> i32 {
 
 /// The view that keeps `view`'s explicit sizes along `axis`: the one it
 /// is synced to in that direction, as far as that goes.
-fn owner(e: &Engine, view: ObjectId, axis: usize) -> ObjectId {
+pub(super) fn owner(e: &Engine, view: ObjectId, axis: usize) -> ObjectId {
     let mut at = view;
     for _ in 0..64 {
         let synced = e.untrack(|| {
@@ -98,6 +98,8 @@ pub(crate) fn set(e: &Engine, view: ObjectId, axis: usize, i: usize, size: f64) 
     };
     if axis == ROWS {
         st.said_hidden.borrow_mut().remove(&i);
+    } else {
+        columns::given(&st, i);
     }
     {
         let i = logical(&st, axis, i);
@@ -132,6 +134,8 @@ pub(crate) fn clear(e: &Engine, view: ObjectId, axis: usize) {
     st.resize.explicit[axis].borrow_mut().clear();
     if axis == ROWS {
         layout::ask_hidden_rows(&st);
+    } else {
+        columns::forget(&st);
     }
     layout::bump(e, &st);
 }

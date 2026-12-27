@@ -41,7 +41,7 @@ use crate::control::Control;
 use crate::parts;
 use crate::popup::{self, Popup};
 use crate::rows;
-use crate::util::{check, flag, is_a, num, object, set_computed, warn};
+use crate::util::{check, flag, is_a, num, object, set_computed};
 
 /// What one type of control keeps where, and what it does that the other
 /// does not.
@@ -1110,12 +1110,12 @@ impl Host {
 }
 
 impl DelegateHost for Host {
+    fn refuses(&self, e: &Engine, object: ObjectId) -> Option<&'static str> {
+        (!is_item(e, object)).then_some("Item")
+    }
+
     fn allocated(&self, e: &Engine, _: usize, object: ObjectId, before: Option<ObjectId>) {
         let (k, owner) = (self.kind, self.owner);
-        if !is_item(e, object) {
-            warn(e, format!("{}: Delegate must be of Item type", k.name));
-            return;
-        }
         if !brought(k, e, owner) {
             own_row(e, k, owner, object);
         }

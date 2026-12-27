@@ -40,7 +40,7 @@ use rustc_hash::FxHashMap;
 
 use crate::enums::{EnumTable, keys, layout_direction};
 use crate::flickable::{self, Flickable};
-use crate::item::{is_a, write_computed};
+use crate::item::{is_a, is_item, write_computed};
 
 pub use changes::view_delegate_leaving;
 pub(crate) use changes::{incubation_begins, incubation_ends, polish_ends};
@@ -655,15 +655,6 @@ pub(crate) fn warn(e: &Engine, what: &str, r: Result<(), EngineError>) {
     }
 }
 
-/// The name of the view's type, for what it tells the author.
-pub(crate) fn type_name(e: &Engine, view: ObjectId) -> &'static str {
-    if is_grid(e, view) {
-        "GridView"
-    } else {
-        "ListView"
-    }
-}
-
 /// The place of the delegate `obj` among the rows of its view and how
 /// many rows there are, for an assistive technology: most rows have no
 /// delegate, so the tree cannot be counted. A tracked read.
@@ -903,6 +894,7 @@ impl ItemView {
         let (e, me) = (cx.engine, cx.this);
         position::index_at(e, me, x, y)
             .and_then(|i| state_of(e, me)?.delegates()?.object_at(i))
+            .filter(|o| is_item(e, *o))
             .map_or(Value::Null, Value::Object)
     }
 
@@ -917,7 +909,7 @@ impl ItemView {
             .and_then(|i| {
                 let st = state_of(e, me)?;
                 let item = st.delegates()?.object_at(i)?;
-                (!st.is_aside(item)).then_some(item)
+                (is_item(e, item) && !st.is_aside(item)).then_some(item)
             })
             .map_or(Value::Null, Value::Object)
     }

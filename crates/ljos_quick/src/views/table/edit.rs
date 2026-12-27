@@ -18,7 +18,7 @@ use super::{
 };
 use crate::focus::{FocusReason, tree as focus};
 use crate::input::{KeyEvent, KeyKind};
-use crate::item::{Item, write_computed};
+use crate::item::{Item, is_item, write_computed};
 use crate::keys::{self, KeyFilterId, key};
 use crate::tree;
 
@@ -70,7 +70,7 @@ pub(crate) fn open(e: &Engine, view: ObjectId, st: &TableState, cell: (usize, us
     let cols = st.cells.columns().max(1);
     let delegate = || {
         let d = st.delegates()?.object_at(e, cell.0 * cols + cell.1)?;
-        (!is_away(st, d)).then_some(d)
+        (is_item(e, d) && !is_away(st, d)).then_some(d)
     };
     if delegate().is_none() {
         layout::show_row(e, view, cell.0 as i32);

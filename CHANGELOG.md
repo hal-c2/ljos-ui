@@ -526,6 +526,45 @@ The rest is in `git log`.
   `rowHeightProvider`, `setRowHeight` or the view it is synced to, as on Qt:
   the row gets no delegates and does not count in the average that stands
   for the rows not measured yet.
+- A hidden row or column of a `TableView` takes no `rowSpacing` or
+  `columnSpacing`, in a view synced to it as well, as on Qt. Where all of them
+  are hidden after the view showed cells, the first one stays, 0 large.
+- A `TableView` gives no cells to a row that begins exactly where its sight
+  ends, as on Qt: `bottomRow` was one more where the rows filled the view to
+  the pixel. A view that never had a cell to show is 50 by 50 in
+  `contentWidth` and `contentHeight` whatever its size providers say, and one
+  that had cells and loses its width or height keeps one column or row.
+  `isRowLoaded()` and `rowHeight()` answer for a row whose first column is
+  out of sight too.
+- A cell of a `TableView` whose delegate cannot be made, or for which a
+  `DelegateChooser` has no choice, is as large as one without a size, 50 by 50,
+  as on Qt. It hid the column where it was in the first row. A table that has
+  no delegate has no row or column in sight and is 0 by 0, also when its size
+  providers give sizes. A view synced to it shows its own delegates, in the
+  sizes those providers give or in the delegates' own.
+- A `TableView` or `TreeView` that reuses its delegates makes, with its first
+  cells, those of the next row and the next column and keeps them pooled, as
+  on Qt, so the first row that scrolls in needs no new delegate. Turning
+  `reuseItems` off destroys what is pooled.
+- A `TableView` asks its `columnWidthProvider` for the columns up to the end of
+  its sight and not for every column in every pass. It keeps what it was told
+  until `forceLayout()`, as on Qt: call that when the function gives other
+  widths. It also asks again when it is given another function or an explicit
+  column width, and when rows or columns come, go or move. The columns it
+  was not told of count in `contentWidth` as wide as the average of the others,
+  so that grows more exact as the view moves. A header synced to a table
+  without rows and without a provider is laid out by its own cells; it was
+  empty.
+- A `TableView` and a `TreeView` emit `layoutChanged`, as on Qt: once for all
+  that changed since the last frame, however many rows were appended, and at
+  once for `forceLayout()` and for a scroll that brings a row or column in or
+  takes one out. It was never emitted. `forceLayout()` in a handler of it does
+  nothing but warn.
+- A view or a `Repeater` whose delegate is no `Item` says so once, with the
+  place of that delegate, and not once for each row. It has no item for such a
+  row: `itemAt()`, `itemAtIndex()` and `itemAtCell()` return null, `itemAdded`
+  passes null and `itemRemoved` is not emitted, as on Qt. A `TableView` no
+  longer tries to place it, which logged a warning for each cell.
 - A `list<Item>` declared in QML holds Items and `null`, as on Qt. A script
   that puts an object of another type into it gets `null` there and a warning
   (`Cannot append QQmlTimer(…) to a QML list of QQuickItem*`), `push`,

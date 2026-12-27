@@ -9,9 +9,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use ljos::ljos_engine::{
-    DelegateHost, Delegates, Fresh, LogLevel, ModelSeen, RemovalOrder, WriteKind,
-};
+use ljos::ljos_engine::{DelegateHost, Delegates, Fresh, ModelSeen, RemovalOrder, WriteKind};
 use ljos::prelude::*;
 
 use crate::{Node, Object3D};
@@ -55,15 +53,11 @@ fn data(e: &Engine, obj: ObjectId) -> Vec<Value> {
 }
 
 impl DelegateHost for Host {
+    fn refuses(&self, e: &Engine, object: ObjectId) -> Option<&'static str> {
+        (!e.is::<Node>(object)).then_some("Node")
+    }
+
     fn allocated(&self, e: &Engine, _: usize, object: ObjectId, before: Option<ObjectId>) {
-        if !e.is::<Node>(object) {
-            e.log(
-                LogLevel::Warning,
-                "qml",
-                "QML Repeater3D: Delegate must be of Node type",
-            );
-            return;
-        }
         // Into the list before the node's bindings run, so the scene has
         // it from its first frame; in row order, before the next row's.
         // The list is edited where it is, not copied for each node.

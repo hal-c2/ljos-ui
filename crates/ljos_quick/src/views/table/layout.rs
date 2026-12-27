@@ -6,12 +6,13 @@
 //! `rowHeightProvider` says); a row out of sight that was never measured
 //! counts as tall as the average of those that were, so `contentHeight`
 //! of a long table is a guess that gets better as it moves. A row given a
-//! height of 0 is hidden: it has no delegates and does not count in the
-//! average. Across, only the columns in sight get delegates, and the same
-//! goes for `contentWidth`. A column is as wide as its widest delegate in sight,
-//! or as the `columnWidthProvider` or `setColumnWidth` says. Delegates of cells that leave go
-//! to the pool with `reuseItems`, hidden there, and so do those of rows
-//! that left the model.
+//! height of 0 is hidden: it has no delegates, takes no spacing and does
+//! not count in the average. Across, only the columns in sight get
+//! delegates ([`super::columns`]). Delegates of cells that leave go to the
+//! pool with `reuseItems`, hidden there, and so do those of rows that left
+//! the model. A view that begins with no cells makes those of the next
+//! column and the next row too and pools them, so that the first line that
+//! scrolls in finds its delegates made.
 //!
 //! A view with a `syncView` lays out by it in the directions
 //! `syncDirection` gives: the other's columns, rows, spacing and content
@@ -25,10 +26,12 @@ use ljos_engine::{
     WriteKind,
 };
 
+use super::columns::{self, Columns, Found};
 use super::delegates::CellDelegates;
+use super::told::{self, Laid};
 use super::{TableState, TableView, state_of};
 use crate::flickable::Flickable;
-use crate::item::{Item, write_computed, write_placed};
+use crate::item::{Item, is_item, write_computed, write_placed};
 use crate::views::pass::of_new_model;
 use crate::views::{fetch, put, warn};
 
@@ -74,7 +77,7 @@ pub(crate) fn ask_hidden_rows(st: &TableState) {
 }
 
 /// Lays the cells out once more in the engine's next turn, for the rows
-/// this pass did not ask.
+/// and columns this pass did not ask.
 fn ask_on(e: &Engine, view: ObjectId, st: &TableState) {
     if st.asks_on.replace(true) {
         return;
@@ -114,6 +117,17 @@ pub(crate) fn refresh(e: &Engine, view: ObjectId) {
 
 fn rd(e: &Engine, obj: ObjectId, p: PropIndex) -> f64 {
     e.read_number(obj, p)
+}
+
+/// How far the content of `view` is scrolled.
+pub(super) fn content_at(e: &Engine, view: ObjectId) -> (f64, f64) {
+    e.untrack(|| {
+        let at = |p| rd(e, view, p);
+        (
+            at(Flickable::CONTENT_X.index),
+            at(Flickable::CONTENT_Y.index),
+        )
+    })
 }
 
 /// Reads, tracked, what a layout depends on besides the delegates.
@@ -201,7 +215,8 @@ pub(crate) fn tell_ring(e: &Engine, view: ObjectId, st: &TableState) {
     }
 }
 
-/// What a view takes from the view it is synced to.
+/// What a view takes from the view it is synced to. A width it knows
+/// nothing of is `NaN` ([`columns::widths_of`]).
 struct Sync {
     across: Option<(Vec<f64>, f64, f64)>,
     down: Option<(Vec<f64>, f64, f64)>,
@@ -215,9 +230,8 @@ fn sync_of(e: &Engine, view: ObjectId) -> Option<Sync> {
     let dir = rd(e, view, TableView::SYNC_DIRECTION.index) as i32;
     let n = |p: PropIndex| rd(e, sync, p);
     let across = (dir & ACROSS != 0).then(|| {
-        let widths = other.column_x.borrow().iter().map(|c| c.1).collect();
         (
-            widths,
+            columns::widths_of(e, sync, &other),
             n(TableView::COLUMN_SPACING.index).max(0.0),
             n(Flickable::CONTENT_WIDTH.index),
         )
@@ -231,12 +245,17 @@ fn sync_of(e: &Engine, view: ObjectId) -> Option<Sync> {
             .iter()
             .enumerate()
             .map(|(r, y)| {
-                // Hidden there, hidden here: a view whose rows all are has
-                // a content height that is no row's.
-                if own.get(r) == Some(&0.0) {
-                    return 0.0;
+                // One that is hidden there takes no spacing, and is hidden
+                // here. Of one never measured, the place of the next tells
+                // how tall it counts: nothing where that view has measured
+                // no row at all, as it has no delegate or no room.
+                match own.get(r) {
+                    Some(tall) if !tall.is_nan() => *tall,
+                    _ => {
+                        let tall = ys.get(r + 1).map_or(content, |next| next - gap) - y;
+                        if tall > 0.0 { tall } else { f64::NAN }
+                    }
                 }
-                ys.get(r + 1).map_or(content, |next| next - gap) - y
             })
             .collect();
         (heights, gap, content)
@@ -304,7 +323,7 @@ pub(crate) fn read_sizes(e: &Engine, st: &TableState) {
         return;
     };
     let read = |o: ObjectId| {
-        if e.is_alive(o) && !st.hidden.borrow().contains(&o) {
+        if e.is_alive(o) && is_item(e, o) && !st.hidden.borrow().contains(&o) {
             let _ = e.read(o, Item::IMPLICIT_WIDTH.index);
             let _ = e.read(o, Item::IMPLICIT_HEIGHT.index);
         }
@@ -317,7 +336,7 @@ pub(crate) fn read_sizes(e: &Engine, st: &TableState) {
 
 /// What a size provider gives for `i`; `None` for no provider, or for a
 /// size it leaves to the delegates (a negative one, or none).
-fn provided(e: &Engine, view: ObjectId, provider: &Value, i: usize) -> Option<f64> {
+pub(super) fn provided(e: &Engine, view: ObjectId, provider: &Value, i: usize) -> Option<f64> {
     if provider.is_nullish() {
         return None;
     }
@@ -327,12 +346,13 @@ fn provided(e: &Engine, view: ObjectId, provider: &Value, i: usize) -> Option<f6
 }
 
 /// How wide and tall qml6 takes a cell whose delegate has no implicit
-/// size to be, and a view that laid out no cell.
-const UNSIZED: f64 = 50.0;
+/// size, or could not be made, to be, and a view that laid out no cell.
+pub(super) const UNSIZED: f64 = 50.0;
 
-/// A delegate's implicit width or height, as a column or row takes it.
+/// A delegate's implicit width or height, as a column or row takes it. One
+/// that is no item has none.
 pub(crate) fn implicit(e: &Engine, o: ObjectId, p: PropIndex) -> f64 {
-    let x = rd(e, o, p);
+    let x = if is_item(e, o) { rd(e, o, p) } else { 0.0 };
     if x > 0.0 { x } else { UNSIZED }
 }
 
@@ -356,13 +376,24 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         down.map_or_else(|| n(TableView::ROW_SPACING.index).max(0.0), |d| d.1),
         across.map_or_else(|| n(TableView::COLUMN_SPACING.index).max(0.0), |a| a.1),
     );
-    let synced_height = |row: usize| down.and_then(|d| d.0.get(row).copied());
-    let row_provider = e.read(view, TableView::ROW_HEIGHT_PROVIDER.index);
-    let col_provider = e.read(view, TableView::COLUMN_WIDTH_PROVIDER.index);
+    let synced_height = |row: usize| {
+        let theirs = down.and_then(|d| d.0.get(row).copied());
+        theirs.filter(|h| !h.is_nan())
+    };
+    let sized_by = super::resize::owner(e, view, super::resize::ROWS);
+    let row_provider = e.read(sized_by, TableView::ROW_HEIGHT_PROVIDER.index);
     let reuse = e.read(view, TableView::REUSE_ITEMS.index).to_boolean();
 
+    if !reuse {
+        d.all.trim_pool(e, 0);
+    }
+    let leaving = st.leaving.take();
+    let begins = leaving.is_empty() && !d.all.has_any();
+    // Nothing makes delegates: there are rows and columns and no cells.
+    let no_delegate = rows > 0 && d.all.count() == 0;
+
     // The delegates whose row left go first, to show the rows that came.
-    for o in st.leaving.take() {
+    for o in leaving {
         let left = |d: &CellDelegates| d.all.is_left(o);
         if !left(&d) {
             continue;
@@ -384,17 +415,13 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     }
     let mut average = typical_height(&heights);
 
-    let mut widths = std::mem::take(&mut *st.widths.borrow_mut());
-    widths.resize(cols, f64::NAN);
-    let given: Vec<Option<f64>> = (0..cols)
-        .map(|c| {
-            across
-                .and_then(|a| a.0.get(c).copied())
-                .or_else(|| provided(e, view, &col_provider, c))
-                .or_else(|| super::resize::own(st, super::resize::COLUMNS, c))
-        })
-        .collect();
     let sight = (cx, cx + w.max(0.0));
+    let theirs = across.map(|a| &a.0[..]);
+    let mut columns = Columns::new(e, view, st, &d, theirs, col_gap, sight);
+    let bottom = cy + h.max(0.0);
+    // A view that had cells and has no height any more keeps its first row
+    // in sight (qml6), and the columns do the same for its width.
+    let keeps_one = h <= 0.0 && columns.is_measured();
 
     // Rows the last pass placed wholly out of sight go before any row is
     // loaded, so a row that scrolls in takes the delegate of the one that
@@ -410,8 +437,9 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
                 let (Some(&top), Some(&tall)) = (last_y.get(row), heights.get(row)) else {
                     return false;
                 };
-                !tall.is_nan()
-                    && (top + tall <= cy || top > cy + h.max(0.0))
+                // One 0 high that has delegates keeps them.
+                tall > 0.0
+                    && (top + tall <= cy || (top >= bottom && !keeps_one))
                     && !st.editing.get().is_some_and(|ed| ed.delegate == o)
             })
             .map(|(_, o)| o)
@@ -422,9 +450,18 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         }
     }
 
+    // The height a row is given, and not measured on its delegates: here or
+    // by the view this one is synced to down, also where that shows no row.
+    let gives = state_of(e, sized_by);
+    let fixed = |row: usize| {
+        synced_height(row)
+            .or_else(|| provided(e, sized_by, &row_provider, row))
+            .or_else(|| super::resize::own(gives.as_ref()?, super::resize::ROWS, row))
+    };
+
     // Rows in sight, top down, each with its cells in sight; which
     // columns those are is found on the first of them.
-    let mut shown: Option<Vec<usize>> = None;
+    let mut found: Option<Found> = None;
     let mut wanted: HashSet<usize> = HashSet::new();
     let mut loaded_rows: Vec<usize> = Vec::new();
     // How many rows delegates were asked for, and the last row that was
@@ -453,8 +490,14 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         // (`contentY: 400`) would have no row there. The first ones are
         // measured for that, as in qml6.
         let gauge = !reaches && average.is_none() && tall.is_nan();
-        let in_sight =
-            cols > 0 && (reaches || gauge) && y <= cy + h.max(0.0) && asked < MAX_LOADED_ROWS;
+        let is_kept = keeps_one && reaches && loaded_rows.is_empty();
+        let in_sight = !no_delegate
+            && (reaches || gauge)
+            && (y <= bottom || is_kept)
+            && asked < MAX_LOADED_ROWS;
+        // Nor is one that begins where the sight ends, though it is asked
+        // whether it is hidden (qml6).
+        let is_below = y >= bottom && !is_kept;
         // A hidden row stays so while it is in sight, until its height is
         // asked for anew ([`ask_hidden_rows`]): a view may have thousands
         // of them where it is, and lays its cells out as it scrolls.
@@ -468,38 +511,30 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         if asks && told >= MAX_HIDDEN_ROWS {
             unasked = unasked.or(Some(row));
         } else if in_sight {
-            let fixed = || {
-                synced
-                    .or_else(|| provided(e, view, &row_provider, row))
-                    .or_else(|| super::resize::own(st, super::resize::ROWS, row))
-            };
             let before = tall;
             // A row not known to have a height is asked for one before it
             // has delegates, so that a hidden one gets none, and again when
             // it has them, as a provider may go by those (qml6).
-            let mut hidden = said || (may_hide && fixed() == Some(0.0));
-            let loads = !hidden;
+            let mut hidden = said || (may_hide && fixed(row) == Some(0.0));
+            let loads = !hidden && !is_below;
             if hidden {
                 tall = 0.0;
+            } else if is_below {
+                tall = if tall == 0.0 { f64::NAN } else { tall };
             } else {
                 asked += 1;
-                if shown.is_none() {
-                    let found =
-                        columns_in_sight(e, st, &d, row, &given, &mut widths, sight, col_gap);
-                    shown = Some(found);
-                }
+                let found = found.get_or_insert_with(|| columns.in_sight(Some(row)));
                 let mut tallest: Option<f64> = None;
-                for &c in shown.as_deref().unwrap_or_default() {
+                for &c in &found.shown {
                     let i = row * cols + c;
                     wanted.insert(i);
-                    if let Some(o) = load(e, st, &d, i) {
-                        let t = implicit(e, o, Item::IMPLICIT_HEIGHT.index);
-                        tallest = Some(tallest.map_or(t, |m: f64| m.max(t)));
-                    }
+                    let t = load(e, st, &d, i)
+                        .map_or(UNSIZED, |o| implicit(e, o, Item::IMPLICIT_HEIGHT.index));
+                    tallest = Some(tallest.map_or(t, |m: f64| m.max(t)));
                 }
                 // A row with no column in sight is not measured; one that
                 // was hidden has no height known to go by.
-                tall = match fixed().or(tallest) {
+                tall = match fixed(row).or(tallest) {
                     Some(t) => t,
                     None if tall == 0.0 => f64::NAN,
                     None => tall,
@@ -516,10 +551,10 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
                 if loads {
                     wanted.retain(|i| i / cols != row);
                 }
-            } else {
+            } else if loads {
                 loaded_rows.push(row);
             }
-            if !above {
+            if !above && (hidden || loads) {
                 last = Some(row);
             }
             // A row that was hidden before too changes no average.
@@ -527,25 +562,51 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
                 average = typical_height(&heights);
             }
         }
-        let tall = if tall.is_nan() {
-            average.unwrap_or(0.0)
-        } else {
-            tall
+        y += match tall {
+            0.0 => 0.0,
+            tall if tall.is_nan() => average.unwrap_or(0.0) + row_gap,
+            tall => tall + row_gap,
         };
-        y += tall + row_gap;
     }
     let content_h = match down {
         Some(d) => d.2,
-        None if rows > 0 => y - row_gap,
-        None => 0.0,
+        None if no_delegate => 0.0,
+        None => (y - row_gap).max(0.0),
     };
-    let shown = shown.unwrap_or_default();
+
+    // Where every row is hidden the first one stays, 0 high, in a view
+    // that had cells and in one synced to another (qml6).
+    let had_cells = columns.is_measured() || average.is_some();
+    let all_hidden =
+        rows > 0 && !no_delegate && unasked.is_none() && heights.iter().all(|h| *h == 0.0);
+    if all_hidden && loaded_rows.is_empty() && (had_cells || down.is_some()) {
+        let found = found.get_or_insert_with(|| columns.in_sight(Some(0)));
+        for &c in &found.shown {
+            wanted.insert(c);
+            load(e, st, &d, c);
+        }
+        loaded_rows.push(0);
+    }
+    // Without a row to show the columns are still as wide as the provider
+    // says, for a header synced to this view.
+    let found = found.unwrap_or_else(|| match no_delegate {
+        true => Found::default(),
+        false => Found {
+            shown: Vec::new(),
+            ..columns.in_sight(None)
+        },
+    });
+    let shown = found.shown;
 
     // Cells that left: their delegates go, but for the edited cell's,
-    // which is kept out of the way, and those of rows that may not have
-    // left, which stay as they are until the next pass knows.
+    // which is kept out of the way, and those of rows and columns that may
+    // not have left, which stay as they are until the next pass knows.
+    let may_stay = |i: usize| {
+        let (row, column) = (i / cols.max(1), i % cols.max(1));
+        unasked.is_some_and(|r| row >= r) || found.unasked.is_some_and(|c| column >= c)
+    };
     for (i, o) in d.held() {
-        if wanted.contains(&i) || unasked.is_some_and(|row| i / cols.max(1) >= row) {
+        if wanted.contains(&i) || may_stay(i) {
             continue;
         }
         if st.editing.get().is_some_and(|ed| ed.delegate == o) {
@@ -566,8 +627,6 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         .is_some_and(|i| wanted.contains(&i));
     super::edit::set_away(st, st.editing.get().is_some() && !edited_in_sight);
 
-    // Columns: as wide as the provider says or the widest delegate in
-    // sight; one never measured, as the average of those that were.
     for &c in &shown {
         let widest = loaded_rows
             .iter()
@@ -575,44 +634,43 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
             .map(|o| implicit(e, o, Item::IMPLICIT_WIDTH.index))
             .fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x))));
         if let Some(widest) = widest {
-            widths[c] = widest;
+            columns.has_delegates(c, widest);
         }
     }
-    let typical = mean(&widths).unwrap_or(0.0);
-    let mut column_x = Vec::with_capacity(cols);
-    let mut x = 0.0;
-    for c in 0..cols {
-        let known = (!widths[c].is_nan()).then_some(widths[c]);
-        let wide = given[c].or(known).unwrap_or(typical);
-        column_x.push((x, wide));
-        x += wide + col_gap;
+    if begins && reuse && !all_hidden && unasked.is_none() && found.unasked.is_none() {
+        // The rows up to the last one reached were asked already.
+        let next_row = || {
+            let after = loaded_rows.last()? + 1;
+            (after..rows.min(after + MAX_HIDDEN_ROWS)).find(|&row| {
+                let hidden = match last {
+                    Some(last) if row <= last => heights[row] == 0.0,
+                    _ => fixed(row) == Some(0.0),
+                };
+                !hidden
+            })
+        };
+        make_ahead(e, st, &d, &columns, (&loaded_rows, &shown), next_row);
     }
+    // A view with cells of which none was ever in sight (it has no room, or
+    // all its rows or columns are hidden) is as large as qml6 says one is
+    // then, whatever its providers say: what lets a view sized by its
+    // content, a vertical header, find room for its first cells.
+    let unlaid = rows > 0 && !no_delegate && shown.is_empty() && !columns.is_measured();
+    let asks_on = unasked.is_some() || found.unasked.is_some() || columns.is_changed();
+    let (column_x, columns_end) = columns.place();
     let content_w = match across {
         Some(a) => a.2,
-        None if cols > 0 => x - col_gap,
-        None => 0.0,
-    };
-    // A view with cells of which none was ever in sight (it has no room)
-    // is as large as qml6 says one is then: what lets a view sized by its
-    // content, a vertical header, find room for its first cells.
-    // One whose rows are all hidden is too.
-    let unlaid = rows > 0
-        && cols > 0
-        && shown.is_empty()
-        && widths.iter().all(|x| x.is_nan())
-        && average.is_none();
-    let content_w = if unlaid && across.is_none() {
-        UNSIZED
-    } else {
-        content_w
+        None if no_delegate => 0.0,
+        None if unlaid => UNSIZED,
+        None => columns_end,
     };
     let content_h = if unlaid && down.is_none() {
         UNSIZED
     } else {
         content_h
     };
-    // How much room the rows not asked yet take is not known: a view
-    // scrolled down to them is not brought back up meanwhile.
+    // How much room the rows and columns not asked yet take is not known: a
+    // view scrolled to them is not brought back meanwhile.
     let content_h = if unasked.is_some() {
         content_h
             .max(n(Flickable::CONTENT_HEIGHT.index))
@@ -620,12 +678,20 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     } else {
         content_h
     };
+    let content_w = if found.unasked.is_some() {
+        content_w
+            .max(n(Flickable::CONTENT_WIDTH.index))
+            .max(sight.1)
+    } else {
+        content_w
+    };
 
     for &row in &loaded_rows {
         for &c in &shown {
             let (x, wide) = column_x[c];
             let i = row * cols + c;
-            let Some(o) = d.object_at(e, i) else {
+            // One that is no item has no place.
+            let Some(o) = d.object_at(e, i).filter(|o| is_item(e, *o)) else {
                 continue;
             };
             for (p, v) in [
@@ -641,9 +707,11 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     }
 
     *st.heights.borrow_mut() = heights;
-    *st.widths.borrow_mut() = widths;
-    // The views synced to this one lay out again when its lines moved.
+    // The views synced to this one lay out again when its lines moved, its
+    // provider is to be asked again or its layout was forced: they tell of
+    // that too.
     let moved = *st.row_y.borrow() != row_y || *st.column_x.borrow() != column_x;
+    let tells_synced = st.asks_anew.take() || st.told.is_forced() || moved;
     *st.row_y.borrow_mut() = row_y;
 
     put(
@@ -673,7 +741,7 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
     };
     let at_end = rows == 0 || (last == Some(rows - 1) && unasked.is_none());
     fetch::laid_out(e, view, st, at_end);
-    if unasked.is_some() {
+    if asks_on {
         ask_on(e, view, st);
     }
     put(e, view, TableView::TOP_ROW.index, Value::Int(top));
@@ -691,62 +759,68 @@ pub(crate) fn pass(e: &Engine, view: ObjectId, st: &TableState) {
         Value::Int(first(right)),
     );
     *st.column_x.borrow_mut() = column_x;
-    if moved && let Some(n) = st.laid.get() {
+    if tells_synced && let Some(n) = st.laid.get() {
         crate::item::bump_node(e, n);
     }
 
     let (row, column) = current_cell(e, view, st).map_or((-1, -1), |(r, c)| (r as i32, c as i32));
     put(e, view, TableView::CURRENT_ROW.index, Value::Int(row));
     put(e, view, TableView::CURRENT_COLUMN.index, Value::Int(column));
+
+    let now = Laid {
+        at: (cx, cy),
+        view: (w, h),
+        content: (content_w, content_h),
+        gaps: (col_gap, row_gap),
+        cells: (rows, cols),
+        shown: [top, bottom, first(left), first(right)],
+        sync_forces: synced_to(e, view).map_or(0, |(_, other)| other.told.forces()),
+    };
+    told::laid(e, view, &st.told, now, moved);
 }
 
-/// The columns in sight from `sight.0` to `sight.1` across: a column
-/// takes room as the provider says, or as wide as it was measured. One
-/// never measured is measured on the delegate of its cell in `row` when
-/// it may be in sight, and taken as wide as the average of the others
-/// when it is before them. A column 0 wide is never in sight.
-#[allow(clippy::too_many_arguments)]
-fn columns_in_sight(
+/// Makes the cells of the column after those in sight, then of the row
+/// after those, and pools them, as qml6 does for a view that begins:
+/// `in_sight` are the rows and the columns that have cells. Where the
+/// pool cannot keep them they are made when they come in sight.
+fn make_ahead(
     e: &Engine,
     st: &TableState,
     d: &CellDelegates,
-    row: usize,
-    given: &[Option<f64>],
-    widths: &mut [f64],
-    sight: (f64, f64),
-    gap: f64,
-) -> Vec<usize> {
-    let cols = given.len();
-    let mut shown = Vec::new();
-    let mut x = 0.0;
-    for c in 0..cols {
-        if x >= sight.1 {
-            break;
-        }
-        let wide = match (given[c], widths[c]) {
-            (Some(g), _) => g,
-            (None, m) if !m.is_nan() => m,
-            (None, _) => match mean(widths) {
-                Some(guess) if x + guess <= sight.0 => guess,
-                _ => {
-                    let m = load(e, st, d, row * cols + c)
-                        .map_or(0.0, |o| implicit(e, o, Item::IMPLICIT_WIDTH.index));
-                    widths[c] = m;
-                    m
-                }
-            },
-        };
-        if wide > 0.0 && x + wide > sight.0 && x < sight.1 {
-            shown.push(c);
-        }
-        x += wide + gap;
+    columns: &Columns,
+    in_sight: (&[usize], &[usize]),
+    next_row: impl FnOnce() -> Option<usize>,
+) {
+    let (rows, shown) = in_sight;
+    let (Some(row), Some(&left), Some(&right)) = (rows.first(), shown.first(), shown.last()) else {
+        return;
+    };
+    let cols = st.cells.columns();
+    let first = d.object_at(e, row * cols + left);
+    if !first.is_some_and(|o| d.all.is_reusable(e, o)) {
+        return;
     }
-    shown
+    let next_column = columns.next_after(right);
+    let beside = next_column
+        .into_iter()
+        .flat_map(|c| rows.iter().map(move |row| row * cols + c));
+    let mut cells: Vec<usize> = beside.collect();
+    if let Some(row) = next_row() {
+        let below = shown.iter().copied().chain(next_column);
+        cells.extend(below.map(|c| row * cols + c));
+    }
+    let made: Vec<ObjectId> = cells
+        .into_iter()
+        .filter_map(|i| load(e, st, d, i))
+        .collect();
+    for o in made {
+        release(e, st, d, o, true);
+    }
 }
 
 /// The delegate of cell `i`, made or taken from the pool; what another
 /// view shows the cell's row with, to measure it by, when one does.
-fn load(e: &Engine, st: &TableState, d: &CellDelegates, i: usize) -> Option<ObjectId> {
+pub(super) fn load(e: &Engine, st: &TableState, d: &CellDelegates, i: usize) -> Option<ObjectId> {
     let Some((o, made)) = d.request(e, i) else {
         let o = d.sized_at(e, i)?;
         st.elsewhere.borrow_mut().insert(o);
@@ -762,12 +836,6 @@ fn load(e: &Engine, st: &TableState, d: &CellDelegates, i: usize) -> Option<Obje
 /// `None` while there is no such row.
 fn typical_height(heights: &[f64]) -> Option<f64> {
     let known: Vec<f64> = heights.iter().copied().filter(|x| *x > 0.0).collect();
-    (!known.is_empty()).then(|| known.iter().sum::<f64>() / known.len() as f64)
-}
-
-/// The average of the widths that were measured.
-fn mean(widths: &[f64]) -> Option<f64> {
-    let known: Vec<f64> = widths.iter().copied().filter(|x| !x.is_nan()).collect();
     (!known.is_empty()).then(|| known.iter().sum::<f64>() / known.len() as f64)
 }
 

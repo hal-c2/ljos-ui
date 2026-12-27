@@ -134,3 +134,82 @@ Feature: A TableView without a delegate says how many rows its model has
     And 50 milliseconds pass
     And the method "seen" of "root" is called
     Then the property "out" of "root" is "2 1 0"
+
+  Scenario Outline: A table that <when> has no row or column in sight and is 0 by 0: <view>
+    Given the QML:
+      """qml
+      import QtQuick
+      Models {
+        TableView { id: cells; width: 100; height: 40; rowSpacing: 3; <view> }
+        Component { id: cell; Item { implicitWidth: 20; implicitHeight: 10 } }
+        function change() { <change> }
+        function scroll() { cells.contentY = 5 }
+        function sight() {
+          out = [cells.rows, cells.topRow, cells.bottomRow, cells.leftColumn, cells.rightColumn, cells.contentWidth, cells.contentHeight].join(" ")
+        }
+      }
+      """
+    When 50 milliseconds pass
+    And the method "change" of "root" is called
+    And 50 milliseconds pass
+    And the method "sight" of "root" is called
+    Then the property "out" of "root" is "30 -1 -1 -1 -1 0 0"
+    When the method "scroll" of "root" is called
+    And 50 milliseconds pass
+    And the method "sight" of "root" is called
+    Then the property "out" of "root" is "30 -1 -1 -1 -1 0 0"
+    And the log has no warnings
+
+    Examples:
+      | when                   | view                                                                                 | change                |
+      | never had a delegate   | model: 30                                                                            | cells.forceLayout()   |
+      | never had a delegate   | model: 30; rowHeightProvider: r => 10; columnWidthProvider: c => 40                  | cells.forceLayout()   |
+      | gets a model only      | columnSpacing: 2                                                                     | cells.model = 30      |
+      | loses its delegate     | model: 30; delegate: cell                                                            | cells.delegate = null |
+      | loses its delegate     | model: 30; delegate: cell; rowHeightProvider: r => 10; columnWidthProvider: c => 40  | cells.delegate = null |
+
+  Scenario: The delegate a table gets back shows the rows in sight again
+    Given the QML:
+      """qml
+      import QtQuick
+      Models {
+        TableView { id: cells; width: 100; height: 40; rowSpacing: 3; model: 30; delegate: cell }
+        Component { id: cell; Item { implicitWidth: 20; implicitHeight: 10 } }
+        function change() { cells.delegate = null }
+        function back() { cells.delegate = cell }
+        function sight() { out = [cells.topRow, cells.bottomRow, cells.leftColumn, cells.rightColumn, cells.contentWidth, cells.contentHeight].join(" ") }
+      }
+      """
+    When 50 milliseconds pass
+    And the method "change" of "root" is called
+    And 50 milliseconds pass
+    And the method "back" of "root" is called
+    And 50 milliseconds pass
+    And the method "sight" of "root" is called
+    Then the property "out" of "root" is "0 3 0 0 20 387"
+
+  Scenario Outline: A view synced to a table without a delegate goes by its own, <what>
+    Given the QML:
+      """qml
+      import QtQuick
+      Models {
+        TableView { id: cells; width: 100; height: 40; model: 30; <view> }
+        TableView { id: other; width: 100; height: 40; model: 30; syncView: cells; delegate: cell; <other> }
+        Component { id: cell; Item { implicitWidth: 20; implicitHeight: 10 } }
+        function change() { <change> }
+        function sight() { out = [other.topRow, other.bottomRow, other.leftColumn, other.rightColumn, other.contentWidth, other.contentHeight].join(" ") }
+      }
+      """
+    When 50 milliseconds pass
+    And the method "change" of "root" is called
+    And 50 milliseconds pass
+    And the method "sight" of "root" is called
+    Then the property "out" of "root" is "<out>"
+
+    Examples:
+      | what                                | view                                               | other                    | change                | out         |
+      | when it is taken away               | delegate: cell                                     |                          | cells.delegate = null | 0 3 0 0 0 0 |
+      | from the start                      | delegate: null                                     |                          |                       | 0 3 0 0 0 0 |
+      | but by the heights that table gives | delegate: null; rowHeightProvider: r => 20         |                          |                       | 0 1 0 0 0 0 |
+      | and hides the rows it hides         | delegate: null; rowHeightProvider: r => r % 2 * 10 |                          |                       | 1 7 0 0 0 0 |
+      | not by a provider of its own        | delegate: null                                     | rowHeightProvider: r => 20 |                     | 0 3 0 0 0 0 |

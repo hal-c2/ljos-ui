@@ -52,16 +52,12 @@ struct Host {
 }
 
 impl DelegateHost for Host {
+    fn refuses(&self, e: &Engine, object: ObjectId) -> Option<&'static str> {
+        (!is_item(e, object)).then_some("Item")
+    }
+
     fn allocated(&self, e: &Engine, _: usize, object: ObjectId, before: Option<ObjectId>) {
         let me = self.me;
-        if !is_item(e, object) {
-            e.log(
-                LogLevel::Warning,
-                "qml",
-                "QML Repeater: Delegate must be of Item type",
-            );
-            return;
-        }
         let Some(parent) = e.untrack(|| e.visual_parent(me)) else {
             return;
         };
@@ -78,14 +74,15 @@ impl DelegateHost for Host {
     }
 
     fn added(&self, e: &Engine, index: usize, object: ObjectId) {
-        let _ = e.emit_by_name(
-            self.me,
-            "itemAdded",
-            &[Value::Int(index as i32), Value::Object(object)],
-        );
+        let shown = is_item(e, object).then_some(object);
+        let item = shown.map_or(Value::Null, Value::Object);
+        let _ = e.emit_by_name(self.me, "itemAdded", &[Value::Int(index as i32), item]);
     }
 
     fn removed(&self, e: &Engine, index: usize, object: ObjectId) {
+        if !is_item(e, object) {
+            return;
+        }
         let _ = e.emit_by_name(
             self.me,
             "itemRemoved",
@@ -234,6 +231,7 @@ impl Repeater {
             .as_number()
             .filter(|n| *n >= 0.0)
             .and_then(|n| delegates.object_at(n as usize))
+            .filter(|o| is_item(cx.engine, *o))
             .map_or(Value::Null, Value::Object)
     }
 

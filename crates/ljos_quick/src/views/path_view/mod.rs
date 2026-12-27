@@ -28,7 +28,7 @@ use ljos_engine::{
 use super::state::position_mode;
 use super::{models, warn};
 use crate::enums::EnumTable;
-use crate::item::{Item, write_computed};
+use crate::item::{Item, is_item, write_computed};
 use track::Track;
 
 pub(crate) use drag::steal;
@@ -572,6 +572,7 @@ impl PathView {
         usize::try_from(index)
             .ok()
             .and_then(|i| state_of(e, me)?.delegates()?.object_at(i))
+            .filter(|o| is_item(e, *o))
             .map_or(Value::Null, Value::Object)
     }
 }
