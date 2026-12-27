@@ -67,7 +67,7 @@ pub struct Item {
     /// The visual parent. Assigning it reparents the item (see
     /// [`crate::set_parent_item`]); it follows
     /// [`Engine::set_visual_parent`] whoever calls that.
-    #[ljos(notify, change = parent_written, sealed)]
+    #[ljos(notify, change = parent_written, sealed, object = "Item")]
     pub parent: Option<ObjectId>,
     /// Children and resources together, in the order they were added.
     /// Appending sorts: an `Item` becomes a visual child, anything else a

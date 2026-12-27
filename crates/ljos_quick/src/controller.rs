@@ -110,6 +110,13 @@ pub fn host(e: &Engine, controller: ObjectId) -> Option<ObjectId> {
     e.get(controller, Controller::HOST).ok().flatten()
 }
 
+/// The item a gesture acts on, for its `parent`: its host, or the item
+/// that owns it when it has none. What is declared in an object that is no
+/// item has none until an item takes it ([`adopt`]), as on Qt.
+pub(crate) fn item_of(e: &Engine, gesture: ObjectId) -> Option<ObjectId> {
+    host(e, gesture).or_else(|| e.owner(gesture).filter(|o| is_item(e, *o)))
+}
+
 /// Gives `obj`, if it is a Controller that does not act on the item that
 /// has it already, the item `host` as its host. An item calls this for
 /// what is put in its `data`. An object that is not an item but keeps what

@@ -60,10 +60,10 @@ pub struct WheelHandler {
     pub controller: Controller,
     #[ljos(notify)]
     pub enabled: bool,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Item")]
     pub parent: Option<ObjectId>,
     /// The item whose property changes; the parent unless one is given.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub target: Option<ObjectId>,
     /// The name of the target's property that the wheel changes; none
     /// when empty.
@@ -152,9 +152,8 @@ impl WheelHandler {
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, h) = (cx.engine, cx.this);
-        let owner = crate::controller::host(e, h).or_else(|| e.owner(h));
         if cx.get(WheelHandler::PARENT)?.is_none() {
-            e.set_internal(h, WheelHandler::PARENT, owner)?;
+            e.set_internal(h, WheelHandler::PARENT, crate::controller::item_of(e, h))?;
         }
         // `target: null` is a target of none, so only a target nobody
         // gave is the parent.

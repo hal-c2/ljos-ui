@@ -54,7 +54,7 @@ pub struct AbstractDialog {
     pub object: QtObject,
     #[ljos(notify, list, holds = "QtObject")]
     pub data: LjosList,
-    #[ljos(notify, reset = ljos_engine::Reset::Default)]
+    #[ljos(notify, reset = ljos_engine::Reset::Default, object = "Window")]
     pub parent_window: Option<ObjectId>,
     #[ljos(notify)]
     pub title: Atom,

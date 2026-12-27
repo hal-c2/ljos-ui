@@ -232,17 +232,17 @@ pub struct KeyNavigation {}
 pub struct KeyNavigationAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub left: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub right: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub up: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub down: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub tab: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub backtab: Option<ObjectId>,
     /// [`priority`].
     #[ljos(notify, enumeration = "Priority")]

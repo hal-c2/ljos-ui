@@ -212,7 +212,7 @@ pub struct Capture {
     #[ljos(base)]
     pub item: Item,
     /// The item taken.
-    #[ljos(notify, rename = "item")]
+    #[ljos(notify, rename = "item", object = "Item")]
     pub source: Option<ObjectId>,
     /// The part of the item taken, in its coordinates; the whole item when
     /// empty.

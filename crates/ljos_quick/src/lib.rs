@@ -264,8 +264,8 @@ pub use views::{
     model_of_object, object_model_changed, object_model_rows, tell_driven_place,
 };
 pub use views::{
-    GridView, ItemView, ListView, TableView, TableViewAttached, TreeView, ViewAttached,
-    ViewSection, ViewTransition, ViewTransitionAttached,
+    GridView, GridViewAttached, ItemView, ListView, ListViewAttached, TableView, TableViewAttached,
+    TreeView, ViewAttached, ViewSection, ViewTransition, ViewTransitionAttached,
 };
 pub use views::{PathView, PathViewAttached, path_view};
 pub use views::{

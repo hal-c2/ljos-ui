@@ -227,6 +227,13 @@ The rest is in `git log`.
   `AbstractButton.action` is an `Action`, `MenuBarItem.menu` a `Menu`,
   `Popup.enter` a `Transition`, `ButtonGroup.group` a `ButtonGroup` and so on.
   `ljos check` knows their members, and another object is refused.
+- So do the object properties of the other types: `ListView.view` is a
+  `ListView` and `GridView.view` a `GridView`, a handler's `target` and
+  `parent` are an `Item`, and `Flipable.front`, `KeyNavigation.left`,
+  `ViewTransition.item`, `Window.window` and more have their type, as do the
+  transitions of `Ljos.Layout`'s `Row` and `Column`, `Capture.item`, a PDF
+  type's `document` and the camera and microphone of a `MediaTrack`. A handler
+  held by an object that is no item has no `parent` and no `target`, as on Qt.
 - `contentChildren[0] = item` and `splice(0, 1, item)` on the content lists of
   a `Pane`, a `Popup` and an `ApplicationWindow` put the item in the place of
   the old one, as on Qt. The assignment did nothing and `splice` threw.

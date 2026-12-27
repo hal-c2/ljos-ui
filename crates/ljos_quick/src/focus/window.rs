@@ -28,13 +28,13 @@ pub struct WindowAttached {
     pub object: QtObject,
     /// The item with active focus in the item's window; null when there
     /// is none, the window is inactive or the item is in no window.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Item")]
     pub active_focus_item: Option<ObjectId>,
     /// Whether the item's window has the keyboard.
     #[ljos(notify, readonly)]
     pub active: bool,
     /// The window the item is in; null when it is in none.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Window")]
     pub window: Option<ObjectId>,
     /// Where the window's items are.
     #[ljos(notify, readonly, holds = "Item")]

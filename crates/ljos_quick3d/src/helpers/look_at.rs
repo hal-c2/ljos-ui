@@ -12,7 +12,7 @@ use crate::space::{self, Place};
 pub struct LookAtNode {
     #[ljos(base)]
     node: Node,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Node")]
     target: Option<ObjectId>,
 }
 

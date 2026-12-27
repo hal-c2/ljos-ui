@@ -127,12 +127,12 @@ pub struct ShapePath {
     pub dash_pattern: Vec<Value>,
     /// A `LinearGradient`, `RadialGradient` or `ConicalGradient` to fill
     /// with instead of `fillColor`.
-    #[ljos(notify, reset)]
+    #[ljos(notify, reset, object = "ShapeGradient")]
     pub fill_gradient: Option<ObjectId>,
     /// An Image, a ShaderEffectSource or an item with a layer whose
     /// picture fills the path instead of `fillColor`. Qt gives it no reset,
     /// unlike `fillGradient`: it is cleared by assigning `null`.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub fill_item: Option<ObjectId>,
     /// A `matrix4x4` from the fill's picture or gradient to the Shape; the
     /// identity until one is given.

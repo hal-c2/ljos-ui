@@ -164,7 +164,7 @@ impl LjosListModel for FoundRows {
 pub struct PdfSearchModel {
     #[ljos(base)]
     pub base: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "PdfDocument")]
     pub document: Option<ObjectId>,
     #[ljos(notify)]
     pub search_string: String,
@@ -455,7 +455,7 @@ impl LjosListModel for LinkRows {
 pub struct PdfLinkModel {
     #[ljos(base)]
     pub base: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "PdfDocument")]
     pub document: Option<ObjectId>,
     #[ljos(notify)]
     pub page: i32,
@@ -551,7 +551,7 @@ impl ItemTree for OutlineTree {
 pub struct PdfBookmarkModel {
     #[ljos(base)]
     pub base: QtObject,
-    #[ljos(notify)]
+    #[ljos(notify, object = "PdfDocument")]
     pub document: Option<ObjectId>,
     #[ljos(skip)]
     outline: Rc<Outline>,

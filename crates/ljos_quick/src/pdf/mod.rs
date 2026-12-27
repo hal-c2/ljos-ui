@@ -611,7 +611,7 @@ fn show(e: &Engine, me: ObjectId, pdf: Option<Pdf>, error: &str, now: i32) {
 pub struct PdfPageImage {
     #[ljos(base)]
     pub image: Image,
-    #[ljos(notify)]
+    #[ljos(notify, object = "PdfDocument")]
     pub document: Option<ObjectId>,
 }
 

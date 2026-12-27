@@ -45,7 +45,7 @@ fn pinch_enums() -> EnumTable {
 #[derive(Debug, LjosObject)]
 #[ljos(module = "QtQuick", name = "Pinch", enums = pinch_enums)]
 pub struct Pinch {
-    #[ljos(notify, reset)]
+    #[ljos(notify, reset, object = "Item")]
     pub target: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub active: bool,

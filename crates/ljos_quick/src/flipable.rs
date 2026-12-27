@@ -48,9 +48,9 @@ fn flipable_enums() -> EnumTable {
 pub struct Flipable {
     #[ljos(base)]
     pub item: Item,
-    #[ljos(notify, change = sides_changed)]
+    #[ljos(notify, change = sides_changed, object = "Item")]
     pub front: Option<ObjectId>,
-    #[ljos(notify, change = sides_changed)]
+    #[ljos(notify, change = sides_changed, object = "Item")]
     pub back: Option<ObjectId>,
     /// One of [`side`].
     #[ljos(notify, readonly, enumeration = "Side", change = sides_changed)]

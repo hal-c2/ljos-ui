@@ -67,11 +67,11 @@ pub struct Row {
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub populate: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add: Option<ObjectId>,
-    #[ljos(notify, rename = "move")]
+    #[ljos(notify, rename = "move", object = "Transition")]
     pub move_transition: Option<ObjectId>,
     #[ljos(skip)]
     memory: Memory,
@@ -109,11 +109,11 @@ pub struct Column {
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub populate: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add: Option<ObjectId>,
-    #[ljos(notify, rename = "move")]
+    #[ljos(notify, rename = "move", object = "Transition")]
     pub move_transition: Option<ObjectId>,
     #[ljos(skip)]
     memory: Memory,
@@ -182,11 +182,11 @@ pub struct Grid {
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub populate: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add: Option<ObjectId>,
-    #[ljos(notify, rename = "move")]
+    #[ljos(notify, rename = "move", object = "Transition")]
     pub move_transition: Option<ObjectId>,
     #[ljos(skip)]
     memory: Memory,
@@ -260,11 +260,11 @@ pub struct Flow {
     /// The transitions a positioner runs for its children: `populate` for
     /// those it has when it is first laid out, `add` for one that joins the
     /// layout later (made, or made visible), `move` for one the layout moves.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub populate: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add: Option<ObjectId>,
-    #[ljos(notify, rename = "move")]
+    #[ljos(notify, rename = "move", object = "Transition")]
     pub move_transition: Option<ObjectId>,
     #[ljos(skip)]
     memory: Memory,

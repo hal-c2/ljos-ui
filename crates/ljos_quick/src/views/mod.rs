@@ -241,21 +241,21 @@ pub struct ItemView {
     pub footer: Option<ObjectId>,
     #[ljos(notify, readonly, holds = "Item")]
     pub footer_item: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub populate: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub add_displaced: Option<ObjectId>,
-    #[ljos(notify, rename = "move")]
+    #[ljos(notify, rename = "move", object = "Transition")]
     pub move_transition: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub move_displaced: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub remove: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub remove_displaced: Option<ObjectId>,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Transition")]
     pub displaced: Option<ObjectId>,
     #[ljos(notify, object = "Component")]
     pub highlight: Option<ObjectId>,
@@ -366,7 +366,7 @@ impl Default for ViewSection {
     module = "QtQuick",
     name = "ListView",
     extends = ItemView,
-    attached = ViewAttached,
+    attached = ListViewAttached,
     enums = list_view_enums
 )]
 pub struct ListView {
@@ -421,7 +421,7 @@ impl Default for ListView {
     module = "QtQuick",
     name = "GridView",
     extends = ItemView,
-    attached = ViewAttached,
+    attached = GridViewAttached,
     enums = grid_view_enums
 )]
 pub struct GridView {
@@ -460,16 +460,17 @@ fn cell_size(_: &Cx, size: f64) -> Option<f64> {
     (size > 0.0).then(|| size.max(1.0))
 }
 
-/// What `ListView.` and `GridView.` attach to the root item of a delegate
-/// (and `view` to a header, a footer, a section heading and a highlight).
+/// What `ListView.` ([`ListViewAttached`]) and `GridView.`
+/// ([`GridViewAttached`]) attach to the root item of a delegate (and `view`
+/// to a header, a footer, a section heading and a highlight).
 #[derive(Debug, Default, LjosObject)]
 #[ljos(name = "ItemViewAttached")]
 pub struct ViewAttached {
     #[ljos(base)]
     pub object: QtObject,
-    /// The view, which a typed file reads a flickable's members off:
-    /// `ListView.view.width`. One type attaches to every view, and
-    /// `ItemView` has no name a file can say, so it is `Flickable`.
+    /// The view; null for an item that another kind of view made. What
+    /// each view attaches says which kind it is: this only says the nearest
+    /// type of both that has a name, as `ItemView` has none.
     #[ljos(notify, readonly, object = "Flickable")]
     pub view: Option<ObjectId>,
     #[ljos(notify, readonly)]
@@ -508,6 +509,23 @@ impl ViewAttached {
     /// The delegate came out of the pool to show another row.
     #[ljos(signal, name = "reused")]
     fn reused();
+}
+
+/// What `ListView.` attaches: the view is a list, so that a typed file reads
+/// a list's members off it (`ListView.view.spacing`).
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "ListViewAttached", object_inherited(view = "ListView"))]
+pub struct ListViewAttached {
+    #[ljos(base)]
+    pub attached: ViewAttached,
+}
+
+/// What `GridView.` attaches: the view is a grid (`GridView.view.cellWidth`).
+#[derive(Debug, Default, LjosObject)]
+#[ljos(name = "GridViewAttached", object_inherited(view = "GridView"))]
+pub struct GridViewAttached {
+    #[ljos(base)]
+    pub attached: ViewAttached,
 }
 
 /// What an item a view made is to it.
@@ -931,11 +949,15 @@ impl GridView {
 }
 
 /// An item that asks for `ListView.view` (or any of the others) after its
-/// view placed it is told in the statement that asked.
+/// view placed it is told in the statement that asked. One that asks a list
+/// for `GridView.view` is told nothing, as on Qt.
 fn tell_attached(e: &Engine, item: ObjectId, att: ObjectId) {
     let Some((view, part)) = view_of(e, item) else {
         return;
     };
+    if attached_of(e, view, item) != Some(att) {
+        return;
+    }
     e.untrack(|| {
         warn(
             e,

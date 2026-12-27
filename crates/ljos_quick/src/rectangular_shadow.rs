@@ -44,7 +44,7 @@ pub struct RectangularShadow {
     #[ljos(notify)]
     pub cached: bool,
     /// Kept and not applied.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub material: Option<ObjectId>,
 }
 

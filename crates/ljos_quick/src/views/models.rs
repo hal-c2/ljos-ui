@@ -492,7 +492,7 @@ impl DelegateModelGroup {
 pub struct DelegateModelAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "DelegateModel")]
     pub model: Option<ObjectId>,
     #[ljos(notify)]
     pub groups: Value,

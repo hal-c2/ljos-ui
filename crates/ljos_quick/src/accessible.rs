@@ -127,11 +127,11 @@ pub struct AccessibleAttached {
     pub expanded: bool,
     /// The item whose text names this one. Naming it here names this
     /// item as that item's `labelFor`, unless it says otherwise itself.
-    #[ljos(notify, write = labelled_by_written)]
+    #[ljos(notify, write = labelled_by_written, object = "Item")]
     pub labelled_by: Option<ObjectId>,
     /// The item this one is the label of; the other way of saying
     /// `labelledBy`.
-    #[ljos(notify, write = label_for_written)]
+    #[ljos(notify, write = label_for_written, object = "Item")]
     pub label_for: Option<ObjectId>,
     /// Not Qt's: how deep the item is, 1 being the top: the level of a
     /// heading, of a row of a tree, of a list inside a list. 0 says

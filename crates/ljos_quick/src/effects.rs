@@ -95,7 +95,7 @@ pub struct MultiEffect {
     #[ljos(base)]
     pub item: Item,
     /// The item drawn with the effect applied.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub source: Option<ObjectId>,
     /// Pads `itemRect` by `blurMax * (1 + blurMultiplier)` when blur or shadow is enabled.
     #[ljos(notify)]
@@ -155,7 +155,7 @@ pub struct MultiEffect {
     #[ljos(notify)]
     pub mask_enabled: bool,
     /// The item whose alpha channel masks the source.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Item")]
     pub mask_source: Option<ObjectId>,
     /// Mask alphas below this threshold mask the source away.
     #[ljos(notify)]

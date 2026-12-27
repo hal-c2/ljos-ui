@@ -277,13 +277,13 @@ pub struct Window {
     pub restoration_id: Atom,
     /// The window this one belongs to: the window it was declared in,
     /// unless it is given another or none.
-    #[ljos(notify)]
+    #[ljos(notify, object = "Window")]
     pub transient_parent: Option<ObjectId>,
     /// The display the window is on.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "ScreenInfo")]
     pub screen: Option<ObjectId>,
     /// The item the keys go to, while they go to this window.
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Item")]
     pub active_focus_item: Option<ObjectId>,
     /// The item the window's children are in: it fills the window, or for
     /// an `ApplicationWindow` lies between its header and its footer.
@@ -1440,14 +1440,15 @@ pub(crate) fn bind_attached(
     e.bind_initial(att, WindowAttached::WINDOW.index, move |e| {
         // A top that is no `Window` is what the items hang from, but what
         // shows it is the window made for it, when something asks.
-        window_for(e).map_or(Value::Null, |w| {
-            let shown = if is_a::<Window>(e, w) {
-                w
-            } else {
-                e.untrack(|| stand_in(e, w)).unwrap_or(w)
-            };
-            Value::Object(shown)
-        })
+        window_for(e)
+            .and_then(|w| {
+                if is_a::<Window>(e, w) {
+                    Some(w)
+                } else {
+                    e.untrack(|| stand_in(e, w))
+                }
+            })
+            .map_or(Value::Null, Value::Object)
     })?;
     let of_app = is_a::<ApplicationWindowAttached>(e, att);
     e.bind_initial(att, WindowAttached::CONTENT_ITEM.index, move |e| {

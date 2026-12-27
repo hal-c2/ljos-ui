@@ -39,7 +39,7 @@ pub struct ViewTransition {}
 pub struct ViewTransitionAttached {
     #[ljos(base)]
     pub object: QtObject,
-    #[ljos(notify, readonly)]
+    #[ljos(notify, readonly, object = "Item")]
     pub item: Option<ObjectId>,
     #[ljos(notify, readonly)]
     pub index: i32,

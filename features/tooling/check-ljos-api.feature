@@ -1360,6 +1360,65 @@ Feature: Checking the scripts of a file written in Ljós's API
         ljos: 1 errors
         """
 
+    Scenario: The view a delegate is in has the members of its type
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          ListView { model: 3; delegate: Item { property int rows: ListView.view.count; property real gap: ListView.view.spacing } }
+          GridView { model: 3; delegate: Item { property real cell: GridView.view.cellWidth } }
+          TableView { delegate: Item { property int columns: TableView.view.columns } }
+          PathView { model: 3; delegate: Item { property int rows: PathView.view.count } }
+          ListView { model: 3; delegate: Item { property real cell: ListView.view.cellWidth } }
+          GridView { model: 3; delegate: Item { property real gap: GridView.view.spacing } }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:7:83: error: `cellWidth` has no type: a ListView has no member of that name [ts-no-any]
+        Main.ljos:8:82: error: `spacing` has no type: a GridView has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
+    Scenario: An item, a transition or a window that a property names has the members of one
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Effects
+        Item {
+          id: root
+          property real wide: 0
+          property bool on: false
+          property string seen: ""
+          Item { id: child }
+          Row { id: row }
+          Flickable { id: flick }
+          Flipable { id: card }
+          MultiEffect { id: effect }
+          Capture { id: shot; item: child }
+          function read(): void {
+            wide = child.parent?.width ?? 0
+            wide = card.front?.width ?? 0
+            wide = effect.source?.width ?? shot.item?.width ?? 0
+            wide = child.KeyNavigation.tab?.width ?? 0
+            wide = root.Window.activeFocusItem?.width ?? 0
+            on = flick.rebound?.running ?? row.add?.running ?? false
+            seen = root.Window.window?.title ?? "none"
+          }
+          function wrong(): void { seen = child.parent?.label ?? card.front?.label ?? "none" }
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.ljos:23:57: error: `label` has no type: an Item has no member of that name [ts-no-any]
+        Main.ljos:23:78: error: `label` has no type: an Item has no member of that name [ts-no-any]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     # What a method, a property or a signal hands back is described as the type it always is, so what every
     # item or button has is read from it as it is.
     Scenario: An item or a button that another type hands back has the members of one

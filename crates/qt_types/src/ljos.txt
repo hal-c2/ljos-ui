@@ -4627,9 +4627,9 @@ module Ljos.Layout
 		prop bottomPadding QtQml.real named reset
 		prop layoutDirection Qt::LayoutDirection
 		prop spread QtQml.bool named
-		prop populate QtQml.QtObject named pointer
-		prop add QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop add QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
 		signal spacingChanged
 		signal paddingChanged
 		signal leftPaddingChanged
@@ -5238,7 +5238,7 @@ module Ljos.Ui
 		enum BrushStyle None=0 SolidPattern=1 Dense1Pattern=2 Dense2Pattern=3 Dense3Pattern=4 Dense4Pattern=5 Dense5Pattern=6 Dense6Pattern=7 Dense7Pattern=8 HorPattern=9 VerPattern=10 CrossPattern=11 BDiagPattern=12 FDiagPattern=13 DiagCrossPattern=14 LinearGradientPattern=15 RadialGradientPattern=16 ConicalGradientPattern=17 TexturePattern=24
 	type Ljos.Ui.Capture Capture
 		prototype QtQuick.Item named
-		prop item QtQml.QtObject named pointer
+		prop item QtQuick.Item named pointer
 		prop area QtQml.rect named
 		prop size QtQml.size named
 		prop live QtQml.bool named
@@ -5311,8 +5311,8 @@ module Ljos.Ui
 		enum SnapMode NoSnap=0 SnapAuto=1 SnapIfPressedOutsideTarget=2 SnapAlways=3
 		prop enabled QtQml.bool named
 		prop active QtQml.bool named readonly
-		prop target QtQml.QtObject named pointer
-		prop parent QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop parent QtQuick.Item named pointer
 		prop grabPermissions GrabPermissions
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
@@ -5356,7 +5356,7 @@ module Ljos.Ui
 		is uncreatable
 		enum DragType None=0 Automatic=1 Internal=2
 		enum Axis XAxis=1 YAxis=2 XAndYAxis=3 XandYAxis=3
-		prop target QtQml.QtObject named pointer reset
+		prop target QtQuick.Item named pointer reset
 		prop axis Axis
 		prop minimumX QtQml.real named
 		prop maximumX QtQml.real named
@@ -5405,7 +5405,7 @@ module Ljos.Ui
 		enum GestureType Tap=1 TapAndHold=2 Pan=3 Pinch=4 Swipe=5 Custom=256 Last=-1
 	type Ljos.Ui.GridView GridView
 		prototype Ljos.Ui.ItemView
-		attached Ljos.Ui.ItemViewAttached
+		attached Ljos.Ui.GridViewAttached
 		enum Flow FlowLeftToRight=0 FlowTopToBottom=1
 		enum SnapMode NoSnap=0 SnapToRow=1 SnapOneRow=2
 		prop flow Flow
@@ -5432,8 +5432,8 @@ module Ljos.Ui
 		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		prop enabled QtQml.bool named
 		prop active QtQml.bool named readonly
-		prop target QtQml.QtObject named pointer
-		prop parent QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop parent QtQuick.Item named pointer
 		prop grabPermissions GrabPermissions
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
@@ -5491,7 +5491,7 @@ module Ljos.Ui
 		flags KeyModifier META=268435456 SHIFT=33554432 CTRL=67108864 ALT=134217728 MODIFIERMASK=-33554432
 	type Ljos.Ui.ListView ListView
 		prototype Ljos.Ui.ItemView
-		attached Ljos.Ui.ItemViewAttached
+		attached Ljos.Ui.ListViewAttached
 		enum Orientation Horizontal=1 Vertical=2
 		enum SnapMode NoSnap=0 SnapToItem=1 SnapOneItem=2
 		enum HeaderPositioning InlineHeader=0 OverlayHeader=1 PullBackHeader=2
@@ -5586,8 +5586,8 @@ module Ljos.Ui
 		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		prop enabled QtQml.bool named
 		prop active QtQml.bool named readonly
-		prop target QtQml.QtObject named pointer
-		prop parent QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop parent QtQuick.Item named pointer
 		prop grabPermissions GrabPermissions
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
@@ -5655,8 +5655,8 @@ module Ljos.Ui
 		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		prop enabled QtQml.bool named
 		prop active QtQml.bool named readonly
-		prop target QtQml.QtObject named pointer
-		prop parent QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop parent QtQuick.Item named pointer
 		prop grabPermissions GrabPermissions
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
@@ -5786,9 +5786,9 @@ module Ljos.Ui
 		prop tapCount QtQml.int named readonly
 		prop gesturePolicy GesturePolicy
 		prop buttons Qt::MouseButtons was=acceptedButtons
-		prop parent QtQml.QtObject named pointer readonly
+		prop parent QtQuick.Item named pointer readonly
 		prop point Ljos.Ui.HandlerPoint pointer readonly
-		prop target QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
 		prop grabPermissions GrabPermissions
@@ -5942,8 +5942,8 @@ module Ljos.Ui
 		enum PointerType Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		prop enabled QtQml.bool named
-		prop parent QtQml.QtObject named pointer readonly
-		prop target QtQml.QtObject named pointer
+		prop parent QtQuick.Item named pointer readonly
+		prop target QtQuick.Item named pointer
 		prop property QtQml.string named
 		prop rotation QtQml.real named
 		prop rotationScale QtQml.real named
@@ -6073,14 +6073,14 @@ module Ljos.Ui
 		prop headerItem QtQuick.Item named pointer readonly
 		prop footer QtQml.Component named pointer
 		prop footerItem QtQuick.Item named pointer readonly
-		prop populate QtQml.QtObject named pointer
-		prop enter QtQml.QtObject named pointer was=add
-		prop addDisplaced QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
-		prop moveDisplaced QtQml.QtObject named pointer
-		prop exit QtQml.QtObject named pointer was=remove
-		prop removeDisplaced QtQml.QtObject named pointer
-		prop displaced QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop enter QtQuick.Transition named pointer was=add
+		prop addDisplaced QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
+		prop moveDisplaced QtQuick.Transition named pointer
+		prop exit QtQuick.Transition named pointer was=remove
+		prop removeDisplaced QtQuick.Transition named pointer
+		prop displaced QtQuick.Transition named pointer
 		prop highlight QtQml.Component named pointer
 		prop highlightItem QtQuick.Item named pointer readonly
 		prop highlightFollowsCurrentItem QtQml.bool named
@@ -6130,6 +6130,26 @@ module Ljos.Ui
 		method itemAt returns:Item
 		method itemAtIndex returns:Item
 		method forceLayout
+	type Ljos.Ui.GridViewAttached GridViewAttached
+		prototype Ljos.Ui.ItemViewAttached
+		is uncreatable
+		prop view Ljos.Ui.GridView named pointer readonly
+	type Ljos.Ui.ListViewAttached ListViewAttached
+		prototype Ljos.Ui.ItemViewAttached
+		is uncreatable
+		prop view Ljos.Ui.ListView named pointer readonly
+	type Ljos.Ui.RectangleBorder RectangleBorder
+		is uncreatable
+		prop width QtQml.real named
+		prop color QtQuick.color named
+		prop pixelAligned QtQml.bool named
+		prop dash QtQml.var named list
+		prop dashOffset QtQml.real named
+		signal widthChanged
+		signal colorChanged
+		signal pixelAlignedChanged
+		signal dashChanged
+		signal dashOffsetChanged
 	type Ljos.Ui.ItemViewAttached ItemViewAttached
 		prototype QtQml.QtObject named
 		is uncreatable
@@ -6149,18 +6169,6 @@ module Ljos.Ui
 		signal remove
 		signal pooled
 		signal reused
-	type Ljos.Ui.RectangleBorder RectangleBorder
-		is uncreatable
-		prop width QtQml.real named
-		prop color QtQuick.color named
-		prop pixelAligned QtQml.bool named
-		prop dash QtQml.var named list
-		prop dashOffset QtQml.real named
-		signal widthChanged
-		signal colorChanged
-		signal pixelAlignedChanged
-		signal dashChanged
-		signal dashOffsetChanged
 
 module Ljos.WebRtc
 	DataChannel Ljos.WebRtc.DataChannel
@@ -6210,12 +6218,12 @@ module Ljos.WebRtc
 		prop enabled QtQml.bool named
 		prop muted QtQml.bool named readonly
 		prop readyState QtQml.string named readonly
-		prop camera QtQml.QtObject named pointer reset
-		prop microphone QtQml.QtObject named pointer reset
+		prop camera QtMultimedia.Camera named pointer reset
+		prop microphone QtMultimedia.AudioInput named pointer reset
 		prop tone QtQml.real named
 		prop pattern QtQml.string named
 		prop videoOutput QtQml.QtObject named pointer reset
-		prop audioOutput QtQml.QtObject named pointer reset
+		prop audioOutput QtMultimedia.AudioOutput named pointer reset
 		prop remote QtQml.bool named readonly
 		signal kindChanged
 		signal labelChanged
@@ -7586,7 +7594,7 @@ module QtQml.Models
 	type QtQml.Models.DelegateModelAttached DelegateModelAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop model QtQml.QtObject named pointer readonly
+		prop model QtQml.Models.DelegateModel named pointer readonly
 		prop groups QtQml.var named
 		prop isUnresolved QtQml.bool named readonly
 		prop inItems QtQml.bool named
@@ -7850,7 +7858,7 @@ module QtQuick
 		signal durationChanged
 	type QtQuick.AnchorChanges AnchorChanges
 		prototype QtQuick.StateOperation
-		prop target QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
 		prop anchors QtQuick.AnchorChangesAnchors pointer readonly
 		signal targetChanged
 	type QtQuick.AnimatedImage AnimatedImage
@@ -7886,7 +7894,7 @@ module QtQuick
 	type QtQuick.AnimationController AnimationController
 		prototype QtQml.QtObject named
 		default animation
-		prop animation QtQml.QtObject named pointer
+		prop animation QtQuick.Animation named pointer
 		prop progress QtQml.real named
 		signal animationChanged
 		signal progressChanged
@@ -7896,7 +7904,7 @@ module QtQuick
 	type QtQuick.Animator Animator
 		prototype QtQuick.Animation named
 		is uncreatable
-		prop target QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
 		prop from QtQml.real named
 		prop to QtQml.real named
 		prop duration QtQml.int named
@@ -7937,7 +7945,7 @@ module QtQuick
 		prototype QtQml.QtObject named
 		default animation
 		prop enabled QtQml.bool named
-		prop animation QtQml.QtObject named pointer
+		prop animation QtQuick.Animation named pointer
 		prop targetValue QtQml.var named readonly
 		prop targetProperty QtQuick.BehaviorTarget pointer readonly
 		signal enabledChanged
@@ -8003,9 +8011,9 @@ module QtQuick
 		prop rightPadding QtQml.real named reset
 		prop topPadding QtQml.real named reset
 		prop bottomPadding QtQml.real named reset
-		prop populate QtQml.QtObject named pointer
-		prop add QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop add QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
 		signal spacingChanged
 		signal paddingChanged
 		signal leftPaddingChanged
@@ -8034,7 +8042,7 @@ module QtQuick
 		is uncreatable
 		enum DragType None=0 Automatic=1 Internal=2
 		enum Axis XAxis=1 YAxis=2 XAndYAxis=3 XandYAxis=3
-		prop target QtQml.QtObject named pointer reset
+		prop target QtQuick.Item named pointer reset
 		prop axis Axis
 		prop minimumX QtQml.real named
 		prop maximumX QtQml.real named
@@ -8158,7 +8166,7 @@ module QtQuick
 		prop maximumFlickVelocity QtQml.real named
 		prop pixelAligned QtQml.bool named
 		prop synchronousDrag QtQml.bool named
-		prop rebound QtQml.QtObject named pointer
+		prop rebound QtQuick.Transition named pointer
 		prop visibleArea QtQuick.FlickableVisibleArea pointer readonly
 		signal contentXChanged
 		signal contentYChanged
@@ -8214,8 +8222,8 @@ module QtQuick
 		prototype QtQuick.Item named
 		default data
 		enum Side Front=0 Back=1
-		prop front QtQml.QtObject named pointer
-		prop back QtQml.QtObject named pointer
+		prop front QtQuick.Item named pointer
+		prop back QtQuick.Item named pointer
 		prop side Side readonly
 		signal frontChanged
 		signal backChanged
@@ -8235,9 +8243,9 @@ module QtQuick
 		prop rightPadding QtQml.real named reset
 		prop topPadding QtQml.real named reset
 		prop bottomPadding QtQml.real named reset
-		prop populate QtQml.QtObject named pointer
-		prop add QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop add QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
 		signal flowChanged
 		signal layoutDirectionChanged
 		signal effectiveLayoutDirectionChanged
@@ -8391,9 +8399,9 @@ module QtQuick
 		prop rightPadding QtQml.real named reset
 		prop topPadding QtQml.real named reset
 		prop bottomPadding QtQml.real named reset
-		prop populate QtQml.QtObject named pointer
-		prop add QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop add QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
 		signal rowsChanged
 		signal columnsChanged
 		signal spacingChanged
@@ -8420,7 +8428,7 @@ module QtQuick
 		signal resolutionChanged
 	type QtQuick.GridView GridView
 		prototype QtQuick.ItemView
-		attached QtQuick.ItemViewAttached
+		attached QtQuick.GridViewAttached
 		enum Flow FlowLeftToRight=0 FlowTopToBottom=1
 		enum SnapMode NoSnap=0 SnapToRow=1 SnapOneRow=2
 		prop flow Flow
@@ -8494,7 +8502,7 @@ module QtQuick
 		prop rotation QtQml.real named
 		prop scale QtQml.real named
 		prop transformOrigin TransformOrigin
-		prop parent QtQml.QtObject named pointer final
+		prop parent QtQuick.Item named pointer final
 		prop data QtQml.QtObject named list pointer
 		prop children QtQuick.Item named list pointer
 		prop resources QtQml.QtObject named list pointer
@@ -8597,7 +8605,7 @@ module QtQuick
 		is uncreatable
 	type QtQuick.ListView ListView
 		prototype QtQuick.ItemView
-		attached QtQuick.ItemViewAttached
+		attached QtQuick.ListViewAttached
 		enum Orientation Horizontal=1 Vertical=2
 		enum SnapMode NoSnap=0 SnapToItem=1 SnapOneItem=2
 		enum HeaderPositioning InlineHeader=0 OverlayHeader=1 PullBackHeader=2
@@ -8781,16 +8789,16 @@ module QtQuick
 	type QtQuick.ParentAnimation ParentAnimation
 		prototype QtQuick.ParallelAnimation named
 		default animations
-		prop target QtQml.QtObject named pointer
-		prop newParent QtQml.QtObject named pointer
-		prop via QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop newParent QtQuick.Item named pointer
+		prop via QtQuick.Item named pointer
 		signal targetChanged
 		signal newParentChanged
 		signal viaChanged
 	type QtQuick.ParentChange ParentChange
 		prototype QtQuick.StateOperation
-		prop target QtQml.QtObject named pointer
-		prop parent QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop parent QtQuick.Item named pointer
 		prop x QtQml.var named
 		prop y QtQml.var named
 		prop width QtQml.var named
@@ -9015,7 +9023,7 @@ module QtQuick
 	type QtQuick.Pinch Pinch
 		prototype QtQml.QtObject named
 		enum Axis NoDrag=0 XAxis=1 YAxis=2 XAndYAxis=3 XandYAxis=3
-		prop target QtQml.QtObject named pointer reset
+		prop target QtQuick.Item named pointer reset
 		prop active QtQml.bool named readonly
 		prop minimumScale QtQml.real named
 		prop maximumScale QtQml.real named
@@ -9131,8 +9139,8 @@ module QtQuick
 		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		prop enabled QtQml.bool named
 		prop active QtQml.bool named readonly
-		prop target QtQml.QtObject named pointer
-		prop parent QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
+		prop parent QtQuick.Item named pointer
 		prop grabPermissions GrabPermissions
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
@@ -9263,9 +9271,9 @@ module QtQuick
 		prop bottomPadding QtQml.real named reset
 		prop layoutDirection Qt::LayoutDirection
 		prop effectiveLayoutDirection Qt::LayoutDirection readonly
-		prop populate QtQml.QtObject named pointer
-		prop add QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop add QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
 		signal spacingChanged
 		signal paddingChanged
 		signal leftPaddingChanged
@@ -9365,7 +9373,7 @@ module QtQuick
 		enum Format RGBA8=1 RGBA16F=2 RGBA32F=3
 		enum WrapMode ClampToEdge=0 RepeatHorizontally=1 RepeatVertically=2 Repeat=3
 		enum TextureMirroring NoMirroring=0 MirrorHorizontally=1 MirrorVertically=2
-		prop sourceItem QtQml.QtObject named pointer
+		prop sourceItem QtQuick.Item named pointer
 		prop hideSource QtQml.bool named
 		prop live QtQml.bool named
 		prop recursive QtQml.bool named
@@ -9663,9 +9671,9 @@ module QtQuick
 		prop tapCount QtQml.int named readonly
 		prop gesturePolicy GesturePolicy
 		prop acceptedButtons Qt::MouseButtons
-		prop parent QtQml.QtObject named pointer readonly
+		prop parent QtQuick.Item named pointer readonly
 		prop point QtQuick.HandlerPoint pointer readonly
-		prop target QtQml.QtObject named pointer
+		prop target QtQuick.Item named pointer
 		prop margin QtQml.real named
 		prop dragThreshold QtQml.int named reset
 		prop grabPermissions GrabPermissions
@@ -9995,8 +10003,8 @@ module QtQuick
 		enum PointerType Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		flags PointerTypes Unknown=0 Generic=1 Finger=2 Pen=4 Eraser=8 Cursor=16 AllPointerTypes=32767
 		prop enabled QtQml.bool named
-		prop parent QtQml.QtObject named pointer readonly
-		prop target QtQml.QtObject named pointer
+		prop parent QtQuick.Item named pointer readonly
+		prop target QtQuick.Item named pointer
 		prop property QtQml.string named
 		prop rotation QtQml.real named
 		prop rotationScale QtQml.real named
@@ -10050,9 +10058,9 @@ module QtQuick
 		prop effectiveBackdrop Backdrop readonly
 		prop active QtQml.bool named readonly
 		prop restorationId QtQml.string named
-		prop transientParent QtQml.QtObject named pointer
-		prop screen QtQml.QtObject named pointer readonly
-		prop activeFocusItem QtQml.QtObject named pointer readonly
+		prop transientParent QtQuick.Window named pointer
+		prop screen QtQuick.ScreenInfo named pointer readonly
+		prop activeFocusItem QtQuick.Item named pointer readonly
 		prop contentItem QtQuick.Item named pointer readonly
 		signal titleChanged
 		signal visibleChanged
@@ -10129,8 +10137,8 @@ module QtQuick
 		prop selected QtQml.bool named
 		prop expandable QtQml.bool named
 		prop expanded QtQml.bool named
-		prop labelledBy QtQml.QtObject named pointer
-		prop labelFor QtQml.QtObject named pointer
+		prop labelledBy QtQuick.Item named pointer
+		prop labelFor QtQuick.Item named pointer
 		prop level QtQml.int named
 		prop current QtQml.bool named
 		signal roleChanged
@@ -10343,14 +10351,14 @@ module QtQuick
 		prop headerItem QtQuick.Item named pointer readonly
 		prop footer QtQml.Component named pointer
 		prop footerItem QtQuick.Item named pointer readonly
-		prop populate QtQml.QtObject named pointer
-		prop add QtQml.QtObject named pointer
-		prop addDisplaced QtQml.QtObject named pointer
-		prop move QtQml.QtObject named pointer
-		prop moveDisplaced QtQml.QtObject named pointer
-		prop remove QtQml.QtObject named pointer
-		prop removeDisplaced QtQml.QtObject named pointer
-		prop displaced QtQml.QtObject named pointer
+		prop populate QtQuick.Transition named pointer
+		prop add QtQuick.Transition named pointer
+		prop addDisplaced QtQuick.Transition named pointer
+		prop move QtQuick.Transition named pointer
+		prop moveDisplaced QtQuick.Transition named pointer
+		prop remove QtQuick.Transition named pointer
+		prop removeDisplaced QtQuick.Transition named pointer
+		prop displaced QtQuick.Transition named pointer
 		prop highlight QtQml.Component named pointer
 		prop highlightItem QtQuick.Item named pointer readonly
 		prop highlightFollowsCurrentItem QtQml.bool named
@@ -10400,25 +10408,10 @@ module QtQuick
 		method itemAt returns:Item
 		method itemAtIndex returns:Item
 		method forceLayout
-	type QtQuick.ItemViewAttached ItemViewAttached
-		prototype QtQml.QtObject named
+	type QtQuick.GridViewAttached GridViewAttached
+		prototype QtQuick.ItemViewAttached
 		is uncreatable
-		prop view QtQuick.Flickable named pointer readonly
-		prop isCurrentItem QtQml.bool named readonly
-		prop section QtQml.string named readonly
-		prop previousSection QtQml.string named readonly
-		prop nextSection QtQml.string named readonly
-		prop delayRemove QtQml.bool named
-		signal viewChanged
-		signal isCurrentItemChanged
-		signal sectionChanged
-		signal previousSectionChanged
-		signal nextSectionChanged
-		signal delayRemoveChanged
-		signal add
-		signal remove
-		signal pooled
-		signal reused
+		prop view QtQuick.GridView named pointer readonly
 	type QtQuick.Anchors Anchors
 		is uncreatable
 		prop left QtQml.var named reset
@@ -10487,12 +10480,12 @@ module QtQuick
 		prototype QtQml.QtObject named
 		is uncreatable
 		enum Priority BeforeItem=0 AfterItem=1
-		prop left QtQml.QtObject named pointer
-		prop right QtQml.QtObject named pointer
-		prop up QtQml.QtObject named pointer
-		prop down QtQml.QtObject named pointer
-		prop tab QtQml.QtObject named pointer
-		prop backtab QtQml.QtObject named pointer
+		prop left QtQuick.Item named pointer
+		prop right QtQuick.Item named pointer
+		prop up QtQuick.Item named pointer
+		prop down QtQuick.Item named pointer
+		prop tab QtQuick.Item named pointer
+		prop backtab QtQuick.Item named pointer
 		prop priority Priority
 		signal leftChanged
 		signal rightChanged
@@ -10560,6 +10553,10 @@ module QtQuick
 		prop childrenInherit QtQml.bool named
 		signal enabledChanged
 		signal childrenInheritChanged
+	type QtQuick.ListViewAttached ListViewAttached
+		prototype QtQuick.ItemViewAttached
+		is uncreatable
+		prop view QtQuick.ListView named pointer readonly
 	type QtQuick.Transform Transform
 		prototype QtQml.QtObject named
 		is uncreatable
@@ -10625,7 +10622,7 @@ module QtQuick
 	type QtQuick.PathViewAttached PathViewAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop view QtQml.QtObject named pointer readonly
+		prop view QtQuick.PathView named pointer readonly
 		prop isCurrentItem QtQml.bool named readonly
 		prop onPath QtQml.bool named readonly
 		signal viewChanged
@@ -10699,7 +10696,7 @@ module QtQuick
 	type QtQuick.TableViewAttached TableViewAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop view QtQml.QtObject named pointer readonly
+		prop view QtQuick.TableView named pointer readonly
 		prop editDelegate QtQml.Component named pointer
 		signal viewChanged
 		signal editDelegateChanged
@@ -10811,7 +10808,7 @@ module QtQuick
 	type QtQuick.ViewTransitionAttached ViewTransitionAttached
 		prototype QtQml.QtObject named
 		is uncreatable
-		prop item QtQml.QtObject named pointer readonly
+		prop item QtQuick.Item named pointer readonly
 		prop index QtQml.int named readonly
 		prop destination QtQml.point named readonly
 		prop targetItems QtQml.var named readonly
@@ -10825,9 +10822,9 @@ module QtQuick
 		prototype QtQml.QtObject named
 		is uncreatable
 		enum Visibility Hidden=0 AutomaticVisibility=1 Windowed=2 Minimized=3 Maximized=4 FullScreen=5
-		prop activeFocusItem QtQml.QtObject named pointer readonly
+		prop activeFocusItem QtQuick.Item named pointer readonly
 		prop active QtQml.bool named readonly
-		prop window QtQml.QtObject named pointer readonly
+		prop window QtQuick.Window named pointer readonly
 		prop contentItem QtQuick.Item named pointer readonly
 		prop width QtQml.int named readonly
 		prop height QtQml.int named readonly
@@ -10866,6 +10863,25 @@ module QtQuick
 		prop height QtQml.real named
 		prop implicitWidth QtQml.real named readonly
 		prop isLast QtQml.bool named readonly
+	type QtQuick.ItemViewAttached ItemViewAttached
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop view QtQuick.Flickable named pointer readonly
+		prop isCurrentItem QtQml.bool named readonly
+		prop section QtQml.string named readonly
+		prop previousSection QtQml.string named readonly
+		prop nextSection QtQml.string named readonly
+		prop delayRemove QtQml.bool named
+		signal viewChanged
+		signal isCurrentItemChanged
+		signal sectionChanged
+		signal previousSectionChanged
+		signal nextSectionChanged
+		signal delayRemoveChanged
+		signal add
+		signal remove
+		signal pooled
+		signal reused
 	type QtQuick.SafeMargins SafeMargins
 		is uncreatable
 		prop left QtQml.real named readonly
@@ -14525,7 +14541,7 @@ module QtQuick.Dialogs
 		is uncreatable
 		enum StandardCode Rejected=0 Accepted=1
 		prop data QtQml.QtObject named list pointer
-		prop parentWindow QtQml.QtObject named pointer reset
+		prop parentWindow QtQuick.Window named pointer reset
 		prop title QtQml.string named
 		prop flags Qt::WindowFlags
 		prop modality Qt::WindowModality
@@ -14664,7 +14680,7 @@ module QtQuick.Effects
 		signal unionChanged
 	type QtQuick.Effects.MultiEffect MultiEffect
 		prototype QtQuick.Item named
-		prop source QtQml.QtObject named pointer
+		prop source QtQuick.Item named pointer
 		prop autoPaddingEnabled QtQml.bool named
 		prop paddingRect QtQml.rect named
 		prop brightness QtQml.real named
@@ -14684,7 +14700,7 @@ module QtQuick.Effects
 		prop shadowColor QtQuick.color named
 		prop shadowScale QtQml.real named
 		prop maskEnabled QtQml.bool named
-		prop maskSource QtQml.QtObject named pointer
+		prop maskSource QtQuick.Item named pointer
 		prop maskThresholdMin QtQml.real named
 		prop maskSpreadAtMin QtQml.real named
 		prop maskThresholdMax QtQml.real named
@@ -14733,7 +14749,7 @@ module QtQuick.Effects
 		prop color QtQuick.color named
 		prop offset QtQuick.vector2d named
 		prop cached QtQml.bool named
-		prop material QtQml.QtObject named pointer
+		prop material QtQuick.Item named pointer
 		signal blurChanged
 		signal spreadChanged
 		signal radiusChanged
@@ -15043,7 +15059,7 @@ module QtQuick.Pdf
 		method copyToClipboard
 	type QtQuick.Pdf.PdfBookmarkModel PdfBookmarkModel
 		prototype QtQml.QtObject named
-		prop document QtQml.QtObject named pointer
+		prop document QtQuick.Pdf.PdfDocument named pointer
 		signal documentChanged
 	type QtQuick.Pdf.PdfDocument PdfDocument
 		prototype QtQml.QtObject named
@@ -15105,7 +15121,7 @@ module QtQuick.Pdf
 		signal contextMenuRequested link:var
 	type QtQuick.Pdf.PdfLinkModel PdfLinkModel
 		prototype QtQml.QtObject named
-		prop document QtQml.QtObject named pointer
+		prop document QtQuick.Pdf.PdfDocument named pointer
 		prop page QtQml.int named
 		signal documentChanged
 		signal pageChanged
@@ -15146,7 +15162,7 @@ module QtQuick.Pdf
 		method turnedSize
 	type QtQuick.Pdf.PdfPageImage PdfPageImage
 		prototype QtQuick.Image named
-		prop document QtQml.QtObject named pointer
+		prop document QtQuick.Pdf.PdfDocument named pointer
 		signal documentChanged
 	type QtQuick.Pdf.PdfPageNavigator PdfPageNavigator
 		prototype QtQml.QtObject named
@@ -15246,7 +15262,7 @@ module QtQuick.Pdf
 		method searchForward
 	type QtQuick.Pdf.PdfSearchModel PdfSearchModel
 		prototype QtQml.QtObject named
-		prop document QtQml.QtObject named pointer
+		prop document QtQuick.Pdf.PdfDocument named pointer
 		prop searchString QtQml.string named
 		prop currentPage QtQml.int named
 		prop currentResult QtQml.int named
@@ -15267,7 +15283,7 @@ module QtQuick.Pdf
 		method boundingPolygonsOnPage
 	type QtQuick.Pdf.PdfSelection PdfSelection
 		prototype QtQuick.Item named
-		prop document QtQml.QtObject named pointer
+		prop document QtQuick.Pdf.PdfDocument named pointer
 		prop page QtQml.int named
 		prop renderScale QtQml.real named
 		prop from QtQml.point named
@@ -15378,8 +15394,8 @@ module QtQuick.Shapes
 		prop strokeStyle StrokeStyle
 		prop dashOffset QtQml.real named
 		prop dashPattern QtQml.var named list
-		prop fillGradient QtQml.QtObject named pointer reset
-		prop fillItem QtQml.QtObject named pointer
+		prop fillGradient QtQuick.Shapes.ShapeGradient named pointer reset
+		prop fillItem QtQuick.Item named pointer
 		prop fillTransform QtQml.var named
 		signal strokeColorChanged
 		signal strokeWidthChanged
@@ -16998,9 +17014,9 @@ module QtQuick.Templates
 		prototype QtQml.QtObject named
 		is uncreatable
 		enum Visibility Hidden=0 AutomaticVisibility=1 Windowed=2 Minimized=3 Maximized=4 FullScreen=5
-		prop activeFocusItem QtQml.QtObject named pointer readonly
+		prop activeFocusItem QtQuick.Item named pointer readonly
 		prop active QtQml.bool named readonly
-		prop window QtQml.QtObject named pointer readonly
+		prop window QtQuick.Window named pointer readonly
 		prop contentItem QtQuick.Item named pointer readonly
 		prop width QtQml.int named readonly
 		prop height QtQml.int named readonly
@@ -18577,7 +18593,7 @@ module QtQuick3D.Helpers
 		signal instancingTableChanged
 	type QtQuick3D.Helpers.LodManager LodManager
 		prototype QtQuick3D.Node named
-		prop camera QtQml.QtObject named pointer
+		prop camera QtQuick3D.Camera named pointer
 		prop distances QtQml.var named
 		prop fadeDistance QtQml.real named
 		signal cameraChanged
@@ -18585,7 +18601,7 @@ module QtQuick3D.Helpers
 		signal fadeDistanceChanged
 	type QtQuick3D.Helpers.LookAtNode LookAtNode
 		prototype QtQuick3D.Node named
-		prop target QtQml.QtObject named pointer
+		prop target QtQuick3D.Node named pointer
 		signal targetChanged
 	type QtQuick3D/Helpers/OrbitCameraController.qml OrbitCameraController
 		prototype QtQuick.Item named

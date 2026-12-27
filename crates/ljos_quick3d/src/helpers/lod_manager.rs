@@ -15,7 +15,7 @@ use crate::space;
 pub struct LodManager {
     #[ljos(base)]
     node: Node,
-    #[ljos(notify)]
+    #[ljos(notify, object = "Camera")]
     camera: Option<ObjectId>,
     /// Distances from the camera at which the next level takes over.
     #[ljos(notify)]
