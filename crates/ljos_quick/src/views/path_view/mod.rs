@@ -566,7 +566,7 @@ impl PathView {
 
     /// `itemAtIndex(index)`: the delegate of a row, `null` for a row that
     /// has none now.
-    #[ljos(invokable, name = "itemAtIndex", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAtIndex", object = "Item")]
     fn item_at_index(cx: &Cx, index: i32) -> Value {
         let (e, me) = (cx.engine, cx.this);
         usize::try_from(index)

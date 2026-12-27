@@ -140,7 +140,13 @@
 //!   `emit_pressed(cx, x, y)`. A parameter written `_` has no name: a
 //!   handler that does not declare its parameters is given the named ones
 //!   only, as Qt gives a handler only those its signal names;
-//! - `#[ljos(invokable)]` exposes a method to QML and JS;
+//! - `#[ljos(invokable)]` exposes a method to QML and JS.
+//!   `#[ljos(invokable, reads_only)]` says it only looks something up:
+//!   calling it once more changes nothing a program can tell. So it writes
+//!   no property, emits no signal, warns of nothing and calls no script.
+//!   Code compiled ahead of time then goes on with what the call gives,
+//!   where after any other native call it cannot know what was done. Such a
+//!   method takes `&self` or a `&Cx`;
 //! - `#[ljos(on_complete)]` marks the completion hook.
 //!
 //! Exposed methods take `&self`, `&mut self`, or a `cx: &Cx` first
@@ -349,6 +355,7 @@ fn is_ljos_attr(a: &Attribute) -> bool {
 #[cfg(test)]
 mod tests {
     use super::camel;
+    use super::ljos_impl::ljos_impl_parts;
 
     #[test]
     fn camel_case() {
@@ -357,5 +364,27 @@ mod tests {
         assert_eq!(camel("_private_thing"), "_privateThing");
         assert_eq!(camel("double__click"), "doubleClick");
         assert_eq!(camel("already"), "already");
+    }
+
+    #[test]
+    fn reads_only_is_for_an_invokable_that_changes_nothing() {
+        let refused = |item| {
+            let said = ljos_impl_parts(item).map(|_| ());
+            said.expect_err("refused").to_string()
+        };
+        let signal = refused(syn::parse_quote! {
+            impl T {
+                #[ljos(signal, reads_only)]
+                fn moved();
+            }
+        });
+        assert_eq!(signal, "only an invokable is `reads_only`");
+        let changes = refused(syn::parse_quote! {
+            impl T {
+                #[ljos(invokable, reads_only)]
+                fn count(&mut self) -> i32 { 1 }
+            }
+        });
+        assert_eq!(changes, "a `reads_only` method takes `&self` or a `&Cx`");
     }
 }

@@ -198,7 +198,7 @@ fn index_arg(v: &Value) -> Option<i64> {
 
 #[ljos_impl]
 impl Container {
-    #[ljos(invokable, name = "itemAt", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         index_arg(&index)
             .and_then(|i| usize::try_from(i).ok())

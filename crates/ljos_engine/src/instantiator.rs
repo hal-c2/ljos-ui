@@ -101,7 +101,7 @@ impl Instantiator {
 
     /// The object for row `index`; `null` when there is none. A binding
     /// that calls it runs again when the Instantiator's objects change.
-    #[ljos(invokable, name = "objectAt")]
+    #[ljos(invokable, reads_only, name = "objectAt")]
     fn object_at(cx: &Cx, index: Value) -> Value {
         let Ok(Some(delegates)) = cx.with::<Instantiator, _>(|i| i.delegates.clone()) else {
             return Value::Null;

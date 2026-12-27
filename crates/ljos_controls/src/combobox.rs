@@ -319,7 +319,7 @@ impl ComboBox {
     }
 
     /// The row whose value is `value`; -1 when none has it.
-    #[ljos(invokable, name = "indexOfValue")]
+    #[ljos(invokable, reads_only, name = "indexOfValue")]
     fn index_of_value(cx: &Cx, value: Value) -> Value {
         depend_on_rows(cx.engine, cx.this);
         Value::Int(index_of_value(cx.engine, cx.this, &value))
@@ -337,7 +337,7 @@ impl ComboBox {
         }
     }
 
-    #[ljos(invokable, name = "textAt")]
+    #[ljos(invokable, reads_only, name = "textAt")]
     fn text_at(cx: &Cx, index: Value) -> Value {
         let (e, combo) = (cx.engine, cx.this);
         depend_on_rows(e, combo);
@@ -345,7 +345,7 @@ impl ComboBox {
         Value::String(text)
     }
 
-    #[ljos(invokable, name = "valueAt")]
+    #[ljos(invokable, reads_only, name = "valueAt")]
     fn value_at(cx: &Cx, index: Value) -> Value {
         let (e, combo) = (cx.engine, cx.this);
         depend_on_rows(e, combo);

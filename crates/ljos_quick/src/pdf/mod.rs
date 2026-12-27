@@ -272,7 +272,7 @@ impl PdfDocument {
     #[ljos(signal)]
     fn password_required();
 
-    #[ljos(invokable, name = "pagePointSize")]
+    #[ljos(invokable, reads_only, name = "pagePointSize")]
     fn page_point_size(cx: &Cx, page: i32) -> Value {
         // A binding asking this asks again once the document is open, which
         // happens when the document's creation is complete: after it.

@@ -79,8 +79,15 @@ The rest is in `git log`.
   error.
 - Code compiled ahead of time no longer throws where it has no operation for
   what a call gave it: the script does it, so a release build gives the
-  value a debug build does. A function or a handler that uses what a native
-  method, or a function that was not compiled, gives now runs as a script.
+  value a debug build does. An expression that uses what a function that was
+  not compiled gives, or a native method that may change something, now runs
+  as a script. A binding could call such a method twice.
+- A native method called by code compiled ahead of time is given the fields of
+  an object literal: `component.createObject(parent, { n: 5 })`,
+  `Loader.setSource` and `StackView.replace` ignored them.
+- `#[ljos(invokable, reads_only)]` says a native method only looks something
+  up. Code compiled ahead of time that uses what it gives stays compiled.
+  `MethodDecl` and `MethodInfo` have the field `reads_only`.
 - In a QtTest file, `wait`, `tryCompare`, `tryVerify`, `SignalSpy.wait` and a
   case's `when` give a `Worker` or `WorkerScript` the time it needs, up to as
   long as the wait is. They passed no real time at all, so an answer was seen

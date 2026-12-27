@@ -1013,7 +1013,7 @@ impl ListModel {
     }
 
     /// The row at `index` as a live object; `undefined` out of range.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn get(cx: &Cx, index: Value) -> Value {
         let Some(state) = ListState::of(cx.engine, cx.this) else {
             return Value::Undefined;

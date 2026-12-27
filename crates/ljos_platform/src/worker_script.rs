@@ -620,15 +620,10 @@ fn copy_in(e: &Engine, kind: Kind, message: &Value) -> Result<WorkerValue, Strin
 }
 
 /// `v` copied for the worker, the first refusal kept in `failed`. A
-/// script's value inside the host's (a record a script put in a
-/// `list<var>`) is copied as a script's value is for a `Worker`, whose
-/// module is typed to read it; `WorkerScript` is given qml6's
-/// `undefined`.
+/// script's value inside the host's is copied as it is on its own, but
+/// for one in a list a `WorkerScript` is sent ([`host_list`]).
 fn copy_value(e: &Engine, kind: Kind, v: &Value, failed: &mut Option<String>) -> WorkerValue {
-    let mut script = |inner: &Value| match kind {
-        Kind::Typed => copy_value(e, kind, inner, failed),
-        Kind::Script => WorkerValue::Undefined,
-    };
+    let mut script = |inner: &Value| copy_value(e, kind, inner, failed);
     if !matches!(v, Value::Js(_)) {
         return value_with(v, kind, &mut script);
     }
@@ -650,7 +645,8 @@ fn copy_value(e: &Engine, kind: Kind, v: &Value, failed: &mut Option<String>) ->
 /// A `list<>` property (an item's `children` too) as qml6 gives it to a
 /// worker, sent whole or inside a value: not an array but an object of its
 /// indices, with a `length` when it holds objects (measured with qml6
-/// 6.11.2). Its objects are `undefined`.
+/// 6.11.2). Its objects are `undefined`, and so is a script's value in it
+/// (a record a script put in a `list<var>`).
 ///
 /// DECISION: Ljós's `Worker` is given an array. Its checker types a
 /// `list<T>` as a readonly array, and a module written to that type would
@@ -658,17 +654,18 @@ fn copy_value(e: &Engine, kind: Kind, v: &Value, failed: &mut Option<String>) ->
 /// `WorkerScript` keeps qml6's shape for the scripts written to it.
 fn host_list(items: &[Value], kind: Kind, script: &mut Script<'_>) -> WorkerValue {
     if kind == Kind::Typed {
-        return WorkerValue::Array(
-            items
-                .iter()
-                .map(|item| value_with(item, kind, script))
-                .collect(),
-        );
+        return array(items, kind, script);
     }
     let mut fields: Vec<(String, WorkerValue)> = items
         .iter()
         .enumerate()
-        .map(|(i, item)| (i.to_string(), value_with(item, kind, script)))
+        .map(|(i, item)| {
+            let item = match item {
+                Value::Js(_) => WorkerValue::Undefined,
+                item => value_with(item, kind, script),
+            };
+            (i.to_string(), item)
+        })
         .collect();
     // DECISION: the list's entries tell what it holds, for no type comes
     // with it: an empty list is a list of values, `{}`, where qml6 gives
@@ -680,6 +677,25 @@ fn host_list(items: &[Value], kind: Kind, script: &mut Script<'_>) -> WorkerValu
         fields.push(("length".to_owned(), WorkerValue::Number(items.len() as f64)));
     }
     WorkerValue::Object(fields)
+}
+
+fn array(items: &[Value], kind: Kind, script: &mut Script<'_>) -> WorkerValue {
+    let items = items.iter().map(|item| in_record(item, kind, script));
+    WorkerValue::Array(items.collect())
+}
+
+/// What a record holds, which is what code compiled ahead of time sends
+/// for `{ … }`.
+///
+/// DECISION: a list in it is an array, as `[…]` written there is to a
+/// script. Compiled code hands a `list<>` property over as the same list,
+/// so in `{ kept: root.numbers }` a `WorkerScript` is given an array too,
+/// where a script's own object gives it qml6's object of indices.
+fn in_record(v: &Value, kind: Kind, script: &mut Script<'_>) -> WorkerValue {
+    match v {
+        Value::List(items) => array(items, kind, script),
+        v => value_with(v, kind, script),
+    }
 }
 
 /// What a script's value inside a host value is copied as.
@@ -738,7 +754,7 @@ fn value_with(v: &Value, kind: Kind, script: &mut Script<'_>) -> WorkerValue {
         Value::Map(fields) => WorkerValue::Object(
             fields
                 .iter()
-                .map(|(k, v)| (k.to_string(), value_with(v, kind, script)))
+                .map(|(k, v)| (k.to_string(), in_record(v, kind, script)))
                 .collect(),
         ),
         Value::Js(_) => script(v),
@@ -1129,5 +1145,21 @@ mod tests {
         let inside = Value::map([("items", list)]);
         let record = WorkerValue::Object(vec![("items".to_owned(), array)]);
         assert_eq!(worker_value_of(&inside, Kind::Typed), record);
+    }
+
+    #[test]
+    fn a_list_in_a_record_is_an_array_to_either_worker() {
+        let list = Value::list(vec![Value::Int(3)]);
+        let deep = Value::list(vec![Value::map([("of", list.clone())]), list]);
+        let array = WorkerValue::Array(vec![WorkerValue::Number(3.0)]);
+        let of = WorkerValue::Object(vec![("of".to_owned(), array.clone())]);
+        let want = WorkerValue::Object(vec![(
+            "deep".to_owned(),
+            WorkerValue::Array(vec![of, array]),
+        )]);
+        let sent = Value::map([("deep", deep)]);
+        for kind in [Kind::Script, Kind::Typed] {
+            assert_eq!(worker_value_of(&sent, kind), want);
+        }
     }
 }

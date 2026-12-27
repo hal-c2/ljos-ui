@@ -629,7 +629,7 @@ impl Slider {
     }
 
     /// `valueAt(position)`: the value at a share of the track.
-    #[ljos(invokable, name = "valueAt")]
+    #[ljos(invokable, reads_only, name = "valueAt")]
     fn value_at(cx: &Cx, position: f64) -> f64 {
         stepped_value_at(cx.engine, cx.this, SLIDER_TRACK, position)
     }
@@ -705,7 +705,7 @@ impl RangeSlider {
         put(e, obj, knobs[1].value, Value::Real(b));
     }
 
-    #[ljos(invokable, name = "valueAt")]
+    #[ljos(invokable, reads_only, name = "valueAt")]
     fn value_at(cx: &Cx, position: f64) -> f64 {
         stepped_value_at(cx.engine, cx.this, RANGE_TRACK, position)
     }

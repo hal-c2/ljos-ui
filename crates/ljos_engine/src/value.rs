@@ -1488,6 +1488,23 @@ impl Value {
             .map(|(_, v)| v)
     }
 
+    /// A record's fields under the names the engine's readers of a JS
+    /// object give; none for any other value.
+    pub(crate) fn record_entries(&self) -> Vec<(String, Value)> {
+        let fields = self.as_map().unwrap_or_default();
+        (fields.iter())
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect()
+    }
+
+    /// The field `key` of a record that is something: a script cannot tell
+    /// one that is `undefined` from one it does not have either.
+    pub(crate) fn record_member(&self, key: &str) -> Option<Value> {
+        self.get(key)
+            .filter(|v| !matches!(v, Value::Undefined))
+            .cloned()
+    }
+
     /// `null` or `undefined`.
     pub fn is_nullish(&self) -> bool {
         matches!(self, Value::Undefined | Value::Null)

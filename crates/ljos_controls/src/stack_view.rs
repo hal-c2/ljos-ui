@@ -390,8 +390,8 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
                     .push(Entry::new(Source::Url(url), Vec::new(), Initial::Native));
             }
             // The properties of the page that is not there.
-            Value::Js(_) if after_left_out => {}
-            Value::Js(_) => {
+            Value::Js(_) | Value::Map(_) if after_left_out => {}
+            Value::Js(_) | Value::Map(_) => {
                 if let Some(last) = out.pages.last_mut().filter(|p| p.props.is_empty()) {
                     last.props = e.js_initial_values(&v);
                     // Taken now: the page may be made later, when no

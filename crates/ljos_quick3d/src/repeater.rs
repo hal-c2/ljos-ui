@@ -149,7 +149,7 @@ impl Repeater3D {
     fn object_removed(index: i32, object: Option<ObjectId>);
 
     /// The node for row `index`; `null` when there is none.
-    #[ljos(invokable, name = "objectAt")]
+    #[ljos(invokable, reads_only, name = "objectAt")]
     fn object_at(&self, index: Value) -> Value {
         let at = index.as_number().filter(|n| *n >= 0.0).map(|n| n as usize);
         match (at, &self.delegates) {

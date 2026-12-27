@@ -828,7 +828,7 @@ impl TableView {
 
     /// `itemAtCell(cell)` or `itemAtCell(column, row)`: the delegate of a
     /// cell in sight, `null` for any other.
-    #[ljos(invokable, name = "itemAtCell", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAtCell", object = "Item")]
     fn item_at_cell(cx: &Cx, cell: Value, row: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let (column, row) = if row.is_nullish() {
@@ -857,7 +857,7 @@ impl TableView {
 
     /// `cellAtPosition(point)` or `cellAtPosition(x, y)`: the cell under
     /// a point of the view; `(-1, -1)` for none.
-    #[ljos(invokable, name = "cellAtPosition")]
+    #[ljos(invokable, reads_only, name = "cellAtPosition")]
     fn cell_at_position(cx: &Cx, at: Value, y: Value) -> Value {
         let (e, me) = (cx.engine, cx.this);
         let (x, y) = match (e.plain(&at), y.is_nullish()) {
@@ -936,13 +936,13 @@ impl TableView {
     }
 
     /// `isRowLoaded(row)`: whether the row has its delegates now.
-    #[ljos(invokable, name = "isRowLoaded")]
+    #[ljos(invokable, reads_only, name = "isRowLoaded")]
     fn is_row_loaded(cx: &Cx, row: i32) -> bool {
         let (e, me) = (cx.engine, cx.this);
         !delegate_at(e, me, i64::from(row), 0).is_nullish()
     }
 
-    #[ljos(invokable, name = "isColumnLoaded")]
+    #[ljos(invokable, reads_only, name = "isColumnLoaded")]
     fn is_column_loaded(cx: &Cx, column: i32) -> bool {
         let (e, me) = (cx.engine, cx.this);
         let Some(st) = state_of(e, me) else {
@@ -957,7 +957,7 @@ impl TableView {
 
     /// `columnWidth(column)`: as laid out; -1 for a column that is not
     /// loaded.
-    #[ljos(invokable, name = "columnWidth")]
+    #[ljos(invokable, reads_only, name = "columnWidth")]
     fn column_width(cx: &Cx, column: i32) -> f64 {
         if !Self::is_column_loaded(cx, column) {
             return -1.0;
@@ -971,7 +971,7 @@ impl TableView {
     }
 
     /// `rowHeight(row)`: as laid out; -1 for a row that is not loaded.
-    #[ljos(invokable, name = "rowHeight")]
+    #[ljos(invokable, reads_only, name = "rowHeight")]
     fn row_height(cx: &Cx, row: i32) -> f64 {
         let (e, me) = (cx.engine, cx.this);
         if !Self::is_row_loaded(cx, row) {
@@ -1001,7 +1001,7 @@ impl TableView {
     }
 
     /// `explicitColumnWidth(column)`: as set; -1 for none.
-    #[ljos(invokable, name = "explicitColumnWidth")]
+    #[ljos(invokable, reads_only, name = "explicitColumnWidth")]
     fn explicit_column_width(cx: &Cx, column: i32) -> f64 {
         usize::try_from(column).map_or(-1.0, |c| {
             resize::explicit(cx.engine, cx.this, resize::COLUMNS, c)
@@ -1009,7 +1009,7 @@ impl TableView {
     }
 
     /// `explicitRowHeight(row)`: as set; -1 for none.
-    #[ljos(invokable, name = "explicitRowHeight")]
+    #[ljos(invokable, reads_only, name = "explicitRowHeight")]
     fn explicit_row_height(cx: &Cx, row: i32) -> f64 {
         usize::try_from(row).map_or(-1.0, |r| {
             resize::explicit(cx.engine, cx.this, resize::ROWS, r)
@@ -1030,7 +1030,7 @@ impl TableView {
 
     /// `implicitColumnWidth(column)`: the widest of its delegates; -1 for
     /// a column that is not loaded.
-    #[ljos(invokable, name = "implicitColumnWidth")]
+    #[ljos(invokable, reads_only, name = "implicitColumnWidth")]
     fn implicit_column_width(cx: &Cx, column: i32) -> f64 {
         usize::try_from(column).map_or(-1.0, |c| {
             resize::implicit(cx.engine, cx.this, resize::COLUMNS, c)
@@ -1039,7 +1039,7 @@ impl TableView {
 
     /// `implicitRowHeight(row)`: the tallest of its delegates; -1 for a
     /// row that is not loaded.
-    #[ljos(invokable, name = "implicitRowHeight")]
+    #[ljos(invokable, reads_only, name = "implicitRowHeight")]
     fn implicit_row_height(cx: &Cx, row: i32) -> f64 {
         usize::try_from(row).map_or(-1.0, |r| {
             resize::implicit(cx.engine, cx.this, resize::ROWS, r)
@@ -1143,14 +1143,14 @@ fn settle(e: &Engine, st: &TableState) {
 impl TreeView {
     /// `depth(row)`: how far below the root the row is; -1 for a row the
     /// view does not have.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn depth(cx: &Cx, row: i32) -> i32 {
         let st = state_of(cx.engine, cx.this);
         st.and_then(|st| st.cells.line(usize::try_from(row).ok()?))
             .map_or(-1, |l| l.depth as i32)
     }
 
-    #[ljos(invokable, name = "isExpanded")]
+    #[ljos(invokable, reads_only, name = "isExpanded")]
     fn is_expanded(cx: &Cx, row: i32) -> bool {
         path_at(cx.engine, cx.this, row).is_some_and(|(st, path, _)| st.cells.is_expanded(&path))
     }

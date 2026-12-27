@@ -798,7 +798,7 @@ impl Item {
 
     /// `mapToItem(item, x, y[, width, height])`: a point or rectangle in
     /// this item's coordinates, in `item`'s (the scene's when `item` is null).
-    #[ljos(invokable, name = "mapToItem")]
+    #[ljos(invokable, reads_only, name = "mapToItem")]
     fn map_to_item(
         cx: &Cx,
         item: Option<ObjectId>,
@@ -812,7 +812,7 @@ impl Item {
 
     /// `mapFromItem(item, x, y[, width, height])`: a point or rectangle in
     /// `item`'s coordinates (the scene's when null), in this item's.
-    #[ljos(invokable, name = "mapFromItem")]
+    #[ljos(invokable, reads_only, name = "mapFromItem")]
     fn map_from_item(
         cx: &Cx,
         item: Option<ObjectId>,

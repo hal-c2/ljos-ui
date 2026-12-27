@@ -1785,11 +1785,13 @@ impl Engine {
     }
 }
 
-/// The values only the JS host makes ([`Value::Js`]): without the `js`
-/// feature `js.rs`'s stand-in answers these as for any other value.
+/// What is written `{ … }`: a script hands it over as its own value
+/// ([`Value::Js`]), code compiled ahead of time as a record
+/// ([`Value::Map`]), and both have the same fields to whoever is handed
+/// one. Without the `js` feature `js_absent.rs` answers these for records.
 #[cfg(feature = "js")]
 impl Engine {
-    /// The entries of a JS object; none for any other value.
+    /// The entries of a JS object or a record; none for any other value.
     pub fn js_object_entries(&self, v: &Value) -> Vec<(String, Value)> {
         self.entries_as(v, |s, v| self.js_to_value(s, v, &crate::TypeTag::Var))
     }
@@ -1807,7 +1809,7 @@ impl Engine {
         read: impl Fn(&Scope<'_>, JsValue) -> Value,
     ) -> Vec<(String, Value)> {
         let Value::Js(h) = v else {
-            return Vec::new();
+            return v.record_entries();
         };
         let r = h.0.clone();
         self.run_js("properties", |s| {
@@ -1817,12 +1819,12 @@ impl Engine {
         .unwrap_or_default()
     }
 
-    /// One member of a JS object (`source` of a regular expression);
-    /// `None` for a value that is not a JS object and for a member it
-    /// does not have.
+    /// One member of a JS object (`source` of a regular expression) or a
+    /// record; `None` for any other value and for a member it does not
+    /// have.
     pub fn js_member(&self, v: &Value, key: &str) -> Option<Value> {
         let Value::Js(h) = v else {
-            return None;
+            return v.record_member(key);
         };
         let r = h.0.clone();
         let out = self.run_js("member", |s| {
@@ -1832,11 +1834,11 @@ impl Engine {
         (!matches!(out, Value::Undefined)).then_some(out)
     }
 
-    /// The own field `key` of a plain JS object; `undefined` for one it
-    /// only inherits, and for any other value.
+    /// The own field `key` of a plain JS object or a record; `undefined`
+    /// for one it only inherits, and for any other value.
     pub(crate) fn js_own_member(&self, v: &Value, key: &str) -> Value {
         let Value::Js(h) = v else {
-            return Value::Undefined;
+            return v.record_member(key).unwrap_or_default();
         };
         let r = h.0.clone();
         self.run_js("member", |s| {

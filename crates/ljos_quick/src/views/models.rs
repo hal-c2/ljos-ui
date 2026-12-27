@@ -243,7 +243,7 @@ impl ObjectModel {
     }
 
     /// `get(index)`: the item of a row; `null` when there is no such row.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn get(cx: &Cx, index: Value) -> Value {
         let rows = object_model_rows(cx.engine, cx.this);
         whole(&index)

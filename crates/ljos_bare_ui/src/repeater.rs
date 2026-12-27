@@ -224,7 +224,7 @@ impl Repeater {
 
     /// The item for row `index`; `null` when there is none. A binding
     /// that calls it runs again when the Repeater's items change.
-    #[ljos(invokable, name = "itemAt", object = "Item")]
+    #[ljos(invokable, reads_only, name = "itemAt", object = "Item")]
     fn item_at(cx: &Cx, index: Value) -> Value {
         let Ok(Some(delegates)) = cx.with::<Repeater, _>(|r| r.delegates.clone()) else {
             return Value::Null;

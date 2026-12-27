@@ -163,24 +163,24 @@ impl Engine {
         None
     }
 
-    /// None: only a JS object has entries.
-    pub fn js_object_entries(&self, _v: &Value) -> Vec<(String, Value)> {
-        Vec::new()
+    /// The entries of a record: there is no JS object to have any.
+    pub fn js_object_entries(&self, v: &Value) -> Vec<(String, Value)> {
+        v.record_entries()
     }
 
-    /// None: only a JS object has entries.
-    pub fn js_initial_values(&self, _v: &Value) -> Vec<(String, Value)> {
-        Vec::new()
+    /// As [`Engine::js_object_entries`].
+    pub fn js_initial_values(&self, v: &Value) -> Vec<(String, Value)> {
+        v.record_entries()
     }
 
-    /// `None`: only a JS object has members.
-    pub fn js_member(&self, _v: &Value, _key: &str) -> Option<Value> {
-        None
+    /// One member of a record: there is no JS object to have any.
+    pub fn js_member(&self, v: &Value, key: &str) -> Option<Value> {
+        v.record_member(key)
     }
 
-    /// `undefined`: only a JS object has members.
-    pub(crate) fn js_own_member(&self, _v: &Value, _key: &str) -> Value {
-        Value::Undefined
+    /// The field `key` of a record; `undefined` for any other value.
+    pub(crate) fn js_own_member(&self, v: &Value, key: &str) -> Value {
+        v.record_member(key).unwrap_or_default()
     }
 
     /// `None`: only a JS value is a Date.

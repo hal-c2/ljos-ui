@@ -318,7 +318,7 @@ impl FolderListModel {
 
     /// The value of `role` (`"fileName"`) in row `index`; `undefined`
     /// for a row or role there is not.
-    #[ljos(invokable)]
+    #[ljos(invokable, reads_only)]
     fn get(&self, index: Value, role: Value) -> Value {
         let Some(i) = row_index(&index) else {
             return Value::Undefined;
@@ -331,7 +331,7 @@ impl FolderListModel {
     }
 
     /// The row of the file at `url`, or -1.
-    #[ljos(invokable, name = "indexOf")]
+    #[ljos(invokable, reads_only, name = "indexOf")]
     fn index_of(&self, url: Value) -> i32 {
         let url = url.to_js_string();
         self.shared
@@ -343,7 +343,7 @@ impl FolderListModel {
     }
 
     /// Whether row `index` is a folder.
-    #[ljos(invokable, name = "isFolder")]
+    #[ljos(invokable, reads_only, name = "isFolder")]
     fn is_folder(&self, index: Value) -> bool {
         row_index(&index)
             .and_then(|i| self.shared.borrow().rows.get(i).map(|r| r.is_dir))

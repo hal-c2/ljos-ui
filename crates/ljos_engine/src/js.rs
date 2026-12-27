@@ -1409,8 +1409,10 @@ impl HostObjects for EngineHost {
         faults.thrown_message.take();
         faults.propagate.set(true);
         // To the cross-check of compiled code a native method's call is
-        // one effect, whatever it does inside; a function's are its own.
-        let nested = if native && engine.aot_spying() {
+        // one effect, whatever it does inside; a function's are its own,
+        // and one that only reads has none.
+        let nested = if native && engine.aot_spying() && !info.is_some_and(|m| m.only_reads(&vals))
+        {
             engine.aot_spy_call(id, MethodIndex(method), &vals);
             engine.aot_nested()
         } else {

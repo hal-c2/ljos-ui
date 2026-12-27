@@ -37,11 +37,12 @@
 //! change, so it has no operation left to meet that is the script's: it
 //! runs for real whatever it read.
 //!
-//! So is a binding that needs what a native method gives before it has made
-//! anything: it is run for real without having got to its end, since most
-//! such methods only look something up. Where that run meets what is the
-//! script's ([`Stop::Stuck`]), the script evaluates the binding whole and
-//! calls the method again.
+//! What a native method gives is known without a run for real where the
+//! method only looks something up (`MethodInfo::reads_only`): the run ahead
+//! calls it, as it reads a property. Any other may have done something by
+//! the time the code meets what is the script's, and an evaluation by the
+//! script would do it again: code that needs what such a method gives is the
+//! script's from the start, a binding's as any other.
 //!
 //! # The cross-check
 //!
@@ -1244,8 +1245,6 @@ impl Engine {
         }
         let b = inst.file.ir.expr(expr);
         let handler = b.kind == BindingKind::Handler;
-        // Run again, a binding gives what it gave: that is what one is.
-        let again = b.kind == BindingKind::Property && !self.without_js();
         if st.calls.get() >= MAX_CALLS {
             // QuickJS guards its own stack, deeper than this one goes.
             if !self.without_js() {
@@ -1316,9 +1315,8 @@ impl Engine {
                 // throws makes what it made before it threw, as a script
                 // does, and throws again.
                 Ok(_) | Err(Stop::Inconclusive | Stop::Thrown) => for_real(),
-                // One that is known to have an effect would make it twice,
-                // were the real run to stop.
-                Err(Stop::Unknown) if again && !held || self.without_js() => for_real(),
+                // Without a script to give it to, it goes as far as it can.
+                Err(Stop::Unknown) if self.without_js() => for_real(),
                 // A write it held fired no handler and moved no binding, so
                 // what it read after it may never change while it waits:
                 // the real run, with them made, is the one to cut off.
@@ -1331,10 +1329,6 @@ impl Engine {
                     Some(Some(if handler { Value::Undefined } else { v }))
                 }
                 Err(Stop::Fallback | Stop::Inconclusive | Stop::Unknown) => {
-                    st.count(|s| s.fallbacks += 1);
-                    None
-                }
-                Err(Stop::Stuck) if again => {
                     st.count(|s| s.fallbacks += 1);
                     None
                 }
