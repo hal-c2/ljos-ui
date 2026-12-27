@@ -28,8 +28,8 @@ use ljos_engine::{
 use ljos_quick::focus::FocusReason;
 use ljos_quick::keys::key;
 use ljos_quick::{
-    Item, ItemView, KeyEvent, ObjectModel, Repeater, follows_implicit_size, is_item,
-    object_model_changed, object_model_rows, scene_transform, set_parent_item,
+    Item, ItemView, KeyEvent, Repeater, follows_implicit_size, is_item, object_model_changed,
+    object_model_rows, scene_transform, set_parent_item,
 };
 use ljos_render::kurbo;
 

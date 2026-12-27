@@ -845,9 +845,13 @@ fn sync(e: &Engine, me: ObjectId, what: Change) -> Result<(), EngineError> {
         // view saw arrive before it: a repeater's items come one by one,
         // after the view has laid out its first. Where one moves or leaves,
         // both follow the item that is current: a view whose index nobody
-        // bound does so by itself.
-        let follows = matches!(what, Change::Moved(_) | Change::Removed(_));
-        if let Some(view) = view.filter(|_| !follows) {
+        // bound does so by itself, and one bound to the container's hears
+        // of it from there, once.
+        let follows = |view| {
+            matches!(what, Change::Moved(_) | Change::Removed(_))
+                && !e.is_bound(view, ItemView::CURRENT_INDEX.index)
+        };
+        if let Some(view) = view.filter(|v| !follows(*v)) {
             ljos_quick::view_keep_current(e, view);
         }
         if let Some((view, held)) = view.zip(held) {

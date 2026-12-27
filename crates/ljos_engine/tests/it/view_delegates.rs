@@ -683,6 +683,36 @@ Item {
 }
 
 #[test]
+fn rows_that_follow_a_list_come_to_an_empty_model_together() {
+    let h = engine();
+    let root = h.load(
+        r#"import QtQuick
+Item {
+  QtObject { objectName: "a" }
+  QtObject { objectName: "b" }
+  QtObject { objectName: "c" }
+}
+"#,
+    );
+    let e = &h.engine;
+    let [a, b, c] = ["a", "b", "c"].map(|name| h.find(root, name));
+    let rows = ObjectRows::default();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let log = told.clone();
+    rows.subscribe(Rc::new(move |_: &Engine, change: &ModelChange| {
+        if let ModelChange::RowsInserted { first, count } = change {
+            log.borrow_mut().push((*first, *count));
+        }
+    }));
+    for want in [vec![a, b], vec![c, a, b], vec![], vec![b, c, b]] {
+        let change = rows.difference(want.iter().copied()).expect("they differ");
+        rows.follow(e, &change);
+        assert_eq!(rows.objects(), want);
+    }
+    assert_eq!(*told.borrow(), [(0, 2), (0, 1), (0, 3)]);
+}
+
+#[test]
 fn a_model_that_brings_its_delegate_is_told_of_each_one() {
     let h = engine();
     let root = h.load(
