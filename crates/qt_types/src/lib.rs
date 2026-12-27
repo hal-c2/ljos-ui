@@ -83,6 +83,7 @@
 //!         is singleton uncreatable value namespace parser
 //!         is unsealed                   what it inherits is not `final` here
 //!         is template                   as a type, it is the one it inherits
+//!         is plain                      an object here, a value in Qt
 //!         enum TransformOrigin TopLeft Top ...        `flags` when the keys combine
 //!         prop anchors QQuickAnchors readonly pointer   also `list`, `required`, `reset`, `script`, `final`
 //!         signal clicked mouse:QQuickMouseEvent   the arguments by name, `_` for one
@@ -485,6 +486,9 @@ pub struct Type {
     pub is_creatable: bool,
     /// Copied, not referred to: `color`, `font`, `point`.
     pub is_value: bool,
+    /// Ljós's own type of a group that is a value in Qt (`is plain`): a
+    /// button's `icon`, which the runtime keeps as an object.
+    pub is_plain: bool,
     /// Qt reads the object's body itself, so anything may be in it:
     /// `ListElement`, `Connections`, `PropertyChanges`.
     pub has_custom_parser: bool,
@@ -1416,6 +1420,10 @@ fn read(qt: &'static str, own: &'static str) -> Table {
                                 ty.unseals_base = true;
                                 continue;
                             }
+                            if flag == "plain" {
+                                ty.is_plain = true;
+                                continue;
+                            }
                             if flag == "template" {
                                 ty.is_template = true;
                                 continue;
@@ -1849,6 +1857,7 @@ fn new_type(class: &'static str, name: &'static str, is_own: bool, module: &'sta
         // What has a QML name is exported; `is` takes the rest back.
         is_creatable: !name.is_empty(),
         is_value: false,
+        is_plain: false,
         has_custom_parser: false,
         unseals_base: false,
         is_template: false,

@@ -43,6 +43,9 @@ pub enum Lack<T> {
     /// gives a member to any of them. `of` is the type of the runtime whose
     /// property holds it; None where a file declares that.
     Any { of: Option<T>, type_name: String },
+    /// What is before it is a value with members inside another value
+    /// (`icon.color.b`): a file writes that one whole.
+    Nested,
     /// What is before it is a type that attaches nothing to another object
     /// (`RowLayout.fillWidth`), nor the `signal` a handler of the name would
     /// handle. `instead` is the path of the same name that a type it is
@@ -156,6 +159,10 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
                 Lookup::Found(_) | Lookup::Undecided => return None,
             }
             let step = self.step(&at, name, 0)?;
+            let in_a_value = step.is_value
+                && self
+                    .base(&at)
+                    .is_some_and(|of| self.types.oracle.is_value_in_qt(of));
             let Some(to) = step.to else {
                 let end = step.end?;
                 return (step.is_list || has_no_members(&end)).then(|| Missing {
@@ -171,6 +178,14 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
                     },
                 });
             };
+            // Qt 6.11: a file writes a member of a value, and never one of a
+            // value in that (`icon.color.b`); a script does.
+            if in_a_value {
+                return Some(Missing {
+                    at: i + 1,
+                    lack: Lack::Nested,
+                });
+            }
             at = to;
         }
         None

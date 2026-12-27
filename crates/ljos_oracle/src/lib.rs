@@ -56,6 +56,9 @@ struct NativeType {
     file: bool,
     /// A file may make one: it is not only a holder of enums.
     creatable: bool,
+    /// Scripts see a value and no `QObject` (`MetaObject::plain_object`),
+    /// which the dump does not say.
+    plain: bool,
     /// Inherited first; a later one of a name shadows an earlier.
     properties: Vec<NativeProperty>,
     signals: Vec<(String, Vec<String>)>,
@@ -100,6 +103,7 @@ impl NativeType {
             singleton,
             file: false,
             creatable: meta.create.is_some(),
+            plain: meta.plain_object,
             properties: meta
                 .properties
                 .iter()
@@ -647,6 +651,13 @@ impl TypeOracle for EngineOracle {
         match ty {
             EngineType::Qt(ty) => QtTypeOracle.is_value(ty),
             EngineType::Native(_) => false,
+        }
+    }
+
+    fn is_value_in_qt(&self, ty: EngineType) -> bool {
+        match ty {
+            EngineType::Qt(ty) => QtTypeOracle.is_value_in_qt(ty),
+            EngineType::Native(i) => self.native(i).plain,
         }
     }
 

@@ -1433,6 +1433,7 @@ fn a_path_is_followed_to_the_name_that_is_not_there() {
                     signal: Some(signal),
                 } => format!("{} has no signal {signal}", types.oracle.name(of)),
                 Lack::Any { type_name, .. } => format!("{type_name} has no members"),
+                Lack::Nested => format!("{} is in a value", path[at - 1]),
                 Lack::Attached {
                     of,
                     signal,

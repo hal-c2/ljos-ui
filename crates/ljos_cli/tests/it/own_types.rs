@@ -546,6 +546,9 @@ impl<'a, 'c> Module<'a, 'c> {
         if meta.unsealed_base {
             let _ = writeln!(out, "\t\tis unsealed");
         }
+        if meta.plain_object {
+            let _ = writeln!(out, "\t\tis plain");
+        }
         if engine.is_its_template(meta) {
             let _ = writeln!(out, "\t\tis template");
         }

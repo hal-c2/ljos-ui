@@ -49,6 +49,7 @@ Feature: What a file gives the members of a value
       | quaternion    | a member it does not have   | v.nope: 1                                          | non-existent property |
       | geoCoordinate | a member it does not have   | v.nope: 1                                          | non-existent property |
       | geoCircle     | a member it does not have   | v.nope: 1                                          | non-existent property |
+      | geoCircle     | a member of a value in it   | v.center.latitude: 1                               | Property assignment expected |
       | var           | a member                    | v.nope: 1                                          | non-existent property |
       | rect          | a member that is only read  | v.left: 1                                          | read-only property    |
       | color         | a member that is only read  | v.valid: true                                      | read-only property    |
@@ -107,6 +108,87 @@ Feature: What a file gives the members of a value
       | text for a number         | an id in a state     | Held { id: h } states: State { PropertyChanges { h.label.pixelSize: "x" } }   |
       | text for a number         | an id in a Binding   | Held { id: h } Binding { h.label.pixelSize: "x" }                             |
       | text for a number         | a type's own value   | Text { font.pixelSize: "x" }                                                  |
+
+  # hal-c2/ljos-ui#2167. A button's `icon` is a value, and so is its colour.
+  Scenario Outline: A file that gives a member to a value inside <what> does not load
+    Given the file "Iconed.qml":
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        property alias toIcon: held.icon
+        Button { id: held }
+      }
+      """
+    And the file "Bad.qml":
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item { <given> }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Loader { objectName: "loader"; source: "Bad.qml" }
+      """
+    Then the property "status" of "loader" is 3
+    And the log has a warning matching "Bad\.qml:3:.*Property assignment expected"
+
+    Examples:
+      | what                    | given                                                                    |
+      | an icon                 | Button { icon.color.b: 1 }                                               |
+      | an icon given whole     | Button { icon.color: "red"; icon.color.b: 1 }                            |
+      | an icon, a binding      | Button { icon.color.b: width }                                           |
+      | an icon's group         | Button { icon { color.b: 1 } }                                           |
+      | an icon, as a group     | Button { icon.color { b: 1 } }                                           |
+      | an action's icon        | Action { icon.color.b: 1 }                                               |
+      | an alias of an icon     | Iconed { toIcon.color.b: 1 }                                             |
+      | an icon, in a Binding   | Button { id: b } Binding { b.icon.color.b: 1 }                           |
+      | an icon, in a state     | Button { id: b } states: State { PropertyChanges { b.icon.color.b: 1 } } |
+      | a handler's point       | TapHandler { point.position.x: 1 }                                       |
+
+  # Qt 6.11.2 and 6.12.1 crash on these two.
+  @qt-diverges
+  Scenario Outline: A file that puts <what> on a member of a value inside a value does not load
+    Given the file "Bad.qml":
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Button { <given> }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Loader { objectName: "loader"; source: "Bad.qml" }
+      """
+    Then the property "status" of "loader" is 3
+    And the log has a warning matching "Bad\.qml:3:.*Property assignment expected"
+
+    Examples:
+      | what         | given                                              |
+      | an animation | NumberAnimation on icon.color.b { to: 1 }          |
+      | a Behavior   | Behavior on icon.color.b { NumberAnimation { } }   |
+
+  Scenario: A value an object or an alias holds is given its members
+    Given the file "Iconed.qml":
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        property alias toColor: held.icon.color
+        Button { id: held; icon.color: "#102030" }
+      }
+      """
+    And the QML:
+      """qml
+      import QtQuick
+      Item {
+        Rectangle { objectName: "edged"; border.color.b: 1 }
+        Iconed { objectName: "iconed"; toColor.b: 1 }
+      }
+      """
+    Then the property "border.color" of "edged" is "#0000ff"
+    And the property "toColor" of "iconed" is "#1020ff"
 
   Scenario Outline: A member is given <what>
     Given the QML:

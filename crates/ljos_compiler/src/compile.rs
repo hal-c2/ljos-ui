@@ -1402,6 +1402,13 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                     "Invalid grouped property access: `{of}` of `{written}` is a `{type_name}`, which has no members to give"
                 ),
             ),
+            Lack::Nested => (
+                Severity::Error,
+                Code::UnknownProperty,
+                format!(
+                    "Property assignment expected: `{of}` of `{written}` is a value inside another, which a file writes whole"
+                ),
+            ),
             Lack::Member { of: ty, signal } => {
                 let Some(severity) = self.missing_member(ty) else {
                     return;

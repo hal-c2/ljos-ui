@@ -5987,6 +5987,7 @@ module Ljos.Ui
 		flags WindowType Widget=0 Window=1 Dialog=3 Sheet=5 Drawer=7 Popup=9 Tool=11 ToolTip=13 SplashScreen=15 Desktop=17 Sub=18 Foreign=33 Cover=65 Mask=255 MSWindowsFixedSizeDialogHint=256 MSWindowsOwnDC=512 BypassWindowManagerHint=1024 X11BypassWindowManagerHint=1024 FramelessWindowHint=2048 TitleHint=4096 SystemMenuHint=8192 MinimizeButtonHint=16384 MaximizeButtonHint=32768 MinMaxButtonsHint=49152 ContextHelpButtonHint=65536 ShadeButtonHint=131072 StaysOnTopHint=262144 TransparentForInput=524288 OverridesSystemGestures=1048576 DoesNotAcceptFocus=2097152 MaximizeUsingFullscreenGeometryHint=4194304 ExpandedClientAreaHint=4194304 NoTitleBarBackgroundHint=8388608 CustomizeWindowHint=33554432 StaysOnBottomHint=67108864 CloseButtonHint=134217728 MacWindowToolBarButtonHint=268435456 BypassGraphicsProxyWidget=536870912 NoDropShadowWindowHint=1073741824 FullscreenButtonHint=-2147483648
 	type Ljos.Ui.HandlerPoint HandlerPoint
 		is uncreatable
+		is plain
 		prop position QtQml.point named readonly
 		prop scenePosition QtQml.point named readonly
 		prop pressPosition QtQml.point named readonly
@@ -10176,6 +10177,7 @@ module QtQuick
 		method setIgnored
 	type QtQuick.EasingCurve EasingCurve
 		is uncreatable
+		is plain
 		enum Type Linear=0 InQuad=1 OutQuad=2 InOutQuad=3 OutInQuad=4 InCubic=5 OutCubic=6 InOutCubic=7 OutInCubic=8 InQuart=9 OutQuart=10 InOutQuart=11 OutInQuart=12 InQuint=13 OutQuint=14 InOutQuint=15 OutInQuint=16 InSine=17 OutSine=18 InOutSine=19 OutInSine=20 InExpo=21 OutExpo=22 InOutExpo=23 OutInExpo=24 InCirc=25 OutCirc=26 InOutCirc=27 OutInCirc=28 InElastic=29 OutElastic=30 InOutElastic=31 OutInElastic=32 InBack=33 OutBack=34 InOutBack=35 OutInBack=36 InBounce=37 OutBounce=38 InOutBounce=39 OutInBounce=40 InCurve=41 OutCurve=42 SineCurve=43 CosineCurve=44 BezierSpline=45
 		prop type Type
 		prop amplitude QtQml.real named
@@ -10201,6 +10203,7 @@ module QtQuick
 		prop baseline QtQml.var named reset
 	type QtQuick.BehaviorTarget BehaviorTarget
 		is uncreatable
+		is plain
 		prop name QtQml.string named readonly
 		prop object QtQml.QtObject named pointer readonly
 		signal nameChanged
@@ -10272,6 +10275,7 @@ module QtQuick
 		method drop returns:int
 	type QtQuick.HandlerPoint HandlerPoint
 		is uncreatable
+		is plain
 		prop position QtQml.point named readonly
 		prop scenePosition QtQml.point named readonly
 		prop pressPosition QtQml.point named readonly
@@ -10868,6 +10872,7 @@ module QtQuick
 		prop isLast QtQml.bool named readonly
 	type QtQuick.SafeMargins SafeMargins
 		is uncreatable
+		is plain
 		prop left QtQml.real named readonly
 		prop top QtQml.real named readonly
 		prop right QtQml.real named readonly
@@ -10878,6 +10883,7 @@ module QtQuick
 		signal bottomChanged
 	type QtQuick.SafeAdditionalMargins SafeAdditionalMargins
 		is uncreatable
+		is plain
 		prop left QtQml.real named
 		prop top QtQml.real named
 		prop right QtQml.real named
@@ -13589,6 +13595,7 @@ module QtQuick.Controls.impl
 		signal defaultIconColorChanged
 	type QtQuick.Controls.impl.ButtonIcon ButtonIcon
 		is uncreatable
+		is plain
 		prop name QtQml.string named
 		prop source QtQml.url named
 		prop width QtQml.int named
@@ -16776,6 +16783,7 @@ module QtQuick.Templates
 		signal movableRowsChanged
 	type QtQuick.Templates.ButtonIcon ButtonIcon
 		is uncreatable
+		is plain
 		prop name QtQml.string named
 		prop source QtQml.url named
 		prop width QtQml.int named
@@ -17054,6 +17062,7 @@ module QtQuick.Timeline
 		signal pingPongChanged
 	type QtQuick.Timeline.EasingCurve EasingCurve
 		is uncreatable
+		is plain
 		enum Type Linear=0 InQuad=1 OutQuad=2 InOutQuad=3 OutInQuad=4 InCubic=5 OutCubic=6 InOutCubic=7 OutInCubic=8 InQuart=9 OutQuart=10 InOutQuart=11 OutInQuart=12 InQuint=13 OutQuint=14 InOutQuint=15 OutInQuint=16 InSine=17 OutSine=18 InOutSine=19 OutInSine=20 InExpo=21 OutExpo=22 InOutExpo=23 OutInExpo=24 InCirc=25 OutCirc=26 InOutCirc=27 OutInCirc=28 InElastic=29 OutElastic=30 InOutElastic=31 OutInElastic=32 InBack=33 OutBack=34 InOutBack=35 OutInBack=36 InBounce=37 OutBounce=38 InOutBounce=39 OutInBounce=40 InCurve=41 OutCurve=42 SineCurve=43 CosineCurve=44 BezierSpline=45
 		prop type Type
 		prop amplitude QtQml.real named

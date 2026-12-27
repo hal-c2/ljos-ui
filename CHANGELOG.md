@@ -289,7 +289,9 @@ The rest is in `git log`.
   member that is only read (`rect.left`), and any member of a read-only
   value (`childrenRect.width`). So is one that reaches a read-only property
   through aliases, and a value of another type given to what a type attaches,
-  however deep (`Drag.hotSpot.x`, `ScrollBar.vertical.size`). These were
+  however deep (`Drag.hotSpot.x`, `ScrollBar.vertical.size`), and a member
+  of a value inside another (`icon.color.b`), which only a script writes:
+  a file gives the inner value whole. These were
   warnings while the file ran, or nothing at all. In a build with Qt's type
   table, so is a member given through a name the object does not have
   (`current.text` where there is no `current`), as on Qt; without that table

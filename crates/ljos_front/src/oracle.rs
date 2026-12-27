@@ -337,6 +337,12 @@ pub trait TypeOracle {
     fn is_value(&self, _ty: Self::Type) -> bool {
         false
     }
+
+    /// Whether the type is one of values to Qt, though the runtime may keep
+    /// an object for one: a button's `icon`.
+    fn is_value_in_qt(&self, ty: Self::Type) -> bool {
+        self.is_value(ty)
+    }
 }
 
 /// The message for `name`, which is written as a type and is none of
@@ -760,6 +766,10 @@ impl TypeOracle for QtTypeOracle {
 
     fn is_value(&self, ty: QtType) -> bool {
         ty.0.is_value
+    }
+
+    fn is_value_in_qt(&self, ty: QtType) -> bool {
+        ty.0.is_value || ty.0.is_plain
     }
 }
 
