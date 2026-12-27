@@ -651,6 +651,19 @@ impl Frame<'_> {
         to.take(v, whole).ok_or_else(|| self.stop())
     }
 
+    /// `v` on its way to a `ty`, where an object is the value its members
+    /// make. After an effect this run held they are not known, as nothing
+    /// a run ahead reads is.
+    fn made_of_object(&self, v: Value, ty: &TypeTag) -> Result<Value, Stop> {
+        if !matches!(v, Value::Object(_)) || !ty.made_of_members() {
+            return Ok(v);
+        }
+        if self.asks_script() {
+            return Err(self.stop());
+        }
+        Ok(self.e.made_of_object(v, ty))
+    }
+
     /// The arguments of a call or an emit, as [`Frame::leaving`] has them.
     pub(super) fn handed_on<'v>(&self, args: &'v [Value]) -> Result<Cow<'v, [Value]>, Stop> {
         if !args.iter().any(holds_whole) {
@@ -668,6 +681,13 @@ impl Frame<'_> {
             // Most writes: what no text can come of in two ways.
             v if !holds_whole(&v) => v,
             v => self.leaving(self.e.sink_of(o.id, p.0), v)?,
+        };
+        let v = match v {
+            v @ Value::Object(_) => match self.e.fields_type(o.id, p.0) {
+                Some(ty) => self.made_of_object(v, &ty)?,
+                None => v,
+            },
+            v => v,
         };
         let v = self.e.held_for(&self.lists, o.id, p.0, v);
         if let Some(held) = &self.held {
@@ -701,9 +721,14 @@ impl Frame<'_> {
         let held_args = script.then(|| self.held_args(args));
         let args = held_args.as_deref().unwrap_or(args);
         if let Some(held) = &self.held {
+            let mut args = args.to_vec();
+            // As a write's object is ([`Frame::made_of_object`]).
+            if self.e.objects_in_args(o.id, s.0, &mut args) && self.asks_script() {
+                return Err(self.stop());
+            }
             held.borrow_mut()
                 .effects
-                .push(Effect::Emit(o.id, s.0, args.to_vec()));
+                .push(Effect::Emit(o.id, s.0, args));
             self.made();
             return Ok(());
         }
@@ -1064,7 +1089,9 @@ impl Engine {
             && st.nest.get() == 0
             && let Some(list) = st.spy.borrow_mut().as_mut()
         {
-            list.push(Effect::Emit(o, s, args.to_vec()));
+            let mut args = args.to_vec();
+            self.objects_in_args(o, s, &mut args);
+            list.push(Effect::Emit(o, s, args));
         }
     }
 
@@ -1282,6 +1309,10 @@ impl Engine {
         let keeps = kept && matches!(hint, TypeTag::Var);
         let code = |frame: &Frame<'_>| {
             let v = code(frame)?;
+            let v = match handler {
+                true => v,
+                false => frame.made_of_object(v, hint)?,
+            };
             Ok(if keeps { frame.lists.held(self, v) } else { v })
         };
         // What a script would hand on of the number compiled code has

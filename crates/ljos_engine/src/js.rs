@@ -1186,7 +1186,7 @@ impl HostObjects for EngineHost {
         let v = engine.js_to_value_kept(scope, value, &ty);
         // An alias takes what the property it leads to takes.
         let v = match &v {
-            Value::Js(_) if alias && engine.alias_member(id, p).is_none() => {
+            Value::Js(_) | Value::Object(_) if alias && engine.alias_member(id, p).is_none() => {
                 let (of, at) = engine.redirect(id, p);
                 match engine.meta_of(of).as_ref().and_then(|m| m.property(at)) {
                     Some(info) => engine.typed(v, &info.ty),
@@ -2376,7 +2376,7 @@ impl Engine {
                         .collect(),
                 )
             }
-            JsValue::Object(id) => Value::Object(u64_to_obj(id)),
+            JsValue::Object(id) => self.made_of_object(Value::Object(u64_to_obj(id)), ty),
             v @ (JsValue::Color(_) | JsValue::InvalidColor(_)) => Value::Color(color_from_js(&v)),
             // Whatever it is going to: a `var` keeps the value, and a
             // property of another type refuses it by its name.
@@ -2402,7 +2402,7 @@ impl Engine {
                 if !matches!(ty, TypeTag::Var)
                     && let Some(o) = scope.wrapped(&r)
                 {
-                    return Value::Object(u64_to_obj(o));
+                    return self.made_of_object(Value::Object(u64_to_obj(o)), ty);
                 }
                 // A value type refuses a function, a Date, a `URL` and a
                 // RegExp by their names rather than reading them as an

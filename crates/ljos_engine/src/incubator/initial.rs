@@ -429,9 +429,9 @@ impl Engine {
     }
 
     /// What the property that `facts` tells of is given of `v`, an object of
-    /// a script's (a group, `{x, y}`, a Date) or the record compiled code
-    /// has for one, in its place; `None` where `v` itself goes on to
-    /// [`initial_value`].
+    /// a script's (a group, `{x, y}`, a Date), the record compiled code has
+    /// for one, or an object of the program, in its place; `None` where `v`
+    /// itself goes on to [`initial_value`].
     fn initial_object(
         &self,
         mode: Mode<'_>,
@@ -440,15 +440,24 @@ impl Engine {
         v: &Value,
     ) -> Option<ReadAs> {
         let ty = facts.ty.as_ref()?;
-        if facts.member.is_some() || facts.binding || !matches!(v, Value::Js(_) | Value::Map(_)) {
+        if facts.member.is_some() || facts.binding {
             return None;
+        }
+        let created = matches!(mode, Mode::Created(_));
+        let incubated = matches!(mode, Mode::Incubated(_));
+        if let Value::Object(id) = v {
+            return (created || incubated)
+                .then(|| self.object_as(*id, ty))
+                .flatten()
+                .map(ReadAs::Taken);
         }
         if matches!(v, Value::Map(_)) {
             return (ty.made_of_members())
                 .then(|| ReadAs::Taken(self.initial_members(mode, url, ty, v)));
         }
-        let created = matches!(mode, Mode::Created(_));
-        let incubated = matches!(mode, Mode::Incubated(_));
+        if !matches!(v, Value::Js(_)) {
+            return None;
+        }
         let read = match ty {
             // A group (`rect.border`) is an object to what holds objects.
             TypeTag::Object(_) | TypeTag::List(_) => true,

@@ -373,7 +373,7 @@ impl Engine {
         signal: SignalIndex,
         args: &[Value],
     ) -> Result<(), EngineError> {
-        let (notify_of, args) = {
+        let (notify_of, mut args) = {
             let store = self.inner.store.borrow();
             let h = store
                 .objects
@@ -399,6 +399,7 @@ impl Engine {
             }
             (h.meta.notifies(signal), out)
         };
+        self.objects_in_args(obj, signal, &mut args);
         if let Some(prop) = notify_of {
             return self.notify(obj, prop);
         }
