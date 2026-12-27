@@ -100,6 +100,23 @@ Feature: Ljós's API as TypeScript declarations, and its scripts checked by Type
         Pad.ljos:4:33: error: Type 'MouseEvent' is not assignable to type 'string'. [TS2322]
         """
 
+    # `closing` is `Window`'s own in Ljós's table, and in Qt's a signal of the type it is built on.
+    Scenario: A window's closing handler is given the event it can refuse the close through
+      Given the file "Pad.ljos":
+        """ljos
+        import Ljos.Ui
+        Window {
+          property string said: ""
+          onClosing: close => { said = close; close.accepted = 1 }
+        }
+        """
+      When the files are checked with TypeScript
+      Then TypeScript reports only the lines:
+        """
+        Pad.ljos:4:33: error: Type 'CloseEvent' is not assignable to type 'string'. [TS2322]
+        Pad.ljos:4:47: error: Type 'number' is not assignable to type 'boolean'. [TS2322]
+        """
+
     # A `PointerArea` has a property `pressed` beside the signal: the handler is the signal's.
     Scenario: A handler written through a property is given the types of its signal's arguments
       Given the file "Gauge.ljos":

@@ -1645,25 +1645,25 @@ mod tests {
             api.written_type("QtObject"),
             Some(Written::Unnamed(word)) if word == "QtObject"
         ));
-        // What `WindowContainer` hands a handler is QtQml's `QtObject`.
+        // What `WindowContainer` hands a handler is QtQml's `QtObject` in
+        // Ljós's table; Qt's names the window's own class.
         let container = api.named("WindowContainer").expect("WindowContainer");
-        let changed = container
-            .signals
-            .iter()
-            .find(|s| s.name == "containedWindowChanged")
-            .expect("containedWindowChanged");
+        let handed = if container.is_own {
+            qt_types::module("QtQml").and_then(|m| m.type_named("QtObject"))
+        } else {
+            qt_types::type_of_class("QWindow")
+        };
+        let window = handed
+            .and_then(|ty| api.name_of(ty))
+            .expect("what is handed is declared");
         let qt = api
             .qt
             .and_then(|qt| api.name_of(qt))
             .expect("Qt is declared");
-        assert_ne!(api.parameters(changed, container), format!("window: {qt}"));
-        let object = qt_types::module("QtQml")
-            .and_then(|m| m.type_named("QtObject"))
-            .and_then(|ty| api.name_of(ty))
-            .expect("QtObject is declared");
+        assert_ne!(window, qt);
         assert_eq!(
-            api.parameters(changed, container),
-            format!("window: {object}")
+            handed_by(&api, "WindowContainer", "containedWindowChanged"),
+            format!("window: {window}")
         );
     }
 
@@ -1682,8 +1682,9 @@ mod tests {
 
     fn handed_by(api: &Api, ty: &str, signal: &str) -> String {
         let owner = api.named(ty).expect(ty);
-        let found = owner.signals.iter().find(|s| s.name == signal);
-        api.parameters(found.expect(signal), owner)
+        // As a handler finds it, on what the type inherits too: `closing` is
+        // of `Window`'s base in Qt's table.
+        api.parameters(owner.signal(signal).expect(signal), owner)
     }
 
     #[test]
