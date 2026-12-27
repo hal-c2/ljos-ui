@@ -14,8 +14,9 @@ Feature: A directory of QML built into a small program of its own
   shipped application needs, which directories its scripts may read and
   write, and passes the rest of its command line to the application.
   `--dylib` lays it out instead as a program beside the shared runtime
-  every program of a set loads. `--dry` says what would be built, and
-  builds only the `ljos` that reads what the QML reaches.
+  every program of a set loads. `--dry` says what would be built and
+  builds nothing: what the QML reaches is read by the `ljos` that
+  `LJOS_BIN` names, and without one the dry run says what would read it.
 
   Background:
     Given the file "Main.qml":
@@ -111,6 +112,36 @@ Feature: A directory of QML built into a small program of its own
         | a root it does not have             | --root Missing | has no Missing.ljos or Missing.qml                 |
         | a way to shake there is not         | --shake some   | --shake is types, modules or none                  |
         | the JS engine both with and without | --js --no-js   | --js keeps the JS engine and --no-js leaves it out |
+
+  # The scenarios above run with LJOS_BIN naming the ljos under test. Here
+  # none is named, and the cargo on PATH notes that it ran.
+  Rule: A dry run starts no build
+
+    Background:
+      Given the file "bin/cargo":
+        """sh
+        #!/bin/sh
+        echo "cargo $*" >> "$(dirname "$0")/../built.log"
+        exit 1
+        """
+      And the author's environment has "PATH" set to "{project}/bin:{PATH}"
+      And the author's environment has "CARGO_TARGET_DIR" set to "{project}/target"
+      And the author's environment has no "LJOS_BIN"
+
+    Scenario: With no ljos named, a dry run says which build would read the reach
+      When the author runs "mise-tasks/bundle . --dry --target aarch64-unknown-linux-gnu --out app"
+      Then the command exits with status 0
+      And the command's output mentions "would build: cargo build -p ljos_cli --bin ljos"
+      And the command's output mentions "small profile, aarch64-unknown-linux-gnu"
+      And the command's output mentions "LJOS_BIN"
+      And the project has no "built.log"
+
+    Scenario: The size check's dry run builds nothing either
+      When the author runs "mise-tasks/bench/size --check --dry"
+      Then the command exits with status 0
+      And the command's output mentions "would build: cargo build -p ljos_cli --bin ljos"
+      And the command's output mentions "smartwatch-size.json"
+      And the project has no "built.log"
 
   # Built on this machine or not, a set is laid out for a Linux target:
   # each scenario names one, so that it says the same on any machine.

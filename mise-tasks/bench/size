@@ -108,6 +108,8 @@ if [ "$cli" = true ]; then
   fi
   need_python3
   need_pinned_rust >&2
+  # A cross-build's libraries are the target's, not its build scripts'.
+  [ -z "${CARGO_BUILD_TARGET:-}" ] || target_pkg_config "$CARGO_BUILD_TARGET"
   # Pinned: the target may be shared, and another checkout's build would
   # put its ljos where this one's was before the report reads it.
   built="$(cd "$ljos_root" && pin_programs "$out/pin" "${build[@]}")" ||
@@ -118,7 +120,7 @@ if [ "$cli" = true ]; then
   # the machine that compiled it, and is stripped and read with that
   # target's tools (--cross), as bundle's are: the host's strip may not
   # know its architecture.
-  host="$(cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')"
+  host="$(host_triple)"
   triple="$(pinned_target "$out/pin" "$program")"
   target_args=(--target "${triple:-$host}")
   if [ -n "$triple" ] && [ "$triple" != "$host" ]; then

@@ -343,7 +343,9 @@ if any is missing:
 - a linker (`CARGO_TARGET_<TRIPLE>_LINKER`; `zig cc -target aarch64-linux-gnu` works with a
   sysroot);
 - a sysroot of the board with the development files of the C libraries the binary links (alsa-lib
-  and fontconfig), given with `PKG_CONFIG_SYSROOT_DIR` and `PKG_CONFIG_PATH`.
+  and fontconfig), given with `PKG_CONFIG_SYSROOT_DIR` and `PKG_CONFIG_PATH`. They are the board's
+  alone, here and in `mise run bundle --target`: build scripts, and the `ljos` that `bundle` runs
+  first, link this machine's libraries.
 
 When all are present, it builds and prints the stripped size. It always prints the host's release
 size for comparison.

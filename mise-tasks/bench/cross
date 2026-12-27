@@ -12,7 +12,10 @@ linker_var="CARGO_TARGET_${env_triple}_LINKER"
 linker="${!linker_var:-aarch64-linux-gnu-gcc}"
 # The C libraries the binary links (ldd of the host build) are found
 # through pkg-config in the board's sysroot.
-sysroot="${PKG_CONFIG_SYSROOT_DIR:-}"
+# It is the board's alone: build scripts run here, and take this machine's.
+target_pkg_config "$triple"
+sysroot_var="PKG_CONFIG_SYSROOT_DIR_${triple//-/_}"
+sysroot="${!sysroot_var:-${PKG_CONFIG_SYSROOT_DIR:-}}"
 missing=()
 # Sizes in bytes, with what both GNU and BSD have.
 size() { wc -c <"$1" | tr -d ' '; }
@@ -41,7 +44,8 @@ if ((${#missing[@]})); then
   exit 1
 fi
 
-PKG_CONFIG_ALLOW_CROSS=1 cargo build --quiet --release -p ljos_cli --target "$triple"
+export "PKG_CONFIG_ALLOW_CROSS_${triple//-/_}=1"
+cargo build --quiet --release -p ljos_cli --target "$triple"
 bin="$target/$triple/release/ljos"
 strip_tool=llvm-strip
 command -v "$strip_tool" > /dev/null || strip_tool="${linker%gcc}strip"
