@@ -1308,9 +1308,9 @@ fn a_key_has_ljos_s_number_beside_qt_s_table() {
 /// Four ways Qt's table says otherwise than Ljós's what is behind an
 /// import: a type brought by another import (`Easing`, of the builtins), an
 /// object for the keys of an enum (`Easing` again), a type that attaches
-/// what Ljós does not build (`StackLayout`), and a style's own file where
-/// Ljós's style has Basic's. `Row` is told alike: neither attaches what the
-/// type it is built on does.
+/// what Ljós does not build (`StackLayout`, beside [`OWN_BARE_STACK`]), and
+/// a style's own file where Ljós's style has Basic's. `Row` is told alike:
+/// neither attaches what the type it is built on does.
 const QT_BEHIND: &str = "\
 module QML
 \tEasing QQmlEasing
@@ -1344,6 +1344,14 @@ module QtQuick.Controls.Universal
 \ttype QtQuick/Controls/Universal/BusyIndicator.qml BusyIndicator
 ";
 
+/// A `StackLayout` of Ljós's that attaches nothing. No type Ljós has is so
+/// now: each that attaches in Qt attaches in Ljós, or is not there at all.
+const OWN_BARE_STACK: &str = "\
+module QtQuick.Layouts
+\tStackLayout QtQuick.Layouts.StackLayout
+\ttype QtQuick.Layouts.StackLayout StackLayout
+";
+
 /// The same in a build that has no table of Qt's, on the lines above.
 #[test]
 fn what_is_behind_an_import_is_ljos_s_to_say_beside_qt_s_table() {
@@ -1367,15 +1375,21 @@ fn what_is_behind_an_import_is_ljos_s_to_say_beside_qt_s_table() {
         assert_eq!(beside.built_names(uri), own().built_names(uri), "{uri}");
     }
     // What Qt says of its own types is still there to be asked.
-    let named = |uri: &str, name: &str| {
-        let index = beside.type_named(uri, name, &mut Vec::new());
-        &beside.types[index.unwrap_or_else(|| panic!("no {name} in {uri}"))]
+    let named_in = |table: &'static Table, uri: &str, name: &str| {
+        let index = table.type_named(uri, name, &mut Vec::new());
+        &table.types[index.unwrap_or_else(|| panic!("no {name} in {uri}"))]
     };
+    let named = |uri: &str, name: &str| named_in(beside, uri, name);
     assert!(named("QtQml", "Easing").is_singleton);
     assert!(named("QtQuick", "Row").attached_in(beside).is_none());
     let stack = named("QtQuick.Layouts", "StackLayout");
     assert!(stack.attached_in(beside).is_some());
-    assert!(stack.built_attached_in(beside).is_none());
+    assert!(stack.built_attached_in(beside).is_some());
+    let bare: &'static Table = Box::leak(Box::new(read(QT_BEHIND, OWN_BARE_STACK)));
+    let stack = named_in(bare, "QtQuick.Layouts", "StackLayout");
+    assert!(stack.is_built);
+    assert!(stack.attached_in(bare).is_some());
+    assert!(stack.built_attached_in(bare).is_none());
     let busy = named("QtQuick.Controls.Universal", "BusyIndicator");
     assert_eq!(busy.class, "QtQuick/Controls/Universal/BusyIndicator.qml");
     assert!(busy.is_built && !busy.is_unlisted);

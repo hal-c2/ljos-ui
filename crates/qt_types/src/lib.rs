@@ -633,7 +633,8 @@ impl Type {
     }
 
     /// What the type attaches where Ljós attaches anything by its name:
-    /// `StackLayout` attaches in Qt, and Ljós builds nothing of that.
+    /// nothing, of a type that attaches in Qt and that Ljós has without
+    /// what it attaches.
     pub fn built_attached(&'static self) -> Option<&'static Type> {
         self.built_attached_in(table())
     }
