@@ -114,6 +114,10 @@ The rest is in `git log`.
   give the empty value of an object, as on Qt. `createObject` converts a member
   as it does a property, as on Qt: `null`, `"3px"`, `{}` and `[4]` are told as
   no number, and the member stays as the type has it.
+- An object of the scene given to one of those types (`property point at:
+  someItem`) gives it the properties it has by the names of the members, read
+  once, as on Qt; it was refused with a warning. An array given to a
+  `list<point>` makes its entries of the objects in it.
 - In a QtTest file, `wait`, `tryCompare`, `tryVerify`, `SignalSpy.wait` and a
   case's `when` give a `Worker` or `WorkerScript` the time it needs, up to as
   long as the wait is. They passed no real time at all, so an answer was seen

@@ -659,11 +659,13 @@ Item {
   property var date: new Date(0)
   property var call: () => 1
   property var four: { let a = []; a.push(4); return a }
+  width: 5
 }
 "##,
     );
     for given in [
         record(&[("width", 5.into())]),
+        Value::Object(root),
         h.get(root, "object"),
         h.get(root, "counted"),
         h.get(root, "four"),

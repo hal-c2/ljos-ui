@@ -271,6 +271,10 @@ fn entry(e: &Engine, kind: Entry, ty: &TypeTag, from: Origin, v: &Value) -> Valu
             Value::String(s) => Value::Url(s.clone()),
             _ => Value::Url(Atom::EMPTY),
         },
+        // Qt 6.11: an object of the program makes an entry of an array that
+        // is assigned, and one that is pushed or put is the empty value. A
+        // script's object makes one either way.
+        (Entry::Typed, Origin::Put) if matches!(v, Value::Object(_)) => ty.default_value(),
         (Entry::Typed, _) => ty
             .coerce(&e.typed(v.clone(), ty))
             .unwrap_or_else(|_| ty.default_value()),
@@ -316,6 +320,9 @@ fn entries_of_one(e: &Engine, kind: Entry, ty: &TypeTag, v: &Value) -> Option<Ve
             {
                 Value::Real(0.0)
             }
+            // Qt 6.11: nor does a list make its one entry of an object's
+            // fields.
+            (Entry::Typed, Value::Js(_) | Value::Map(_)) => ty.default_value(),
             _ => entry(e, kind, ty, Origin::Put, one),
         }]),
     }

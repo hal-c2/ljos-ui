@@ -1228,9 +1228,17 @@ impl Engine {
         let value = match kind {
             // Nothing takes what a handler gives.
             BindingKind::Handler => done.value,
-            _ => Sink::of(hint).take(done.value, whole)?,
+            _ => self.made_of_object(Sink::of(hint).take(done.value, whole)?, hint),
         };
         let write = match done.write {
+            // Read for its members now, before anything the write wakes.
+            Some((o, p, v @ Value::Object(_))) => {
+                let v = match self.fields_type(o, p) {
+                    Some(ty) => self.made_of_object(v, &ty),
+                    None => v,
+                };
+                Some((o, p, v))
+            }
             Some((o, p, v)) if holds_whole(&v) => Some((o, p, self.sink_of(o, p).take(v, whole)?)),
             write => write,
         };

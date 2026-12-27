@@ -24,8 +24,9 @@ use alloc::sync::Arc;
 #[cfg(feature = "js")]
 use ljos_js::{JsRef, JsValue};
 
+use crate::atom::Atom;
 use crate::engine::Engine;
-use crate::ids::{ObjectId, PropIndex};
+use crate::ids::{ObjectId, PropIndex, SignalIndex};
 #[cfg(feature = "js")]
 use crate::js::u64_to_obj;
 use crate::meta::PropertyAccess;
@@ -111,8 +112,9 @@ impl Engine {
     /// its members (`{x, y}` a point's), a real, which any object makes a
     /// number for, a string or a url, which a Date or a `URL` is the text
     /// of, and an object, which a group (`rect.border`) is one of. The object
-    /// is a script's, or for the first a record of compiled code too,
-    /// whichever tier or `var` it comes from; anything else is `v`.
+    /// is a script's, or for the first a record of compiled code or one of
+    /// the program too, whichever tier or `var` it comes from; anything else
+    /// is `v`.
     pub fn typed(&self, v: Value, ty: &TypeTag) -> Value {
         let read = |r: &JsRef, of: &TypeTag| {
             let r = r.clone();
@@ -136,6 +138,7 @@ impl Engine {
                 Value::Js(h) => read(&h.0, of).unwrap_or_default(),
                 v => v,
             }),
+            Value::Object(id) => self.object_as(*id, ty),
             _ => None,
         };
         made.unwrap_or(v)
@@ -315,11 +318,7 @@ impl Engine {
                 },
                 (Some(list), Slot::Other) => self.copied(list),
             },
-            Value::Object(o) => {
-                // One that belongs to scripts is the property's too now.
-                self.held_by_property(*o);
-                v
-            }
+            Value::Object(o) => self.object_for_slot(obj, prop, *o),
             _ => v,
         };
         // A `list<T>` declared in QML makes each entry a `T`.
@@ -360,7 +359,7 @@ impl Engine {
     pub fn typed_for_animation(&self, v: &Value, ty: &TypeTag) -> Option<Value> {
         let is_object = ty.made_of_members()
             && match v {
-                Value::Map(_) | Value::List(_) => true,
+                Value::Map(_) | Value::List(_) | Value::Object(_) => true,
                 // Told without reading it: a getter would run.
                 Value::Js(_) => !self.is_callable(v),
                 _ => false,
@@ -369,6 +368,105 @@ impl Engine {
             return of_object(ty, &mut |_, _| Value::Undefined);
         }
         ty.coerce(v).ok()
+    }
+
+    /// The value of the type `ty` that the object `id` makes: its own
+    /// properties of the names of the type's members, read once and not
+    /// followed. `None` for a type no object makes, and of an object that
+    /// is gone.
+    // Qt 6.11: `property point p: someItem` is the item's x and y, without
+    // a word.
+    pub(crate) fn object_as(&self, id: ObjectId, ty: &TypeTag) -> Option<Value> {
+        if !ty.made_of_members() || !self.is_alive(id) {
+            return None;
+        }
+        let font = matches!(ty, TypeTag::Font);
+        self.untrack(|| {
+            of_object(ty, &mut |name, of| {
+                // Qt 6.11: a font takes no `families` of an object of the
+                // scene, and `size` is a name of Ljós's own.
+                if font && matches!(name, "families" | "size") {
+                    return Value::Undefined;
+                }
+                let Some(prop) = self.find_property(id, name) else {
+                    return Value::Undefined;
+                };
+                // Qt 6.11: a text is read as Qt reads one, not as
+                // JavaScript does ("0x10" is no number, "false" is false).
+                match (of, self.plain(&self.read(id, prop))) {
+                    (TypeTag::Bool, Value::String(s)) => {
+                        let no = s.is_empty() || s == "0" || s.eq_ignore_ascii_case("false");
+                        Value::Bool(!no)
+                    }
+                    (TypeTag::String, Value::Null) => Value::String(Atom::EMPTY),
+                    (TypeTag::Data, v) => self.deep_copy(&v),
+                    (_, v) if font => v,
+                    (_, Value::String(s)) => s.trim().parse().map_or(Value::Undefined, Value::Real),
+                    (_, v @ (Value::Bool(_) | Value::Int(_) | Value::Real(_) | Value::Enum(_))) => {
+                        v
+                    }
+                    _ => Value::Undefined,
+                }
+            })
+        })
+    }
+
+    /// `v` on its way to a `ty`, where an object is the value it makes
+    /// ([`Engine::object_as`]).
+    pub(crate) fn made_of_object(&self, v: Value, ty: &TypeTag) -> Value {
+        match v {
+            Value::Object(id) => self.object_as(id, ty).unwrap_or(v),
+            v => v,
+        }
+    }
+
+    /// The type of the property an alias or `prop` itself leads to, when
+    /// an object gives it its members.
+    pub(crate) fn fields_type(&self, obj: ObjectId, prop: PropIndex) -> Option<TypeTag> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let store = self.inner.store.borrow();
+        let p = store.objects.get(obj)?.meta.property(prop)?;
+        p.ty.made_of_members().then(|| p.ty.clone())
+    }
+
+    /// What the property is given of the object `o`: the value it makes, or
+    /// the object, which is the property's too now if scripts made it.
+    fn object_for_slot(&self, obj: ObjectId, prop: PropIndex, o: ObjectId) -> Value {
+        let made = (self.fields_type(obj, prop)).and_then(|ty| self.object_as(o, &ty));
+        made.unwrap_or_else(|| {
+            self.held_by_property(o);
+            Value::Object(o)
+        })
+    }
+
+    /// The arguments `args` of `signal` of `obj`, each object among them
+    /// that goes to a value type as the value it makes. Whether there was
+    /// one.
+    pub(crate) fn objects_in_args(
+        &self,
+        obj: ObjectId,
+        signal: SignalIndex,
+        args: &mut [Value],
+    ) -> bool {
+        let mut any = false;
+        for (i, arg) in args.iter_mut().enumerate() {
+            let Value::Object(id) = *arg else { continue };
+            let ty = {
+                let store = self.inner.store.borrow();
+                let params = (store.objects.get(obj))
+                    .and_then(|h| h.meta.signal(signal))
+                    .map(|s| &s.params);
+                params
+                    .and_then(|p| p.get(i))
+                    .filter(|(_, ty)| ty.made_of_members())
+                    .map(|(_, ty)| ty.clone())
+            };
+            if let Some(made) = ty.and_then(|ty| self.object_as(id, &ty)) {
+                *arg = made;
+                any = true;
+            }
+        }
+        any
     }
 }
 
@@ -383,21 +481,24 @@ impl Engine {
     }
 
     /// `v` on its way to a `ty`: what a type that an object gives its
-    /// members makes of a record, and anything else itself.
+    /// members makes of a record or an object of the program, and anything
+    /// else itself.
     pub fn typed(&self, v: Value, ty: &TypeTag) -> Value {
         match &v {
             Value::Map(_) if ty.made_of_members() => ty.coerce(&v).unwrap_or(v),
+            Value::Object(id) => self.object_as(*id, ty).unwrap_or(v),
             _ => v,
         }
     }
 
     /// What `v` is once it is in the property `prop` of `obj`: a list
-    /// stays a list, an object is held by the property, and a `list<T>`
-    /// declared in QML makes each entry a `T`.
+    /// stays a list, an object is held by the property unless it makes a
+    /// value for it, and a `list<T>` declared in QML makes each entry a `T`.
     pub(crate) fn for_slot(&self, obj: ObjectId, prop: PropIndex, v: Value) -> Value {
-        if let Value::Object(o) = &v {
-            self.held_by_property(*o);
-        }
+        let v = match v {
+            Value::Object(o) => self.object_for_slot(obj, prop, o),
+            v => v,
+        };
         self.for_list(obj, prop, v)
     }
 
