@@ -2,7 +2,7 @@
 #   https://doc.qt.io/qt-6/qtqml-documents-scope.html
 #   https://doc.qt.io/qt-6/qtqml-javascript-hostenvironment.html
 #   https://github.com/hal-c2/ljos-ui/issues/1893
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.11.2 and 6.12.1 (qml6, offscreen).
 
 @qt-parity
 Feature: A type in a file's sight comes before the JavaScript global of its name

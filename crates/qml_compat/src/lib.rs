@@ -37,6 +37,7 @@ mod lowering;
 mod migrated;
 mod modules;
 mod own;
+mod own_names;
 mod qt_members;
 mod rows;
 mod rules;
@@ -78,8 +79,8 @@ use scope::{Base, Home, PLACED};
 
 pub use cause::Xhr;
 pub use cause::{
-    Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, Owner, Row, Shader,
-    Synchronized, Taker,
+    Aliased, Animated, Cause, Differs, Font, Hider, Layout, Loader, Message, OwnGlobal, Owner, Row,
+    Shader, Synchronized, Taker,
 };
 pub use group::{Alone, Fills, Hidden, References, group, references};
 pub use lowering::{Changed, Held, Lowering, Project, ProjectScript, ScriptEdit, rows_path};
@@ -382,6 +383,26 @@ pub trait Locals {
     fn natives(&self) -> Option<&dyn Natives> {
         None
     }
+
+    /// What of the project's own a file finds as `name` through `from`, or,
+    /// with none, beside it and in the modules it is a type of. None where
+    /// it finds nothing, or a type that is not the project's.
+    fn project_name(&self, _from: Option<Imported<'_>>, _name: &str) -> Option<ProjectName> {
+        None
+    }
+}
+
+/// What a name of the project's own is to a file that finds it
+/// ([`Locals::project_name`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectName {
+    /// A type: the file of this name (`Map.qml`), in the directory asked
+    /// about.
+    File(String),
+    /// A type of the project's module of this URI.
+    Module(String),
+    /// A script a `qmldir` lists.
+    Script,
 }
 
 /// A native type, as the [`Natives`] that has it numbers it.
@@ -475,6 +496,10 @@ impl Locals for Styled<'_> {
     fn natives(&self) -> Option<&dyn Natives> {
         self.natives
     }
+
+    fn project_name(&self, from: Option<Imported<'_>>, name: &str) -> Option<ProjectName> {
+        self.locals.project_name(from, name)
+    }
 }
 
 impl<F: Fn(&str) -> Option<Root>> Locals for F {
@@ -528,6 +553,23 @@ pub fn without_qt_names(
         return None;
     }
     unalias::unalias_in_ljos_api(source, &parsed.document, &parsed.comments, locals)
+}
+
+/// `text`, what is made of `source`, a `.qml` file in Ljós's API, for its
+/// `.ljos` file, with the project's types its scripts read by the name of a
+/// global of JavaScript's (`Map` for `Map.qml`) imported under names of
+/// their own, and with the number of edits: in a `.ljos` file the bare name
+/// is JavaScript's (docs/DIALECT.md §4.24). None where it reads none.
+///
+/// # Errors
+/// A script reads by such a name what no import can name: why, and where in
+/// `source`.
+pub fn with_own_names(
+    source: &str,
+    text: &str,
+    locals: &dyn Locals,
+) -> Result<Option<(String, usize)>, Kept> {
+    own_names::in_ljos_api(source, text, locals)
 }
 
 /// No files beside this one.

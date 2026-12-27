@@ -4164,6 +4164,8 @@ Column {                                     }
   rule instead, the project's `Map` before the global, in bindings,
   handlers and the scripts it imports; here a file added to a directory
   must not change what `new Map()` means in the files beside it.
+  `ljos migrate` keeps what the scripts written in a `.qml` file read, not
+  yet what a JavaScript file it uses reads (§8).
 - **An explicit import of a prelude module** is allowed. Unqualified
   (`import Ljos.Ui`) in a file the prelude is on, it changes nothing and
   is `prelude-import`, a warning whose fix deletes the line. In a file
@@ -5655,6 +5657,22 @@ kept qml/Main.qml:12:5: `MediaRecorder` is not in Ljos.Media yet
   `Ljos.Controls.Basic`) imported beside them keeps the file: its types
   would stand for Qt's of the same name, whose members are then not
   renamed, and the lowered file would import it twice.
+- A script that reads a type of the project's by the name of a JavaScript
+  global (`Map.Satellite`, with a `Map.qml`) would read the global in a
+  `.ljos` file (§4.24). Migrate imports the type under a name of its own
+  and writes that name all through the file:
+  `import { Map as MapItem } from "./Map.ljos"` for a file beside it or in
+  a directory it imports, `import Shop as ShopTypes` and `ShopTypes.Map`
+  for a type of a module, with a number after it (`MapItem2`) where the
+  file, the project or an import has the name. A file with no script that
+  reads the name keeps `Map { }`. What no import can give another name
+  keeps the file `.qml`: an inline component, the name of an import
+  (`import "map.js" as Map`) and a script a `qmldir` lists. A run in compat mode changes nothing
+  here, as the file it lowers is still a `.qml` one. Only the scripts
+  written in the file are read for this. A JavaScript file it imports, or
+  one a `qmldir` lists, that sees its types (one with no `.pragma library`
+  and no `.import`) and reads `Map` reads the global once the file is a
+  `.ljos` one, and migrate does not say so yet (#2208).
 - A lowered file says its scripts are still Qt's JavaScript:
   `pragma Scripts: JavaScript`, on the import's line so that every line
   stays where it was. The checker does not hold such a file to its rules,

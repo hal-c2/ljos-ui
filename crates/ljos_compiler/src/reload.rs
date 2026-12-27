@@ -688,15 +688,16 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     }
 
     /// The keys of the scripts the QML file `key` imports by path, and of
-    /// those a `qmldir` lists that its seed was built with.
+    /// those a `qmldir` lists that it reads: as it compiles now, which may
+    /// be another text than its seed's.
     fn scripts_of(&self, key: &str) -> Vec<String> {
         let front = self.project.front();
         let Some(summary) = front.summary(key) else {
             return Vec::new();
         };
-        let seeded = self.seeds.get(key).into_iter();
-        let listed = seeded
-            .flat_map(|seed| &seed.scripts)
+        let compiled = self.compiled.get(key).into_iter();
+        let listed = compiled
+            .flat_map(|file| &file.scripts)
             .map(|script| script.key.clone())
             .filter(|script| front.lists_script(script));
         summary

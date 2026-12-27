@@ -803,6 +803,70 @@ Feature: A shipped application its users change while it runs
       Then the property "by" of "main" is "names and the user"
       And the application was told of a fault matching "calc\.js"
 
+    Scenario: A user's file that newly reads a script a `qmldir` lists, which does not parse, runs as built
+      Given the file "qmldir":
+        """
+        Calc 1.0 calc.js
+        """
+      And the file "calc.js":
+        """js
+        function by() { return "the script" }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "main"; property string by: "the application" }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item { objectName: "root" }
+        """
+      And the user's file "calc.js":
+        """js
+        function by( { return "the user" }
+        """
+      And the user's file "Main.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "main"; property string by: Calc.by() }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "main" is "the application"
+      And the application was told of a fault matching "calc\.js"
+
+    Scenario: A user's file that no longer reads a script a `qmldir` lists, which does not parse, is the user's
+      Given the file "qmldir":
+        """
+        Calc 1.0 calc.js
+        """
+      And the file "calc.js":
+        """js
+        function by() { return "the script" }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "main"; property string by: Calc.by() }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item { objectName: "root" }
+        """
+      And the user's file "calc.js":
+        """js
+        function by( { return "the user" }
+        """
+      And the user's file "Main.qml":
+        """qml
+        import QtQuick
+        Item { objectName: "main"; property string by: "the user" }
+        """
+      When the application runs "Main.qml" built ahead, with the user's directory over it
+      Then the property "by" of "main" is "the user"
+      And the application was told of a fault matching "calc\.js"
+
   Rule: An application built without its sources runs as built, and says why once
 
     Scenario: A user's file over an application built without its sources is told once and nothing is watched

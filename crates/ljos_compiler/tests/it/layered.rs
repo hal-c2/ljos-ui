@@ -338,6 +338,105 @@ fn a_users_script_that_does_not_parse_leaves_alone_a_users_file_whose_scripts_on
     );
 }
 
+const LISTS_CALC: &str = "Calc 1.0 calc.js\n";
+const READS_LISTED: &str = "import QtQuick\nItem { property int n: Calc.n() }\n";
+const READS_NOTHING: &str = "import QtQuick\nItem { property int n: 5 }\n";
+
+/// What a project of `main` and `calc`, which its `qmldir` lists as
+/// `Calc`, compiles to.
+fn built_listing(main: &str, calc: &str) -> FileSet {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, text) in [
+        ("qmldir", LISTS_CALC),
+        ("calc.js", calc),
+        ("Main.qml", main),
+    ] {
+        std::fs::write(dir.path().join(name), text).unwrap();
+    }
+    let mut s = ReloadSession::open(dir.path(), QtTypeOracle).unwrap();
+    s.start().clone()
+}
+
+/// A layered session over `main` and a `calc.js` its `qmldir` lists as
+/// `Calc`, seeded with what a build compiled from them.
+fn seeded_listing(dir: &std::path::Path, main: &str) -> Seeded {
+    let pack = built_listing(main, CALC);
+    let base = Arc::new(PackSources {
+        files: [
+            ("qmldir", LISTS_CALC),
+            ("calc.js", CALC),
+            ("Main.qml", main),
+        ]
+        .map(|(name, text)| (name.to_owned(), text.to_owned()))
+        .into(),
+        style: None,
+    });
+    let mut s = ReloadSession::layered(UserDir::new(dir), base, QtTypeOracle);
+    assert!(s.seed("Main", main, Arc::clone(&pack["Main"])));
+    let faults = s.start_seeded();
+    (s, pack, faults)
+}
+
+#[test]
+fn a_users_script_a_qmldir_lists_compiles_again_what_reads_it() {
+    let theirs = "function n() { return 2 }\n";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("calc.js"), theirs).unwrap();
+    let (s, pack, faults) = seeded_listing(dir.path(), READS_LISTED);
+    assert!(faults.is_empty(), "{faults:?}");
+    assert!(!Arc::ptr_eq(&s.live()["Main"], &pack["Main"]), "Main taken");
+    assert_eq!(
+        s.live()["Main"],
+        built_listing(READS_LISTED, theirs)["Main"]
+    );
+}
+
+#[test]
+fn a_users_broken_script_a_qmldir_lists_leaves_what_reads_it_as_built() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("calc.js"), "function n( {\n").unwrap();
+    let (s, pack, faults) = seeded_listing(dir.path(), READS_LISTED);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].file, "calc.js");
+    assert!(
+        Arc::ptr_eq(&s.live()["Main"], &pack["Main"]),
+        "Main compiled with the broken script"
+    );
+}
+
+/// The application's file reads no script, and the user's of its name reads
+/// the broken one: which scripts it reads is what it says now, not what it
+/// was built with (#2076).
+#[test]
+fn a_users_file_that_newly_reads_a_broken_listed_script_runs_as_built() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("calc.js"), "function n( {\n").unwrap();
+    std::fs::write(dir.path().join("Main.qml"), READS_LISTED).unwrap();
+    let (s, pack, faults) = seeded_listing(dir.path(), READS_NOTHING);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].file, "calc.js");
+    assert!(
+        Arc::ptr_eq(&s.live()["Main"], &pack["Main"]),
+        "the user's Main runs with the broken script"
+    );
+}
+
+/// The other way round: the user's file no longer reads it (#2076).
+#[test]
+fn a_users_file_that_no_longer_reads_a_broken_listed_script_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("calc.js"), "function n( {\n").unwrap();
+    std::fs::write(dir.path().join("Main.qml"), READS_NOTHING).unwrap();
+    let (s, pack, faults) = seeded_listing(dir.path(), READS_LISTED);
+    assert_eq!(faults.len(), 1, "{faults:?}");
+    assert_eq!(faults[0].file, "calc.js");
+    assert!(
+        !Arc::ptr_eq(&s.live()["Main"], &pack["Main"]),
+        "the user's Main discarded"
+    );
+    assert_eq!(s.live()["Main"], built_listing(READS_NOTHING, CALC)["Main"]);
+}
+
 /// A user's file that does not compile runs its seed, and a text sees the
 /// seed's text, also once a build finds nothing changed (review on #629).
 #[test]

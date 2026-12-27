@@ -148,6 +148,9 @@ The rest is in `git log`.
 - A script a `qmldir` lists (`Prices 1.0 prices.js`) is known by that name to
   the files that import the module or the directory, and to those beside the
   `qmldir`. One that is listed and not there is an error where it is read.
+- In an application its users change, a user's version of a script a `qmldir`
+  lists counts for the files that read the script now, the user's own among
+  them. One that does not parse leaves those as built, and no other file.
 - In a `.qml` file, and in the scripts it imports, a type, a listed script or
   an import of the project's that has the name of a JavaScript global
   (`Map.qml`) comes before the global, as in Qt. So `new Map()` beside a
@@ -166,6 +169,11 @@ The rest is in `git log`.
   is accepted, messages say `Meter`, and hot reload compiles the files that
   use a form again when it changes. `Engine::register_file_type` registers a
   library's form without the `.ui`.
+- `ljos migrate` gives a type of the project's that a script in the file reads
+  by the name of a JavaScript global a name of its own in the `.ljos` file
+  (`import { Map as MapItem } from "./Map.ljos"`), where the bare name is the
+  global. A file whose script reads an inline component, an import or a listed
+  script of such a name stays `.qml`: give that another name first.
 - `Item` has `containmentMask`: another item, or an object with a
   `contains(point)` function, that says which points are in the item for
   `contains()`, `childAt()`, the pointer, hover and drops, outside its
