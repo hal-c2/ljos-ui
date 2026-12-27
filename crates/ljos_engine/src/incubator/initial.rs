@@ -23,7 +23,7 @@ use ljos_js::{JsRef, JsValue};
 use super::{Caller, Imports, Initial};
 use crate::WriteKind;
 use crate::atom::Atom;
-use crate::engine::{Engine, Free};
+use crate::engine::{Engine, Free, Onto};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::introspect::SourcePlace;
@@ -806,6 +806,7 @@ impl Engine {
                         Box::new(f),
                         false,
                         Free::Never,
+                        Onto::Written,
                     )
                     .is_ok();
             }

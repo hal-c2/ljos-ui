@@ -22,7 +22,7 @@ use core::cell::RefCell;
 
 use ljos_reactive::{NodeId, Provenance, WriteKind};
 
-use crate::engine::Engine;
+use crate::engine::{Engine, Onto};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::incubator::Instance;
@@ -37,7 +37,7 @@ pub(crate) const RESET: Reset = Reset::Custom {
 };
 
 fn take_back(engine: &Engine, obj: ObjectId, root: PropIndex) -> Result<(), EngineError> {
-    engine.reset_group(obj, root)
+    engine.reset_group(obj, root, Onto::Written)
 }
 
 /// A group holds no value of its own.
@@ -100,20 +100,33 @@ impl Engine {
 
     /// Takes back every member of the group `root` of `obj` that was given
     /// a value, and stops it following a group it was given in QML.
-    pub(crate) fn reset_group(&self, obj: ObjectId, root: PropIndex) -> Result<(), EngineError> {
+    pub(crate) fn reset_group(
+        &self,
+        obj: ObjectId,
+        root: PropIndex,
+        onto: Onto,
+    ) -> Result<(), EngineError> {
         self.stop_following(obj, root);
         let Some((name, members)) = self.members(obj, root) else {
             return Ok(());
         };
         if let Some((outer, own)) = name.rsplit_once('.') {
-            self.untrack(|| self.leave_inner_group(obj, outer, own, &members))?;
+            self.untrack(|| self.leave_inner_group(obj, outer, own, &members, onto))?;
         }
         for (p, _) in members {
-            if given(self.provenance(obj, p)) {
-                self.reset_member(obj, p)?;
+            if self.is_given(obj, p, onto) {
+                self.reset_member(obj, p, onto)?;
             }
         }
         Ok(())
+    }
+
+    /// Whether the author gave the member a value, on the layer `onto`.
+    fn is_given(&self, obj: ObjectId, p: PropIndex, onto: Onto) -> bool {
+        given(match onto {
+            Onto::Written => self.provenance(obj, p),
+            Onto::Own => self.own_provenance(obj, p),
+        })
     }
 
     /// The group `own` inside the group `outer` is taken back: a member
@@ -127,6 +140,7 @@ impl Engine {
         outer: &str,
         own: &str,
         members: &[(PropIndex, String)],
+        onto: Onto,
     ) -> Result<(), EngineError> {
         let Some(meta) = self.meta_of(obj) else {
             return Ok(());
@@ -143,24 +157,29 @@ impl Engine {
             let Ok(o) = self.property_index(obj, &format!("{outer}.{leaf}")) else {
                 continue;
             };
-            if !given(self.provenance(obj, o)) {
+            if !self.is_given(obj, o, onto) {
                 continue;
             }
-            let v = self.read(obj, o);
+            let (v, how) = match onto {
+                Onto::Written => (self.read(obj, o), WriteKind::Imperative),
+                Onto::Own => (self.own_value(obj, o), WriteKind::Initial),
+            };
             for g in &others {
                 if let Ok(p) = self.property_index(obj, &format!("{outer}.{g}.{leaf}"))
-                    && !given(self.provenance(obj, p))
+                    && !self.is_given(obj, p, onto)
                 {
-                    self.write_impl(obj, p, v.clone(), WriteKind::Imperative, true)?;
+                    self.write_impl(obj, p, v.clone(), how, true)?;
                 }
             }
-            self.reset_member(obj, o)?;
+            self.reset_member(obj, o, onto)?;
         }
         Ok(())
     }
 
-    fn reset_member(&self, obj: ObjectId, p: PropIndex) -> Result<(), EngineError> {
-        if self.reset_of(obj, p).is_some() {
+    fn reset_member(&self, obj: ObjectId, p: PropIndex, onto: Onto) -> Result<(), EngineError> {
+        if onto == Onto::Own {
+            self.reset_own(obj, p, true)
+        } else if self.reset_of(obj, p).is_some() {
             self.reset_impl(obj, p, true)
         } else {
             self.reset_to_default(obj, p)
@@ -324,7 +343,7 @@ impl Engine {
                 }
                 None => {
                     if given(self.provenance(obj, to)) {
-                        self.untrack(|| self.reset_member(obj, to))?;
+                        self.untrack(|| self.reset_member(obj, to, Onto::Written))?;
                     }
                 }
             }

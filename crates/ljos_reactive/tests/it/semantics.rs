@@ -858,6 +858,48 @@ fn whether_a_write_ends_a_binding_is_told_of_the_layer_it_goes_to() {
     assert!(!g.written_is_bound(run) && !g.is_covered(run));
 }
 
+/// What an owner keeps beside a layer's binding (a value's bound members) is
+/// moved to the layer below once the override let go: the binding that was
+/// there must not be alive by then.
+#[test]
+fn a_binding_over_a_let_go_override_ends_the_one_below_it_at_once() {
+    let g = Graph::new();
+    let r = g.root();
+    let held = |v: i64| {
+        let kept = Rc::new(v);
+        let weak = Rc::downgrade(&kept);
+        (move |_: &Graph<i64>| *kept, weak)
+    };
+    let (own, own_alive) = held(1);
+    let (low, low_alive) = held(3);
+    let (high, high_alive) = held(5);
+    let x = g.binding(r, 0, own).unwrap();
+    let a = g
+        .push_override_to_let_go(x, OverrideValue::Value(2))
+        .unwrap();
+    g.bind(x, low).unwrap();
+    let b = g
+        .push_override_to_let_go(x, OverrideValue::Value(4))
+        .unwrap();
+    g.bind(x, high).unwrap();
+    assert_eq!(g.get(x), 5);
+    assert_eq!(own_alive.strong_count(), 1);
+    assert_eq!(low_alive.strong_count(), 1);
+
+    g.batch(|| {
+        g.let_go_override(x, b, RestoreMode::BindingOrValue)
+            .unwrap();
+        assert_eq!(low_alive.strong_count(), 0, "gone when the call returns");
+        assert_eq!(high_alive.strong_count(), 1);
+        g.let_go_override(x, a, RestoreMode::BindingOrValue)
+            .unwrap();
+        assert_eq!(own_alive.strong_count(), 0);
+        assert_eq!(high_alive.strong_count(), 1);
+    });
+    assert_eq!(g.written_override(x), None);
+    assert_eq!(g.get(x), 5);
+}
+
 #[test]
 fn an_override_as_a_write_leaves_what_was_only_followed_a_value() {
     let g = Graph::new();
@@ -2262,4 +2304,102 @@ fn a_write_under_a_hold_is_forgotten_with_it_and_later_overrides_go_above() {
     assert!(!g.is_held_against_writes(x));
     g.set(x, 8);
     assert_eq!(g.get(x), 8);
+}
+
+#[test]
+fn a_binding_of_the_base_waits_under_an_override() {
+    let g = Graph::new();
+    let r = g.root();
+    let n = g.property(r, 5).unwrap();
+    let x = g.property(r, 1).unwrap();
+    let seen = Rc::new(Cell::new(0));
+    let s = seen.clone();
+    g.effect(r, move |g| {
+        g.get(x);
+        s.set(s.get() + 1);
+    })
+    .unwrap();
+    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
+    let before = seen.get();
+    let runs = Rc::new(Cell::new(0));
+    let k = runs.clone();
+    let counted = move |g: &Graph<i32>| {
+        k.set(k.get() + 1);
+        g.get(n) + 3
+    };
+    g.bind_base(x, Box::new(counted)).unwrap();
+    assert_eq!(g.get(x), 50, "the override shows still");
+    assert_eq!((seen.get(), runs.get()), (before, 0));
+    assert_eq!(g.base_provenance(x), Some(Provenance::Bound));
+    assert_eq!(g.provenance(x), Some(Provenance::Assigned));
+
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), 8);
+    g.set(n, 7);
+    assert_eq!(g.get(x), 10, "it goes on following");
+
+    // With nothing over it, it is an ordinary binding.
+    g.bind_base(x, Box::new(move |g| g.get(n) * 2)).unwrap();
+    assert_eq!(g.get(x), 14);
+}
+
+#[test]
+fn a_binding_of_the_base_leaves_the_one_of_the_override_running() {
+    let g = Graph::new();
+    let r = g.root();
+    let n = g.property(r, 5).unwrap();
+    let x = g.binding(r, 0, move |g| g.get(n)).unwrap();
+    let state = g
+        .push_override(x, OverrideValue::binding(move |g| g.get(n) * 10))
+        .unwrap();
+    g.bind_base(x, Box::new(move |g| g.get(n) + 1)).unwrap();
+    assert_eq!(g.get(x), 50);
+    g.set(n, 6);
+    assert_eq!(g.get(x), 60);
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), 7);
+}
+
+#[test]
+fn a_base_taken_back_under_an_override_shows_once_that_is_gone() {
+    let g = Graph::new();
+    let r = g.root();
+    let n = g.property(r, 5).unwrap();
+    let x = g.binding(r, 0, move |g| g.get(n)).unwrap();
+    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
+    g.reset_base(x, 1).unwrap();
+    assert_eq!(g.get(x), 50);
+    assert_eq!(g.base_value(x), Some(1));
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert_eq!(g.get(x), 1);
+    assert_eq!(g.provenance(x), Some(Provenance::Default));
+    g.set(n, 9);
+    assert_eq!(g.get(x), 1);
+
+    g.set(x, 4);
+    g.reset_base(x, 2).unwrap();
+    assert_eq!(g.get(x), 2);
+    assert_eq!(g.provenance(x), Some(Provenance::Default));
+}
+
+#[test]
+fn a_base_that_only_follows_says_so_under_an_override() {
+    let g = Graph::new();
+    let r = g.root();
+    let n = g.property(r, 5).unwrap();
+    let x = g.property(r, 1).unwrap();
+    let state = g.push_override(x, OverrideValue::Value(50)).unwrap();
+    g.bind_base(x, Box::new(move |g| g.get(n))).unwrap();
+    g.mark_base_following(x).unwrap();
+    assert!(g.is_base_following(x));
+    assert!(!g.is_following(x));
+    g.remove_override(x, state, RestoreMode::BindingOrValue)
+        .unwrap();
+    assert!(g.is_following(x));
+    // An author's binding takes the mark away.
+    g.bind_base(x, Box::new(move |g| g.get(n) + 1)).unwrap();
+    assert!(!g.is_base_following(x));
 }

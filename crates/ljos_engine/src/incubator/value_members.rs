@@ -24,7 +24,7 @@ use crate::WriteKind;
 use crate::atom::Atom;
 use crate::delayed_errors::BindingLayer;
 use crate::describe::member_type;
-use crate::engine::{BindingFn, By, Engine, Free};
+use crate::engine::{BindingFn, By, Engine, Free, Onto};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::member_aliases::member_refusal;
@@ -314,6 +314,20 @@ impl ValueMembers {
         self.bound.iter().any(|b| b.name == name && b.is_by(by))
     }
 
+    /// What the member `name` follows, to put on other members too.
+    pub(crate) fn followed(&self, name: &str) -> Option<Own> {
+        let name = Value::member_key(&self.ty, name);
+        let b = self.bound.iter().find(|b| b.name == name)?;
+        Some(Own::Bound(Bound {
+            id: b.id,
+            name: b.name.clone(),
+            give: b.give.clone(),
+            last: b.last.clone(),
+            refused: b.refused.clone(),
+            ran: false,
+        }))
+    }
+
     /// Whether the member `name` follows anything of its own.
     pub(crate) fn binds(&self, name: &str) -> bool {
         let name = Value::member_key(&self.ty, name);
@@ -322,7 +336,7 @@ impl ValueMembers {
 
     /// Takes out what the member `name`, which shows `shown`, has of its
     /// own.
-    fn take(&mut self, name: &str, shown: &Value) -> Own {
+    pub(crate) fn take(&mut self, name: &str, shown: &Value) -> Own {
         self.going.edited = true;
         let name = Value::member_key(&self.ty, name);
         if let Some(at) = self.bound.iter().position(|b| b.name == name) {
@@ -349,7 +363,14 @@ impl ValueMembers {
             Own::OfWhole(_) => self.clear(name),
             Own::Bound(b) => {
                 self.clear(name);
-                self.bound.push(Bound { ran: false, ..b });
+                // It may come from other members, which count on their own.
+                let id = self.next_id;
+                self.next_id = id.wrapping_add(1);
+                self.bound.push(Bound {
+                    id,
+                    ran: false,
+                    ..b
+                });
             }
         }
     }
@@ -711,31 +732,17 @@ impl Engine {
         }
     }
 
-    /// [`Engine::members_bound`] for what a file gives, which is the
-    /// property's own: none while a state's value is over it.
-    pub(crate) fn own_members_bound(
-        &self,
-        obj: ObjectId,
-        prop: PropIndex,
-    ) -> Option<SharedMembers> {
-        let node = self.node_if_any(obj, prop)?;
-        if self.inner.graph.override_count(node) > 0 {
-            return None;
-        }
-        self.members_bound(obj, prop)
-    }
-
     /// What the property's own members of `prop` last gave, for an edit of
     /// the file that gives them again.
     pub(super) fn members_given(&self, obj: ObjectId, prop: PropIndex) -> Given {
         let (obj, prop) = self.redirect(obj, prop);
-        self.own_members_bound(obj, prop)
+        self.members_under(obj, prop)
             .map(|members| members.borrow().given())
             .unwrap_or_default()
     }
 
     /// [`Engine::members_bound`] for the property's own layer, whatever is
-    /// over it.
+    /// over it: what a file gives.
     pub(crate) fn members_under(&self, obj: ObjectId, prop: PropIndex) -> Option<SharedMembers> {
         self.members_on((obj, prop, None))
     }
@@ -786,11 +793,15 @@ impl Engine {
         members: SharedMembers,
         internal: bool,
         free: Free,
+        onto: Onto,
     ) -> Result<(), EngineError> {
         // One made in a run of the same members takes the place of that run.
         members.borrow_mut().going.on = false;
         let node = self.node_if_any(obj, prop);
-        let layer = node.and_then(|n| self.inner.graph.written_override(n));
+        let layer = match onto {
+            Onto::Written => node.and_then(|n| self.inner.graph.written_override(n)),
+            Onto::Own => None,
+        };
         let all = self.extension::<BoundMembers>();
         {
             let mut of = all.of.borrow_mut();
@@ -806,7 +817,7 @@ impl Engine {
             move |e| e.run_binding(obj, prop, || ValueMembers::run(&members, e, obj, prop)),
             internal,
             free,
-            By::Author,
+            (By::Author, onto),
         )?;
         self.keep_held_place(obj, prop);
         Ok(())
@@ -861,7 +872,7 @@ impl Engine {
         };
         let live = match whole {
             Some(_) => None,
-            None => self.own_members_bound(obj, prop),
+            None => self.members_under(obj, prop),
         };
         // Most are only literals, which need no shared record.
         let mut own = None;
@@ -872,10 +883,7 @@ impl Engine {
                     Some(pb) => Start::whole(self.reload_code(inst, pb.expr)),
                     None => match self.component_whole(inst, on, (obj, prop)) {
                         Some(code) => Start::whole(code),
-                        None => {
-                            let now = self.untrack(|| self.read(obj, prop));
-                            Start::Value(GivenMembers::new(now))
-                        }
+                        None => Start::Value(GivenMembers::new(self.own_value(obj, prop))),
                     },
                 };
                 own.insert(RefCell::new(ValueMembers::new(ty.clone(), start)))
@@ -900,7 +908,7 @@ impl Engine {
         let Some(members) = live.or_else(|| own.map(Rc::new)) else {
             return true;
         };
-        let r = self.bind_members(obj, prop, members, true, Free::First);
+        let r = self.bind_members(obj, prop, members, true, Free::First, Onto::Own);
         // Only literals of its own: the binding is the component's still,
         // and so is its place.
         let Some(first) = first else {
@@ -1037,7 +1045,7 @@ impl Engine {
         on: ObjectId,
         to: (ObjectId, PropIndex),
     ) -> Option<Code> {
-        if !self.is_bound(to.0, to.1) || self.is_following(to.0, to.1) {
+        if !self.base_is_bound(to.0, to.1) || self.own_is_following(to.0, to.1) {
             return None;
         }
         let i = inst.objects.iter().position(|o| *o == on)?;

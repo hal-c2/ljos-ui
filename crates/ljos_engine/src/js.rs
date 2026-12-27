@@ -28,7 +28,7 @@ use ljos_js::{
 };
 
 use crate::atom::Atom;
-use crate::engine::{Engine, Free, Inner};
+use crate::engine::{Engine, Free, Inner, Onto};
 use crate::error::EngineError;
 use crate::ids::{ConnectionId, MethodIndex, ObjectId, PropIndex, SignalIndex};
 use crate::js_common::PARENT_ID;
@@ -1794,7 +1794,7 @@ impl Engine {
                     Ok(e.js_to_value_kept(s, out, &TypeTag::Var))
                 })
             };
-            self.bind_member(at, Box::new(f), false, Free::Never)
+            self.bind_member(at, Box::new(f), false, Free::Never, Onto::Written)
         } else {
             if self.members_bound(to, tp).is_none() {
                 return Ok(false);

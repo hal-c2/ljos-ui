@@ -8,6 +8,7 @@
 //! `Binding` holds of a value is lent the same way (`held_members.rs`).
 
 use alloc::boxed::Box;
+use alloc::format;
 use alloc::rc::{Rc, Weak};
 use alloc::vec::Vec;
 use core::cell::{Cell, RefCell};
@@ -15,7 +16,7 @@ use core::cell::{Cell, RefCell};
 use crate::WriteKind;
 use crate::atom::Atom;
 use crate::collections::HashMap;
-use crate::engine::{BindingFn, Engine, Free};
+use crate::engine::{BindingFn, Engine, Free, Onto};
 use crate::error::EngineError;
 use crate::ids::{ObjectId, PropIndex};
 use crate::incubator::value_members::{
@@ -43,6 +44,14 @@ impl core::fmt::Debug for Lent {
 
 /// What a member had of its own when it was lent ([`Engine::lend_member`]).
 pub struct OwnMember(pub(crate) Rc<RefCell<Own>>);
+
+/// What [`Onto`] calls the layer of `over`, the override it belongs to.
+fn layer_onto(over: Option<ljos_reactive::OverrideId>) -> Onto {
+    match over {
+        Some(_) => Onto::Written,
+        None => Onto::Own,
+    }
+}
 
 /// The members lent of one layer, by [`Value::member_key`].
 type LentNow = Vec<(Atom, Weak<RefCell<Own>>)>;
@@ -146,7 +155,7 @@ impl Engine {
         member: &str,
         give: Give,
     ) -> Result<OwnMember, EngineError> {
-        let (obj, prop, _) = at;
+        let (obj, prop, over) = at;
         let shown = whole.member(member).unwrap_or(Value::Undefined);
         let own = match self.members_on(at) {
             Some(members) => {
@@ -158,7 +167,8 @@ impl Engine {
                 let mut members = ValueMembers::on_value(ty.clone(), whole);
                 let own = members.lend(member, give, shown);
                 let members = Rc::new(RefCell::new(members));
-                self.bind_members(obj, prop, members, true, Free::Never)?;
+                let onto = layer_onto(over);
+                self.bind_members(obj, prop, members, true, Free::Never, onto)?;
                 own
             }
         };
@@ -255,6 +265,77 @@ impl Engine {
         }
     }
 
+    /// Runs `change`, by which the file gives the whole value `prop` holds
+    /// anew, or nothing any more (hot reload). The members lent now stay
+    /// lent over that, and go back to what it gave them.
+    pub(crate) fn under_lent(&self, obj: ObjectId, prop: PropIndex, change: impl FnOnce()) {
+        let (obj, prop) = self.redirect(obj, prop);
+        let layer = (obj, prop, None);
+        let mut lent: Vec<(Atom, Rc<RefCell<Own>>)> = Vec::new();
+        {
+            let all = self.extension::<LentMembers>();
+            let of = all.of.borrow();
+            // The first to take a member holds what that has of its own.
+            for (name, own) in of.get(&layer).into_iter().flatten() {
+                if lent.iter().all(|(n, _)| n != name)
+                    && let Some(own) = own.upgrade()
+                {
+                    lent.push((name.clone(), own));
+                }
+            }
+        }
+        let ty = lent
+            .first()
+            .and_then(|(name, _)| self.check_member(obj, prop, name).ok());
+        let Some(ty) = ty else {
+            return change();
+        };
+        let before = self.members_under(obj, prop);
+        let stood = before.as_ref().and_then(|m| m.borrow().stands());
+        let stood = match stood {
+            Some(v) => v.into_value(),
+            None => self.own_value(obj, prop),
+        };
+        let mut gives = Vec::with_capacity(lent.len());
+        for (name, own) in &lent {
+            // Nothing yet: `change` may say.
+            *own.borrow_mut() = Own::OfWhole(Value::Undefined);
+            let followed = before.as_ref().and_then(|m| m.borrow().followed(name));
+            gives.push(
+                followed
+                    .unwrap_or_else(|| Own::Given(stood.member(name).unwrap_or(Value::Undefined))),
+            );
+        }
+        drop(before);
+        let r = self.batch(|| {
+            change();
+            let live = self.members_under(obj, prop);
+            let members = live.clone().unwrap_or_else(|| {
+                let now = self.own_value(obj, prop);
+                Rc::new(RefCell::new(ValueMembers::on_value(ty, now)))
+            });
+            let stands = members.borrow().stands();
+            let stands = match stands {
+                Some(v) => v.into_value(),
+                None => self.default_value(obj, prop),
+            };
+            for ((name, own), gives) in lent.into_iter().zip(gives) {
+                let shown = stands.member(&name).unwrap_or(Value::Undefined);
+                let mut members = members.borrow_mut();
+                let has = members.take(&name, &shown);
+                if matches!(*own.borrow(), Own::OfWhole(Value::Undefined)) {
+                    own.replace(has);
+                }
+                members.put_back(&name, gives);
+            }
+            self.members_are(layer, members, live.is_some())
+        });
+        if let Err(e) = r {
+            let at = self.declared_at(obj).unwrap_or_default();
+            self.warn(format!("{at}{e}"));
+        }
+    }
+
     /// Gives lent members of `prop` back what they had of their own,
     /// whatever was given to them or to the whole value meanwhile.
     pub fn give_back_members(
@@ -317,7 +398,10 @@ impl Engine {
                 self.members_changed(obj, prop);
                 Ok(())
             }
-            None => self.bind_members(obj, prop, members, true, Free::Never),
+            None => {
+                let onto = layer_onto(over);
+                self.bind_members(obj, prop, members, true, Free::Never, onto)
+            }
         }
     }
 

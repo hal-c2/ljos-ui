@@ -51,7 +51,7 @@ use ljos_ir::{
 use ljos_reactive::NodeId;
 
 use super::{Phases, ReloadOutcome, resets};
-use crate::engine::Engine;
+use crate::engine::{By, Engine, Free, Onto};
 use crate::ids::ObjectId;
 use crate::incubator::value_members::Given;
 use crate::incubator::{AllocFrame, Allocation, Creation, Instance, RootSpec, Target, Template};
@@ -1878,24 +1878,37 @@ impl Engine {
                     Some((_, leaf))
                         if whole.is_none()
                             && (members.bindings.is_empty()
-                                || self.own_members_bound(at.obj, at.prop).is_some()) =>
+                                || self.members_under(at.obj, at.prop).is_some()) =>
                     {
                         Cow::Owned(only(&members, leaf))
                     }
                     _ => members,
                 };
                 let before = before.unwrap_or_else(|| self.members_given(at.obj, at.prop));
-                self.apply_value_members(inst, on, &members, &path, whole, Some(before));
+                let give = || {
+                    self.apply_value_members(inst, on, &members, &path, whole, Some(before));
+                };
+                match whole {
+                    Some(_) => self.under_lent(at.obj, at.prop, give),
+                    None => give(),
+                }
                 at
             }
             Placed::Member { at, members, leaf } => {
                 let before = before.unwrap_or_else(|| self.members_given(at.obj, at.prop));
-                let whole = super::super::whole_binding(&od.members, &[name.into()])
-                    .filter(|_| self.beside_whole(inst, obj, od, name).is_some());
-                if whole.is_none() {
-                    self.in_place_member(inst, &at, &members, &leaf);
-                }
-                self.in_place_beside(inst, obj, od, name, whole, before);
+                let (o, p) = self.redirect(at.obj, at.prop);
+                // What stands on the whole goes on doing so.
+                let whole = members.bindings.iter().find(|b| b.name == leaf);
+                let whole = whole.filter(|_| {
+                    self.beside_whole(inst, obj, od, name).is_some()
+                        || self.any_lent((o, p, None)) && self.is_value(inst, obj, name)
+                });
+                self.under_lent(o, p, || {
+                    if whole.is_none() {
+                        self.in_place_member(inst, &at, &members, &leaf);
+                    }
+                    self.in_place_beside(inst, obj, od, name, whole, before);
+                });
                 at
             }
         };
@@ -1929,6 +1942,10 @@ impl Engine {
     ) {
         if let Some(g) = self.beside_whole(inst, obj, od, name) {
             self.apply_value_members(inst, obj, &g.members, &g.path, whole, Some(before));
+        } else if whole.is_some() {
+            let path: Vec<ljos_ir::Text> = name.split('.').map(ljos_ir::Text::from).collect();
+            let none = Members::default();
+            self.apply_value_members(inst, obj, &none, &path, whole, Some(before));
         }
     }
 
@@ -2311,19 +2328,22 @@ impl Engine {
 
     /// Puts `t` as a new object of its type has it, with no binding.
     fn in_place_reset_to_new(&self, t: &Target) {
-        let r = match self.reset_of(t.obj, t.prop) {
-            Some(_) => self.reset_impl(t.obj, t.prop, true),
-            None => self.reset_to_default(t.obj, t.prop),
-        };
-        // A native type follows something of its own when not given it.
-        let r = r.and_then(|()| match self.reload_default_of(t.obj, t.prop) {
-            Some(f) => self.bind(t.obj, t.prop, move |e| f(e)),
-            None => Ok(()),
+        self.under_lent(t.obj, t.prop, || {
+            let r = self.reset_own(t.obj, t.prop, true);
+            // A native type follows something of its own when not given it.
+            let r = r.and_then(|()| match self.reload_default_of(t.obj, t.prop) {
+                Some(f) => {
+                    let f = move |e: &Engine| Some(f(e));
+                    let given = (By::Type, Onto::Own);
+                    self.bind_free(t.obj, t.prop, f, false, Free::Never, given)
+                }
+                None => Ok(()),
+            });
+            if let Err(e) = r {
+                let at = self.declared_at(t.obj).unwrap_or_default();
+                self.warn(format!("{at}{e}"));
+            }
         });
-        if let Err(e) = r {
-            let at = self.declared_at(t.obj).unwrap_or_default();
-            self.warn(format!("{at}{e}"));
-        }
     }
 
     fn in_place_member(&self, inst: &Rc<Instance>, t: &Target, m: &Members, name: &str) {

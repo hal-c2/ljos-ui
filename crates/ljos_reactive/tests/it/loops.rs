@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos_reactive::{Diagnostic, Graph, NodeId, Options, WriteKind};
+use ljos_reactive::{Diagnostic, Graph, NodeId, Options, OverrideValue, RestoreMode, WriteKind};
 
 fn graph(eager: bool) -> Graph<i64> {
     Graph::with_options(Options {
@@ -601,6 +601,35 @@ fn a_loop_through_what_a_type_works_out_ends_at_an_authors_binding() {
             g.set(x, 20);
             settled(&g, [rect, rows]);
             assert_eq!(loops(&g), [rect], "eager {eager} made {made}");
+        }
+    }
+}
+
+#[test]
+fn a_binding_given_under_an_override_is_known_for_whose_it_is() {
+    // The loop above, where rect was given its binding while an override was
+    // over it.
+    for eager in [false, true] {
+        for made in [false, true] {
+            let g = graph(eager);
+            let [x, more, rect, rows] = props(&g);
+            let sum = move |g: &Graph<i64>| g.get(x) + g.get(more);
+            let state = g.push_override(rect, OverrideValue::Value(7)).unwrap();
+            if made {
+                g.bind_base_made(rect, Box::new(sum)).unwrap();
+            } else {
+                g.bind_base(rect, Box::new(sum)).unwrap();
+            }
+            g.bind(rows, move |g| g.get(rect)).unwrap();
+            assert_eq!(settled(&g, [rect, rows]), [7, 7], "eager {eager}");
+            g.remove_override(rect, state, RestoreMode::BindingOrValue)
+                .unwrap();
+            assert_eq!(settled(&g, [rect, rows]), [0, 0], "eager {eager}");
+            stepping(&g, rows, more, 5);
+            g.set(x, 10);
+            settled(&g, [rect, rows]);
+            let at = if made { rows } else { rect };
+            assert_eq!(loops(&g), [at], "eager {eager} made {made}");
         }
     }
 }
