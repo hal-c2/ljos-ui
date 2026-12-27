@@ -117,6 +117,44 @@ Feature: Controllers: behaviour an item is given by declaring it
       And the application has nothing scheduled
 
     # As a pointer handler of Qt's does (features/input/handler-host.feature).
+    Scenario Outline: A Controller of an item in <a window> is attached once that item is complete
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls
+        import Ljos.Core
+        <window> {
+          id: window; objectName: "window"
+          width: 200; height: 100
+          property string made: ""
+          property string declared: ""
+          function make() { late.createObject(window) }
+          Item {
+            id: early
+            property bool ready: false
+            Component.onCompleted: ready = true
+            Controller { onAttached: window.declared += "attached " + early.ready + " " }
+          }
+          Component {
+            id: late
+            Item {
+              id: item
+              property bool ready: false
+              Component.onCompleted: ready = true
+              Controller { onAttached: window.made += "attached " + item.ready + " " }
+            }
+          }
+        }
+        """
+      Then the property "declared" of "window" is "attached true "
+      When the method "make" of "window" is called
+      Then the property "made" of "window" is "attached true "
+
+      Examples:
+        | a window              | window            |
+        | a Window              | Window            |
+        | an ApplicationWindow  | ApplicationWindow |
+
     Scenario Outline: A Controller made in <under> acts on the item it was last put in the data of: <act>
       Given the QML:
         """qml
