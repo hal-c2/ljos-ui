@@ -9,6 +9,7 @@ use ljos_front::QtTypeOracle;
 
 use crate::Project;
 
+mod components;
 pub mod dts;
 pub mod extract;
 pub mod tsc;
@@ -345,6 +346,9 @@ pub fn check_project(
                 ));
                 continue;
             };
+            if extracted.is_others(said.line) {
+                continue;
+            }
             let (line, column) = extracted.position(said.line, said.column).unwrap_or((1, 1));
             findings.push(Finding {
                 key: key.clone(),

@@ -1166,6 +1166,11 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         if let Some(ty) = primitive(plain(written)) {
             return ty;
         }
+        // What a file imports by name goes before a type its prelude has: a
+        // module's `Row` before Ljos.Layout's.
+        if let Some((key, name)) = types.script_type(written) {
+            return self.script_type(&key, &name);
+        }
         let parts: Vec<&str> = written.split('.').collect();
         if let Some(found) = types.find(&parts) {
             return self
@@ -1489,7 +1494,13 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
                         });
                     }
                     if let Some(params) = shape.signals.get(name) {
-                        let params = params.iter().map(|name| param(name, Ty::ERROR)).collect();
+                        // One written without a type is told in its file.
+                        let params = params
+                            .iter()
+                            .map(|p| {
+                                param(&p.name, self.declared(&p.written, Ty::ERROR, &[], &types))
+                            })
+                            .collect();
                         let ty = self.signal_ty(params);
                         return Some(Own {
                             ty,

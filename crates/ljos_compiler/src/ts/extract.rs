@@ -25,13 +25,16 @@ use ljos_front::{
 use ljos_syntax::{
     Allocator, GetSpan,
     ast::{
-        LjosBindingValue, LjosImportSource, LjosMember, LjosObject, LjosSignalDeclaration,
-        LjosTypeName,
+        LjosBindingValue, LjosImportSource, LjosMember, LjosObject, LjosQualifiedName,
+        LjosSignalDeclaration, LjosTypeName,
     },
     js::{Expression, Function},
 };
 
-use super::dts::{Api, Written};
+use super::{
+    components::{self, Components},
+    dts::{Api, Written},
+};
 use crate::{
     Project,
     js::{self, Form},
@@ -58,6 +61,9 @@ pub struct Extracted {
     /// columns (docs/DIALECT.md §4.21): TypeScript reads `match` and `is`
     /// written away.
     pub origins: Vec<Option<Origin>>,
+    /// The lines of `text`, from 0, that say what the project's other files
+    /// declare: what TypeScript says of those is not this file's.
+    pub others: std::ops::Range<usize>,
     /// From the desugared file back to the file as written, when the two
     /// differ.
     pub back: Option<Back>,
@@ -78,6 +84,11 @@ impl Extracted {
                 .as_ref()
                 .map_or(at, |back| back.position(at.0, at.1)),
         )
+    }
+
+    /// Whether TypeScript's `line` (from 1) is one of [`others`](Self::others).
+    pub fn is_others(&self, line: u32) -> bool {
+        self.others.contains(&(line as usize).saturating_sub(1))
     }
 
     fn line(&mut self, text: &str, origin: Option<Origin>) {
@@ -195,6 +206,7 @@ pub fn extract(
         starts: line_starts(source),
         tree: &tree,
         names: Names { tree: &tree, types },
+        components: Components::new(project, api, modules),
         out: Extracted::default(),
         next: 0,
         objects: Vec::new(),
@@ -230,18 +242,16 @@ pub fn extract(
         }
     }
     for (name, script, origin) in named {
-        let typed = if crate::script::module::is_module(&script) {
-            true
-        } else if crate::script::module::is_javascript(&script) {
-            // A JavaScript file is TypeScript's through its declarations.
-            // DECISION: one without is `any` to TypeScript, as an untyped
-            // import is where it is allowed; the subset refuses each use
-            // (`ts-boundary`), so TypeScript need not.
-            crate::script::module::declarations_of(&script)
-                .is_some_and(|d| project.declaration(&d).is_some())
-        } else {
+        if !crate::script::module::is_module(&script)
+            && !crate::script::module::is_javascript(&script)
+        {
             continue;
-        };
+        }
+        // A JavaScript file is TypeScript's through its declarations.
+        // DECISION: one without is `any` to TypeScript, as an untyped
+        // import is where it is allowed; the subset refuses each use
+        // (`ts-boundary`), so TypeScript need not.
+        let typed = components::is_typed(project, &script);
         let line = if typed {
             format!("import * as {name} from \"{modules}/{script}\";")
         } else {
@@ -269,6 +279,11 @@ pub fn extract(
     for object in objects {
         writer.declare(object);
     }
+    let first = writer.out.origins.len();
+    for line in writer.components.interfaces() {
+        writer.out.line(&line, None);
+    }
+    writer.out.others = first..writer.out.origins.len();
     if back.is_some() {
         super::declare_sugar(&mut writer.out.text);
     } else {
@@ -309,6 +324,8 @@ struct Writer<'w, 'a, 'p> {
     starts: Vec<u32>,
     tree: &'w Tree<'a, QtType>,
     names: Names<'w, 'a, 'p, ljos_front::QtTypeOracle>,
+    /// The project's components the file reaches.
+    components: Components<'w>,
     out: Extracted,
     next: usize,
     objects: Vec<Declared>,
@@ -356,10 +373,10 @@ impl<'a> Writer<'_, 'a, '_> {
 
     /// The type of what the object is made of, as TypeScript names it; None
     /// when the declarations have no such type.
-    fn native(&self, index: usize) -> Option<String> {
+    fn made_of(&self, index: usize) -> Option<String> {
         match self.tree.objects[index].kind.as_ref()? {
             Kind::Builtin(ty) => self.api.name_of(ty.0).map(str::to_string),
-            Kind::Component(_) => None,
+            Kind::Component(key) => Some(self.components.members(key)),
         }
     }
 
@@ -388,14 +405,15 @@ impl<'a> Writer<'_, 'a, '_> {
             name
         } else if name == "alias" {
             "unknown".to_string()
+        } else if let Some(found) = self.components.named(&self.names.types, &name) {
+            found
         } else {
             match self.api.written_type(&name) {
                 Some(Written::Declared(ts)) => ts,
                 // A type the declarations do not have but the file finds is
-                // one of the project's own (a component declared inline, a
-                // file beside it, a type of one of the project's modules),
-                // the checker's to type. Nothing else finds it: written as
-                // it is, TypeScript cannot either.
+                // one of a module they leave out, the checker's to type.
+                // Nothing else finds it: written as it is, TypeScript cannot
+                // either.
                 Some(Written::Unnamed(word)) => {
                     if self.names.types.find(&[&word]).is_some() {
                         "unknown".to_string()
@@ -515,7 +533,7 @@ impl<'a> Writer<'_, 'a, '_> {
                         && property.value.is_none()
                         && !property.is_required
                         && property.type_name.as_ref().is_some_and(|written| {
-                            !written.is_list && self.api.names_object(&written.name.to_string())
+                            !written.is_list && self.names_object(&written.name)
                         })
                     {
                         ty.push_str(" | undefined");
@@ -603,9 +621,11 @@ impl<'a> Writer<'_, 'a, '_> {
                 ljos_front::scope::Declared::Property { property, .. } if !property.is_readonly
             );
         }
-        self.native_type(object)
-            .and_then(|ty| ty.property(name))
-            .is_some_and(|p| !p.is_readonly)
+        self.tree.objects[object]
+            .kind
+            .as_ref()
+            .and_then(|kind| self.components.is_readonly(kind, name))
+            .is_some_and(|readonly| !readonly)
     }
 
     /// The TypeScript type of the property a binding names, as an indexed
@@ -625,64 +645,98 @@ impl<'a> Writer<'_, 'a, '_> {
     /// The parameters of the signal a handler on `path` handles, as
     /// TypeScript writes them; None when the signal is not known.
     fn handler_params(&self, owner: usize, path: &[&str], signal: &str) -> Option<String> {
-        let (object, path) = match path.split_last() {
-            Some((_, [])) => (owner, None),
-            Some((_, group)) => (owner, Some(group)),
-            None => return None,
-        };
-        if let Some(group) = path {
-            if group == ["Component"] && matches!(signal, "completed" | "destruction") {
-                return Some(String::new());
-            }
-            let of = self.group_type(object, group)?;
-            return Some(self.api.parameters(of.signal(signal)?, of));
-        }
-        let object = if self
-            .native_type(object)
-            .is_some_and(|ty| ty.name == "Connections")
-        {
-            self.tree.target(object)?
-        } else {
-            object
-        };
-        // What the file declares: its signals, and its properties' changes.
-        if let Some(found) = self.objects_signal(object, signal) {
-            return Some(found);
-        }
-        if let Some(property) = signal.strip_suffix("Changed")
-            && self.tree.objects[object].declared.contains_key(property)
-        {
+        let (_, group) = path.split_last()?;
+        if group == ["Component"] && matches!(signal, "completed" | "destruction") {
             return Some(String::new());
         }
-        if signal == "done"
-            && let Some(run) = self.tasks.get(&object)
-        {
-            return Some(format!("value: __TaskValue<typeof {run}>"));
+        let is_connections = self
+            .native_type(owner)
+            .is_some_and(|ty| ty.name == "Connections");
+        let (object, kind) = if group.is_empty() && is_connections {
+            self.object_and_kind(self.tree.target(owner)?)?
+        } else {
+            self.held(owner, group, 0)?
+        };
+        if let Some(object) = object {
+            // What the file declares: its signals, and its properties' changes.
+            if let Some(found) = self.objects_signal(object, signal) {
+                return Some(found);
+            }
+            if let Some(property) = signal.strip_suffix("Changed")
+                && self.tree.objects[object].declared.contains_key(property)
+            {
+                return Some(String::new());
+            }
+            if signal == "done"
+                && let Some(run) = self.tasks.get(&object)
+            {
+                return Some(format!("value: __TaskValue<typeof {run}>"));
+            }
         }
-        let ty = self.native_type(object)?;
-        let found = ty.signal(signal)?;
-        Some(self.api.parameters(found, ty))
+        self.components.signal(&kind?, signal)
     }
 
-    /// The native type of what `group`, written on the object `owner`, is:
-    /// what the type it names attaches (`Keys`), or what the property it
-    /// names holds (`area`).
-    fn group_type(&self, owner: usize, group: &[&str]) -> Option<&'static qt_types::Type> {
-        let (first, rest) = group.split_first()?;
-        if first.starts_with(|c: char| c.is_ascii_uppercase()) {
-            return self.api.named(first)?.attached();
-        }
-        let mut ty = match self.tree.objects[owner].declared.get(*first) {
-            Some(ljos_front::scope::Declared::Property { type_name, .. }) => {
-                self.api.named(type_name)?
+    fn object_and_kind(&self, object: usize) -> Option<Held> {
+        Some((Some(object), self.tree.objects[object].kind.clone()))
+    }
+
+    /// What `group`, written on the object `owner`, is: what the type it
+    /// names attaches (`Keys`), or what the property it names holds
+    /// (`dial.area`), through an alias the object the alias leads to.
+    fn held(&self, owner: usize, group: &[&str], aliases: usize) -> Option<Held> {
+        let Some((first, mut rest)) = group.split_first() else {
+            return self.object_and_kind(owner);
+        };
+        let mut kind = match self.tree.objects[owner].declared.get(*first) {
+            Some(ljos_front::scope::Declared::Property { type_name, .. })
+                if type_name == "alias" =>
+            {
+                // One that leads back to itself is reported as such.
+                if aliases == ALIASES {
+                    return None;
+                }
+                let (target, mut path) = self.tree.alias(owner, first)?;
+                path.extend(rest);
+                return self.held(target, &path, aliases + 1);
+            }
+            Some(ljos_front::scope::Declared::Property {
+                type_name,
+                property,
+                ..
+            }) if !property.is_list => {
+                let parts: Vec<&str> = type_name.split('.').collect();
+                self.names.types.find(&parts)?.kind
             }
             Some(_) => return None,
-            None => self.native_type(owner)?.property(first)?.value_type()?,
+            None if is_type(first) => self.attached(first)?,
+            None => {
+                let kind = self.tree.objects[owner].kind.as_ref()?;
+                self.names.types.property_kind(kind, first)?
+            }
         };
-        for name in rest {
-            ty = ty.property(name)?.value_type()?;
+        while let Some((name, after)) = rest.split_first() {
+            kind = if is_type(name) {
+                self.attached(name)?
+            } else {
+                self.names.types.property_kind(&kind, name)?
+            };
+            rest = after;
         }
-        Some(ty)
+        Some((None, Some(kind)))
+    }
+
+    fn attached(&self, name: &str) -> Option<Kind<QtType>> {
+        Some(Kind::Builtin(QtType(self.api.named(name)?.attached()?)))
+    }
+
+    /// Whether a property of the type `name` holds a reference to an object.
+    fn names_object(&self, name: &LjosQualifiedName<'_>) -> bool {
+        self.api.names_object(&name.to_string())
+            || self
+                .names
+                .types
+                .find(&name.parts)
+                .is_some_and(|found| matches!(found.kind, Kind::Component(_)))
     }
 
     fn objects_signal(&self, object: usize, signal: &str) -> Option<String> {
@@ -739,17 +793,20 @@ impl<'a> Writer<'_, 'a, '_> {
                         Expression::ArrowFunctionExpression(_) | Expression::FunctionExpression(_)
                     )
                 );
-                let signature = params
-                    .clone()
-                    .unwrap_or_else(|| "...args: readonly unknown[]".into());
+                // A function on a signal nothing here knows is given no type,
+                // so that a parameter that says its own keeps it and one
+                // that does not is told, as the checker tells it.
+                let ty = params
+                    .as_ref()
+                    .map(|params| format!(": ({params}) => void"))
+                    .unwrap_or_default();
+                let signature = params.unwrap_or_else(|| "...args: readonly unknown[]".into());
                 if is_function {
                     self.out
                         .line(&format!("function {function}(): void {{"), name_at);
                     self.locals(&analysis.free, span.start, &[]);
-                    self.out.line(
-                        &format!("    const handler: ({signature}) => void = ("),
-                        name_at,
-                    );
+                    self.out
+                        .line(&format!("    const handler{ty} = ("), name_at);
                     self.out.verbatim(text, at);
                     self.out.line(");", name_at);
                     self.out.line("    void handler;", name_at);
@@ -838,25 +895,28 @@ impl<'a> Writer<'_, 'a, '_> {
             column: declared.at.1,
             verbatim: false,
         });
-        let (extends, open) = match (self.native(index), self.tasks.get(&index)) {
-            (Some(_), Some(run)) => (
-                format!("__TaskOf<__TaskArgs<typeof {run}>, __TaskValue<typeof {run}>>"),
-                false,
-            ),
-            (Some(native), None) => (native, false),
-            (None, _) => ("QtObject".to_string(), true),
+        let kind = self.tree.objects[index].kind.as_ref();
+        let extends = match (self.made_of(index), self.tasks.get(&index)) {
+            (Some(_), Some(run)) => {
+                format!("__TaskOf<__TaskArgs<typeof {run}>, __TaskValue<typeof {run}>>")
+            }
+            (Some(made_of), None) => made_of,
+            (None, _) => "QtObject".to_string(),
         };
+        // A type the declarations lack, of which nothing is known, or one of
+        // the project's, which may have more than its interface says.
+        let open = self.made_of(index).is_none() || matches!(kind, Some(Kind::Component(_)));
         // A member the object declares again shadows the one its type has,
         // whatever that one holds (`property Card top` beside Qt's table,
         // whose `Item.top` is an anchor line): its type is the object's.
-        let mut shadowed: Vec<String> = match self.native_type(index) {
-            Some(native) if !open => declared
+        let mut shadowed: Vec<String> = match (self.made_of(index), kind) {
+            (Some(_), Some(kind)) => declared
                 .properties
                 .iter()
                 .map(|(name, ..)| name)
                 .chain(declared.signals.iter().map(|(name, ..)| name))
                 .chain(declared.functions.iter().map(|(name, _)| name))
-                .filter(|name| self.api.has_member(native, name))
+                .filter(|name| self.components.has_member(kind, name))
                 .map(|name| format!("{name:?}"))
                 .collect(),
             _ => Vec::new(),
@@ -865,31 +925,28 @@ impl<'a> Writer<'_, 'a, '_> {
         // as its `parent`, and a script still sets any Item there, as the
         // checker reads it: TypeScript's accessors may differ in type.
         // The getter is that object and an Item too: an object whose type the
-        // declarations lack (one of the project's components, say) is open,
-        // every member but its own `unknown`, and is still an Item there.
-        let parent = match (self.kept.get(&index), self.native(index)) {
-            (Some(parent), Some(native))
-                if !open
-                    && !declared
-                        .properties
-                        .iter()
-                        .any(|(name, ..)| name == "parent") =>
+        // declarations lack is open, every member but its own `unknown`, and
+        // is still an Item there.
+        let parent = match (self.kept.get(&index), self.made_of(index)) {
+            (Some(parent), Some(made_of))
+                if !declared
+                    .properties
+                    .iter()
+                    .any(|(name, ..)| name == "parent")
+                    // A component may be built on a type the declarations
+                    // lack (a control), of which nothing is known.
+                    && kind.is_none_or(|kind| self.components.has_member(kind, "parent")) =>
             {
                 shadowed.push(format!("{:?}", "parent"));
                 // A Timer's is where it was put for good.
-                let readonly = self
-                    .native_type(index)
-                    .and_then(|ty| ty.property("parent"))
-                    .is_some_and(|parent| parent.is_readonly);
-                Some((*parent, format!("{native}[\"parent\"]"), readonly))
+                let readonly = kind
+                    .and_then(|kind| self.components.is_readonly(kind, "parent"))
+                    .unwrap_or(false);
+                Some((*parent, format!("{made_of}[\"parent\"]"), readonly))
             }
             _ => None,
         };
-        let extends = if shadowed.is_empty() {
-            extends
-        } else {
-            format!("Omit<{extends}, {}>", shadowed.join(" | "))
-        };
+        let extends = components::omitting(&extends, &shadowed);
         // `row.ListView`: what a type attaches to the object, read off it.
         let extends = format!("{extends}, {}", super::dts::ATTACHING);
         self.out.line(
@@ -897,8 +954,6 @@ impl<'a> Writer<'_, 'a, '_> {
             origin,
         );
         if open {
-            // Another file's type, or one the declarations lack: whatever
-            // it has, nothing is known of it.
             self.out.line("    [member: string]: unknown;", origin);
         }
         if let Some((parent, set, readonly)) = parent {
@@ -936,6 +991,18 @@ impl<'a> Writer<'_, 'a, '_> {
         self.out
             .line(&format!("declare const __o{index}: __O{index};"), origin);
     }
+}
+
+/// An object: which of the file's it is, where the file says, and what it is
+/// made of.
+type Held = (Option<usize>, Option<Kind<QtType>>);
+
+/// How many aliases of aliases a group is followed through.
+const ALIASES: usize = 16;
+
+/// Whether `name` is written as a type's: `Keys`, not `area`.
+fn is_type(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_uppercase())
 }
 
 /// The `run` a Task is written with, when it is a script.

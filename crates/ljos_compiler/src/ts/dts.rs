@@ -159,7 +159,16 @@ pub fn primitive(name: &str) -> Option<&'static str> {
         .map(|(_, ts)| *ts)
 }
 
-fn is_date(name: &str) -> bool {
+/// The value type every file may write as `name` without importing a module
+/// that has it: `font`, `point`.
+pub(super) fn value_type(name: &str) -> Option<&'static Type> {
+    ["QtQuick", "QtQml"]
+        .iter()
+        .filter_map(|uri| qt_types::module(uri)?.type_named(name))
+        .find(|ty| ty.is_value)
+}
+
+pub(crate) fn is_date(name: &str) -> bool {
     let short = name.rsplit(['.', ':']).next().unwrap_or(name);
     DATES.contains(&short)
 }
@@ -321,9 +330,9 @@ impl Api {
     }
 
     /// The TypeScript type of a declaration the file writes as `name`: the
-    /// declarations' type for it, or [`Written::Unnamed`] for a word they do
-    /// not have, or `unknown` for a value type every file may write (`font`).
-    /// None for a date.
+    /// declarations' type for it, that of a value type included, which every
+    /// file may write (`font`), or [`Written::Unnamed`] for a word they do
+    /// not have. None for a date.
     pub fn written_type(&self, name: &str) -> Option<Written> {
         if is_date(name) {
             return None;
@@ -331,14 +340,15 @@ impl Api {
         if let Some(found) = self.resolved(name, None) {
             return Some(Written::Declared(found));
         }
-        let is_value = ["QtQuick", "QtQml"]
-            .iter()
-            .filter_map(|uri| qt_types::module(uri)?.type_named(name))
-            .any(|ty| ty.is_value);
-        if is_word(name) && !is_value {
+        let value = value_type(name);
+        if is_word(name) && value.is_none() {
             return Some(Written::Unnamed(name.to_string()));
         }
-        Some(Written::Declared("unknown".to_string()))
+        Some(Written::Declared(
+            value
+                .and_then(|ty| self.object_type(ty))
+                .unwrap_or_else(|| "unknown".to_string()),
+        ))
     }
 
     fn resolved(&self, name: &str, owner: Option<&'static Type>) -> Option<String> {
@@ -368,7 +378,9 @@ impl Api {
         self.enum_type(name, owner)
     }
 
-    fn object_type(&self, ty: &'static Type) -> Option<String> {
+    /// The TypeScript type of a value of the type `ty`; None for a date, and
+    /// for a type the declarations lack.
+    pub(crate) fn object_type(&self, ty: &'static Type) -> Option<String> {
         if is_date(ty.name) {
             return None;
         }
@@ -397,7 +409,7 @@ impl Api {
 
     /// The enum `name` names, as `Owner.Enum`: one of `owner`'s or of what it
     /// inherits, or `Qt::Name`. Flags are numbers: what `|` makes of keys.
-    fn enum_type(&self, name: &str, owner: Option<&'static Type>) -> Option<String> {
+    pub(crate) fn enum_type(&self, name: &str, owner: Option<&'static Type>) -> Option<String> {
         let (scope, short) = match name.rsplit_once("::") {
             Some((scope, short)) => (Some(scope), short),
             None => (None, name),
@@ -1329,7 +1341,7 @@ fn member(name: &str) -> String {
     }
 }
 
-fn param_name(name: &str, index: usize) -> String {
+pub(crate) fn param_name(name: &str, index: usize) -> String {
     if is_word(name) && !RESERVED.contains(&name) {
         name.to_string()
     } else {
@@ -1338,7 +1350,7 @@ fn param_name(name: &str, index: usize) -> String {
 }
 
 /// `T` as the element of an array type.
-fn wrapped(ty: &str) -> String {
+pub(crate) fn wrapped(ty: &str) -> String {
     if ty.contains([' ', '|', '&']) {
         format!("({ty})")
     } else {

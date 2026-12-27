@@ -55,7 +55,7 @@ Rectangle {
         Accessible.name: t`Sort`
         model: bar.inbox.sortNames()
         onActivated: (index: number) => {
-            bar.inbox.sort = Inbox.sorts[index]
+            bar.inbox.sort = Inbox.sorts[index] ?? bar.inbox.sort
         }
     }
 
