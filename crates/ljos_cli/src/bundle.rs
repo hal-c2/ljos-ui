@@ -29,7 +29,7 @@ mod cargo;
 mod configured;
 mod machine;
 mod painters;
-mod plan;
+pub(crate) mod plan;
 mod reach;
 mod report;
 mod set;

@@ -32,6 +32,7 @@ static ALLOC: ljos_shell::CountingAlloc = ljos_shell::CountingAlloc;
 mod i18n;
 mod lsp;
 mod migrate;
+mod new;
 mod observe;
 mod package;
 mod parent;
@@ -59,6 +60,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Start an application: a directory with a window, a test and the
+    /// file its tier is set in, which `ljos run`, `ljos test` and
+    /// `ljos bundle` take as it is.
+    New(new::New),
     /// Serve the authoring MCP server on stdio.
     Mcp {
         /// Directory the server may read; every path is confined to it.
@@ -96,8 +101,9 @@ enum Command {
     /// a matrix of settings (colour scheme, contrast, text size, window
     /// size); exits with 1 when it finds an error.
     Audit(audit::Audit),
-    /// Open a window on a `.ljos` or `.qml` file; with `--watch`, apply
-    /// every save to the running application.
+    /// Open a window on a `.ljos` or `.qml` file, or on the `Main` of a
+    /// directory; with `--watch`, apply every save to the running
+    /// application.
     Run(run::Run),
     /// Draw a project to a PNG without a window, after letting a stated
     /// time pass; what `mise run gallery` renders with.
@@ -221,6 +227,7 @@ fn run() -> anyhow::Result<()> {
         )
         .init();
     match cli.command {
+        Command::New(new) => new.run(),
         Command::Mcp {
             project,
             caps,

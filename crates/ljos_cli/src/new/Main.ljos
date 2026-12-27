@@ -1,0 +1,32 @@
+import Ljos.Ui
+import Ljos.Core
+import Ljos.Layout
+import Ljos.Controls
+
+ApplicationWindow {
+    id: window
+    title: "counter"
+    width: 320
+    height: 240
+    visible: true
+
+    property int count: 0
+
+    Column {
+        anchors.centerIn: parent
+        spacing: 12
+
+        Text {
+            objectName: "count"
+            Layout.alignment: Align.HCenter
+            color: palette.windowText
+            font.size: 20
+            text: plural(window.count, { one: "Clicked # time", other: "Clicked # times" })
+        }
+        Button {
+            Layout.alignment: Align.HCenter
+            text: t`Click`
+            onClicked: window.count += 1
+        }
+    }
+}

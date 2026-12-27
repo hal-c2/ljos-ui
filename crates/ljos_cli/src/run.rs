@@ -34,8 +34,9 @@ const TYPES_FILE: &str = "ljostypes.json";
 pub struct Run {
     /// The entry file, such as `ui/Main.ljos` (or a `.qml` file in Qt's
     /// QML). Its directory is the project, unless `--project` names
-    /// another.
-    file: PathBuf,
+    /// another. A directory stands for its `Main.ljos` or `Main.qml`;
+    /// without FILE that of `--project` is run, or of this directory.
+    file: Option<PathBuf>,
     /// The project's directory, when the entry is below it rather than in
     /// it: a project whose entry is `MediaPlayer/Main.ljos` and whose other
     /// modules are directories beside it (`MediaControls/`), as Qt's
@@ -699,10 +700,32 @@ impl Run {
     /// program, the file as it was given and the rest; `run`, its options
     /// and the `--` are left out, as qml6 leaves out its own options.
     fn arguments(&self) -> Vec<String> {
-        [program(), self.file.display().to_string()]
-            .into_iter()
+        std::iter::once(program())
+            .chain(self.file.iter().map(|file| file.display().to_string()))
             .chain(style_argument(&self.args).1)
             .collect()
+    }
+
+    /// The entry file: the one named, or the `Main` of the directory
+    /// named, of `--project`'s, or of the one the command runs in.
+    fn entry_file(&self) -> anyhow::Result<PathBuf> {
+        let dir = match (&self.file, &self.project) {
+            (Some(file), _) if !file.is_dir() => return Ok(file.clone()),
+            (Some(dir), _) | (None, Some(dir)) => dir.as_path(),
+            (None, None) => Path::new(""),
+        };
+        ["Main.ljos", "Main.qml"]
+            .into_iter()
+            .map(|main| dir.join(main))
+            .find(|main| main.is_file())
+            .with_context(|| {
+                let dir = if dir.as_os_str().is_empty() {
+                    "this directory".into()
+                } else {
+                    dir.display().to_string()
+                };
+                format!("{dir} has no Main.ljos or Main.qml: name the file to run")
+            })
     }
 
     /// What `--allow-read` and `--allow-write` let the scripts do, each
@@ -729,10 +752,11 @@ impl Run {
         read.chain(write).collect()
     }
 
-    pub fn run(self) -> anyhow::Result<Exit> {
+    pub fn run(mut self) -> anyhow::Result<Exit> {
+        let file = self.entry_file()?;
         let (dir, key) = match &self.project {
-            Some(project) => entry_in(&self.file, project)?,
-            None => entry(&self.file)?,
+            Some(project) => entry_in(&file, project)?,
+            None => entry(&file)?,
         };
         if let Some(style) = style_argument(&self.args).0 {
             // The compiler reads the variable, here and on every save
@@ -752,9 +776,11 @@ impl Run {
         // which sets their variables, before it starts the font reader.
         ljos_shell::read_system_fonts_early();
         // The entry's file under its own extension (docs/DIALECT.md §4.23).
-        let entry_file = ljos_ir::files::Dialect::of(&self.file.to_string_lossy())
+        let entry_file = ljos_ir::files::Dialect::of(&file.to_string_lossy())
             .unwrap_or_default()
             .file_name(&key);
+        // As the application is told it was opened.
+        self.file = Some(file);
         if self.mcp.is_some() {
             crate::script_cost::register(&dir);
         }
@@ -1071,6 +1097,27 @@ mod tests {
         assert_eq!(run.arguments(), [program().as_str(), "Main.qml"]);
         // What is not after `--` is still `run`'s.
         assert!(line(&["Main.qml", "/pictures"]).is_err());
+    }
+
+    #[test]
+    fn a_directory_stands_for_its_main() {
+        let dir = tempfile::tempdir().unwrap();
+        let given = dir.path().to_str().unwrap();
+        let none = line(&[given]).unwrap().entry_file().unwrap_err();
+        assert!(
+            none.to_string().contains("has no Main.ljos or Main.qml"),
+            "{none}"
+        );
+        for main in ["Main.qml", "Main.ljos"] {
+            std::fs::write(dir.path().join(main), "").unwrap();
+            for named in [&[given][..], &["--project", given]] {
+                let run = line(named).unwrap();
+                assert_eq!(run.entry_file().unwrap(), dir.path().join(main));
+            }
+        }
+        // A file is the one named, whatever is beside it.
+        let run = line(&["--project", given, "Other.ljos"]).unwrap();
+        assert_eq!(run.entry_file().unwrap(), Path::new("Other.ljos"));
     }
 
     /// As qml6 takes `-style` out of what the application is given.

@@ -9,9 +9,21 @@ order: 4
 
 In this guide you will write a small Ljós application, check, audit and format it from the command line, open it in a window with `ljos run`, and edit it while it runs with `--watch`.
 
+## Start with `ljos new`
+
+`ljos new` makes a directory with an application that runs:
+
+```sh
+ljos new counter
+cd counter
+ljos run
+```
+
+A window opens with a button that counts its clicks. The directory holds the window (`Main.ljos`), a test of it (`Main.test.ts`), the application's settings (`Cargo.toml`) and a `.gitignore`. The rest of this guide writes a window of its own, so you see each part of the file.
+
 ## Write a Ljós file
 
-Create a new directory for your project and save the following file as `Main.ljos`:
+Replace what is in `Main.ljos` with this, and delete `Main.test.ts`, which tests the window you replaced:
 
 ```ljos
 import Ljos.Ui
@@ -162,6 +174,15 @@ ljos render . --out preview.png --settle 0
 ```
 
 This renders `Main.ljos` using the bundled font for deterministic output and writes `preview.png` at `300` by `200` pixels.
+
+## Build a program
+
+`ljos bundle` builds the directory into one program that needs neither `ljos` nor your files. It needs Rust, from [rustup](https://rustup.rs), and the first build compiles the toolkit:
+
+```sh
+ljos bundle
+./target/bundle/counter
+```
 
 ## See also
 

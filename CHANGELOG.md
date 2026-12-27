@@ -836,6 +836,10 @@ The rest is in `git log`.
   is only X11; without `title-bar` its windows have a plain frame there that
   shows no title. `ljos bundle` keeps both, and `--no-x11` and
   `--no-title-bar` leave each out.
+- `ljos new counter` starts an application: a directory with a window, a
+  test and a `Cargo.toml` that `ljos run`, `ljos test` and `ljos bundle`
+  take as it is. `ljos run` takes a directory too, and runs the `Main` of
+  the one you are in without one; `ljos check` checks it.
 - `ljos bundle DIR` builds a directory of QML into one program, in any
   directory and with no checkout of Ljós: an application that copied
   `examples/packed-app`, or was built with `mise run bundle` in a checkout,
