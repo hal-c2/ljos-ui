@@ -15,8 +15,9 @@
 //! become a Flickable's without the field having taken the keyboard. Only
 //! the second press of a double click is the editor's at once: it selects
 //! the word while the button is still down.
-//! `features/controls/text-field.feature`, `text-area.feature` beside it and
-//! `features/text-input/select-past-line-end.feature` show all this of Qt.
+//! `features/controls/text-control-press.feature` shows all this of Qt, with
+//! `text-field.feature` and `text-area.feature` beside it and
+//! `features/text-input/select-past-line-end.feature`.
 
 use std::cell::Cell;
 
