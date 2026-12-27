@@ -547,18 +547,27 @@ impl<'s> Scope<'s> {
         own.is_some_and(|line| Some(Place::own(line)) > qt)
     }
 
-    /// Keeps a file that names a type of QtQuick.Layouts whose attached
-    /// object Ljos.Layout has not: only `Layout`'s is there.
-    pub(crate) fn attached_layout(&self, name: &str, at: usize) -> Result<(), Kept> {
-        if name != "Layout" && self.of_layouts(name, at)? {
-            return Err(no(
-                Cause::AttachedNotInLayout {
-                    name: name.to_owned(),
-                },
-                at,
-            ));
+    /// What Ljos.Layout calls `name`, a type of QtQuick.Layouts that
+    /// attaches an object, where it calls it otherwise: `StackLayout` is
+    /// `Pages`. Keeps a file that names another type of that module so:
+    /// only `Layout` and `StackLayout` attach one.
+    pub(crate) fn attached_layout(
+        &self,
+        name: &str,
+        at: usize,
+    ) -> Result<Option<&'static str>, Kept> {
+        if name == "Layout" || !self.of_layouts(name, at)? {
+            return Ok(None);
         }
-        Ok(())
+        if name == "StackLayout" {
+            return Ok(rules::layout::new_name(name));
+        }
+        Err(no(
+            Cause::AttachedNotInLayout {
+                name: name.to_owned(),
+            },
+            at,
+        ))
     }
 
     pub(crate) fn id(&self, name: &str) -> Option<Ty> {

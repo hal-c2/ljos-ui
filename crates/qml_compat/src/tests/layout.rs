@@ -404,6 +404,47 @@ fn a_grid_layout_with_room_to_spare_spreads_it() {
     assert!(!text.contains("spread"), "{text}");
 }
 
+/// What a `StackLayout` attaches to its pages is `Pages`' own, read by its
+/// name, handled, or read off a page.
+#[test]
+fn what_a_stack_layout_attaches_is_what_pages_does() {
+    for (body, out) in [
+        (
+            "StackLayout { Item { visible: StackLayout.isCurrentItem } }",
+            "Pages { Item { visible: Pages.isCurrentItem } }\n",
+        ),
+        (
+            "StackLayout { Item { StackLayout.onIsCurrentItemChanged: {} } }",
+            "Pages { Item { Pages.onIsCurrentItemChanged: {} } }\n",
+        ),
+        (
+            "StackLayout { Item { id: page } property int at: page.StackLayout.index }",
+            "Pages { Item { id: page } property int at: page.Pages.index }\n",
+        ),
+    ] {
+        let text = lowered(&format!("{LAYOUTS}{body}\n"));
+        assert!(text.ends_with(out), "{body}: {text}");
+    }
+}
+
+/// The new name of a type a script reads would be the script's own.
+#[test]
+fn a_local_with_the_new_name_of_a_layout_keeps_the_file() {
+    for (body, new) in [
+        (
+            "StackLayout { Item { function f() { const Pages = 1; return StackLayout.index + Pages } } }",
+            "Pages",
+        ),
+        (
+            "Item { function f() { const Grid = 1; return GridLayout.TopToBottom + Grid } }",
+            "Grid",
+        ),
+    ] {
+        let reason = kept_for(&format!("{LAYOUTS}{body}\n"));
+        assert!(reason.contains(&format!("`{new}`")), "{body}: {reason}");
+    }
+}
+
 /// A `StackLayout` is `Pages`, with what it says as it says it.
 #[test]
 fn a_stack_layout_is_pages() {
@@ -455,12 +496,8 @@ fn where_a_grid_layout_or_stack_layout_disagrees_the_file_is_kept() {
             "grows only where a child of it fills and is bounded by its children",
         ),
         (
-            "StackLayout { Item { visible: StackLayout.isCurrentItem } }",
-            "`StackLayout`'s attached properties are not in Ljos.Layout yet",
-        ),
-        (
-            "StackLayout { Item { StackLayout.onIsCurrentItemChanged: {} } }",
-            "`StackLayout`'s attached properties",
+            "RowLayout { Item { Layout.fillWidth: true; RowLayout.spread: 1 } }",
+            "`RowLayout`'s attached properties are not in Ljos.Layout yet",
         ),
         (
             "GridLayout { Item { Layout.alignment: a } }",

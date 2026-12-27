@@ -1021,9 +1021,8 @@ measures both with budget cases.
   script is `Grid.TopToBottom`.
 - `Grid` → `Grid`, kept when a child has `Layout.*`, as `Row` is, and where
   Qt's positioner and Ljós's `Grid` place children apart (below).
-- `StackLayout` → `Pages`, as written. A file that names `StackLayout`'s
-  attached object (`StackLayout.isCurrentItem`, `StackLayout.index`) is
-  kept until `Pages` has one.
+- `StackLayout` → `Pages`, as written, and what it attaches to its pages
+  with it: `StackLayout.isCurrentItem` is `Pages.isCurrentItem`.
 - `Flow` → `Flow`, kept when a child has `Layout.*` or anchors, or the
   Flow sets `add`, `move` or `populate`.
 - `LayoutItemProxy` keeps its file. It needs a person to merge the two
@@ -1078,8 +1077,8 @@ the cell its `Layout.row`, `column`, `rowSpan` and `columnSpan` name
 
 DECISION: `Pages` is a face of `StackLayout` under Ljós's name, as
 `PointerArea` is of `MouseArea`: `currentIndex` and `count` as they are, and
-a hidden child keeps its own size (qml6). It has no attached object yet, so
-a file that reads one is kept.
+a hidden child keeps its own size (qml6). It attaches what `StackLayout`
+does: `index`, `isCurrentItem` and `layout`.
 
 DECISION: a `GridLayout` is lowered only where its `flow` and counts say
 what Ljós's `Grid` reads. Qt's ignores the count across its flow, and a
@@ -2018,7 +2017,7 @@ renames are theirs: they follow when those types are in `Ljos.Ui`.
 | `Row`, `Column` | `Row`, `Column` (a Box) | mechanical; kept when a child has `Layout.*` (§4.6) |
 | `RowLayout`, `ColumnLayout` | `Row`, `Column` | mechanical; kept when an explicit size meets a non-zero implicit size |
 | `GridLayout`, `Grid` | `Grid` | mechanical; kept as `RowLayout` and `Row` are, and where Qt's `GridLayout` or `Grid` places apart (§4.6) |
-| `StackLayout` | `Pages` | mechanical; kept when its attached object is read |
+| `StackLayout` | `Pages` | mechanical |
 | `Flow` | `Flow` | mechanical; kept for a `Layout.*` or anchored child, or a transition |
 | `LayoutItemProxy` | a Box whose `direction` is bound | DECISION: kept; a person merges the layouts |
 | `anchors.*` on a free parent | the same | none |

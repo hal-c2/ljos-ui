@@ -324,15 +324,13 @@ Feature: Checking files on a machine that has no Qt
         | A handler below such a name           | RowLayout.deep.onSparkle: { }     | `RowLayout.deep.onSparkle` is not a property: `RowLayout` attaches nothing                                               | unknown-property |
         | A name below a handler                | RowLayout.onSparkle.deep: 1       | `RowLayout.onSparkle.deep` is not a property: `RowLayout` attaches nothing                                               | unknown-property |
 
-    # Ljós builds none of it, so it has nothing to say of a name there, not even that Qt lets no file write the property.
-    @qt-table
-    Scenario Outline: <what> that Qt's `StackLayout` attaches is no error with Qt's table
+    Scenario: A handler of what a `StackLayout` attaches is no error, with Qt's table or without
       Given the file "Main.qml":
         """qml
         import QtQuick
         import QtQuick.Layouts
         Item {
-          <given>
+          StackLayout.onIsCurrentItemChanged: { }
         }
         """
       When the files are checked
@@ -341,10 +339,22 @@ Feature: Checking files on a machine that has no Qt
         1 files, 0 errors, 0 warnings
         """
 
-      Examples:
-        | what       | given                                   |
-        | A handler  | StackLayout.onIsCurrentItemChanged: { } |
-        | A property | StackLayout.isCurrentItem: true         |
+    Scenario: What a `StackLayout` attaches is written by no file, with Qt's table or without
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick.Layouts
+        Item {
+          StackLayout.isCurrentItem: true
+        }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        Main.qml:4:38: error: Invalid property assignment: "isCurrentItem" is a read-only property [invalid-assignment]
+        1 files, 1 errors, 0 warnings
+        ljos: 1 errors
+        """
 
     @no-qt-table
     Scenario Outline: <what> given by the name of a type that attaches nothing is a warning without Qt's table
@@ -374,7 +384,6 @@ Feature: Checking files on a machine that has no Qt
         | What nothing attaches                 | Item.x: 1                         | `Item.x` is not a property: `Item` attaches nothing in Ljós's table of types                                                                      | unknown-property |
         | A handler below such a name           | RowLayout.deep.onSparkle: { }     | `RowLayout.deep.onSparkle` is not a property: `RowLayout` attaches nothing in Ljós's table of types                                               | unknown-property |
         | A name below a handler                | RowLayout.onSparkle.deep: 1       | `RowLayout.onSparkle.deep` is not a property: `RowLayout` attaches nothing in Ljós's table of types                                               | unknown-property |
-        | What Qt's stack attaches              | StackLayout.isCurrentItem: true   | `StackLayout.isCurrentItem` is not a property: `StackLayout` attaches nothing in Ljós's table of types                                            | unknown-property |
 
     Scenario: A mouse area nobody named is reported as it is with Qt's types
       Given the file "Main.qml":
