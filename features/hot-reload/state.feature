@@ -909,7 +909,9 @@ Feature: What survives a reload
         }
         """
       And a reload happens
-      Then the property "contentY" of "view" is 59
+      Then there is no reload error
+      And 1 reload has happened
+      And the property "contentY" of "view" is 59
 
     Scenario: A list scrolled away from the place its file gives the contentItem
       Given the QML:
@@ -943,7 +945,9 @@ Feature: What survives a reload
         }
         """
       And a reload happens
-      Then the property "contentY" of "view" is 59
+      Then there is no reload error
+      And 1 reload has happened
+      And the property "contentY" of "view" is 59
 
     Scenario: A file that gives the contentItem another place moves the view there
       Given the QML:
@@ -976,7 +980,9 @@ Feature: What survives a reload
         }
         """
       And a reload happens
-      Then the property "contentY" of "view" is 40
+      Then there is no reload error
+      And 1 reload has happened
+      And the property "contentY" of "view" is 40
 
   Rule: What a script library holds survives a change to the library
     A library is made again from its new text, and each of its top-level
