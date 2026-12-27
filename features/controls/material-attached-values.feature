@@ -121,14 +121,56 @@ Feature: Every colour and size the Material style attaches
       | a dark primary of the palette  | Material.primary: Material.Red                                 | toolBarColor                | #f44336   |
       | a primary of its own           | Material.primary: "#eeeeee"                                    | toolTextColor               | #dd000000 |
       | a primary of its own           | Material.primary: "#eeeeee"                                    | toolBarColor                | #eeeeee   |
+      | a dark primary of its own      | Material.primary: "navy"                                       | toolTextColor               | #dd000000 |
+      | black as the primary           | Material.primary: "black"                                      | toolTextColor               | #dd000000 |
+      | a dark primary, dark theme     | Material.theme: Material.Dark; Material.primary: "navy"        | toolTextColor               | #ffffff   |
+      | a light primary, dark theme    | Material.theme: Material.Dark; Material.primary: "#eeeeee"     | toolTextColor               | #ffffff   |
+      | a palette primary, dark theme  | Material.theme: Material.Dark; Material.primary: Material.Lime | toolTextColor               | #dd000000 |
+      | an accent of its own           | Material.accent: "#336699"                                     | switchCheckedTrackColor     | #336699   |
+      | an accent, dark theme          | Material.theme: Material.Dark; Material.accent: "#336699"      | switchCheckedTrackColor     | #2f82d5   |
+      | an accent, dark theme          | Material.theme: Material.Dark; Material.accent: "#336699"      | switchCheckedHandleColor    | #000000   |
+      | the palette's red as a colour  | Material.theme: Material.Dark; Material.accent: "#f44336"      | switchCheckedTrackColor     | #ee7d74   |
+      | the palette's red as a colour  | Material.theme: Material.Dark; Material.accent: "#f44336"      | switchCheckedHandleColor    | #410c08   |
       | a foreground                   | Material.foreground: "#336699"                                 | primaryHighlightedTextColor | #dd000000 |
       | a foreground                   | Material.foreground: "#336699"                                 | toolTextColor               | #dd000000 |
+      | a foreground, dark theme       | Material.theme: Material.Dark; Material.foreground: "#336699"  | toolTextColor               | #ffffff   |
       | a background                   | Material.background: "#336699"                                 | dialogColor                 | #336699   |
       | a background                   | Material.background: "#336699"                                 | tooltipColor                | #336699   |
       | a background                   | Material.background: "#336699"                                 | toolBarColor                | #336699   |
       | a background of the palette    | Material.background: Material.Red                              | dialogColor                 | #f44336   |
       | a background of the palette    | Material.background: Material.Red                              | tooltipColor                | #f44336   |
       | a background of the palette    | Material.background: Material.Red                              | toolBarColor                | #f44336   |
+
+  @api-QtQuick.Controls.Material.shade
+  Scenario Outline: Shade <shade> of the colour <color> is <light> in the light theme and <dark> in the dark
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Material
+      Item {
+        objectName: "root"
+        property string light
+        property string dark
+        Item { id: day; Material.theme: Material.Light }
+        Item { id: night; Material.theme: Material.Dark }
+        Component.onCompleted: {
+          light = String(day.Material.shade("<color>", Material.Shade<shade>))
+          dark = String(night.Material.shade("<color>", Material.Shade<shade>))
+        }
+      }
+      """
+    Then the property "light" of "root" is "<light>"
+    And the property "dark" of "root" is "<dark>"
+
+    Examples:
+      | color   | shade | light   | dark    |
+      | #336699 | 100   | #9dc4eb | #2f82d5 |
+      | #336699 | 900   | #0e2944 | #000000 |
+      | #f44336 | 200   | #f6bdb8 | #f44336 |
+      | #f44336 | 500   | #f44336 | #931b12 |
+      | #f44336 | 800   | #b72217 | #410c08 |
+      | #f44336 | A100  | #ffffff | #f7c5c1 |
+      | #f44336 | A400  | #eb675e | #ae2016 |
 
   Scenario: The colours follow a theme set later
     Given the QML:

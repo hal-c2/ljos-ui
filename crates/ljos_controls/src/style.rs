@@ -748,9 +748,13 @@ const DENSE_VARIANT: i32 = 1;
 /// The `RoundedScale` enum's `FullScale`.
 const FULL_SCALE: i32 = 255;
 
-/// The `Shade` enum's `Shade100` and `Shade800`.
+/// The `Shade` enum's `Shade100`, `Shade200` and `Shade800`.
 const SHADE_100: i32 = 1;
+const SHADE_200: usize = 2;
 const SHADE_800: i32 = 8;
+
+/// The `Color` enum's `Pink`, the accent where nothing gives one.
+const DEFAULT_ACCENT: i32 = 1;
 
 /// Each size the style's files draw with, as it is in the normal variant
 /// and in the dense one. The docs say only that the dense variant, meant
@@ -786,20 +790,6 @@ const MATERIAL_SIZES: [(PropIndex, i32, i32); 20] = [
     (MaterialAttached::TEXT_FIELD_VERTICAL_PADDING.index, 8, 4),
     (MaterialAttached::TOOLTIP_HEIGHT.index, 32, 22),
 ];
-
-/// The 8-bit channels of `c` without its alpha.
-fn rgb8(c: Color) -> [u8; 3] {
-    let [r, g, b, _] = c.to_rgba8();
-    [r, g, b]
-}
-
-/// The row of the Material palette `c` is a shade of, if it is one.
-fn material_palette_row(c: Color) -> Option<usize> {
-    let want = rgb8(c);
-    MATERIAL_SHADES
-        .iter()
-        .position(|row| row.iter().any(|&hex| rgb8(rgb(hex)) == want))
-}
 
 /// Hue in degrees, saturation and lightness in `0..=1`.
 fn hsl(c: Color) -> [f64; 3] {
@@ -839,46 +829,46 @@ fn from_hsl([h, s, l]: [f64; 3], a: f64) -> Color {
     Color::from_rgba_f(r + m, g + m, b + m, a)
 }
 
-/// Shade `shade` of a colour taken as its shade 500. A colour of the
-/// Material palette gives the palette's own shade of its row; any other is
-/// stepped in HSL lightness (and saturation, for the accent shades) by
-/// the spacing the published Material palettes have around their 500,
-/// which is how public Material palette generators extend a brand colour.
-/// The docs do not describe `shade()`; this is Ljós's reading of its name.
-fn material_shade(color: Color, shade: i32) -> Color {
-    if let Some(row) = material_palette_row(color) {
-        return material_color(row as i32, shade);
-    }
-    // (lightness, saturation) in percentage points, per `Shade`.
-    const STEPS: [(f64, f64); 14] = [
-        (52.0, 0.0),
-        (37.0, 0.0),
-        (26.0, 0.0),
-        (12.0, 0.0),
-        (6.0, 0.0),
-        (0.0, 0.0),
-        (-6.0, 0.0),
-        (-12.0, 0.0),
-        (-18.0, 0.0),
-        (-24.0, 0.0),
-        (50.0, 30.0),
-        (30.0, 30.0),
-        (10.0, 15.0),
-        (5.0, 5.0),
+/// Shade `shade` of any colour. The docs do not describe `shade()`.
+///
+/// Qt 6.11: `color` is taken for the shade the theme draws an accent with,
+/// 500 in the light theme and 200 in the dark one, and stepped from there in
+/// lightness, a colour of the palette's like any other. What the steps are
+/// and which saturation they keep (the chroma over the largest channel, not
+/// HSL's own) is measured.
+fn material_shade(color: Color, shade: i32, theme: i32) -> Color {
+    // The lightness of each `Shade` over shade 500's, in percentage points.
+    const STEPS: [f64; 14] = [
+        52.0, 37.0, 26.0, 12.0, 6.0, 0.0, -6.0, -12.0, -18.0, -24.0, 54.0, 37.0, 6.0, -12.0,
     ];
-    let Some(&(dl, ds)) = usize::try_from(shade).ok().and_then(|s| STEPS.get(s)) else {
+    let Some(&step) = usize::try_from(shade).ok().and_then(|s| STEPS.get(s)) else {
         return Color::TRANSPARENT;
     };
-    let [h, s, l] = hsl(color);
-    let [_, _, _, a] = color.to_rgba_f();
-    from_hsl(
-        [
-            h,
-            (s + ds / 100.0).clamp(0.0, 1.0),
-            (l + dl / 100.0).clamp(0.0, 1.0),
-        ],
-        a,
-    )
+    let base = if theme == DARK_THEME {
+        STEPS[SHADE_200]
+    } else {
+        0.0
+    };
+    if step == base {
+        return color;
+    }
+    let [r, g, b, a] = color.to_rgba_f();
+    let max = r.max(g).max(b);
+    let chroma = max - r.min(g).min(b);
+    let saturation = if max > 0.0 { chroma / max } else { 0.0 };
+    let [h, _, l] = hsl(color);
+    let lightness = (l + (step - base) / 100.0).clamp(0.0, 1.0);
+    from_hsl([h, saturation, lightness], a)
+}
+
+/// Shade `shade` of the accent, drawn as `accent`: the palette's own where
+/// it is one of the palette or the style's default, else a step from it.
+fn accent_shade(raw: RawColor, accent: Color, shade: i32, theme: i32) -> Color {
+    match raw {
+        RawColor::Unset => material_color(DEFAULT_ACCENT, shade),
+        RawColor::Enum(c) => material_color(c, shade),
+        RawColor::Direct(_) => material_shade(accent, shade, theme),
+    }
 }
 
 /// `c` with its alpha taken for `a`, of 255.
@@ -888,21 +878,17 @@ fn with_alpha(c: Color, a: u8) -> Color {
 }
 
 /// `toolTextColor` where nothing gives a foreground. Qt 6.11: a predefined
-/// primary has white or dark text on it as the palette says, and any other
-/// colour has dark text, black included; `onPrimaryColor` is Ljós's own
-/// that reads on every one.
-fn text_on_primary(primary: RawColor) -> Color {
+/// primary has white or dark text on it as the palette says, in either
+/// theme, and any other colour has `text`, the theme's own, however dark or
+/// light it is: black has dark text on it in the light theme.
+/// `onPrimaryColor` is Ljós's own that reads on every one.
+fn text_on_primary(primary: RawColor, text: Color) -> Color {
     // LightBlue, Cyan, Green, LightGreen, Lime, Yellow, Amber, Orange, Grey.
     const DARK_TEXT: [i32; 9] = [6, 7, 9, 10, 11, 12, 13, 14, 17];
-    let dark = match primary {
-        RawColor::Unset => false,
-        RawColor::Enum(c) => DARK_TEXT.contains(&c),
-        RawColor::Direct(_) => true,
-    };
-    if dark {
-        argb(0xdd000000)
-    } else {
-        rgb(0xffffff)
+    match primary {
+        RawColor::Enum(c) if DARK_TEXT.contains(&c) => argb(0xdd000000),
+        RawColor::Unset | RawColor::Enum(_) => rgb(0xffffff),
+        RawColor::Direct(_) => text,
     }
 }
 
@@ -1340,7 +1326,7 @@ impl MaterialAttached {
                 material_color(color.to_number() as i32, s)
             }
             other => match Color::from_value(&other) {
-                Ok(c) => material_shade(c, s),
+                Ok(c) => material_shade(c, s, self.theme),
                 Err(_) => Color::TRANSPARENT,
             },
         }
@@ -2080,7 +2066,7 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         Value::Color(primary),
     );
 
-    let (accent, _) = parse_assigned_material_color(
+    let (accent, raw_accent) = parse_assigned_material_color(
         engine,
         att,
         MaterialAttached::ACCENT.index,
@@ -2221,7 +2207,7 @@ fn sync_material(engine: &Engine, att: ObjectId) {
             if raw_fg != RawColor::Unset {
                 text
             } else {
-                text_on_primary(raw_primary)
+                text_on_primary(raw_primary, text)
             },
         ),
         (
@@ -2253,7 +2239,7 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         (
             MaterialAttached::SWITCH_CHECKED_TRACK_COLOR.index,
             if dark {
-                material_shade(accent, SHADE_100)
+                accent_shade(raw_accent, accent, SHADE_100, theme)
             } else {
                 accent
             },
@@ -2261,7 +2247,7 @@ fn sync_material(engine: &Engine, att: ObjectId) {
         (
             MaterialAttached::SWITCH_CHECKED_HANDLE_COLOR.index,
             if dark {
-                material_shade(accent, SHADE_800)
+                accent_shade(raw_accent, accent, SHADE_800, theme)
             } else {
                 rgb(0xffffff)
             },
@@ -3459,6 +3445,13 @@ mod tests {
         for (prop, normal, dense) in MATERIAL_SIZES {
             assert!(dense < normal, "{prop:?}: {dense} of {normal}");
         }
+        // What Qt 6.11.2 gives, in the table's order.
+        assert_eq!(
+            MATERIAL_SIZES.map(|(_, _, dense)| dense),
+            [
+                44, 32, 40, 44, 10, 48, 16, 16, 8, 32, 8, 40, 22, 10, 16, 18, 4, 12, 4, 22
+            ]
+        );
         assert_eq!(MaterialAttached::default().variant, 0);
     }
 
@@ -3508,18 +3501,10 @@ mod tests {
     }
 
     #[test]
-    fn a_shade_of_a_palette_colour_is_the_palettes() {
+    fn a_shade_of_a_predefined_colour_is_the_palettes() {
         let m = MaterialAttached::default();
-        // By enum, and by any shade of the row given as a colour.
         assert_eq!(m.shade(Value::Int(0), Value::Int(2)), rgb(0xef9a9a));
-        assert_eq!(
-            m.shade(Value::Color(rgb(0xf44336)), Value::Int(9)),
-            rgb(0xb71c1c)
-        );
-        assert_eq!(
-            m.shade(Value::Color(rgb(0xb71c1c)), Value::Int(13)),
-            rgb(0xd50000)
-        );
+        assert_eq!(m.shade(Value::Int(0), Value::Int(9)), rgb(0xb71c1c));
         // The shade is 500 when it is left out.
         assert_eq!(
             m.shade(Value::Color(rgb(0x4caf50)), Value::Undefined),
@@ -3530,22 +3515,28 @@ mod tests {
     #[test]
     fn a_shade_of_any_colour_steps_its_lightness() {
         let brand = rgb(0x336699);
-        let shade = |s: i32| material_shade(brand, s);
-        assert_eq!(shade(5).to_rgba8(), brand.to_rgba8());
+        let light = |s: i32| material_shade(brand, s, 0);
+        let dark = |s: i32| material_shade(brand, s, DARK_THEME);
+        // The theme's own shade is the colour itself: 500, and 200.
+        assert_eq!(light(5), brand);
+        assert_eq!(dark(2), brand);
         // 50 to 900 go from light to dark.
         for s in 0..9 {
             assert!(
-                luminance(shade(s)) > luminance(shade(s + 1)),
+                luminance(light(s)) > luminance(light(s + 1)),
                 "shade {s} is not lighter than the next"
             );
         }
-        // The accent shades are more saturated than the plain ones as light.
-        assert!(hsl(shade(10))[1] >= hsl(shade(0))[1]);
-        assert_eq!(material_shade(brand, 14), Color::TRANSPARENT);
-        assert_eq!(material_shade(brand, -1), Color::TRANSPARENT);
-        // The hue stays.
-        let h = hsl(brand)[0];
-        assert!((hsl(shade(2))[0] - h).abs() < 1.0);
+        for (shade, in_light, in_dark) in [
+            (1, 0x9dc4eb, 0x2f82d5),
+            (9, 0x0e2944, 0x000000),
+            (11, 0x9dc4eb, 0x2f82d5),
+        ] {
+            assert_eq!(dark(shade).to_rgba8(), rgb(in_dark).to_rgba8(), "{shade}");
+            assert_eq!(light(shade).to_rgba8(), rgb(in_light).to_rgba8(), "{shade}");
+        }
+        assert_eq!(material_shade(brand, 14, 0), Color::TRANSPARENT);
+        assert_eq!(material_shade(brand, -1, 0), Color::TRANSPARENT);
     }
 
     #[test]
