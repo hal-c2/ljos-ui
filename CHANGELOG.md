@@ -149,6 +149,10 @@ The rest is in `git log`.
   tests or outside them, fails with `it is a link, which the compile does
   not follow`. A component file that is a link is no type of the tests, and
   is told as `left-out`. Import the file itself, by its own path.
+- `ljos android run --watch` starts when the port it listens at is taken on the
+  phone: the phone chooses its own (`adb reverse tcp:0`), and only that one is
+  given back at the end. It could stop with `cannot bind listener: Address
+  already in use`.
 - A script, a shader or declarations that are there and cannot be read are
   told as `left-out`, and a file that imports such a script or shader does
   not compile. A `.ljos` file that is a link keeps its name: the `.qml` file

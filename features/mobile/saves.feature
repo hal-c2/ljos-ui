@@ -4,9 +4,9 @@
 #   https://github.com/hal-c2/ljos-ui/issues/1245
 # A development build on a phone follows the developer's saves as
 # `ljos android run --watch` sends them: the computer serves each save on a
-# loopback port that `adb reverse` gives the phone, the application
-# connects to it with the token it was started with, writes what comes
-# where its user layer reads, and applies it with its state kept, as a
+# loopback port, `adb reverse` leads one the phone chose there, the
+# application connects to it with the token it was started with, writes what
+# comes where its user layer reads, and applies it with its state kept, as a
 # reload on the desktop does (hot-reload/). The phone compiles: a
 # development build links the compiler.
 @ljos-only @android

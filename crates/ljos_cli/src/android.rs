@@ -14,7 +14,7 @@
 //! | the package | `gradle -p <project> assembleDebug` (or `assembleRelease`), on `JAVA_HOME`'s JDK |
 //! | `run` | `adb install -r <apk>`, then `adb shell am start -n <id>/dev.ljos.LjosActivity` |
 //! | `run --mcp=<caps>` | the library built with `ljos/mcp`, a debug package, and `am start -S … --es dev.ljos.MCP <caps>`: the activity hands the capabilities to the application as `LJOS_MCP`, with its files directory as `LJOS_MCP_DIR` |
-//! | `run --watch[=<dir>]` | the library built with `ljos/dev` (or `ljos/mcp`), a debug package, a loopback port here reversed to the phone (`adb reverse tcp:<port> tcp:<port>`), and `am start -S … --es dev.ljos.SOURCES "<port> <token>"`: the activity hands it to the application as `LJOS_DEV_SOURCES`, which connects back, and each save of `<dir>` (`qml` in the crate) is sent to it, written where its user layer reads and applied with its state kept (`android/saves.rs`) |
+//! | `run --watch[=<dir>]` | the library built with `ljos/dev` (or `ljos/mcp`), a debug package, a port the phone chooses led to a loopback port here (`adb reverse tcp:0 tcp:<port here>`, which prints it), and `am start -S … --es dev.ljos.SOURCES "<phone's port> <token>"`: the activity hands it to the application as `LJOS_DEV_SOURCES`, which connects back, and each save of `<dir>` (`qml` in the crate) is sent to it, written where its user layer reads and applied with its state kept (`android/saves.rs`) |
 //! | `connect` | `adb shell run-as <id>` lists and reads the inspector's token file, `adb forward tcp:<port> tcp:<port>` reaches its port at the same port here, the one its Host check takes, and a token file for this computer is written (ARCHITECTURE.md §19.7) |
 //! | `disconnect` | `adb forward --remove tcp:<port>` of the forward `connect` made, while adb lists it as this device's, and its token file removed |
 
@@ -2312,7 +2312,7 @@ esac
     /// A stand-in program `name` in `dir` that runs `script`, and the file
     /// this process wrote `script` to.
     #[cfg(unix)]
-    fn stand_in(dir: &Path, name: &str, script: &str) -> (PathBuf, PathBuf) {
+    pub(super) fn stand_in(dir: &Path, name: &str, script: &str) -> (PathBuf, PathBuf) {
         let source = dir.join(format!("{name}.sh"));
         std::fs::write(&source, script).unwrap();
         // The script this process writes is only read. What runs is a copy

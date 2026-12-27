@@ -1,10 +1,11 @@
 //! A developer's saves sent to an application on another device
 //! (`ljos android run --watch`, ARCHITECTURE.md §12.1): the computer
-//! serves them on a loopback port, `adb reverse` gives the phone that
-//! port, and the application connects to it and writes each file it is
-//! sent into the directory its user layer watches, which applies it with
-//! the application's state kept. The device compiles, as a development
-//! build links the compiler; nothing compiled crosses the wire.
+//! serves them on a loopback port, `adb reverse` leads a port of the
+//! phone's there ([`reverse_args`]), and the application connects to it
+//! and writes each file it is sent into the directory its user layer
+//! watches, which applies it with the application's state kept. The device
+//! compiles, as a development build links the compiler; nothing compiled
+//! crosses the wire.
 //!
 //! The application speaks first: the token it was started with, on a
 //! line. The computer sends nothing to a connection that does not show
@@ -23,7 +24,8 @@ use std::io::{self, BufRead, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// What the application is started with to follow a developer's saves:
-/// `<port> <token>`, the loopback port to connect to and the token to show.
+/// `<port> <token>`, the loopback port of its device to connect to and the
+/// token to show.
 pub const ENV: &str = "LJOS_DEV_SOURCES";
 
 /// The directory the application keeps the saves in when it has no user
@@ -176,6 +178,29 @@ pub fn parse_env(value: &str) -> Option<(u16, &str)> {
     (!token.is_empty()).then_some((port, token))
 }
 
+/// What adb is given to lead a port of the phone's to `port` here, which
+/// it prints ([`reversed_port`]). The phone chooses its own: one that is
+/// free here may be taken there, and not only by who listens at it. Each
+/// connection adb makes to the phone's inspector holds a port of the
+/// phone's for a minute after it closed.
+#[must_use]
+pub fn reverse_args(port: u16) -> [String; 3] {
+    ["reverse".into(), "tcp:0".into(), format!("tcp:{port}")]
+}
+
+/// The phone's port, of what adb `printed` for [`reverse_args`].
+#[must_use]
+pub fn reversed_port(printed: &str) -> Option<u16> {
+    printed.trim().parse().ok().filter(|port| *port != 0)
+}
+
+/// What adb is given to take the reverse of the phone's `port` away, and
+/// no other.
+#[must_use]
+pub fn unreverse_args(port: u16) -> [String; 3] {
+    ["reverse".into(), "--remove".into(), format!("tcp:{port}")]
+}
+
 /// The computer's side of a connection: whether its first line is
 /// `token` shown (`matches` compares it).
 ///
@@ -312,6 +337,17 @@ mod tests {
         assert!(!shows("t0kx\n"));
         assert!(!shows("t0k"));
         assert!(!shows(&"t".repeat(300)));
+    }
+
+    #[test]
+    fn the_phone_chooses_the_port_that_is_reversed_and_adb_says_which() {
+        assert_eq!(reverse_args(43210), ["reverse", "tcp:0", "tcp:43210"]);
+        assert_eq!(reversed_port("43011\n"), Some(43011));
+        assert_eq!(reversed_port("43011\r\n"), Some(43011));
+        for not_one in ["", "\n", "0\n", "70000\n", "tcp:43011\n"] {
+            assert_eq!(reversed_port(not_one), None, "{not_one:?}");
+        }
+        assert_eq!(unreverse_args(43011), ["reverse", "--remove", "tcp:43011"]);
     }
 
     #[test]
