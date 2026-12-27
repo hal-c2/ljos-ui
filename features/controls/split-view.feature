@@ -198,7 +198,8 @@ Feature: SplitView
 
   @api-QtQuick.Controls.SplitHandle.hovered
   Scenario: The handle under the pointer is hovered
-    When 100 milliseconds pass
+    When the property "hoverEnabled" of "sv" is set to true
+    And 100 milliseconds pass
     And the user moves the pointer to 50, 150
     And the user moves the pointer to 326, 150
     And the method "hovered" of "root" is called

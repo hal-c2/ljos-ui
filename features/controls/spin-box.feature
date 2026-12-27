@@ -56,11 +56,17 @@ Feature: SpinBox
         | inputMethodHints     | 65536 |
         | inputMethodComposing | false |
         | wheelEnabled         | false |
-        | hoverEnabled         | true  |
         | up.pressed           | false |
         | up.hovered           | false |
         | down.pressed         | false |
         | down.hovered         | false |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property             | value |
+        | hoverEnabled         | true  |
 
     Scenario Outline: It is as large as its background, with room for a button at either side
       Then the property "<property>" of "s" is <value>

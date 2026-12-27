@@ -64,8 +64,14 @@ Feature: Button
         | icon.width    | 24    |
         | icon.height   | 24    |
         | display       | 2     |
-        | hoverEnabled  | true  |
         | wheelEnabled  | false |
+
+      # Off-screen, Qt has no platform theme and says false. With a desktop's
+      # theme (GTK's, for one) it says true, as Ljós does everywhere.
+      @qt-diverges
+      Examples:
+        | property      | value |
+        | hoverEnabled  | true  |
 
     Scenario Outline: The parts fill the button
       When the property "width" of "b" is set to 200
