@@ -3777,7 +3777,8 @@ fn made_from_quotes(text: &str, quotes: &[String]) -> Vec<Made> {
 /// and its quotes.
 fn read_script(source: &str) -> ScriptRead {
     let modules = module_names(source);
-    match scan(source, &modules) {
+    // It is JavaScript by now, where `a < b > (c)` reads both.
+    match scan_as(SourceType::script(), source, &modules) {
         Some(scanned) => ScriptRead {
             types: scanned
                 .reads
@@ -4622,13 +4623,19 @@ struct Scanned {
 /// a block of statements. One with `match`, `is` or `|>` is read with them
 /// written away, as the compiler reads it. None where it parses as neither.
 fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
+    scan_as(SourceType::ts(), text, namespaces)
+}
+
+/// [`scan`] of a text in the grammar `grammar`.
+fn scan_as(grammar: SourceType, text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
     let wrappers = [
         ("function $h() { return (", "\n); }", true),
         ("function $h() {\n", "\n}", false),
     ];
     let plain = wrappers.iter().find_map(|&(prefix, suffix, expression)| {
         let wrapped = format!("{prefix}{text}{suffix}");
-        scan_wrapped(&wrapped, prefix.len() as u32, expression, None, namespaces)
+        let shift = prefix.len() as u32;
+        scan_wrapped(grammar, &wrapped, shift, expression, None, namespaces)
     });
     plain.or_else(|| {
         wrappers.iter().find_map(|&(prefix, suffix, expression)| {
@@ -4637,7 +4644,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
                 return None;
             }
             let (shift, map) = (prefix.len() as u32, Some(&sugared.map));
-            scan_wrapped(&sugared.text, shift, expression, map, namespaces)
+            scan_wrapped(grammar, &sugared.text, shift, expression, map, namespaces)
         })
     })
 }
@@ -4645,6 +4652,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
 /// [`scan`] of a binding in its wrapper, which starts `shift` bytes before
 /// it. `map` leads back from a text whose sugar is written away.
 fn scan_wrapped(
+    grammar: SourceType,
     wrapped: &str,
     shift: u32,
     expression: bool,
@@ -4654,7 +4662,7 @@ fn scan_wrapped(
     let allocator = Allocator::default();
     // A piece of a QML document, where a string literal may go on over the
     // end of a line.
-    let parsed = Parser::new(&allocator, wrapped, SourceType::ts()).parse_qml_script();
+    let parsed = Parser::new(&allocator, wrapped, grammar).parse_qml_script();
     if !parsed.diagnostics.is_empty() {
         return None;
     }
@@ -5674,6 +5682,13 @@ mod tests {
         assert_eq!(
             types(".import QtQuick as Q\nfunction is(o, name) { return o instanceof Q[name] }\n"),
             ["QtQuick.*"]
+        );
+        // Two comparisons in JavaScript, a type argument in TypeScript.
+        assert_eq!(
+            types(
+                ".import QtQuick as Q\nfunction of(a, c) { return a < Q.Text.AlignLeft > (c) }\n"
+            ),
+            ["QtQuick.Text"]
         );
         // One it only imports, and one that does not parse.
         assert!(types(".import QtQuick as Q\nvar n = 1\n").is_empty());

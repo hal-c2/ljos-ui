@@ -134,6 +134,33 @@ fn a_file_in_ljos_api_is_left_as_it_is() {
     assert_eq!(read(dir.path(), "app/Main.ljos"), ljos_api);
 }
 
+/// QML compares `low < mid > (high)`, and the TypeScript of the `.ljos` file
+/// it becomes calls `low<mid>`.
+#[test]
+fn a_comparison_is_one_in_the_file_s_new_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |value: &str| {
+        format!(
+            "import Ljos.Ui\n\nItem {{\n    id: root\n    property int low: 1\n    property int mid: 2\n    property int high: 3\n    readonly property var both: [{value} > (root.low)]\n}}\n"
+        )
+    };
+    let written = file("root.low < root.mid, root.high");
+    write(dir.path(), "Marks.qml", &written);
+    let (status, _, err) = ljos(dir.path(), &["migrate", "Marks.qml"]);
+    assert_eq!(status, 0, "{err}");
+    assert_eq!(read(dir.path(), "Marks.qml"), written);
+    let (status, _, err) = ljos(dir.path(), &["migrate", "--write", "Marks.qml"]);
+    assert_eq!(status, 0, "{err}");
+    let marks = file("(root.low < root.mid), root.high");
+    assert_eq!(read(dir.path(), "Marks.ljos"), marks);
+
+    // One that is a `.ljos` file has TypeScript's already.
+    let made = file("new Map<string, number>(), root.high");
+    write(dir.path(), "Made.ljos", &made);
+    ljos(dir.path(), &["migrate", "--write", "Made.ljos"]);
+    assert_eq!(read(dir.path(), "Made.ljos"), made);
+}
+
 /// A module of Ljós's own beside Qt's is in Ljós's API already: its import
 /// stays as it is written, and what the file names of it keeps its names.
 #[test]

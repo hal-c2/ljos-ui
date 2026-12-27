@@ -576,6 +576,31 @@ pub(crate) fn analyze_with(
     shadowed: &[&str],
     casts: As,
 ) -> Result<Analysis, String> {
+    analyze_as(SourceType::ts(), text, form, args, shadowed, casts)
+}
+
+/// [`analyze_with`] of the text of a JavaScript file a document imports, in
+/// the grammar it is loaded with (`script::parse_script`): `a < b > (c)`
+/// compares, where TypeScript would call `a<b>` and the types would go.
+pub(crate) fn analyze_file(text: &str) -> Result<Analysis, String> {
+    analyze_as(
+        SourceType::script(),
+        text,
+        Form::Statement,
+        &[],
+        &[],
+        As::Cast,
+    )
+}
+
+fn analyze_as(
+    grammar: SourceType,
+    text: &str,
+    form: Form,
+    args: &[String],
+    shadowed: &[&str],
+    casts: As,
+) -> Result<Analysis, String> {
     let (prefix, suffix) = match form {
         Form::Expression => (
             format!("function $h({}) {{ return (", args.join(", ")),
@@ -588,7 +613,7 @@ pub(crate) fn analyze_with(
     let allocator = Allocator::default();
     // The script is a piece of a QML document, where a string literal may
     // go on over the end of a line.
-    let parsed = Parser::new(&allocator, &wrapped, SourceType::ts()).parse_qml_script();
+    let parsed = Parser::new(&allocator, &wrapped, grammar).parse_qml_script();
     if let Some(error) = parsed.diagnostics.first() {
         return Err(error.message.to_string());
     }

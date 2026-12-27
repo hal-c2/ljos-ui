@@ -661,6 +661,10 @@ impl<'a, C: Config> ParserImpl<'a, C> {
     /// Never called in JSX.
     fn is_generic_arrow_function_expression(&mut self, is_async: bool) -> Tristate {
         debug_assert!(self.at(Kind::LAngle));
+        // Ljós: QML's JavaScript has no `<T>(x) => …`.
+        if self.reads_qml_javascript() {
+            return Tristate::False;
+        }
         self.bump_any(); // `<`
         let second = self.cur_kind();
 

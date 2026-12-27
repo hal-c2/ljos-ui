@@ -55,7 +55,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
                 "undefined".to_string()
             }
         };
-        self.sugar.edits.push(Edit { span, pieces: vec![text(name, span)], keyword: None });
+        self.sugar.edits.push(Edit { span, pieces: vec![text(name, span)], keyword: None, comparison: false });
         // The parser holds a tree to text of the source or the arena.
         let name = Str::from_str_in("$topic", self).as_str();
         Expression::new_identifier(span, self.ident(name), self)
@@ -110,7 +110,7 @@ impl<'a, C: ParserConfig> ParserImpl<'a, C> {
         pieces.push(Piece::Copy(last));
         pieces.push(text(";", Span::empty(last.end)));
         pieces.push(text(close_text, Span::empty(last.end)));
-        self.sugar.edits.push(Edit { span, pieces, keyword: Some(pipe) });
+        self.sugar.edits.push(Edit { span, pieces, keyword: Some(pipe), comparison: false });
         self.sugar.chain = Some((span, parts));
 
         Expression::new_parenthesized_expression(span, head, self)

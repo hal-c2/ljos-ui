@@ -23,7 +23,9 @@ use crate::JAVASCRIPT;
 /// Qt import taken out. Without the pragma where `typed`: the file's scripts
 /// are held to the checker's rules. Below the imports, a line the pass
 /// emptied is taken out and each binding it wrote after a `{` or a `]` is
-/// put on a line of its own.
+/// put on a line of its own. Where `typed`, a comparison TypeScript would
+/// read type arguments in is written in parentheses
+/// ([`ljos_syntax::for_typescript`]).
 ///
 /// The imports end where the parser says the root object starts. A pragma
 /// written over several lines is put on one, as `ljos fmt` has it, unless a
@@ -35,6 +37,16 @@ use crate::JAVASCRIPT;
 /// keeps; where they do not, the rest is left as the pass made it.
 #[must_use]
 pub fn migrated(written: &str, lowered: &str, typed: bool) -> String {
+    let text = lines_of(written, lowered, typed);
+    if typed {
+        ljos_syntax::for_typescript(&text).unwrap_or(text)
+    } else {
+        text
+    }
+}
+
+/// [`migrated`], its scripts as `lowered` has them.
+fn lines_of(written: &str, lowered: &str, typed: bool) -> String {
     // Both, so that a line is still read beside the line it was.
     let (written, lowered) = (&pragmas_on_one_line(written), &pragmas_on_one_line(lowered));
     let mut out = String::with_capacity(lowered.len());
@@ -472,6 +484,24 @@ mod tests {
         assert_eq!(
             migrated(written, lowered, false),
             "pragma Scripts: JavaScript\nimport Ljos.Ui\nimport Ljos.Layout\nimport Ljos.Controls.Basic\n\nRow {}\n"
+        );
+    }
+
+    /// QML compares `low < mid > (high)`, and TypeScript calls `low<mid>`.
+    #[test]
+    fn a_comparison_stays_one_where_the_scripts_are_typed() {
+        let written = "import QtQuick\nItem {\n    a: low < mid > (high)\n}\n";
+        let lowered = written.replace(
+            "import QtQuick",
+            "pragma Scripts: JavaScript; import Ljos.Ui",
+        );
+        assert_eq!(
+            migrated(written, &lowered, true),
+            "import Ljos.Ui\nItem {\n    a: (low < mid) > (high)\n}\n"
+        );
+        assert_eq!(
+            migrated(written, &lowered, false),
+            "pragma Scripts: JavaScript\nimport Ljos.Ui\nItem {\n    a: low < mid > (high)\n}\n"
         );
     }
 

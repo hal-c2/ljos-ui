@@ -7,6 +7,7 @@
 //! where the JavaScript grammar says it ends and all spans are file offsets.
 
 pub mod ast;
+mod comparisons;
 mod recovery;
 pub mod sugar;
 

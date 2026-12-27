@@ -794,6 +794,97 @@ fn a_typed_document_ends_the_statement_before_a_line_that_starts_with_as() {
     assert_eq!(parsed.diagnostics.len(), 1);
 }
 
+/// The lowered text of the body of `Item { function f() { … } }`.
+fn lowered_body(body: &str, scripts: ljos_syntax::Scripts) -> String {
+    let source = format!("Item {{ function f() {{ {body} }} }}");
+    let allocator = Allocator::default();
+    let lowered = ljos_syntax::parse_lowered_as(&allocator, &source, scripts);
+    let said = &lowered.parsed.diagnostics;
+    assert!(lowered.parsed.is_ok(), "{source}: {said:?}");
+    let body = lowered.text.strip_prefix("Item { function f() { ").unwrap();
+    body.strip_suffix(" } }").unwrap().to_owned()
+}
+
+// Each compares on Qt 6.11.2 (qml).
+#[test]
+fn a_comparison_of_qml_is_written_in_parentheses_where_typescript_has_types() {
+    use ljos_syntax::Scripts::{Qml, Typed};
+    for (written, lowered) in [
+        ("return a < b > (c)", "return (a < b) > (c)"),
+        ("return a < b > `c`", "return (a < b) > `c`"),
+        ("return a < b\n > (c)", "return (a < b)\n > (c)"),
+        ("return new A < b > (c)", "return (new A < b) > (c)"),
+        ("return f(a < b, c > (d))", "return f((a < b), c > (d))"),
+        ("return [a < b, c > (d)]", "return [(a < b), c > (d)]"),
+        ("return a < b | c > (d)", "return (a < b) | c > (d)"),
+        ("return a < \"2\" > (d)", "return (a < \"2\") > (d)"),
+        ("return a < (b) > (c)", "return (a < (b)) > (c)"),
+        ("return x * a < b > (c)", "return (x * a < b) > (c)"),
+        ("return x < a < b > (c)", "return (x < a < b) > (c)"),
+        ("f()\na < b > (c)", "f()\n;(a < b) > (c)"),
+    ] {
+        assert_eq!(lowered_body(written, Qml), lowered, "{written}");
+    }
+    // What TypeScript compares too is as it is, and so is what has them.
+    for same in [
+        "return a < b",
+        "return a < b && c > d",
+        "return (a < b) > (c)",
+        "return a < b > c",
+    ] {
+        assert_eq!(lowered_body(same, Qml), same);
+    }
+    for typed in [
+        "return a<b>(c)",
+        "return new A<b>(c)",
+        "return a?.<b>(c)",
+        "return ((c) => c)(a)",
+        "return (<T>(c: T): T => c)(a)",
+    ] {
+        assert_eq!(lowered_body(typed, Typed), typed);
+    }
+}
+
+#[test]
+fn a_comparison_of_qml_has_the_spans_it_was_written_with() {
+    use ljos_syntax::Scripts::{Qml, Typed};
+    let of = |head: &str, scripts| {
+        let source = format!("{head}Item {{ p: a < b > (c) }}");
+        let allocator = Allocator::default();
+        let parsed = ljos_syntax::parse_as(&allocator, &source, scripts);
+        assert!(parsed.is_ok(), "{:?}", parsed.diagnostics);
+        let LjosMember::Binding(binding) = &parsed.document.root.members[0] else {
+            panic!()
+        };
+        let LjosBindingValue::Expression(value) = &binding.value else {
+            panic!()
+        };
+        assert_eq!(text(&source, value.span()), "a < b > (c)");
+        match value {
+            Expression::BinaryExpression(it) => text(&source, it.left.span()).to_owned(),
+            Expression::CallExpression(it) => {
+                format!("a call of {}", text(&source, it.callee.span()))
+            }
+            _ => panic!(),
+        }
+    };
+    assert_eq!(of("", Qml), "a < b");
+    assert_eq!(of("pragma Scripts: JavaScript\n", Typed), "a < b");
+    assert_eq!(of("", Typed), "a call of a");
+}
+
+#[test]
+fn a_value_of_qml_does_not_start_with_a_type() {
+    for refused in ["<int>low", "(<T>(x) => x)(1)", "pick?.<int>(1)"] {
+        let source = format!("Item {{ p: {refused} }}");
+        let allocator = Allocator::default();
+        let parsed = ljos_syntax::parse(&allocator, &source);
+        assert_eq!(parsed.diagnostics.len(), 1, "{refused}");
+        let typed = ljos_syntax::parse_as(&allocator, &source, ljos_syntax::Scripts::Typed);
+        assert!(typed.is_ok(), "{refused}: {:?}", typed.diagnostics);
+    }
+}
+
 #[test]
 fn an_expression_alone_is_read_as_in_a_function() {
     let allocator = Allocator::default();
@@ -805,6 +896,7 @@ fn an_expression_alone_is_read_as_in_a_function() {
         "size(await, yield)",
         "n\n  as int",
         "a // so",
+        "sizes.map((n: int): int => n)",
     ] {
         let alone = ljos_syntax::parse_alone(&allocator, text).unwrap();
         let span = alone.expression.span();
@@ -826,6 +918,12 @@ fn an_expression_alone_is_read_as_in_a_function() {
             "{text}"
         );
     }
+    // It is JavaScript, which has no type arguments.
+    let alone = ljos_syntax::parse_alone(&allocator, "f(a < b, c > (d))").unwrap();
+    let Expression::CallExpression(call) = alone.expression else {
+        panic!()
+    };
+    assert_eq!(call.arguments.len(), 2);
 }
 
 #[test]

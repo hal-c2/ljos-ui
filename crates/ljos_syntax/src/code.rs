@@ -26,13 +26,17 @@ pub struct Literal<'s> {
 }
 
 /// The code of the QML or `.ljos` document `source`; `None` where it does
-/// not parse whole.
+/// not parse whole, as QML or as a document whose scripts are typed.
 pub fn document(source: &str) -> Option<Code<'_>> {
     let allocator = Allocator::default();
-    let parsed = Parser::new(&allocator, source, SourceType::ts())
-        .with_config(TokensParserConfig)
-        .parse_qml();
-    (!parsed.panicked && parsed.diagnostics.is_empty()).then(|| code(source, &parsed.tokens))
+    let parser =
+        || Parser::new(&allocator, source, SourceType::ts()).with_config(TokensParserConfig);
+    let qml = parser().parse_qml();
+    if !qml.panicked && qml.diagnostics.is_empty() {
+        return Some(code(source, &qml.tokens));
+    }
+    let typed = parser().parse_typed_qml();
+    (!typed.panicked && typed.diagnostics.is_empty()).then(|| code(source, &typed.tokens))
 }
 
 /// The code of the script or module `source`, read as
@@ -154,6 +158,16 @@ mod tests {
         )
         .unwrap();
         assert_eq!(words(&code), ["Item", "One", "Two"]);
+    }
+
+    /// Type arguments are a typed document's alone.
+    #[test]
+    fn a_typed_document_is_code() {
+        let source = "Item { function f() { return new Map<Key, Value>() } }\n";
+        assert_eq!(
+            words(&document(source).unwrap()),
+            ["Item", "Map", "Key", "Value"]
+        );
     }
 
     #[test]

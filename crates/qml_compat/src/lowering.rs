@@ -313,7 +313,8 @@ impl Lowering {
     fn alone_of(&self, key: &str, project: &dyn Project) -> Alone {
         let file = &self.files[key];
         let allocator = Allocator::default();
-        let parsed = ljos_syntax::parse(&allocator, &file.text);
+        let scripts = ljos_syntax::Scripts::of(file.ljos);
+        let parsed = ljos_syntax::parse_as(&allocator, &file.text, scripts);
         self.roots
             .borrow_mut()
             .entry(key.to_string())
@@ -689,7 +690,7 @@ impl Held for Lowering {
         let mut roots = self.roots.borrow_mut();
         let root = roots
             .entry(key.to_string())
-            .or_insert_with(|| crate::root(&file.text));
+            .or_insert_with(|| crate::root(&file.text, ljos_syntax::Scripts::of(file.ljos)));
         // A file is kept as the last settle has it; one not settled yet is
         // taken to be lowered, and its users are lowered again if it is not.
         let kept = is_kept(self.lowered.get(key));

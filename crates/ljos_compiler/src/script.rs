@@ -172,8 +172,7 @@ struct InContext {
 /// the script throws is told at its own line.
 fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InContext {
     use ljos_front::names::{CORE_GLOBALS, FETCH_GLOBALS, global};
-    let form = crate::js::Form::Statement;
-    let Ok(analysis) = crate::js::analyze_with(text, form, &[], &[], crate::js::As::Cast) else {
+    let Ok(analysis) = crate::js::analyze_file(text) else {
         return InContext {
             text: text.to_string(),
             reads: Vec::new(),
@@ -584,9 +583,8 @@ fn listed_scripts<'s>(
         return HashMap::new();
     }
     let text = directives::blanked(source, directives);
-    let form = crate::js::Form::Statement;
     // One that does not parse says so when it runs, and reads nothing.
-    let Ok(analysis) = crate::js::analyze_with(&text, form, &[], &[], crate::js::As::Cast) else {
+    let Ok(analysis) = crate::js::analyze_file(&text) else {
         return HashMap::new();
     };
     let mut read: HashMap<&str, Vec<(String, String)>> = HashMap::new();
@@ -835,6 +833,28 @@ mod tests {
         assert_eq!(
             imported_scripts("Shop/rates.js", own, &front),
             ["Shop/tax.js"]
+        );
+    }
+
+    #[test]
+    fn a_script_compares_where_typescript_has_type_arguments() {
+        for text in [
+            "a < b > (c)",
+            "a < b > `0`",
+            "new A < b > (c)",
+            "[a < b, c > (a)]",
+            "f(a < b, c > (a))",
+        ] {
+            let whole = format!("function f(a, b, c, A) {{ return {text} }}\n");
+            let made = lower("logic.js", "logic.js", &whole).source;
+            assert!(made.contains(text), "{text}: {made}");
+        }
+        // Both sides are read, the module's script among them.
+        let front = shop(&[("Prices", 0, "prices.js")]);
+        let read = ".import Shop as S\nfunction f(a, c) { return a < S.Prices.low > (c) }";
+        assert_eq!(
+            imported_scripts("app/logic.js", read, &front),
+            ["Shop/prices.js"]
         );
     }
 
