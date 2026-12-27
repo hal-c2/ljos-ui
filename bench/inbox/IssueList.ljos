@@ -97,11 +97,14 @@ Rectangle {
 
         // A new row grows into its place and fades in; one removed fades
         // and the rows below close the gap. With reduced motion only the
-        // fades stay, at the same length, and the rows move at once.
+        // fades stay, at the same length, and the rows move at once. A row
+        // that fades out is still there, over the one that takes its place,
+        // and no longer one to pick.
         enter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 200; easing.type: Easing.OutCubic }
         }
         exit: Transition {
+            PropertyAction { property: "enabled"; value: false }
             NumberAnimation { property: "opacity"; to: 0; duration: 200; easing.type: Easing.OutCubic }
         }
         displaced: Transition {
