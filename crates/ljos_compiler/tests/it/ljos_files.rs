@@ -8,6 +8,33 @@ use ljos_ir::Dialect;
 const QT: &str = "import QtQuick\nItem { }\n";
 const LJOS: &str = "import Ljos.Ui\nItem { }\n";
 
+/// The front end builds without `ljos_ir`, so each says it for itself.
+#[test]
+fn the_front_end_and_the_run_name_a_files_component_the_same() {
+    for file in [
+        "Form",
+        "Form.qml",
+        "a/Form.ljos",
+        "a/Form.ui",
+        "a/Form.ui.qml",
+        "Form.ui.ljos",
+        "a\\Form.ui.qml",
+        "Two.words.qml",
+        "calc.js",
+        "a/.ui",
+        "a/.ui.qml",
+        "a/.qml",
+        ".qml",
+        "",
+    ] {
+        assert_eq!(
+            ljos_front::types::component_name(file),
+            ljos_ir::files::component_name(file),
+            "{file:?}"
+        );
+    }
+}
+
 #[test]
 fn a_file_renamed_between_qml_and_ljos_takes_its_new_extension() {
     let dir = tempfile::tempdir().unwrap();

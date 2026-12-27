@@ -1697,11 +1697,19 @@ fn file_found<T>(file: &str) -> Found<T> {
 /// (`ripple.wgsl/Shader`), which the compiler makes of the shader.
 pub const SHADER_TYPE: &str = "Shader";
 
-/// `Badge` of `ui/Badge.qml`: the name a file's component is used by.
-pub(crate) fn component_name(file: &str) -> &str {
+/// `Badge` of `ui/Badge.qml` and of the `ui/Badge.ui.qml` Qt Design Studio
+/// writes: the name a file's component is used by. `ljos_ir::files` has the
+/// same for what links no parser, and this crate builds without that one: a
+/// test of `ljos_compiler`, which has both, holds them together.
+pub fn component_name(file: &str) -> &str {
     let name = file.rsplit(['/', '\\']).next().unwrap_or(file);
-    name.strip_suffix(".qml")
+    let name = name
+        .strip_suffix(".qml")
         .or_else(|| name.strip_suffix(".ljos"))
+        .filter(|name| !name.is_empty())
+        .unwrap_or(name);
+    name.strip_suffix(".ui")
+        .filter(|name| !name.is_empty())
         .unwrap_or(name)
 }
 

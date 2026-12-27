@@ -188,10 +188,8 @@ impl<'r> Loader<'r> {
     }
 
     fn mark_broken(&mut self, key: &str) {
-        let stem = key.rsplit('/').next().unwrap_or(key);
-        // `Screen.ui` is the type `Screen`.
         self.broken
-            .insert(stem.split('.').next().unwrap_or(stem).to_owned());
+            .insert(ljos_ir::files::component_name(key).to_owned());
     }
 
     fn add_file(&mut self, path: &Path) {

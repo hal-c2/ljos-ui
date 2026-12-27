@@ -1257,7 +1257,7 @@ impl MetaObject {
     /// keeps `Name.ui` as its class name, as Qt's does, and is `Name` to
     /// the files that use it.
     pub(crate) fn is_called(&self, name: &str) -> bool {
-        *self.name == *name || self.name.strip_suffix(".ui") == Some(name)
+        *self.name == *name || ljos_ir::files::without_form(&self.name) == name
     }
 
     /// The value of an enum key (`Ready` of `Component.Status`), searching

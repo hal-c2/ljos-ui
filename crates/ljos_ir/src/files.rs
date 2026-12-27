@@ -93,6 +93,26 @@ pub fn stem(name: &str) -> &str {
     split(name).map_or(name, |(stem, _)| stem)
 }
 
+/// `Badge` of `ui/Badge.qml`, of the key `ui/Badge` and of the form
+/// `ui/Badge.ui.qml`: the name the component of a file is used by. It is the
+/// class name too, except for a form, whose class name keeps `.ui`.
+#[must_use]
+pub fn component_name(file: &str) -> &str {
+    let name = stem(file);
+    let name = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    without_form(name)
+}
+
+/// `Badge` of `Badge.ui`, the class name of the component in the form
+/// `Badge.ui.qml`; any other name as it is.
+#[must_use]
+pub fn without_form(class: &str) -> &str {
+    class
+        .strip_suffix(".ui")
+        .filter(|name| !name.is_empty())
+        .unwrap_or(class)
+}
+
 /// Whether a path's extension, as [`std::path::Path::extension`] gives it,
 /// is a component file's.
 #[must_use]
@@ -252,6 +272,24 @@ mod tests {
                 ("calc.js", 1),
             ]
         );
+    }
+
+    #[test]
+    fn a_component_is_named_after_its_file() {
+        for file in [
+            "Form.qml",
+            "Form.ljos",
+            "Form.ui.qml",
+            "a/Form.ui.ljos",
+            "a\\Form.ui.qml",
+            "a/Form.ui",
+            "Form",
+        ] {
+            assert_eq!(component_name(file), "Form", "{file}");
+        }
+        assert_eq!(component_name("a.ui/Form.qml"), "Form");
+        assert_eq!(component_name("calc.js"), "calc.js");
+        assert_eq!(component_name(".ui"), ".ui");
     }
 
     #[test]

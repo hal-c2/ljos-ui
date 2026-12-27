@@ -1644,7 +1644,7 @@ fn type_name(ty: &TypeRef) -> &str {
         TypeRef::Native { name, .. } | TypeRef::Unresolved(name) => name,
         TypeRef::Component { file, inline } => inline
             .as_deref()
-            .unwrap_or_else(|| file.rsplit('/').next().unwrap_or(file)),
+            .unwrap_or_else(|| ljos_ir::files::component_name(file)),
     }
 }
 

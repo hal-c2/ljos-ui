@@ -59,7 +59,7 @@ use ljos_front::{
     names::Target,
     project::Key,
     scope::{CHANGES, alias_target, handled, is_group},
-    types::{Kind as QKind, Types},
+    types::{Kind as QKind, Types, component_name},
 };
 use ljos_ir::files::Dialect;
 use ljos_syntax::{
@@ -1037,7 +1037,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             Obj::Component(key) => key
                 .inline
                 .clone()
-                .unwrap_or_else(|| super::stem(&key.file).to_string()),
+                .unwrap_or_else(|| component_name(&key.file).to_string()),
             Obj::Instance(index) => self.c.tree.objects[*index].name.clone(),
         }
     }

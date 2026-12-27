@@ -185,7 +185,7 @@ fn type_name(ty: &TypeRef) -> String {
             ..
         } => inline.clone(),
         TypeRef::Component { file, inline: None } => {
-            file.rsplit('/').next().unwrap_or(file).to_owned()
+            ljos_ir::files::component_name(file).to_owned()
         }
         TypeRef::Unresolved(written) => written.clone(),
     }

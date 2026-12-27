@@ -16,7 +16,9 @@ use ljos_syntax::{
 };
 use oxc_ast_visit::Visit;
 
-use crate::{Code, Error, imports::PRELUDE, oracle::TypeOracle, scope::unqualified};
+use crate::{
+    Code, Error, imports::PRELUDE, oracle::TypeOracle, scope::unqualified, types::component_name,
+};
 
 /// The files of a project, by the key each is added under: its path from the
 /// project's root without `.qml` (`content/Clock`).
@@ -915,7 +917,7 @@ impl Project {
     ) -> impl Iterator<Item = &'a str> {
         self.files.keys().filter_map(move |key| {
             let (dir, name) = key.rsplit_once('/').unwrap_or(("", key));
-            (dir == directory).then(|| name.strip_suffix(".ui").unwrap_or(name))
+            (dir == directory).then(|| component_name(name))
         })
     }
 

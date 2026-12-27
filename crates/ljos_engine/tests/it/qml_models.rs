@@ -952,6 +952,24 @@ fn a_property_of_a_ui_file_a_later_directory_import_gives_holds_its_component() 
     assert_eq!(h.get(root, "holds"), Value::Bool(true), "{:?}", h.log());
 }
 
+/// A form of a component library is a type of the module it is registered
+/// for by the name a file uses it by, without its `.ui`.
+#[test]
+fn a_form_of_a_library_is_registered_by_the_name_it_is_used_by() {
+    let h = engine();
+    let mut project = ljos_compiler::Project::new(ljos_front::QtTypeOracle);
+    project.add("Kit/Panel.ui", "import QtQuick\nItem {}\n");
+    let c = ljos_compiler::compile_file(&project, "Kit/Panel.ui").expect("compiles");
+    let mut library = ljos_engine::MapSource::new();
+    library.insert("Kit/Panel.ui", c.file);
+    h.engine.add_component_library(library);
+    h.engine
+        .register_file_type("Kit", ljos_engine::Version::new(1, 0), "Kit/Panel.ui")
+        .expect("the library has the file");
+    assert!(h.engine.lookup_type("Kit", "Panel").is_some());
+    assert!(h.engine.lookup_type("Kit", "Panel.ui").is_none());
+}
+
 /// A module of the project's own, imported after a module that registers a
 /// type of its own under a name the project's module exports, gives the
 /// name, as the compiler chooses it: a property declared with the name

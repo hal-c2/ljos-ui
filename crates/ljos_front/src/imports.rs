@@ -14,7 +14,7 @@ use crate::{
     Code, Error,
     oracle::TypeOracle,
     project::{Key, Project, Source, Summary, is_script},
-    types::Types,
+    types::{Types, component_name},
 };
 
 /// The modules every `.ljos` file sees without importing them, in the
@@ -51,8 +51,9 @@ pub fn resolve(project: &Project, file: &str, specifier: &str) -> Resolved {
     Resolved::File(key)
 }
 
-/// `Badge` of `ui/Badge`: the name a file's own component is exported by.
-pub fn stem(key: &str) -> &str {
+/// `Badge` of `ui/Badge`, and `Badge.ui` of `ui/Badge.ui`: a file's name
+/// without its extension. Its component's is [`component_name`].
+fn stem(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or(key)
 }
 
@@ -72,7 +73,7 @@ pub fn exports(project: &Project, key: &str) -> Vec<String> {
     };
     let mut names = Vec::new();
     if !summary.rootless {
-        names.push(stem(key).to_string());
+        names.push(component_name(key).to_string());
     }
     names.extend(
         summary
@@ -87,7 +88,7 @@ pub fn exports(project: &Project, key: &str) -> Vec<String> {
 /// The component the file `key` gives by the name `name`, if it gives one.
 pub fn export(project: &Project, key: &str, name: &str) -> Option<Key> {
     let summary = project.summary(key)?;
-    if !summary.rootless && stem(key) == name {
+    if !summary.rootless && component_name(key) == name {
         return Some(Key {
             file: key.to_string(),
             inline: None,

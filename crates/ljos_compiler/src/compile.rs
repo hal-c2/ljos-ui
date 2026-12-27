@@ -15,7 +15,7 @@ use ljos_front::{
     paths::{End, Lack},
     project::Source,
     scope::{Tree, alias_target, handled, is_group},
-    types::{Found, Kind, Lookup, Member, Origin, Types},
+    types::{Found, Kind, Lookup, Member, Origin, Types, component_name},
 };
 use ljos_ir::*;
 use ljos_syntax::{
@@ -3786,7 +3786,7 @@ pub(crate) fn js_string(text: &str) -> String {
 fn type_name(ty: &TypeRef) -> &str {
     match ty {
         TypeRef::Native { name, .. } | TypeRef::Unresolved(name) => name,
-        TypeRef::Component { file, inline } => inline.as_deref().unwrap_or(stem(file)),
+        TypeRef::Component { file, inline } => inline.as_deref().unwrap_or(component_name(file)),
     }
 }
 
@@ -3909,7 +3909,9 @@ fn why_unread<O: TypeOracle>(project: &Project<O>, key: &str) -> Option<String> 
     })
 }
 
-/// `Main` of `app/Main`: `qsTr`'s context and the file component's name.
+/// `Main` of `app/Main`, and `Form.ui` of `app/Form.ui`: `qsTr`'s context
+/// and the class name of the file's component. What files use it by is
+/// [`component_name`].
 fn stem(key: &str) -> &str {
     key.rsplit('/').next().unwrap_or(key)
 }

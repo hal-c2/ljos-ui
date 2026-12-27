@@ -141,6 +141,12 @@ The rest is in `git log`.
   line with a cast is. In Rust the functions of `ljos_edit` that read a file,
   and `ljos_fmt::same_tree`, take the file's `Scripts`: `Scripts::Typed` for
   a `.ljos` file, `Scripts::Qml` for a `.qml` one.
+- A form (`Meter.ui.qml`, `Meter.ui.ljos`) is named `Meter` wherever a file
+  is named after its component. A file that reads its type through a
+  namespace (`P.Meter.Loud`) runs, `import { Meter } from "./Meter.ui.ljos"`
+  is accepted, messages say `Meter`, and hot reload compiles the files that
+  use a form again when it changes. `Engine::register_file_type` registers a
+  library's form without the `.ui`.
 - `Item` has `containmentMask`: another item, or an object with a
   `contains(point)` function, that says which points are in the item for
   `contains()`, `childAt()`, the pointer, hover and drops, outside its
