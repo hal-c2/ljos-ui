@@ -36,7 +36,7 @@ use ljos_engine::{
     DescribedValue, Engine, EnumInfo, LjosType, MetaObject, MetaRef, PropertyAccess, PropertyFlags,
     PropertyInfo, TypeTag, Value, qt_namespace,
 };
-use ljos_front::project::{Key, Project, Written};
+use ljos_front::project::{Key, Project, Shape, Written};
 use ljos_front::{QtTypeOracle, TypeOracle};
 use ljos_ir::Dialect;
 
@@ -395,21 +395,7 @@ impl<'a> Types<'a> {
         let shape = project
             .shape(&root)
             .unwrap_or_else(|| panic!("{key} has no root"));
-        shape
-            .functions
-            .iter()
-            .filter_map(|(name, function)| {
-                let Written::Name(written) = &function.returns else {
-                    return None;
-                };
-                // `T`, or `T[]`, of `function first<T>(..): T` is no type.
-                let one = written.trim_end_matches("[]");
-                if function.generics.iter().any(|generic| generic.name == one) {
-                    return None;
-                }
-                Some((name.to_string(), returned(written)?))
-            })
-            .collect()
+        functions_give(shape)
     }
 
     /// The text the library file `key` was compiled from, and what it is
@@ -916,6 +902,25 @@ impl<'a, 'c> Module<'a, 'c> {
     }
 }
 
+/// What each function of `shape` is written to give, by its name.
+fn functions_give(shape: &Shape) -> HashMap<String, TypeTag> {
+    shape
+        .functions
+        .iter()
+        .filter_map(|(name, function)| {
+            let Written::Name(written) = &function.returns else {
+                return None;
+            };
+            // `T`, or `T[]`, of `function first<T>(..): T` is no type.
+            let one = written.trim_end_matches("[]");
+            if function.generics.iter().any(|generic| generic.name == one) {
+                return None;
+            }
+            Some((name.to_string(), returned(written)?))
+        })
+        .collect()
+}
+
 /// What a function written to give `written` gives, as a native method's
 /// description says it. `None` for what is no one type a method is described
 /// with: nothing, and an enum's name.
@@ -1298,6 +1303,9 @@ fn the_table_says_what_a_method_gives() {
         gives("QtQuick", "FontMetrics", "boundingRect"),
         TypeTag::Rect
     );
+    for (name, method) in [("Item", "mapToGlobal"), ("FontMetrics", "boundingRect")] {
+        assert!(types.types_a_call(&gives("QtQuick", name, method)));
+    }
     if !has_style(&engine) {
         return;
     }
@@ -1323,6 +1331,34 @@ fn a_written_return_type_is_a_native_methods() {
     assert_eq!(name("number[]").as_deref(), Some("list<real>"));
     assert_eq!(name("void"), None);
     assert_eq!(name("Text.HAlignment"), None);
+    // No method is described as giving a list of these.
+    assert_eq!(name("number[][]"), None);
+    assert_eq!(name("var[]"), None);
+}
+
+/// A function's type parameter is not the type of that name.
+#[test]
+fn a_type_parameter_is_no_type_a_function_gives() {
+    let source = "import Ljos.Ui\n\
+                  Item {\n\
+                    function first<Item>(rows: Item[]): Item { return rows[0] }\n\
+                    function all<Item>(rows: Item[]): Item[] { return rows }\n\
+                    function count<Item>(rows: Item[]): number { return rows.length }\n\
+                    function itself(): Item { return this }\n\
+                  }\n";
+    let mut project = Project::new();
+    project.add_ljos("Rows", source).expect("it is read");
+    let root = Key {
+        file: "Rows".into(),
+        inline: None,
+    };
+    let given = functions_give(project.shape(&root).expect("it has a root"));
+    let given: BTreeMap<_, _> = given
+        .iter()
+        .map(|(name, ty)| (&**name, ty.name()))
+        .collect();
+    let given: Vec<_> = given.iter().map(|(name, ty)| (*name, &**ty)).collect();
+    assert_eq!(given, [("count", "real"), ("itself", "Item")]);
 }
 
 /// The types of `meta`'s chain that Ljós's description says, most derived
