@@ -54,7 +54,7 @@ use crate::meta::{
 };
 use crate::object::{
     AliasTarget, AliasTo, FieldReads, LjosObject, LjosType, Location, ObjectFlags, ObjectHeader,
-    downcast_chain, downcast_chain_mut, find_native, find_native_mut,
+    TypeKey, downcast_chain, downcast_chain_mut, find_native, find_native_mut,
 };
 use crate::rarely::Rarely;
 use crate::registry::{ModuleDef, Registry, TypeDump, Version};
@@ -182,7 +182,7 @@ pub(crate) struct Inner {
     pub(crate) incubated_listeners: RefCell<Vec<IncubatedListener>>,
     pub(crate) script_made_listeners: RefCell<Vec<IncubatedListener>>,
     /// Each with the type of attached object it is for, if only one.
-    pub(crate) attached_listeners: RefCell<Vec<(Option<&'static MetaObject>, AttachedListener)>>,
+    pub(crate) attached_listeners: RefCell<Vec<(Option<&'static TypeKey>, AttachedListener)>>,
     /// Set by the first `Component.onDestruction` handler, so destroying
     /// objects costs nothing extra in an engine that has none.
     pub(crate) destruction_handlers: Cell<bool>,
@@ -871,7 +871,8 @@ impl Engine {
 
     /// Whether `obj` is alive and of the type `ty` or one derived from it:
     /// [`MetaObject::inherits`] of its [`meta_of`](Self::meta_of), with
-    /// the description looked at where it is rather than shared out.
+    /// the description looked at where it is rather than shared out. Of a
+    /// Rust type known here, ask [`is`](Self::is).
     pub fn inherits(&self, obj: ObjectId, ty: &MetaObject) -> bool {
         self.inner
             .store
@@ -1835,13 +1836,10 @@ impl Engine {
 
     /// Whether `obj` is alive and has a `T` part. Unlike a [`with`](Self::with)
     /// that fails, it builds no error: a question asked of every delegate.
+    /// Its description's chain answers, not the object's own, whose every
+    /// step is a call through a vtable.
     pub fn is<T: LjosType>(&self, obj: ObjectId) -> bool {
-        self.inner
-            .store
-            .borrow()
-            .objects
-            .get(obj)
-            .is_some_and(|h| downcast_chain::<T>(&*h.native).is_some())
+        self.derives_from(obj, T::NATIVE)
     }
 
     /// Borrows the `T` part of `obj`. `f` must not call back into the
@@ -1856,8 +1854,8 @@ impl Engine {
             .objects
             .get(obj)
             .ok_or_else(|| EngineError::dead(obj))?;
-        let t = downcast_chain::<T>(&*h.native)
-            .ok_or_else(|| wrong_type(&h.meta.name, T::static_meta()))?;
+        let t =
+            downcast_chain::<T>(&*h.native).ok_or_else(|| wrong_type(&h.meta.name, T::NATIVE))?;
         Ok(f(t))
     }
 
@@ -1874,8 +1872,8 @@ impl Engine {
             .get_mut(obj)
             .ok_or_else(|| EngineError::dead(obj))?;
         let name = h.meta.name.clone();
-        let t = downcast_chain_mut::<T>(&mut *h.native)
-            .ok_or_else(|| wrong_type(&name, T::static_meta()))?;
+        let t =
+            downcast_chain_mut::<T>(&mut *h.native).ok_or_else(|| wrong_type(&name, T::NATIVE))?;
         Ok(f(t))
     }
 
@@ -3109,7 +3107,7 @@ impl Engine {
 
     /// Reads a native property through its typed handle.
     pub fn get<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>) -> Result<T, EngineError> {
-        self.check_owner(obj, (p.owner)())?;
+        self.check_owner(obj, p.owner)?;
         Ok(T::from_value(&self.try_read(obj, p.index)?)?)
     }
 
@@ -3117,7 +3115,7 @@ impl Engine {
     /// value: no error is built, so asking every type's handle in turn
     /// costs only the type check of each.
     pub fn get_if<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>) -> Option<T> {
-        if !self.inherits(obj, (p.owner)()) {
+        if !self.derives_from(obj, p.owner) {
             return None;
         }
         T::from_value(&self.try_read(obj, p.index).ok()?).ok()
@@ -3125,7 +3123,7 @@ impl Engine {
 
     /// Writes a native property through its typed handle, as QML would.
     pub fn set<T: LjosValue>(&self, obj: ObjectId, p: Prop<T>, v: T) -> Result<(), EngineError> {
-        self.check_owner(obj, (p.owner)())?;
+        self.check_owner(obj, p.owner)?;
         self.write(obj, p.index, v.to_value(), WriteKind::Imperative)
     }
 
@@ -3136,23 +3134,30 @@ impl Engine {
         p: Prop<T>,
         v: T,
     ) -> Result<(), EngineError> {
-        self.check_owner(obj, (p.owner)())?;
+        self.check_owner(obj, p.owner)?;
         self.write_internal(obj, p.index, v.to_value(), WriteKind::Imperative)
     }
 
-    pub(crate) fn check_owner(&self, obj: ObjectId, owner: &MetaObject) -> Result<(), EngineError> {
+    /// [`Engine::inherits`] of a native type.
+    fn derives_from(&self, obj: ObjectId, ty: &TypeKey) -> bool {
+        self.inner
+            .store
+            .borrow()
+            .objects
+            .get(obj)
+            .is_some_and(|h| h.meta.derives_from(ty))
+    }
+
+    pub(crate) fn check_owner(&self, obj: ObjectId, owner: &TypeKey) -> Result<(), EngineError> {
         let store = self.inner.store.borrow();
         let h = store
             .objects
             .get(obj)
             .ok_or_else(|| EngineError::dead(obj))?;
-        if h.meta.inherits(owner) {
+        if h.meta.derives_from(owner) {
             Ok(())
         } else {
-            Err(EngineError::WrongType {
-                ty: h.meta.name.to_string(),
-                expected: owner.name.to_string(),
-            })
+            Err(wrong_type(&h.meta.name, owner))
         }
     }
 
@@ -4563,7 +4568,7 @@ impl Engine {
                 .attached_listeners
                 .borrow()
                 .iter()
-                .filter(|(ty, _)| ty.is_none_or(|t| meta.inherits(t)))
+                .filter(|(ty, _)| ty.is_none_or(|t| meta.derives_from(t)))
                 .map(|(_, l)| Rc::clone(l))
                 .collect()
         };
@@ -4615,7 +4620,7 @@ impl Engine {
         self.inner
             .attached_listeners
             .borrow_mut()
-            .push((Some(T::static_meta()), Rc::new(f)));
+            .push((Some(T::NATIVE), Rc::new(f)));
     }
 
     // ------------------------------------------------------------ contexts
@@ -5335,7 +5340,7 @@ fn run_effect_of(weak: &Weak<Inner>, obj: ObjectId, f: &mut dyn FnMut(&Engine)) 
 /// in every typed borrow and taken by almost none.
 #[cold]
 #[inline(never)]
-fn wrong_type(have: &Atom, expected: &MetaObject) -> EngineError {
+fn wrong_type(have: &Atom, expected: &TypeKey) -> EngineError {
     EngineError::WrongType {
         ty: have.to_string(),
         expected: expected.name.to_string(),

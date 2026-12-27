@@ -327,13 +327,14 @@ pub(crate) fn ljos_impl_parts(mut item: ItemImpl) -> Result<(ItemImpl, TokenStre
                     ) -> #p::Result<(), #e::EngineError> {
                         // Stable in derived types: tables are prefix-flattened.
                         static INDEX: #p::OnceLock<#e::SignalIndex> = #p::OnceLock::new();
-                        let meta = <Self as #e::LjosType>::static_meta();
                         let index = *INDEX.get_or_init(|| {
-                            meta.signal_index(#qml_name).expect("declared by #[ljos_impl]")
+                            <Self as #e::LjosType>::static_meta()
+                                .signal_index(#qml_name)
+                                .expect("declared by #[ljos_impl]")
                         });
                         cx.engine.emit_typed(
                             cx.this,
-                            meta,
+                            <Self as #e::LjosType>::NATIVE,
                             index,
                             &[#(#e::LjosValue::to_value(&#idents)),*],
                         )

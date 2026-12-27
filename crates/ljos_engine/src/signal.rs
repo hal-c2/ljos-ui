@@ -20,7 +20,7 @@ use smallvec::SmallVec;
 use crate::engine::{Engine, Tracking};
 use crate::error::EngineError;
 use crate::ids::{ConnectionId, ObjectId, SignalIndex};
-use crate::meta::MetaObject;
+use crate::object::TypeKey;
 use crate::value::Value;
 
 /// Where a handler of a change signal runs among the bindings that read the
@@ -452,7 +452,7 @@ impl Engine {
     pub fn emit_typed(
         &self,
         obj: ObjectId,
-        owner: &MetaObject,
+        owner: &TypeKey,
         signal: SignalIndex,
         args: &[Value],
     ) -> Result<(), EngineError> {

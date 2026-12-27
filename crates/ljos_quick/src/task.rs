@@ -294,7 +294,7 @@ fn settle(e: &Engine, number: i32, ok: bool, outcome: Value) -> Result<(), Engin
     }
     if ok {
         put(e, me, DONE, &outcome, None)?;
-        e.emit_typed(me, Task::static_meta(), signal("done"), &[outcome])
+        e.emit_typed(me, Task::NATIVE, signal("done"), &[outcome])
     } else {
         fail(e, me, outcome)
     }
@@ -303,7 +303,7 @@ fn settle(e: &Engine, number: i32, ok: bool, outcome: Value) -> Result<(), Engin
 fn fail(e: &Engine, me: ObjectId, error: Value) -> Result<(), EngineError> {
     let value = e.untrack(|| e.get(me, Task::VALUE))?;
     put(e, me, FAILED, &value, Some(&error))?;
-    e.emit_typed(me, Task::static_meta(), signal("failed"), &[error])
+    e.emit_typed(me, Task::NATIVE, signal("failed"), &[error])
 }
 
 /// Where the Task got to: each property that changes is written once, in

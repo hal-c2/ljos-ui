@@ -1728,10 +1728,7 @@ impl Engine {
                         outer: Some(inst.clone()),
                         context: None,
                     };
-                    if self
-                        .meta_of(id)
-                        .is_some_and(|m| m.inherits_native::<Component>())
-                    {
+                    if self.is::<Component>(id) {
                         self.set_template(id, t);
                     } else if let Ok(c) = self.make_component_object(Some(id), t)
                         && let Ok(prop) = children_default()
@@ -2867,9 +2864,7 @@ impl Engine {
         let expr = h.expr;
         // Every handler of a `Connections` is for its target, also one
         // named like a change of its own (`onTargetChanged`), as in Qt.
-        let connections = self
-            .meta_of(obj)
-            .is_some_and(|m| m.inherits_native::<Connections>());
+        let connections = self.is::<Connections>(obj);
         if connections {
             if let Err(e) = self.connections_add(obj, signal, handler) {
                 self.warn(e.to_string());

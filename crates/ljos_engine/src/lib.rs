@@ -284,7 +284,7 @@ pub use model::{ItemModel, ModelChange, ModelListener, ModelListeners, RowKey, m
 pub use number::{number_to_string, string_to_number, to_int32};
 pub use number_slot::NumberSlot;
 pub use object::{
-    LjosObject, LjosType, ObjectFlags, ScriptMethod, downcast_chain, downcast_chain_mut,
+    LjosObject, LjosType, ObjectFlags, ScriptMethod, TypeKey, downcast_chain, downcast_chain_mut,
     find_native, find_native_mut,
 };
 pub use profile::{BindingLoopSeen, HotCause, HotEntry, HotKind, HotRun, MAX_RUNS, Profile};

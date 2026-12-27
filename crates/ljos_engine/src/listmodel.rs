@@ -144,9 +144,7 @@ impl RoleKind {
 }
 
 fn is_list_model(engine: &Engine, obj: ObjectId) -> bool {
-    engine
-        .meta_of(obj)
-        .is_some_and(|m| m.inherits_native::<ListModel>())
+    engine.is::<ListModel>(obj)
 }
 
 #[derive(Debug)]
@@ -1247,9 +1245,8 @@ impl ListModel {
     /// them have nothing left to do.
     #[ljos(on_complete)]
     fn completed(cx: &Cx) -> Result<(), EngineError> {
-        let element = <ListElement as LjosType>::static_meta();
         for c in cx.engine.children(cx.this) {
-            if cx.engine.meta_of(c).is_some_and(|m| m.inherits(element)) {
+            if cx.engine.is::<ListElement>(c) {
                 cx.engine.destroy(c);
             }
         }
