@@ -1601,6 +1601,31 @@ pinned_target() {
   case "$dir" in */*) printf '%s\n' "${dir%%/*}" ;; esac
 }
 
+# host_triple: this machine's target triple, as the Rust in use names it.
+host_triple() {
+  (cd "$ljos_root" && rustc -vV | sed -n 's/^host: //p')
+}
+
+# target_pkg_config <triple>: for a build for another machine, moves what the
+# author set for that machine's libraries (PKG_CONFIG_SYSROOT_DIR and
+# PKG_CONFIG_PATH, say) to the names that are the target's alone
+# (PKG_CONFIG_PATH_aarch64_unknown_linux_gnu). The plain names reach every
+# build script, and those run here and link this machine's libraries, as does
+# a program built to run here first. The pkg-config crate reads the target's
+# name before TARGET_<name>, and that before the plain one, so one set
+# already stands. Nothing moves for this machine's own triple.
+target_pkg_config() {
+  local suffix="${1//-/_}" name named for_target value
+  [ "$1" != "$(host_triple)" ] || return 0
+  for name in PKG_CONFIG PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_PATH PKG_CONFIG_LIBDIR; do
+    named="${name}_$suffix"
+    for_target="TARGET_$name"
+    value="${!named:-${!for_target:-${!name:-}}}"
+    [ -z "$value" ] || export "$named=$value"
+    unset "$name"
+  done
+}
+
 # Off-screen Qt: no window opens, and a platform theme set for the desktop
 # (gtk3, qt6ct) would still try to reach a display and end qml6 without one.
 qt_offscreen() {

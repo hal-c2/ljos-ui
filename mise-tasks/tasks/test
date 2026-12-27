@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, a task run by its path answers --help before it builds anything and takes its flags as mise reads them or refuses, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
+#MISE description="Test what the tasks share (mise-tasks/_lib/env.sh) against stand-in tools: the Qt CI pins read from ci.yml alone, another Qt minor version found by qmake6, qtpaths or qml6 is a mismatch setup notes and exits 0 on (it fails only on what is missing, a rustc that is not mise.toml's say), paths hold under a TMPDIR with a trailing slash or a link, a linked worktree builds into its main checkout's target/ with its settings as the MCP server does, .mcp.json starts that server through mise-tasks/mcp, a task run by its path answers --help before it builds anything and takes its flags as mise reads them or refuses, what is set for a board's build reaches no program built to run here, a dry run builds nothing, and NVIDIA's Vulkan driver is left out of tests only when its kernel driver is not loaded"
 set -euo pipefail
 # What the caller's shell says is not what is tested: a workflow to read the
 # pin from, a git repository to work in, how long a shared target keeps builds.
@@ -2834,6 +2834,149 @@ if out="$(PATH="$fmtroot/fmt-bin:$PATH" bash "$fmtroot/mise-tasks/fmt" --check 2
   ok "fmt --check in a workspace that excludes nothing formats a workspace of its own"
 else
   bad "fmt --check failed in a workspace that excludes nothing" "$out"
+fi
+
+# --- What is set for another machine's build stays that build's ----------------
+
+# A copy of the tasks, with a cargo and a rustc that build nothing: each build
+# notes the variables it was given, and makes programs that are scripts. The
+# ljos one says a file reaches nothing.
+crossed="$real/crossed"
+board=aarch64-unknown-linux-gnu
+board_var=aarch64_unknown_linux_gnu
+mkdir -p "$crossed/bin" "$crossed/app" "$crossed/sysroot"
+cp -R mise-tasks scripts "$crossed/"
+cp mise.toml "$crossed/mise.toml"
+ln -s "$ljos_root/examples" "$ljos_root/bench" "$crossed/"
+printf 'import QtQuick\nItem {}\n' >"$crossed/app/Main.qml"
+cat >"$crossed/bin/rustc" <<EOF
+#!/bin/sh
+case "\$1" in
+  -vV) printf 'rustc $(rust_pin version) (stand-in)\nhost: x86_64-unknown-linux-gnu\n' ;;
+  *) echo "rustc $(rust_pin version) (stand-in)" ;;
+esac
+EOF
+printf '#!/bin/sh\necho %s\n' "$board" >"$crossed/bin/rustup"
+printf '#!/bin/sh\nexit 0\n' >"$crossed/bin/board-tool"
+cat >"$crossed/bin/cargo" <<EOF
+#!/bin/sh
+case " \$* " in
+  *" metadata "*) echo '{"build_directory":"$crossed/target","target_directory":"$crossed/target"}'; exit 0 ;;
+  *" build "*) ;;
+  *) exit 0 ;;
+esac
+{
+  echo "build \$*"
+  env | grep -E '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_TARGET=)' | sort
+} >>"$crossed/builds"
+case " \$* " in
+  *" ljos_cli "*) program=ljos ;;
+  *) exit 1 ;;
+esac
+mkdir -p "\$CARGO_TARGET_DIR/debug"
+printf '#!/bin/sh\necho reaches\n' >"\$CARGO_TARGET_DIR/debug/\$program"
+chmod +x "\$CARGO_TARGET_DIR/debug/\$program"
+echo '{"reason":"compiler-artifact","executable":"'"\$CARGO_TARGET_DIR/debug/\$program"'"}'
+EOF
+chmod +x "$crossed/bin/"*
+# crossing <NAME=value>... -- <task> <word>...: the task's exit status is
+# dropped, as no program is made in the end; what it said is in crossed_said.
+crossing() {
+  local vars=()
+  while [ "$1" != -- ]; do vars+=("$1"); shift; done
+  shift
+  : >"$crossed/builds"
+  crossed_said="$(
+    unset LJOS_BIN RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_TARGET BENCH_TRIPLE "${!PKG_CONFIG@}" "${!TARGET_PKG_CONFIG@}"
+    env GIT_CEILING_DIRECTORIES="$real" PATH="$crossed/bin:$PATH" \
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER="$crossed/bin/board-tool" \
+      ${vars[@]+"${vars[@]}"} bash "$crossed/mise-tasks/$1" "${@:2}" 2>&1
+  )" || true
+}
+# build_given <n>: the nth build and what it was given.
+build_given() { awk -v n="$1" '/^build /{ i++ } i == n' "$crossed/builds"; }
+# Plain names, which every build script reads.
+plain='^(PKG_CONFIG(_PATH|_SYSROOT_DIR|_LIBDIR|_ALLOW_CROSS)?)='
+for how in "CROSSED= -- bundle $crossed/app --target $board --out $crossed/out" \
+  "CARGO_BUILD_TARGET=$board -- bundle $crossed/app --out $crossed/out"; do
+  # shellcheck disable=SC2086 # words, none with a space: mktemp's and ours
+  crossing PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" PKG_CONFIG_PATH="$crossed/sysroot/pc" \
+    PKG_CONFIG="$crossed/bin/board-tool" RUSTFLAGS="-C target-cpu=cortex-a53" $how
+  reader="$(build_given 1)" program="$(build_given 2)"
+  said_as="bundle with ${how%% -- *}"
+  case "$how" in CROSSED=*) said_as="bundle --target" ;; esac
+  case "$reader" in
+    "build "*"-p ljos_cli --bin ljos"*)
+      if printf '%s\n' "$reader" | grep -qE "$plain|^RUSTFLAGS=|^CARGO_BUILD_TARGET=$board"; then
+        bad "$said_as builds the ljos that runs here with what was set for the board" "$reader"
+      else
+        ok "$said_as builds the ljos that runs here with nothing set for the board"
+      fi
+      ;;
+    *) bad "$said_as did not build ljos first" "$(cat "$crossed/builds")" "$crossed_said" ;;
+  esac
+  if printf '%s\n' "$program" | grep -qxF "PKG_CONFIG_PATH_$board_var=$crossed/sysroot/pc" &&
+    printf '%s\n' "$program" | grep -qxF "PKG_CONFIG_SYSROOT_DIR_$board_var=$crossed/sysroot" &&
+    printf '%s\n' "$program" | grep -qxF "RUSTFLAGS=-C target-cpu=cortex-a53" &&
+    ! printf '%s\n' "$program" | grep -qE "$plain"; then
+    ok "$said_as builds the program with the board's libraries, under the board's own names"
+  else
+    bad "$said_as did not give the program the board's libraries under the board's names" "$program" "$crossed_said"
+  fi
+done
+for how in "BENCH_TRIPLE=$board -- bench/cross" "CARGO_BUILD_TARGET=$board -- bench/size --cli"; do
+  # shellcheck disable=SC2086 # words, none with a space
+  crossing PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" PKG_CONFIG_PATH="$crossed/sysroot/pc" $how
+  program="$(build_given 1)"
+  if printf '%s\n' "$program" | grep -qxF "PKG_CONFIG_PATH_$board_var=$crossed/sysroot/pc" &&
+    ! printf '%s\n' "$program" | grep -qE "$plain"; then
+    ok "${how#* -- } gives the board's libraries to the board's build, not to its build scripts"
+  else
+    bad "${how#* -- } gives build scripts, which run here, the board's libraries" "$program" "$crossed_said"
+  fi
+done
+# The names the pkg-config crate reads first stand, and this machine's own
+# build keeps the plain ones.
+moved() {
+  (
+    unset "${!PKG_CONFIG@}" "${!TARGET_PKG_CONFIG@}"
+    export PATH="$crossed/bin:$PATH" PKG_CONFIG_PATH=plain PKG_CONFIG_SYSROOT_DIR=plain PKG_CONFIG_LIBDIR=plain \
+      TARGET_PKG_CONFIG_PATH=target TARGET_PKG_CONFIG_SYSROOT_DIR=target "PKG_CONFIG_PATH_$board_var=named"
+    target_pkg_config "$1"
+    env | grep '^PKG_CONFIG' | LC_ALL=C sort | tr '\n' ' '
+  )
+}
+out="$(moved "$board")"
+if [ "$out" = "PKG_CONFIG_LIBDIR_$board_var=plain PKG_CONFIG_PATH_$board_var=named PKG_CONFIG_SYSROOT_DIR_$board_var=target " ]; then
+  ok "a pkg-config variable named after the target stands, then TARGET_'s, then the plain one"
+else
+  bad "the board's pkg-config variables are not the ones the pkg-config crate would read" "$out"
+fi
+out="$(moved x86_64-unknown-linux-gnu)"
+case "$out" in
+  "PKG_CONFIG_LIBDIR=plain PKG_CONFIG_PATH=plain "*"PKG_CONFIG_SYSROOT_DIR=plain "*) ok "a build for this machine's own triple keeps the plain pkg-config variables" ;;
+  *) bad "a build for this machine's own triple lost its pkg-config variables" "$out" ;;
+esac
+
+# --- A dry run builds nothing ---------------------------------------------------
+
+# With no ljos named (LJOS_BIN) either: it says which build would read the reach.
+for how in "bundle $crossed/app --dry" "bundle $crossed/app --dry --target $board" \
+  "bundle $crossed/app --dry --update-for $crossed/app/Main.qml" "bench/size --dry" "bench/size --check --dry" \
+  "bench/size --app smartwatch --dry" "bench/size --cli --dry"; do
+  # shellcheck disable=SC2086 # words, none with a space
+  crossing CROSSED= -- $how
+  case "$(cat "$crossed/builds")/$crossed_said" in
+    /*"would build: cargo build "*) ok "${how//"$crossed/"/} builds nothing and says what it would build" ;;
+    *) bad "${how//"$crossed/"/} built something, or did not say what it would build" "$(cat "$crossed/builds")" "$crossed_said" ;;
+  esac
+done
+# Every task that has a --dry is one of these, or the smoke run's own.
+dry="$(grep -rlE '^#USAGE flag "--dry"' mise-tasks | sort | tr '\n' ' ')"
+if [ "$dry" = "mise-tasks/bench/size mise-tasks/bundle mise-tasks/tasks/smoke " ]; then
+  ok "every task with a --dry is held to building nothing"
+else
+  bad "a task with a --dry is not checked above to build nothing" "$dry"
 fi
 
 # --- The checkout is as it was ---------------------------------------------------
