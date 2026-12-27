@@ -6,6 +6,8 @@
                 `clippy_no_default` those among them linted again without their
                 default features (empty when none)
     wasm        "true" when the web build of ljos_mcp_core is checked
+    memory      "true" when the memory gate (check:memory) runs beside clippy: with `--quick`
+                only, as the main check runs every task (tasks:smoke), this one with them
     android     "true" when ljos_js is built for Android and its bundled
                 QuickJS bindings are held to bindgen's (scripts/android-bindings.sh),
                 and the Android host and shell are checked for each ABI
@@ -233,6 +235,13 @@ DESKTOP_BIN = "ljos_cli"
 # The crates whose web build `mise run check` checks: ljos_mcp_core's protocol
 # half, and ljos_web, what `#[ljos_impl]` (ljos_macros) generates for the web.
 WASM = ("ljos_mcp_core", "ljos_web")
+# What the memory gate is built from in this repository (crates/ljos_bare/gate/Cargo.toml, a
+# workspace of its own, so `cargo metadata` does not show it): the crates it links, the ones
+# its build script compiles its program with, as that program is part of the heap it counts,
+# and the file of that program which is not beside it. A growth used to show only in the
+# main check, hours after its pull request had merged (#1898).
+MEMORY = ("ljos_bare", "ljos_compiler", "ljos_engine", "ljos_front", "ljos_runtime")
+MEMORY_FILES = ("examples/smartwatch/WallClock.ljos",)
 # The crate the Android job builds: it is what links the vendored QuickJS, so a
 # change it can feel (itself, or a crate under it) re-runs the Android build.
 ANDROID = "ljos_js"
@@ -441,6 +450,17 @@ class Workspace:
             todo.extend(x for x, kind in self.deps.get(d, ()) if kind != "dev")
         return seen
 
+    def built_from(self, names) -> set[str]:
+        """`names` and every package a build of them compiles: a package's dependencies of
+        any kind but dev, which only its own tests build."""
+        seen, todo = set(), [n for n in names if n in self.dirs]
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                todo.extend(d for d, kind in self.deps[name] if kind != "dev")
+        return seen
+
 
 @dataclass
 class Changes:
@@ -629,7 +649,7 @@ def nothing() -> dict:
     """The plan of `--mode none`: every job is skipped, and a skipped job passes."""
     return {
         "full": False, "clippy": False, "clippy_args": "", "clippy_no_default": "", "wasm": False,
-        "android": False,
+        "memory": False, "android": False,
         "tests": [], "lint": False, "features": [], "acceptance": False, "phone": False,
         "docs": False, "tasks": False,
     }
@@ -638,7 +658,7 @@ def nothing() -> dict:
 # The plan fields a job reads besides the one that turns it on. `--only` names jobs: naming one
 # keeps these with it, and they name no job of their own (`wasm` alone would keep the web
 # build's flag and skip the clippy job that reads it).
-PARTS = {"clippy": ("clippy_args", "clippy_no_default", "wasm")}
+PARTS = {"clippy": ("clippy_args", "clippy_no_default", "wasm", "memory")}
 
 
 def jobs() -> list[str]:
@@ -723,6 +743,9 @@ def plan(
         "clippy_args": "--workspace" if c.full else " ".join(f"-p {p}" for p in sorted(clippy_set)),
         "clippy_no_default": ws.no_default_args(sorted(clippy_set)),
         "wasm": c.full or any(p in clippy_set for p in WASM),
+        "memory": quick and (
+            c.full or bool(c.crates & ws.built_from(MEMORY)) or any(p in MEMORY_FILES for p in paths)
+        ),
         "android": c.full or ANDROID in clippy_set or any(p in clippy_set for p in ANDROID_HOST),
         "tests": test_shards,
         "lint": lint,

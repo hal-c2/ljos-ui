@@ -98,6 +98,7 @@ jobs:
       clippy_args: ${{ steps.plan.outputs.clippy_args }}
       clippy_no_default: ${{ steps.plan.outputs.clippy_no_default }}
       wasm: ${{ steps.plan.outputs.wasm }}
+      memory: ${{ steps.plan.outputs.memory }}
       android: ${{ steps.plan.outputs.android }}
       tests: ${{ steps.plan.outputs.tests }}
       lint: ${{ steps.plan.outputs.lint }}
@@ -251,6 +252,10 @@ jobs:
           CLIPPY_NO_DEFAULT: ${{ needs.changes.outputs.clippy_no_default }}
       - run: mise run check:wasm
         if: needs.changes.outputs.wasm == 'true'
+      # The device's heap budget, on a pull request that changes what the gate is built from: a
+      # build of about 40 s. The main check has it from tasks-smoke.
+      - run: mise run check:memory
+        if: needs.changes.outputs.memory == 'true'
       # Fail fast (the header): a `failed: <job>` check run keeps the failure, then the run is
       # cancelled and its other jobs' runners go back to the queue.
       - if: failure() && (github.event_name == 'pull_request' || github.event_name == 'merge_group')

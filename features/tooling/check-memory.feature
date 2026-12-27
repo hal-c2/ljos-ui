@@ -8,7 +8,8 @@
 # answers with the Rust the checkout's mise.toml pins. The stand-in cargo
 # notes in "built.log" what it was asked to run and answers as the gate
 # does, with the runtime high-water mark the file "high-water" names. The
-# gate itself, built without std and run for real, is what tasks:smoke runs;
+# gate itself, built without std and run for real, is what tasks:smoke runs,
+# and CI's clippy job for a pull request that changes what it is built from;
 # its counting is tested in crates/ljos_bare (tests/host.rs) and by the
 # gate's own pin, which these scenarios cannot observe.
 

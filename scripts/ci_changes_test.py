@@ -8,6 +8,7 @@ import json
 import re
 import sys
 import tempfile
+import tomllib
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -261,6 +262,52 @@ class Plans(unittest.TestCase):
         self.assertTrue(run("crates/ljos_macros/src/web.rs")["wasm"])
         self.assertTrue(run("crates/ljos_web/src/web/value.rs")["wasm"])
 
+    def test_a_pull_request_runs_the_memory_gate_for_what_it_is_built_from(self):
+        # The gate is a workspace of its own: what it links is not in the metadata.
+        meta = {**META, "packages": [
+            *META["packages"],
+            package("ljos_reactive"),
+            package("ljos_runtime", deps=["ljos_reactive"]),
+            package("ljos_bare", deps=["ljos_runtime"]),
+            package("ljos_ir"),
+            package("ljos_compiler", deps=["ljos_ir", ("ljos_quick", "dev")]),
+        ]}
+        ws = cc.Workspace.from_metadata(meta)
+
+        def plan(path, quick=True):
+            return cc.plan("pr", [path], ws, FEATURES, quick=quick)[0]
+
+        for path in (
+            "crates/ljos_bare/gate/src/main.rs",
+            "crates/ljos_engine/src/model.rs",
+            "crates/ljos_reactive/src/graph.rs",
+            "crates/ljos_ir/src/lib.rs",
+            "vendor/rquickjs/src/lib.rs",
+            "Cargo.lock",
+        ):
+            with self.subTest(path):
+                out = plan(path)
+                # A step of the clippy job, so that job has to run for it.
+                self.assertTrue(out["memory"] and out["clippy"])
+                # The main check runs it with every other task.
+                self.assertFalse(plan(path, quick=False)["memory"])
+        for path in ("crates/ljos_quick/src/lib.rs", "crates/ljos_fmt/src/lib.rs", "docs/ARCHITECTURE.md"):
+            with self.subTest(path):
+                self.assertFalse(plan(path)["memory"])
+
+    def test_the_memory_gate_is_built_from_what_its_manifest_names(self):
+        gate = Path(__file__).resolve().parent.parent / "crates/ljos_bare/gate"
+        manifest = tomllib.loads((gate / "Cargo.toml").read_text())
+        named = {
+            name
+            for table in ("dependencies", "build-dependencies")
+            for name, dep in manifest[table].items()
+            if isinstance(dep, dict) and "path" in dep
+        }
+        self.assertEqual(set(cc.MEMORY), named)
+        outside = re.findall(r'"(?:\.\./)+(examples/[^"]+)"', (gate / "build.rs").read_text())
+        self.assertEqual(set(cc.MEMORY_FILES), set(outside))
+
     def test_a_file_a_crate_reads_tests_that_crate_only(self):
         out = run("skills/embedding/SKILL.md")
         self.assertEqual(tested(out), {"ljos_mcp_author"})
@@ -320,18 +367,18 @@ class Plans(unittest.TestCase):
         self.assertFalse(out["clippy"] or out["docs"] or out["phone"] or out["full"])
 
     def test_only_keeps_what_the_clippy_job_reads_with_it(self):
-        # One job runs clippy, the no-default-features check and the web build from four plan
-        # fields: naming the job keeps all four, so it checks what the plan gave it.
+        # One job runs clippy, the no-default-features check, the web build and the memory gate
+        # from five plan fields: naming the job keeps all five, so it checks what the plan gave it.
         full = run(mode="full")
         out = cc.only(full, ["clippy"])
-        for key in ("clippy", "clippy_args", "clippy_no_default", "wasm"):
+        for key in ("clippy", "clippy_args", "clippy_no_default", "wasm", "memory"):
             self.assertEqual(out[key], full[key], key)
         self.assertFalse(out["phone"] or out["docs"] or out["lint"])
 
     def test_only_refuses_a_field_that_is_part_of_a_job(self):
         # `only=wasm` would keep the web build's flag and skip the job that reads it: a green
         # run with no web build in it.
-        for part in ("wasm", "clippy_args", "clippy_no_default", "full"):
+        for part in ("wasm", "memory", "clippy_args", "clippy_no_default", "full"):
             with self.assertRaises(ValueError) as e:
                 cc.only(run(mode="full"), [part])
             self.assertIn("no job", str(e.exception))
@@ -564,7 +611,7 @@ class Shards(unittest.TestCase):
     def test_output_is_one_line_per_key(self):
         text = cc.emit(run("crates/ljos_engine/src/model.rs"))
         keys = [line.split("=", 1)[0] for line in text.splitlines()]
-        self.assertEqual(keys, ["full", "clippy", "clippy_args", "clippy_no_default", "wasm", "android", "tests", "lint", "features", "acceptance", "phone", "docs", "tasks"])
+        self.assertEqual(keys, ["full", "clippy", "clippy_args", "clippy_no_default", "wasm", "memory", "android", "tests", "lint", "features", "acceptance", "phone", "docs", "tasks"])
         json.loads(dict(line.split("=", 1) for line in text.splitlines())["tests"])
 
 
