@@ -2077,7 +2077,10 @@ one (#1688).
   the transition ends. Each item has its own run of the transition, so
   rows that come or go in one change each play it to the end; ended on
   the way, an `exit` still lets its item go. A row removed on its way
-  in ends its `enter` where it is and plays its `exit`. `Ljos.Ui`'s `ListView` calls Qt's `add` and
+  in ends its `enter` where it is and plays its `exit`. A row on its way
+  out still takes the pointer; a list whose rows are picked disables it
+  there (`PropertyAction { property: "enabled"; value: false }` in the
+  `exit`). `Ljos.Ui`'s `ListView` calls Qt's `add` and
   `remove` `enter` and `exit`. The scenarios of `enter` and `exit` in a
   Ljós file wait for `Transition` in `Ljos.Ui`.
 - **Clock** is one timer per resolution, scheduled by its readers. A

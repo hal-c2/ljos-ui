@@ -133,6 +133,34 @@ Feature: A view's transition runs for every row in view
       | ListView |                                 | 3     | 0  | 3     | 3    | 3    | 0    | 2/2[2,1,0]3 1/1[2,1,0]3 0/0[2,1,0]3                                                       |
       | GridView | cellWidth: 100; cellHeight: 20; | 8     | 2  | 6     | 3    | 5    | 2    | 4/4[4,3,2]3 3/3[4,3,2]3 2/2[4,3,2]3                                                       |
 
+  Scenario Outline: A touch where a row is on its way out goes to <whom>
+    Given the QML:
+      """qml
+      import QtQuick
+      Rows {
+        id: root; objectName: "root"; view: v; start: 3
+        function swap() { model.clear(); model.append({ n: 7 }) }
+        <view> { id: v; anchors.fill: parent; <cells> model: root.ready ? root.model : null
+          delegate: Row1 { id: r; root: v.parent; TapHandler { onTapped: r.root.runs = r.root.runs.concat([r.n]) } }
+          remove: Transition { <first> NumberAnimation { property: "opacity"; to: 0; duration: 400 } } }
+      }
+      """
+    When 100 milliseconds pass
+    And the method "swap" of "root" is called
+    And 100 milliseconds pass
+    And the user touches 50, 10
+    Then the property "told" of "root" is "<during>"
+    When 600 milliseconds pass
+    And the user touches 50, 10
+    Then the property "told" of "root" is "<during> 7"
+
+    Examples:
+      | whom                        | view     | cells                           | first                                                | during |
+      | it and the row in its place | ListView |                                 |                                                      | 7 0    |
+      | it and the row in its place | GridView | cellWidth: 100; cellHeight: 20; |                                                      | 7 0    |
+      | the row in its place        | ListView |                                 | PropertyAction { property: "enabled"; value: false } | 7      |
+      | the row in its place        | GridView | cellWidth: 100; cellHeight: 20; | PropertyAction { property: "enabled"; value: false } | 7      |
+
   Scenario: Rows removed out of view are gone at once
     Given the QML:
       """qml

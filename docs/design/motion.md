@@ -44,6 +44,15 @@ Popup {
 }
 ```
 
+A list's row on its way out is over the one that takes its place, and still takes the pointer. Where rows are picked, its `exit` disables it first, so that a click goes to the row that stays:
+
+```qml
+exit: Transition {
+    PropertyAction { property: "enabled"; value: false }
+    NumberAnimation { property: "opacity"; to: 0; duration: 130; easing.type: Easing.InCubic }
+}
+```
+
 ### Origin at the trigger
 
 A menu or popover grows from the control that opened it, so the eye follows cause to effect: set `transformOrigin` to the corner nearest the trigger (`Item.TopLeft` for a menu below a button on its left). Modal dialogs are the exception and stay centred. Start at scale `limits::motion::ENTER_SCALE_RECOMMENDED` with a fade, never at 0.
