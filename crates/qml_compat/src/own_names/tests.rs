@@ -88,6 +88,7 @@ fn a_file_whose_scripts_read_no_such_type_stays() {
         "property Map shown: null",
         "function f() { const Map = 1; return Map }",
         "function f(Map) { return Map }",
+        "signal picked(Map: string); onPicked: f(Map)",
         "function f(m: Map<string, number>) { return m.size }",
         "property int n: root.Map",
         "property var o: ({ Map: 1 })",
