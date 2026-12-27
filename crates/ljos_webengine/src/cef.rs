@@ -1376,9 +1376,18 @@ struct Shared {
     profile: OnceLock<String>,
     /// The page's DevTools, while a view shows them.
     inspector: Mutex<Option<Arc<Inspector>>>,
-    /// The view's own user agent override, put back after a front end
-    /// that changed it goes.
-    agent: OnceLock<Json>,
+    /// The view's own user agent override (see [`agent_params`]), put back
+    /// after a front end that changed it goes.
+    agent: Mutex<Json>,
+    /// Pages run their scripts (`settings.javascriptEnabled`).
+    javascript: AtomicBool,
+    /// What a page with no background of its own is drawn on.
+    background: Mutex<[u8; 4]>,
+    /// The background the browser was made with. One made on an opaque
+    /// colour never shows what is behind it (see [`Shared::can_draw_on`]).
+    made_on: Mutex<[u8; 4]>,
+    /// The log has said that of this browser.
+    said_opaque: AtomicBool,
     /// Chromium shows a page of its own about a load that failed
     /// (`settings.errorPageEnabled`); see [`document_paused`].
     error_pages: AtomicBool,
@@ -2081,7 +2090,11 @@ impl Shared {
             popups: Mutex::default(),
             profile: OnceLock::new(),
             inspector: Mutex::default(),
-            agent: OnceLock::new(),
+            agent: Mutex::new(agent_params("", "")),
+            javascript: AtomicBool::new(true),
+            background: Mutex::default(),
+            made_on: Mutex::default(),
+            said_opaque: AtomicBool::new(false),
             error_pages: AtomicBool::new(true),
             acts: Mutex::default(),
         }
@@ -2148,19 +2161,50 @@ impl Shared {
             .map(|(method, params)| dev.call(&method, params, Pending::Ignore))
             .collect();
         if left.iter().any(|m| inspector::AGENT.contains(&m.as_str())) {
-            // An empty agent is no override at all.
-            let agent = self
-                .agent
-                .get()
-                .cloned()
-                .unwrap_or_else(|| json!({ "userAgent": "" }));
+            let agent = Self::lock(&self.agent).clone();
             out.push(dev.call("Emulation.setUserAgentOverride", agent, Pending::Ignore));
+        }
+        if left.contains(SCRIPTS_OFF) && !self.javascript.load(Ordering::Relaxed) {
+            out.push(scripts_off(&mut dev, true));
+        }
+        let color = *Self::lock(&self.background);
+        if left.contains(DRAW_ON) && color != *Self::lock(&self.made_on) && self.can_draw_on(color)
+        {
+            out.push(draw_on(&mut dev, color));
         }
         if left.iter().any(|m| m.starts_with("Fetch.")) && !self.error_pages.load(Ordering::Relaxed)
         {
             out.push(hold_documents(&mut dev, true));
         }
         out
+    }
+
+    /// Whether the browser can draw its pages on `color`: Chromium composes
+    /// one made on an opaque colour over that colour, whatever its pages
+    /// are told since. Making every browser see-through instead would lose
+    /// the dark canvas of a page whose `color-scheme` is dark, which
+    /// Chromium only gives one made opaque.
+    fn can_draw_on(&self, color: [u8; 4]) -> bool {
+        color[3] == u8::MAX || Self::lock(&self.made_on)[3] != u8::MAX
+    }
+
+    /// The call that draws the view's pages on `color`; when the browser
+    /// cannot, none, and the log says so once.
+    fn draw(&self, color: [u8; 4]) -> Option<Vec<u8>> {
+        if self.can_draw_on(color) {
+            return Some(draw_on(&mut Self::lock(&self.dev), color));
+        }
+        if !self.said_opaque.swap(true, Ordering::Relaxed)
+            && let Some(e) = engine_of(self)
+        {
+            e.log(
+                LogLevel::Warning,
+                crate::CATEGORY,
+                "WebEngineView.backgroundColor: a view whose browser was made on an opaque \
+                 colour cannot become see-through; it stays on the colour it had",
+            );
+        }
+        None
     }
 
     /// Whether the browser is still on its blank first page.
@@ -2978,6 +3022,9 @@ wrap_life_span_handler! {
             // own view's, as a browser that view made would.
             settings.windowless_frame_rate = adopted.settings.windowless_frame_rate;
             settings.background_color = adopted.settings.background_color;
+            // Off from the start, as the page may be here before it can be
+            // told: a popup's view that turns scripts on runs them in the
+            // next browser it has, not in this one.
             settings.javascript = adopted.settings.javascript;
             {
                 let mut popups = Shared::lock(&self.shared.popups);
@@ -4390,7 +4437,14 @@ fn make_browser(
     mut context: Option<RequestContext>,
 ) -> Result<(), String> {
     let window = WindowInfo::default().set_as_windowless(Default::default());
-    let settings = settings_for(start);
+    // The view may have changed its colour while it waited for its profile.
+    let color = *Shared::lock(&shared.background);
+    *Shared::lock(&shared.made_on) = color;
+    let mut settings = settings_for(start);
+    settings.background_color = argb(color);
+    // What starts with scripts off never runs any. This one is told, with
+    // the rest of what its pages get, and can be told otherwise later.
+    settings.javascript = State::from(sys::cef_state_t::STATE_ENABLED);
     let mut client = PageClient::new(shared.clone());
     let browser = browser_host_create_browser_sync(
         Some(&window),
@@ -4424,6 +4478,10 @@ fn shared_for(e: &Engine, sink: Sink, start: &Start) -> Arc<Shared> {
     shared
         .error_pages
         .store(start.error_pages, Ordering::Relaxed);
+    let profile = &start.profile;
+    *Shared::lock(&shared.agent) = agent_params(&profile.user_agent, &profile.accept_language);
+    shared.javascript.store(start.javascript, Ordering::Relaxed);
+    *Shared::lock(&shared.background) = start.background;
     ENGINES.with(|engines| {
         let mut engines = engines.borrow_mut();
         engines.retain(|(s, _)| s.strong_count() > 0);
@@ -4432,8 +4490,11 @@ fn shared_for(e: &Engine, sink: Sink, start: &Start) -> Arc<Shared> {
     shared
 }
 
+fn argb([r, g, b, a]: [u8; 4]) -> u32 {
+    u32::from_be_bytes([a, r, g, b])
+}
+
 fn settings_for(start: &Start) -> BrowserSettings {
-    let [r, g, b, a] = start.background;
     let state = |on: bool| {
         State::from(if on {
             sys::cef_state_t::STATE_ENABLED
@@ -4443,10 +4504,33 @@ fn settings_for(start: &Start) -> BrowserSettings {
     };
     BrowserSettings {
         windowless_frame_rate: 60,
-        background_color: (a as u32) << 24 | (r as u32) << 16 | (g as u32) << 8 | b as u32,
+        background_color: argb(start.background),
         javascript: state(start.javascript),
         ..Default::default()
     }
+}
+
+/// What `Emulation.setUserAgentOverride` is told of a profile; an empty
+/// agent is no override at all.
+fn agent_params(user_agent: &str, accept_language: &str) -> Json {
+    let mut params = json!({ "userAgent": user_agent });
+    if !accept_language.is_empty() {
+        params["acceptLanguage"] = json!(accept_language);
+    }
+    params
+}
+
+const SCRIPTS_OFF: &str = "Emulation.setScriptExecutionDisabled";
+
+fn scripts_off(dev: &mut Dev, off: bool) -> Vec<u8> {
+    dev.call(SCRIPTS_OFF, json!({ "value": off }), Pending::Ignore)
+}
+
+const DRAW_ON: &str = "Emulation.setDefaultBackgroundColorOverride";
+
+fn draw_on(dev: &mut Dev, [r, g, b, a]: [u8; 4]) -> Vec<u8> {
+    let color = json!({ "r": r, "g": g, "b": b, "a": f64::from(a) / 255.0 });
+    dev.call(DRAW_ON, json!({ "color": color }), Pending::Ignore)
 }
 
 /// `browser` becomes the one `shared`'s view shows, with what every page
@@ -4460,6 +4544,11 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
     *Shared::lock(&shared.browser) = Some(browser);
 
     let mut out = Vec::new();
+    // As the view has it now: a popup's may have changed since CEF was told.
+    let color = *Shared::lock(&shared.background);
+    if color != *Shared::lock(&shared.made_on) {
+        out.extend(shared.draw(color));
+    }
     // What every page of this view gets, before the first one loads.
     {
         let mut dev = Shared::lock(&shared.dev);
@@ -4486,14 +4575,13 @@ fn attach(shared: &Arc<Shared>, browser: ::cef::Browser, start: &Start, made: Ma
             json!({ "source": HOST }),
             Pending::Setup("the page's way to its view"),
         ));
-        let p = &start.profile;
-        if !p.user_agent.is_empty() || !p.accept_language.is_empty() {
-            let mut params = json!({ "userAgent": p.user_agent });
-            if !p.accept_language.is_empty() {
-                params["acceptLanguage"] = json!(p.accept_language);
-            }
-            let _ = shared.agent.set(params.clone());
-            out.push(dev.call("Emulation.setUserAgentOverride", params, Pending::Ignore));
+        // As the view has them now: it may have waited for its profile.
+        let agent = Shared::lock(&shared.agent).clone();
+        if agent != agent_params("", "") {
+            out.push(dev.call("Emulation.setUserAgentOverride", agent, Pending::Ignore));
+        }
+        if !shared.javascript.load(Ordering::Relaxed) {
+            out.push(scripts_off(&mut dev, true));
         }
         if !shared.error_pages.load(Ordering::Relaxed) {
             out.push(hold_documents(&mut dev, true));
@@ -4601,6 +4689,7 @@ fn adopt(e: &Engine, view: ObjectId, made: Made) -> Option<Adopted> {
         boot.behind = false;
     }
     let settings = settings_for(&start);
+    *Shared::lock(&shared.made_on) = start.background;
     *Shared::lock(&shared.adopting) = Some((start, made));
     let client = PageClient::new(shared.clone());
     let page = std::rc::Rc::new(CefPage {
@@ -4839,6 +4928,44 @@ impl Page for CefPage {
         }
     }
 
+    fn set_agent(&self, user_agent: &str, accept_language: &str) {
+        let agent = agent_params(user_agent, accept_language);
+        if std::mem::replace(&mut *Shared::lock(&self.shared.agent), agent.clone()) == agent {
+            return;
+        }
+        // One not made yet is told as it is made, here and below.
+        if self.browser().is_some() {
+            let agent = Shared::lock(&self.shared.dev).call(
+                "Emulation.setUserAgentOverride",
+                agent,
+                Pending::Ignore,
+            );
+            self.send_dev(vec![agent]);
+        }
+    }
+
+    // Qt 6.11: the page shown keeps what its scripts made; the next one,
+    // or this one loaded again, runs them or not.
+    fn set_javascript(&self, on: bool) {
+        if self.shared.javascript.swap(on, Ordering::Relaxed) == on {
+            return;
+        }
+        if self.browser().is_some() {
+            let off = scripts_off(&mut Shared::lock(&self.shared.dev), !on);
+            self.send_dev(vec![off]);
+        }
+    }
+
+    fn set_background(&self, color: [u8; 4]) {
+        if std::mem::replace(&mut *Shared::lock(&self.shared.background), color) == color {
+            return;
+        }
+        if self.browser().is_some() {
+            let draw = self.shared.draw(color);
+            self.send_dev(draw.into_iter().collect());
+        }
+    }
+
     fn go_back(&self) {
         if self.later(Act::Back) {
             return;
@@ -4967,7 +5094,8 @@ impl Page for CefPage {
     }
 
     fn run_script(&self, id: u64, source: &str, world: i32) {
-        if self.browser().is_none() {
+        // Qt 6.11: nor is one run while the view's pages run no scripts.
+        if self.browser().is_none() || !self.shared.javascript.load(Ordering::Relaxed) {
             // No page to run in: not yet, or a browser that was not made.
             script_result(&self.shared, id, false, &Json::Null);
             return;
@@ -5222,6 +5350,7 @@ impl Page for CefPage {
         if self.shared.closing.swap(true, Ordering::Relaxed) {
             return;
         }
+        self.shared.sink.close();
         refuse_asked(&self.shared);
         Shared::lock(&self.shared.unborn).take();
         self.shared.close_inspector();
@@ -6141,6 +6270,45 @@ mod tests {
     /// it something.
     fn busy_since(platform: &Platform) -> Option<Instant> {
         platform.promises().iter().find(|p| p.busy).map(|p| p.since)
+    }
+
+    /// A browser made see-through is drawn on any colour, one made opaque
+    /// on any opaque one, and says once that it cannot be see-through.
+    #[test]
+    fn a_browser_made_opaque_stays_opaque() {
+        let engine = Engine::new();
+        let geometry = Geometry {
+            width: 200.0,
+            height: 100.0,
+            scale: 1.0,
+        };
+        let sink = Sink::new(&engine, ObjectId::default());
+        let shared = Arc::new(Shared::new(Keep::Always, sink, geometry, 1.0));
+        ENGINES.with(|engines| {
+            engines
+                .borrow_mut()
+                .push((Arc::downgrade(&shared), engine.downgrade()));
+        });
+        let said = || {
+            let log = engine.log_snapshot();
+            let opaque = log.iter().filter(|l| l.message.contains("see-through"));
+            opaque.count()
+        };
+        let (red, clear) = ([255, 0, 0, 255], [0, 0, 0, 0]);
+        assert!(shared.draw(red).is_some());
+        assert!(shared.draw(clear).is_some());
+        assert_eq!(said(), 0);
+        *Shared::lock(&shared.made_on) = [255; 4];
+        assert!(shared.draw(red).is_some());
+        assert!(shared.draw(clear).is_none());
+        assert!(shared.draw([255, 0, 0, 128]).is_none());
+        assert_eq!(said(), 1);
+
+        // What a front end drew the page on goes with it.
+        let left = BTreeSet::from([DRAW_ON.to_owned()]);
+        assert_eq!(shared.undo(&left).len(), 1, "the browser's own again");
+        *Shared::lock(&shared.background) = red;
+        assert_eq!(shared.undo(&left).len(), 2, "and the view's over it");
     }
 
     /// A new page of the main frame is asked for the script's answer; the

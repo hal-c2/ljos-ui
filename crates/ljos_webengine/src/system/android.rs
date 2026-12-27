@@ -72,6 +72,9 @@ mod op {
     pub const COMMIT: i32 = 14;
     pub const REDRAW: i32 = 15;
     pub const CLOSE: i32 = 16;
+    pub const AGENT: i32 = 17;
+    pub const JAVASCRIPT: i32 = 18;
+    pub const BACKGROUND: i32 = 19;
 }
 
 /// What `nativeEvent` says happened; the Java side's `EV_*`.
@@ -151,16 +154,20 @@ pub(crate) fn clear_http_cache() {
     }
 }
 
+/// A colour as Android's `Color` has it.
+fn argb([r, g, b, a]: [u8; 4]) -> u32 {
+    u32::from_be_bytes([a, r, g, b])
+}
+
 /// What the Java side makes a WebView with.
 fn start_json(start: &Start) -> String {
-    let [r, g, b, a] = start.background;
     serde_json::json!({
         "url": start.url,
         "width": start.width,
         "height": start.height,
         "scale": start.scale,
         "zoom": start.zoom,
-        "background": (u32::from(a) << 24) | (u32::from(r) << 16) | (u32::from(g) << 8) | u32::from(b),
+        "background": argb(start.background),
         "javascript": start.javascript,
         "hidden": start.hidden,
         "userAgent": start.profile.user_agent,
@@ -294,6 +301,20 @@ impl Browser for SystemView {
         self.call(op::FOCUS, "", f64::from(u8::from(focus)), 0.0, 0.0);
     }
 
+    // DECISION: Android's WebView asks for pages in the device's
+    // languages: it can be told no others.
+    fn set_agent(&self, user_agent: &str, _accept_language: &str) {
+        self.call(op::AGENT, user_agent, 0.0, 0.0, 0.0);
+    }
+
+    fn set_javascript(&self, on: bool) {
+        self.call(op::JAVASCRIPT, "", f64::from(u8::from(on)), 0.0, 0.0);
+    }
+
+    fn set_background(&self, color: [u8; 4]) {
+        self.call(op::BACKGROUND, "", f64::from(argb(color)), 0.0, 0.0);
+    }
+
     // DECISION: Android's WebView has no way to mute a page's sound.
     fn set_muted(&self, _muted: bool) {}
 
@@ -385,7 +406,10 @@ impl Browser for SystemView {
 
     fn close(&self) {
         // Taken out first: a callback on its way finds no page.
-        pages().remove(&self.handle);
+        let page = pages().remove(&self.handle);
+        if let Some(page) = page {
+            page.sink.close();
+        }
         self.call(op::CLOSE, "", 0.0, 0.0, 0.0);
     }
 }

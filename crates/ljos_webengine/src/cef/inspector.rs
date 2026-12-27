@@ -93,7 +93,7 @@ pub(super) struct Taken {
 /// method it changes it with. Chromium's own front ends each have a
 /// session of their own, which takes what it changed with it as it
 /// detaches; this one shares the view's session, which stays.
-const UNDONE: [(&str, &[(&str, &str)]); 13] = [
+const UNDONE: [(&str, &[(&str, &str)]); 14] = [
     (
         "Overlay.",
         &[
@@ -137,6 +137,10 @@ const UNDONE: [(&str, &[(&str, &str)]); 13] = [
     (
         "Emulation.setScriptExecutionDisabled",
         &[("Emulation.setScriptExecutionDisabled", r#"{"value":false}"#)],
+    ),
+    (
+        "Emulation.setDefaultBackgroundColorOverride",
+        &[("Emulation.setDefaultBackgroundColorOverride", "{}")],
     ),
     (
         "Network.setCacheDisabled",
