@@ -151,6 +151,9 @@ struct App {
     /// The directory of its manifest, as a key below the root; empty for
     /// the root's own, whose manifest may also be above it.
     dir: String,
+    /// The key of the `Main` it starts with, for the files of the directory
+    /// it was asked for: see [`main_of`]. There may be no such file.
+    main: String,
     /// The size tier the manifest sets, or why it cannot be told: the files
     /// are then checked as an `app`'s.
     tier: Result<Tier, String>,
@@ -163,15 +166,33 @@ impl App {
                 .strip_prefix(&self.dir)
                 .is_some_and(|rest| rest.starts_with('/'))
     }
+}
 
-    /// The key of its `Main`, where `ljos check` of it looks for one.
-    fn main(&self) -> String {
-        if self.dir.is_empty() {
+/// The key of the `Main` that the application in `app` starts with, for a
+/// file of the directory `dir`, both keys below the root: the first there is
+/// on the way from the one to the other, as an application often has its
+/// files in a directory beside its manifest (`qml/Main.ljos`), where
+/// `ljos check qml` finds it. The one in `app` where there is none.
+///
+/// DECISION: the first from the manifest and not from the file: a part of
+/// the application may be a program of its own to try it with, whose `Main`
+/// does not reach what only the application uses.
+fn main_of(app: &str, dir: &str, is_there: impl Fn(&str) -> bool) -> String {
+    let main_in = |dir: &str| {
+        if dir.is_empty() {
             "Main".to_owned()
         } else {
-            format!("{}/Main", self.dir)
+            format!("{dir}/Main")
         }
-    }
+    };
+    Path::new(dir)
+        .ancestors()
+        .take_while(|at| at.starts_with(app))
+        .filter_map(Path::to_str)
+        .map(main_in)
+        .filter(|main| is_there(main))
+        .last()
+        .unwrap_or_else(|| main_in(app))
 }
 
 /// The project's files, compiled: what a check of one of them is told of
@@ -507,12 +528,19 @@ impl<W: Write> Server<W> {
             return app.clone();
         }
         let manifest = crate::tier::manifest_of(dir);
+        let of = manifest
+            .as_deref()
+            .and_then(Path::parent)
+            .and_then(|of| key_below(&self.root, of))
+            .unwrap_or_default();
+        let below = key_below(&self.root, dir).unwrap_or_default();
         let app = App {
-            dir: manifest
-                .as_deref()
-                .and_then(Path::parent)
-                .and_then(|of| key_below(&self.root, of))
-                .unwrap_or_default(),
+            main: main_of(&of, &below, |main| {
+                self.project
+                    .as_ref()
+                    .is_some_and(|project| project.source(main).is_some())
+            }),
+            dir: of,
             tier: crate::tier::set_by(manifest.as_deref()).map_err(|e| format!("{e:#}")),
         };
         self.apps.insert(dir.to_owned(), app.clone());
@@ -917,8 +945,8 @@ impl Whole {
 
     /// Works out what the `Main` of `app` reaches, once.
     fn reach(&mut self, project: &Project<QtTypeOracle>, app: &App) {
-        let main = app.main();
-        if !self.files.contains_key(&main) || self.reached.contains_key(&main) {
+        let main = &app.main;
+        if !self.files.contains_key(main) || self.reached.contains_key(main) {
             return;
         }
         let files: Vec<reach::ReachFile<'_>> = self
@@ -930,14 +958,14 @@ impl Whole {
                 source: project.written(key),
             })
             .collect();
-        let reached = reach::analyse(&files, Some(&main), project.oracle()).reach;
-        self.reached.insert(main, reached);
+        let reached = reach::analyse(&files, Some(main), project.oracle()).reach;
+        self.reached.insert(main.clone(), reached);
     }
 
     /// The files of the program `app` is, by key: what its `Main` reaches,
     /// or where it has none all that are below it.
     fn program(&self, app: &App) -> Vec<(&str, &CompiledFile)> {
-        let reached = self.reached.get(&app.main());
+        let reached = self.reached.get(&app.main);
         self.files
             .iter()
             .filter(|(key, file)| match reached {
@@ -952,8 +980,7 @@ impl Whole {
     /// is not among the files, as it was not when they were read, is not
     /// said to be left out.
     fn is_left_out(&self, app: &App, key: &str) -> bool {
-        let (Some(reached), Some(file)) = (self.reached.get(&app.main()), self.files.get(key))
-        else {
+        let (Some(reached), Some(file)) = (self.reached.get(&app.main), self.files.get(key)) else {
             return false;
         };
         !reached.files.contains(&file.dialect.file_name(key))
@@ -964,7 +991,7 @@ impl Whole {
     /// one an address worked out while the program runs may name.
     fn is_unused(&self, app: &App, key: &str) -> bool {
         self.reached
-            .get(&app.main())
+            .get(&app.main)
             .zip(self.files.get(key))
             .is_some_and(|(reached, file)| reached.unreached.contains(&file.dialect.file_name(key)))
     }
@@ -1454,6 +1481,8 @@ mod tests {
         write("apps/clock/Cargo.toml", device);
         write("apps/lamp/Cargo.toml", device);
         write("apps/desk/Cargo.toml", "[package]\nname = \"desk\"\n");
+        // Its `Main` is in a directory beside its manifest.
+        write("apps/radio/Cargo.toml", device);
         // What the root's parent has is not told: the page is not built on
         // by `Glow`, and is of the program all the same.
         let glow = "import Ljos.Ui\nItem { visible: parent.state === \"on\" }\n";
@@ -1475,13 +1504,19 @@ mod tests {
                 "apps/desk/Main.ljos",
                 "import Ljos.Ui\nItem {\n    ListView {}\n}\n",
             ),
+            write(
+                "apps/radio/qml/Main.ljos",
+                "import Ljos.Ui\nItem {\n    Glow {}\n}\n",
+            ),
+            write("apps/radio/qml/Glow.ljos", glow),
+            write("apps/radio/qml/Spare.ljos", declares),
         ];
         let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
         for path in &documents {
             server.handle(&opened(path)).unwrap();
         }
         let mut checked = crate::check::Checked::default();
-        for app in ["apps/clock", "apps/lamp", "apps/desk"] {
+        for app in ["apps/clock", "apps/lamp", "apps/desk", "apps/radio/qml"] {
             let path = dir.path().join(app);
             checked.set_tier(None, &path);
             checked.project(&path, app, None, &[]).unwrap();
@@ -1502,8 +1537,31 @@ mod tests {
                 "apps/clock/Main.ljos:4:5",
                 "apps/lamp/Glow.ljos:2:17",
                 "apps/lamp/Main.ljos:4:5",
+                "apps/radio/qml/Glow.ljos:2:17",
             ]
         );
+    }
+
+    #[test]
+    fn an_applications_main_is_the_first_there_is_from_its_manifest_to_the_file() {
+        for (there, app, dir, main) in [
+            ("Main", "", "", "Main"),
+            ("Main parts/Main", "", "parts/dials", "Main"),
+            ("a/qml/Main", "a", "a/qml/parts", "a/qml/Main"),
+            (
+                "a/qml/Main a/qml/parts/Main",
+                "a",
+                "a/qml/parts",
+                "a/qml/Main",
+            ),
+            // Neither what is above the manifest nor what is beside the way.
+            ("Main ab/Main a/qml/Main", "a", "a/src", "a/Main"),
+            ("", "", "parts", "Main"),
+        ] {
+            let is_there = |main: &str| there.split(' ').any(|key| key == main);
+            let found = super::main_of(app, dir, is_there);
+            assert_eq!(found, main, "{there:?}, {app:?}, {dir:?}");
+        }
     }
 
     /// A manifest that changed while no document did has every open one
