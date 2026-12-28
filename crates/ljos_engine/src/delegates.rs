@@ -773,14 +773,14 @@ impl Shared {
         }
         for row in &gone {
             if let Some(d) = &row.data {
-                d.leave(engine);
+                d.leave(engine, first);
             }
         }
         self.reindex(engine, first, n);
         self.placed_changed(engine);
         self.host.count_changed(engine, n);
-        for (i, row) in gone.into_iter().enumerate() {
-            let was = DelegateRow::Left((first + i) as i32);
+        for row in gone {
+            let was = DelegateRow::Left(first as i32);
             self.end(engine, first, row, true, was);
         }
     }
@@ -1624,7 +1624,8 @@ impl Given {
 
     /// It is row `i` of `model` now.
     fn show(&self, engine: &Engine, model: &Rc<dyn ItemModel>, i: usize) {
-        self.set_index(engine, model.shown_index(i));
+        let i = model.shown_index(i);
+        self.set_index(engine, i, DelegateRow::At(i));
     }
 
     /// The delegate it was given to.
@@ -1635,7 +1636,8 @@ impl Given {
         }
     }
 
-    fn set_index(&self, engine: &Engine, i: i32) {
+    /// Its index is `i`, as its row is `row`.
+    fn set_index(&self, engine: &Engine, i: i32, row: DelegateRow) {
         let Some(follow) = engine.row_follower(|| self.delegate(engine)) else {
             self.write_index(engine, i);
             return;
@@ -1643,8 +1645,15 @@ impl Given {
         // Told together, so that what reads both runs once.
         engine.batch(|| {
             self.write_index(engine, i);
-            follow(engine, i);
+            follow(engine, row);
         });
+    }
+
+    /// Its row left before, and `before` rows are before where it was now.
+    fn tell_left(&self, engine: &Engine, before: usize) {
+        if let Some(follow) = engine.row_follower(|| self.delegate(engine)) {
+            follow(engine, DelegateRow::Left(before as i32));
+        }
     }
 
     fn write_index(&self, engine: &Engine, i: i32) {
@@ -1703,16 +1712,16 @@ impl Given {
         }
     }
 
-    /// The row left the model: its roles read `undefined` from here on and
-    /// its index is -1. Before the index: what runs because the index
-    /// changed already finds the roles gone, as in Qt.
-    fn leave(&self, engine: &Engine) {
+    /// The row left the model, from behind `before` others: its roles read
+    /// `undefined` from here on and its index is -1. Before the index: what
+    /// runs because the index changed already finds the roles gone, as in Qt.
+    fn leave(&self, engine: &Engine, before: usize) {
         if let Given::Row(d) = self {
             engine.empty_row(d);
         }
         // A required property already holds what it was given, as one bound
         // to a row object that is emptied without telling anyone does.
-        self.set_index(engine, -1);
+        self.set_index(engine, -1, DelegateRow::Left(before as i32));
     }
 }
 
@@ -2064,14 +2073,63 @@ pub trait ViewHost {
     }
 }
 
+/// The row a view's delegate is for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HeldRow {
+    At(usize),
+    /// It left the model, which has this many rows before where it was,
+    /// and the view still holds the delegate (a removal that is delayed or
+    /// animated).
+    Left(usize),
+}
+
+impl HeldRow {
+    /// Where it is after `change`, which did not take it out itself.
+    fn after(self, change: &ModelChange) -> HeldRow {
+        let (at, left) = match self {
+            HeldRow::At(at) => (at, false),
+            HeldRow::Left(at) => (at, true),
+        };
+        let without = |at: usize, first: usize, count: usize| {
+            if at >= first.saturating_add(count) {
+                at - count
+            } else {
+                at.min(first)
+            }
+        };
+        // Rows added where one left go behind it (Qt 6.11.2).
+        let with = |at: usize, first: usize, count: usize| {
+            if at > first || (at == first && !left) {
+                at + count
+            } else {
+                at
+            }
+        };
+        let to = match *change {
+            ModelChange::RowsInserted { first, count } => with(at, first, count),
+            ModelChange::RowsRemoved { first, count } => without(at, first, count),
+            ModelChange::RowsMoved { from, to, count } => {
+                if !left && at >= from && at < from + count {
+                    to + (at - from)
+                } else {
+                    with(without(at, from, count), to, count)
+                }
+            }
+            _ => at,
+        };
+        if left {
+            HeldRow::Left(to)
+        } else {
+            HeldRow::At(to)
+        }
+    }
+}
+
 struct Held {
     /// Finds the entry again after user code ran.
     id: u64,
-    /// `None`: the row left the model and the view still holds the
-    /// delegate (a removal that is delayed or animated).
-    index: Option<usize>,
-    /// The row it last had, once it has none.
-    last: usize,
+    /// One in the pool still has the row it showed.
+    row: HeldRow,
     data: Option<Given>,
     /// The delegate, once complete.
     object: Option<ObjectId>,
@@ -2151,19 +2209,23 @@ impl RowsView for ViewShared {
     }
 
     fn row_of(&self, _: &Engine, object: ObjectId) -> Option<DelegateRow> {
-        let (index, last) = {
+        let row = {
             let st = self.state.borrow();
             let is = |h: &&Held| !h.own && (h.root == Some(object) || h.object == Some(object));
-            match st.live.iter().find(is) {
-                Some(h) => (h.index, h.last),
-                // One kept to show another row still says the row it showed.
-                None => {
-                    let last = st.pool.iter().find(is)?.last;
-                    (Some(last), last)
-                }
-            }
+            let live = st.live.iter().find(is);
+            live.or_else(|| st.pool.iter().find(is))?.row
         };
-        self.row_at(index, last)
+        self.row_at(row)
+    }
+}
+
+impl Held {
+    /// Its row, while the model has it.
+    fn index(&self) -> Option<usize> {
+        match self.row {
+            HeldRow::At(i) => Some(i),
+            HeldRow::Left(_) => None,
+        }
     }
 }
 
@@ -2310,7 +2372,7 @@ impl ViewDelegates {
         let st = self.shared.state.borrow();
         st.live
             .iter()
-            .find(|h| h.index == Some(index))
+            .find(|h| h.index() == Some(index))
             .and_then(|h| h.object)
     }
 
@@ -2321,7 +2383,7 @@ impl ViewDelegates {
         st.live
             .iter()
             .find(|h| h.object == Some(object) || h.root == Some(object))
-            .and_then(|h| h.index)
+            .and_then(|h| h.index())
     }
 
     /// Whether `object` is a delegate the view holds that is no longer
@@ -2336,7 +2398,7 @@ impl ViewDelegates {
         let st = self.shared.state.borrow();
         st.live
             .iter()
-            .any(|h| h.object == Some(object) && h.index.is_none())
+            .any(|h| h.object == Some(object) && h.index().is_none())
     }
 
     /// Whether the delegate of row `index` is being made.
@@ -2344,7 +2406,7 @@ impl ViewDelegates {
         let st = self.shared.state.borrow();
         st.live
             .iter()
-            .any(|h| h.index == Some(index) && h.pending.is_some())
+            .any(|h| h.index() == Some(index) && h.pending.is_some())
     }
 
     /// The rows that have a complete delegate, in no order.
@@ -2352,7 +2414,7 @@ impl ViewDelegates {
         let st = self.shared.state.borrow();
         st.live
             .iter()
-            .filter_map(|h| Some((h.index?, h.object?)))
+            .filter_map(|h| Some((h.index()?, h.object?)))
             .collect()
     }
 
@@ -2368,7 +2430,7 @@ impl ViewDelegates {
         st.live
             .iter()
             .filter(|h| h.pending.is_some())
-            .filter_map(|h| h.index)
+            .filter_map(|h| h.index())
             .collect()
     }
 
@@ -2407,7 +2469,7 @@ impl ViewDelegates {
             if index >= model.row_count() {
                 return None;
             }
-            let have = match st.live.iter().find(|h| h.index == Some(index)) {
+            let have = match st.live.iter().find(|h| h.index() == Some(index)) {
                 Some(h) => match (&h.object, &h.pending) {
                     (Some(o), _) => Have::Object(*o),
                     (None, Some((_, job))) => Have::Pending(h.id, job.clone()),
@@ -2485,7 +2547,7 @@ impl ViewDelegates {
             let reused = {
                 let mut st = s.state.borrow_mut();
                 st.pool.pop().map(|mut h| {
-                    h.index = Some(index);
+                    h.row = HeldRow::At(index);
                     let out = (h.object, h.data.clone());
                     st.live.push(h);
                     out
@@ -2506,8 +2568,7 @@ impl ViewDelegates {
             let id = st.next_id;
             st.live.push(Held {
                 id,
-                index: Some(index),
-                last: index,
+                row: HeldRow::At(index),
                 data: None,
                 object: None,
                 root: None,
@@ -2619,11 +2680,10 @@ impl ViewDelegates {
             let poolable = reuse && st.can_pool(engine, &st.live[i]);
             (st.live.swap_remove(i), poolable)
         };
-        let (mut held, poolable) = held;
+        let (held, poolable) = held;
         // Another view holds it: it is not this view's to reuse or end.
         let go = s.let_go(engine, &held);
         if go == LetGo::Last && poolable {
-            held.last = held.index.take().unwrap_or(held.last);
             s.state.borrow_mut().pool.push(held);
             return true;
         }
@@ -2682,7 +2742,7 @@ impl ViewDelegates {
             let found = st
                 .live
                 .iter()
-                .position(|h| h.index == Some(index) && h.object.is_none());
+                .position(|h| h.index() == Some(index) && h.object.is_none());
             found.map(|i| st.live.swap_remove(i))
         };
         if let Some(h) = held {
@@ -2705,16 +2765,15 @@ impl ViewDelegates {
 }
 
 impl ViewShared {
-    /// What a delegate says of row `index`, or of the row `last` when it
-    /// has none any more.
-    fn row_at(&self, index: Option<usize>, last: usize) -> Option<DelegateRow> {
+    /// What a delegate says of `row`.
+    fn row_at(&self, row: HeldRow) -> Option<DelegateRow> {
         if self.host.roles_in_context() {
             return Some(DelegateRow::Cell);
         }
         let model = self.state.borrow().model.clone();
-        Some(match index {
-            None => DelegateRow::Left(last as i32),
-            Some(i) => row_at(&model?, i),
+        Some(match row {
+            HeldRow::Left(before) => DelegateRow::Left(before as i32),
+            HeldRow::At(i) => row_at(&model?, i),
         })
     }
 
@@ -2730,15 +2789,14 @@ impl ViewShared {
             let mut st = self.state.borrow_mut();
             // Taken out and put back in while the view still held it.
             if let Some(h) = st.live.iter_mut().find(|h| h.object == Some(object)) {
-                h.index = Some(index);
+                h.row = HeldRow::At(index);
                 return Some((object, Made::Existing));
             }
             st.next_id += 1;
             let id = st.next_id;
             st.live.push(Held {
                 id,
-                index: Some(index),
-                last: index,
+                row: HeldRow::At(index),
                 data: None,
                 object: Some(object),
                 root: Some(object),
@@ -2775,8 +2833,7 @@ impl ViewShared {
             let id = st.next_id;
             st.live.push(Held {
                 id,
-                index: Some(index),
-                last: index,
+                row: HeldRow::At(index),
                 data: data.clone(),
                 object: Some(object),
                 root: Some(object),
@@ -2898,7 +2955,7 @@ impl ViewShared {
             // Told while it is still in the view, as in Qt: its bindings
             // keep their values instead of running once more against no
             // parent, and `Component.onDestruction` still finds its parent.
-            match self.row_at(held.index, held.last) {
+            match self.row_at(held.row) {
                 Some(was) => engine.tell_row_goes(obj, was),
                 None => engine.tell_destruction(obj, false),
             }
@@ -2914,7 +2971,7 @@ impl ViewShared {
     /// The row of the entry `id`.
     fn held_index(&self, id: u64) -> Option<usize> {
         let st = self.state.borrow();
-        st.live.iter().find(|h| h.id == id).and_then(|h| h.index)
+        st.live.iter().find(|h| h.id == id).and_then(|h| h.index())
     }
 
     /// Another view gave the row of the entry `id` its object while `obj`
@@ -3006,7 +3063,7 @@ impl ViewShared {
         let found = {
             let st = self.state.borrow();
             let held = st.live.iter().find(|h| h.id == id);
-            held.and_then(|h| Some((h.index?, st.model.clone()?)))
+            held.and_then(|h| Some((h.index()?, st.model.clone()?)))
         };
         let Some((index, model)) = found else {
             return;
@@ -3085,7 +3142,7 @@ impl ViewShared {
                     // The row object went with the failed delegate.
                     Err(_) => h.data = None,
                 }
-                h.index
+                h.index()
             });
             if made.is_ok() && index.is_some() {
                 st.created += 1;
@@ -3178,7 +3235,7 @@ impl ViewShared {
                     return;
                 }
                 h.again_due = true;
-                h.index
+                h.index()
             };
             // Timers run between scripts, where the heap can be.
             if let Some(mark) = full {
@@ -3199,7 +3256,6 @@ impl ViewShared {
         }
     }
 
-    /// Moves every delegate to the row `to` says its row now is.
     /// What is due in the delegates of rows that are about to go runs.
     fn settle_rows(&self, engine: &Engine, first: usize, count: usize) {
         let end = first.saturating_add(count);
@@ -3208,7 +3264,7 @@ impl ViewShared {
             let inside = st
                 .live
                 .iter()
-                .filter(|h| h.index.is_some_and(|i| i >= first && i < end));
+                .filter(|h| h.index().is_some_and(|i| i >= first && i < end));
             inside.map(|h| (h.data.clone(), h.object)).collect()
         };
         for (data, object) in going {
@@ -3218,19 +3274,24 @@ impl ViewShared {
         }
     }
 
-    fn remap(&self, engine: &Engine, to: impl Fn(usize) -> usize) {
-        let writes: Vec<(Given, usize, Option<ObjectId>)> = {
+    /// Moves every delegate to where its row is after `change`.
+    fn remap(&self, engine: &Engine, change: &ModelChange) {
+        let writes: Vec<(Given, HeldRow, Option<ObjectId>)> = {
             let mut st = self.state.borrow_mut();
+            // Only a follower hears of a row that left. Rows taken from the
+            // end one by one move, each time, all that left before them:
+            // noting those for nobody would cost more the more there are.
+            let heard = |h: &Held| h.object.is_some_and(|o| engine.row_is_followed(o));
             let mut writes = Vec::new();
             for h in &mut st.live {
-                let Some(old) = h.index else {
-                    continue;
-                };
-                let new = to(old);
-                if new == old {
+                let new = h.row.after(change);
+                if new == h.row {
                     continue;
                 }
-                h.index = Some(new);
+                h.row = new;
+                if matches!(new, HeldRow::Left(_)) && !heard(h) {
+                    continue;
+                }
                 if let Some(d) = &h.data {
                     writes.push((d.clone(), new, h.object));
                 }
@@ -3245,9 +3306,12 @@ impl ViewShared {
         let writes = writes
             .into_iter()
             .filter(|(_, _, o)| o.is_none_or(|o| model.shows_delegate(engine, o, self.owner)));
-        let writes: Vec<(Given, usize)> = writes.map(|(d, i, _)| (d, i)).collect();
-        for (d, i) in writes {
-            d.show(engine, &model, i);
+        let writes: Vec<(Given, HeldRow)> = writes.map(|(d, row, _)| (d, row)).collect();
+        for (d, row) in writes {
+            match row {
+                HeldRow::At(i) => d.show(engine, &model, i),
+                HeldRow::Left(before) => d.tell_left(engine, before),
+            }
         }
     }
 
@@ -3263,8 +3327,8 @@ impl ViewShared {
                 s.state.borrow_mut().announced = true;
                 s.settle_rows(engine, *first, *count);
             }
-            ModelChange::RowsInserted { first, count } => {
-                s.remap(engine, |i| if i >= *first { i + count } else { i });
+            ModelChange::RowsInserted { .. } | ModelChange::RowsMoved { .. } => {
+                s.remap(engine, change);
             }
             ModelChange::RowsRemoved { first, count } => {
                 // A model need not announce a removal.
@@ -3272,7 +3336,7 @@ impl ViewShared {
                     s.settle_rows(engine, *first, *count);
                 }
                 let end = first.saturating_add(*count);
-                let inside = |h: &Held| h.index.is_some_and(|i| i >= *first && i < end);
+                let inside = |h: &Held| h.index().is_some_and(|i| i >= *first && i < end);
                 let (unmade, leaving) = {
                     let mut st = s.state.borrow_mut();
                     let mut unmade: Vec<Held> = Vec::new();
@@ -3286,8 +3350,8 @@ impl ViewShared {
                     }
                     let mut leaving = Vec::new();
                     for h in st.live.iter_mut().filter(|h| inside(h)) {
-                        if let (Some(i), Some(o)) = (h.index.take(), h.object) {
-                            h.last = i;
+                        if let (Some(i), Some(o)) = (h.index(), h.object) {
+                            h.row = HeldRow::Left(*first);
                             leaving.push((i, o, h.data.clone()));
                         }
                     }
@@ -3299,25 +3363,11 @@ impl ViewShared {
                 }
                 for (_, _, data) in &leaving {
                     if let Some(d) = data {
-                        d.leave(engine);
+                        d.leave(engine, *first);
                     }
                 }
-                s.remap(engine, |i| if i >= end { i - count } else { i });
+                s.remap(engine, change);
                 gone.extend(leaving.iter().map(|(i, o, _)| (*i, *o)));
-            }
-            ModelChange::RowsMoved { from, to, count } => {
-                let (from, to, count) = (*from, *to, *count);
-                s.remap(engine, |i| {
-                    if i >= from && i < from + count {
-                        return to + (i - from);
-                    }
-                    let without = if i >= from + count { i - count } else { i };
-                    if without >= to {
-                        without + count
-                    } else {
-                        without
-                    }
-                });
             }
             ModelChange::DataChanged {
                 first,
@@ -3344,7 +3394,7 @@ impl ViewShared {
                         let mut i = 0;
                         while i < st.live.len() {
                             if st.live[i]
-                                .index
+                                .index()
                                 .is_some_and(|idx| idx >= *first && idx < end)
                             {
                                 out.push(st.live.swap_remove(i));
@@ -3371,7 +3421,7 @@ impl ViewShared {
                                 h.object
                                     .is_none_or(|o| model.shows_delegate(engine, o, s.owner))
                             })
-                            .filter_map(|h| Some((h.index?, h.data.clone()?)))
+                            .filter_map(|h| Some((h.index()?, h.data.clone()?)))
                             .filter(|(i, _)| i >= first && *i < end)
                             .collect();
                         (model, rows)
@@ -3391,7 +3441,7 @@ impl ViewShared {
                     let rows = st
                         .live
                         .iter()
-                        .filter_map(|h| Some((h.id, h.index?, h.data.as_ref()?.row()?.clone())))
+                        .filter_map(|h| Some((h.id, h.index()?, h.data.as_ref()?.row()?.clone())))
                         .filter(|(_, _, d)| !d.aliased)
                         .collect();
                     // A pooled delegate has the narrower row: simpler to

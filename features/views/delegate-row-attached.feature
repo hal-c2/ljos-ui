@@ -134,6 +134,116 @@ Feature: DelegateModel's attached properties in a delegate of a view that has no
       | a Repeater                 | Repeater { model: lm; delegate: row }                                                   | 0                        | destroyed 1 false 0 0;                                      |
       | a Repeater, once read      | Repeater { model: lm; delegate: row }                                                   | DelegateModel.itemsIndex | destroyed 1 false 0 0;                                      |
 
+  Scenario Outline: A delegate held after its row left <view> follows the rows before it
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQml.Models
+      Item {
+        id: root; objectName: "root"; width: 100; height: 200; property string said; property var held: []
+        function say(when) {
+          said += when + held.map(d => " " + [d.name, d.DelegateModel.itemsIndex, d.DelegateModel.inItems].join(" ")).join(",") + ";"
+        }
+        function removed() { lm.remove(3, 2); say("removed") }
+        function appended() { lm.append({ name: "x" }); say("appended") }
+        function insertedThere() { lm.insert(3, { name: "y" }); say("there") }
+        function insertedBefore() { lm.insert(2, { name: "z" }); say("before") }
+        function rowsMoved() { lm.move(0, 3, 2); say("moved") }
+        function cleared() { lm.clear(); say("cleared") }
+        ListModel { id: lm; Component.onCompleted: { for (const name of "abcde") append({ name }) } }
+        Component {
+          id: row
+          Item {
+            id: d; required property int index; required property string name; width: 20; height: 20
+            ListView.delayRemove: true
+            Component.onCompleted: if (index > 2 && root.held.length < 2) root.held.push(d)
+          }
+        }
+        <written>
+      }
+      """
+    When 100 milliseconds pass
+    And the method "removed" of "root" is called
+    And 100 milliseconds pass
+    And the method "appended" of "root" is called
+    And 100 milliseconds pass
+    And the method "insertedThere" of "root" is called
+    And 100 milliseconds pass
+    And the method "insertedBefore" of "root" is called
+    And 100 milliseconds pass
+    And the method "rowsMoved" of "root" is called
+    And 100 milliseconds pass
+    And the method "cleared" of "root" is called
+    Then the property "said" of "root" is "removed d 3 false, e 3 false;appended d 3 false, e 3 false;there d 3 false, e 3 false;before d 4 false, e 4 false;moved d 2 false, e 2 false;cleared d 0 false, e 0 false;"
+
+    Examples:
+      | view            | written                                                                                 |
+      | a ListView      | ListView { width: 100; height: 200; model: lm; delegate: row }                          |
+      | a DelegateModel | ListView { width: 100; height: 200; model: DelegateModel { model: lm; delegate: row } } |
+
+  Scenario Outline: A delegate used again by <view> says its new row in onReused
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQml.Models
+      Item {
+        id: root; objectName: "root"; width: 100; height: 100; property string said; property int good; property int bad
+        function scrolled() { list.contentY = 200 }
+        function look() { said = (good > 0) + " " + bad }
+        ListModel { id: lm; Component.onCompleted: { for (let i = 0; i < 30; i++) append({ name: "r" + i }) } }
+        Component {
+          id: row
+          Item {
+            id: d; required property int index; width: 100; height: 20; property int seen: DelegateModel.itemsIndex
+            ListView.onReused: if (DelegateModel.itemsIndex === index && DelegateModel.inItems) root.good++; else root.bad++
+          }
+        }
+        ListView { id: list; width: 100; height: 40; cacheBuffer: 0; reuseItems: true; <rows> }
+      }
+      """
+    When 100 milliseconds pass
+    And the method "scrolled" of "root" is called
+    And 100 milliseconds pass
+    And the method "look" of "root" is called
+    Then the property "said" of "root" is "true 0"
+
+    Examples:
+      | view            | rows                                              |
+      | a ListView      | model: lm; delegate: row                          |
+      | a DelegateModel | model: DelegateModel { model: lm; delegate: row } |
+
+  Scenario: A row that left the persisted items says how many of them come before it
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQml.Models
+      Item {
+        id: root; objectName: "root"; width: 100; height: 200; property string said; property Item held
+        function keep() { for (const i of [0, 2, 3]) rows.items.addGroups(i, 1, "persistedItems"); say() }
+        function removed() { lm.remove(3); say() }
+        function say() {
+          const at = held.DelegateModel
+          said += [at.itemsIndex, at.persistedItemsIndex, at.inPersistedItems].join(" ") + ";"
+        }
+        ListModel { id: lm; ListElement { name: "a" } ListElement { name: "b" } ListElement { name: "c" } ListElement { name: "d" } }
+        ListView {
+          width: 100; height: 200
+          model: DelegateModel {
+            id: rows; model: lm
+            delegate: Item {
+              id: d; required property int index; width: 20; height: 20
+              ListView.delayRemove: true
+              Component.onCompleted: if (index === 3) root.held = d
+            }
+          }
+        }
+      }
+      """
+    When 100 milliseconds pass
+    And the method "keep" of "root" is called
+    And the method "removed" of "root" is called
+    Then the property "said" of "root" is "3 2 true;3 2 false;"
+
   Scenario: What is written inside a delegate moves its row between groups
     Given the QML:
       """qml

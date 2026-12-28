@@ -394,7 +394,7 @@ pub(crate) fn release(
 }
 
 /// A delegate came out of the pool: it is shown again and told.
-fn revive(e: &Engine, view: ObjectId, st: &ViewState, obj: ObjectId) {
+fn revive(e: &Engine, view: ObjectId, st: &ViewState, obj: ObjectId, row: usize) {
     if st.hidden.borrow_mut().remove(&obj) {
         super::cull::pool(e, obj, false);
     }
@@ -403,6 +403,7 @@ fn revive(e: &Engine, view: ObjectId, st: &ViewState, obj: ObjectId) {
     if let Some(n) = st.order.get() {
         crate::item::bump_node(e, n);
     }
+    super::delegate_groups::retell_for_row(e, obj, row);
     if let Some(att) = attached_of(e, view, obj) {
         warn(e, "reused", e.emit_by_name(att, "reused", &[]));
     }
@@ -665,7 +666,7 @@ impl Fill<'_> {
             };
             if let Some((o, made)) = self.d.request(e, row, urgency) {
                 if made == Made::Reused {
-                    revive(e, self.view, self.st, o);
+                    revive(e, self.view, self.st, o, row);
                 }
                 self.given(o, made);
                 if is_item(e, o) {
@@ -747,7 +748,7 @@ impl Fill<'_> {
         let (size, measured) = match got {
             Some((o, made)) => {
                 if made == Made::Reused {
-                    revive(e, self.view, self.st, o);
+                    revive(e, self.view, self.st, o, row);
                 }
                 self.given(o, made);
                 if is_item(e, o) {
@@ -1672,7 +1673,7 @@ fn run(e: &Engine, view: ObjectId, st: &ViewState, over: Option<f64>) {
         }
         let (o, made) = d.request(e, row, Urgency::Now)?;
         if made == Made::Reused {
-            revive(e, view, st, o);
+            revive(e, view, st, o, row);
         }
         if !is_item(e, o) {
             return None;

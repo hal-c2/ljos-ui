@@ -3,7 +3,7 @@
 //!
 //! A view tells its delegates their row as `index`, and nobody else. What
 //! asks here is told by the view when it asks ([`Engine::row_of_delegate`])
-//! and again whenever `index` changes ([`Engine::follow_row`]).
+//! and again whenever its row is another ([`Engine::follow_row`]).
 
 use alloc::rc::Rc;
 use alloc::vec;
@@ -19,8 +19,8 @@ use crate::ids::ObjectId;
 pub enum DelegateRow {
     /// This row of the view's model.
     At(i32),
-    /// The row left the model, and was this one until then. The delegate
-    /// is on its way out.
+    /// The row left the model, which has this many rows before where it
+    /// was. The delegate is on its way out.
     Left(i32),
     /// A row of a model that brings its delegates
     /// ([`DelegateSource::Component`](crate::DelegateSource::Component)),
@@ -30,7 +30,7 @@ pub enum DelegateRow {
     Cell,
 }
 
-type Follower = Rc<dyn Fn(&Engine, i32)>;
+type Follower = Rc<dyn Fn(&Engine, DelegateRow)>;
 
 /// Who follows the row of a delegate, and the delegate that goes now.
 #[derive(Default)]
@@ -85,9 +85,11 @@ impl Engine {
     }
 
     /// Has `f` called with the row of the delegate `object` whenever it is
-    /// another, -1 once it left the model, together with the change of its
-    /// `index`. One at a time: `f` takes the place of the one before.
-    pub fn follow_row(&self, object: ObjectId, f: impl Fn(&Engine, i32) + 'static) {
+    /// another, together with the change of its `index`. Once the row left
+    /// the model `index` stays -1, and `f` hears whenever another number of
+    /// rows is before where it was. One at a time: `f` takes the place of
+    /// the one before.
+    pub fn follow_row(&self, object: ObjectId, f: impl Fn(&Engine, DelegateRow) + 'static) {
         if self.is_alive(object) {
             let rows = &self.inner.out_of_use.made().rows;
             rows.followers.borrow_mut().insert(object, Rc::new(f));
@@ -102,6 +104,12 @@ impl Engine {
             return None;
         }
         followers.get(&of()?).cloned()
+    }
+
+    /// Whether anybody follows the row of the delegate `object`.
+    pub(crate) fn row_is_followed(&self, object: ObjectId) -> bool {
+        let made = self.inner.out_of_use.get();
+        made.is_some_and(|o| o.rows.followers.borrow().contains_key(&object))
     }
 
     /// Runs the `Component.onDestruction` of `object`, the delegate of
