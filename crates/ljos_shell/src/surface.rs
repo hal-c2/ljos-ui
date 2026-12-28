@@ -757,7 +757,10 @@ impl Starting {
                 }
             }
             _ => {
-                drop(display);
+                // Nothing here is started on it. Not `drop`: winit's handle
+                // is an empty struct on Android, Apple's systems and
+                // Windows, where clippy refuses to drop it.
+                let _ = display;
                 Self {
                     chosen,
                     started: Started::Nothing,
