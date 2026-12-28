@@ -860,12 +860,13 @@ fn restart_clock(e: &Engine, me: ObjectId, pos: f64) {
     let out = get(e, me, MediaPlayer::AUDIO_OUTPUT);
     let gain = e.untrack(|| gain_of(e, out));
     let has_audio = run(e, me, |r| r.media.as_ref().is_some_and(|m| m.has_audio)).unwrap_or(false);
-    let format = Audio::of(e).format();
-    // A player with no output plays no sound, as in Qt.
-    let voice = match (has_audio && out.is_some() && rate > 0.0, format) {
-        (true, Some(_)) => Some(Voice::stream(gain)),
-        _ => None,
-    };
+    // A player with no output plays no sound, as in Qt, and does not open
+    // the device to learn its format: a sound server may go on waking a
+    // stream that is only open.
+    let format = (has_audio && out.is_some() && rate > 0.0)
+        .then(|| Audio::of(e).format())
+        .flatten();
+    let voice = format.map(|_| Voice::stream(gain));
     run(e, me, |r| {
         r.anchor_pos = pos;
         r.anchor_at = Some(now);
@@ -1056,5 +1057,32 @@ impl Drop for MediaPlayer {
         if let Some(v) = self.run.voice.take() {
             v.stop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The device stays open once it is, and a sound server may wake it
+    /// even while nothing plays.
+    #[test]
+    fn a_player_without_an_output_opens_no_device() {
+        let engine = Engine::new();
+        ljos_quick::register(&engine);
+        crate::register(&engine);
+        let player = engine.create_native(MediaPlayer::default(), None).unwrap();
+        run(&engine, player, |r| {
+            r.media = Some(Media {
+                duration: 1000.0,
+                has_audio: true,
+                video: None,
+                #[cfg(feature = "decode")]
+                decoder: None,
+            });
+        });
+        restart_clock(&engine, player, 0.0);
+        assert!(Audio::of(&engine).is_untried());
+        assert!(run(&engine, player, |r| r.anchor_at.is_some()).unwrap());
     }
 }
