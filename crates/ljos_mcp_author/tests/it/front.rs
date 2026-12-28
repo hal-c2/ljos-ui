@@ -626,7 +626,7 @@ fn check_over_the_qtdoc_corpus_is_quick_and_quiet() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../corpus/qtdoc")
         .canonicalize()
-        .expect("corpus/qtdoc (git submodule update --init)");
+        .expect("corpus/qtdoc (git submodule update --init --checkout)");
     let mut files = Vec::new();
     qml_files(&root, &mut files);
     files.sort();

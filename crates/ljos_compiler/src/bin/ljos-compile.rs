@@ -41,7 +41,7 @@ fn default_corpus() -> PathBuf {
 fn run_baseline(root: &Path) -> anyhow::Result<()> {
     if !root.is_dir() {
         bail!(
-            "{} is not there: `git submodule update --init corpus/qtdoc`",
+            "{} is not there: `git submodule update --init --checkout corpus/qtdoc`",
             root.display()
         );
     }
@@ -98,7 +98,7 @@ fn run_aot(dir: &Path, file: &Path) -> anyhow::Result<()> {
 fn run_aot_coverage(root: &Path) -> anyhow::Result<()> {
     if !root.is_dir() {
         bail!(
-            "{} is not there: `git submodule update --init corpus/qtdoc`",
+            "{} is not there: `git submodule update --init --checkout corpus/qtdoc`",
             root.display()
         );
     }

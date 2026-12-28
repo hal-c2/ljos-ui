@@ -1,6 +1,6 @@
 //! The Qt documentation's examples, compiled against Qt's types: the
 //! compiler's baseline. The corpus is a submodule
-//! (`git submodule update --init corpus/qtdoc`) and the type table is made
+//! (`git submodule update --init --checkout corpus/qtdoc`) and the type table is made
 //! from a local Qt (`mise run types`). The examples use what Qt has, not
 //! what Ljós has so far, so this is a measure against Qt's table only:
 //! without it, or without the corpus, each test says on the terminal that
@@ -22,7 +22,7 @@ fn examples(test: &str) -> Option<PathBuf> {
         // prints.
         let _ = writeln!(
             std::io::stderr(),
-            "SKIPPED {test}: no corpus at {} (`git submodule update --init corpus/qtdoc`)",
+            "SKIPPED {test}: no corpus at {} (`git submodule update --init --checkout corpus/qtdoc`)",
             root.display()
         );
         return None;

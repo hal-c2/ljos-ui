@@ -3,6 +3,10 @@
 	url = https://code.qt.io/qt/qtdoc.git
 	branch = 6.11
 	shallow = true
+	# Only the tests read it. Cargo leaves it out for whoever builds from
+	# this repository's address (cargo install --git, ljos bundle); git
+	# fetches it when told to with --checkout.
+	update = none
 [submodule "third_party/filmcraft"]
 	path = third_party/filmcraft
 	url = https://github.com/storytold/filmcraft

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fetches submodules on a CI runner, shallow, at the commits the checkout records:
-# `git submodule update --init --depth 1` for each path given.
+# `git submodule update --init --checkout --depth 1` for each path given.
 #
 # github.com now and then refuses a runner one fetch and serves the next: a 403 for FilmCraft ended
 # PR #1947's test job before anything was built, three minutes after the same run's clippy job had
@@ -70,7 +70,7 @@ fetch() {
   fi
   while :; do
     status=0
-    output=$(git submodule update --init --depth 1 -- "$path" 2>&1) || status=$?
+    output=$(git submodule update --init --checkout --depth 1 -- "$path" 2>&1) || status=$?
     [ -z "$output" ] || printf '%s\n' "$output"
     [ "$status" -ne 0 ] || return 0
     # The first thing git gave up on, for the annotation: the lines after it follow from it.

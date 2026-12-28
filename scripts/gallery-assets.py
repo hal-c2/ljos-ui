@@ -55,7 +55,7 @@ def link(directory, place, to):
 
 def not_checked_out(directory):
     return (f"{os.path.relpath(directory, ROOT)} is not checked out: "
-            "run `git submodule update --init corpus/qtdoc` (or `mise run setup`) first")
+            "run `git submodule update --init --checkout corpus/qtdoc` (or `mise run setup`) first")
 
 
 def names(directory, spec):

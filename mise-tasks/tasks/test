@@ -465,7 +465,7 @@ if out="$(with_setup --check --no-corpus 2>&1)"; then
   bad "setup --check passed though a manifest uses the FilmCraft that is not there" "$out"
 else
   case "$out" in
-    *"setup is missing:"*"submodule third_party/filmcraft ("*"mise run setup fetches it (git submodule update --init --depth 1 third_party/filmcraft)"*) ok "setup --check fails on a FilmCraft a manifest uses, saying how to fetch it" ;;
+    *"setup is missing:"*"submodule third_party/filmcraft ("*"mise run setup fetches it (git submodule update --init --checkout --depth 1 third_party/filmcraft)"*) ok "setup --check fails on a FilmCraft a manifest uses, saying how to fetch it" ;;
     *) bad "setup --check failed, but not on the FilmCraft a manifest uses" "$out" ;;
   esac
 fi
