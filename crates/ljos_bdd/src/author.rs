@@ -415,7 +415,7 @@ fn tool_answer(mut result: Value) -> Answer {
 }
 
 /// `name` under `dir`, if it names something below it.
-fn below(dir: &Path, name: &str) -> Option<PathBuf> {
+pub(crate) fn below(dir: &Path, name: &str) -> Option<PathBuf> {
     let inside = Path::new(name)
         .components()
         .all(|part| matches!(part, Component::Normal(_)));

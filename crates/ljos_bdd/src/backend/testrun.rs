@@ -149,17 +149,28 @@ impl Staged {
         fs::create_dir_all(&suite)?;
         // What a runner prints is the path it resolved, which on a machine
         // with a linked temporary directory is not the one given.
-        let suite = suite.canonicalize()?;
+        let staged = Self {
+            suite: suite.canonicalize()?,
+            root,
+        };
         let bytes = bytes.iter().map(|(name, bytes)| (name, bytes.as_slice()));
         let texts = files.iter().map(|f| (&f.name, f.source.as_bytes()));
-        for (name, content) in bytes.chain(texts) {
-            let path = suite.join(name);
+        // Every name is looked at before any file is written.
+        let written = bytes
+            .chain(texts)
+            .map(|(name, content)| {
+                crate::author::below(&staged.suite, name)
+                    .map(|path| (path, content))
+                    .ok_or_else(|| failed(format!("{name:?} names no file of the project")))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        for (path, content) in written {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
             }
             fs::write(path, content)?;
         }
-        Ok(Self { root, suite })
+        Ok(staged)
     }
 }
 
@@ -778,6 +789,29 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_name_that_leads_out_of_the_project_is_not_written() {
+        let outside = tempfile::tempdir().expect("a temporary directory");
+        let absolute = outside.path().join("Out.qml").display().to_string();
+        let beside = |name: &str| BTreeMap::from([(name.to_owned(), b"out".to_vec())]);
+        for name in ["../Out.qml", "pages/../../Out.qml", absolute.as_str(), ""] {
+            let source = QmlFile {
+                name: name.to_owned(),
+                source: "out".to_owned(),
+            };
+            for refused in [
+                Staged::new(&[source], &BTreeMap::new()),
+                Staged::new(&[], &beside(name)),
+            ] {
+                let error = refused.err().expect("refused").to_string();
+                assert!(error.contains("names no file of the project"), "{error}");
+            }
+        }
+        assert!(!Path::new(&absolute).exists());
+        let staged = Staged::new(&[], &beside("pages/In.txt")).expect("staged");
+        assert!(staged.suite.join("pages/In.txt").is_file());
+    }
 
     #[test]
     fn a_check_ends_before_the_scenario_it_is_in() {

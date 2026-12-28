@@ -302,10 +302,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 _ => None,
             })
             .collect();
+        // A handler that is a function has the parameters it declares, which
+        // are not among its free names, and none of the signal's.
+        let given = args
+            .as_deref()
+            .filter(|_| kind != BindingKind::Handler || !analysis.is_function_value)
+            .unwrap_or_default();
         for free in &analysis.free {
             let offset = span.start + free.span.start;
             // A signal's parameter is a name of the script's own.
-            let own = args.iter().flatten().any(|arg| *arg == free.name);
+            let own = given.contains(&free.name);
             let plan = plans
                 .entry(key(free))
                 .or_insert_with(|| {

@@ -34,7 +34,7 @@
 //! a crate of the protocol's types: the server speaks a handful of them.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     sync::mpsc,
@@ -187,9 +187,8 @@ struct Whole {
     /// The keys of those with an error, of their own or of a module they
     /// import.
     broken: Vec<String>,
-    /// By the key of an application's `Main`, the names of the files it
-    /// reaches.
-    reached: HashMap<String, BTreeSet<String>>,
+    /// By the key of an application's `Main`, what it reaches.
+    reached: HashMap<String, reach::Reach>,
 }
 
 /// An open document: its text as the editor has it, and the version the
@@ -459,7 +458,9 @@ impl<W: Write> Server<W> {
                                         check(project, &key, &text, Tier::default(), &[]);
                                     // An edge from a file with errors may be
                                     // missing.
-                                    if !whole.broken.iter().any(|key| app.has(key)) {
+                                    if whole.is_unused(&app, file)
+                                        && !whole.broken.iter().any(|key| app.has(key))
+                                    {
                                         found.push(unreached_hint());
                                     }
                                     found
@@ -929,9 +930,7 @@ impl Whole {
                 source: project.written(key),
             })
             .collect();
-        let reached = reach::analyse(&files, Some(&main), project.oracle())
-            .reach
-            .files;
+        let reached = reach::analyse(&files, Some(&main), project.oracle()).reach;
         self.reached.insert(main, reached);
     }
 
@@ -942,7 +941,7 @@ impl Whole {
         self.files
             .iter()
             .filter(|(key, file)| match reached {
-                Some(reached) => reached.contains(&file.dialect.file_name(key)),
+                Some(reached) => reached.files.contains(&file.dialect.file_name(key)),
                 None => app.has(key),
             })
             .map(|(key, file)| (key.as_str(), file))
@@ -957,7 +956,17 @@ impl Whole {
         else {
             return false;
         };
-        !reached.contains(&file.dialect.file_name(key))
+        !reached.files.contains(&file.dialect.file_name(key))
+    }
+
+    /// Whether nothing at all is known to use the file `key`, as
+    /// `ljos check` says it. One that is left out may still be a test's, or
+    /// one an address worked out while the program runs may name.
+    fn is_unused(&self, app: &App, key: &str) -> bool {
+        self.reached
+            .get(&app.main())
+            .zip(self.files.get(key))
+            .is_some_and(|(reached, file)| reached.unreached.contains(&file.dialect.file_name(key)))
     }
 }
 

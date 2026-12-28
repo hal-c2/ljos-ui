@@ -219,6 +219,42 @@ fn a_child_a_component_takes_for_itself_has_a_parent_that_is_not_told() {
     assert_eq!(findings(dir.path(), Tier::Device, &[]), []);
 }
 
+/// What is read of a list is the list's, not what it holds.
+#[test]
+fn a_list_has_none_of_its_elements_members() {
+    let main = "import Ljos.Ui\nItem {\n    id: root\n    visible: root.children.state === \"on\"\n    \
+                enabled: Keys.forwardTo.state === \"on\"\n    opacity: root.parent.state.length\n}\n";
+    let found = of_main(Tier::Device, main);
+    assert_eq!(names(&found), ["6:14 Item.parent.state"]);
+}
+
+/// A handler that is a function has the parameters it declares: another
+/// name of the signal's is the document's.
+#[test]
+fn a_handler_that_is_a_function_reads_the_names_it_does_not_declare() {
+    let of_handler = |handler: &str| {
+        let main = format!(
+            "import QtQuick\nRectangle {{\n    signal chosen(string state)\n    \
+             onChosen: {handler}\n}}\n"
+        );
+        let dir = project(&[("Main.qml", &main)]);
+        let found = findings(dir.path(), Tier::Device, &[]);
+        found
+            .into_iter()
+            .map(|(_, found)| found)
+            .collect::<Vec<_>>()
+    };
+    let found = of_handler("function() { console.log(state) }");
+    assert_eq!(names(&found), ["4:40 Rectangle.state"]);
+    for own in [
+        "function(state) { console.log(state) }",
+        "(state) => console.log(state)",
+        "console.log(state)",
+    ] {
+        assert_eq!(of_handler(own), Vec::<String>::new(), "{own}");
+    }
+}
+
 /// A component's own members are its own; what it does not declare is its
 /// root's, whichever file that is in.
 #[test]
@@ -386,6 +422,7 @@ fn the_design_modules_types_outside_the_small_set_are_those_made_of_one() {
         })
         .map(|(key, _)| key.rsplit('/').next().expect("a name").to_owned())
         .collect();
+    made_of_one.sort();
     made_of_one.dedup();
     assert_eq!(made_of_one, ["EnterTransition", "ExitTransition"]);
 

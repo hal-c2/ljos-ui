@@ -45,10 +45,8 @@ fn of_manifest(text: &str) -> anyhow::Result<Tier> {
     // The parser's own report quotes the line, which may hold what is not
     // for a log: a manifest can be a link out of the project.
     let manifest: toml::Table = text.parse().map_err(|e: toml::de::Error| {
-        let before = e
-            .span()
-            .and_then(|span| text.get(..span.start))
-            .unwrap_or("");
+        let start = e.span().map_or(0, |span| span.start);
+        let before = &text[..text.floor_char_boundary(start)];
         let line = before.matches('\n').count() + 1;
         let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
         anyhow!("line {line}, column {column}: {}", e.message())
@@ -156,6 +154,7 @@ mod tests {
     fn a_manifest_that_does_not_parse_is_named_by_the_place_and_not_quoted() {
         for (broken, place) in [
             ("token = hunter2\n", "line 2, column 9"),
+            ("\"ljós\" = hunter2\n", "line 2, column 10"),
             ("token = \"hunter2\n", "line 2, "),
             ("token = \"hunter2\" hunter2\n", "line 2, "),
             ("a = 1\na = \"hunter2\"\n", "line 3, column 1"),

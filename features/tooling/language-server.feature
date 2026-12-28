@@ -83,6 +83,39 @@ Feature: An editor reads Ljós through `ljos lsp`
       1:1: hint: nothing reaches this file from Main [unreached-file]
       """
 
+  Scenario Outline: <what> is not told that nothing reaches it from Main
+    Given the file "Main.qml":
+      """qml
+      import QtQuick
+      Item {
+          property string page: "Home"
+          Loader { source: "pages/" + page + ".qml" }
+      }
+      """
+    And the file "tst_lamp.qml":
+      """qml
+      import QtQuick
+      Item { Lamp { } }
+      """
+    And the file "Lamp.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the file "pages/Home.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    When the language server opens "<file>"
+    Then the language server publishes nothing for "<file>"
+
+    Examples:
+      | what                               | file           |
+      | A test                             | tst_lamp.qml   |
+      | A component a test places          | Lamp.qml       |
+      | A page a computed address may name | pages/Home.qml |
+
   Scenario: No file is told it is unreached while a module Main imports does not compile
     Given the file "Main.qml":
       """qml

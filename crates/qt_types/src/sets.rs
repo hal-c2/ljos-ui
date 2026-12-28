@@ -93,10 +93,14 @@ impl Type {
     }
 
     /// The type of what the property `name` holds, for what is under it
-    /// (`font.bold`).
+    /// (`font.bold`). A list has none: what is under it is the list's own,
+    /// not its elements'.
     pub fn value_type(self, name: &str) -> Option<Type> {
         let table = self.set.table();
         let property = self.ty.property_in(table, name)?;
+        if property.is_list {
+            return None;
+        }
         let index = table.classes.get(property.type_name)?;
         Some(Type {
             set: self.set,
@@ -162,6 +166,8 @@ mod tests {
                 keys.attached()
                     .is_some_and(|keys| keys.has_signal("pressed"))
             );
+            assert!(item.has_property("children"), "{set:?}");
+            assert!(item.value_type("children").is_none(), "{set:?}");
         }
         let parent = Set::Whole
             .type_named("QtQuick", "Item")
