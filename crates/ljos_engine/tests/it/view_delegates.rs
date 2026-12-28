@@ -48,6 +48,15 @@ impl Labels {
         self.rows.borrow_mut().drain(first..first + count);
         self.signals().rows_removed(e, first, count);
     }
+
+    fn move_row(&self, e: &Engine, from: usize, to: usize) {
+        {
+            let mut rows = self.rows.borrow_mut();
+            let row = rows.remove(from);
+            rows.insert(to, row);
+        }
+        self.signals().rows_moved(e, from, to, 1);
+    }
 }
 
 impl LjosListModel for Labels {
@@ -400,13 +409,13 @@ fn a_delegate_and_who_follows_it_hear_which_row_it_shows() {
     let owner = e.owner(three).expect("the view");
     assert_eq!(e.row_of_delegate(owner), None, "no view made it");
 
-    let told: Rc<RefCell<Vec<i32>>> = Rc::default();
+    let told: Rc<RefCell<Vec<DelegateRow>>> = Rc::default();
     let log = told.clone();
     e.follow_row(three, move |_, row| log.borrow_mut().push(row));
     v.labels.insert(e, 0, 100);
     assert_eq!(e.row_of_delegate(three), Some(DelegateRow::At(4)));
     assert_eq!(e.row_of_delegate(five), Some(DelegateRow::At(6)));
-    assert_eq!(*told.borrow(), [4]);
+    assert_eq!(told.take(), [DelegateRow::At(4)]);
 
     // It keeps saying the row it showed, waiting to show another.
     assert!(v.delegates.release(e, three, true), "it went to the pool");
@@ -414,9 +423,19 @@ fn a_delegate_and_who_follows_it_hear_which_row_it_shows() {
     assert_eq!(v.now(8), (three, Made::Reused));
     assert_eq!(e.row_of_delegate(three), Some(DelegateRow::At(8)));
 
-    v.labels.remove(e, 8, 1);
-    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::Left(8)));
-    assert_eq!(*told.borrow(), [4, 8, -1]);
+    // Gone with the row before it, it says how many are before the place
+    // it had, whatever comes to that place or goes before it.
+    v.labels.remove(e, 7, 2);
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::Left(7)));
+    assert_eq!(told.take(), [DelegateRow::At(8), DelegateRow::Left(7)]);
+    v.labels.insert(e, 7, 200);
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::Left(7)));
+    v.labels.insert(e, 2, 300);
+    v.labels.move_row(e, 0, 8);
+    v.labels.remove(e, 5, 3);
+    assert_eq!(e.row_of_delegate(three), Some(DelegateRow::Left(5)));
+    let told = told.take();
+    assert_eq!(told, [8, 7, 5].map(DelegateRow::Left));
     v.delegates.release(e, three, false);
     assert_eq!(e.row_of_delegate(three), None);
     assert!(v.h.warnings().is_empty(), "{:?}", v.h.warnings());
@@ -452,13 +471,16 @@ Item {
     assert_eq!(e.row_of_delegate(row), Some(DelegateRow::At(2)));
     assert_eq!(e.row_of_delegate(inner), None);
 
-    let told: Rc<RefCell<Vec<i32>>> = Rc::default();
+    let told: Rc<RefCell<Vec<DelegateRow>>> = Rc::default();
     let log = told.clone();
     e.follow_row(row, move |_, row| log.borrow_mut().push(row));
     h.set(h.find(root, "inst"), "model", Value::Int(2));
     e.process_deferred_deletes();
     assert!(!e.is_alive(row));
-    assert!(told.borrow().iter().all(|r| *r == -1), "{told:?}");
+    assert!(
+        told.borrow().iter().all(|r| *r == DelegateRow::Left(2)),
+        "{told:?}"
+    );
     assert!(h.warnings().is_empty(), "{:?}", h.warnings());
 }
 

@@ -24,7 +24,8 @@ use std::rc::{Rc, Weak};
 
 use ljos_engine::{
     Atom, DelegateRow, Engine, ItemModel, LjosObject, LjosType, MetaRef, ModelChange,
-    ModelListener, ModelListeners, ObjectId, Reader, RowKey, RowsGuard, Value, WriteKind,
+    ModelListener, ModelListeners, ObjectId, PropIndex, Reader, RowKey, RowsGuard, Value,
+    WriteKind,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -56,6 +57,11 @@ enum Src {
     Model(RowKey),
     /// Data inserted into a group, not bound to a row of the model.
     Synthetic(Vec<(String, Value)>),
+    /// A row that left the model while a view still has its delegate (a
+    /// removal that is delayed or animated). It is in no group and keeps
+    /// its place among the others, as the delegate goes on saying how many
+    /// items are before it (Qt 6.11.2).
+    Gone,
 }
 
 #[derive(Clone, Debug)]
@@ -138,7 +144,7 @@ impl Inner {
         let mut rows = self.last_keys.iter();
         let in_order = self.entries.iter().all(|en| match en.src {
             Src::Model(k) => rows.any(|r| *r == k),
-            Src::Synthetic(_) => true,
+            Src::Synthetic(_) | Src::Gone => true,
         });
         if in_order {
             for en in &mut self.entries {
@@ -149,6 +155,30 @@ impl Inner {
 
     fn entry(&self, key: u64) -> Option<&Entry> {
         self.entries.iter().find(|e| e.key == key)
+    }
+
+    /// The rows of the model that `left` says leave it. Those a delegate
+    /// stands for (`held`) stay as [`Src::Gone`]; the others, and the ones
+    /// that left before and whose delegates are gone by now, are dropped.
+    fn part_with(&mut self, held: &FxHashSet<u64>, left: impl Fn(RowKey) -> bool) {
+        self.entries.retain_mut(|en| {
+            if matches!(en.src, Src::Model(k) if left(k)) {
+                en.src = Src::Gone;
+                en.groups = FxHashSet::default();
+            }
+            !matches!(en.src, Src::Gone) || held.contains(&en.key)
+        });
+    }
+
+    /// Every row leaves the model, for other rows. What stays of them is
+    /// before those, and the data inserted into a group after them.
+    fn part_with_all(&mut self, held: &FxHashSet<u64>) -> Vec<Entry> {
+        self.part_with(held, |_| true);
+        let (synthetic, gone) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(|en| matches!(en.src, Src::Synthetic(_)));
+        self.entries = gone;
+        synthetic
     }
 
     /// The groups `entry` is in, in the order the model has them.
@@ -466,6 +496,9 @@ impl GroupState {
                 renumbered(&keys, &rows, &inner.last_keys)
             }
         };
+        // Told before the views act on the change: what `ListView.onRemove`
+        // asks the delegate of a row that left, it says already.
+        retell(e, self, Told::Gone);
         if let Some(change) = change {
             self.listeners.emit(e, &change);
         }
@@ -480,7 +513,7 @@ impl GroupState {
                 },
             );
         }
-        retell_all(e, self);
+        retell(e, self, Told::All);
         let old: FxHashMap<&str, &Vec<u64>> = before
             .groups
             .iter()
@@ -572,6 +605,9 @@ impl GroupState {
             }
             for entry in &mut inner.entries {
                 entry.groups.retain(|g| kept.contains(g));
+                if matches!(entry.src, Src::Gone) {
+                    continue;
+                }
                 for name in &added {
                     entry.groups.insert(name.clone());
                 }
@@ -617,13 +653,9 @@ impl GroupState {
         if let (Some(m), id) = old {
             m.unsubscribe(id);
         }
+        let held = held_keys(e, self);
         self.mutate_as(e, By::Reset, move |inner| {
-            let synthetic: Vec<Entry> = inner
-                .entries
-                .drain(..)
-                .filter(|en| matches!(en.src, Src::Synthetic(_)))
-                .collect();
-            inner.entries.clear();
+            let synthetic = inner.part_with_all(&held);
             inner.model_map = None;
             inner.pending_removed = None;
             inner.last_keys.clear();
@@ -684,7 +716,7 @@ impl GroupState {
                         .iter()
                         .filter_map(|en| match en.src {
                             Src::Model(k) => Some(k),
-                            Src::Synthetic(_) => None,
+                            Src::Synthetic(_) | Src::Gone => None,
                         })
                         .collect();
                     let fresh: Vec<RowKey> = keys
@@ -714,6 +746,7 @@ impl GroupState {
             }
             ModelChange::RowsRemoved { first, count } => {
                 let (first, count) = (*first, *count);
+                let held = held_keys(e, self);
                 self.mutate_as(e, self.rows_were(), move |inner| {
                     inner.model_map = None;
                     let gone: FxHashSet<RowKey> = match inner.pending_removed.take() {
@@ -726,9 +759,7 @@ impl GroupState {
                             .copied()
                             .collect(),
                     };
-                    inner
-                        .entries
-                        .retain(|en| !matches!(en.src, Src::Model(k) if gone.contains(&k)));
+                    inner.part_with(&held, |k| gone.contains(&k));
                     if let Some(m) = inner.underlying.clone() {
                         inner.last_keys = scan_keys(m.as_ref());
                     }
@@ -806,12 +837,13 @@ impl GroupState {
                             roles: roles.clone(),
                         },
                     );
-                    retell_all(e, self);
+                    retell(e, self, Told::All);
                 }
             }
             ModelChange::RolesChanged => self.listeners.emit(e, &ModelChange::RolesChanged),
             ModelChange::ModelReset => {
                 let model = self.inner.borrow().underlying.clone();
+                let held = held_keys(e, self);
                 self.mutate_as(e, By::Reset, move |inner| {
                     inner.model_map = None;
                     inner.pending_removed = None;
@@ -820,14 +852,10 @@ impl GroupState {
                         .iter()
                         .filter_map(|en| match &en.src {
                             Src::Model(k) => Some((*k, en.groups.clone())),
-                            Src::Synthetic(_) => None,
+                            Src::Synthetic(_) | Src::Gone => None,
                         })
                         .collect();
-                    let synthetic: Vec<Entry> = inner
-                        .entries
-                        .drain(..)
-                        .filter(|en| matches!(en.src, Src::Synthetic(_)))
-                        .collect();
+                    let synthetic = inner.part_with_all(&held);
                     if let Some(m) = &model {
                         let keys = scan_keys(m.as_ref());
                         let defaults = inner.default_groups();
@@ -889,6 +917,10 @@ impl GroupState {
         self.mutate(e, move |inner| {
             let names = inner.known(&names);
             for entry in inner.entries.iter_mut().filter(|en| keys.contains(&en.key)) {
+                // One that left is in no group again.
+                if matches!(entry.src, Src::Gone) {
+                    continue;
+                }
                 match by {
                     Membership::Add => entry.groups.extend(names.iter().cloned()),
                     Membership::Remove => entry.groups.retain(|g| !names.contains(g)),
@@ -1179,12 +1211,13 @@ impl GroupState {
                 (Some(m), Some(i)) => m.data(engine, i, role),
                 _ => Value::Undefined,
             },
+            Src::Gone => Value::Undefined,
         }
     }
 
     fn entry_model_data(&self, engine: &Engine, entry: &Entry) -> Option<Value> {
         match &entry.src {
-            Src::Synthetic(_) => None,
+            Src::Synthetic(_) | Src::Gone => None,
             Src::Model(k) => {
                 let m = self.rows_from()?;
                 m.model_data(engine, self.model_index_of(*k)?)
@@ -1281,14 +1314,15 @@ pub(crate) enum Membership {
 
 /// Where in `entries` a block that starts at row `start` of the model (as
 /// `keys` has it now) goes: before the first entry of a row after it, or
-/// after every row's when there is none. An entry a script moved is
-/// passed over (Qt 6.11.2: with row 0 moved behind row 1, a new row 0 is
-/// the first entry, not the one before the moved one).
+/// after every row's when there is none, and after the ones that left from
+/// there. An entry a script moved is passed over (Qt 6.11.2: with row 0
+/// moved behind row 1, a new row 0 is the first entry, not the one before
+/// the moved one).
 fn insert_place(inner: &Inner, keys: &[RowKey], start: usize) -> usize {
     let after: FxHashSet<RowKey> = keys.iter().skip(start).copied().collect();
     let row = |en: &Entry| match en.src {
         Src::Model(k) => Some(k),
-        Src::Synthetic(_) => None,
+        Src::Synthetic(_) | Src::Gone => None,
     };
     inner
         .entries
@@ -1296,7 +1330,9 @@ fn insert_place(inner: &Inner, keys: &[RowKey], start: usize) -> usize {
         .position(|en| !en.moved && row(en).is_some_and(|k| after.contains(&k)))
         .or_else(|| {
             let last = inner.entries.iter().rposition(|en| row(en).is_some())?;
-            Some(last + 1)
+            let left = inner.entries[last + 1..].iter();
+            let left = left.take_while(|en| matches!(en.src, Src::Gone)).count();
+            Some(last + 1 + left)
         })
         .unwrap_or(inner.entries.len())
 }
@@ -1347,6 +1383,14 @@ pub(crate) fn delegate_released(e: &Engine, item: ObjectId) {
     } else {
         unregister_delegate(e, item);
     }
+}
+
+/// The entries of `state` that a delegate stands for.
+fn held_keys(e: &Engine, state: &Rc<GroupState>) -> FxHashSet<u64> {
+    let registry = e.extension::<Registry>();
+    let delegates = registry.delegates.borrow();
+    let mine = delegates.values().filter(|(_, s, _)| Rc::ptr_eq(s, state));
+    mine.map(|(_, _, key)| *key).collect()
 }
 
 fn destroy_unpersisted(e: &Engine, state: &Rc<GroupState>) {
@@ -1478,23 +1522,23 @@ fn attached_in_a_row(e: &Engine, item: ObjectId, att: ObjectId) {
         match row {
             DelegateRow::Cell => {}
             _ if root != item => share_attached(e, root, att),
-            DelegateRow::At(row) => {
-                tell_place(e, att, None, Place::in_items(row));
-                let left = Cell::new(false);
-                e.follow_row(item, move |e, row| {
-                    let had_left = left.replace(row < 0);
-                    if row < 0 {
-                        tell_left(e, att);
-                    } else if had_left {
+            DelegateRow::At(_) | DelegateRow::Left(_) => {
+                // What is told when the delegate has a row and had none.
+                let in_items = Cell::new(false);
+                let tell = move |e: &Engine, row| match row {
+                    DelegateRow::At(row) if !in_items.replace(true) => {
                         tell_place(e, att, None, Place::in_items(row));
-                    } else {
-                        tell_items_index(e, att, row);
                     }
-                });
-            }
-            DelegateRow::Left(row) => {
-                tell_items_index(e, att, row);
-                tell_left(e, att);
+                    DelegateRow::At(row) => tell_items_index(e, att, row),
+                    DelegateRow::Left(before) => {
+                        in_items.set(false);
+                        tell_items_index(e, att, before);
+                        tell_left(e, att);
+                    }
+                    DelegateRow::OfModel | DelegateRow::Cell => {}
+                };
+                tell(e, row);
+                e.follow_row(item, tell);
             }
             // The control whose model it is tells it.
             DelegateRow::OfModel => {}
@@ -1573,33 +1617,13 @@ pub(crate) fn tell(
     let was = state.telling.replace(true);
     match state.place_of(key) {
         Some(place) => tell_place(e, att, Some(dm), place),
-        None => {
-            let _ = write_computed(
-                e,
-                att,
-                DelegateModelAttached::MODEL.index,
-                Value::Object(dm),
-            );
-            // Where nothing asked while the row was there, the view knows
-            // which one it was, as long as its rows are those of `items`.
-            let unsaid = {
-                let p = DelegateModelAttached::ITEMS_INDEX.index;
-                e.untrack(|| e.read(att, p)).change_equals(&Value::Int(-1))
-            };
-            if unsaid
-                && state.inner.borrow().effective_filter() == "items"
-                && let Some(DelegateRow::Left(row)) = e.row_of_delegate(item)
-            {
-                tell_items_index(e, att, row);
-            }
-            tell_left(e, att);
-        }
+        None => tell_left(e, att),
     }
     state.telling.set(was);
 }
 
-/// Tells `att` that its row left the model: it is in no group, and still
-/// says which row it was (Qt 6.11.2).
+/// Tells `att` that its row left the model: it is in no group. Where it was
+/// among the items it goes on saying (Qt 6.11.2).
 fn tell_left(e: &Engine, att: ObjectId) {
     type Att = DelegateModelAttached;
     e.batch(|| {
@@ -1609,11 +1633,17 @@ fn tell_left(e: &Engine, att: ObjectId) {
             (Att::PERSISTED_ITEMS_INDEX.index, Value::Int(0)),
             (Att::GROUPS.index, Value::list(Vec::new())),
         ] {
-            if !same(e, &e.untrack(|| e.read(att, p)), &v) {
-                let _ = e.write_internal(att, p, v, WriteKind::Imperative);
-            }
+            write_other(e, att, p, v);
         }
     });
+}
+
+/// Writes `v` where the property says something else. An empty list is
+/// another value each time one is made, and says the same.
+fn write_other(e: &Engine, att: ObjectId, p: PropIndex, v: Value) {
+    if !same(e, &e.untrack(|| e.read(att, p)), &v) {
+        let _ = e.write_internal(att, p, v, WriteKind::Imperative);
+    }
 }
 
 fn tell_items_index(e: &Engine, att: ObjectId, row: i32) {
@@ -1639,7 +1669,7 @@ fn tell_place(e: &Engine, att: ObjectId, dm: Option<ObjectId>, place: Place) {
             Value::Int(place.persisted_items_index),
         );
         write(Att::IS_UNRESOLVED.index, Value::Bool(place.unresolved));
-        write(Att::GROUPS.index, place.groups_value());
+        write_other(e, att, Att::GROUPS.index, place.groups_value());
     });
 }
 
@@ -1653,13 +1683,33 @@ pub fn tell_driven_place(e: &Engine, att: ObjectId, dm: ObjectId, row: Option<us
     }
 }
 
-fn retell_all(e: &Engine, state: &Rc<GroupState>) {
+/// Which delegates are told again where their entries are.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Told {
+    All,
+    /// Those whose rows left the model.
+    Gone,
+}
+
+fn retell(e: &Engine, state: &Rc<GroupState>, told: Told) {
+    let gone: FxHashSet<u64> = if told == Told::Gone {
+        let inner = state.inner.borrow();
+        let gone = inner.entries.iter();
+        let gone = gone.filter(|en| matches!(en.src, Src::Gone));
+        gone.map(|en| en.key).collect()
+    } else {
+        FxHashSet::default()
+    };
+    if told == Told::Gone && gone.is_empty() {
+        return;
+    }
     let mine: Vec<ObjectId> = e
         .extension::<Registry>()
         .delegates
         .borrow()
         .iter()
         .filter(|(_, (_, s, _))| Rc::ptr_eq(s, state))
+        .filter(|(_, (_, _, key))| told == Told::All || gone.contains(key))
         .map(|(item, _)| *item)
         .collect();
     for item in mine {
@@ -1775,7 +1825,7 @@ impl ItemModel for GroupState {
     fn row_object(&self, row: usize) -> Option<ObjectId> {
         let entry = self.inner.borrow().entry_at_filtered(row).cloned()?;
         match &entry.src {
-            Src::Synthetic(_) => None,
+            Src::Synthetic(_) | Src::Gone => None,
             Src::Model(k) => {
                 let m = self.inner.borrow().underlying.clone()?;
                 m.row_object(self.model_index_of(*k)?)

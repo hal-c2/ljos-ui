@@ -664,6 +664,9 @@ The rest is in `git log`.
   `Instantiator` and in what is written inside one, with or without a
   `DelegateModel`: `drag.source.DelegateModel.itemsIndex` in a drop is the
   row that was dragged (it was 0 for every row of a plain view).
+  A delegate that is held after its row left the model goes on saying where
+  the row was as rows before it come and go, and one that `reuseItems` uses
+  again says its new row in `onReused`.
   `Layout.useDefaultSizePolicy` and `EnterKey.type`, which `Ljos.Ui` has too,
   are kept and read back. (#1967)
 - No row of a `ListView`, `GridView` or `PathView` is the current one while
