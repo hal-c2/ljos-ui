@@ -206,6 +206,7 @@ SET_RUNTIME = (
     "crates/ljos_jsonmodel_module/",
     "crates/ljos_localstorage_module/",
     "crates/ljos_lottie_module/",
+    "crates/ljos_pdf_module/",
     "crates/ljos_positioning_module/",
     "crates/ljos_timeline_module/",
     "crates/ljos_xml_module/",
@@ -216,7 +217,8 @@ SET_RUNTIME = (
 
 # Crates the features runner links whose behaviour only a QML module they serve shows:
 # a change to one runs the feature files that import that module, or sit in the named
-# directories, or carry the named tags. Any other crate the runner links runs every file.
+# directories, or carry the named tags, and the named files. Any other crate the runner links
+# runs every file.
 CONFINED = {
     "ljos_blocks": {"imports": ("Ljos.Blocks",), "dirs": ("blocks",)},
     "ljos_folderlistmodel": {"imports": ("Qt.labs.folderlistmodel",)},
@@ -226,6 +228,12 @@ CONFINED = {
     # The conformance gate: features/lottie/conformance.feature runs it.
     "ljos_lottie_conformance": {"dirs": ("lottie",)},
     "ljos_media": {"imports": ("QtMultimedia",), "dirs": ("multimedia",)},
+    # features/items/image-pdf.feature shows a document in an Image, and imports nothing of PDF.
+    "ljos_pdf": {
+        "imports": ("QtQuick.Pdf",),
+        "dirs": ("pdf",),
+        "files": ("features/items/image-pdf.feature",),
+    },
     "ljos_physics": {"imports": ("QtQuick3D.Physics",)},
     "ljos_positioning": {"imports": ("QtPositioning",), "dirs": ("positioning",)},
     "ljos_quick3d": {"imports": ("QtQuick3D",), "dirs": ("quick3d",)},
@@ -598,6 +606,7 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
                 selectors.update(("import", m) for m in conf.get("imports", ()))
                 selectors.update(("dir", d) for d in conf.get("dirs", ()))
                 selectors.update(("tag", t) for t in conf.get("tags", ()))
+                selectors.update(("file", f) for f in conf.get("files", ()))
                 notes.append(f"{crate}: its own modules")
             else:
                 notes.append(f"{crate}: the runner links it, every feature file")
@@ -609,6 +618,8 @@ def select_features(c: Changes, ws: Workspace, features: dict[str, str]) -> tupl
     for kind, value in selectors:
         if kind == "dir":
             chosen.update(f for f in features if f.startswith(f"features/{value}/"))
+        elif kind == "file":
+            chosen.update(features.keys() & {value})
         elif kind == "import":
             pattern = re.compile(rf"^\s*import\s+{re.escape(value)}(\s|$)", re.M)
             chosen.update(f for f, text in features.items() if pattern.search(text))
