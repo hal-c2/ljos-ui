@@ -53,19 +53,33 @@ const QT_NAMESPACE: (&str, &str) = ("QtQml", "Qt");
 const OBJECT: &str = "QtQml.QtObject";
 
 /// The module that describes what a signal hands its handler and no module
-/// exports ([`handed`]).
+/// exports ([`Set::handed`]).
 const HANDED_IN: &str = "QtQuick";
 
-/// The types of what a signal hands its handler that no module exports, as
-/// Qt exports neither: a file's own `TextLine.qml` keeps its name. Nothing
-/// registered leads to them, so they are listed here, and a signal that
-/// names a type found nowhere fails the test.
-fn handed() -> [&'static MetaObject; 2] {
-    [
-        <ljos_quick::PinchEvent as LjosType>::static_meta(),
-        <ljos_quick::TextLine as LjosType>::static_meta(),
-    ]
+/// What a table says of a set of types beside what their registry does.
+#[derive(Clone, Copy)]
+pub(super) struct Set {
+    pub(super) header: &'static str,
+    /// The types of what a signal hands its handler that no module exports,
+    /// as Qt exports neither of the whole set's: a file's own
+    /// `TextLine.qml` keeps its name. Nothing registered leads to them, so
+    /// they are listed here, and a signal that names a type found nowhere
+    /// fails the test.
+    pub(super) handed: &'static [fn() -> &'static MetaObject],
+    /// Whether a script of the set's programs has the whole `Qt` object,
+    /// which only an engine for scripts makes.
+    pub(super) has_scripts: bool,
 }
+
+/// Every type there is.
+pub(super) const WHOLE: Set = Set {
+    header: HEADER,
+    handed: &[
+        <ljos_quick::PinchEvent as LjosType>::static_meta,
+        <ljos_quick::TextLine as LjosType>::static_meta,
+    ],
+    has_scripts: true,
+};
 
 const HEADER: &str = "\
 # Every module Ljós implements, as its native types and the QML files of its
@@ -91,7 +105,7 @@ fn committed() -> PathBuf {
 }
 
 /// An engine with every native module the `ljos` program can run.
-fn engine() -> Engine {
+pub(super) fn engine() -> Engine {
     let engine = Engine::new();
     ljos_quick::register(&engine);
     ljos_controls::register(&engine);
@@ -131,8 +145,8 @@ fn pointer(meta: &MetaObject) -> usize {
     std::ptr::from_ref(meta) as usize
 }
 
-struct Registered {
-    meta: MetaRef,
+pub(super) struct Registered {
+    pub(super) meta: MetaRef,
     id: Id,
 }
 
@@ -154,16 +168,17 @@ impl Home {
 }
 
 /// Everything the engine has registered, by module and name.
-struct Types<'a> {
+pub(super) struct Types<'a> {
     engine: &'a Engine,
+    set: Set,
     values: Vec<DescribedValue>,
-    modules: BTreeMap<String, BTreeMap<String, Registered>>,
+    pub(super) modules: BTreeMap<String, BTreeMap<String, Registered>>,
     homes: HashMap<Id, Home>,
     by_pointer: HashMap<usize, Id>,
 }
 
 impl<'a> Types<'a> {
-    fn new(engine: &'a Engine) -> Self {
+    pub(super) fn new(engine: &'a Engine, set: Set) -> Self {
         let mut modules: BTreeMap<String, BTreeMap<String, Registered>> = BTreeMap::new();
         let mut by_pointer = HashMap::new();
         let values = engine.described_values();
@@ -235,6 +250,7 @@ impl<'a> Types<'a> {
         }
         Types {
             engine,
+            set,
             values,
             modules,
             homes,
@@ -257,7 +273,7 @@ impl<'a> Types<'a> {
     }
 
     /// The modules that come with `uri`, itself first.
-    fn with_imports(&self, uri: &str) -> Vec<String> {
+    pub(super) fn with_imports(&self, uri: &str) -> Vec<String> {
         let mut all = vec![uri.to_owned()];
         let mut at = 0;
         while at < all.len() {
@@ -272,7 +288,7 @@ impl<'a> Types<'a> {
     }
 
     /// The type `name` is in a file that imports `uri`.
-    fn visible(&self, uri: &str, name: &str) -> Option<&Registered> {
+    pub(super) fn visible(&self, uri: &str, name: &str) -> Option<&Registered> {
         let near = self.with_imports(uri);
         near.iter().find_map(|uri| self.modules.get(uri)?.get(name))
     }
@@ -419,8 +435,8 @@ impl<'a> Types<'a> {
     }
 
     /// The whole table.
-    fn written(&self) -> String {
-        let mut out = String::from(HEADER);
+    pub(super) fn written(&self) -> String {
+        let mut out = String::from(self.set.header);
         let mut classes = HashMap::new();
         for uri in self.modules.keys() {
             out.push('\n');
@@ -489,8 +505,8 @@ impl<'a, 'c> Module<'a, 'c> {
             }
         }
         if self.uri == HANDED_IN {
-            for meta in handed() {
-                self.link(&MetaRef::from(meta));
+            for handed in all.set.handed {
+                self.link(&MetaRef::from(handed()));
             }
         }
         while let Some(meta) = self.unnamed.pop_front() {
@@ -579,7 +595,9 @@ impl<'a, 'c> Module<'a, 'c> {
             }
             self.types.push('\n');
         }
-        self.describe_namespace_members();
+        if self.all.set.has_scripts {
+            self.describe_namespace_members();
+        }
     }
 
     /// The functions and properties of `Qt`. Nothing declares them: the
@@ -639,8 +657,10 @@ impl<'a, 'c> Module<'a, 'c> {
             let _ = writeln!(out, "\t\tprototype {link}");
         }
         if let Some(attached) = meta.attached {
+            // A device's are no `QtObject` yet (`device_types.rs`).
             assert!(
-                attached().inherits(<ljos_engine::QtObject as LjosType>::static_meta()),
+                !self.all.set.has_scripts
+                    || attached().inherits(<ljos_engine::QtObject as LjosType>::static_meta()),
                 "what {} attaches is an object, so its type builds on QtObject",
                 meta.name
             );
@@ -828,9 +848,13 @@ impl<'a, 'c> Module<'a, 'c> {
             return ty.name();
         }
         assert!(
-            handed().iter().any(|handed| *handed.name == **name),
+            self.all
+                .set
+                .handed
+                .iter()
+                .any(|handed| *handed().name == **name),
             "`{signal}` of {} hands a `{name}`, which no module exports: a handler could read \
-             anything off it. Add its type to `handed` in this file.",
+             anything off it. Add its type to the set's `handed`.",
             meta.name
         );
         format!("{HANDED_IN}.{name}")
@@ -914,7 +938,7 @@ fn is_object_name(name: &str) -> bool {
 }
 
 /// Where two texts first differ, for a failure a reader can act on.
-fn first_difference(committed: &str, now: &str) -> String {
+pub(super) fn first_difference(committed: &str, now: &str) -> String {
     let (mut old, mut new) = (committed.lines(), now.lines());
     let mut line = 1;
     loop {
@@ -947,14 +971,14 @@ fn has_style(engine: &Engine) -> bool {
 /// Whether the table is being written. The table this build has compiled
 /// in is then the one being replaced, and nothing here judges it: run the
 /// tests again without `LJOS_OWN_TYPES` for that.
-fn writing() -> bool {
+pub(super) fn writing() -> bool {
     std::env::var_os(WRITE).is_some_and(|value| value == "write")
 }
 
 #[test]
 fn the_table_of_own_types_is_what_the_types_declare() {
     let engine = engine();
-    let now = Types::new(&engine).written();
+    let now = Types::new(&engine, WHOLE).written();
     let path = committed();
     if writing() {
         fs::write(&path, now).expect("the table can be written");
@@ -1104,7 +1128,7 @@ fn the_compiler_sees_every_member_the_types_declare() {
     }
     let oracle = QtTypeOracle;
     let engine = engine();
-    let types = Types::new(&engine);
+    let types = Types::new(&engine, WHOLE);
     let own = own_modules(&engine);
     assert!(own.iter().any(|uri| uri == "Ljos"), "{own:?}");
     for uri in &own {
@@ -1259,7 +1283,7 @@ fn the_compiler_sees_every_member_the_types_declare() {
 #[test]
 fn the_table_says_what_a_method_gives() {
     let engine = engine();
-    let types = Types::new(&engine);
+    let types = Types::new(&engine, WHOLE);
     let gives = |module: &str, name: &str, method: &str| {
         let meta = &types.modules[module][name].meta;
         let own = meta.own_methods().iter().find(|m| m.name == *method);
@@ -1335,7 +1359,7 @@ fn same_enum(a: &EnumInfo, b: &EnumInfo) -> bool {
 
 /// Whether a property takes several values: declared a list, or assigned
 /// as one.
-fn holds_list(property: &PropertyInfo) -> bool {
+pub(super) fn holds_list(property: &PropertyInfo) -> bool {
     property.is_list() || matches!(property.ty, TypeTag::List(_))
 }
 
@@ -1509,7 +1533,7 @@ fn what_qt_says_of_a_type_ljos_has() {
     }
     let oracle = QtTypeOracle;
     let engine = engine();
-    let types = Types::new(&engine);
+    let types = Types::new(&engine, WHOLE);
     let mut differences: Vec<(String, String)> = Vec::new();
     let every_name: BTreeSet<&String> = types.modules.values().flat_map(BTreeMap::keys).collect();
     for (uri, registered) in &types.modules {

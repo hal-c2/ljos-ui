@@ -160,6 +160,18 @@
 //! from the native types, and running the same command once more (the
 //! style compiles now) adds what the style's files declare. The test says so
 //! when it is the case.
+//!
+//! # The small set
+//!
+//! A program for a device with no operating system has other types: those of
+//! `ljos_bare_ui`, fewer and with fewer members, under the same names
+//! (docs/research/17-size-tiers.md, section 4). `src/ljos_device.txt` says
+//! what they are, in this format and committed as `ljos.txt` is.
+//! `crates/ljos_cli/tests/it/device_types.rs` writes it from an engine that
+//! has only them (`LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it --
+//! device_types::`), fails when it is stale, and holds every name in it to
+//! the whole set's. It is no part of the table above: a file is read against
+//! the whole set, whatever it is built for.
 
 mod brought;
 pub mod ljos_enums;

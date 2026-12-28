@@ -447,7 +447,11 @@ pub struct WheelHandler {
 impl Default for WheelHandler {
     fn default() -> Self {
         Self {
-            handler: PointerHandler::default(),
+            // A wheel is a mouse's, and so is the crown.
+            handler: PointerHandler {
+                accepted_devices: MOUSE.device,
+                ..PointerHandler::default()
+            },
             rotation: 0.0,
             rotation_scale: 1.0,
             orientation: VERTICAL,

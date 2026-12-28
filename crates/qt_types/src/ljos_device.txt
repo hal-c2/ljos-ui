@@ -1,0 +1,1889 @@
+# The small set of types: what a program for a device with no operating system
+# has (docs/research/17-size-tiers.md), as `ljos_bare_ui` and the engine
+# declare it, in the format of `qt_types` (see that crate's documentation).
+#
+# Do not edit: `crates/ljos_cli/tests/it/device_types.rs` writes this file from
+# a running engine, and fails when it is not what the types declare now.
+#
+#     LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it -- device_types::
+#
+# For tools and tests: no program links it. `Qt` has its enums here and none of
+# its functions. An engine without scripts has no such object, and which calls
+# (`Qt.rgba`) run without one is the compiler's to say.
+
+module Ljos.Core
+	Clock Ljos.Core.Clock
+	Instant Ljos.Core.Instant
+	Object Ljos.Core.Object
+	Synchronizer Qt.labs.synchronizer.Synchronizer
+	type Ljos.Core.Clock Clock
+		is uncreatable
+		enum Resolution Second=0 Minute=1 Hour=2 Day=3
+	type Ljos.Core.Instant Instant
+		is uncreatable
+	type Ljos.Core.Object Object
+		prototype QtQml.QtObject named
+
+module Ljos.Layout
+	Column Ljos.Layout.Column
+	Flow Ljos.Layout.Flow
+	Grid Ljos.Layout.Grid
+	Layout QtQuick.Layouts.Layout
+	Row Ljos.Layout.Row
+	type Ljos.Layout.Column Column
+		prototype Ljos.Layout.Arrangement
+	type Ljos.Layout.Flow Flow
+		prototype Ljos.Ui.Item named
+		enum Flow LeftToRight=0 TopToBottom=1
+		prop flow Flow
+		prop layoutDirection Qt::LayoutDirection
+		prop effectiveLayoutDirection Qt::LayoutDirection readonly
+		prop spacing QtQml.real named
+		prop padding QtQml.real named reset
+		prop leftPadding QtQml.real named reset
+		prop rightPadding QtQml.real named reset
+		prop topPadding QtQml.real named reset
+		prop bottomPadding QtQml.real named reset
+		prop populate QtQml.QtObject named pointer
+		prop add QtQml.QtObject named pointer
+		prop move QtQml.QtObject named pointer
+		signal flowChanged
+		signal layoutDirectionChanged
+		signal effectiveLayoutDirectionChanged
+		signal spacingChanged
+		signal paddingChanged
+		signal leftPaddingChanged
+		signal rightPaddingChanged
+		signal topPaddingChanged
+		signal bottomPaddingChanged
+		signal populateChanged
+		signal addChanged
+		signal moveChanged
+		method forceLayout
+	type Ljos.Layout.Grid Grid
+		prototype Ljos.Layout.Arrangement
+		enum Flow LeftToRight=0 TopToBottom=1
+		prop columns QtQml.int named
+		prop rows QtQml.int named
+		prop columnSpacing QtQml.real named reset
+		prop rowSpacing QtQml.real named reset
+		prop flow Flow
+		prop horizontalItemAlignment Qt::Alignment
+		prop verticalItemAlignment Qt::Alignment
+		signal columnsChanged
+		signal rowsChanged
+		signal columnSpacingChanged
+		signal rowSpacingChanged
+		signal flowChanged
+		signal horizontalItemAlignmentChanged
+		signal verticalItemAlignmentChanged
+	type Ljos.Layout.Row Row
+		prototype Ljos.Layout.Arrangement
+	type Ljos.Layout.Arrangement Arrangement
+		prototype QtQuick.Layouts.Layout named
+		is uncreatable
+		prop spacing QtQml.real named
+		prop padding QtQml.real named reset
+		prop leftPadding QtQml.real named reset
+		prop rightPadding QtQml.real named reset
+		prop topPadding QtQml.real named reset
+		prop bottomPadding QtQml.real named reset
+		prop layoutDirection Qt::LayoutDirection
+		prop spread QtQml.bool named
+		prop populate QtQml.QtObject named pointer
+		prop add QtQml.QtObject named pointer
+		prop move QtQml.QtObject named pointer
+		signal spacingChanged
+		signal paddingChanged
+		signal leftPaddingChanged
+		signal rightPaddingChanged
+		signal topPaddingChanged
+		signal bottomPaddingChanged
+		signal layoutDirectionChanged
+		signal spreadChanged
+		signal populateChanged
+		signal addChanged
+		signal moveChanged
+		method forceLayout
+
+module Ljos.Models
+	DelegateChoice QtQml.Models.DelegateChoice
+	DelegateChooser QtQml.Models.DelegateChooser
+	Instantiator QtQml.Instantiator
+	ListElement QtQml.Models.ListElement
+	ListModel QtQml.Models.ListModel
+	TableModel Qt.labs.qmlmodels.TableModel
+	TableModelColumn Qt.labs.qmlmodels.TableModelColumn
+	TreeModel Qt.labs.qmlmodels.TreeModel
+
+module Ljos.Ui
+	Accessible QtQuick.Accessible
+	Align Ljos.Ui.Align
+	Animation QtQuick.Animation
+	Behavior QtQuick.Behavior
+	ColorAnimation QtQuick.ColorAnimation
+	ConicalGradient QtQuick.Shapes.ConicalGradient
+	Drag Ljos.Ui.Drag
+	Easing QtQuick.Easing
+	Font QtQuick.Font
+	Gradient QtQuick.Gradient
+	GradientStop QtQuick.GradientStop
+	Item Ljos.Ui.Item
+	Key Ljos.Ui.Key
+	KeyEvent QtQuick.KeyEvent
+	Keys QtQuick.Keys
+	LinearGradient QtQuick.Shapes.LinearGradient
+	MultiEffect QtQuick.Effects.MultiEffect
+	NumberAnimation QtQuick.NumberAnimation
+	ParallelAnimation QtQuick.ParallelAnimation
+	Path QtQuick.Path
+	PathAngleArc QtQuick.PathAngleArc
+	PathArc QtQuick.PathArc
+	PathCubic QtQuick.PathCubic
+	PathCurve QtQuick.PathCurve
+	PathLine QtQuick.PathLine
+	PathMove QtQuick.PathMove
+	PathMultiline QtQuick.PathMultiline
+	PathPolyline QtQuick.PathPolyline
+	PathQuad QtQuick.PathQuad
+	PathRectangle QtQuick.PathRectangle
+	PathSvg QtQuick.PathSvg
+	PauseAnimation QtQuick.PauseAnimation
+	PropertyAnimation QtQuick.PropertyAnimation
+	RadialGradient QtQuick.Shapes.RadialGradient
+	Rectangle Ljos.Ui.Rectangle
+	Repeater QtQuick.Repeater
+	SequentialAnimation QtQuick.SequentialAnimation
+	Shape QtQuick.Shapes.Shape
+	ShapeGradient QtQuick.Shapes.ShapeGradient
+	ShapePath QtQuick.Shapes.ShapePath
+	Tap Ljos.Ui.Tap
+	Text Ljos.Ui.Text
+	Transition QtQuick.Transition
+	ViewTransition QtQuick.ViewTransition
+	Wheel Ljos.Ui.Wheel
+	WheelEvent QtQuick.WheelEvent
+	type Ljos.Ui.Align Align
+		is uncreatable
+		flags Align Left=1 Leading=1 Right=2 Trailing=2 HCenter=4 Justify=8 Absolute=16 HorizontalMask=31 Top=32 Bottom=64 VCenter=128 Baseline=256 VerticalMask=480 Center=132
+	type Ljos.Ui.Drag Drag
+		prototype QtQml.QtObject named
+		enum SnapMode NoSnap=0 SnapAuto=1 SnapIfPressedOutsideTarget=2 SnapAlways=3
+		prop enabled QtQml.bool named
+		prop active QtQml.bool named readonly
+		prop parent QtQml.QtObject named pointer readonly
+		prop target QtQml.QtObject named pointer
+		prop margin QtQml.real named
+		prop dragThreshold QtQml.int named
+		prop buttons Qt::MouseButtons was=acceptedButtons
+		prop devices DeviceTypes was=acceptedDevices
+		prop pointerTypes PointerTypes was=acceptedPointerTypes
+		prop modifiers Qt::KeyboardModifiers was=acceptedModifiers
+		prop xAxis Ljos.Ui.DragAxis pointer readonly
+		prop yAxis Ljos.Ui.DragAxis pointer readonly
+		prop translation QtQuick.vector2d named readonly
+		prop activeTranslation QtQuick.vector2d named readonly
+		prop persistentTranslation QtQuick.vector2d named
+		prop snapMode SnapMode
+		signal enabledChanged
+		signal activeChanged
+		signal parentChanged
+		signal targetChanged
+		signal marginChanged
+		signal dragThresholdChanged
+		signal buttonsChanged
+		signal devicesChanged
+		signal pointerTypesChanged
+		signal modifiersChanged
+		signal persistentTranslationChanged
+		signal snapModeChanged
+		signal translationChanged delta:vector2d
+		signal activeTranslationChanged
+	type Ljos.Ui.Item Item
+		prototype QtQml.QtObject named
+		default data
+		enum TransformOrigin TopLeft=0 Top=1 TopRight=2 Left=3 Center=4 Right=5 BottomLeft=6 Bottom=7 BottomRight=8
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop z QtQml.real named
+		prop width QtQml.real named reset
+		prop height QtQml.real named reset
+		prop implicitWidth QtQml.real named
+		prop implicitHeight QtQml.real named
+		prop visible QtQml.bool named
+		prop opacity QtQml.real named
+		prop clip QtQml.bool named
+		prop enabled QtQml.bool named
+		prop rotation QtQml.real named
+		prop scale QtQml.real named
+		prop transformOrigin TransformOrigin
+		prop parent QtQml.QtObject named pointer
+		prop data QtQml.QtObject named list pointer
+		prop children Ljos.Ui.Item named list pointer
+		prop resources QtQml.QtObject named list pointer
+		prop baselineOffset QtQml.real named
+		prop antialiasing QtQml.bool named
+		prop smooth QtQml.bool named
+		prop focus QtQml.bool named
+		prop activeFocus QtQml.bool named readonly
+		prop activeFocusOnTab QtQml.bool named
+		prop anchors Ljos.Ui.Anchors pointer readonly
+		prop layer Ljos.Ui.ItemLayer pointer readonly
+		prop containmentMask QtQml.QtObject named pointer
+		prop left QtQml.var named readonly
+		prop right QtQml.var named readonly
+		prop top QtQml.var named readonly
+		prop bottom QtQml.var named readonly
+		prop horizontalCenter QtQml.var named readonly
+		prop verticalCenter QtQml.var named readonly
+		prop baseline QtQml.var named readonly
+		signal xChanged
+		signal yChanged
+		signal zChanged
+		signal widthChanged
+		signal heightChanged
+		signal implicitWidthChanged
+		signal implicitHeightChanged
+		signal visibleChanged
+		signal opacityChanged
+		signal clipChanged
+		signal enabledChanged
+		signal rotationChanged
+		signal scaleChanged
+		signal transformOriginChanged
+		signal parentChanged
+		signal dataChanged
+		signal childrenChanged
+		signal baselineOffsetChanged
+		signal antialiasingChanged
+		signal smoothChanged
+		signal focusChanged
+		signal activeFocusChanged
+		signal activeFocusOnTabChanged
+		signal containmentMaskChanged
+		signal leftChanged
+		signal rightChanged
+		signal topChanged
+		signal bottomChanged
+		signal horizontalCenterChanged
+		signal verticalCenterChanged
+		signal baselineChanged
+		method contains returns:bool
+	type Ljos.Ui.Key Key
+		is uncreatable
+		enum Key Escape=16777216 Tab=16777217 Backtab=16777218 Backspace=16777219 Return=16777220 Enter=16777221 Home=16777232 End=16777233 Left=16777234 Up=16777235 Right=16777236 Down=16777237 PageUp=16777238 PageDown=16777239 Menu=16777301 Space=32 Back=16777313 Select=16842752
+	type Ljos.Ui.Rectangle Rectangle
+		prototype Ljos.Ui.Item named
+		prop fill QtQuick.color named was=color
+		prop radius QtQml.real named
+		prop topLeftRadius QtQml.real named final reset
+		prop topRightRadius QtQml.real named final reset
+		prop bottomLeftRadius QtQml.real named final reset
+		prop bottomRightRadius QtQml.real named final reset
+		prop border Ljos.Ui.RectangleBorder pointer readonly
+		prop gradient QtQml.var named reset
+		signal fillChanged
+		signal radiusChanged
+		signal topLeftRadiusChanged
+		signal topRightRadiusChanged
+		signal bottomLeftRadiusChanged
+		signal bottomRightRadiusChanged
+	type Ljos.Ui.Tap Tap
+		prototype QtQml.QtObject named
+		enum GesturePolicy DragThreshold=0 WithinBounds=1 ReleaseWithinBounds=2 DragWithinBounds=3
+		prop enabled QtQml.bool named
+		prop active QtQml.bool named readonly
+		prop parent QtQml.QtObject named pointer readonly
+		prop target QtQml.QtObject named pointer
+		prop margin QtQml.real named
+		prop dragThreshold QtQml.int named
+		prop buttons Qt::MouseButtons was=acceptedButtons
+		prop devices DeviceTypes was=acceptedDevices
+		prop pointerTypes PointerTypes was=acceptedPointerTypes
+		prop modifiers Qt::KeyboardModifiers was=acceptedModifiers
+		prop pressed QtQml.bool named readonly
+		prop tapCount QtQml.int named readonly
+		prop gesturePolicy GesturePolicy
+		prop longPressThreshold QtQml.real named
+		prop timeHeld QtQml.real named readonly
+		signal enabledChanged
+		signal activeChanged
+		signal parentChanged
+		signal targetChanged
+		signal marginChanged
+		signal dragThresholdChanged
+		signal buttonsChanged
+		signal devicesChanged
+		signal pointerTypesChanged
+		signal modifiersChanged
+		signal pressedChanged
+		signal tapCountChanged
+		signal gesturePolicyChanged
+		signal longPressThresholdChanged
+		signal timeHeldChanged
+		signal tapped eventPoint:var button:int
+		signal singleTapped eventPoint:var button:int
+		signal doubleTapped eventPoint:var button:int
+		signal longPressed
+	type Ljos.Ui.Text Text
+		prototype Ljos.Ui.Item named
+		enum HAlignment AlignLeft=1 AlignRight=2 AlignHCenter=4 AlignJustify=8
+		enum VAlignment AlignTop=32 AlignBottom=64 AlignVCenter=128
+		enum TextElideMode ElideLeft=0 ElideRight=1 ElideMiddle=2 ElideNone=3
+		enum WrapMode NoWrap=0 WordWrap=1 WrapAnywhere=3 WrapAtWordBoundaryOrAnywhere=4 Wrap=4
+		enum LineHeightMode ProportionalHeight=0 FixedHeight=1
+		enum TextStyle Normal=0 Outline=1 Raised=2 Sunken=3
+		enum TextFormat PlainText=0 RichText=1 AutoText=2 MarkdownText=3 StyledText=4
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
+		prop text QtQml.string named
+		prop color QtQuick.color named
+		prop font QtQuick.font named
+		prop style TextStyle
+		prop styleColor QtQuick.color named
+		prop align HAlignment reset was=horizontalAlignment
+		prop effectiveHorizontalAlignment HAlignment readonly
+		prop verticalAlignment VAlignment
+		prop wrap WrapMode was=wrapMode
+		prop elide TextElideMode
+		prop maximumLineCount QtQml.int named reset
+		prop lineHeight QtQml.real named
+		prop lineHeightMode LineHeightMode
+		prop contentWidth QtQml.real named readonly
+		prop contentHeight QtQml.real named readonly
+		prop lineCount QtQml.int named readonly
+		prop truncated QtQml.bool named readonly
+		prop format TextFormat was=textFormat
+		prop padding QtQml.real named reset
+		prop leftPadding QtQml.real named reset
+		prop topPadding QtQml.real named reset
+		prop rightPadding QtQml.real named reset
+		prop bottomPadding QtQml.real named reset
+		signal textChanged
+		signal colorChanged
+		signal fontChanged
+		signal styleChanged
+		signal styleColorChanged
+		signal alignChanged
+		signal effectiveHorizontalAlignmentChanged
+		signal verticalAlignmentChanged
+		signal wrapChanged
+		signal elideChanged
+		signal maximumLineCountChanged
+		signal lineHeightChanged
+		signal lineHeightModeChanged
+		signal contentWidthChanged
+		signal contentHeightChanged
+		signal lineCountChanged
+		signal truncatedChanged
+		signal formatChanged
+		signal paddingChanged
+		signal leftPaddingChanged
+		signal topPaddingChanged
+		signal rightPaddingChanged
+		signal bottomPaddingChanged
+		signal contentSizeChanged
+	type Ljos.Ui.Wheel Wheel
+		prototype QtQml.QtObject named
+		prop enabled QtQml.bool named
+		prop active QtQml.bool named readonly
+		prop parent QtQml.QtObject named pointer readonly
+		prop target QtQml.QtObject named pointer
+		prop margin QtQml.real named
+		prop dragThreshold QtQml.int named
+		prop buttons Qt::MouseButtons was=acceptedButtons
+		prop devices DeviceTypes was=acceptedDevices
+		prop pointerTypes PointerTypes was=acceptedPointerTypes
+		prop modifiers Qt::KeyboardModifiers was=acceptedModifiers
+		prop rotation QtQml.real named
+		prop rotationScale QtQml.real named
+		prop orientation Qt::Orientation
+		prop invertible QtQml.bool named
+		prop activeTimeout QtQml.real named
+		prop blocking QtQml.bool named
+		signal enabledChanged
+		signal activeChanged
+		signal parentChanged
+		signal targetChanged
+		signal marginChanged
+		signal dragThresholdChanged
+		signal buttonsChanged
+		signal devicesChanged
+		signal pointerTypesChanged
+		signal modifiersChanged
+		signal rotationChanged
+		signal rotationScaleChanged
+		signal orientationChanged
+		signal invertibleChanged
+		signal activeTimeoutChanged
+		signal blockingChanged
+		signal wheel event:WheelEvent
+	type Ljos.Ui.DragAxis DragAxis
+		is uncreatable
+		prop minimum QtQml.real named
+		prop maximum QtQml.real named
+		prop enabled QtQml.bool named
+		prop activeValue QtQml.real named readonly
+		signal minimumChanged
+		signal maximumChanged
+		signal enabledChanged
+		signal activeValueChanged
+	type Ljos.Ui.Anchors Anchors
+		is uncreatable
+		prop left QtQml.var named reset
+		prop right QtQml.var named reset
+		prop top QtQml.var named reset
+		prop bottom QtQml.var named reset
+		prop horizontalCenter QtQml.var named reset
+		prop verticalCenter QtQml.var named reset
+		prop baseline QtQml.var named reset
+		prop fill QtQml.QtObject named pointer reset
+		prop centerIn QtQml.QtObject named pointer reset
+		prop margins QtQml.real named
+		prop leftMargin QtQml.real named reset
+		prop rightMargin QtQml.real named reset
+		prop topMargin QtQml.real named reset
+		prop bottomMargin QtQml.real named reset
+		prop horizontalCenterOffset QtQml.real named
+		prop verticalCenterOffset QtQml.real named
+		prop baselineOffset QtQml.real named
+		prop alignWhenCentered QtQml.bool named
+		signal leftChanged
+		signal rightChanged
+		signal topChanged
+		signal bottomChanged
+		signal horizontalCenterChanged
+		signal verticalCenterChanged
+		signal baselineChanged
+		signal fillChanged
+		signal centerInChanged
+		signal marginsChanged
+		signal leftMarginChanged
+		signal rightMarginChanged
+		signal topMarginChanged
+		signal bottomMarginChanged
+		signal horizontalCenterOffsetChanged
+		signal verticalCenterOffsetChanged
+		signal baselineOffsetChanged
+		signal alignWhenCenteredChanged
+	type Ljos.Ui.ItemLayer ItemLayer
+		is uncreatable
+		prop enabled QtQml.bool named
+		prop smooth QtQml.bool named
+		prop mipmap QtQml.bool named
+		prop wrapMode QtQml.int named
+		prop textureMirroring QtQml.int named
+		prop samplerName QtQml.string named
+		prop format QtQml.int named
+		prop samples QtQml.int named
+		prop live QtQml.bool named
+		prop effect QtQml.QtObject named pointer
+		prop textureSize QtQml.size named
+		prop sourceRect QtQml.rect named
+		signal enabledChanged
+		signal smoothChanged
+		signal mipmapChanged
+		signal wrapModeChanged
+		signal textureMirroringChanged
+		signal nameChanged
+		signal formatChanged
+		signal samplesChanged
+		signal liveChanged
+		signal effectChanged
+		signal sizeChanged
+		signal sourceRectChanged
+	type Ljos.Ui.RectangleBorder RectangleBorder
+		is uncreatable
+		prop width QtQml.real named
+		prop color QtQuick.color named
+		prop pixelAligned QtQml.bool named
+		signal widthChanged
+		signal colorChanged
+		signal pixelAlignedChanged
+
+module Qt.labs.qmlmodels
+	DelegateChoice QtQml.Models.DelegateChoice
+	DelegateChooser QtQml.Models.DelegateChooser
+	TableModel Qt.labs.qmlmodels.TableModel
+	TableModelColumn Qt.labs.qmlmodels.TableModelColumn
+	TreeModel Qt.labs.qmlmodels.TreeModel
+	type Qt.labs.qmlmodels.TableModel TableModel
+		prototype QtQml.QtObject named
+		default columns
+		prop columns Qt.labs.qmlmodels.TableModelColumn named list pointer readonly
+		prop columnCount QtQml.int named readonly
+		prop rowCount QtQml.int named readonly
+		prop rows QtQml.var named
+		signal columnCountChanged
+		signal rowCountChanged
+		signal rowsChanged
+		method index
+		method data
+		method setData returns:bool
+		method getRow
+		method setRow
+		method appendRow
+		method insertRow
+		method removeRow
+		method moveRow
+		method clear
+	type Qt.labs.qmlmodels.TableModelColumn TableModelColumn
+		prototype QtQml.QtObject named
+		prop display QtQml.var named
+		prop decoration QtQml.var named
+		prop edit QtQml.var named
+		prop toolTip QtQml.var named
+		prop statusTip QtQml.var named
+		prop whatsThis QtQml.var named
+		prop font QtQml.var named
+		prop textAlignment QtQml.var named
+		prop background QtQml.var named
+		prop foreground QtQml.var named
+		prop checkState QtQml.var named
+		prop accessibleText QtQml.var named
+		prop accessibleDescription QtQml.var named
+		prop sizeHint QtQml.var named
+		signal displayChanged
+		signal decorationChanged
+		signal editChanged
+		signal toolTipChanged
+		signal statusTipChanged
+		signal whatsThisChanged
+		signal fontChanged
+		signal textAlignmentChanged
+		signal backgroundChanged
+		signal foregroundChanged
+		signal checkStateChanged
+		signal accessibleTextChanged
+		signal accessibleDescriptionChanged
+		signal sizeHintChanged
+	type Qt.labs.qmlmodels.TreeModel TreeModel
+		prototype QtQml.QtObject named
+		default columns
+		prop columns Qt.labs.qmlmodels.TableModelColumn named list pointer readonly
+		prop columnCount QtQml.int named readonly
+		prop rows QtQml.var named
+		signal columnCountChanged
+		signal rowsChanged
+		method index
+		method rowCount returns:int
+		method hasChildren returns:bool
+		method parent
+		method data
+		method setData returns:bool
+		method getRow
+		method setRow
+		method appendRow
+		method removeRow
+		method clear
+
+module Qt.labs.synchronizer
+	Synchronizer Qt.labs.synchronizer.Synchronizer
+	type Qt.labs.synchronizer.Synchronizer Synchronizer
+		prototype QtQml.QtObject named
+		prop sourceObject QtQml.QtObject named pointer
+		prop sourceProperty QtQml.string named
+		prop targetObject QtQml.QtObject named pointer
+		prop targetProperty QtQml.string named
+		signal sourceObjectChanged
+		signal sourcePropertyChanged
+		signal targetObjectChanged
+		signal targetPropertyChanged
+		signal valueBounced object:QtObject property:string
+		signal valueIgnored object:QtObject property:string
+
+module QtQml
+	import QtQml.Models
+	Component QtQml.Component
+	Connections QtQml.Connections
+	Locale QtQml.Locale
+	Qt QtQml.Qt
+	QtObject QtQml.QtObject
+	Timer QtQml.Timer
+	bool QtQml.bool
+	int QtQml.int
+	point QtQml.point
+	real QtQml.real
+	rect QtQml.rect
+	size QtQml.size
+	string QtQml.string
+	url QtQml.url
+	var QtQml.var
+	type QtQml.var var
+		is value
+	type QtQml.bool bool
+		is value
+	type QtQml.int int
+		is value
+	type QtQml.real real
+		is value
+	type QtQml.string string
+		is value
+	type QtQml.url url
+		is value
+	type QtQml.point point
+		is value
+		prop x QtQml.real named
+		prop y QtQml.real named
+	type QtQml.size size
+		is value
+		prop width QtQml.real named
+		prop height QtQml.real named
+	type QtQml.rect rect
+		is value
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop width QtQml.real named
+		prop height QtQml.real named
+		prop left QtQml.real named readonly
+		prop right QtQml.real named readonly
+		prop top QtQml.real named readonly
+		prop bottom QtQml.real named readonly
+	type QtQml.Qt Qt
+		is singleton
+		enum GlobalColor color0=0 color1=1 black=2 white=3 darkGray=4 gray=5 lightGray=6 red=7 green=8 blue=9 cyan=10 magenta=11 yellow=12 darkRed=13 darkGreen=14 darkBlue=15 darkCyan=16 darkMagenta=17 darkYellow=18 transparent=19
+		enum ColorScheme Unknown=0 Light=1 Dark=2
+		enum ContrastPreference NoPreference=0 HighContrast=1
+		flags MouseButtons=MouseButton NoButton=0 LeftButton=1 RightButton=2 MiddleButton=4 BackButton=8 XButton1=8 ExtraButton1=8 ForwardButton=16 XButton2=16 ExtraButton2=16 TaskButton=32 ExtraButton3=32 ExtraButton4=64 ExtraButton5=128 ExtraButton6=256 ExtraButton7=512 ExtraButton8=1024 ExtraButton9=2048 ExtraButton10=4096 ExtraButton11=8192 ExtraButton12=16384 ExtraButton13=32768 ExtraButton14=65536 ExtraButton15=131072 ExtraButton16=262144 ExtraButton17=524288 ExtraButton18=1048576 ExtraButton19=2097152 ExtraButton20=4194304 ExtraButton21=8388608 ExtraButton22=16777216 ExtraButton23=33554432 ExtraButton24=67108864 AllButtons=134217727 MaxMouseButton=67108864 MouseButtonMask=-1
+		flags Orientations=Orientation Horizontal=1 Vertical=2
+		enum FocusPolicy NoFocus=0 TabFocus=1 ClickFocus=2 StrongFocus=11 WheelFocus=15
+		enum TabFocusBehavior NoTabFocus=0 TabFocusTextControls=1 TabFocusListControls=2 TabFocusAllControls=255
+		enum SortOrder AscendingOrder=0 DescendingOrder=1
+		flags SplitBehavior=SplitBehaviorFlags KeepEmptyParts=0 SkipEmptyParts=1
+		flags Alignment=AlignmentFlag AlignLeft=1 AlignLeading=1 AlignRight=2 AlignTrailing=2 AlignHCenter=4 AlignJustify=8 AlignAbsolute=16 AlignHorizontal_Mask=31 AlignTop=32 AlignBottom=64 AlignVCenter=128 AlignBaseline=256 AlignVertical_Mask=480 AlignCenter=132
+		enum TextFlag TextSingleLine=256 TextDontClip=512 TextExpandTabs=1024 TextShowMnemonic=2048 TextWordWrap=4096 TextWrapAnywhere=8192 TextDontPrint=16384 TextIncludeTrailingSpaces=134217728 TextHideMnemonic=32768 TextJustificationForced=65536 TextForceLeftToRight=131072 TextForceRightToLeft=262144 TextLongestVariant=524288
+		enum TextElideMode ElideLeft=0 ElideRight=1 ElideMiddle=2 ElideNone=3
+		flags WindowFlags=WindowType Widget=0 Window=1 Dialog=3 Sheet=5 Drawer=7 Popup=9 Tool=11 ToolTip=13 SplashScreen=15 Desktop=17 SubWindow=18 ForeignWindow=33 CoverWindow=65 WindowType_Mask=255 MSWindowsFixedSizeDialogHint=256 MSWindowsOwnDC=512 BypassWindowManagerHint=1024 X11BypassWindowManagerHint=1024 FramelessWindowHint=2048 WindowTitleHint=4096 WindowSystemMenuHint=8192 WindowMinimizeButtonHint=16384 WindowMaximizeButtonHint=32768 WindowMinMaxButtonsHint=49152 WindowContextHelpButtonHint=65536 WindowShadeButtonHint=131072 WindowStaysOnTopHint=262144 WindowTransparentForInput=524288 WindowOverridesSystemGestures=1048576 WindowDoesNotAcceptFocus=2097152 MaximizeUsingFullscreenGeometryHint=4194304 ExpandedClientAreaHint=4194304 NoTitleBarBackgroundHint=8388608 CustomizeWindowHint=33554432 WindowStaysOnBottomHint=67108864 WindowCloseButtonHint=134217728 MacWindowToolBarButtonHint=268435456 BypassGraphicsProxyWidget=536870912 NoDropShadowWindowHint=1073741824 WindowFullscreenButtonHint=-2147483648
+		flags WindowStates=WindowState WindowNoState=0 WindowMinimized=1 WindowMaximized=2 WindowFullScreen=4 WindowActive=8
+		enum ApplicationState ApplicationSuspended=0 ApplicationHidden=1 ApplicationInactive=2 ApplicationActive=4
+		flags ScreenOrientations=ScreenOrientation PrimaryOrientation=0 PortraitOrientation=1 LandscapeOrientation=2 InvertedPortraitOrientation=4 InvertedLandscapeOrientation=8
+		flags ImageConversionFlags=ImageConversionFlag ColorMode_Mask=3 AutoColor=0 ColorOnly=3 MonoOnly=2 AlphaDither_Mask=12 ThresholdAlphaDither=0 OrderedAlphaDither=4 DiffuseAlphaDither=8 NoAlpha=12 Dither_Mask=48 DiffuseDither=0 OrderedDither=16 ThresholdDither=32 DitherMode_Mask=192 AutoDither=0 PreferDither=64 AvoidDither=128 NoOpaqueDetection=256 NoFormatConversion=512
+		enum BGMode TransparentMode=0 OpaqueMode=1
+		flags KeyboardModifiers=KeyboardModifier NoModifier=0 ShiftModifier=33554432 ControlModifier=67108864 AltModifier=134217728 MetaModifier=268435456 KeypadModifier=536870912 GroupSwitchModifier=1073741824 KeyboardModifierMask=-33554432
+		flags Modifiers=Modifier META=268435456 SHIFT=33554432 CTRL=67108864 ALT=134217728 MODIFIER_MASK=-33554432
+		enum ArrowType NoArrow=0 UpArrow=1 DownArrow=2 LeftArrow=3 RightArrow=4
+		enum PenStyle NoPen=0 SolidLine=1 DashLine=2 DotLine=3 DashDotLine=4 DashDotDotLine=5 CustomDashLine=6
+		enum PenCapStyle FlatCap=0 SquareCap=16 RoundCap=32 MPenCapStyle=48
+		enum PenJoinStyle MiterJoin=0 BevelJoin=64 RoundJoin=128 SvgMiterJoin=256 MPenJoinStyle=448
+		enum BrushStyle NoBrush=0 SolidPattern=1 Dense1Pattern=2 Dense2Pattern=3 Dense3Pattern=4 Dense4Pattern=5 Dense5Pattern=6 Dense6Pattern=7 Dense7Pattern=8 HorPattern=9 VerPattern=10 CrossPattern=11 BDiagPattern=12 FDiagPattern=13 DiagCrossPattern=14 LinearGradientPattern=15 RadialGradientPattern=16 ConicalGradientPattern=17 TexturePattern=24
+		enum SizeMode AbsoluteSize=0 RelativeSize=1
+		enum CursorShape ArrowCursor=0 UpArrowCursor=1 CrossCursor=2 WaitCursor=3 IBeamCursor=4 SizeVerCursor=5 SizeHorCursor=6 SizeBDiagCursor=7 SizeFDiagCursor=8 SizeAllCursor=9 BlankCursor=10 SplitVCursor=11 SplitHCursor=12 PointingHandCursor=13 ForbiddenCursor=14 WhatsThisCursor=15 BusyCursor=16 OpenHandCursor=17 ClosedHandCursor=18 DragCopyCursor=19 DragMoveCursor=20 DragLinkCursor=21 LastCursor=21 BitmapCursor=24 CustomCursor=25
+		enum TextFormat PlainText=0 RichText=1 AutoText=2 MarkdownText=3
+		enum AspectRatioMode IgnoreAspectRatio=0 KeepAspectRatio=1 KeepAspectRatioByExpanding=2
+		flags DockWidgetAreas=DockWidgetArea LeftDockWidgetArea=1 RightDockWidgetArea=2 TopDockWidgetArea=4 BottomDockWidgetArea=8 DockWidgetArea_Mask=15 AllDockWidgetAreas=15 NoDockWidgetArea=0
+		flags ToolBarAreas=ToolBarArea LeftToolBarArea=1 RightToolBarArea=2 TopToolBarArea=4 BottomToolBarArea=8 ToolBarArea_Mask=15 AllToolBarAreas=15 NoToolBarArea=0
+		enum DateFormat TextDate=0 ISODate=1 RFC2822Date=8 ISODateWithMs=9
+		enum TimeSpec LocalTime=0 UTC=1 OffsetFromUTC=2 TimeZone=3
+		enum DayOfWeek Monday=1 Tuesday=2 Wednesday=3 Thursday=4 Friday=5 Saturday=6 Sunday=7
+		enum ScrollBarPolicy ScrollBarAsNeeded=0 ScrollBarAlwaysOff=1 ScrollBarAlwaysOn=2
+		enum CaseSensitivity CaseInsensitive=0 CaseSensitive=1
+		enum Corner TopLeftCorner=0 TopRightCorner=1 BottomLeftCorner=2 BottomRightCorner=3
+		flags Edges=Edge TopEdge=1 LeftEdge=2 RightEdge=4 BottomEdge=8
+		enum ConnectionType AutoConnection=0 DirectConnection=1 QueuedConnection=2 BlockingQueuedConnection=3 UniqueConnection=128 SingleShotConnection=256
+		enum ShortcutContext WidgetShortcut=0 WindowShortcut=1 ApplicationShortcut=2 WidgetWithChildrenShortcut=3
+		enum FillRule OddEvenFill=0 WindingFill=1
+		enum MaskMode MaskInColor=0 MaskOutColor=1
+		enum ClipOperation NoClip=0 ReplaceClip=1 IntersectClip=2
+		enum ItemSelectionMode ContainsItemShape=0 IntersectsItemShape=1 ContainsItemBoundingRect=2 IntersectsItemBoundingRect=3
+		enum ItemSelectionOperation ReplaceSelection=0 AddToSelection=1
+		enum TransformationMode FastTransformation=0 SmoothTransformation=1
+		enum Axis XAxis=0 YAxis=1 ZAxis=2
+		enum FocusReason MouseFocusReason=0 TabFocusReason=1 BacktabFocusReason=2 ActiveWindowFocusReason=3 PopupFocusReason=4 ShortcutFocusReason=5 MenuBarFocusReason=6 OtherFocusReason=7 NoFocusReason=8
+		enum ContextMenuPolicy NoContextMenu=0 DefaultContextMenu=1 ActionsContextMenu=2 CustomContextMenu=3 PreventContextMenu=4
+		enum ContextMenuTrigger Press=0 Release=1
+		flags InputMethodQueries=InputMethodQuery ImEnabled=1 ImCursorRectangle=2 ImFont=4 ImCursorPosition=8 ImSurroundingText=16 ImCurrentSelection=32 ImMaximumTextLength=64 ImAnchorPosition=128 ImHints=256 ImPreferredLanguage=512 ImAbsolutePosition=1024 ImTextBeforeCursor=2048 ImTextAfterCursor=4096 ImEnterKeyType=8192 ImAnchorRectangle=16384 ImInputItemClipRectangle=32768 ImReadOnly=65536 ImPlatformData=-2147483648 ImQueryInput=16570 ImQueryAll=-1
+		flags InputMethodHints=InputMethodHint ImhNone=0 ImhHiddenText=1 ImhSensitiveData=2 ImhNoAutoUppercase=4 ImhPreferNumbers=8 ImhPreferUppercase=16 ImhPreferLowercase=32 ImhNoPredictiveText=64 ImhDate=128 ImhTime=256 ImhPreferLatin=512 ImhMultiLine=1024 ImhNoEditMenu=2048 ImhNoTextHandles=4096 ImhDigitsOnly=65536 ImhFormattedNumbersOnly=131072 ImhUppercaseOnly=262144 ImhLowercaseOnly=524288 ImhDialableCharactersOnly=1048576 ImhEmailCharactersOnly=2097152 ImhUrlCharactersOnly=4194304 ImhLatinOnly=8388608 ImhExclusiveInputMask=-65536
+		enum EnterKeyType EnterKeyDefault=0 EnterKeyReturn=1 EnterKeyDone=2 EnterKeyGo=3 EnterKeySend=4 EnterKeySearch=5 EnterKeyNext=6 EnterKeyPrevious=7
+		enum ToolButtonStyle ToolButtonIconOnly=0 ToolButtonTextOnly=1 ToolButtonTextBesideIcon=2 ToolButtonTextUnderIcon=3 ToolButtonFollowStyle=4
+		enum LayoutDirection LeftToRight=0 RightToLeft=1 LayoutDirectionAuto=2
+		flags DropActions=DropAction CopyAction=1 MoveAction=2 LinkAction=4 ActionMask=255 TargetMoveAction=32770 IgnoreAction=0
+		enum CheckState Unchecked=0 PartiallyChecked=1 Checked=2
+		enum ItemDataRole DisplayRole=0 DecorationRole=1 EditRole=2 ToolTipRole=3 StatusTipRole=4 WhatsThisRole=5 FontRole=6 TextAlignmentRole=7 BackgroundRole=8 ForegroundRole=9 CheckStateRole=10 AccessibleTextRole=11 AccessibleDescriptionRole=12 SizeHintRole=13 InitialSortOrderRole=14 DisplayPropertyRole=27 DecorationPropertyRole=28 ToolTipPropertyRole=29 StatusTipPropertyRole=30 WhatsThisPropertyRole=31 RangeModelDataRole=40 RangeModelAdapterRole=41 UserRole=256 StandardItemFlagsRole=255 FileInfoRole=252 RemoteObjectsCacheRole=255
+		flags ItemFlags=ItemFlag NoItemFlags=0 ItemIsSelectable=1 ItemIsEditable=2 ItemIsDragEnabled=4 ItemIsDropEnabled=8 ItemIsUserCheckable=16 ItemIsEnabled=32 ItemIsAutoTristate=64 ItemNeverHasChildren=128 ItemIsUserTristate=256
+		flags MatchFlags=MatchFlag MatchExactly=0 MatchContains=1 MatchStartsWith=2 MatchEndsWith=3 MatchRegularExpression=4 MatchWildcard=5 MatchFixedString=8 MatchTypeMask=15 MatchCaseSensitive=16 MatchWrap=32 MatchRecursive=64
+		enum WindowModality NonModal=0 WindowModal=1 ApplicationModal=2
+		flags TextInteractionFlags=TextInteractionFlag NoTextInteraction=0 TextSelectableByMouse=1 TextSelectableByKeyboard=2 LinksAccessibleByMouse=4 LinksAccessibleByKeyboard=8 TextEditable=16 TextEditorInteraction=19 TextBrowserInteraction=13
+		enum SizeHint MinimumSize=0 PreferredSize=1 MaximumSize=2 MinimumDescent=3 NSizeHints=4
+		flags TouchPointStates=TouchPointState TouchPointUnknownState=0 TouchPointPressed=1 TouchPointMoved=2 TouchPointStationary=4 TouchPointReleased=8
+		enum GestureState NoGesture=0 GestureStarted=1 GestureUpdated=2 GestureFinished=3 GestureCanceled=4
+		enum GestureType TapGesture=1 TapAndHoldGesture=2 PanGesture=3 PinchGesture=4 SwipeGesture=5 CustomGesture=256 LastGestureType=-1
+		enum NativeGestureType BeginNativeGesture=0 EndNativeGesture=1 PanNativeGesture=2 ZoomNativeGesture=3 SmartZoomNativeGesture=4 RotateNativeGesture=5 SwipeNativeGesture=6
+		enum CursorMoveStyle LogicalMoveStyle=0 VisualMoveStyle=1
+		enum TimerType PreciseTimer=0 CoarseTimer=1 VeryCoarseTimer=2
+		enum TimerId Invalid=0
+		enum ScrollPhase NoScrollPhase=0 ScrollBegin=1 ScrollUpdate=2 ScrollEnd=3 ScrollMomentum=4
+		enum MouseEventSource MouseEventNotSynthesized=0 MouseEventSynthesizedBySystem=1 MouseEventSynthesizedByQt=2 MouseEventSynthesizedByApplication=3
+		flags MouseEventFlags=MouseEventFlag NoMouseEventFlag=0 MouseEventCreatedDoubleClick=1 MouseEventFlagMask=255
+		enum ChecksumType ChecksumIso3309=0 ChecksumItuV41=1
+		enum HighDpiScaleFactorRoundingPolicy Unset=0 Round=1 Ceil=2 Floor=3 RoundPreferFloor=4 PassThrough=5
+		enum PermissionStatus Undetermined=0 Granted=1 Denied=2
+		enum _ Asynchronous=0 Synchronous=1 Key_Escape=16777216 Key_Tab=16777217 Key_Backtab=16777218 Key_Backspace=16777219 Key_Return=16777220 Key_Enter=16777221 Key_Insert=16777222 Key_Delete=16777223 Key_Pause=16777224 Key_Print=16777225 Key_SysReq=16777226 Key_Clear=16777227 Key_Home=16777232 Key_End=16777233 Key_Left=16777234 Key_Up=16777235 Key_Right=16777236 Key_Down=16777237 Key_PageUp=16777238 Key_PageDown=16777239 Key_Shift=16777248 Key_Control=16777249 Key_Meta=16777250 Key_Alt=16777251 Key_AltGr=16781571 Key_CapsLock=16777252 Key_NumLock=16777253 Key_ScrollLock=16777254 Key_F1=16777264 Key_F2=16777265 Key_F3=16777266 Key_F4=16777267 Key_F5=16777268 Key_F6=16777269 Key_F7=16777270 Key_F8=16777271 Key_F9=16777272 Key_F10=16777273 Key_F11=16777274 Key_F12=16777275 Key_F13=16777276 Key_F14=16777277 Key_F15=16777278 Key_F16=16777279 Key_F17=16777280 Key_F18=16777281 Key_F19=16777282 Key_F20=16777283 Key_F21=16777284 Key_F22=16777285 Key_F23=16777286 Key_F24=16777287 Key_F25=16777288 Key_F26=16777289 Key_F27=16777290 Key_F28=16777291 Key_F29=16777292 Key_F30=16777293 Key_F31=16777294 Key_F32=16777295 Key_F33=16777296 Key_F34=16777297 Key_F35=16777298 Key_Super_L=16777299 Key_Super_R=16777300 Key_Menu=16777301 Key_Hyper_L=16777302 Key_Hyper_R=16777303 Key_Help=16777304 Key_Direction_L=16777305 Key_Direction_R=16777312 Key_Space=32 Key_Any=32 Key_Exclam=33 Key_QuoteDbl=34 Key_NumberSign=35 Key_Dollar=36 Key_Percent=37 Key_Ampersand=38 Key_Apostrophe=39 Key_ParenLeft=40 Key_ParenRight=41 Key_Asterisk=42 Key_Plus=43 Key_Comma=44 Key_Minus=45 Key_Period=46 Key_Slash=47 Key_0=48 Key_1=49 Key_2=50 Key_3=51 Key_4=52 Key_5=53 Key_6=54 Key_7=55 Key_8=56 Key_9=57 Key_Colon=58 Key_Semicolon=59 Key_Less=60 Key_Equal=61 Key_Greater=62 Key_Question=63 Key_At=64 Key_A=65 Key_B=66 Key_C=67 Key_D=68 Key_E=69 Key_F=70 Key_G=71 Key_H=72 Key_I=73 Key_J=74 Key_K=75 Key_L=76 Key_M=77 Key_N=78 Key_O=79 Key_P=80 Key_Q=81 Key_R=82 Key_S=83 Key_T=84 Key_U=85 Key_V=86 Key_W=87 Key_X=88 Key_Y=89 Key_Z=90 Key_BracketLeft=91 Key_Backslash=92 Key_BracketRight=93 Key_AsciiCircum=94 Key_Underscore=95 Key_QuoteLeft=96 Key_BraceLeft=123 Key_Bar=124 Key_BraceRight=125 Key_AsciiTilde=126 Key_nobreakspace=160 Key_exclamdown=161 Key_cent=162 Key_sterling=163 Key_currency=164 Key_yen=165 Key_brokenbar=166 Key_section=167 Key_diaeresis=168 Key_copyright=169 Key_ordfeminine=170 Key_guillemotleft=171 Key_notsign=172 Key_hyphen=173 Key_registered=174 Key_macron=175 Key_degree=176 Key_plusminus=177 Key_twosuperior=178 Key_threesuperior=179 Key_acute=180 Key_mu=181 Key_micro=181 Key_paragraph=182 Key_periodcentered=183 Key_cedilla=184 Key_onesuperior=185 Key_masculine=186 Key_guillemotright=187 Key_onequarter=188 Key_onehalf=189 Key_threequarters=190 Key_questiondown=191 Key_Agrave=192 Key_Aacute=193 Key_Acircumflex=194 Key_Atilde=195 Key_Adiaeresis=196 Key_Aring=197 Key_AE=198 Key_Ccedilla=199 Key_Egrave=200 Key_Eacute=201 Key_Ecircumflex=202 Key_Ediaeresis=203 Key_Igrave=204 Key_Iacute=205 Key_Icircumflex=206 Key_Idiaeresis=207 Key_ETH=208 Key_Ntilde=209 Key_Ograve=210 Key_Oacute=211 Key_Ocircumflex=212 Key_Otilde=213 Key_Odiaeresis=214 Key_multiply=215 Key_Ooblique=216 Key_Ugrave=217 Key_Uacute=218 Key_Ucircumflex=219 Key_Udiaeresis=220 Key_Yacute=221 Key_THORN=222 Key_ssharp=223 Key_division=247 Key_ydiaeresis=255 Key_Multi_key=16781600 Key_Codeinput=16781623 Key_SingleCandidate=16781628 Key_MultipleCandidate=16781629 Key_PreviousCandidate=16781630 Key_Mode_switch=16781694 Key_Kanji=16781601 Key_Muhenkan=16781602 Key_Henkan=16781603 Key_Romaji=16781604 Key_Hiragana=16781605 Key_Katakana=16781606 Key_Hiragana_Katakana=16781607 Key_Zenkaku=16781608 Key_Hankaku=16781609 Key_Zenkaku_Hankaku=16781610 Key_Touroku=16781611 Key_Massyo=16781612 Key_Kana_Lock=16781613 Key_Kana_Shift=16781614 Key_Eisu_Shift=16781615 Key_Eisu_toggle=16781616 Key_Hangul=16781617 Key_Hangul_Start=16781618 Key_Hangul_End=16781619 Key_Hangul_Hanja=16781620 Key_Hangul_Jamo=16781621 Key_Hangul_Romaja=16781622 Key_Hangul_Jeonja=16781624 Key_Hangul_Banja=16781625 Key_Hangul_PreHanja=16781626 Key_Hangul_PostHanja=16781627 Key_Hangul_Special=16781631 Key_Dead_Grave=16781904 Key_Dead_Acute=16781905 Key_Dead_Circumflex=16781906 Key_Dead_Tilde=16781907 Key_Dead_Macron=16781908 Key_Dead_Breve=16781909 Key_Dead_Abovedot=16781910 Key_Dead_Diaeresis=16781911 Key_Dead_Abovering=16781912 Key_Dead_Doubleacute=16781913 Key_Dead_Caron=16781914 Key_Dead_Cedilla=16781915 Key_Dead_Ogonek=16781916 Key_Dead_Iota=16781917 Key_Dead_Voiced_Sound=16781918 Key_Dead_Semivoiced_Sound=16781919 Key_Dead_Belowdot=16781920 Key_Dead_Hook=16781921 Key_Dead_Horn=16781922 Key_Back=16777313 Key_Forward=16777314 Key_Stop=16777315 Key_Refresh=16777316 Key_VolumeDown=16777328 Key_VolumeMute=16777329 Key_VolumeUp=16777330 Key_BassBoost=16777331 Key_BassUp=16777332 Key_BassDown=16777333 Key_TrebleUp=16777334 Key_TrebleDown=16777335 Key_MediaPlay=16777344 Key_MediaStop=16777345 Key_MediaPrevious=16777346 Key_MediaNext=16777347 Key_MediaRecord=16777348 Key_MediaPause=16777349 Key_MediaTogglePlayPause=16777350 Key_HomePage=16777360 Key_Favorites=16777361 Key_Search=16777362 Key_Standby=16777363 Key_OpenUrl=16777364 Key_LaunchMail=16777376 Key_LaunchMedia=16777377 Key_Launch0=16777378 Key_Launch1=16777379 Key_Launch2=16777380 Key_Launch3=16777381 Key_Launch4=16777382 Key_Launch5=16777383 Key_Launch6=16777384 Key_Launch7=16777385 Key_Launch8=16777386 Key_Launch9=16777387 Key_LaunchA=16777388 Key_LaunchB=16777389 Key_LaunchC=16777390 Key_LaunchD=16777391 Key_LaunchE=16777392 Key_LaunchF=16777393 Key_LaunchG=16777486 Key_LaunchH=16777487 Key_MonBrightnessUp=16777394 Key_MonBrightnessDown=16777395 Key_KeyboardLightOnOff=16777396 Key_KeyboardBrightnessUp=16777397 Key_KeyboardBrightnessDown=16777398 Key_PowerOff=16777399 Key_WakeUp=16777400 Key_Eject=16777401 Key_ScreenSaver=16777402 Key_WWW=16777403 Key_Memo=16777404 Key_LightBulb=16777405 Key_Shop=16777406 Key_History=16777407 Key_AddFavorite=16777408 Key_HotLinks=16777409 Key_BrightnessAdjust=16777410 Key_Finance=16777411 Key_Community=16777412 Key_AudioRewind=16777413 Key_BackForward=16777414 Key_ApplicationLeft=16777415 Key_ApplicationRight=16777416 Key_Book=16777417 Key_CD=16777418 Key_Calculator=16777419 Key_ToDoList=16777420 Key_ClearGrab=16777421 Key_Close=16777422 Key_Copy=16777423 Key_Cut=16777424 Key_Display=16777425 Key_DOS=16777426 Key_Documents=16777427 Key_Excel=16777428 Key_Explorer=16777429 Key_Game=16777430 Key_Go=16777431 Key_iTouch=16777432 Key_LogOff=16777433 Key_Market=16777434 Key_Meeting=16777435 Key_MenuKB=16777436 Key_MenuPB=16777437 Key_MySites=16777438 Key_News=16777439 Key_OfficeHome=16777440 Key_Option=16777441 Key_Paste=16777442 Key_Phone=16777443 Key_Calendar=16777444 Key_Reply=16777445 Key_Reload=16777446 Key_RotateWindows=16777447 Key_RotationPB=16777448 Key_RotationKB=16777449 Key_Save=16777450 Key_Send=16777451 Key_Spell=16777452 Key_SplitScreen=16777453 Key_Support=16777454 Key_TaskPane=16777455 Key_Terminal=16777456 Key_Tools=16777457 Key_Travel=16777458 Key_Video=16777459 Key_Word=16777460 Key_Xfer=16777461 Key_ZoomIn=16777462 Key_ZoomOut=16777463 Key_Away=16777464 Key_Messenger=16777465 Key_WebCam=16777466 Key_MailForward=16777467 Key_Pictures=16777468 Key_Music=16777469 Key_Battery=16777470 Key_Bluetooth=16777471 Key_WLAN=16777472 Key_UWB=16777473 Key_AudioForward=16777474 Key_AudioRepeat=16777475 Key_AudioRandomPlay=16777476 Key_Subtitle=16777477 Key_AudioCycleTrack=16777478 Key_Time=16777479 Key_Hibernate=16777480 Key_View=16777481 Key_TopMenu=16777482 Key_PowerDown=16777483 Key_Suspend=16777484 Key_ContrastAdjust=16777485 Key_TouchpadToggle=16777488 Key_TouchpadOn=16777489 Key_TouchpadOff=16777490 Key_MicMute=16777491 Key_Red=16777492 Key_Green=16777493 Key_Yellow=16777494 Key_Blue=16777495 Key_ChannelUp=16777496 Key_ChannelDown=16777497 Key_Guide=16777498 Key_Info=16777499 Key_Settings=16777500 Key_MicVolumeUp=16777501 Key_MicVolumeDown=16777502 Key_New=16777504 Key_Open=16777505 Key_Find=16777506 Key_Undo=16777507 Key_Redo=16777508 Key_MediaLast=16842751 Key_unknown=33554431 Key_Call=17825796 Key_Camera=17825824 Key_CameraFocus=17825825 Key_Context1=17825792 Key_Context2=17825793 Key_Context3=17825794 Key_Context4=17825795 Key_Flip=17825798 Key_Hangup=17825797 Key_No=16842754 Key_Select=16842752 Key_Yes=16842753 Key_ToggleCallHangup=17825799 Key_VoiceDial=17825800 Key_LastNumberRedial=17825801 Key_Execute=16908291 Key_Printer=16908290 Key_Play=16908293 Key_Sleep=16908292 Key_Zoom=16908294 Key_Exit=16908298 Key_Cancel=16908289
+	type QtQml.Component Component
+		prototype QtQml.QtObject named
+		attached QtQml.ComponentAttached
+		enum Status Null=0 Ready=1 Loading=2 Error=3
+		enum CompilationMode PreferSynchronous=0 Asynchronous=1
+		prop status Status readonly
+		prop url QtQml.url named readonly
+		prop progress QtQml.real named readonly
+		signal statusChanged
+		signal progressChanged
+		method createObject
+		method incubateObject
+		method errorString returns:string
+	type QtQml.Connections Connections
+		prototype QtQml.QtObject named
+		is parser
+		prop target QtQml.QtObject named pointer
+		prop enabled QtQml.bool named
+		prop ignoreUnknownSignals QtQml.bool named
+		signal targetChanged
+		signal enabledChanged
+		signal ignoreUnknownSignalsChanged
+	type QtQml.Instantiator Instantiator
+		prototype QtQml.QtObject named
+		default delegate
+		prop model QtQml.var named
+		prop delegate QtQml.Component named pointer
+		prop active QtQml.bool named
+		prop asynchronous QtQml.bool named
+		prop count QtQml.int named readonly
+		prop object QtQml.QtObject named pointer readonly
+		signal modelChanged
+		signal delegateChanged
+		signal activeChanged
+		signal asynchronousChanged
+		signal countChanged
+		signal objectChanged
+		signal objectAdded index:int object:QtObject
+		signal objectRemoved index:int object:QtObject
+		method objectAt
+	type QtQml.Locale Locale
+		is uncreatable
+		enum FormatType LongFormat=0 ShortFormat=1 NarrowFormat=2
+		enum Format Long=0 Short=1 Narrow=2
+		enum DayOfWeek Sunday=0 Monday=1 Tuesday=2 Wednesday=3 Thursday=4 Friday=5 Saturday=6
+		enum MeasurementSystem MetricSystem=0 ImperialUSSystem=1 ImperialUKSystem=2 ImperialSystem=1
+		enum CurrencySymbolFormat CurrencyIsoCode=0 CurrencySymbol=1 CurrencyDisplayName=2
+		enum DataSizeFormat DataSizeIecFormat=0 DataSizeBase1000=1 DataSizeSIQuantifiers=2 DataSizeTraditionalFormat=2 DataSizeSIFormat=3
+		enum NumberOption DefaultNumberOptions=0 OmitGroupSeparator=1 RejectGroupSeparator=2 OmitLeadingZeroInExponent=4 RejectLeadingZeroInExponent=8 IncludeTrailingZeroesAfterDot=16 RejectTrailingZeroesAfterDot=32
+	type QtQml.QtObject QtObject
+		prop objectName QtQml.string named
+		signal objectNameChanged
+	type QtQml.Timer Timer
+		prototype QtQml.QtObject named
+		prop interval QtQml.int named
+		prop running QtQml.bool named
+		prop repeat QtQml.bool named
+		prop triggeredOnStart QtQml.bool named
+		prop parent QtQml.QtObject named pointer readonly
+		signal intervalChanged
+		signal runningChanged
+		signal repeatChanged
+		signal triggeredOnStartChanged
+		signal parentChanged
+		signal triggered
+		method start
+		method stop
+		method restart
+	type QtQml.ComponentAttached ComponentAttached
+		prototype QtQml.QtObject named
+		is uncreatable
+		signal completed
+		signal destruction
+		signal reloaded
+
+module QtQml.Models
+	DelegateChoice QtQml.Models.DelegateChoice
+	DelegateChooser QtQml.Models.DelegateChooser
+	FilterBase QtQml.Models.FilterBase
+	Instantiator QtQml.Instantiator
+	ItemSelectionModel QtQml.Models.ItemSelectionModel
+	ListElement QtQml.Models.ListElement
+	ListModel QtQml.Models.ListModel
+	RoleFilter QtQml.Models.RoleFilter
+	RoleSorter QtQml.Models.RoleSorter
+	SortFilterProxyModel QtQml.Models.SortFilterProxyModel
+	SorterBase QtQml.Models.SorterBase
+	StringSorter QtQml.Models.StringSorter
+	ValueFilter QtQml.Models.ValueFilter
+	type QtQml.Models.DelegateChoice DelegateChoice
+		prototype QtQml.QtObject named
+		default delegate
+		prop roleValue QtQml.var named
+		prop row QtQml.int named
+		prop index QtQml.int named
+		prop column QtQml.int named
+		prop delegate QtQml.Component named pointer
+		signal roleValueChanged
+		signal rowChanged
+		signal indexChanged
+		signal columnChanged
+		signal delegateChanged
+		signal changed
+	type QtQml.Models.DelegateChooser DelegateChooser
+		prototype QtQml.Component named
+		default choices
+		prop role QtQml.string named
+		prop choices QtQml.Models.DelegateChoice named list pointer readonly
+		signal roleChanged
+	type QtQml.Models.FilterBase FilterBase
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop enabled QtQml.bool named
+		prop inverted QtQml.bool named
+		prop column QtQml.int named
+		signal enabledChanged
+		signal invertedChanged
+		signal columnChanged
+		signal invalidateModel
+		signal invalidateCache filter:QtObject
+		method invalidate
+	type QtQml.Models.ItemSelectionModel ItemSelectionModel
+		prototype QtQml.QtObject named
+		enum SelectionFlag NoUpdate=0 Clear=1 Select=2 Deselect=4 Toggle=8 Current=16 Rows=32 Columns=64 SelectCurrent=18 ToggleCurrent=24 ClearAndSelect=3
+		enum SelectionFlags NoUpdate=0 Clear=1 Select=2 Deselect=4 Toggle=8 Current=16 Rows=32 Columns=64 SelectCurrent=18 ToggleCurrent=24 ClearAndSelect=3
+		prop model QtQml.var named
+		prop hasSelection QtQml.bool named readonly
+		prop currentIndex QtQml.var named readonly
+		prop selectedIndexes QtQml.var named list readonly
+		prop selection QtQml.var named list readonly
+		signal modelChanged
+		signal hasSelectionChanged
+		signal currentIndexChanged
+		signal selectedIndexesChanged
+		signal selectionChanged selected:var deselected:var
+		signal currentChanged current:var previous:var
+		signal currentRowChanged current:var previous:var
+		signal currentColumnChanged current:var previous:var
+		method select
+		method setCurrentIndex
+		method clear
+		method reset
+		method clearSelection
+		method clearCurrentIndex
+		method isSelected returns:bool
+		method isRowSelected returns:bool
+		method isColumnSelected returns:bool
+		method rowIntersectsSelection returns:bool
+		method columnIntersectsSelection returns:bool
+		method selectedRows
+		method selectedColumns
+	type QtQml.Models.ListElement ListElement
+		prototype QtQml.QtObject named
+		is parser
+	type QtQml.Models.ListModel ListModel
+		prototype QtQml.QtObject named
+		prop count QtQml.int named readonly
+		prop dynamicRoles QtQml.bool named
+		signal countChanged
+		signal dynamicRolesChanged
+		signal dataChanged topLeft:var bottomRight:var roles:var
+		signal headerDataChanged orientation:int first:int last:int
+		signal layoutAboutToBeChanged parents:var hint:int
+		signal layoutChanged parents:var hint:int
+		signal modelAboutToBeReset
+		signal modelReset
+		signal rowsAboutToBeInserted parent:var first:int last:int
+		signal rowsInserted parent:var first:int last:int
+		signal rowsAboutToBeRemoved parent:var first:int last:int
+		signal rowsRemoved parent:var first:int last:int
+		signal rowsAboutToBeMoved sourceParent:var sourceStart:int sourceEnd:int destinationParent:var destinationRow:int
+		signal rowsMoved sourceParent:var sourceStart:int sourceEnd:int destinationParent:var destinationRow:int
+		signal columnsAboutToBeInserted parent:var first:int last:int
+		signal columnsInserted parent:var first:int last:int
+		signal columnsAboutToBeRemoved parent:var first:int last:int
+		signal columnsRemoved parent:var first:int last:int
+		signal columnsAboutToBeMoved sourceParent:var sourceStart:int sourceEnd:int destinationParent:var destinationColumn:int
+		signal columnsMoved sourceParent:var sourceStart:int sourceEnd:int destinationParent:var destinationColumn:int
+		method index
+		method hasIndex returns:bool
+		method parent
+		method sibling
+		method rowCount returns:int
+		method columnCount returns:int
+		method hasChildren returns:bool
+		method data
+		method setData returns:bool
+		method flags returns:int
+		method match
+		method get
+		method append
+		method insert
+		method remove
+		method move
+		method set
+		method setProperty
+		method clear
+	type QtQml.Models.RoleFilter RoleFilter
+		prototype QtQml.Models.FilterBase named
+		is uncreatable
+		prop roleName QtQml.string named
+		signal roleNameChanged
+	type QtQml.Models.RoleSorter RoleSorter
+		prototype QtQml.Models.SorterBase named
+		prop roleName QtQml.string named
+		signal roleNameChanged
+	type QtQml.Models.SortFilterProxyModel SortFilterProxyModel
+		prototype QtQml.QtObject named
+		prop model QtQml.var named
+		prop sourceModel QtQml.var named
+		prop filters QtQml.Models.FilterBase named list pointer readonly
+		prop sorters QtQml.Models.SorterBase named list pointer readonly
+		prop dynamicSortFilter QtQml.bool named
+		prop recursiveFiltering QtQml.bool named
+		prop autoAcceptChildRows QtQml.bool named
+		signal modelChanged
+		signal sourceModelChanged
+		signal filtersChanged
+		signal sortersChanged
+		signal dynamicSortFilterChanged
+		signal recursiveFilteringChanged
+		signal autoAcceptChildRowsChanged
+		signal primarySorterChanged
+		method invalidate
+		method invalidateSorter
+		method setPrimarySorter
+		method mapToSource
+		method mapFromSource
+		method index
+		method hasIndex returns:bool
+		method parent
+		method sibling
+		method rowCount returns:int
+		method columnCount returns:int
+		method hasChildren returns:bool
+		method data
+		method setData returns:bool
+		method flags returns:int
+		method match
+	type QtQml.Models.SorterBase SorterBase
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop enabled QtQml.bool named
+		prop sortOrder Qt::SortOrder
+		prop priority QtQml.int named
+		prop column QtQml.int named
+		signal enabledChanged
+		signal sortOrderChanged
+		signal priorityChanged
+		signal columnChanged
+		signal invalidateModel
+		signal invalidateCache filter:QtObject
+		method invalidate
+	type QtQml.Models.StringSorter StringSorter
+		prototype QtQml.Models.RoleSorter named
+		prop caseSensitivity Qt::CaseSensitivity
+		prop ignorePunctuation QtQml.bool named
+		prop locale QtQml.var named
+		prop numericMode QtQml.bool named
+		signal caseSensitivityChanged
+		signal ignorePunctuationChanged
+		signal localeChanged
+		signal numericModeChanged
+	type QtQml.Models.ValueFilter ValueFilter
+		prototype QtQml.Models.RoleFilter named
+		prop value QtQml.var named reset
+		signal valueChanged
+
+module QtQuick
+	import QtQml
+	Accessible QtQuick.Accessible
+	Animation QtQuick.Animation
+	Behavior QtQuick.Behavior
+	ColorAnimation QtQuick.ColorAnimation
+	Column Ljos.Layout.Column
+	DragHandler QtQuick.DragHandler
+	Easing QtQuick.Easing
+	Flow Ljos.Layout.Flow
+	Font QtQuick.Font
+	Gradient QtQuick.Gradient
+	GradientStop QtQuick.GradientStop
+	Grid Ljos.Layout.Grid
+	Item Ljos.Ui.Item
+	KeyEvent QtQuick.KeyEvent
+	Keys QtQuick.Keys
+	NumberAnimation QtQuick.NumberAnimation
+	ParallelAnimation QtQuick.ParallelAnimation
+	Path QtQuick.Path
+	PathAngleArc QtQuick.PathAngleArc
+	PathArc QtQuick.PathArc
+	PathCubic QtQuick.PathCubic
+	PathCurve QtQuick.PathCurve
+	PathLine QtQuick.PathLine
+	PathMove QtQuick.PathMove
+	PathMultiline QtQuick.PathMultiline
+	PathPolyline QtQuick.PathPolyline
+	PathQuad QtQuick.PathQuad
+	PathRectangle QtQuick.PathRectangle
+	PathSvg QtQuick.PathSvg
+	PauseAnimation QtQuick.PauseAnimation
+	Positioner QtQuick.Positioner
+	PropertyAnimation QtQuick.PropertyAnimation
+	Rectangle QtQuick.Rectangle
+	Repeater QtQuick.Repeater
+	Row Ljos.Layout.Row
+	SequentialAnimation QtQuick.SequentialAnimation
+	TapHandler QtQuick.TapHandler
+	Text QtQuick.Text
+	Transition QtQuick.Transition
+	ViewTransition QtQuick.ViewTransition
+	WheelEvent QtQuick.WheelEvent
+	WheelHandler QtQuick.WheelHandler
+	color QtQuick.color
+	font QtQuick.font
+	quaternion QtQuick.quaternion
+	vector2d QtQuick.vector2d
+	vector3d QtQuick.vector3d
+	vector4d QtQuick.vector4d
+	type QtQuick.color color
+		is value
+		prop r QtQml.real named
+		prop g QtQml.real named
+		prop b QtQml.real named
+		prop a QtQml.real named
+		prop hsvHue QtQml.real named
+		prop hsvSaturation QtQml.real named
+		prop hsvValue QtQml.real named
+		prop hslHue QtQml.real named
+		prop hslSaturation QtQml.real named
+		prop hslLightness QtQml.real named
+		prop valid QtQml.bool named readonly
+	type QtQuick.font font
+		is value
+		prop family QtQml.string named
+		prop families QtQml.var named
+		prop pointSize QtQml.real named
+		prop pixelSize QtQml.int named
+		prop size QtQml.int named
+		prop weight QtQml.int named
+		prop bold QtQml.bool named
+		prop italic QtQml.bool named
+		prop underline QtQml.bool named
+		prop strikeout QtQml.bool named
+		prop letterSpacing QtQml.real named
+		prop wordSpacing QtQml.real named
+		prop capitalization Font::Capitalization
+		prop hintingPreference Font::HintingPreference
+		prop scaleWithSystem QtQml.bool named
+		prop styleName QtQml.string named
+		prop overline QtQml.bool named
+		prop kerning QtQml.bool named
+		prop preferShaping QtQml.bool named
+		prop contextFontMerging QtQml.bool named
+		prop preferTypoLineMetrics QtQml.bool named
+		prop features QtQml.var named
+		prop variableAxes QtQml.var named
+	type QtQuick.vector2d vector2d
+		is value
+		prop x QtQml.real named
+		prop y QtQml.real named
+	type QtQuick.vector3d vector3d
+		is value
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop z QtQml.real named
+	type QtQuick.vector4d vector4d
+		is value
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop z QtQml.real named
+		prop w QtQml.real named
+	type QtQuick.quaternion quaternion
+		is value
+		prop scalar QtQml.real named
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop z QtQml.real named
+	type QtQuick.Accessible Accessible
+		attached QtQuick.AccessibleAttached
+		is uncreatable
+		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 PushButton=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 Banner=61441 Main=61442 Navigation=61443 ContentInfo=61444 Search=61445 UserRole=65535
+		enum AnnouncementPoliteness Polite=0 Assertive=1
+	type QtQuick.Animation Animation
+		prototype QtQml.QtObject named
+		is uncreatable
+		enum Loops Infinite=-2
+		prop running QtQml.bool named
+		prop paused QtQml.bool named
+		prop loops QtQml.int named
+		prop alwaysRunToEnd QtQml.bool named
+		signal runningChanged
+		signal pausedChanged
+		signal loopsChanged
+		signal alwaysRunToEndChanged
+		signal started
+		signal stopped
+		signal finished
+		method start
+		method stop
+		method pause
+		method resume
+		method restart
+		method complete
+	type QtQuick.Behavior Behavior
+		prototype QtQml.QtObject named
+		default animation
+		prop enabled QtQml.bool named
+		prop animation QtQml.QtObject named pointer
+		prop targetValue QtQml.var named readonly
+		prop targetProperty QtQuick.BehaviorTarget pointer readonly
+		signal enabledChanged
+		signal animationChanged
+		signal targetValueChanged
+	type QtQuick.ColorAnimation ColorAnimation
+		prototype QtQuick.PropertyAnimation named
+	type QtQuick.DragHandler DragHandler
+		prototype QtQuick.PointerHandler
+		enum SnapMode NoSnap=0 SnapAuto=1 SnapIfPressedOutsideTarget=2 SnapAlways=3
+		prop xAxis QtQuick.DragAxis pointer readonly
+		prop yAxis QtQuick.DragAxis pointer readonly
+		prop translation QtQuick.vector2d named readonly
+		prop activeTranslation QtQuick.vector2d named readonly
+		prop persistentTranslation QtQuick.vector2d named
+		prop snapMode SnapMode
+		signal persistentTranslationChanged
+		signal snapModeChanged
+		signal translationChanged delta:vector2d
+		signal activeTranslationChanged
+	type QtQuick.Easing Easing
+		prototype QtQml.QtObject named
+		is uncreatable
+		enum Type Linear=0 InQuad=1 OutQuad=2 InOutQuad=3 OutInQuad=4 InCubic=5 OutCubic=6 InOutCubic=7 OutInCubic=8 InQuart=9 OutQuart=10 InOutQuart=11 OutInQuart=12 InQuint=13 OutQuint=14 InOutQuint=15 OutInQuint=16 InSine=17 OutSine=18 InOutSine=19 OutInSine=20 InExpo=21 OutExpo=22 InOutExpo=23 OutInExpo=24 InCirc=25 OutCirc=26 InOutCirc=27 OutInCirc=28 InElastic=29 OutElastic=30 InOutElastic=31 OutInElastic=32 InBack=33 OutBack=34 InOutBack=35 OutInBack=36 InBounce=37 OutBounce=38 InOutBounce=39 OutInBounce=40 InCurve=41 OutCurve=42 SineCurve=43 CosineCurve=44 BezierSpline=45
+	type QtQuick.Font Font
+		is uncreatable
+		enum FontWeight Thin=100 ExtraLight=200 Light=300 Normal=400 Medium=500 DemiBold=600 Bold=700 ExtraBold=800 Black=900
+		enum Capitalization MixedCase=0 AllUppercase=1 AllLowercase=2 SmallCaps=3 Capitalize=4
+		enum HintingPreference PreferDefaultHinting=0 PreferNoHinting=1 PreferVerticalHinting=2 PreferFullHinting=3
+		enum Style StyleNormal=0 StyleItalic=1 StyleOblique=2
+	type QtQuick.Gradient Gradient
+		prototype QtQml.QtObject named
+		default stops
+		enum Orientation Vertical=2 Horizontal=1
+		prop stops QtQuick.GradientStop named list pointer
+		prop orientation Orientation
+		signal orientationChanged
+		signal updated
+	type QtQuick.GradientStop GradientStop
+		prototype QtQml.QtObject named
+		prop position QtQml.real named
+		prop color QtQuick.color named
+	type QtQuick.KeyEvent KeyEvent
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop key QtQml.int named readonly
+		prop text QtQml.string named readonly
+		prop modifiers QtQml.int named readonly
+		prop isAutoRepeat QtQml.bool named readonly
+		prop count QtQml.int named readonly
+		prop nativeScanCode QtQml.int named readonly
+		prop accepted QtQml.bool named
+	type QtQuick.Keys Keys
+		attached QtQuick.KeysAttached
+		is uncreatable
+		enum Priority BeforeItem=0 AfterItem=1
+	type QtQuick.NumberAnimation NumberAnimation
+		prototype QtQuick.PropertyAnimation named
+	type QtQuick.ParallelAnimation ParallelAnimation
+		prototype QtQuick.Animation named
+		default animations
+		prop animations QtQuick.Animation named list pointer
+	type QtQuick.Path Path
+		prototype QtQml.QtObject named
+		default pathElements
+		prop pathElements QtQuick.PathElement list pointer
+		prop startX QtQml.real named
+		prop startY QtQml.real named
+		prop closed QtQml.bool named readonly
+		prop simplify QtQml.bool named
+		prop scale QtQml.size named
+		prop asynchronous QtQml.bool named
+		signal pathElementsChanged
+		signal startXChanged
+		signal startYChanged
+		signal closedChanged
+		signal simplifyChanged
+		signal scaleChanged
+		signal asynchronousChanged
+		signal changed
+		method pointAtPercent returns:point
+	type QtQuick.PathAngleArc PathAngleArc
+		prototype QtQuick.PathCurveElement
+		prop centerX QtQml.real named
+		prop centerY QtQml.real named
+		prop radiusX QtQml.real named
+		prop radiusY QtQml.real named
+		prop startAngle QtQml.real named
+		prop sweepAngle QtQml.real named
+		prop moveToStart QtQml.bool named
+		signal centerXChanged
+		signal centerYChanged
+		signal radiusXChanged
+		signal radiusYChanged
+		signal startAngleChanged
+		signal sweepAngleChanged
+		signal moveToStartChanged
+	type QtQuick.PathArc PathArc
+		prototype QtQuick.PathCurveElement
+		enum ArcDirection Clockwise=0 Counterclockwise=1
+		prop radiusX QtQml.real named
+		prop radiusY QtQml.real named
+		prop useLargeArc QtQml.bool named
+		prop direction ArcDirection
+		prop xAxisRotation QtQml.real named
+		signal radiusXChanged
+		signal radiusYChanged
+		signal useLargeArcChanged
+		signal directionChanged
+		signal xAxisRotationChanged
+	type QtQuick.PathCubic PathCubic
+		prototype QtQuick.PathCurveElement
+		prop control1X QtQml.real named
+		prop control1Y QtQml.real named
+		prop control2X QtQml.real named
+		prop control2Y QtQml.real named
+		prop relativeControl1X QtQml.real named
+		prop relativeControl1Y QtQml.real named
+		prop relativeControl2X QtQml.real named
+		prop relativeControl2Y QtQml.real named
+		signal control1XChanged
+		signal control1YChanged
+		signal control2XChanged
+		signal control2YChanged
+		signal relativeControl1XChanged
+		signal relativeControl1YChanged
+		signal relativeControl2XChanged
+		signal relativeControl2YChanged
+	type QtQuick.PathCurve PathCurve
+		prototype QtQuick.PathCurveElement
+	type QtQuick.PathLine PathLine
+		prototype QtQuick.PathCurveElement
+	type QtQuick.PathMove PathMove
+		prototype QtQuick.PathCurveElement
+	type QtQuick.PathMultiline PathMultiline
+		prototype QtQuick.PathCurveElement
+		prop start QtQml.point named readonly
+		prop paths QtQml.var named
+		signal startChanged
+		signal pathsChanged
+	type QtQuick.PathPolyline PathPolyline
+		prototype QtQuick.PathCurveElement
+		prop start QtQml.point named readonly
+		prop path QtQml.var named
+		signal startChanged
+		signal pathChanged
+	type QtQuick.PathQuad PathQuad
+		prototype QtQuick.PathCurveElement
+		prop controlX QtQml.real named
+		prop controlY QtQml.real named
+		prop relativeControlX QtQml.real named
+		prop relativeControlY QtQml.real named
+		signal controlXChanged
+		signal controlYChanged
+		signal relativeControlXChanged
+		signal relativeControlYChanged
+	type QtQuick.PathRectangle PathRectangle
+		prototype QtQuick.PathCurveElement
+		prop width QtQml.real named
+		prop height QtQml.real named
+		prop strokeAdjustment QtQml.real named
+		prop radius QtQml.real named
+		prop topLeftRadius QtQml.real named reset
+		prop topRightRadius QtQml.real named reset
+		prop bottomLeftRadius QtQml.real named reset
+		prop bottomRightRadius QtQml.real named reset
+		prop bevel QtQml.bool named
+		prop topLeftBevel QtQml.bool named reset
+		prop topRightBevel QtQml.bool named reset
+		prop bottomLeftBevel QtQml.bool named reset
+		prop bottomRightBevel QtQml.bool named reset
+		signal widthChanged
+		signal heightChanged
+		signal strokeAdjustmentChanged
+		signal radiusChanged
+		signal topLeftRadiusChanged
+		signal topRightRadiusChanged
+		signal bottomLeftRadiusChanged
+		signal bottomRightRadiusChanged
+		signal bevelChanged
+		signal topLeftBevelChanged
+		signal topRightBevelChanged
+		signal bottomLeftBevelChanged
+		signal bottomRightBevelChanged
+	type QtQuick.PathSvg PathSvg
+		prototype QtQuick.PathCurveElement
+		prop path QtQml.string named
+		signal pathChanged
+	type QtQuick.PauseAnimation PauseAnimation
+		prototype QtQuick.Animation named
+		prop duration QtQml.int named
+		signal durationChanged
+	type QtQuick.Positioner Positioner
+		attached QtQuick.PositionerAttached
+		is uncreatable
+	type QtQuick.PropertyAnimation PropertyAnimation
+		prototype QtQuick.Animation named
+		prop target QtQml.QtObject named pointer
+		prop targets QtQml.QtObject named list pointer
+		prop property QtQml.string named
+		prop properties QtQml.string named
+		prop from QtQml.var named
+		prop to QtQml.var named
+		prop duration QtQml.int named
+		prop easing QtQuick.EasingCurve pointer readonly
+		signal targetChanged
+		signal propertyChanged
+		signal propertiesChanged
+		signal fromChanged
+		signal toChanged
+		signal durationChanged
+	type QtQuick.Rectangle Rectangle
+		prototype Ljos.Ui.Item named
+		prop color QtQuick.color named
+		prop radius QtQml.real named
+		prop topLeftRadius QtQml.real named final reset
+		prop topRightRadius QtQml.real named final reset
+		prop bottomLeftRadius QtQml.real named final reset
+		prop bottomRightRadius QtQml.real named final reset
+		prop border QtQuick.RectangleBorder pointer readonly
+		prop gradient QtQml.var named reset
+		signal colorChanged
+		signal radiusChanged
+		signal topLeftRadiusChanged
+		signal topRightRadiusChanged
+		signal bottomLeftRadiusChanged
+		signal bottomRightRadiusChanged
+	type QtQuick.Repeater Repeater
+		prototype Ljos.Ui.Item named
+		default delegate
+		prop model QtQml.var named
+		prop delegate QtQml.Component named pointer
+		prop count QtQml.int named readonly
+		signal modelChanged
+		signal delegateChanged
+		signal countChanged
+		signal itemAdded index:int item:Item
+		signal itemRemoved index:int item:Item
+		method itemAt returns:Item
+	type QtQuick.SequentialAnimation SequentialAnimation
+		prototype QtQuick.Animation named
+		default animations
+		prop animations QtQuick.Animation named list pointer
+	type QtQuick.TapHandler TapHandler
+		prototype QtQuick.PointerHandler
+		enum GesturePolicy DragThreshold=0 WithinBounds=1 ReleaseWithinBounds=2 DragWithinBounds=3
+		prop pressed QtQml.bool named readonly
+		prop tapCount QtQml.int named readonly
+		prop gesturePolicy GesturePolicy
+		prop longPressThreshold QtQml.real named
+		prop timeHeld QtQml.real named readonly
+		signal pressedChanged
+		signal tapCountChanged
+		signal gesturePolicyChanged
+		signal longPressThresholdChanged
+		signal timeHeldChanged
+		signal tapped eventPoint:var button:int
+		signal singleTapped eventPoint:var button:int
+		signal doubleTapped eventPoint:var button:int
+		signal longPressed
+	type QtQuick.Text Text
+		prototype Ljos.Ui.Item named
+		enum HAlignment AlignLeft=1 AlignRight=2 AlignHCenter=4 AlignJustify=8
+		enum VAlignment AlignTop=32 AlignBottom=64 AlignVCenter=128
+		enum TextElideMode ElideLeft=0 ElideRight=1 ElideMiddle=2 ElideNone=3
+		enum WrapMode NoWrap=0 WordWrap=1 WrapAnywhere=3 WrapAtWordBoundaryOrAnywhere=4 Wrap=4
+		enum LineHeightMode ProportionalHeight=0 FixedHeight=1
+		enum TextStyle Normal=0 Outline=1 Raised=2 Sunken=3
+		enum TextFormat PlainText=0 RichText=1 AutoText=2 MarkdownText=3 StyledText=4
+		prop implicitWidth QtQml.real named readonly
+		prop implicitHeight QtQml.real named readonly
+		prop text QtQml.string named
+		prop color QtQuick.color named
+		prop font QtQuick.font named
+		prop style TextStyle
+		prop styleColor QtQuick.color named
+		prop horizontalAlignment HAlignment reset
+		prop effectiveHorizontalAlignment HAlignment readonly
+		prop verticalAlignment VAlignment
+		prop wrapMode WrapMode
+		prop elide TextElideMode
+		prop maximumLineCount QtQml.int named reset
+		prop lineHeight QtQml.real named
+		prop lineHeightMode LineHeightMode
+		prop contentWidth QtQml.real named readonly
+		prop contentHeight QtQml.real named readonly
+		prop lineCount QtQml.int named readonly
+		prop truncated QtQml.bool named readonly
+		prop textFormat TextFormat
+		prop padding QtQml.real named reset
+		prop leftPadding QtQml.real named reset
+		prop topPadding QtQml.real named reset
+		prop rightPadding QtQml.real named reset
+		prop bottomPadding QtQml.real named reset
+		signal textChanged
+		signal colorChanged
+		signal fontChanged
+		signal styleChanged
+		signal styleColorChanged
+		signal horizontalAlignmentChanged
+		signal effectiveHorizontalAlignmentChanged
+		signal verticalAlignmentChanged
+		signal wrapModeChanged
+		signal elideChanged
+		signal maximumLineCountChanged
+		signal lineHeightChanged
+		signal lineHeightModeChanged
+		signal contentWidthChanged
+		signal contentHeightChanged
+		signal lineCountChanged
+		signal truncatedChanged
+		signal textFormatChanged
+		signal paddingChanged
+		signal leftPaddingChanged
+		signal topPaddingChanged
+		signal rightPaddingChanged
+		signal bottomPaddingChanged
+		signal contentSizeChanged
+	type QtQuick.Transition Transition
+		prototype QtQml.QtObject named
+		default animations
+		prop animations QtQuick.Animation named list pointer
+		prop enabled QtQml.bool named
+		prop from QtQml.string named
+		prop to QtQml.string named
+		prop reversible QtQml.bool named
+		prop running QtQml.bool named readonly
+		signal enabledChanged
+		signal fromChanged
+		signal toChanged
+		signal reversibleChanged
+		signal runningChanged
+	type QtQuick.ViewTransition ViewTransition
+		attached QtQuick.ViewTransitionAttached
+		is uncreatable
+	type QtQuick.WheelEvent WheelEvent
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop x QtQml.real named readonly
+		prop y QtQml.real named readonly
+		prop angleDelta QtQml.point named readonly
+		prop pixelDelta QtQml.point named readonly
+		prop buttons Qt::MouseButtons readonly
+		prop modifiers Qt::KeyboardModifiers readonly
+		prop inverted QtQml.bool named readonly
+		prop phase Qt::ScrollPhase readonly
+		prop accepted QtQml.bool named
+	type QtQuick.WheelHandler WheelHandler
+		prototype QtQuick.PointerHandler
+		prop rotation QtQml.real named
+		prop rotationScale QtQml.real named
+		prop orientation Qt::Orientation
+		prop invertible QtQml.bool named
+		prop activeTimeout QtQml.real named
+		prop blocking QtQml.bool named
+		signal rotationChanged
+		signal rotationScaleChanged
+		signal orientationChanged
+		signal invertibleChanged
+		signal activeTimeoutChanged
+		signal blockingChanged
+		signal wheel event:WheelEvent
+	type QtQuick.AccessibleAttached AccessibleAttached
+		is uncreatable
+		enum Role NoRole=0 TitleBar=1 MenuBar=2 ScrollBar=3 Grip=4 Sound=5 Cursor=6 Caret=7 AlertMessage=8 Window=9 Client=10 PopupMenu=11 MenuItem=12 ToolTip=13 Application=14 Document=15 Pane=16 Chart=17 Dialog=18 Border=19 Grouping=20 Separator=21 ToolBar=22 StatusBar=23 Table=24 ColumnHeader=25 RowHeader=26 Column=27 Row=28 Cell=29 Link=30 HelpBalloon=31 Assistant=32 List=33 ListItem=34 Tree=35 TreeItem=36 PageTab=37 PropertyPage=38 Indicator=39 Graphic=40 StaticText=41 EditableText=42 Button=43 PushButton=43 CheckBox=44 RadioButton=45 ComboBox=46 ProgressBar=48 Dial=49 HotkeyField=50 Slider=51 SpinBox=52 Canvas=53 Animation=54 Equation=55 ButtonDropDown=56 ButtonMenu=57 ButtonDropGrid=58 Whitespace=59 PageTabList=60 Clock=61 Splitter=62 LayeredPane=128 Terminal=129 Desktop=130 Paragraph=131 WebDocument=132 Section=133 Notification=134 Switch=135 ColorChooser=1028 Footer=1038 Form=1040 Heading=1044 Note=1051 ComplementaryContent=1068 BlockQuote=1073 AlertDialog=61440 Banner=61441 Main=61442 Navigation=61443 ContentInfo=61444 Search=61445 UserRole=65535
+		enum AnnouncementPoliteness Polite=0 Assertive=1
+		prop role Role
+		prop name QtQml.string named
+		prop description QtQml.string named
+		prop focusable QtQml.bool named
+		prop focused QtQml.bool named
+		prop ignored QtQml.bool named
+		prop modal QtQml.bool named
+		prop id QtQml.string named
+		prop checkable QtQml.bool named
+		prop checked QtQml.bool named
+		prop checkStateMixed QtQml.bool named
+		prop defaultButton QtQml.bool named
+		prop editable QtQml.bool named
+		prop multiLine QtQml.bool named
+		prop passwordEdit QtQml.bool named
+		prop pressed QtQml.bool named
+		prop readOnly QtQml.bool named
+		prop searchEdit QtQml.bool named
+		prop selectable QtQml.bool named
+		prop selectableText QtQml.bool named
+		prop selected QtQml.bool named
+		prop expandable QtQml.bool named
+		prop expanded QtQml.bool named
+		prop labelledBy QtQml.QtObject named pointer
+		prop labelFor QtQml.QtObject named pointer
+		prop level QtQml.int named
+		prop current QtQml.bool named
+		signal roleChanged
+		signal nameChanged
+		signal descriptionChanged
+		signal focusableChanged
+		signal focusedChanged
+		signal ignoredChanged
+		signal modalChanged
+		signal idChanged
+		signal checkableChanged
+		signal checkedChanged
+		signal checkStateMixedChanged
+		signal defaultButtonChanged
+		signal editableChanged
+		signal multiLineChanged
+		signal passwordEditChanged
+		signal pressedChanged
+		signal readOnlyChanged
+		signal searchEditChanged
+		signal selectableChanged
+		signal selectableTextChanged
+		signal selectedChanged
+		signal expandableChanged
+		signal expandedChanged
+		signal labelledByChanged
+		signal labelForChanged
+		signal levelChanged
+		signal currentChanged
+		signal pressAction
+		signal toggleAction
+		signal increaseAction
+		signal decreaseAction
+		signal scrollUpAction
+		signal scrollDownAction
+		signal scrollLeftAction
+		signal scrollRightAction
+		signal previousPageAction
+		signal nextPageAction
+		signal showOnScreenAction
+	type QtQuick.BehaviorTarget BehaviorTarget
+		is uncreatable
+		prop name QtQml.string named readonly
+		prop object QtQml.QtObject named pointer readonly
+		signal nameChanged
+		signal objectChanged
+	type QtQuick.PointerHandler PointerHandler
+		prototype QtQml.QtObject named
+		is uncreatable
+		prop enabled QtQml.bool named
+		prop active QtQml.bool named readonly
+		prop parent QtQml.QtObject named pointer readonly
+		prop target QtQml.QtObject named pointer
+		prop margin QtQml.real named
+		prop dragThreshold QtQml.int named
+		prop acceptedButtons Qt::MouseButtons
+		prop acceptedDevices DeviceTypes
+		prop acceptedPointerTypes PointerTypes
+		prop acceptedModifiers Qt::KeyboardModifiers
+		signal enabledChanged
+		signal activeChanged
+		signal parentChanged
+		signal targetChanged
+		signal marginChanged
+		signal dragThresholdChanged
+		signal acceptedButtonsChanged
+		signal acceptedDevicesChanged
+		signal acceptedPointerTypesChanged
+		signal acceptedModifiersChanged
+	type QtQuick.DragAxis DragAxis
+		is uncreatable
+		prop minimum QtQml.real named
+		prop maximum QtQml.real named
+		prop enabled QtQml.bool named
+		prop activeValue QtQml.real named readonly
+		signal minimumChanged
+		signal maximumChanged
+		signal enabledChanged
+		signal activeValueChanged
+	type QtQuick.KeysAttached KeysAttached
+		is uncreatable
+		enum Priority BeforeItem=0 AfterItem=1
+		prop enabled QtQml.bool named
+		prop forwardTo Ljos.Ui.Item named list pointer
+		prop priority Priority
+		signal enabledChanged
+		signal forwardToChanged
+		signal priorityChanged
+		signal pressed event:KeyEvent
+		signal released event:KeyEvent
+		signal escapePressed event:KeyEvent
+		signal tabPressed event:KeyEvent
+		signal backtabPressed event:KeyEvent
+		signal returnPressed event:KeyEvent
+		signal enterPressed event:KeyEvent
+		signal spacePressed event:KeyEvent
+		signal leftPressed event:KeyEvent
+		signal upPressed event:KeyEvent
+		signal rightPressed event:KeyEvent
+		signal downPressed event:KeyEvent
+		signal backPressed event:KeyEvent
+		signal selectPressed event:KeyEvent
+	type QtQuick.PathCurveElement PathCurveElement
+		prototype QtQuick.PathElement
+		is uncreatable
+		prop x QtQml.real named
+		prop y QtQml.real named
+		prop relativeX QtQml.real named
+		prop relativeY QtQml.real named
+		signal xChanged
+		signal yChanged
+		signal relativeXChanged
+		signal relativeYChanged
+	type QtQuick.PositionerAttached PositionerAttached
+		is uncreatable
+		prop index QtQml.int named readonly
+		prop isFirstItem QtQml.bool named readonly
+		prop isLastItem QtQml.bool named readonly
+		signal indexChanged
+		signal isFirstItemChanged
+		signal isLastItemChanged
+	type QtQuick.EasingCurve EasingCurve
+		is uncreatable
+		enum Type Linear=0 InQuad=1 OutQuad=2 InOutQuad=3 OutInQuad=4 InCubic=5 OutCubic=6 InOutCubic=7 OutInCubic=8 InQuart=9 OutQuart=10 InOutQuart=11 OutInQuart=12 InQuint=13 OutQuint=14 InOutQuint=15 OutInQuint=16 InSine=17 OutSine=18 InOutSine=19 OutInSine=20 InExpo=21 OutExpo=22 InOutExpo=23 OutInExpo=24 InCirc=25 OutCirc=26 InOutCirc=27 OutInCirc=28 InElastic=29 OutElastic=30 InOutElastic=31 OutInElastic=32 InBack=33 OutBack=34 InOutBack=35 OutInBack=36 InBounce=37 OutBounce=38 InOutBounce=39 OutInBounce=40 InCurve=41 OutCurve=42 SineCurve=43 CosineCurve=44 BezierSpline=45
+		prop type Type
+		prop amplitude QtQml.real named
+		prop overshoot QtQml.real named
+		prop period QtQml.real named
+		prop bezierCurve QtQml.var named list
+		signal typeChanged
+		signal amplitudeChanged
+		signal overshootChanged
+		signal periodChanged
+		signal bezierCurveChanged
+	type QtQuick.RectangleBorder RectangleBorder
+		is uncreatable
+		prop width QtQml.real named
+		prop color QtQuick.color named
+		prop pixelAligned QtQml.bool named
+		signal widthChanged
+		signal colorChanged
+		signal pixelAlignedChanged
+	type QtQuick.ViewTransitionAttached ViewTransitionAttached
+		is uncreatable
+		prop item QtQml.QtObject named pointer readonly
+		prop index QtQml.int named readonly
+		prop destination QtQml.point named readonly
+		prop targetItems QtQml.var named readonly
+		prop targetIndexes QtQml.var named readonly
+		signal itemChanged
+		signal indexChanged
+		signal destinationChanged
+		signal targetItemsChanged
+		signal targetIndexesChanged
+	type QtQuick.PathElement PathElement
+		prototype QtQml.QtObject named
+		is uncreatable
+
+module QtQuick.Effects
+	MultiEffect QtQuick.Effects.MultiEffect
+	type QtQuick.Effects.MultiEffect MultiEffect
+		prototype Ljos.Ui.Item named
+		prop source QtQml.QtObject named pointer
+		prop autoPaddingEnabled QtQml.bool named
+		prop paddingRect QtQml.rect named
+		prop brightness QtQml.real named
+		prop contrast QtQml.real named
+		prop saturation QtQml.real named
+		prop colorization QtQml.real named
+		prop colorizationColor QtQuick.color named
+		prop blurEnabled QtQml.bool named
+		prop blur QtQml.real named
+		prop blurMax QtQml.int named
+		prop blurMultiplier QtQml.real named
+		prop shadowEnabled QtQml.bool named
+		prop shadowOpacity QtQml.real named
+		prop shadowBlur QtQml.real named
+		prop shadowHorizontalOffset QtQml.real named
+		prop shadowVerticalOffset QtQml.real named
+		prop shadowColor QtQuick.color named
+		prop shadowScale QtQml.real named
+		prop maskEnabled QtQml.bool named
+		prop maskSource QtQml.QtObject named pointer
+		prop maskThresholdMin QtQml.real named
+		prop maskSpreadAtMin QtQml.real named
+		prop maskThresholdMax QtQml.real named
+		prop maskSpreadAtMax QtQml.real named
+		prop maskInverted QtQml.bool named
+		prop itemRect QtQml.rect named readonly
+		prop fragmentShader QtQml.string named readonly
+		prop vertexShader QtQml.string named readonly
+		prop hasProxySource QtQml.bool named readonly
+		signal sourceChanged
+		signal autoPaddingEnabledChanged
+		signal paddingRectChanged
+		signal brightnessChanged
+		signal contrastChanged
+		signal saturationChanged
+		signal colorizationChanged
+		signal colorizationColorChanged
+		signal blurEnabledChanged
+		signal blurChanged
+		signal blurMaxChanged
+		signal blurMultiplierChanged
+		signal shadowEnabledChanged
+		signal shadowOpacityChanged
+		signal shadowBlurChanged
+		signal shadowHorizontalOffsetChanged
+		signal shadowVerticalOffsetChanged
+		signal shadowColorChanged
+		signal shadowScaleChanged
+		signal maskEnabledChanged
+		signal maskSourceChanged
+		signal maskThresholdMinChanged
+		signal maskSpreadAtMinChanged
+		signal maskThresholdMaxChanged
+		signal maskSpreadAtMaxChanged
+		signal maskInvertedChanged
+		signal itemRectChanged
+		signal fragmentShaderChanged
+		signal vertexShaderChanged
+		signal hasProxySourceChanged
+		signal shaderChanged
+
+module QtQuick.Layouts
+	Layout QtQuick.Layouts.Layout
+	type QtQuick.Layouts.Layout Layout
+		prototype Ljos.Ui.Item named
+		attached QtQuick.Layouts.LayoutAttached
+		is uncreatable
+	type QtQuick.Layouts.LayoutAttached LayoutAttached
+		is uncreatable
+		prop fillWidth QtQml.bool named
+		prop fillHeight QtQml.bool named
+		prop preferredWidth QtQml.real named
+		prop preferredHeight QtQml.real named
+		prop minimumWidth QtQml.real named
+		prop minimumHeight QtQml.real named
+		prop maximumWidth QtQml.real named
+		prop maximumHeight QtQml.real named
+		prop alignment Qt::Alignment
+		prop row QtQml.int named
+		prop column QtQml.int named
+		prop rowSpan QtQml.int named
+		prop columnSpan QtQml.int named
+		prop margins QtQml.real named
+		prop leftMargin QtQml.real named reset
+		prop topMargin QtQml.real named reset
+		prop rightMargin QtQml.real named reset
+		prop bottomMargin QtQml.real named reset
+		prop horizontalStretchFactor QtQml.int named
+		prop verticalStretchFactor QtQml.int named
+		signal fillWidthChanged
+		signal fillHeightChanged
+		signal preferredWidthChanged
+		signal preferredHeightChanged
+		signal minimumWidthChanged
+		signal minimumHeightChanged
+		signal maximumWidthChanged
+		signal maximumHeightChanged
+		signal alignmentChanged
+		signal rowChanged
+		signal columnChanged
+		signal rowSpanChanged
+		signal columnSpanChanged
+		signal marginsChanged
+		signal leftMarginChanged
+		signal topMarginChanged
+		signal rightMarginChanged
+		signal bottomMarginChanged
+		signal horizontalStretchFactorChanged
+		signal verticalStretchFactorChanged
+
+module QtQuick.Shapes
+	ConicalGradient QtQuick.Shapes.ConicalGradient
+	LinearGradient QtQuick.Shapes.LinearGradient
+	RadialGradient QtQuick.Shapes.RadialGradient
+	Shape QtQuick.Shapes.Shape
+	ShapeGradient QtQuick.Shapes.ShapeGradient
+	ShapePath QtQuick.Shapes.ShapePath
+	type QtQuick.Shapes.ConicalGradient ConicalGradient
+		prototype QtQuick.Shapes.ShapeGradient named
+		prop centerX QtQml.real named
+		prop centerY QtQml.real named
+		prop angle QtQml.real named
+		signal centerXChanged
+		signal centerYChanged
+		signal angleChanged
+	type QtQuick.Shapes.LinearGradient LinearGradient
+		prototype QtQuick.Shapes.ShapeGradient named
+		prop x1 QtQml.real named
+		prop y1 QtQml.real named
+		prop x2 QtQml.real named
+		prop y2 QtQml.real named
+		signal x1Changed
+		signal y1Changed
+		signal x2Changed
+		signal y2Changed
+	type QtQuick.Shapes.RadialGradient RadialGradient
+		prototype QtQuick.Shapes.ShapeGradient named
+		prop centerX QtQml.real named
+		prop centerY QtQml.real named
+		prop centerRadius QtQml.real named
+		prop focalX QtQml.real named
+		prop focalY QtQml.real named
+		prop focalRadius QtQml.real named
+		signal centerXChanged
+		signal centerYChanged
+		signal centerRadiusChanged
+		signal focalXChanged
+		signal focalYChanged
+		signal focalRadiusChanged
+	type QtQuick.Shapes.Shape Shape
+		prototype Ljos.Ui.Item named
+		enum RendererType UnknownRenderer=0 GeometryRenderer=1 NvprRenderer=2 SoftwareRenderer=3 CurveRenderer=4
+		enum Status Null=0 Ready=1 Processing=2
+		enum ContainsMode BoundingRectContains=0 FillContains=1
+		prop rendererType RendererType readonly
+		prop asynchronous QtQml.bool named
+		prop vendorExtensionsEnabled QtQml.bool named
+		prop preferredRendererType RendererType
+		prop status Status readonly
+		prop containsMode ContainsMode
+		prop boundingRect QtQml.rect named readonly
+		signal rendererTypeChanged
+		signal asynchronousChanged
+		signal vendorExtensionsEnabledChanged
+		signal preferredRendererTypeChanged
+		signal statusChanged
+		signal containsModeChanged
+		signal boundingRectChanged
+		method contains returns:bool
+	type QtQuick.Shapes.ShapeGradient ShapeGradient
+		prototype QtQuick.Gradient named
+		is uncreatable
+		enum SpreadMode PadSpread=0 ReflectSpread=1 RepeatSpread=2
+		prop spread SpreadMode
+		signal spreadChanged
+	type QtQuick.Shapes.ShapePath ShapePath
+		prototype QtQuick.Path named
+		enum FillRule OddEvenFill=0 WindingFill=1
+		enum JoinStyle MiterJoin=0 BevelJoin=64 RoundJoin=128
+		enum CapStyle FlatCap=0 SquareCap=16 RoundCap=32
+		enum StrokeStyle SolidLine=1 DashLine=2
+		prop strokeColor QtQuick.color named
+		prop strokeWidth QtQml.real named
+		prop fillColor QtQuick.color named
+		prop fillRule FillRule
+		prop joinStyle JoinStyle
+		prop miterLimit QtQml.int named
+		prop capStyle CapStyle
+		prop strokeStyle StrokeStyle
+		prop dashOffset QtQml.real named
+		prop dashPattern QtQml.var named list
+		prop fillGradient QtQml.QtObject named pointer reset
+		prop fillItem QtQml.QtObject named pointer
+		prop fillTransform QtQml.var named
+		signal strokeColorChanged
+		signal strokeWidthChanged
+		signal fillColorChanged
+		signal fillRuleChanged
+		signal joinStyleChanged
+		signal miterLimitChanged
+		signal capStyleChanged
+		signal strokeStyleChanged
+		signal dashOffsetChanged
+		signal dashPatternChanged
+		signal fillGradientChanged
+		signal fillItemChanged
+		signal fillTransformChanged
