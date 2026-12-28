@@ -10,6 +10,16 @@ ljos run examples/smartwatch/Main.ljos       # the watch, round
 ljos run examples/smartwatch/Showcase.ljos   # the watch in 3D, on a turntable
 ```
 
+The same files run with no window system and no script engine, drawn by a renderer
+made for small machines: on a microcontroller (`device/`, in the firmware of
+`examples/esp32s3-qemu`) and on a Linux machine with a screen (`panel/`).
+
+```sh
+ljos run examples/smartwatch/Main.ljos --tier panel   # how it looks there, in a window
+# On the machine itself, from a console; a desktop has the display to itself.
+cargo run --profile small --manifest-path examples/smartwatch/panel/Cargo.toml
+```
+
 ## Wearing it
 
 | On the watch      | Here                                      |
@@ -77,6 +87,7 @@ A running workout, stopwatch or track counts from the time it started, never fro
 | `*Page.ljos`, `Note*.ljos`, `Launcher.ljos`, `QuickSettings.ljos` | The other screens |
 | `logic/*.ts` | Typed TypeScript: navigation, the simulated body, dial geometry, music, notifications |
 | `Showcase.ljos`, `WatchScene.qml`, `Strip.qml` | The 3D watch |
+| `device/`, `panel/` | The watch without a window system: the crate a board's firmware links, and the program for a Linux screen |
 | `assets/watch/` | The model, and the Blender script that builds it (`assets/watch/README.md`) |
 
 `features/examples/smartwatch.feature` holds the example to this README.

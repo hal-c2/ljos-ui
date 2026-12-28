@@ -1,0 +1,47 @@
+# The smartwatch on a Linux machine with a screen and no window system: the
+# program a microcontroller runs (`../device`), on the machine's own display
+# and input devices through `ljos_panel`.
+#
+# A workspace of its own, as `../device` is: in Ljós's workspace the engine
+# is built with its JS engine and every member shares one set of features.
+[package]
+name = "ljos_example_smartwatch_panel"
+description = "The smartwatch example on a Linux screen with no window system: DRM or a framebuffer, evdev, and no script engine"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+license = "MIT"
+publish = false
+
+[package.metadata.ljos]
+tier = "panel"
+
+[workspace]
+
+[dependencies]
+ljos_example_smartwatch_device = { path = "../device" }
+ljos_panel = { path = "../../../crates/ljos_panel" }
+# `std` gives the engine the machine's clock, zone and language.
+ljos_engine = { path = "../../../crates/ljos_engine", default-features = false, features = ["std", "in-place"] }
+
+[dev-dependencies]
+# For `examples/measure.rs`, whose screen is memory.
+ljos_bare = { path = "../../../crates/ljos_bare" }
+ljos_bare_ui = { path = "../../../crates/ljos_bare_ui" }
+ljos_runtime = { path = "../../../crates/ljos_runtime" }
+
+# What is shipped: the profile `mise run bundle` builds a program with, but
+# that a panic aborts. The process ends on a signal, which a service manager
+# answers by starting it again (systemd's `Restart=on-failure`), and the
+# file has no unwinding tables but the standard library's own.
+[profile.small]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+opt-level = "s"
+strip = true
+panic = "abort"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+missing_debug_implementations = "warn"
