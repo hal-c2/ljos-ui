@@ -206,6 +206,7 @@ SET_RUNTIME = (
     "crates/ljos_jsonmodel_module/",
     "crates/ljos_localstorage_module/",
     "crates/ljos_lottie_module/",
+    "crates/ljos_media_module/",
     "crates/ljos_pdf_module/",
     "crates/ljos_positioning_module/",
     "crates/ljos_timeline_module/",
@@ -227,7 +228,7 @@ CONFINED = {
     "ljos_lottie": {"imports": ("Qt.labs.lottieqt",), "dirs": ("lottie",)},
     # The conformance gate: features/lottie/conformance.feature runs it.
     "ljos_lottie_conformance": {"dirs": ("lottie",)},
-    "ljos_media": {"imports": ("QtMultimedia",), "dirs": ("multimedia",)},
+    "ljos_media": {"imports": ("QtMultimedia", "Ljos.Media"), "dirs": ("multimedia",)},
     # features/items/image-pdf.feature shows a document in an Image, and imports nothing of PDF.
     "ljos_pdf": {
         "imports": ("QtQuick.Pdf",),
