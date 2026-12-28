@@ -78,6 +78,21 @@ Feature: A program that does not need the JS engine carries none
       And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
       And the command's output mentions "--no-default-features"
 
+    Scenario: A program that asks Qt for a key it does not have keeps the JS engine
+      # A script reads it as undefined. The compiler lowers the read, but no
+      # number stands for the key, so only the engine gets past it.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          visible: Qt.Nonesuch === undefined
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:3:"
+      And the command's output does not mention "--no-default-features"
+
     Scenario: A program whose script is no module keeps the JS engine
       # Without an export the file is a script as Qt has them, whose every
       # name whoever imports it may write.

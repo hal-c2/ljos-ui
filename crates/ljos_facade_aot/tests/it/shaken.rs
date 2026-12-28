@@ -42,6 +42,23 @@ fn a_script_runs_as_the_rust_the_program_registers() {
 }
 
 #[test]
+fn a_constant_of_a_script_read_alone_runs_as_rust() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+
+    // A `var` keeps a script's array as the script made it.
+    let names = engine.plain(&engine.read_by_name(root, "names"));
+
+    let warnings = engine.take_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let two = [Value::string("one"), Value::string("two")];
+    assert_eq!(names.as_list(), Some(&two[..]));
+    // It alone: a binding runs when it is read, and nothing reads `wide`.
+    assert_ran_as_rust(&engine, 1);
+}
+
+#[test]
 fn without_its_rust_the_same_program_is_refused_and_told_why() {
     let refused = made(&ljos::engine()).expect_err("a script ran with nothing to run it");
     let refused = refused.to_string();

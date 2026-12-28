@@ -1082,6 +1082,18 @@ impl Tier0Table {
         Some(&self.0[i.ok()?].1)
     }
 
+    /// Whether tier 0 runs `b` with no JS engine to fall back on. That its
+    /// function has the form does not say so: `Logic.names` is a path like
+    /// `root.width`, and starts at a script.
+    pub(crate) fn runs(&self, b: &ljos_ir::Binding) -> bool {
+        // Tier 0 runs what is read with no arguments: a binding.
+        b.kind == ljos_ir::BindingKind::Property
+            && self
+                .get(b.js_fn)
+                .and_then(|t0| b.params.get(t0.param))
+                .is_some_and(|p| crate::incubator::has_value(&p.arg))
+    }
+
     /// The bytes it holds.
     fn bytes(&self) -> usize {
         self.0

@@ -9,6 +9,9 @@ Item {
     property int pressed: 1
     readonly property int wide: Logic.twice(pressed)
 
+    // A path like `root.pressed`, but for what it starts at.
+    readonly property var names: Logic.names
+
     signal press
 
     onPress: pressed = Logic.twice(pressed) + 1

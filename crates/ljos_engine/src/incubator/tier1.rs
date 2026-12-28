@@ -266,11 +266,10 @@ pub fn lowered(ir: &CompiledFile) -> Vec<bool> {
     ir.exprs
         .iter()
         .map(|b| {
-            let by_tier0 = b.kind == ljos_ir::BindingKind::Property && tier0.get(b.js_fn).is_some();
-            by_tier0
+            tier0.runs(b)
                 || b.tier1
                     .as_ref()
-                    .is_some_and(|t| is_sound(b, t, ir.exprs.len()))
+                    .is_some_and(|t| is_sound(b, t, ir.exprs.len()) && knows_its_keys(t))
         })
         .collect()
 }
@@ -335,6 +334,16 @@ impl Programs {
         let _work = ljos_runtime::RuntimeWork::begin();
         Some(ready.get_or_init(|| Box::new(Program::new(t))))
     }
+}
+
+/// Whether each key of `Qt` a sound program reads is one: at any other the
+/// program stops, whatever it is given, and leaves the read to JavaScript.
+/// Asked where there may be none, since a load with the engine need not know.
+fn knows_its_keys(t: &Tier1) -> bool {
+    t.code.iter().all(|op| match *op {
+        Op::QtKey { key, .. } => qt_key(&t.names[usize::from(key)]).is_some(),
+        _ => true,
+    })
 }
 
 /// Whether the bytecode of `b` can be run: every register is in the frame,
@@ -1029,7 +1038,11 @@ impl Engine {
     /// Whether tier 1 has a program for the expression at `index` of
     /// `file` (`Engine::refuse_scripts`).
     pub(crate) fn tier1_covers(&self, file: &LoadedFile, index: usize) -> bool {
-        self.inner.tier1.enabled.get() && file.tier1.has(index)
+        self.inner.tier1.enabled.get()
+            && file.tier1.has(index)
+            && (file.ir.exprs.get(index))
+                .and_then(|b| b.tier1.as_ref())
+                .is_some_and(knows_its_keys)
     }
 
     /// Runs `expr` in tier 1. `None`: it has no program, or the program

@@ -699,6 +699,22 @@ fn a_script_needs_the_js_engine_only_where_no_rust_comes_with_it() {
 }
 
 #[test]
+fn a_binding_no_rust_is_written_for_needs_the_js_engine_though_it_has_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    // `Qt` has no such key: the program the compiler made only ever stops.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem {\n  visible: Qt.Nonesuch === undefined\n}\n",
+    );
+    let line = says_of_js(&no_js(), dir.path());
+    assert!(
+        line.starts_with("needs the JS engine: Main.qml:3:"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_component_left_out_is_no_reason_for_the_js_engine() {
     let dir = tempfile::tempdir().unwrap();
     let old = "  component Old: Item {\n    visible: /^a+$/.test(\"aaa\")\n  }\n";
