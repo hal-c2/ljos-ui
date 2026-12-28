@@ -98,7 +98,7 @@ pub fn host_of(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
         if is_item(e, at) {
             return Some(crate::window_root::content_of(e, at));
         }
-        if !e.inherits(at, Controller::static_meta()) {
+        if !e.is::<Controller>(at) {
             return None;
         }
         at = e.owner(at)?;
@@ -128,7 +128,7 @@ pub(crate) fn item_of(e: &Engine, gesture: ObjectId) -> Option<ObjectId> {
 // Qt 6.11: a pointer handler acts on the item it was last put in the
 // `data` of, whichever it was declared in.
 pub fn adopt(e: &Engine, obj: ObjectId, host: ObjectId) -> Result<(), EngineError> {
-    if !e.inherits(obj, Controller::static_meta()) || !is_item(e, host) {
+    if !e.is::<Controller>(obj) || !is_item(e, host) {
         return Ok(());
     }
     let had = self::host(e, obj);
@@ -168,7 +168,7 @@ fn take(
 ) -> Result<(), EngineError> {
     share_resource(e, host, me)?;
     for child in crate::tree::list(e, me, Controller::DATA.index) {
-        if e.inherits(child, Controller::static_meta()) {
+        if e.is::<Controller>(child) {
             adopt(e, child, host)?;
         } else {
             share_resource(e, host, child)?;
@@ -228,7 +228,7 @@ fn leave(e: &Engine, me: ObjectId, had: ObjectId) -> Result<(), EngineError> {
     }
     crate::tree::forget_resource(e, had, me)?;
     for child in crate::tree::list(e, me, Controller::DATA.index) {
-        if !e.inherits(child, Controller::static_meta()) && !is_item(e, child) {
+        if !e.is::<Controller>(child) && !is_item(e, child) {
             crate::tree::forget_resource(e, had, child)?;
         }
     }

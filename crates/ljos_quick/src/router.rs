@@ -646,7 +646,7 @@ fn table(e: &Engine, router: ObjectId) -> (Table, Vec<ObjectId>) {
         parent: Option<RouteId>,
         route: ObjectId,
     ) {
-        if !e.inherits(route, Route::static_meta()) {
+        if !e.is::<Route>(route) {
             return;
         }
         let path = e.get(route, Route::PATH).unwrap_or_default();
@@ -1517,7 +1517,7 @@ fn router_of(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
         let Some(o) = cur else {
             break;
         };
-        if e.inherits(o, Router::static_meta()) {
+        if e.is::<Router>(o) {
             return Some(o);
         }
         cur = e.visual_parent(o).or_else(|| e.owner(o));
@@ -1528,7 +1528,7 @@ fn router_of(e: &Engine, obj: ObjectId) -> Option<ObjectId> {
 /// The append hook of `Router.routes`: a `Route` is a route, anything
 /// else the router's own, as in any item.
 fn router_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
-    if cx.engine.inherits(child, Route::static_meta()) {
+    if cx.engine.is::<Route>(child) {
         cx.engine.list_push(cx.this, Router::ROUTES.index, child)
     } else {
         tree::item_data_append(cx, child)
@@ -1750,7 +1750,7 @@ pub struct RouterInfo {
 
 /// What `router` shows now; `None` for an object that is not one.
 pub fn router_info(engine: &Engine, router: ObjectId) -> Option<RouterInfo> {
-    if !engine.is_alive(router) || !engine.inherits(router, Router::static_meta()) {
+    if !engine.is_alive(router) || !engine.is::<Router>(router) {
         return None;
     }
     let e = engine;

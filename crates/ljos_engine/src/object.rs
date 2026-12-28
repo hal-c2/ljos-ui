@@ -57,6 +57,16 @@ pub trait LjosObject: Any {
     }
 }
 
+/// A native type by name and Rust type, for a question about it: is this
+/// object one? The description would answer too, but it names everything
+/// the type can do, so a program that only asks would link all of it.
+#[derive(Clone, Copy, Debug)]
+pub struct TypeKey {
+    pub id: TypeId,
+    /// The name of its description.
+    pub name: &'static str,
+}
+
 /// Static facts about a native type, for generated code.
 pub trait LjosType: LjosObject + Sized {
     /// Length of the flattened property table. A constant, so derived types
@@ -65,6 +75,11 @@ pub trait LjosType: LjosObject + Sized {
     /// The name the type is written by, known without its description: a
     /// module lists its types by it.
     const TYPE_NAME: &'static str;
+    /// What a question about the type names it by.
+    const NATIVE: &'static TypeKey = &TypeKey {
+        id: TypeId::of::<Self>(),
+        name: Self::TYPE_NAME,
+    };
     /// The type's description, made the first time it is asked for.
     fn static_meta() -> &'static MetaObject;
 }

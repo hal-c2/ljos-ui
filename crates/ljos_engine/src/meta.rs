@@ -40,7 +40,7 @@ use crate::atom::Atom;
 use crate::cx::Cx;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, PropIndex, SignalIndex};
-use crate::object::LjosObject;
+use crate::object::{LjosObject, LjosType, TypeKey};
 use crate::types::{ConvertError, TypeTag};
 use crate::value::Value;
 
@@ -1239,12 +1239,15 @@ impl MetaObject {
         self.chain().any(|m| core::ptr::eq(m, other))
     }
 
-    /// Whether this type is the native type `T` or derives from it.
-    /// [`inherits`](Self::inherits) of `T`'s description answers the same,
-    /// and makes that description if nothing used `T` yet.
-    pub fn inherits_native<T: LjosObject>(&self) -> bool {
-        let native = TypeId::of::<T>();
-        self.chain().any(|m| m.native == Some(native))
+    /// Whether this type is the native type `T` or derives from it: what
+    /// [`inherits`](Self::inherits) says of `T`'s description, asked without
+    /// it. Naming a description links the whole type behind it.
+    pub fn is<T: LjosType>(&self) -> bool {
+        self.derives_from(T::NATIVE)
+    }
+
+    pub(crate) fn derives_from(&self, ty: &TypeKey) -> bool {
+        self.chain().any(|m| m.native == Some(ty.id))
     }
 
     /// Whether this type is, or derives from, a type called `name`.
@@ -1469,12 +1472,12 @@ pub struct Prop<T> {
     pub index: PropIndex,
     /// The type that declares it. The engine checks the object derives
     /// from it before using the index.
-    pub owner: fn() -> &'static MetaObject,
+    pub owner: &'static TypeKey,
     _t: PhantomData<fn() -> T>,
 }
 
 impl<T> Prop<T> {
-    pub const fn new(index: u32, owner: fn() -> &'static MetaObject) -> Self {
+    pub const fn new(index: u32, owner: &'static TypeKey) -> Self {
         Prop {
             index: PropIndex(index),
             owner,
@@ -1493,7 +1496,7 @@ impl<T> Copy for Prop<T> {}
 
 impl<T> fmt::Debug for Prop<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Prop({}.{})", (self.owner)().name, self.index.0)
+        write!(f, "Prop({}.{})", self.owner.name, self.index.0)
     }
 }
 

@@ -14,7 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ljos_engine::{Engine, EngineError, LjosType as _, ObjectId, Value};
+use ljos_engine::{Engine, EngineError, ObjectId, Value};
 use ljos_quick::{Item, QuickScene, is_item};
 use ljos_render::kurbo;
 use ljos_runtime::{Clock as _, VirtualClock};
@@ -604,9 +604,7 @@ impl Run<'_> {
 /// are written in.
 fn test_cases(engine: &Engine, root: ObjectId) -> Vec<ObjectId> {
     fn walk(engine: &Engine, obj: ObjectId, out: &mut Vec<ObjectId>) {
-        let is_case = engine
-            .meta_of(obj)
-            .is_some_and(|m| m.inherits(TestCase::static_meta()));
+        let is_case = engine.is::<TestCase>(obj);
         if is_case {
             out.push(obj);
         }

@@ -756,9 +756,7 @@ fn take_parent(e: &Engine, obj: ObjectId, parent: Option<ObjectId>) -> Result<()
 
 /// Whether `obj` is an `Item`.
 pub fn is_item(engine: &Engine, obj: ObjectId) -> bool {
-    engine
-        .meta_of(obj)
-        .is_some_and(|m| m.inherits(Item::static_meta()))
+    engine.is::<Item>(obj)
 }
 
 /// Makes `child` a visual child of `parent`, and its `parent` say so.

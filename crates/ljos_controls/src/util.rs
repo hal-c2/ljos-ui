@@ -46,9 +46,7 @@ pub(crate) fn object(engine: &Engine, obj: ObjectId, p: PropIndex) -> Option<Obj
 
 /// Whether the object's type derives from `T`.
 pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
-    engine
-        .meta_of(obj)
-        .is_some_and(|m| m.inherits(T::static_meta()))
+    engine.is::<T>(obj)
 }
 
 /// Whether `obj` has everything it was made with and its hooks have run.

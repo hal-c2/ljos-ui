@@ -1067,6 +1067,50 @@ fn a_face_attaches_the_object_the_type_it_faces_attaches() {
     assert_eq!(e.existing_attached_object(r, &keys), Some(by_face));
 }
 
+/// A question about a type by its Rust name is answered as one by its
+/// description is, whatever the object's own type was made from.
+#[test]
+fn a_type_asked_by_its_rust_name_is_the_one_its_description_names() {
+    let e = engine();
+    let rect_meta = e.lookup_type("Test", "Rectangle").unwrap();
+    let face: MetaRef = MetaBuilder::new("Box")
+        .module("Test")
+        .face(rect_meta.clone())
+        .rename("color", "fill")
+        .build_shared();
+    let card: MetaRef = MetaBuilder::new("Card").base(face.clone()).build_shared();
+    let item_meta = e.lookup_type("Test", "Item").unwrap();
+    for (meta, is_item, is_rect) in [
+        (&item_meta, true, false),
+        (&rect_meta, true, true),
+        (&face, true, true),
+        (&card, true, true),
+        (&e.lookup_type("Test", "Keys").unwrap(), false, false),
+    ] {
+        let name = &meta.name;
+        assert_eq!(meta.is::<Item>(), is_item, "{name}");
+        assert_eq!(meta.is::<Rectangle>(), is_rect, "{name}");
+        assert_eq!(meta.inherits(Item::static_meta()), is_item, "{name}");
+        assert_eq!(meta.inherits(Rectangle::static_meta()), is_rect, "{name}");
+    }
+
+    let i = e.create_by_name("Test", "Item", None).unwrap();
+    let c = e.create(card, None).unwrap();
+    assert!(e.is::<Item>(i) && !e.is::<Rectangle>(i));
+    assert!(e.is::<Item>(c) && e.is::<Rectangle>(c));
+    e.destroy_now(c);
+    assert!(!e.is::<Item>(c));
+
+    // What refuses the wrong type names both as QML does.
+    let refused = EngineError::WrongType {
+        ty: "Item".into(),
+        expected: "Rectangle".into(),
+    };
+    assert_eq!(e.get(i, Rectangle::RADIUS), Err(refused.clone()));
+    assert_eq!(e.with(i, |x: &Rectangle| x.radius), Err(refused.clone()));
+    assert_eq!(e.with_mut(i, |x: &mut Rectangle| x.radius), Err(refused));
+}
+
 #[test]
 fn a_member_a_face_renames_is_found_by_its_native_name() {
     let e = engine();

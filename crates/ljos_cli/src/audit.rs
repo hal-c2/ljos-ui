@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use anyhow::{Context as _, bail};
 use clap::Args;
 use ljos_audit::{Matrix, Options, Severity};
-use ljos_engine::{Engine, LjosType as _};
+use ljos_engine::Engine;
 
 use crate::render;
 
@@ -319,9 +319,7 @@ impl Audit {
         // a window root is resized to it, not measured against it at the
         // size it asked for.
         if let Some((w, h)) = self.size
-            && engine
-                .meta_of(root)
-                .is_some_and(|m| m.inherits(ljos_controls::Window::static_meta()))
+            && engine.is::<ljos_controls::Window>(root)
         {
             ljos_controls::WindowSystem::of(engine).resized(
                 engine,

@@ -892,12 +892,7 @@ fn fits(engine: &Engine, h: ObjectId, source: Source) -> bool {
 fn handlers_of<T: LjosType>(engine: &Engine, item: ObjectId) -> Vec<ObjectId> {
     objects(engine.read(item, Item::RESOURCES.index))
         .into_iter()
-        .filter(|h| {
-            engine
-                .meta_of(*h)
-                .is_some_and(|m| m.inherits(T::static_meta()))
-                && flag(engine, *h, PointerHandler::ENABLED.index)
-        })
+        .filter(|h| engine.is::<T>(*h) && flag(engine, *h, PointerHandler::ENABLED.index))
         .collect()
 }
 

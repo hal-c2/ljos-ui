@@ -573,7 +573,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
             consts.push(quote! {
                 #[doc = #doc]
                 pub const #cname: #e::Prop<#fty> =
-                    #e::Prop::new(#index, <#ty as #e::LjosType>::static_meta);
+                    #e::Prop::new(#index, <#ty as #e::LjosType>::NATIVE);
             });
             count.push(quote!((1 + <#fty as #e::LjosType>::PROPERTY_COUNT)));
             continue;
@@ -736,7 +736,7 @@ pub(crate) fn derive(input: &DeriveInput) -> Result<TokenStream2> {
         consts.push(quote! {
             #[doc = #doc]
             pub const #cname: #e::Prop<#fty> =
-                #e::Prop::new(#index, <#ty as #e::LjosType>::static_meta);
+                #e::Prop::new(#index, <#ty as #e::LjosType>::NATIVE);
         });
         count.push(quote!(1));
     }

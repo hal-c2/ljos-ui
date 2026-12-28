@@ -284,9 +284,7 @@ pub(crate) fn has_name(data: &NodeData) -> bool {
 }
 
 pub(crate) fn is_a<T: LjosType>(engine: &Engine, obj: ObjectId) -> bool {
-    engine
-        .meta_of(obj)
-        .is_some_and(|m| m.inherits(T::static_meta()))
+    engine.is::<T>(obj)
 }
 
 /// `Accessible.ignored`.

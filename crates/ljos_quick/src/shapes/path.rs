@@ -13,8 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Cx, Engine, EngineError, LjosList, LjosObject, LjosType, LogLevel, ObjectId, PropIndex,
-    QtObject, Size, Value, ljos_impl,
+    Atom, Cx, Engine, EngineError, LjosList, LjosObject, LogLevel, ObjectId, PropIndex, QtObject,
+    Size, Value, ljos_impl,
 };
 use ljos_render::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 
@@ -570,30 +570,29 @@ enum Kind {
 impl Kind {
     fn of(engine: &Engine, obj: ObjectId) -> Option<Kind> {
         let meta = engine.meta_of(obj)?;
-        let is = |m: &'static ljos_engine::MetaObject| meta.inherits(m);
-        Some(if is(PathLine::static_meta()) {
+        Some(if meta.is::<PathLine>() {
             Kind::Line
-        } else if is(PathMove::static_meta()) {
+        } else if meta.is::<PathMove>() {
             Kind::Move
-        } else if is(PathQuad::static_meta()) {
+        } else if meta.is::<PathQuad>() {
             Kind::Quad
-        } else if is(PathCubic::static_meta()) {
+        } else if meta.is::<PathCubic>() {
             Kind::Cubic
-        } else if is(PathArc::static_meta()) {
+        } else if meta.is::<PathArc>() {
             Kind::Arc
-        } else if is(PathAngleArc::static_meta()) {
+        } else if meta.is::<PathAngleArc>() {
             Kind::AngleArc
-        } else if is(PathCurve::static_meta()) {
+        } else if meta.is::<PathCurve>() {
             Kind::Curve
-        } else if is(PathSvg::static_meta()) {
+        } else if meta.is::<PathSvg>() {
             Kind::Svg
-        } else if is(PathPolyline::static_meta()) {
+        } else if meta.is::<PathPolyline>() {
             Kind::Polyline
-        } else if is(PathMultiline::static_meta()) {
+        } else if meta.is::<PathMultiline>() {
             Kind::Multiline
-        } else if is(PathRectangle::static_meta()) {
+        } else if meta.is::<PathRectangle>() {
             Kind::Rectangle
-        } else if is(PathAttribute::static_meta()) || is(PathPercent::static_meta()) {
+        } else if meta.is::<PathAttribute>() || meta.is::<PathPercent>() {
             Kind::Mark
         } else {
             return None;

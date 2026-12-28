@@ -295,7 +295,7 @@ pub(crate) fn is_a<T: ljos_engine::LjosType>(
     engine: &ljos_engine::Engine,
     obj: ljos_engine::ObjectId,
 ) -> bool {
-    engine.inherits(obj, T::static_meta())
+    engine.is::<T>(obj)
 }
 
 #[cfg(test)]

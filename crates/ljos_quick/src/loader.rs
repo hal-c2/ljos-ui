@@ -749,7 +749,7 @@ fn load_counted<K: Loads>(e: &Engine, me: ObjectId, at: Time, count: Count) {
 /// Called when `child` is appended to `parent`'s `data`: a Loader with a
 /// running job learns which child the job is making.
 pub fn note_child<K: Loads>(e: &Engine, parent: ObjectId, child: ObjectId) {
-    if e.inherits(parent, K::static_meta()) {
+    if e.is::<K>(parent) {
         with_run::<K, _>(e, parent, |r| {
             if r.job.as_ref().is_some_and(|j| !j.is_done()) && r.incubating.is_none() {
                 r.incubating = Some(child);

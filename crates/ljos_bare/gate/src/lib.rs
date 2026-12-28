@@ -23,7 +23,7 @@ use core::cell::RefCell;
 
 use ljos_bare::{Band, ButtonEvent, Input, LineDamage, Phase, Program, TouchEvent};
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosList, LjosObject, LjosType, MapSource, ObjectId, QtObject, Value,
+    Cx, Engine, EngineError, LjosList, LjosObject, MapSource, ObjectId, QtObject, Value,
 };
 use ljos_runtime::{AllocTag, CountingAlloc, Time};
 
@@ -92,9 +92,7 @@ impl Default for Item {
 /// Items become visual children; anything else (the timer) a resource.
 fn item_data_append(cx: &Cx, child: ObjectId) -> Result<(), EngineError> {
     let e = cx.engine;
-    let is_item = e
-        .meta_of(child)
-        .is_some_and(|m| m.inherits(Item::static_meta()));
+    let is_item = e.is::<Item>(child);
     if is_item {
         e.list_push(cx.this, Item::CHILDREN.index, child)?;
         e.set_visual_parent(child, Some(cx.this))?;

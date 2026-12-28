@@ -16,8 +16,8 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, ObjectId, Point, PropIndex, Rect, Value,
-    WriteKind, ljos_impl,
+    Cx, Engine, EngineError, LjosObject, ObjectId, Point, PropIndex, Rect, Value, WriteKind,
+    ljos_impl,
 };
 use ljos_render::kurbo::{self, Size};
 use ljos_render::path::encloses;
@@ -177,7 +177,7 @@ fn shape_paths(engine: &Engine, shape: ObjectId) -> Vec<ObjectId> {
         Value::List(l) => l
             .iter()
             .filter_map(Value::as_object)
-            .filter(|o| engine.is_alive(*o) && engine.inherits(*o, ShapePath::static_meta()))
+            .filter(|o| engine.is_alive(*o) && engine.is::<ShapePath>(*o))
             .collect(),
         _ => Vec::new(),
     }
@@ -238,7 +238,7 @@ fn fill_holds(engine: &Engine, shape: ObjectId, p: kurbo::Point) -> bool {
 /// Whether `obj`, a Shape that takes points by its fill, holds `p`; none
 /// for any other item, which is its rectangle (tracked).
 pub(crate) fn fill_contains(engine: &Engine, obj: ObjectId, p: kurbo::Point) -> Option<bool> {
-    (engine.inherits(obj, Shape::static_meta())
+    (engine.is::<Shape>(obj)
         && num(engine, obj, Shape::CONTAINS_MODE.index) as i32 == FILL_CONTAINS)
         .then(|| fill_holds(engine, obj, p))
 }

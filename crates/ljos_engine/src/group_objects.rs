@@ -167,7 +167,7 @@ impl Engine {
     /// The object that has the group `obj` is, and the group's name;
     /// `None` for an object that is no group's.
     pub(crate) fn group_of(&self, obj: ObjectId) -> Option<(ObjectId, Atom)> {
-        if !self.inherits(obj, GroupObject::static_meta()) {
+        if !self.is::<GroupObject>(obj) {
             return None;
         }
         let name = self.with::<GroupObject, _>(obj, |g| g.group.clone()).ok()?;
@@ -236,8 +236,7 @@ pub(crate) fn group_address(owner: ObjectId, at: PropIndex) -> u64 {
 
 /// The class an object of `meta` prints as when it is a group's.
 pub(crate) fn printed_as_group(meta: &MetaObject) -> Option<String> {
-    meta.inherits(GroupObject::static_meta())
-        .then(|| group_class(&meta.name))
+    meta.is::<GroupObject>().then(|| group_class(&meta.name))
 }
 
 /// Whether what goes to a `ty` is an object, or a list of objects.

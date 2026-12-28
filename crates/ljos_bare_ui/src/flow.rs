@@ -28,8 +28,8 @@
 use alloc::vec::Vec;
 
 use ljos_engine::{
-    Cx, Engine, EngineError, LjosObject, LjosType, LogLevel, ObjectFlags, ObjectId, PropIndex,
-    Value, WriteKind, ljos_impl,
+    Cx, Engine, EngineError, LjosObject, LogLevel, ObjectFlags, ObjectId, PropIndex, Value,
+    WriteKind, ljos_impl,
 };
 
 use crate::EnumTable;
@@ -267,7 +267,7 @@ fn run(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
         .into_iter()
         .filter(|c| {
             e.is_alive(*c)
-                && !e.inherits(*c, crate::repeater::Repeater::static_meta())
+                && !e.is::<crate::repeater::Repeater>(*c)
                 && e.read(*c, Item::VISIBLE.index).to_boolean()
         })
         .map(|c| {
@@ -343,7 +343,7 @@ fn run(e: &Engine, obj: ObjectId) -> Result<(), EngineError> {
 /// Whether `obj` is a `Flow`, whose children the attached `Positioner`
 /// tells.
 pub(crate) fn is_flow(e: &Engine, obj: ObjectId) -> bool {
-    e.inherits(obj, Flow::static_meta())
+    e.is::<Flow>(obj)
 }
 
 #[cfg(test)]
