@@ -182,3 +182,38 @@ Feature: A literal beside another value in a TypeScript module
       2 files, 7 errors, 0 warnings
       ljos: 7 errors
       """
+
+  # TypeScript: TS2532 at 3, TS2322 at 10, 11 and 12, TS2375 at 13; the others
+  # are accepted, 14 too, whose `never[]` Ljós asks to be written.
+  Scenario: An empty array within a literal is of what stands beside it, and a function holds what it says it returns
+    Given the file "joined.ts" without its indentation:
+      """ts
+      type Row = { list: number[]; name?: string }
+      export const deep = (): number[] => [[[]], [[1]]].map(rows => rows.length)
+      export const inner = (): number[] => [[[]], [[1]]].map(rows => rows[0].length)
+      export const lists = (): number[] => [{ list: [] }, { list: [1] }].flatMap(row => row.list)
+      export const chosen = (c: boolean, row: Row): number[] => (c ? { list: [] } : row).list
+      export const turned = (c: boolean, row: Row): number[] => (c ? row : { list: [] }).list
+      export const nested = (c: boolean, row: Row, d: boolean): number[] => (c ? { list: d ? [] : [] } : row).list
+      export const first = (c: boolean, row: Row): number[] => { const { list } = c ? { list: [] } : row; return list }
+      export const made = (f?: () => number[]): number[] => (f ?? ((): number[] => []))()
+      export const wrong = (c: boolean, row: Row): string[] => { const all = c ? { list: [] } : row; return all.list }
+      export const words = (): string[] => { const all = [{ list: [] }, { list: [1] }]; return all.flatMap(row => row.list) }
+      export const held = (f?: () => number[]): void => { const g = f ?? ((): number[] => ["a"]) }
+      export const exact = (f?: () => Row): void => { const g = f ?? ((): Row => ({ list: [], name: undefined })) }
+      export const alone = () => [{ list: [] }, { list: [] }]
+      export const word: string = "a"
+      """
+    When the files are checked
+    Then the check reports:
+      """
+      joined.ts:3:64: error: `rows[0]` may be undefined, as an index may be past the end: check it first [ts-index-undefined]
+      joined.ts:10:96: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+      joined.ts:11:83: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+      joined.ts:12:86: error: `[0]` is a number; this gives it a string [ts-assign-type]
+      joined.ts:13:95: error: `name` is optional: leave it out rather than set it to undefined [ts-optional-exact]
+      joined.ts:14:37: error: `[]` has no type: write the array's type where it goes (`const xs: number[] = []`) [ts-no-any]
+      joined.ts:14:51: error: `[]` has no type: write the array's type where it goes (`const xs: number[] = []`) [ts-no-any]
+      2 files, 7 errors, 0 warnings
+      ljos: 7 errors
+      """

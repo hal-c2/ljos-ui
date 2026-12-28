@@ -4790,3 +4790,66 @@ ljos: 7 errors
         2 files, 1 errors, 0 warnings
         ljos: 1 errors
         """
+
+    # TypeScript: TS2322 at 12, 13 and 14; it accepts every other line.
+    Scenario: What stands beside ?? and || is read as the type of the left, and an empty array as any array
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Named = { list: string[] }
+        export const items = (xs?: number[]): number[] => (xs ?? []).map(n => n + 1)
+        export const long = (m: Map<string, string[]>): number => (m.get("a") ?? []).length
+        export const spread = (xs?: number[]) => [...(xs ?? []), 1]
+        export const either = (xs: number[] | undefined): number => { let sum = 0; for (const n of xs || []) sum += n; return sum }
+        export const held = (o?: Named): string[] => (o ?? { list: [] }).list
+        export const call = (f?: (n: number) => number): number => (f ?? (n => n + 1))(1)
+        export const pair = (t?: [number, string]): string => (t ?? [0, "x"])[1]
+        export const kinds = (ks?: ("a" | "b")[]): ("a" | "b")[] => { const all = ks ?? ["a"]; return all }
+        export const picked = (c: boolean) => (c ? [1] : []).map(n => n + 1)
+        export const rows = [[], [1]].map(row => row.length)
+        export const wrong = (xs?: number[]): string[] => { const all = xs ?? []; return all }
+        export const text = (xs?: number[]): number[] => { const all = xs ?? ["a"]; return all }
+        export const names = (c: boolean): string[] => { const all = c ? [1] : []; return all }
+        export const given = (f?: (n: number) => number): void => { const g = f ?? (n => "a") }
+        export const member = (s: string[], o?: { ns: (string | number)[]; f: () => number }): void => { const g = o ?? { ns: s, f: () => "a" } }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:12:75: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+objects.ts:13:77: error: this function returns a number[]; this gives it a string[] or a number[] [ts-assign-type]
+objects.ts:14:76: error: this function returns a string[]; this gives it a number[] [ts-assign-type]
+2 files, 3 errors, 0 warnings
+ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 13, 14 and 15; it accepts every other line.
+    Scenario: Library types that no value is both of make never
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Gone<T> = (x: T) => never
+        type Tag = { [Symbol.toStringTag]: 5 }
+        export const bytes: Gone<Uint8Array & ArrayBuffer> = x => x
+        export const map: Gone<Map<string, number> & Tag> = x => x
+        export const promise: Gone<Promise<number> & Tag> = x => x
+        export const response: Gone<Response & { type: "a" }> = x => x
+        export const request: Gone<Request & { mode: "a" }> = x => x
+        export const set: Gone<Set<string> & { size: "a" }> = x => x
+        export const pattern: Gone<RegExp & { global: "a" }> = x => x
+        export const error: Gone<Error & { message: 5 }> = x => x
+        export const typed: Gone<Uint8Array & Int8Array> = x => x
+        export const inside = (o: { s: Set<string> & { size: "a" } }): never => o.s
+        export const kept: Gone<Response & { type: "basic" }> = x => x
+        export const both: Gone<Map<string, number> & Promise<number>> = x => x
+        export const named: Gone<Map<string, number> & { [Symbol.toStringTag]: "x" }> = x => x
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:13:62: error: this function returns never; this gives it `Response & { type: "basic" }` [ts-assign-type]
+objects.ts:14:71: error: this function returns never; this gives it `Map<string, number> & Promise<number>` [ts-assign-type]
+objects.ts:15:86: error: this function returns never; this gives it `Map<string, number> & { [Symbol.toStringTag]: "x" }` [ts-assign-type]
+2 files, 3 errors, 0 warnings
+ljos: 3 errors
+        """

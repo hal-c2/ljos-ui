@@ -523,3 +523,69 @@ Feature: Tuple types in a TypeScript module, as TypeScript checks them
         2 files, 5 errors, 0 warnings
         ljos: 5 errors
         """
+
+    # TypeScript: TS2322 at 16, TS2322 and TS2493 at 17; it accepts every other line.
+    Scenario: A tuple's length tells which of a union's tuples it is
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Pair = [number, string] | []
+        type Some = [number] | [number, string] | [number, string, boolean]
+        export const empty = (s: Pair): number => { if (s.length === 0) return 0; return s[0] }
+        export const two = (s: Pair): string => s.length === 2 ? s[1] : ""
+        export const not = (s: Some): string => s.length !== 1 ? s[1] : ""
+        export const least = (s: readonly [] | readonly [number]): number => s.length === 1 ? s[0] : 0
+        export const maybe = (s: [] | [number, string?]): number => { if (s.length === 0) return 0; return s[0] }
+        export function by(s: Some): string {
+          switch (s.length) {
+            case 1: return ""
+            case 2: return s[1]
+            default: return s[2] ? s[1] : ""
+          }
+        }
+        export const held = (o: { p: Pair }): number => o.p.length === 0 ? 0 : o.p[0]
+        export const wrong = (s: Pair): string => s.length === 2 ? s[0] : ""
+        export const left = (s: Pair): number => { if (s.length === 2) return 0; return s[0] }
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:16:43: error: this function returns a string; this gives it a number or a string [ts-assign-type]
+objects.ts:17:74: error: this function returns a number; this gives it undefined [ts-assign-type]
+objects.ts:17:83: error: `s[0]` is past the end: `[]` has no element at index 0 [ts-index-undefined]
+2 files, 3 errors, 0 warnings
+ljos: 3 errors
+        """
+
+    # TypeScript: TS2322 at 10, 11 and twice at 12, TS2493 at 13 and 14; it accepts every other line.
+    Scenario: An array literal that a pattern takes apart is a tuple, and an empty one leaves each default
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const [n = 3] = []
+        const [[a = 1] = []] = []
+        const [x, s] = [1, "a"]
+        const [one, [two]] = [1, [2]]
+        export const sum: number = n + a + x + one + two
+        export const text: string = s
+        export const given = ([k = 3] = []): number => k
+        export const pair = ([k, v] = [1, "a"]): string => v + k
+        export function set(): number { let k = 0; [k = 2] = []; return k }
+        export const wrong: string = x
+        export const other: string = n
+        export function swap(): string { let k = 0; let v = "a"; [k, v] = ["b", 1]; return v }
+        const [first] = []
+        const [at, past] = [1]
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:10:14: error: `wrong` is a string; this gives it a number [ts-assign-type]
+objects.ts:11:14: error: `other` is a string; this gives it a number [ts-assign-type]
+objects.ts:12:59: error: `k` is a number; this gives it a string [ts-assign-type]
+objects.ts:12:62: error: `v` is a string; this gives it a number [ts-assign-type]
+objects.ts:13:8: error: `first` is past the end: `[]` has no element at index 0 [ts-index-undefined]
+objects.ts:14:12: error: `past` is past the end: `[number]` has no element at index 1 [ts-index-undefined]
+2 files, 6 errors, 0 warnings
+ljos: 6 errors
+        """
