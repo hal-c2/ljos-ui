@@ -13,6 +13,7 @@ use peniko::kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape, Size, Stroke
 
 use crate::counter::IdCounter;
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 use crate::image::{CoverageImage, ImageHandle};
 use crate::rgba::Rgba;

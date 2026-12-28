@@ -2,11 +2,15 @@
 //! for a build without the standard library. A module that calls them
 //! imports [`FloatExt`] only then (`#[cfg(not(feature = "std"))]`): with std
 //! the inherent methods are the ones called, so a desktop draws what it drew.
+//! They are also called in a build without the `std` feature that links std
+//! for another crate (a panel's program, on Linux): the import is then
+//! unused, which is no mistake.
 //!
 //! Each is the function std documents for the method. Where std gives no
 //! exact answer (`exp`, `atan2`), a device may differ from a desktop in the
 //! last bit, which no pixel shows.
 
+#[allow(dead_code)]
 pub(crate) trait FloatExt: Sized {
     fn floor(self) -> Self;
     fn ceil(self) -> Self;
