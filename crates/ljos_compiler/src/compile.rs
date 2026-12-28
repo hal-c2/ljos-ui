@@ -642,6 +642,8 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// lists them under, by the way to each from the file, and where the
     /// first read is.
     listed: Vec<(String, Span)>,
+    /// [`Compiled::reads`].
+    reads: Vec<crate::NameRead>,
 }
 
 impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
@@ -719,6 +721,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             modules: Vec::new(),
             stood_in: Vec::new(),
             listed: Vec::new(),
+            reads: Vec::new(),
         }
     }
 
@@ -948,6 +951,11 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                             }
                         });
                         let names_component = typed.as_ref().is_some_and(|(_, c)| *c);
+                        if let Some(t) = &param.type_name
+                            && !names_component
+                        {
+                            self.names_type(owner, &t.name.parts, t.name.span);
+                        }
                         params.push(SignalParam {
                             name: param.name.name.to_string(),
                             ty: typed.map(|(ty, _)| ty),
@@ -1683,6 +1691,32 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             }) => (parts.join("."), true),
             _ => (parts.join("."), false),
         }
+    }
+
+    /// Notes for [`Compiled::reads`] that `owner` names a type, `parts`,
+    /// at `span`. A value type is none, and one that stands in has its own
+    /// finding.
+    fn names_type(&mut self, owner: usize, parts: &[&str], span: Span) {
+        let Some((name, qualifier)) = parts.split_last() else {
+            return;
+        };
+        if !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return;
+        }
+        let Some(found) = self.types.find(parts) else {
+            return;
+        };
+        if matches!(found.origin, Origin::StandIn(_)) {
+            return;
+        }
+        let ty = self.type_ref(&found, qualifier.last().copied());
+        self.reads.push(crate::NameRead {
+            name: (*name).to_owned(),
+            chain: Vec::new(),
+            resolved: Resolved::Type(ty),
+            scope: self.place[owner],
+            span: self.span(span),
+        });
     }
 
     /// Notes that the dotted name `parts`, written at `span`, stands in
@@ -3492,6 +3526,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             file,
             diagnostics: self.diagnostics,
             modules: self.modules,
+            reads: self.reads,
         }
     }
 }

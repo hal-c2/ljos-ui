@@ -2958,7 +2958,10 @@ pub(crate) fn owner(file: &CompiledFile, mut at: CompIdx) -> Option<&str> {
     None
 }
 
-fn component_root<'f>(file: &'f CompiledFile, inline: Option<&str>) -> Option<&'f ObjectDef> {
+pub(crate) fn component_root<'f>(
+    file: &'f CompiledFile,
+    inline: Option<&str>,
+) -> Option<&'f ObjectDef> {
     let component = match inline {
         None => file.components.first()?,
         Some(name) => file
@@ -3027,7 +3030,7 @@ fn by_id<'f>(file: &'f CompiledFile, mut at: CompIdx, id: &str) -> Option<&'f Ob
     None
 }
 
-fn type_name(ty: &TypeRef) -> &str {
+pub(crate) fn type_name(ty: &TypeRef) -> &str {
     match ty {
         TypeRef::Native { name, .. } => name,
         TypeRef::Component {

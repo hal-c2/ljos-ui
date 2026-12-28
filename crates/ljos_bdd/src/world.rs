@@ -337,7 +337,8 @@ impl LjosWorld {
             before: self.editor.clone(),
             ..session.clone()
         };
-        let report = crate::backend::lsp::run(&files, &session).map_err(|e| e.to_string())?;
+        let report = crate::backend::lsp::run(&files, self.author.given(), &session)
+            .map_err(|e| e.to_string())?;
         self.test_reports = vec![("ljos", report)];
         Ok(())
     }

@@ -5,7 +5,7 @@
 # A program's size tier is Ljós's own: Qt has nothing to compare it with. The sizes themselves are
 # measured by `mise run bench:size`, never by a scenario.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: One app, built for a microcontroller, a window or everything
   An application's files stay the same whatever it is built for. Its
   author picks one of five tiers by name: `device` (no operating
@@ -118,6 +118,50 @@ Feature: One app, built for a microcontroller, a window or everything
       When the author runs "ljos check --tier app ."
       Then the command exits with status 0
 
+    Scenario: An editor checks each application of a workspace for its own tier
+      Given the file "apps/desk/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          ListView { model: 3 }
+        }
+        """
+      And the text file "apps/desk/Cargo.toml":
+        """
+        [package]
+        name = "desk"
+        """
+      When the language server opens "apps/desk/Main.ljos"
+      Then the language server publishes nothing for "apps/desk/Main.ljos"
+      When the language server opens "Main.ljos"
+      Then the language server publishes for "Main.ljos":
+        """
+        3:3: error: ListView is not in the "device" tier: it is there from "compact" on, where it is not built yet, so today from "app" on [outside-tier]
+        """
+
+    Scenario: A manifest that is wrong is an error of its own application
+      Given the file "apps/broken/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file "apps/broken/Cargo.toml":
+        """
+        [package
+        """
+      And the file "apps/clock/Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          ListView { model: 3 }
+        }
+        """
+      When the author runs "ljos check --tree ."
+      Then the command exits with status 1
+      And the command's output mentions "apps/broken: error: checked for the "app" tier, as its own is not known"
+      And the command's output mentions "apps/clock/Main.ljos:3"
+
+  @backlog
   Rule: An author starts and builds an app with ljos alone
 
     Scenario: A new application checks as it is written
@@ -158,6 +202,7 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output does not mention "cargo"
 
+  @backlog
   Rule: A report says what each part costs and what brought it in
 
     Scenario: A part of the program is named with the line that needs it
@@ -196,6 +241,7 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output mentions "accessibility"
 
+  @backlog
   Rule: The toolkit's own controls run without the script engine
 
     Scenario: A program with a button needs no script engine
@@ -211,6 +257,7 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output mentions "runs without the JS engine"
 
+  @backlog
   Rule: A full program loads each heavy part when a file imports it
 
     Scenario Outline: A file that imports a part loads its module and no other

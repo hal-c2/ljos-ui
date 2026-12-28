@@ -158,6 +158,26 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         })
     }
 
+    /// Whether `free`, taken for `resolved`, is the name of an import whose
+    /// first member is the type: `L` of `L.Layout.row`.
+    fn is_qualified(&self, free: &js::Free, resolved: &Resolved) -> bool {
+        let ty = match resolved {
+            Resolved::ContextProp {
+                fallback: Some(fallback),
+                ..
+            } => return self.is_qualified(free, fallback),
+            Resolved::Type(ty) | Resolved::Singleton(ty) | Resolved::Attached { ty, .. } => ty,
+            Resolved::Enum(of) => &of.ty,
+            _ => return false,
+        };
+        let Some(member) = free.chain.first() else {
+            return false;
+        };
+        self.types
+            .find(&[&free.name, member])
+            .is_some_and(|found| self.type_ref(&found, Some(&free.name)) == *ty)
+    }
+
     /// Whether the file's `pragma ValueTypeBehavior` makes `name`, read on
     /// its own, a value type.
     fn is_value_type(&self, name: &str) -> bool {
@@ -282,10 +302,16 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 _ => None,
             })
             .collect();
+        // A handler that is a function has the parameters it declares, which
+        // are not among its free names, and none of the signal's.
+        let given = args
+            .as_deref()
+            .filter(|_| kind != BindingKind::Handler || !analysis.is_function_value)
+            .unwrap_or_default();
         for free in &analysis.free {
             let offset = span.start + free.span.start;
             // A signal's parameter is a name of the script's own.
-            let own = args.iter().flatten().any(|arg| *arg == free.name);
+            let own = given.contains(&free.name);
             let plan = plans
                 .entry(key(free))
                 .or_insert_with(|| {
@@ -325,6 +351,18 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 name: free.name.clone(),
                 resolved: plan.resolved.clone(),
             };
+            // `typeof name` asks whether there is such a name: a file that
+            // asks does without it.
+            if !own && !free.asked {
+                let qualified = usize::from(self.is_qualified(free, &plan.resolved));
+                self.reads.push(crate::NameRead {
+                    name: free.name.clone(),
+                    chain: free.chain.iter().skip(qualified).take(2).cloned().collect(),
+                    resolved: plan.resolved.clone(),
+                    scope: self.place[scope],
+                    span: self.span(Span::new(offset, offset + free.name.len() as u32)),
+                });
+            }
             if free.name == "qsTr" && matches!(r.resolved, Resolved::Global { .. }) {
                 self.translates = true;
             }
@@ -543,6 +581,22 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 Some((member, type_name, object))
             })
             .collect();
+        for (member, (module, name), _) in &attached {
+            let at = span.start + member.starts;
+            self.reads.push(crate::NameRead {
+                name: member.name.clone(),
+                chain: member.tail.clone(),
+                resolved: Resolved::Attached {
+                    ty: TypeRef::Native {
+                        module: module.clone(),
+                        name: name.clone(),
+                    },
+                    member: member.tail.first().cloned().unwrap_or_default(),
+                },
+                scope: self.place[scope],
+                span: self.span(Span::new(at, at + member.name.len() as u32)),
+            });
+        }
         let (made, yields) = attached_edits(&analysis, &attached);
         edits.extend(made);
         for at in yields {

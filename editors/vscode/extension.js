@@ -162,7 +162,8 @@ const restart = () => enqueue(async () => {
 
 /** @param {vscode.ExtensionContext} context */
 async function activate(context) {
-  watcher = vscode.workspace.createFileSystemWatcher('**/*.{ljos,lts,qml,ts}');
+  // Cargo.toml sets the size tier an application's files are checked for.
+  watcher = vscode.workspace.createFileSystemWatcher('**/{*.ljos,*.lts,*.qml,*.ts,Cargo.toml}');
   context.subscriptions.push(
     watcher,
     vscode.commands.registerCommand('ljos.restartServer', restart),
