@@ -871,6 +871,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                             checker.check_return(declared, given, expression.span());
                         }
                     }
+                    if kept {
+                        let mut fresh = Vec::new();
+                        checker.fresh(expression, &mut fresh);
+                        checker.returned_fresh = fresh;
+                    }
                     inferred = if widen && !keeps_literal(checker, given) {
                         checker.arena.widen(given)
                     } else {
@@ -884,6 +889,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         checker.check_end(declared, ret.type_annotation.span());
                     }
                     let ctx = checker.fns.last().expect("pushed above");
+                    if kept {
+                        checker.returned_fresh = ctx.fresh.clone();
+                    }
                     if !ctx.returns.is_empty() || ctx.recurs {
                         let mut returns = ctx.returns.clone();
                         if falls || ctx.bare {
@@ -1049,8 +1057,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// `ty`, widened where it is one literal alone that is written fresh
-    /// (`fresh`), as tsc widens what a generator yields and returns: a
-    /// union of literals is kept, and so is one written `as const`.
+    /// (`fresh`), as tsc widens what a function returns and a generator
+    /// yields: a union of literals is kept, and so is one written `as const`.
     fn unit_widened(&mut self, ty: Ty, fresh: &[Ty]) -> Ty {
         let unit = matches!(
             self.arena.kind(ty),
@@ -5083,7 +5091,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// TypeScript's lib types them: the items gone over, in an array for
     /// each key that `by` gives. A key of `Object.groupBy` is kept as it is
     /// written (`"even" | "odd"`), as `K extends PropertyKey` keeps it; one
-    /// of `Map.groupBy` is what is wanted of the map, or widened.
+    /// of `Map.groupBy` is what is wanted of the map, or widened where one
+    /// literal written there is every key.
     fn group_by(&mut self, map: bool, call: &CallExpression<'a>, want: Option<Ty>) -> Ty {
         let callee = if map { "Map.groupBy" } else { "Object.groupBy" };
         let Some(elem) = self.items_given(callee, call, 2) else {
@@ -5102,24 +5111,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         );
         let takes = self.callback(vec![("keySelector", each, false)], Ty::ERROR);
         // A function written here gives its keys as they are written.
-        let selector = by[0].as_expression().map(|by| by.without_parentheses());
-        let (written, body) = match selector {
-            Some(Expression::ArrowFunctionExpression(arrow)) => {
-                let body = match &arrow.body {
-                    ArrowFunctionBody::FunctionBody(_) => None,
-                    body => Some(body.to_expression()),
-                };
-                (arrow.return_type.is_none().then_some(&arrow.params), body)
-            }
-            Some(Expression::FunctionExpression(function)) => (
-                function.return_type.is_none().then_some(&function.params),
-                None,
-            ),
-            _ => (None, None),
-        };
-        self.keeps_returned = written.map(|params| params.span.start);
+        self.keeps_returned = returns_unsaid(by.first());
         let (_, given) = self.apply_with(takes, by, call.span);
         self.keeps_returned = None;
+        let fresh = std::mem::take(&mut self.returned_fresh);
         let key = given.first().map_or(Ty::ERROR, |&by| self.sig_ret(by));
         let value = self.arena.array(elem, false);
         if !map {
@@ -5131,16 +5126,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         });
         let key = match wanted {
             Some(wanted) if self.takes(wanted, key) => wanted,
-            // Only the literals written there widen, as TypeScript has it.
-            _ => match (written, body) {
-                (None, _) => key,
-                (Some(_), None) => self.arena.widen(key),
-                (Some(_), Some(body)) => {
-                    let mut literals = Vec::new();
-                    self.fresh(body, &mut literals);
-                    self.arena.widen_parts(key, &literals)
-                }
-            },
+            _ => self.unit_widened(key, &fresh),
         };
         self.arena.intern(Kind::Map { key, value })
     }
@@ -5261,9 +5247,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             ret,
         );
         let takes = self.callback(vec![("callback", each, false)], Ty::ERROR);
+        self.keeps_returned = returns_unsaid(call.arguments.first());
         let (_, given) = self.apply_with_at(takes, &call.arguments, call.span, call_name(call));
-        let mut made = given.first().map_or(Ty::ERROR, |&map| self.sig_ret(map));
-        if flat {
+        self.keeps_returned = None;
+        let fresh = std::mem::take(&mut self.returned_fresh);
+        let made = given.first().map_or(Ty::ERROR, |&map| self.sig_ret(map));
+        // A literal the callback writes widens where it is all that gives,
+        // and one of a type it was given does not (`r => r.kind`). What an
+        // array written there holds has widened with the array.
+        let made = if flat {
             let mut items = Vec::new();
             for part in self.arena.members(made) {
                 items.push(match *self.arena.kind(part) {
@@ -5278,9 +5270,13 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     },
                 });
             }
-            made = self.arena.union(items);
-        }
-        let made = self.arena.widen(made);
+            self.arena.union(items)
+        } else if let Kind::Promise(value) = *self.arena.kind(made) {
+            let value = self.unit_widened(value, &fresh);
+            self.arena.intern(Kind::Promise(value))
+        } else {
+            self.unit_widened(made, &fresh)
+        };
         builtins::iterator_object(&mut self.arena, made)
     }
 
@@ -11807,22 +11803,15 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                         .is_some_and(|own| self.calls_own(argument, own, ctx.asynchronous)),
                     _ => false,
                 };
-                if let (Some(argument), Some(true)) = (
-                    &statement.argument,
-                    self.fns.last().map(|ctx| ctx.yields.is_some()),
-                ) {
-                    let mut fresh = Vec::new();
-                    self.fresh(argument, &mut fresh);
-                    if let Some(ctx) = self.fns.last_mut() {
-                        ctx.fresh.extend(fresh);
-                    }
-                }
+                let mut fresh = Vec::new();
                 let mut literals = Vec::new();
                 if let Some(argument) = &statement.argument {
+                    self.fresh(argument, &mut fresh);
                     self.literals(argument, &mut literals);
                 }
                 let live = self.dead == 0;
                 if let Some(ctx) = self.fns.last_mut() {
+                    ctx.fresh.extend(fresh);
                     ctx.literals.extend(literals);
                     ctx.returned |= live;
                     if recurs {
@@ -14018,6 +14007,22 @@ fn call_name(call: &CallExpression<'_>) -> Span {
     match &call.callee {
         Expression::StaticMemberExpression(member) => member.property.span,
         callee => callee.span(),
+    }
+}
+
+/// Where the parameters start of `argument`, a function written there that
+/// writes no return type: a return type written is what it gives.
+fn returns_unsaid(argument: Option<&Argument<'_>>) -> Option<u32> {
+    match argument?.as_expression()?.without_parentheses() {
+        Expression::ArrowFunctionExpression(arrow) => arrow
+            .return_type
+            .is_none()
+            .then_some(arrow.params.span.start),
+        Expression::FunctionExpression(function) => function
+            .return_type
+            .is_none()
+            .then_some(function.params.span.start),
+        _ => None,
     }
 }
 
