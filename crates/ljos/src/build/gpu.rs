@@ -42,7 +42,8 @@ impl fmt::Display for Gpu {
 
 /// The windows of a program that are written to be seen through, which
 /// the processor draws over black: the program works without a GPU, and
-/// does not look as its author means it to.
+/// does not look as its author means it to. It holds one at least: `of`
+/// gives none for a program with no such window.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeeThrough(Vec<GpuPlace>);
 
@@ -59,6 +60,7 @@ impl fmt::Display for SeeThrough {
     /// `can be seen through: Main.qml:3:1: Window (and 2 more places)`.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Some((first, rest)) = self.0.split_first() else {
+            debug_assert!(false, "a program with no such window has none");
             return Ok(());
         };
         f.write_str("can be seen through: ")?;

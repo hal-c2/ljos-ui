@@ -1656,6 +1656,27 @@ if out="$(PATH="$badpy:$PATH" where "$real/wt" 2>&1)"; then
 else
   ok "a target-dir that cannot be decoded stops target_dir"
 fi
+# machine_says <what> <want> <TOML line>…: the machine cargo builds for with a
+# main checkout's settings of those lines, seen from its worktree, is <want>.
+machine() { (unset CARGO_BUILD_TARGET && CARGO_HOME="$real/cargo-home" cargo_build_target "$1"); }
+machine_says() {
+  local what="$1" want="$2" got
+  shift 2
+  printf '%s\n' "$@" >"$repo/.cargo/config.toml"
+  got="$(machine "$real/wt" 2>/dev/null)" || got="none can be told"
+  if [ "$got" = "$want" ]; then ok "$what"; else bad "$what: cargo_build_target gave '$got', not '$want', for settings:" "$@"; fi
+}
+machine_says "settings that name no machine build for this one" "" '[build]' 'target-dir = "x"'
+machine_says "a build.target is the machine built for" "aarch64-linux-android" '[build]' 'target-dir = "x"' 'target = "aarch64-linux-android"'
+machine_says "a build.target in an inline table, beside a target-dir, is read" "aarch64-linux-android" 'build = { target-dir = "x", target = "aarch64-linux-android" }'
+machine_says "an array of one machine is that machine" "aarch64-linux-android" '[build]' 'target = [ "aarch64-linux-android", ] # the phone'
+machine_says "two machines cannot be told apart" "none can be told" '[build]' 'target = ["aarch64-linux-android", "x86_64-linux-android"]'
+machine_says "an array over lines is not guessed at" "none can be told" '[build]' 'target = [' '  "aarch64-linux-android",' ']'
+machine_says "host-tuple is this machine" "$(host_triple)" '[build]' 'target = "host-tuple"'
+out="$(CARGO_BUILD_TARGET=x86_64-pc-windows-gnu cargo_build_target "$real/wt")"
+if [ "$out" = x86_64-pc-windows-gnu ]; then ok "CARGO_BUILD_TARGET wins over the settings' build.target"; else bad "cargo_build_target gave '$out' with CARGO_BUILD_TARGET=x86_64-pc-windows-gnu"; fi
+printf '[build]\njobs = 2\n' >"$repo/.cargo/config.toml"
+
 mkdir "$real/wt/.cargo"
 printf '[build]\ntarget-dir = "own"\n' >"$real/wt/.cargo/config.toml"
 out="$(where "$real/wt")"

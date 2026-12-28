@@ -746,6 +746,23 @@ Feature: A program built from a directory carries only what its files reach
       Then the command exits with status 0
       And the command's output mentions "needs gif, jpeg, svg, tiff, webp"
 
+    Scenario: A picture chosen by a match keeps the readers its arms name
+      Given the file "Picked.ljos":
+        """qml
+        import Ljos.Core
+        import Ljos.Ui
+        Image {
+          id: root
+          property int kind: 0
+          source: match (root.kind) { when 0: "sun.svg"; default: "moon.svg"; }
+          Accessible.ignored: true
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --root Picked"
+      Then the command exits with status 0
+      And the command's output mentions "needs svg"
+      And the command's output does not mention "may show a picture of any format"
+
     Scenario: A computed picture source with its extension written out keeps that reader
       Given the file "Main.qml":
         """qml

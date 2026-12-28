@@ -882,6 +882,38 @@ fn a_format_chosen_between_written_ones_is_seen() {
 }
 
 #[test]
+fn what_a_match_chooses_between_is_seen_as_what_a_condition_does() {
+    let program = |picture: &str, format: &str| {
+        format!(
+            "import Ljos.Core\nimport Ljos.Ui\n\nItem {{\n    id: root\n    \
+             property int kind: 0\n    Image {{ source: {picture} }}\n    \
+             Text {{ text: \"x\"; format: {format} }}\n}}\n"
+        )
+    };
+    let matched = program(
+        "match (root.kind) { when 0: \"a.svg\"; default: \"b.svg\"; }",
+        "match (root.kind) { when 0: Text.PlainText; default: Text.MarkdownText; }",
+    );
+    let conditional = program(
+        "root.kind === 0 ? \"a.svg\" : \"b.svg\"",
+        "root.kind === 0 ? Text.PlainText : Text.MarkdownText",
+    );
+    for text in [&matched, &conditional] {
+        let (analysis, _) = analyse(&[("Main.ljos", text)]);
+        assert_eq!(
+            needs(&analysis),
+            [Need::Markdown, Need::Monospace, Need::Svg],
+            "{text}"
+        );
+        assert!(
+            analysis.reach.dynamic.is_empty(),
+            "{text}: {:?}",
+            analysis.reach.dynamic
+        );
+    }
+}
+
+#[test]
 fn a_computed_format_is_a_warning_that_names_markdown() {
     let (analysis, _) = analyse(&[(
         "Main.qml",

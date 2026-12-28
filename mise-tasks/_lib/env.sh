@@ -374,18 +374,19 @@ sys.stdout.write(re.sub(r"\\(x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)"
 ' "$1"
 }
 
-# own_target_dir <config.toml>: the build.target-dir a cargo settings
-# file names itself (not through an include), from the directory that holds
-# its .cargo as cargo reads it, or nothing. A line-wise reading rather than a TOML parser, since macOS's
-# python3 has no tomllib: a [build] table's target-dir, a dotted
-# build.target-dir, or one in an inline `build = { … }`, with any part of the
-# key quoted either way; the last one wins. A basic ("…") string's escapes
-# are decoded as cargo decodes them, a literal ('…') one is taken as it is.
-# Multi-line strings are not read: no path needs one.
-own_target_dir() {
-  local file="$1" value
+# own_build_setting <config.toml> <key>: the string a cargo settings file
+# sets build.<key> to itself (not through an include), or nothing. A
+# line-wise reading rather than a TOML parser, since macOS's python3 has no
+# tomllib: a [build] table's key, a dotted build.<key>, or one in an inline
+# `build = { … }`, with any part of the key quoted either way; the last one
+# wins. A basic ("…") string's escapes are decoded as cargo decodes them, a
+# literal ('…') one is taken as it is. Multi-line strings are not read: no
+# path needs one. An array of one string, as build.target may be, is that
+# string; of another value (more machines than one, say) it fails.
+own_build_setting() {
+  local file="$1" key="$2" value
   [ -f "$file" ] || return 0
-  value="$(awk '
+  value="$(awk -v wanted="$key" '
     # A key as cargo reads it: blanks outside quotes left out, a quoted
     # part kept as it is (["build "] is not [build]), and a dot inside
     # quotes part of the name, not a separator.
@@ -414,6 +415,14 @@ own_target_dir() {
       }
       return ""
     }
+    # The string s starts with, or the only one of the array it starts with.
+    function setting(s,   one, rest) {
+      if (substr(s, 1, 1) != "[") return string(s)
+      sub(/^\[[ \t]*/, "", s); one = string(s)
+      rest = substr(s, length(one) + 1)
+      return one != "" && rest ~ /^[ \t]*,?[ \t]*\]/ ? one : "?:"
+    }
+    BEGIN { inline = "[{,][ \t]*[\"'\'']?" wanted "[\"'\'']?[ \t]*=[ \t]*" }
     { sub(/\r$/, "") }
     /^[ \t]*#/ { next }
     /^[ \t]*\[/ { table = $0; sub(/\].*$/, "", table); gsub(/\[/, "", table); table = bare(table); next }
@@ -421,18 +430,30 @@ own_target_dir() {
       eq = index($0, "=")
       if (eq == 0) next
       key = bare(substr($0, 1, eq - 1)); value = substr($0, eq + 1); sub(/^[ \t]*/, "", value)
-      if (table == "build" && key == "target-dir") s = string(value)
-      else if (table == "" && key == "build.target-dir") s = string(value)
-      else if (table == "" && key == "build" && match(value, /[{,][ \t]*["'\'']?target-dir["'\'']?[ \t]*=[ \t]*/)) s = string(substr(value, RSTART + RLENGTH))
+      if (table == "build" && key == wanted) s = setting(value)
+      else if (table == "" && key == "build." wanted) s = setting(value)
+      else if (table == "" && key == "build" && match(value, inline)) s = setting(substr(value, RSTART + RLENGTH))
       else next
       if (s != "") found = s
     }
-    END { if (length(found) > 2) print found }
+    END { if (length(found) > 2 || found == "?:") print found }
   ' "$file")"
+  if [ "$value" = "?:" ]; then
+    printf '%s\n' "$(task_name): $file: its build.$key is not one string" >&2
+    return 1
+  fi
+  toml_text "$value"
+}
+
+# own_target_dir <config.toml>: the build.target-dir a cargo settings
+# file names itself (not through an include), from the directory that holds
+# its .cargo as cargo reads it, or nothing.
+own_target_dir() {
+  local file="$1" value
   # A target-dir that cannot be decoded stops here: taken as no setting, the
   # build would go to target/, the drive the setting moved it off.
-  value="$(toml_text "$value")" || {
-    printf '%s\n' "$(task_name): $file: its build.target-dir's escapes cannot be decoded (above), so where cargo builds cannot be told" >&2
+  value="$(own_build_setting "$file" target-dir)" || {
+    printf '%s\n' "$(task_name): $file: its build.target-dir cannot be read (above), so where cargo builds cannot be told" >&2
     return 1
   }
   case "$value" in
@@ -448,12 +469,19 @@ own_target_dir() {
 # later include's over an earlier one's. Each is from the directory that
 # holds the .cargo of the file that names it.
 settings_target_dir() {
-  local tree file value found=""
+  settings_value "$1" own_target_dir
+}
+
+# settings_value <config.toml> <reader> [its arguments]: what <reader> finds
+# last in the files settings_tree gives, or nothing.
+settings_value() {
+  local tree file value found="" reader="$2"
   [ -f "$1" ] || return 0
   tree="$(settings_tree "$1")" || return 1
+  shift 2
   while IFS= read -r file; do
     [ -n "$file" ] || continue
-    value="$(own_target_dir "$file")" || return 1
+    value="$("$reader" "$file" "$@")" || return 1
     [ -z "$value" ] || found="$value"
   done <<EOF_TREE
 $tree
@@ -659,6 +687,29 @@ EOF_SETTINGS
     target="$(physical "$target")"
   fi
   printf '%s\n' "$target"
+}
+
+# cargo_build_target [dir]: the machine cargo builds for at <dir> (this
+# checkout by default) where no --target is given, or nothing when that is
+# this one: CARGO_BUILD_TARGET, then the first build.target in the settings,
+# in the order target_dir reads them. It fails where the settings name more
+# machines than one.
+cargo_build_target() {
+  local dir="${1:-$ljos_root}" target="${CARGO_BUILD_TARGET:-}" main file
+  if [ -z "$target" ]; then
+    main="$(main_checkout "$dir")"
+    while IFS= read -r file; do
+      target="$(settings_value "$file" own_build_setting target)" || return 1
+      if [ -n "$target" ]; then break; fi
+    done <<EOF_SETTINGS
+$(settings_file "$dir")
+$(settings_files "$main")
+$(settings_files "$dir")
+EOF_SETTINGS
+  fi
+  # Cargo's name for the machine it runs on.
+  if [ "$target" = host-tuple ]; then target="$(host_triple)"; fi
+  [ -z "$target" ] || printf '%s\n' "$target"
 }
 
 # cargo_config [dir]: the main checkout's cargo settings that <dir> builds

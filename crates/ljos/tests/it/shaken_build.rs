@@ -172,6 +172,15 @@ fn a_build_the_processor_draws_alone_stops_at_what_needs_a_gpu() {
         );
         // One that may draw on a GPU builds.
         built(options(), dir.path(), out.path()).unwrap();
+        // A reach the caller hands over is held to the same.
+        let reach = reach_beside(out.path());
+        let source = ljos::dev::compile(dir.path(), None, ljos::dev::OnError::Fail).unwrap();
+        let pack = |options: Options| options.pack_reached(&source, &[dir.path()], &reach);
+        assert!(
+            matches!(pack(options().without_gpu()), Err(BuildError::NeedsGpu(_))),
+            "{shake:?}"
+        );
+        pack(options()).unwrap();
     }
     write(
         dir.path(),

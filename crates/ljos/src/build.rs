@@ -1051,13 +1051,28 @@ impl Options {
     /// [`carried_files`](Self::carried_files) say of it. A build that does
     /// not shake packs what [`pack`](Self::pack) does, its descriptions
     /// with it unless told [`stripping_docs`](Self::stripping_docs).
+    ///
+    /// A `reach` that makes what only a GPU draws is refused by a build
+    /// [`without_gpu`](Self::without_gpu).
     pub fn pack_reached(
         &self,
         source: &MapSource,
         dirs: &[&Path],
         reach: &Reach,
     ) -> Result<Vec<u8>, BuildError> {
+        self.drawn_without_gpu(reach)?;
         self.pack_shaken(source, dirs, reach).map(|(pack, _)| pack)
+    }
+
+    /// Refuses what only a GPU draws in a program built without a painter
+    /// for one.
+    fn drawn_without_gpu(&self, reach: &Reach) -> Result<(), BuildError> {
+        let gpu = Gpu::of(reach);
+        if self.gpu || gpu.places().is_empty() {
+            Ok(())
+        } else {
+            Err(BuildError::NeedsGpu(gpu))
+        }
     }
 
     /// [`pack_reached`](Self::pack_reached), with what it dropped.
@@ -1593,10 +1608,7 @@ impl Options {
         out: &Path,
     ) -> Result<(MapSource, DeadCode), BuildError> {
         let reach = self.reach(source, dirs, oracle);
-        let gpu = Gpu::of(&reach);
-        if !self.gpu && !gpu.places().is_empty() {
-            return Err(BuildError::NeedsGpu(gpu));
-        }
+        self.drawn_without_gpu(&reach)?;
         if !self.gpu
             && let Some(windows) = SeeThrough::of(&reach)
         {
