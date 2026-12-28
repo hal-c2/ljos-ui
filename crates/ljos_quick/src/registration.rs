@@ -85,8 +85,6 @@ pub static TEXT_INPUT: Part = Part::new("quick::TEXT_INPUT", super::register_tex
 pub static TEXT: Part = Part::new("quick::TEXT", super::register_text).always();
 /// Module `Ljos`: the router, `ErrorBoundary` and `Back`.
 pub static LJOS: Part = Part::new("quick::LJOS", super::register_ljos);
-/// `QtQuick.Pdf`, in a build with the `pdf` feature; nothing otherwise.
-pub static PDF: Part = Part::new("quick::PDF", super::register_pdf);
 pub static LOADER: Part = Part::new("quick::LOADER", super::register_loader).always();
 /// `Ljos.Blocks`.
 pub static BLOCKS: Part = Part::new("quick::BLOCKS", super::register_blocks);
@@ -148,7 +146,6 @@ pub static ALL: &[&Part] = &[
     &TEXT_INPUT,
     &TEXT,
     &LJOS,
-    &PDF,
     &LOADER,
     &BLOCKS,
     &MCP,

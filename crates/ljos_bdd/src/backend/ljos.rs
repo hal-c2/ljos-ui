@@ -577,6 +577,7 @@ impl LjosBackend {
         ljos_jsonmodel::register(&engine);
         ljos_packages_qml::register(&engine);
         ljos_lottie::register(&engine);
+        ljos_pdf::register(&engine);
         ljos_quick3d::register(&engine);
         ljos_quick3d_physics::register(&engine);
         ljos_timeline::register(&engine);
@@ -831,6 +832,7 @@ pub(super) fn oracle() -> ljos::dev::EngineOracle {
                 ljos_jsonmodel::register(&snapshot);
                 ljos_packages_qml::register(&snapshot);
                 ljos_lottie::register(&snapshot);
+                ljos_pdf::register(&snapshot);
                 ljos_quick3d::register(&snapshot);
                 ljos_quick3d_physics::register(&snapshot);
                 ljos_timeline::register(&snapshot);

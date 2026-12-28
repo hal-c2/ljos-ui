@@ -60,7 +60,7 @@ zbus.workspace = true
 # The design audit of the `design audit` steps.
 ljos_audit = { path = "../ljos_audit" }
 ljos_compiler = { path = "../ljos_compiler" }
-ljos_controls = { path = "../ljos_controls", features = ["pdf"] }
+ljos_controls = { path = "../ljos_controls" }
 # Every native-look style, so a scenario may import any of them.
 ljos_styles = { path = "../ljos_styles", features = ["all"] }
 # The files of Ljos.Design, as `ljos design export` writes them.
@@ -91,7 +91,7 @@ ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "bui
 ljos_i18n = { path = "../ljos_i18n" }
 # Scenarios check patterns and Markdown (`dev-qml` turns them on too), and
 # shaders compiled from their GLSL.
-ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"] }
+ljos_quick = { path = "../ljos_quick", features = ["regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"] }
 # Opt-in modules scenarios may import (QtQml.XmlListModel,
 # Qt.labs.folderlistmodel, Qt.labs.lottieqt, QtPositioning, QtMultimedia).
 ljos_xml = { path = "../ljos_xml" }
@@ -108,6 +108,8 @@ ljos_positioning = { path = "../ljos_positioning" }
 # QtWebSockets, talking to the scenario's own server on loopback.
 ljos_websockets = { path = "../ljos_websockets" }
 ljos_media = { path = "../ljos_media" }
+# PDF documents in an Image, and QtQuick.Pdf.
+ljos_pdf = { path = "../ljos_pdf" }
 # QtWebEngine's types load in every run; pages show only with the
 # `webengine` feature and a CEF runtime beside the runner.
 ljos_webengine = { path = "../ljos_webengine" }

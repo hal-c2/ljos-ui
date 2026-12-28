@@ -417,7 +417,7 @@ pub mod modules {
 pub use ljos_runtime::stderr::flush as flush_log_to_stderr;
 
 /// An Engine with the standard modules registered (QtQml, QtQuick,
-/// QtQuick.Controls, with `media` QtMultimedia, with `styles-*` those
+/// QtQuick.Controls, with `media` QtMultimedia, with `pdf` QtQuick.Pdf, with `styles-*` those
 /// styles, and what they pull in), ready for an application's own
 /// `register` functions and its root component.
 #[cfg(not(target_arch = "wasm32"))]
@@ -432,6 +432,8 @@ pub fn engine() -> Engine {
     ljos_compiler::add_linked_styles(ljos_styles::style_names());
     #[cfg(feature = "media")]
     ljos_media::register(&engine);
+    #[cfg(feature = "pdf")]
+    ljos_pdf::register(&engine);
     #[cfg(feature = "webengine")]
     ljos_webengine::register(&engine);
     #[cfg(feature = "webrtc")]

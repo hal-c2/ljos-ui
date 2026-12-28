@@ -52,7 +52,7 @@ ljos_gallery_backends = { path = "../../examples/gallery_backends" }
 ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "render", "woff", "monospace", "build"] }
 # `ljos update --new-key`: the seed of a key to sign updates with.
 getrandom.workspace = true
-ljos_controls = { path = "../ljos_controls", features = ["pdf"] }
+ljos_controls = { path = "../ljos_controls" }
 # Every native-look style, as `qml6` has every style Qt ships: `ljos run`,
 # `render` and `test` offer them all.
 ljos_styles = { path = "../ljos_styles", features = ["all"] }
@@ -73,10 +73,12 @@ ljos_positioning = { path = "../ljos_positioning" }
 ljos_websockets = { path = "../ljos_websockets" }
 # The runner shows every format an Image reads, PDF documents too, and
 # reads every pattern and Markdown document, and compiles every shader.
-ljos_quick = { path = "../ljos_quick", features = ["pdf", "regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"] }
+ljos_quick = { path = "../ljos_quick", features = ["regex", "markdown", "shader-compile", "svg", "jpeg", "webp", "gif", "tiff"] }
 # `ljos shaders`: `.ljsh` artifacts made at build time.
 ljos_shader = { path = "../ljos_shader", features = ["compile"] }
 ljos_media = { path = "../ljos_media" }
+# PDF documents in an Image, and QtQuick.Pdf.
+ljos_pdf = { path = "../ljos_pdf" }
 ljos_webengine = { path = "../ljos_webengine", optional = true }
 ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # `ljos render --network`: the fetcher a desktop application has; and the

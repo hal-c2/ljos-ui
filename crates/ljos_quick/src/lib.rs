@@ -74,8 +74,6 @@ mod paint_item;
 mod painted_item;
 pub mod palette;
 mod particles;
-#[cfg(feature = "pdf")]
-pub mod pdf;
 mod pinch_area;
 mod router;
 pub mod task;
@@ -161,6 +159,7 @@ pub use image::{
     decode_image_bytes, decode_texture_bytes, fill_mode, image_status, is_data_url, kept_pixels,
     requested_size, tile_mode,
 };
+pub use image::{Document, DocumentReader, set_document_reader};
 pub use image::{
     ImageFallback, ImageTint, asked_source_size, register_image_fallback, register_image_tint,
     reload_image,
@@ -205,6 +204,7 @@ pub use loader::Loader;
 pub use metrics::{FontInfo, FontMetrics, TextMetrics};
 pub use mirroring::{LayoutMirroring, LayoutMirroringAttached};
 pub use multi_touch::{GestureEvent, MultiPointTouchArea, TouchPoint};
+pub use off_thread::off_thread;
 pub use paint_item::{ItemPaint, ReadPaint, register_paint_item, request_repaint};
 pub use painted_item::PaintedItem;
 pub use palette::{ColorGroup, Palette};
@@ -451,13 +451,6 @@ fn register_ljos(engine: &Engine) {
     error_boundary::register(engine);
     back::register(engine);
     router::register(engine);
-}
-
-fn register_pdf(engine: &Engine) {
-    #[cfg(feature = "pdf")]
-    pdf::register(engine);
-    #[cfg(not(feature = "pdf"))]
-    let _ = engine;
 }
 
 fn register_loader(engine: &Engine) {

@@ -114,6 +114,7 @@ pub(super) fn engine() -> Engine {
     // compiles against nothing in `ljos run`.
     ljos_styles::register(&engine);
     ljos_media::register(&engine);
+    ljos_pdf::register(&engine);
     // What `render::register_modules` gives `run`, `render` and `test`.
     ljos_localstorage::register(&engine);
     ljos_xml::register(&engine);

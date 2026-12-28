@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use ljos_engine::{Cx, Engine, EngineError, LjosObject, ObjectId, Point, Value, ljos_impl};
 use ljos_platform::{ClipboardMode, Platform};
+use ljos_quick::Item;
 
 use super::{PdfDocument, data_of, document_of, set, text, values};
-use crate::item::Item;
 
 #[derive(Debug, LjosObject)]
 #[ljos(module = "QtQuick.Pdf", name = "PdfSelection", extends = Item)]

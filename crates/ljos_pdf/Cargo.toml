@@ -1,0 +1,36 @@
+[package]
+name = "ljos_pdf"
+description = "PDF for Ljós: the pages of a document in an Image, and QtQuick.Pdf (Ljos.Pdf) with its viewers, read and drawn by hayro"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[features]
+default = ["js"]
+# The JS engine (QuickJS) for what the compiler could not lower; off, a
+# fully typed app links none (ljos_engine's `js`).
+js = ["ljos_controls/js", "ljos_engine/js", "ljos_platform/js", "ljos_quick/js"]
+
+[dependencies]
+# The viewers are packed and read back as a style's files are, and scroll
+# with the controls.
+ljos_controls = { path = "../ljos_controls", default-features = false }
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
+ljos_platform = { path = "../ljos_platform", default-features = false }
+ljos_quick = { path = "../ljos_quick", default-features = false }
+# Reads a document and draws its pages, with a rasteriser and font readers
+# of its own, which is why PDF is a crate a program asks for.
+hayro.workspace = true
+
+[build-dependencies]
+# The viewers' QML is compiled when this crate is built; the crate itself
+# never links the compiler or the parser (ARCHITECTURE.md principle 5).
+ljos_compiler = { path = "../ljos_compiler" }
+qt_types = { path = "../qt_types" }
+
+[lints]
+workspace = true

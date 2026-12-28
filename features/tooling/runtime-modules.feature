@@ -99,6 +99,39 @@ Feature: A program shares one runtime and loads a module when a file imports it
         | import               |
         | QtQml.XmlListModel   |
         | QtQuick.LocalStorage |
+        | QtQuick.Pdf          |
+
+    # What a picture is shows in its bytes, so a file that imports nothing
+    # of PDF can still come to need it.
+    Scenario: A picture that is a PDF document loads the library that reads it
+      Given a program built with "--dylib"
+      And a PDF file "pages.pdf" of pages "300 by 200, 100 by 50" painted "#ff0000"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+            Image { id: picture; source: "pages.pdf" }
+            Component.onCompleted: console.log("pages: " + picture.frameCount + ", " + picture.implicitWidth + " wide")
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "pages: 2, 300 wide"
+      And the program's loaded modules are "QtQuick.Pdf"
+
+    Scenario: A picture of an unknown format loads no library
+      Given a program built with "--dylib"
+      And the file "picture.png":
+        """
+        no picture at all
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "picture.png" }
+        """
+      When the program loads "Main.qml"
+      Then the log says "Unsupported image format"
+      And the program's loaded modules are empty
 
     Scenario: A script that imports a module itself loads it when it first uses it
       Given a program built with "--dylib"
@@ -207,6 +240,19 @@ Feature: A program shares one runtime and loads a module when a file imports it
         """
       When the program loads "Main.qml"
       Then loading fails with "type \"JsonListModel\" is not in module \"Ljos.Models\": module \"jsonmodel\" is not installed: its library lib/ljos/libljos_jsonmodel.so is missing"
+
+    Scenario: A document in a picture whose library is missing says which library that is
+      Given a program built with "--dylib"
+      And the file "lib/ljos/libljos_pdf.so" is removed
+      And a PDF file "pages.pdf" of pages "300 by 200" painted "#ff0000"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Image { source: "pages.pdf" }
+        """
+      When the program loads "Main.qml"
+      Then the log says "module \"pdf\" is not installed: its library lib/ljos/libljos_pdf.so is missing"
+      And the log says "pages.pdf: Unsupported image format"
 
     Scenario: A script that reads a type whose library is missing says which library that is
       Given a program built with "--dylib"

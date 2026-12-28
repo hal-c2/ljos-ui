@@ -541,7 +541,7 @@ fn load_images(engine: &Engine, shared: &Shared, document: &str, base: &str, cha
         };
         let image = match store.cached(&key) {
             Some(image) => Some(image),
-            None if may_load(&store, &key.url) => store.load_now(&key, true).ok(),
+            None if may_load(&store, &key.url) => store.load_now(engine, &key, true).ok(),
             None => None,
         };
         shared.borrow_mut().images.insert(source, image);
@@ -824,7 +824,7 @@ pub(crate) fn editor_image(
     };
     match store.cached(&key) {
         Some(image) => Some(image),
-        None if may_load(&store, &key.url) => store.load_now(&key, true).ok(),
+        None if may_load(&store, &key.url) => store.load_now(engine, &key, true).ok(),
         None => None,
     }
 }

@@ -25,6 +25,9 @@ ljos_host = { path = "../ljos_host", default-features = false, features = ["wini
 # Only with `media` (on by default): QtMultimedia, registered beside the
 # standard modules.
 ljos_media = { path = "../ljos_media", optional = true, default-features = false, features = ["decode"] }
+# Only with `pdf`: PDF documents in an Image, and QtQuick.Pdf, registered
+# beside the standard modules.
+ljos_pdf = { path = "../ljos_pdf", optional = true, default-features = false }
 # Only with `webengine`: QtWebEngine on CEF (the system's WebView on
 # Android), registered beside the standard modules.
 ljos_webengine = { path = "../ljos_webengine", optional = true }
@@ -226,7 +229,7 @@ x11 = ["ljos_host/x11", "egui-winit/x11", "softbuffer/x11", "softbuffer/x11-dlop
 title-bar = ["ljos_host/title-bar"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
-js = ["ljos_controls/js", "ljos_egui/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_styles/js"]
+js = ["ljos_controls/js", "ljos_egui/js", "ljos_engine/js", "ljos_media?/js", "ljos_pdf?/js", "ljos_platform/js", "ljos_quick/js", "ljos_styles/js"]
 # The standard modules (QtQml, QtQuick, QtQuick.Controls and its styles)
 # registered on the Engine the shell makes, as `ljos::engine()` registers
 # them. A shaken build (docs/research/14-tree-shaking.md) leaves it off and
@@ -275,6 +278,8 @@ media = ["dep:ljos_media"]
 media-audio = ["media", "ljos_media/audio"]
 # The host's cameras (V4L2 on Linux; the kernel's interface alone).
 media-camera = ["media", "ljos_media/v4l2"]
+# PDF documents in an Image, and QtQuick.Pdf.
+pdf = ["dep:ljos_pdf"]
 # QtWebEngine: live pages drawn off-screen by CEF into the scene, or on
 # Android by the system's WebView.
 webengine = ["dep:ljos_webengine", "ljos_webengine/cef", "ljos_webengine/system"]

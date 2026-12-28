@@ -65,6 +65,15 @@ const MODULES: &[Module] = &[
         provides: &[],
     },
     Module {
+        part: "pdf",
+        krate: "ljos_pdf_module",
+        file: "libljos_pdf.so",
+        uris: &["QtQuick.Pdf", "Ljos.Pdf"],
+        types: &[],
+        // What a picture that is a document asks for, which no import says.
+        provides: &["pdf"],
+    },
+    Module {
         part: "positioning",
         krate: "ljos_positioning_module",
         file: "libljos_positioning.so",
@@ -110,6 +119,7 @@ fn feature_of(module: &str) -> Option<&'static str> {
         "QtQml.XmlListModel" => "xml",
         "Ljos.Models" => "jsonmodel",
         "Qt.labs.lottieqt" | "Ljos.Lottie" => "lottie",
+        "QtQuick.Pdf" | "Ljos.Pdf" => "pdf",
         "QtQuick.Timeline" | "Ljos.Timeline" => "timeline",
         "QtPositioning" | "Ljos.Positioning" => "positioning",
         _ => return None,
@@ -263,6 +273,7 @@ mod tests {
             ("Ljos.LocalStorage", "localstorage"),
             ("Ljos.Models", "jsonmodel"),
             ("Ljos.Lottie", "lottie"),
+            ("Ljos.Pdf", "pdf"),
             ("Ljos.Timeline", "timeline"),
             ("Ljos.Positioning", "positioning"),
         ] {

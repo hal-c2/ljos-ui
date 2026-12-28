@@ -4425,6 +4425,7 @@ dependencies = [
  "ljos_js",
  "ljos_media",
  "ljos_oracle",
+ "ljos_pdf",
  "ljos_platform",
  "ljos_quick",
  "ljos_render",
@@ -4622,6 +4623,7 @@ dependencies = [
  "ljos_mcp_core",
  "ljos_media",
  "ljos_packages_qml",
+ "ljos_pdf",
  "ljos_platform",
  "ljos_positioning",
  "ljos_quick",
@@ -4722,6 +4724,7 @@ dependencies = [
  "ljos_media",
  "ljos_packages",
  "ljos_packages_qml",
+ "ljos_pdf",
  "ljos_platform",
  "ljos_positioning",
  "ljos_quick",
@@ -5075,6 +5078,7 @@ dependencies = [
  "ljos_jsonmodel",
  "ljos_localstorage",
  "ljos_lottie",
+ "ljos_pdf",
  "ljos_positioning",
  "ljos_quick3d",
  "ljos_timeline",
@@ -5519,6 +5523,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_pdf"
+version = "0.0.0"
+dependencies = [
+ "hayro",
+ "ljos_compiler",
+ "ljos_controls",
+ "ljos_engine",
+ "ljos_platform",
+ "ljos_quick",
+ "qt_types",
+]
+
+[[package]]
+name = "ljos_pdf_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_pdf",
+]
+
+[[package]]
 name = "ljos_physics"
 version = "0.0.0"
 dependencies = [
@@ -5585,7 +5610,6 @@ dependencies = [
  "bitflags 2.13.2",
  "fancy-regex",
  "gif",
- "hayro",
  "image-webp",
  "jpeg-decoder",
  "jpeg-encoder",
@@ -5786,6 +5810,7 @@ dependencies = [
  "ljos_jsonmodel",
  "ljos_localstorage",
  "ljos_media",
+ "ljos_pdf",
  "ljos_platform",
  "ljos_quick",
  "ljos_render",

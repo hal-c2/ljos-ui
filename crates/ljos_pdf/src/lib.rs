@@ -1,6 +1,11 @@
-//! `QtQuick.Pdf`: a document, the images of its pages, and a history of
-//! where in it the reader has been. The viewers built on these are QML, in
-//! `ljos_controls`, whose controls they scroll with.
+//! PDF for Ljós: the pages of a document in an `Image`, and `QtQuick.Pdf`
+//! (`Ljos.Pdf`), which has a document, the images of its pages, a history of
+//! where in it the reader has been, and viewers.
+//!
+//! A program turns it on with the facade's `pdf` feature. In a set of
+//! programs it is a library of its own (`ljos_pdf_module`), loaded when a
+//! file imports the module or a picture turns out to be a document
+//! (docs/research/15-runtime-modules.md).
 //!
 //! A document is opened on the spot, as Qt does, and what can be asked of it
 //! is kept; the pages are read again by whoever draws them.
@@ -13,19 +18,18 @@ use hayro::hayro_syntax::object::DateTime;
 use hayro::hayro_syntax::{DecryptionError, LoadPdfError, Pdf};
 use ljos_engine::{
     Atom, Cx, Engine, EngineError, LjosObject, LogLevel, ObjectId, Point, PropIndex, QtObject,
-    Size, Url, Value, ljos_impl,
+    Size, Url, Value, WriteKind, ljos_impl,
 };
 use ljos_platform::Platform;
-
-use crate::enums::{EnumTable, keys};
-use crate::image::{Image, ImageBase};
-use crate::item::write_computed;
+use ljos_quick::{Image, ImageBase};
 
 mod models;
+mod reader;
 mod selection;
 mod structure;
 mod text;
 mod values;
+mod viewers;
 
 pub use models::{PdfBookmarkModel, PdfLinkModel, PdfSearchModel};
 pub use selection::PdfSelection;
@@ -34,6 +38,13 @@ use structure::{Entry, LabelRange, Link};
 use text::PageText;
 
 const CATEGORY: &str = "qml";
+
+type EnumTable = Vec<(&'static str, Vec<(&'static str, i64)>)>;
+
+/// An enum's keys, from the `i32` values the properties store.
+fn keys(list: &[(&'static str, i32)]) -> Vec<(&'static str, i64)> {
+    list.iter().map(|(k, v)| (*k, i64::from(*v))).collect()
+}
 
 /// `PdfDocument.Status`.
 mod status {
@@ -391,9 +402,12 @@ fn warn(e: &Engine, me: ObjectId, message: &str) {
     );
 }
 
+/// Writes what this module works out, as a script's assignment writes: a
+/// binding on the property's top layer is broken.
 fn set(e: &Engine, me: ObjectId, p: PropIndex, v: Value) {
     if e.is_alive(me)
-        && let Err(err) = write_computed(e, me, p, v)
+        && !e.untrack(|| e.read(me, p)).change_equals(&v)
+        && let Err(err) = e.write_internal(me, p, v, WriteKind::Imperative)
     {
         e.log(LogLevel::Warning, CATEGORY, format!("{err}"));
     }
@@ -509,7 +523,7 @@ fn open(e: &Engine, me: ObjectId) {
     };
     match opened {
         Ok(pdf) => {
-            crate::image::remember_pdf_password(&url, &password);
+            reader::remember_password(&url, &password);
             show(e, me, Some(pdf), NO_ERROR, status::READY);
         }
         Err(why) => {
@@ -822,9 +836,10 @@ fn moved(cx: &Cx, jumped: bool, change: impl FnOnce(&mut PdfPageNavigator)) {
     }
 }
 
-/// Registers the types of `QtQuick.Pdf` written in Rust, which `Ljos.Pdf`
-/// has under the same names: one type whichever module names it.
-pub(crate) fn register(engine: &Engine) {
+/// Registers `QtQuick.Pdf`, and `Ljos.Pdf` with the same types under the
+/// same names, and has every `Image` show the pages of a document.
+pub fn register(engine: &Engine) {
+    ljos_quick::set_document_reader(&reader::Reader);
     engine.register_module(ljos_engine::module!("QtQuick.Pdf" 5.0 => [
         PdfDocument, PdfPageImage, PdfPageNavigator, PdfSelection, PdfSearchModel,
         PdfLinkModel, PdfBookmarkModel,
@@ -835,4 +850,5 @@ pub(crate) fn register(engine: &Engine) {
     ]));
     engine.register_value_type(&values::LINK);
     engine.register_value_type(&values::SELECTION);
+    viewers::register(engine);
 }

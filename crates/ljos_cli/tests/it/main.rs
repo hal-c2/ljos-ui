@@ -24,6 +24,7 @@ mod migrate;
 mod migrate_layouts;
 mod new;
 mod own_types;
+mod packed_parts;
 mod reload_after_write;
 mod run;
 mod shaders;

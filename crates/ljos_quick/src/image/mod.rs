@@ -21,6 +21,7 @@
 mod animated;
 mod border;
 mod decode;
+mod document;
 mod ktx;
 mod radiance;
 mod store;
@@ -33,6 +34,7 @@ pub use decode::{
     LoadError, Request, data_url_bytes, decode_image_bytes, decode_texture_bytes, is_data_url,
     requested_size,
 };
+pub use document::{Document, DocumentReader, set_document_reader};
 use store::Picture;
 pub use store::{ImageKey, ImageLoad, ImageReply, ImageStore};
 pub use tint::{ImageTint, register_image_tint};
@@ -674,7 +676,7 @@ fn reload(e: &Engine, me: ObjectId) {
             return;
         }
         let loaded = if key.request.animated {
-            store.decode_now(&key).map(|l| {
+            store.decode_now(e, &key).map(|l| {
                 (
                     Picture {
                         image: l.image,
@@ -685,7 +687,7 @@ fn reload(e: &Engine, me: ObjectId) {
                 )
             })
         } else {
-            store.load_picture_now(&key, cache).map(|p| (p, None))
+            store.load_picture_now(e, &key, cache).map(|p| (p, None))
         };
         match loaded {
             Ok((picture, frames)) => finish(e, me, key, picture, cache, frames),
@@ -732,9 +734,6 @@ fn reload(e: &Engine, me: ObjectId) {
         },
     );
 }
-
-#[cfg(feature = "pdf")]
-pub(crate) use decode::remember_pdf_password;
 
 /// Whether Qt reads `url` on the spot: only local files are; whatever
 /// else has a scheme, a `data:` URL or a network source, arrives later
@@ -1097,7 +1096,7 @@ fn pixels(e: &Engine, me: ObjectId, on_screen: bool) -> Option<ImageHandle> {
         }
         return None;
     }
-    match store.load_now(&key, true) {
+    match store.load_now(e, &key, true) {
         Ok(image) => Some(image),
         Err(err) => {
             with_run(e, me, |r| r.lost = true);
@@ -1206,7 +1205,7 @@ fn sharp_pixels(e: &Engine, me: ObjectId, on_screen: bool) -> Option<ImageHandle
         store.request(e, want, Waiter::Sharpen { item: me });
         return None;
     }
-    match store.load_now(&want, !pinned) {
+    match store.load_now(e, &want, !pinned) {
         Ok(image) => {
             if pinned {
                 with_run(e, me, |r| r.sharp = Some((request, image.clone())));

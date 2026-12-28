@@ -59,8 +59,6 @@ default = ["js"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
 js = ["ljos_design_qml/js", "ljos_engine/js", "ljos_platform/js", "ljos_quick/js"]
-# The viewers of `QtQuick.Pdf`, on the documents of `ljos_quick`.
-pdf = ["ljos_quick/pdf"]
 
 [lints]
 workspace = true

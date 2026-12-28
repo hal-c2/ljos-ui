@@ -9,6 +9,10 @@ The rest is in `git log`.
   machine, no longer fetch the qtdoc corpus, which only the tests read. In a
   checkout, `mise run setup` fetches it as before; by hand it is
   `git submodule update --init --checkout --depth 1 corpus/qtdoc`.
+- PDF is a crate of its own, `ljos_pdf`. The facade's `pdf` feature is what it
+  was. A host that depended on `ljos_quick` and `ljos_controls` with their
+  `pdf` feature depends on `ljos_pdf` instead and calls
+  `ljos_pdf::register(&engine)`. `ljos_quick::pdf` is gone.
 - A `javascript:` address given to `WebEngineView`'s `url` runs in the page
   shown and no longer goes through `navigationRequested`, as on Qt. A handler
   that refused such an address there is not asked any more: check an address

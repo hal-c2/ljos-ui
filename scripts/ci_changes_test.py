@@ -209,6 +209,23 @@ class Plans(unittest.TestCase):
         self.assertEqual(feature_files(out), {"features/quick3d/view.feature", "features/quick/uses3d.feature"})
         self.assertEqual(tested(out), {"ljos_quick3d", "ljos_bdd", "ljos_cli"})
 
+    def test_a_confined_crate_runs_the_files_it_names(self):
+        meta = json.loads(json.dumps(META))
+        meta["packages"].append(package("ljos_pdf"))
+        next(p for p in meta["packages"] if p["name"] == "ljos_bdd")["dependencies"].append(
+            {"name": "ljos_pdf", "kind": None, "path": f"{ROOT}/crates/ljos_pdf"}
+        )
+        named = cc.CONFINED["ljos_pdf"]["files"]
+        features = FEATURES | dict.fromkeys((*named, "features/pdf/pdf-text.feature"), "Feature: x")
+        out, _ = cc.plan("pr", ["crates/ljos_pdf/src/reader.rs"], cc.Workspace.from_metadata(meta), features)
+        self.assertEqual(feature_files(out), {*named, "features/pdf/pdf-text.feature"})
+
+    def test_the_files_a_confined_crate_names_are_there(self):
+        root = Path(__file__).resolve().parent.parent
+        for crate, conf in cc.CONFINED.items():
+            for file in conf.get("files", ()):
+                self.assertTrue((root / file).is_file(), f"{crate}: {file}")
+
     def test_a_crate_only_the_desktop_binary_links_runs_desktop_scenarios(self):
         meta = json.loads(json.dumps(META))
         meta["packages"].append(package("ljos_shell"))
