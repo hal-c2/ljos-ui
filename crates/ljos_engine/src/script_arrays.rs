@@ -294,8 +294,13 @@ impl Engine {
             // A var's array is that array to another var; a list is given
             // a copy of it, entries and all.
             Value::Js(h) if h.0.is_array() => match self.slot_of(obj, prop) {
-                // A copy of a typed list is copied again, as qml6 does.
-                Slot::Var => match (h.0.kind(), self.plain_if_kind(&v)) {
+                // A copy of a typed list is copied again, entries and all, as
+                // qml6 does. What compiled code and a binding without a script
+                // give is such a copy too, whose entries are still the list's.
+                Slot::Var => match (
+                    h.0.kind(),
+                    self.plain_if_kind(&v).map(|list| self.copied(list)),
+                ) {
                     (Some(kind), Some(Value::List(items))) => Value::Js(JsHandle(
                         JsRef::array_of_kind(items.iter().map(|i| self.to_js(i)).collect(), kind),
                     )),
