@@ -59,7 +59,8 @@ impl<U: From<Wake> + Send + 'static> WinitHost<U> {
     /// As [`WinitHost::new`], on X11 rather than Wayland when `prefer_x11`
     /// and the session has both, which XWayland gives: winit 0.30 has no
     /// drag-and-drop on Wayland, and on X11 it has file drops. Without an
-    /// X display, or on other platforms, the same as [`WinitHost::new`].
+    /// X display, the feature `x11`, or on other platforms, the same as
+    /// [`WinitHost::new`].
     ///
     /// # Errors
     /// There is no display, or the platform refused.
@@ -90,7 +91,7 @@ impl<U: From<Wake> + Send + 'static> WinitHost<U> {
         let _ = own_menu;
         let event_loop = builder
             .build()
-            .map_err(|e| HostError::Loop(e.to_string()))?;
+            .map_err(|e| HostError::Loop(platform::refused(e.to_string())))?;
         let proxy = event_loop.create_proxy();
         // A send fails only once the loop has ended, when there is nothing
         // left to tell.
@@ -108,6 +109,13 @@ impl<U: From<Wake> + Send + 'static> WinitHost<U> {
     /// the BSDs).
     pub fn is_wayland(&self) -> bool {
         platform::loop_is_wayland(&self.event_loop)
+    }
+
+    /// A window with a frame has a plain one, without its title: the
+    /// compositor draws no frames, and the program is built without the
+    /// feature `title-bar`.
+    pub fn draws_plain_frames(&self) -> bool {
+        cfg!(not(feature = "title-bar")) && self.backdrops.leaves_frames()
     }
 
     /// Posts messages into the loop from any thread. A UI layer that has
@@ -936,6 +944,7 @@ mod platform {
     ))]
     mod imp {
         use winit::platform::wayland::{ActiveEventLoopExtWayland, EventLoopExtWayland};
+        #[cfg(feature = "x11")]
         use winit::platform::x11::{WindowAttributesExtX11, WindowType};
 
         use super::*;
@@ -943,7 +952,7 @@ mod platform {
         pub(crate) use crate::wayland_icon::Icons;
 
         /// X11 knows kinds of window; Wayland has no word for them.
-        pub(crate) const HAS_WINDOW_KINDS: bool = true;
+        pub(crate) const HAS_WINDOW_KINDS: bool = cfg!(feature = "x11");
 
         /// The blur is drawn while the compositor says it has one (#985):
         /// winit's `set_blur` does nothing without it, silently.
@@ -957,11 +966,30 @@ mod platform {
             event_loop.is_wayland()
         }
 
+        #[cfg(feature = "x11")]
         pub(crate) fn use_x11<U: 'static>(builder: &mut EventLoopBuilder<U>) {
             use winit::platform::x11::EventLoopBuilderExtX11;
             builder.with_x11();
         }
 
+        #[cfg(not(feature = "x11"))]
+        pub(crate) fn use_x11<U: 'static>(_: &mut EventLoopBuilder<U>) {}
+
+        /// Why there is no loop: winit's words, but of a desktop with X11
+        /// alone under a program without it, how to have it.
+        pub(crate) fn refused(error: String) -> String {
+            let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+            let wayland = set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET");
+            super::without_x11(cfg!(feature = "x11"), wayland, set("DISPLAY"))
+                .map_or(error, str::to_owned)
+        }
+
+        #[cfg(not(feature = "x11"))]
+        pub(crate) fn with_kind(attrs: WindowAttributes, _: WindowKind) -> WindowAttributes {
+            attrs
+        }
+
+        #[cfg(feature = "x11")]
         pub(crate) fn with_kind(attrs: WindowAttributes, kind: WindowKind) -> WindowAttributes {
             let kind = match kind {
                 // Left alone: the window manager's default is this.
@@ -995,22 +1023,26 @@ mod platform {
         /// property on X11, which winit does not set. Elsewhere nothing
         /// answers either. Neither has glass or a dark and a light blur.
         pub(crate) fn set_backdrop(window: &Window, backdrop: Backdrop, _: Appearance) {
-            use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let on = backdrop != Backdrop::None;
-            let x11 = match window.window_handle().map(|h| h.as_raw()) {
-                Ok(RawWindowHandle::Xlib(h)) => u32::try_from(h.window).ok(),
-                Ok(RawWindowHandle::Xcb(h)) => Some(h.window.get()),
-                _ => None,
-            };
-            match x11 {
-                Some(id) => kde_blur::set(id, on),
-                None => window.set_blur(on),
+            #[cfg(feature = "x11")]
+            {
+                use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                let id = match window.window_handle().map(|h| h.as_raw()) {
+                    Ok(RawWindowHandle::Xlib(h)) => u32::try_from(h.window).ok(),
+                    Ok(RawWindowHandle::Xcb(h)) => Some(h.window.get()),
+                    _ => None,
+                };
+                if let Some(id) = id {
+                    return kde_blur::set(id, on);
+                }
             }
+            window.set_blur(on);
         }
 
         /// `_KDE_NET_WM_BLUR_BEHIND_REGION`, empty for all of the window:
         /// set on a connection of its own, since window ids are the
         /// server's and winit lends out no connection to write on.
+        #[cfg(feature = "x11")]
         mod kde_blur {
             use std::cell::OnceCell;
 
@@ -1129,6 +1161,10 @@ mod platform {
 
         pub(crate) fn use_x11<U: 'static>(_: &mut EventLoopBuilder<U>) {}
 
+        pub(crate) fn refused(error: String) -> String {
+            error
+        }
+
         pub(crate) fn with_kind(attrs: WindowAttributes, _: WindowKind) -> WindowAttributes {
             attrs
         }
@@ -1188,6 +1224,11 @@ mod platform {
             pub(crate) fn support(&self) -> (bool, bool) {
                 (self.blur, self.glass)
             }
+
+            /// The system draws every window's frame.
+            pub(crate) fn leaves_frames(&self) -> bool {
+                false
+            }
         }
 
         /// AppKit draws an effect view whatever is behind the window;
@@ -1236,9 +1277,21 @@ mod platform {
     }
 
     pub(crate) use imp::{
-        Backdrops, HAS_WINDOW_KINDS, Icons, is_wayland, loop_is_wayland, set_application_icon,
-        set_backdrop, set_taskbar_icon, use_x11, with_app_id, with_kind, with_taskbar_icon,
+        Backdrops, HAS_WINDOW_KINDS, Icons, is_wayland, loop_is_wayland, refused,
+        set_application_icon, set_backdrop, set_taskbar_icon, use_x11, with_app_id, with_kind,
+        with_taskbar_icon,
     };
+
+    /// What a program without X11 (`built`) says on a desktop with X11
+    /// alone.
+    #[cfg_attr(not(all(unix, not(target_vendor = "apple"))), allow(dead_code))]
+    pub(crate) fn without_x11(built: bool, wayland: bool, x11: bool) -> Option<&'static str> {
+        (!built && !wayland && x11).then_some(
+            "this desktop has X11 and no Wayland, and the program is built without X11: \
+             the feature `x11` of the `ljos` crate adds it, or `mise run bundle` without \
+             --no-x11",
+        )
+    }
 
     /// The system's frame, or none: winit's decorations, but on macOS a
     /// title bar that does not show (see `TitleBar`).
@@ -2311,6 +2364,16 @@ mod tests {
         assert!(!chooses_x11(true, None));
         assert!(!chooses_x11(true, Some(OsStr::new(""))));
         assert!(!chooses_x11(false, Some(OsStr::new(":0"))));
+    }
+
+    #[test]
+    fn a_program_without_x11_says_so_on_a_desktop_with_nothing_else() {
+        let said = platform::without_x11(false, false, true).expect("said");
+        assert!(said.contains("`x11` of the `ljos` crate"), "{said}");
+        // Wayland is there and refused, or there is no display at all.
+        assert_eq!(platform::without_x11(false, true, true), None);
+        assert_eq!(platform::without_x11(false, false, false), None);
+        assert_eq!(platform::without_x11(true, false, true), None);
     }
 
     #[test]

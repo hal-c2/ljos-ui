@@ -16,10 +16,15 @@ path = "src/main.rs"
 # `js`: the JS engine, for QML the compiler could not lower. A program
 # whose QML is fully typed can be built without it (`--no-default-features`).
 # `gl`: the window drawn with GL (Linux; elsewhere wgpu draws whatever the
-# features say). `mise run bundle` names each it keeps of the two.
-default = ["js", "gl"]
+# features say).
+# `x11` and `title-bar`: windows on X11 as well as on Wayland, and a title
+# bar where the Wayland compositor draws none (Linux; nothing elsewhere).
+# `mise run bundle` names each it keeps of the four.
+default = ["js", "gl", "x11", "title-bar"]
 js = ["ljos/js", "ljos_dylib?/js"]
 gl = ["ljos/gl", "ljos_dylib?/gl"]
+x11 = ["ljos/x11", "ljos_dylib?/x11"]
+title-bar = ["ljos/title-bar", "ljos_dylib?/title-bar"]
 # The window drawn with wgpu where GL cannot be had, rather than on the
 # processor: for a program its users change, or one that asks for it.
 wgpu = ["ljos/wgpu", "ljos_dylib?/wgpu"]

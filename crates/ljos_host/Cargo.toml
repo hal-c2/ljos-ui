@@ -9,12 +9,11 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-default = ["winit"]
+default = ["winit", "x11", "title-bar"]
 # `WinitHost`: the desktop (and later iOS) host. Without it the crate is the
 # trait and the portable event types only, for a host of another kind.
 winit = [
     "dep:winit",
-    "dep:x11rb",
     "dep:wayland-client",
     "dep:wayland-protocols",
     "dep:libc",
@@ -23,6 +22,13 @@ winit = [
     "dep:objc2-foundation",
     "dep:windows-sys",
 ]
+# X11 beside Wayland, for the desktops with no Wayland. Only does anything
+# on Linux and the BSDs, where a host without it has Wayland alone.
+x11 = ["dep:x11rb", "winit?/x11"]
+# winit's title bar with the window's title in it, drawn where a Wayland
+# compositor draws none (GNOME's). Without it such a window has winit's
+# plain frame, which moves, resizes and closes it and has no title.
+title-bar = ["winit?/wayland-csd-adwaita"]
 # `AndroidHost`: GameActivity's events relayed to an application that
 # outlives each activity. Only does anything on Android.
 android = ["dep:android-activity", "dep:ndk", "dep:jni", "dep:log"]
@@ -30,10 +36,12 @@ android = ["dep:android-activity", "dep:ndk", "dep:jni", "dep:log"]
 [dependencies]
 thiserror = { workspace = true, features = ["std"] }
 # The version ARCHITECTURE.md section 24 pins; not in the workspace pins.
-winit = { version = "0.30.13", optional = true }
+# Its defaults but X11 and the title bar, which are features here.
+winit = { version = "0.30.13", optional = true, default-features = false, features = ["rwh_06", "wayland", "wayland-dlopen"] }
 
 [target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android"), not(target_os = "emscripten"), not(target_os = "redox")))'.dependencies]
-# XFixes: word of a compositing manager coming and going (src/compositor_blur.rs).
+# Only with `x11`. XFixes: word of a compositing manager coming and going
+# (src/compositor_blur.rs).
 x11rb = { workspace = true, optional = true, features = ["xfixes"] }
 # Window icons on Wayland (src/wayland_icon.rs), which winit does not set:
 # on the connection winit opened, libwayland's, as winit's is.
@@ -73,7 +81,7 @@ windows-sys = { workspace = true, optional = true, features = [
 [target.'cfg(target_os = "android")'.dependencies]
 # winit's Android backend does not run (AndroidHost drives the activity),
 # but it compiles only with an activity chosen: the same GameActivity.
-winit = { version = "0.30.13", optional = true, features = ["android-game-activity"] }
+winit = { version = "0.30.13", optional = true, default-features = false, features = ["android-game-activity"] }
 android-activity = { workspace = true, optional = true }
 ndk = { workspace = true, optional = true }
 jni = { workspace = true, optional = true }

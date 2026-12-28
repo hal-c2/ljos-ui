@@ -91,14 +91,16 @@ egui_kittest = "0.37.0"
 # ljos_shell's GL painter: the versions eframe's glow painter brings.
 egui_glow = "0.37.0"
 glow = "0.17.0"
-glutin = { version = "0.32.3", default-features = false, features = ["egl", "wayland", "x11"] }
+# `x11` is the shell's own feature.
+glutin = { version = "0.32.3", default-features = false, features = ["egl", "wayland"] }
 # Must match egui's accesskit: its types do not interoperate across minor versions.
 accesskit = "0.25.0"
 # AccessKit's winit adapter, the version egui-winit 0.37 brings, over the
 # AT-SPI adapter with the fixes vendor/ACCESSKIT.md lists until AccessKit
 # takes them. Packages of their own reached by path, so a dependent of Ljós
-# needs no `[patch]`; the code still says `accesskit_winit`.
-accesskit_winit = { package = "ljos_accesskit_winit", version = "0.34.1", path = "vendor/accesskit_winit" }
+# needs no `[patch]`; the code still says `accesskit_winit`. Without its
+# defaults, which turn on winit's X11: that is the shell's `x11` feature.
+accesskit_winit = { package = "ljos_accesskit_winit", version = "0.34.1", path = "vendor/accesskit_winit", default-features = false, features = ["accesskit_unix", "async-io", "rwh_06"] }
 # AccessKit's Android adapter for the same accesskit (TalkBack). It brings
 # its own jni (0.21); its delegate class comes from the dex it embeds, so the
 # application's template needs no Java of AccessKit's.

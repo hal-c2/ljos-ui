@@ -73,7 +73,12 @@ impl Drags {
     }
 }
 
-#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+#[cfg(all(
+    feature = "x11",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+))]
 mod imp {
     use std::collections::VecDeque;
     use std::ffi::{c_int, c_ulong, c_void};
@@ -2014,7 +2019,12 @@ mod imp {
     }
 }
 
-#[cfg(not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))))]
+#[cfg(not(all(
+    feature = "x11",
+    unix,
+    not(target_vendor = "apple"),
+    not(target_os = "android")
+)))]
 mod imp {
     use std::sync::Arc;
 

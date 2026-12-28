@@ -42,7 +42,7 @@ Feature: A program carries only what it draws with
       When the author runs "mise-tasks/bundle . --dry --target x86_64-unknown-linux-gnu"
       Then the command exits with status 0
       And the command's output mentions "draws with GL, and on the processor where GL cannot be had (--with wgpu draws with wgpu there)"
-      And the command's output mentions "--features gl "
+      And the command's output mentions "--features gl,x11,title-bar "
       And the command's output does not mention "needs the GPU"
 
     Scenario: A program with a 3D view carries wgpu
@@ -127,7 +127,7 @@ Feature: A program carries only what it draws with
       Then the command exits with status 0
       And the command's output mentions "draws on the processor alone (--no-gpu)"
       And the command's output mentions "--no-default-features"
-      And the command's output does not mention "--features"
+      And the command's output mentions "--features x11,title-bar "
 
     Scenario: A program drawn on the processor keeps the JS engine it needs
       Given the file "Main.qml":
@@ -140,7 +140,7 @@ Feature: A program carries only what it draws with
       When the author runs "mise-tasks/bundle . --dry --target x86_64-unknown-linux-gnu --no-gpu"
       Then the command exits with status 0
       And the command's output mentions "needs the JS engine: Main.qml:3:"
-      And the command's output mentions "--features js "
+      And the command's output mentions "--features js,x11,title-bar "
       And the command's output mentions "--no-default-features"
 
     Scenario Outline: What only a GPU can draw is refused where it is written: <type>

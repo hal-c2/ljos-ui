@@ -45,11 +45,14 @@ blake3 = { workspace = true, features = ["std"] }
 # in `ljos` turns it on here too, so the runtime it loads was built with
 # the same parts as the program that names them.
 [features]
-default = ["shell", "standard", "js", "gl", "wgpu"]
+default = ["shell", "standard", "js", "gl", "wgpu", "x11", "title-bar"]
 shell = ["ljos/shell"]
 # What draws beside the processor (`ljos`'s `gl` and `wgpu`).
 gl = ["ljos/gl"]
 wgpu = ["ljos/wgpu"]
+# What windows open with beside Wayland (`ljos`'s `x11` and `title-bar`).
+x11 = ["ljos/x11"]
+title-bar = ["ljos/title-bar"]
 # The JS engine (`ljos`'s `js`): a set whose programs are all fully typed
 # leaves it out.
 js = ["ljos/js"]
