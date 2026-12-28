@@ -20,7 +20,7 @@ DECISION: an input that ends takes back nothing that came before it.
 - What was asked before the end is answered, however long the build takes, as no
   later call can ask how it went. Then the server is given the end too.
 - A build nobody waits for is stopped, and so is any build once the client reads
-  no answer either, or stops this by a signal, SIGKILL too (GUARD).
+  no answer either, or stops this by a signal, SIGKILL too (GUARDED).
 - The status is the server's, or that of a build that failed; a session that
   needed no server ends with 0.
 
@@ -76,11 +76,22 @@ WAIT = 25.0
 # The end of the build's output, where the error is.
 TAIL = 60
 OWN = "ljos-front:"
-# Stops the build once this has ended, however it ended: nothing here runs after a SIGKILL, and
-# cargo would build on for nobody, with the target directory locked. It reads which process group
-# the build is, then a line once the build is over; an input that ends before that line is this
-# having ended.
-GUARD = 'read -r build && { read -r over || kill -s TERM -- "-$build" 2>/dev/null; }'
+# Becomes the build, with a guard beside it that stops it when this is killed: nothing here runs
+# after a SIGKILL, and cargo would build on for nobody, with the target directory locked. The guard
+# reads a pipe (its descriptor is the first argument) which says when the build is over; one that
+# ends before that is this having ended. The build's own process starts it, so no build is without
+# one, and a shell between them, so it is no child the build knows nothing of. It lets go of the
+# build's output, whose end is the build's.
+GUARDED = """
+pipe=$1
+shift
+( (
+  exec <&"$pipe" >/dev/null 2>&1
+  read -r over || kill -s TERM -- "-$$"
+) & )
+eval "exec $pipe<&-"
+exec "$@"
+"""
 
 
 def members(message, name):
@@ -100,7 +111,8 @@ class Front:
         # idle, building, ready, failed, closed
         self.state = "idle"
         self.server = None
-        self.guard = None
+        # What the guard of a build that is not over reads.
+        self.guarding = None
         self.started = 0.0
         self.said = collections.deque(maxlen=TAIL)
         self.hello = {}
@@ -166,22 +178,20 @@ class Front:
             self.said.clear()
             self.asked.clear()
             # A session of its own: the build is a shell, cargo and compilers,
-            # which are stopped together. The guard has one too, or what ends
-            # this one's process group would end it first.
+            # which are stopped together.
             try:
-                self.guard = subprocess.Popen(
-                    ["bash", "-c", GUARD],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.DEVNULL,
-                    start_new_session=True,
-                )
-                self.server = subprocess.Popen(
-                    self.command,
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    start_new_session=True,
-                )
+                guard, self.guarding = os.pipe()
+                try:
+                    self.server = subprocess.Popen(
+                        ["bash", "-c", GUARDED, "mcp", str(guard), *self.command],
+                        stdin=subprocess.PIPE,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        pass_fds=[guard],
+                        start_new_session=True,
+                    )
+                finally:
+                    os.close(guard)
             except OSError as error:
                 print(f"mcp: the build did not start: {error}", file=sys.stderr, flush=True)
                 self.said.append(str(error))
@@ -191,18 +201,21 @@ class Front:
                 self.status_code = 127
                 self.changed.notify_all()
                 return
-            self.guard.stdin.write(b"%d\n" % self.server.pid)
-            self.guard.stdin.flush()
             self.listening = threading.Thread(target=self.listen, args=(self.server,), daemon=True)
             self.listening.start()
         # It is read once the build is over: the server is what reads it.
         self.pass_on({"id": f"{OWN}initialize", "method": "initialize", "params": self.hello})
 
-    def dismiss_guard(self, last=None):
-        """Ends the guard: with a `last` line the build is over, without one it is to be stopped."""
-        guard, self.guard = self.guard, None
-        if guard is not None:
-            guard.communicate(last)
+    def dismiss_guard(self):
+        """Tells the guard that the build is over."""
+        guarding, self.guarding = self.guarding, None
+        if guarding is None:
+            return
+        try:
+            os.write(guarding, b"over\n")
+        except BrokenPipeError:
+            pass  # It has gone already.
+        os.close(guarding)
 
     def pass_on(self, message):
         self.to_server(json.dumps({"jsonrpc": "2.0", **message}).encode() + b"\n")
@@ -226,7 +239,7 @@ class Front:
             was = self.state
             if was != "closed":
                 self.state = "failed"
-                self.dismiss_guard(b"over\n")
+                self.dismiss_guard()
             self.changed.notify_all()
         if was == "ready":
             # The client sees a server that ended, as it would without this.
@@ -267,7 +280,7 @@ class Front:
         with self.changed:
             if self.state == "building":
                 self.state = "ready"
-                self.dismiss_guard(b"over\n")
+                self.dismiss_guard()
             self.changed.notify_all()
         for method in EMPTY:
             self.pass_on({"id": OWN + method, "method": method})
@@ -427,7 +440,11 @@ class Front:
         except BrokenPipeError:
             pass
         if was == "building":
-            self.dismiss_guard()
+            # Not left to the guard, which may have been killed. It is in this group too.
+            try:
+                os.killpg(server.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass  # It has just ended.
             return
         self.status_code = self.exit_status(server.wait())
         if was == "failed":

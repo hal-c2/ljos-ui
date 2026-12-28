@@ -56,28 +56,53 @@ for line in sys.stdin:
 """
 
 
-# The front, whose own wait for the server returns late: what else hears that the server ended
-# comes first.
-LATE = r"""
-import subprocess, sys, threading, time
+# Runs the front. What it starts holds `alive` from its first moment, before it is the stand-in
+# and opens that itself, and so does the guard beside it.
+RUN = r"""
+import os, signal, subprocess, sys, threading, time
 sys.path.insert(0, sys.argv.pop(1))
+alive = sys.argv.pop(1)
 import mcp_front
-wait = subprocess.Popen.wait
+class Held(subprocess.Popen):
+    def __init__(self, *args, pass_fds=(), **named):
+        held = os.open(alive, os.O_WRONLY)
+        try: super().__init__(*args, pass_fds=[*pass_fds, held], **named)
+        finally: os.close(held)
+subprocess.Popen = Held
+"""
+
+# Its own wait for the server returns late: what else hears that the server ended comes first.
+LATE = r"""
+wait = Held.wait
 def late(*args, **named):
     code = wait(*args, **named)
     if threading.current_thread() is threading.main_thread(): time.sleep(0.5)
     return code
-subprocess.Popen.wait = late
-mcp_front.main()
+Held.wait = late
+"""
+
+# Its builds have lost their guard.
+UNGUARDED = r"""
+mcp_front.GUARDED = 'eval "exec $1<&-"; shift; exec "$@"'
+"""
+
+# It is killed as soon as it has started a build.
+KILLED = r"""
+start = Held.__init__
+def killed(self, command, **named):
+    start(self, command, **named)
+    os.kill(os.getpid(), signal.SIGKILL)
+Held.__init__ = killed
 """
 
 
 class Client:
-    def __init__(self, here, alive, wait="20", front=(FRONT,), command=None):
+    def __init__(self, here, alive, wait="20", changed="", command=None):
         self.alive = alive
         command = command or [sys.executable, here / "backend.py", here]
         self.process = subprocess.Popen(
-            [sys.executable, *front, "--kept", here / "kept" / "a.json", "--wait", wait, "--", *command],
+            [sys.executable, "-c", RUN + changed + "mcp_front.main()", FRONT.parent, here / "alive",
+             "--kept", here / "kept" / "a.json", "--wait", wait, "--", *command],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
         self.errors = []
@@ -139,13 +164,9 @@ class Client:
         return code
 
     def left(self):
-        """Waits, once the front has ended, until its build or server has too, and says whether one
+        """Waits, once the front has ended, until all it started has too, and says whether something
         is still there after 10 s."""
-        # The guard has the front's errors open as well: at their end it has done its work, and a
-        # build that has not opened `alive` by then never gets to.
-        self.overhearing.join(10)
-        if self.overhearing.is_alive():
-            return True
+        self.process.wait(10)
         try:
             os.read(self.alive, 1)
         except BlockingIOError:
@@ -291,7 +312,7 @@ class McpFront(unittest.TestCase):
         self.assertFalse(client.answer("x")["isError"])
 
     def test_a_client_that_goes_is_no_server_that_ended(self):
-        client = self.client(front=("-c", LATE, str(FRONT.parent)))
+        client = self.client(changed=LATE)
         client.hello()
         client.call("ljos_build")
         self.assertEqual(client.end(), 0)
@@ -391,6 +412,30 @@ class McpFront(unittest.TestCase):
                 client.process.wait(5)
                 self.assertFalse(client.left(), "it builds on")
                 beats.unlink()
+
+    def test_a_front_killed_as_it_starts_the_build_stops_it(self):
+        # One that says nothing: what it says would end it, with nobody there to read that.
+        client = self.client(changed=KILLED, command=["sleep", "60"])
+        client.hello()
+        client.ask("tools/call", name="ljos_build", arguments={})
+        self.assertEqual(client.process.wait(10), -signal.SIGKILL)
+        self.assertFalse(client.left(), "it builds on")
+
+    def test_a_guard_that_has_gone_is_not_missed(self):
+        slow = self.here / "slow"
+        with self.subTest("the build is over"):
+            client = self.client(changed=UNGUARDED)
+            client.hello()
+            self.assertEqual(client.call("qml_check"), ("called qml_check", False))
+            self.assertEqual(client.end(), 0)
+        with self.subTest("the client goes while it builds"):
+            slow.touch()
+            client = self.client(changed=UNGUARDED)
+            client.hello()
+            while not (self.here / "beats").exists():
+                client.call("ljos_build", wait_seconds=0.1)
+            self.assertEqual(client.end(), 0)
+            self.assertFalse(client.left(), "it builds on")
 
 
 if __name__ == "__main__":
