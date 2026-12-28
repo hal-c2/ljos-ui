@@ -868,6 +868,10 @@ The rest is in `git log`.
   program could still load, each with its name, modules, types, capabilities
   and file. It listed module names, which does not tell several libraries of
   one module apart.
+- `ljos bundle` compiles Ljós once for all your applications, in
+  `ljos/bundle/` of your cache directory, and no longer in each one's
+  `target/ljos/`, which you can delete. A target directory your cargo
+  settings name is used as before.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

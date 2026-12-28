@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, bail};
 
-use super::plan;
 use super::toolkit::Tree;
+use super::{kept, plan};
 
 /// What this run changes of its environment for the programs it starts.
 #[derive(Debug, Default)]
@@ -161,7 +161,8 @@ impl Rust<'_> {
             .as_str()
             .or_else(|| metadata["target_directory"].as_str())
             .context("cargo metadata names no build directory")?;
-        Ok(kept_in(tree, self.app, dir.into()))
+        let kept = kept::place().unwrap_or_else(|| self.app.join("target").join("ljos"));
+        Ok(kept_in(tree, &kept, dir.into()))
     }
 
     /// Builds the program. Every application builds to the same
@@ -207,23 +208,23 @@ impl Rust<'_> {
 }
 
 /// Where the build is kept, for a `tree` whose own cargo would keep it in
-/// `dir`.
-fn kept_in(tree: &Tree, app: &Path, dir: PathBuf) -> PathBuf {
+/// `dir`: below `kept`, unless cargo's settings name a place.
+fn kept_in(tree: &Tree, kept: &Path, dir: PathBuf) -> PathBuf {
     if !tree.cached {
         return dir;
     }
-    // With nothing set, cargo builds in the tree it keeps, where the author
-    // would neither find it nor clean it.
-    let dir = if dir.starts_with(&tree.root) {
-        app.join("target")
+    // With nothing set, cargo builds in the tree it keeps, which nobody
+    // cleans.
+    let kept = if dir.starts_with(&tree.root) {
+        kept.to_owned()
     } else {
-        dir
+        dir.join("ljos")
     };
     // Each revision has a directory of its own. Cargo names a workspace's
     // crates alike in every revision, and never looks at the age of a file
     // in its own cache: it would link what another revision left.
     let revision = tree.root.file_name().unwrap_or_default();
-    dir.join("ljos").join(revision)
+    kept.join(revision)
 }
 
 fn words_for(tree: Option<&Tree>, words: &[String]) -> Vec<String> {
@@ -321,13 +322,13 @@ mod tests {
             cached,
         };
         for (tree, dir, kept) in [
-            (tree("/c/1a", true), "/c/1a/target", "/app/target/ljos/1a"),
-            (tree("/c/2b", true), "/c/2b/target", "/app/target/ljos/2b"),
+            (tree("/c/1a", true), "/c/1a/target", "/kept/1a"),
+            (tree("/c/2b", true), "/c/2b/target", "/kept/2b"),
             (tree("/c/1a", true), "/shared", "/shared/ljos/1a"),
             (tree("/src", false), "/src/target", "/src/target"),
         ] {
             assert_eq!(
-                kept_in(&tree, Path::new("/app"), dir.into()),
+                kept_in(&tree, Path::new("/kept"), dir.into()),
                 Path::new(kept)
             );
         }
