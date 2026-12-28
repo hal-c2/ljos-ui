@@ -17,6 +17,10 @@ rust-version = "1.98"
 license = "MIT"
 publish = false
 
+# What the build holds the watch to, and `ljos check` with it.
+[package.metadata.ljos]
+tier = "device"
+
 [workspace]
 
 [dependencies]
@@ -31,9 +35,7 @@ thiserror = { version = "2.0", default-features = false }
 [build-dependencies]
 # The program is compiled and its glyphs baked when this crate is built, as
 # an app's build does; the device links no parser and no font.
-ljos_compiler = { path = "../../../crates/ljos_compiler" }
-ljos_front = { path = "../../../crates/ljos_front" }
-ljos_glyphs_bake = { path = "../../../crates/ljos_glyphs_bake" }
+ljos = { path = "../../../crates/ljos", default-features = false, features = ["build"] }
 
 [dev-dependencies]
 # The desktop's critical section and clock, for the test that draws the

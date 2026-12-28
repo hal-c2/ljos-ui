@@ -844,3 +844,8 @@ The rest is in `git log`.
   (`ljos::build`, docs/research/14-tree-shaking.md). Without either, the
   shell registers no standard module, and the program says so when it
   starts (`warning: no standard module is registered`, in the app's log).
+- A program for a microcontroller is built by one call,
+  `ljos::build::Device::of_package(…).compile_dirs(…)`, in place of a build
+  script that calls the compiler and the glyph baker itself
+  (`examples/smartwatch/device`). Its manifest sets the tier:
+  `tier = "device"` under `[package.metadata.ljos]`.

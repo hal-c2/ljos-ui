@@ -1170,6 +1170,42 @@ fn reach_leaves_out_type(w: &mut LjosWorld, ty: String) -> StepResult {
     }
 }
 
+// A program for a device, as its firmware's build script makes it
+// (features/tooling/size-tiers.feature).
+
+#[when("the program is built for a device")]
+fn built_for_device(w: &mut LjosWorld) -> StepResult {
+    let (author, files) = w.author_acts();
+    author.build_for_device(files)
+}
+
+// Every file the program carries, with its extension; no other.
+#[then("the device's program has the files:")]
+fn device_has_files(w: &mut LjosWorld, step: &Step) -> StepResult {
+    let want = column(step, 0)?;
+    let program = w.author().0.device()?.as_ref()?;
+    if program.files == want {
+        Ok(())
+    } else {
+        Err(format!(
+            "it has the files {:?}, not {want:?}",
+            program.files
+        ))
+    }
+}
+
+#[then(regex = r#"^the build for a device fails with "(.*)"$"#)]
+fn device_build_fails(w: &mut LjosWorld, text: String) -> StepResult {
+    let text = unquoted(&text);
+    match w.author().0.device()? {
+        Ok(program) => Err(format!("it was built, of the files {:?}", program.files)),
+        Err(why) if why.contains(&text) => Ok(()),
+        Err(why) => Err(format!(
+            "it fails with {why:?}, which does not say {text:?}"
+        )),
+    }
+}
+
 // Every component file the reach names, with its extension; no other.
 #[then("the reach names the files:")]
 fn reach_names_files(w: &mut LjosWorld, step: &Step) -> StepResult {

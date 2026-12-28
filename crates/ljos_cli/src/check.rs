@@ -23,7 +23,7 @@
 //!
 //! What the project's size tier lacks is an error (`ljos_compiler::tier`):
 //! a type, a member, or an expression that needs the JavaScript engine.
-//! The tier is the manifest's, or `--tier`'s ([`crate::tier`]).
+//! The tier is the manifest's, or `--tier`'s ([`ljos::build::tier`]).
 //!
 //! `--reaches` checks nothing: it prints the modules a build of the
 //! directory reaches from its root (`reaches`) and the dependencies of the
@@ -38,7 +38,7 @@ use std::{
 
 use anyhow::bail;
 use clap::Args;
-use ljos::dev::EngineOracle;
+use ljos::{build::tier, dev::EngineOracle};
 use ljos_compiler::{
     Severity, baseline, compile_project, compile_project_with, compile_roots_with, reach,
     tier::{Checker, Imported, NeedsEngine, Tier, import_at, kind_name},
@@ -473,7 +473,7 @@ impl Checked {
     /// projects after it do not wait on the manifest.
     pub fn set_tier(&mut self, named: Option<Tier>, dir: &Path) {
         self.tier = named
-            .map_or_else(|| crate::tier::of_project(dir), Ok)
+            .map_or_else(|| tier::of_project(dir), Ok)
             .unwrap_or_else(|why| {
                 self.errors += 1;
                 self.diagnostics.push(format!(
@@ -827,7 +827,7 @@ impl Checked {
     /// Counts what of `file` is compiled ahead of time, and gives what of
     /// it a run without the JavaScript engine refuses.
     fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) -> Vec<NeedsEngine> {
-        let generated = crate::tier::generate(file);
+        let generated = tier::generate(file);
         self.expressions += generated.outcomes.len();
         self.compiled_ahead += generated.compiled();
         for (outcome, expr) in generated.outcomes.iter().zip(&file.exprs) {
@@ -838,7 +838,7 @@ impl Checked {
                 ));
             }
         }
-        crate::tier::needs_engine(file, &generated)
+        tier::needs_engine(file, &generated)
     }
 
     /// The coverage report.

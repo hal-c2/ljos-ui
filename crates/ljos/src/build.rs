@@ -148,14 +148,34 @@
 //! [`Options::write_update`] makes the same refusal before the update is
 //! written, as `ljos update` does. A build that does not shake has left
 //! nothing out, so it takes an update reaching any type of its modules.
+//!
+//! A program for a device, a microcontroller with no operating system, is
+//! no pack: [`Device`] writes its files and what they run as Rust, which
+//! the device reads where its flash has them, and the glyphs it draws
+//! (docs/research/16-small-devices.md). The firmware's manifest sets the
+//! `device` tier, and what the tier does not have fails the build at its
+//! line, as `ljos check` says it:
+//!
+//! ```toml
+//! [package.metadata.ljos]
+//! tier = "device"
+//! ```
+//!
+//! ```ignore
+//! // build.rs
+//! ljos::build::Device::of_package(env!("CARGO_MANIFEST_DIR"))
+//!     .compile_dirs(&["ui".as_ref()], &out)?;
+//! ```
 
 mod assets;
 mod catalogs;
+mod device;
 mod fonts;
 mod gpu;
 mod js_engine;
 mod shake;
 mod styles;
+pub mod tier;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -168,6 +188,7 @@ use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
 
 pub use self::catalogs::Catalogues;
+pub use self::device::{Device, DeviceProgram, GlyphStyle};
 pub use self::fonts::Fonts;
 pub use self::gpu::{Gpu, SeeThrough};
 pub use self::js_engine::JsEngine;
@@ -176,6 +197,9 @@ pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
 pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
 use crate::compile::{OnError, compile_styled, compile_styled_with_oracle};
 use crate::types::WRITE_VAR;
+
+/// Where a program that links `ljos` has what its compiled code calls.
+const RUNTIME: &str = "::ljos::aot";
 
 /// Why a build script's compile wrote no pack.
 #[derive(Debug, thiserror::Error)]
@@ -284,6 +308,52 @@ pub enum BuildError {
         "the key {found} is not the key the program takes updates signed with ({key}): sign it with the program's key file"
     )]
     OtherKey { found: String, key: String },
+    /// The tier of the package a [`Device`] is built for is not known.
+    #[error(transparent)]
+    Tier(#[from] tier::TierError),
+    /// No `Cargo.toml` says that a [`Device`]'s package is for a device.
+    #[error("{}: no Cargo.toml here or above, whose {SET_DEVICE} says that the program is for a device", package.display())]
+    NoManifest { package: PathBuf },
+    /// The package's manifest sets a tier that [`Device`] does not build.
+    #[error("{}", not_a_device(manifest, *set))]
+    NotADevice { manifest: PathBuf, set: tier::Tier },
+    /// None of a [`Device`]'s directories has the file its program is made
+    /// from.
+    #[error(
+        "no {root} in {}: a program for a device is made from it (`Device::with_root` names another)",
+        dirs.iter().map(|dir| dir.display().to_string()).collect::<Vec<_>>().join(", ")
+    )]
+    NoRoot { root: String, dirs: Vec<PathBuf> },
+    /// The glyphs of a [`Device`]'s program could not be baked.
+    #[error("the glyphs: {0}")]
+    Glyphs(#[from] ljos_glyphs_bake::BakeError),
+    /// A [`Device`]'s program shows characters no font draws, which the
+    /// device, with no other font to look in, would show as the
+    /// replacement glyph.
+    #[error(
+        "no font draws {}, which the program shows: put a font file that has {} beside its files, or write another character",
+        characters.iter().map(|&c| format!("{c:?} (U+{:04X})", u32::from(c))).collect::<Vec<_>>().join(", "),
+        if characters.len() == 1 { "it" } else { "them" }
+    )]
+    Unbaked { characters: BTreeSet<char> },
+    /// A file of a [`Device`]'s program holds what flash cannot.
+    #[error(transparent)]
+    Placed(#[from] ljos_compiler::aot::Unplaced),
+}
+
+/// The lines that make a package one for a device.
+const SET_DEVICE: &str = "`tier = \"device\"` under `[package.metadata.ljos]`";
+
+fn not_a_device(manifest: &Path, set: tier::Tier) -> String {
+    let built = if set.is_built() {
+        ""
+    } else {
+        ", which is not built yet"
+    };
+    format!(
+        "{}: the program is of the \"{set}\" tier{built}, and this builds one of the \"device\" tier: write {SET_DEVICE}",
+        manifest.display()
+    )
 }
 
 /// Compiles every `.qml` file under `dir` into the pack `out`, against
@@ -1686,7 +1756,7 @@ impl Options {
             None
         };
         let installed = self.installed_from(engine, &reach, &closure);
-        write_file(kept_path(out), &installed.to_json())?;
+        write_file(kept_path(out), installed.to_json())?;
         let mut modules_rs = closure
             .registration
             .modules_rs_with(&self.crates, packs.as_ref());
@@ -2519,7 +2589,7 @@ fn kept_rs(installed: &Installed) -> String {
 }
 
 /// Writes `text` as the file at `path`.
-fn write_file(path: PathBuf, text: &str) -> Result<(), BuildError> {
+fn write_file(path: PathBuf, text: impl AsRef<[u8]>) -> Result<(), BuildError> {
     std::fs::write(&path, text).map_err(|source| BuildError::Write { path, source })
 }
 
@@ -2545,8 +2615,6 @@ pub struct CompiledFile {
     /// Those that run dynamically, each with why: `(expression, reason)`.
     pub refused: Vec<(u32, String)>,
 }
-
-const RUNTIME: &str = "::ljos::aot";
 
 /// Compiles the files of `source` to Rust as `out`. An expression of a
 /// component `dead` says the pack dropped has no Rust, and is neither

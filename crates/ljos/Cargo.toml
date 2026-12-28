@@ -77,6 +77,12 @@ ljos_js = { path = "../ljos_js", optional = true }
 # GLSL, a WGSL file) is compiled (with naga) into the `.ljsh` beside it, so
 # a program linked without `shader-compile` shows it.
 ljos_shader = { path = "../ljos_shader", optional = true, features = ["compile"] }
+# Only with `build`, for a program for a device (`build::Device`): the
+# glyphs it draws, `Ljos.Design`'s own files, which it compiles with the
+# application's, and the tier the application's manifest sets.
+ljos_glyphs_bake = { path = "../ljos_glyphs_bake", optional = true }
+ljos_design_qml = { path = "../ljos_design_qml", default-features = false, optional = true }
+toml = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Only with `web`: the struct behind a generated face. The macro's backend
@@ -263,7 +269,9 @@ dev-qml = ["js", "standard", "shader-compile", "dep:ljos_compiler", "dep:ljos_fr
 # The build script's Engine knows every type a program may make, so its
 # QML is checked against them: the workers are on with it. It compiles
 # each shader source the pack carries into the `.ljsh` beside it.
-build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts", "worker", "dep:ljos_shader"]
+#
+# `ljos::build::Device` builds a program for a microcontroller with it.
+build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_aot", "dep:ljos_oracle", "ljos_oracle/dump", "ljos_i18n/po", "ljos_i18n/ts", "worker", "dep:ljos_shader", "dep:ljos_glyphs_bake", "dep:ljos_design_qml", "dep:toml"]
 # PDF documents in an Image, a page at a time, and the module QtQuick.Pdf
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not

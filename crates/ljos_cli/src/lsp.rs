@@ -9,7 +9,7 @@
 //! its file name (docs/DIALECT.md §4.23). Saving an
 //! `.lts` module writes the project's `.ljos/` again. What a file uses that
 //! its application's size tier lacks is published too: the tier is that of
-//! the manifest nearest the file (`crate::tier`), read when the project is,
+//! the manifest nearest the file (`ljos::build::tier`), read when the project is,
 //! so each application of a workspace has its own.
 //!
 //! Between messages the server waits on its input and looks at nothing
@@ -41,6 +41,7 @@ use std::{
     thread,
 };
 
+use ljos::build::tier;
 use ljos_compiler::{
     Project, Severity, check_modules, compile_file, reach,
     rename::{Importer, LjosPlan, LtsPlan, Unreadable, ljos_syntax, plan_ljos_with, plan_lts_with},
@@ -527,7 +528,7 @@ impl<W: Write> Server<W> {
         if let Some(app) = self.apps.get(dir) {
             return app.clone();
         }
-        let manifest = crate::tier::manifest_of(dir);
+        let manifest = tier::manifest_of(dir);
         let of = manifest
             .as_deref()
             .and_then(Path::parent)
@@ -541,7 +542,7 @@ impl<W: Write> Server<W> {
                     .is_some_and(|project| project.source(main).is_some())
             }),
             dir: of,
-            tier: crate::tier::set_by(manifest.as_deref()).map_err(|e| format!("{e:#}")),
+            tier: tier::set_by(manifest.as_deref()).map_err(|e| e.to_string()),
         };
         self.apps.insert(dir.to_owned(), app.clone());
         app
@@ -792,8 +793,8 @@ fn check(
                 let scripts = if tier.has_scripts() {
                     Vec::new()
                 } else {
-                    let generated = crate::tier::generate(&compiled.file);
-                    crate::tier::needs_engine(&compiled.file, &generated)
+                    let generated = tier::generate(&compiled.file);
+                    tier::needs_engine(&compiled.file, &generated)
                 };
                 // The file as it is now, and what it is built on, stand for
                 // what the program had of them.

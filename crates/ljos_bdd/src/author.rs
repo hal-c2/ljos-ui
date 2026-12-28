@@ -461,6 +461,8 @@ struct Rig {
     /// How the project was last packed: a packed application that runs
     /// after `When the project is packed shaken` runs that pack.
     packing: Option<packed::Packing>,
+    /// What the last build for a device made, or why it made nothing.
+    device: Option<Result<ljos::build::DeviceProgram, String>>,
     /// What a shaken program built for a style logged of the style it was
     /// started with, a line each.
     shaken_errors: Option<String>,
@@ -556,6 +558,7 @@ impl Rig {
             pack: None,
             reach: None,
             packing: None,
+            device: None,
             shaken_errors: None,
             updates: packed::Updates::default(),
         })
@@ -1846,6 +1849,38 @@ impl Slot {
     /// The project does not compile, or the pack cannot be written.
     pub fn pack(&mut self, files: &Files, packing: &Packing) -> Result<(), String> {
         self.rig(files)?.pack(packing).map(drop)
+    }
+
+    /// Builds the project for a device, as its firmware's build script
+    /// would: what it makes, or why it makes nothing, is
+    /// [`device`](Self::device).
+    ///
+    /// # Errors
+    /// The project cannot be made.
+    pub fn build_for_device(&mut self, files: &Files) -> Result<(), String> {
+        let rig = self.rig(files)?;
+        let dir = rig.dir.path();
+        rig.device = Some(
+            ljos::build::Device::of_package(dir)
+                .compile(&[dir])
+                .map_err(|e| e.to_string()),
+        );
+        Ok(())
+    }
+
+    /// What [`build_for_device`](Self::build_for_device) made, or why it
+    /// made nothing.
+    ///
+    /// # Errors
+    /// The project has not been built for a device.
+    pub fn device(&self) -> Result<&Result<ljos::build::DeviceProgram, String>, String> {
+        self.rig
+            .as_ref()
+            .and_then(|rig| rig.device.as_ref())
+            .ok_or_else(|| {
+                "nothing was built for a device; use `When the program is built for a device`"
+                    .to_owned()
+            })
     }
 
     /// The pack [`pack`](Self::pack) wrote, as a program reads it.
