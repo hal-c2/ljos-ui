@@ -4699,6 +4699,7 @@ dependencies = [
  "ljos_a11y",
  "ljos_aot",
  "ljos_audit",
+ "ljos_bare",
  "ljos_bare_ui",
  "ljos_bench",
  "ljos_compiler",

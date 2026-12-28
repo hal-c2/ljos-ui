@@ -36,6 +36,7 @@ mod new;
 mod observe;
 mod package;
 mod parent;
+mod preview;
 mod render;
 mod run;
 mod script_cost;

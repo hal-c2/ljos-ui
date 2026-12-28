@@ -154,7 +154,7 @@ fn a_manifest_of_another_tier_is_refused() {
     for (tier, shown) in [
         ("", "\"app\""),
         ("tier = \"full\"", "\"full\""),
-        ("tier = \"panel\"", "not built yet"),
+        ("tier = \"compact\"", "not built yet"),
     ] {
         let dir = app(tier, "import Ljos.Ui\nItem {}\n", &[]);
         let said = refused(&dir);
@@ -175,6 +175,53 @@ fn a_program_with_no_root_is_refused() {
         .expect_err("there is no Face");
     assert!(matches!(&error, BuildError::NoRoot { root, .. } if root == "Face"));
     assert!(error.to_string().contains("Face"), "{error}");
+}
+
+/// What an author's own machine runs is held to the tier it is asked for,
+/// and carries the scripts a device's files leave out. The styles the
+/// build script names are not known to it.
+#[test]
+fn a_preview_is_held_to_the_tier_with_no_manifest_to_set_it() {
+    let dir = app(
+        "",
+        "import Ljos.Ui\nItem {\n  property int n: 0\n  function up() { n += 1 }\n  Glow {}\n}\n",
+        &[(
+            "Glow.ljos",
+            "import Ljos.Ui\nimport Ljos.Design\nText { text: \"a\"; font.pixelSize: Spacing.md / 3 }\n",
+        )],
+    );
+    let of = |tier| Device::of_package(dir.path()).preview(&[dir.path()], tier);
+    let preview = of(Tier::Panel).unwrap_or_else(|e| panic!("{e}"));
+    let keys: Vec<&str> = preview.main.iter().map(|(key, _)| key.as_str()).collect();
+    assert_eq!(keys, ["Glow", "Main"]);
+    assert!(
+        preview
+            .design
+            .iter()
+            .any(|(key, _)| key == "Ljos/Design/Spacing"),
+        "{:?}",
+        preview.files
+    );
+    assert!(!preview.glyphs.is_empty());
+    assert!(
+        preview
+            .warnings
+            .iter()
+            .any(|w| w.contains("Glow.ljos:3:") && w.contains("a font computed")),
+        "{:?}",
+        preview.warnings
+    );
+
+    write(
+        dir.path(),
+        "Glow.ljos",
+        "import Ljos.Ui\nItem {\n  ListView { model: 3 }\n}\n",
+    );
+    for tier in [Tier::Device, Tier::Panel] {
+        let said = of(tier).expect_err("a list is refused").to_string();
+        let want = format!("Glow.ljos:3:3: error: ListView is not in the \"{tier}\" tier");
+        assert!(said.contains(&want), "{said}");
+    }
 }
 
 /// The device would show the replacement glyph, and say so to nobody.

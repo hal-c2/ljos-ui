@@ -1406,7 +1406,7 @@ mod tests {
         );
         assert_eq!(published_for("app", main).0, Vec::<Value>::new());
         // The tier is not built yet, and the editor says so.
-        let (found, _) = published_for("panel", "import Ljos.Ui\nItem {}\n");
+        let (found, _) = published_for("compact", "import Ljos.Ui\nItem {}\n");
         assert_eq!(found.len(), 1, "{found:?}");
         assert_eq!(found[0]["severity"], 3, "{found:?}");
     }

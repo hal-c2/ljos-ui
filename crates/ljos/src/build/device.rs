@@ -1,5 +1,6 @@
-//! A program for a device (docs/research/16-small-devices.md §9): its
-//! files and what they run as Rust, and the glyphs it draws baked.
+//! A program for a device or a panel (docs/research/16-small-devices.md §9,
+//! 17-size-tiers.md §4): its files and what they run as Rust, and the
+//! glyphs it draws baked.
 
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,7 @@ use ljos_compiler::{Code, FileResult};
 use ljos_front::QtTypeOracle;
 pub use ljos_glyphs_bake::Style as GlyphStyle;
 use ljos_glyphs_bake::{Request, bake};
+use ljos_ir::CompiledFile;
 
 use super::{BuildError, tier, write_file};
 use crate::compile::{CompileError, Diagnostic, Severity, diagnostics_of};
@@ -22,7 +24,9 @@ const RUNTIME: &str = "::ljos_engine::aot";
 
 /// How a program for a device is built: one of the `device` tier, which
 /// the application's manifest sets
-/// (`tier = "device"` under `[package.metadata.ljos]`).
+/// (`tier = "device"` under `[package.metadata.ljos]`). One for a Linux
+/// machine with a screen and no window system (`tier = "panel"`) is built
+/// the same way, and `ljos_panel` runs it.
 ///
 /// `ljos check` and the editor read the manifest nearest the files they
 /// look at. Where the firmware is a package of its own, beside or below an
@@ -61,6 +65,48 @@ pub struct DeviceProgram {
     placed: String,
     compiled: String,
     glyphs: Vec<u8>,
+}
+
+/// A program for a device or a panel as [`Device::preview`] makes it, for
+/// an engine that runs it as compiled files.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct DevicePreview {
+    /// The files it keeps, by their names, as [`DeviceProgram::files`].
+    pub files: Vec<String>,
+    /// What the compiler warns of, in every file of the application.
+    pub diagnostics: Vec<Diagnostic>,
+    /// As [`DeviceProgram::warnings`], and each font computed while the
+    /// program runs, which is shown in the nearest style that is baked.
+    pub warnings: Vec<String>,
+    /// The application's files by their keys, with their scripts.
+    pub main: Vec<(String, CompiledFile)>,
+    /// Those of `Ljos.Design` it uses.
+    pub design: Vec<(String, CompiledFile)>,
+    /// The glyphs, as `ljos_bare_ui::text::set_glyphs` reads them.
+    pub glyphs: Vec<u8>,
+}
+
+/// What a program is made from: the files its root reaches, checked for
+/// the tier.
+struct Reached<'a> {
+    kept: Vec<Kept<'a>>,
+    diagnostics: Vec<Diagnostic>,
+    warnings: Vec<String>,
+    glyphs: Vec<u8>,
+}
+
+struct Kept<'a> {
+    file: &'a FileResult,
+    whole: &'a CompiledFile,
+    generated: ljos_aot::Generated,
+    stripped: CompiledFile,
+}
+
+impl Reached<'_> {
+    fn files(&self) -> Vec<String> {
+        self.kept.iter().map(|kept| kept.file.name()).collect()
+    }
 }
 
 impl DeviceProgram {
@@ -167,22 +213,82 @@ impl Device {
     /// font draws fails the build, and a translated text shows as written.
     ///
     /// # Errors
-    /// The manifest does not say `device`; a directory cannot be read; the
-    /// files do not compile, or use what a device does not have; or their
-    /// glyphs cannot be baked.
+    /// The manifest says neither `device` nor `panel`; a directory cannot be
+    /// read; the files do not compile, or use what the tier does not have;
+    /// or their glyphs cannot be baked.
     pub fn compile(&self, dirs: &[&Path]) -> Result<DeviceProgram, BuildError> {
-        self.is_set()?;
-        let mut roots = dirs.to_vec();
-        roots.push(Path::new(ljos_design_qml::SOURCES));
-        let results = ljos_compiler::compile_roots_styled(&roots, QtTypeOracle, None)
-            .map_err(CompileError::from)?;
+        let tier = self.tier()?;
+        let results = compiled(dirs)?;
+        let reached = self.reached(&results, dirs, tier, false)?;
+        let files = reached.files();
+        let (design, main): (Vec<_>, Vec<_>) = reached
+            .kept
+            .iter()
+            .map(|kept| (kept.file.key.as_str(), &kept.stripped))
+            .partition(|(key, _)| key.starts_with(DESIGN));
+        let placed = ljos_compiler::aot::place(&[("MAIN", &main), ("DESIGN", &design)], RUNTIME)?;
+        let code: Vec<_> = reached
+            .kept
+            .iter()
+            .map(|kept| (kept.file.key.as_str(), &kept.generated))
+            .collect();
+        Ok(DeviceProgram {
+            files,
+            placed,
+            compiled: ljos_aot::assemble(RUNTIME, &code),
+            diagnostics: reached.diagnostics,
+            warnings: reached.warnings,
+            glyphs: reached.glyphs,
+        })
+    }
+
+    /// The program of `tier` (`device` or `panel`) as an author's own
+    /// machine shows it (`ljos run --tier`): what [`compile`](Self::compile)
+    /// keeps and refuses, with the files as they compile and no Rust, which
+    /// an engine with JavaScript runs. No manifest has to set the tier.
+    ///
+    /// The styles and characters the program's build script names
+    /// ([`with_style`](Self::with_style)) are not known here, so a font
+    /// computed while the program runs is a warning, not an error.
+    ///
+    /// # Errors
+    /// A directory cannot be read; the files do not compile, or use what
+    /// `tier` does not have; or their glyphs cannot be baked.
+    pub fn preview(&self, dirs: &[&Path], tier: Tier) -> Result<DevicePreview, BuildError> {
+        let results = compiled(dirs)?;
+        let reached = self.reached(&results, dirs, tier, true)?;
+        let (design, main) = reached
+            .kept
+            .iter()
+            .map(|kept| (kept.file.key.clone(), kept.whole.clone()))
+            .partition(|(key, _)| key.starts_with(DESIGN));
+        Ok(DevicePreview {
+            files: reached.files(),
+            main,
+            design,
+            diagnostics: reached.diagnostics,
+            warnings: reached.warnings,
+            glyphs: reached.glyphs,
+        })
+    }
+
+    /// The files of `results` that the program's root reaches, held to
+    /// `tier`, and their glyphs. With `lenient`, a font no build can know
+    /// is a warning.
+    fn reached<'a>(
+        &self,
+        results: &'a [FileResult],
+        dirs: &[&Path],
+        tier: Tier,
+        lenient: bool,
+    ) -> Result<Reached<'a>, BuildError> {
         let refused = |errors| {
             Err(BuildError::Compile(CompileError::Failed {
                 dirs: dirs.iter().map(|dir| dir.to_path_buf()).collect(),
                 errors,
             }))
         };
-        let (errors, diagnostics): (Vec<_>, Vec<_>) = diagnostics_of(&results)
+        let (errors, diagnostics): (Vec<_>, Vec<_>) = diagnostics_of(results)
             .into_iter()
             .partition(|d| d.severity == Severity::Error);
         if !errors.is_empty() {
@@ -221,7 +327,7 @@ impl Device {
 
         // Every error of the program's own files is told at once.
         let mut errors = Vec::new();
-        let checker = Checker::new(Tier::Device, &read);
+        let checker = Checker::new(tier, &read);
         let mut kept = Vec::new();
         for (file, compiled, _) in &files {
             if file.key != self.root && !found.reach.files.contains(&file.name()) {
@@ -254,7 +360,12 @@ impl Device {
                         }),
                 );
             }
-            kept.push((*file, generated, stripped));
+            kept.push(Kept {
+                file,
+                whole: &compiled.file,
+                generated,
+                stripped,
+            });
         }
 
         let named = |name: &str| {
@@ -284,7 +395,7 @@ impl Device {
                 warnings.push(d.message);
                 continue;
             };
-            if d.severity == ljos_glyphs_bake::Severity::Error {
+            if d.severity == ljos_glyphs_bake::Severity::Error && !lenient {
                 errors.push(Diagnostic {
                     path: named(file).map_or_else(|| PathBuf::from(file), path_of),
                     key: named(file).map_or_else(|| file.clone(), |f| f.key.clone()),
@@ -320,34 +431,23 @@ impl Device {
             });
         }
 
-        let (design, main): (Vec<_>, Vec<_>) = kept
-            .iter()
-            .map(|(file, _, stripped)| (file.key.as_str(), stripped))
-            .partition(|(key, _)| key.starts_with(DESIGN));
-        let placed = ljos_compiler::aot::place(&[("MAIN", &main), ("DESIGN", &design)], RUNTIME)?;
-        let code: Vec<_> = kept
-            .iter()
-            .map(|(file, generated, _)| (file.key.as_str(), generated))
-            .collect();
-        Ok(DeviceProgram {
-            files: kept.iter().map(|(file, ..)| file.name()).collect(),
+        Ok(Reached {
+            kept,
             diagnostics,
             warnings,
-            placed,
-            compiled: ljos_aot::assemble(RUNTIME, &code),
             glyphs: baked.bytes,
         })
     }
 
-    /// That the package's manifest sets the `device` tier.
-    fn is_set(&self) -> Result<(), BuildError> {
+    /// The tier the package's manifest sets, which is `device` or `panel`.
+    fn tier(&self) -> Result<Tier, BuildError> {
         let Some(manifest) = tier::manifest_of(&self.package) else {
             return Err(BuildError::NoManifest {
                 package: self.package.clone(),
             });
         };
         match tier::set_by(Some(&manifest))? {
-            Tier::Device => Ok(()),
+            tier @ (Tier::Device | Tier::Panel) => Ok(tier),
             set => Err(BuildError::NotADevice { manifest, set }),
         }
     }
@@ -419,6 +519,16 @@ impl Device {
         watched(Path::new(ljos_design_qml::SOURCES), &mut paths);
         paths
     }
+}
+
+/// Every file under `dirs` compiled, and `Ljos.Design`'s.
+fn compiled(dirs: &[&Path]) -> Result<Vec<FileResult>, BuildError> {
+    let mut roots = dirs.to_vec();
+    roots.push(Path::new(ljos_design_qml::SOURCES));
+    Ok(
+        ljos_compiler::compile_roots_styled(&roots, QtTypeOracle, None)
+            .map_err(CompileError::from)?,
+    )
 }
 
 fn path_of(file: &FileResult) -> PathBuf {

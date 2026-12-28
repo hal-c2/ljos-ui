@@ -17,6 +17,7 @@ use std::sync::{
 
 use anyhow::{Context as _, bail};
 use clap::Args;
+use ljos::build::tier::Tier;
 use ljos::dev::EngineOracle;
 use ljos_compiler::{Alias, Aliases};
 use ljos_design::theme::Theme;
@@ -25,6 +26,7 @@ use ljos_mcp_core::{Cap, CapSet};
 use ljos_shell::{Exit, InspectorAccess, InspectorOptions, Report, Setup, SetupError, ShellConfig};
 
 use crate::demand::{OnDemand, Say};
+use crate::preview::Preview;
 use crate::render::Compat;
 
 /// The type dump a project keeps beside its entry.
@@ -47,6 +49,13 @@ pub struct Run {
     /// application, keeping its state.
     #[arg(long)]
     watch: bool,
+    /// Run the application as this tier runs it. For `device` and `panel`
+    /// the window shows the screen the program would have, drawn as the
+    /// tier draws it and held to what the tier has: as large as `--size` or
+    /// as the root says, with the mouse as a finger, the wheel as a knob
+    /// and Escape as a button. `app` and `full` run as with no `--tier`.
+    #[arg(long, value_parser = crate::tier::parser(), value_name = "TIER")]
+    tier: Option<Tier>,
     /// Import MODULE from DIR, whose `qmldir` names it, instead of from
     /// where the import path finds it: `--alias App.Media=mocks/Media`.
     /// May be given more than once. With `--watch` DIR is watched too, and
@@ -728,6 +737,28 @@ impl Run {
             })
     }
 
+    /// That there is something to run `--tier` on, which follows the other
+    /// options.
+    fn tier_can_run(&self) -> anyhow::Result<()> {
+        match self.tier {
+            None | Some(Tier::App | Tier::Full) => Ok(()),
+            Some(tier @ (Tier::Device | Tier::Panel)) => crate::preview::refuse(
+                tier,
+                &[
+                    ("--watch", self.watch),
+                    ("--example", self.example.is_some()),
+                    ("--types", self.types.is_some()),
+                    ("--alias", !self.alias.is_empty()),
+                    ("--theme", self.theme.is_some()),
+                    ("--open", !self.open.is_empty()),
+                    ("--allow-read", !self.allow_read.is_empty()),
+                    ("--allow-write", !self.allow_write.is_empty()),
+                ],
+            ),
+            Some(tier) => bail!("the \"{tier}\" tier is not built yet"),
+        }
+    }
+
     /// What `--allow-read` and `--allow-write` let the scripts do, each
     /// directory made absolute now, so what is let stays where the command
     /// said whatever directory the process is in later.
@@ -753,6 +784,7 @@ impl Run {
     }
 
     pub fn run(mut self) -> anyhow::Result<Exit> {
+        self.tier_can_run()?;
         let file = self.entry_file()?;
         let (dir, key) = match &self.project {
             Some(project) => entry_in(&file, project)?,
@@ -846,6 +878,20 @@ impl Run {
             (Some(_), _) => None,
             (None, named) => read_types(types_file(named.as_deref(), &dir))?,
         };
+        if let Some(tier @ (Tier::Device | Tier::Panel)) = self.tier {
+            // Before a window opens, as a file that does not compile.
+            let preview = Preview::compile(&dir, &key, tier, self.size, crate::stderr::line)?;
+            return Ok(launch(headless, config, move |setup| {
+                starter.follow(setup)?;
+                tools.start(setup)?;
+                if let Some(icon) = &icon {
+                    ljos::window::load_application_icon(setup.engine(), icon);
+                }
+                preview
+                    .show(setup.engine())
+                    .map_err(|e| format!("{e:#}").into())
+            })?);
+        }
         if self.watch {
             let main = dir.join(&entry_file);
             let project = self.project.is_some().then(|| dir.clone());
@@ -1166,6 +1212,28 @@ mod tests {
         let run = line(&["Main.qml", "--compat", "lower"]).unwrap();
         assert!(run.compat == Compat::Lower);
         assert!(line(&["Main.qml", "--compat", "sideways"]).is_err());
+    }
+
+    #[test]
+    fn a_tier_runs_with_the_options_it_follows() {
+        let asked = |args: &[&str]| {
+            line(args)
+                .unwrap()
+                .tier_can_run()
+                .map_err(|e| e.to_string())
+        };
+        for tier in ["device", "panel", "app", "full"] {
+            asked(&["Main.ljos", "--tier", tier, "--size", "320x240"]).unwrap();
+        }
+        // The desktop's tiers take every option, as with no tier.
+        asked(&["Main.ljos", "--tier", "app", "--watch"]).unwrap();
+        let why = asked(&["Main.ljos", "--tier", "panel", "--watch"]).unwrap_err();
+        assert!(
+            why.contains("--watch does not go with --tier panel"),
+            "{why}"
+        );
+        let why = asked(&["Main.ljos", "--tier", "compact"]).unwrap_err();
+        assert_eq!(why, "the \"compact\" tier is not built yet");
     }
 
     #[test]
