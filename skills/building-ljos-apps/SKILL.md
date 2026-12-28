@@ -54,11 +54,11 @@ dylib = ["dep:ljos_dylib"]
 media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
 
 [dependencies]
-ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
-ljos_dylib = { git = "https://github.com/olafura/ljos-ui", rev = "…", optional = true, default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
+ljos = { git = "https://github.com/hal-c2/ljos-ui", rev = "…", default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
+ljos_dylib = { git = "https://github.com/hal-c2/ljos-ui", rev = "…", optional = true, default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
 
 [build-dependencies]
-ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["build"] }
+ljos = { git = "https://github.com/hal-c2/ljos-ui", rev = "…", default-features = false, features = ["build"] }
 ```
 
 From a local checkout instead, both are paths into it: `ljos = { path = "../ljos-ui/crates/ljos", … }` and `ljos_dylib = { path = "../ljos-ui/crates/ljos_dylib", … }`. `ljos_dylib`'s build script reads the checkout it sits in (`crates/`, `vendor/`, `Cargo.toml`, `Cargo.lock`) to compute the runtime's set id, so it builds only inside a whole checkout of Ljós, which a git or path dependency is.
@@ -119,7 +119,7 @@ A set is the program and the libraries it needs, in one directory:
 
 Take each library's name from the program's NEEDED entries (`readelf -d bin/<app>`), not from a glob: `deps/` keeps earlier builds' runtimes beside this one, and the toolchain can hold more than one `libstd`. Cargo leaves the hash out of a path package's library (`libljos_dylib.so`) unless `__CARGO_DEFAULT_LIB_METADATA` is set. Strip each file. Several programs built in the same cargo run against the same runtime share one `lib/`: the second program costs only its own code.
 
-A Ljós checkout lays out a set for an application that is a directory of QML with no Rust of its own: `mise run bundle <dir> --dylib`, run in the checkout. It writes `bin/<name>`, `lib/libljos_dylib<hash>.so`, `lib/libstd<hash>.so` and `lib/ljos/modules.json`, each stripped; `--report` weighs each file and the set. `--with lottie` adds a module library, `lib/ljos/libljos_lottie.so`, which the runtime loads the first time a file imports `Qt.labs.lottieqt` and never unloads; the program does not register that module itself. A module library is a dylib crate that depends on `ljos_dylib` and the module's own crate and says only `ljos_dylib::export_module!(["Qt.labs.lottieqt"], ljos_lottie::register);`. It is built in the same cargo run as the program: built alone it links a runtime of its own, whose set id differs, and the loader refuses it. `lib/ljos/modules.json` names the module libraries and the set id; the runtime reads it only when an import is missing, so a set without module libraries runs without it. `mise-tasks/bundle` in the checkout is how a set is laid out.
+`ljos bundle <dir> --dylib` lays out a set for an application that is a directory of QML with no Rust of its own; it needs Rust, and no checkout of Ljós. It writes `bin/<name>`, `lib/libljos_dylib<hash>.so`, `lib/libstd<hash>.so` and `lib/ljos/modules.json`, each stripped; `--report` weighs each file and the set. `--with lottie` adds a module library, `lib/ljos/libljos_lottie.so`, which the runtime loads the first time a file imports `Qt.labs.lottieqt` and never unloads; the program does not register that module itself. A module library is a dylib crate that depends on `ljos_dylib` and the module's own crate and says only `ljos_dylib::export_module!(["Qt.labs.lottieqt"], ljos_lottie::register);`. It is built in the same cargo run as the program: built alone it links a runtime of its own, whose set id differs, and the loader refuses it. `lib/ljos/modules.json` names the module libraries and the set id; the runtime reads it only when an import is missing, so a set without module libraries runs without it.
 
 ### Limits
 

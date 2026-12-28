@@ -192,6 +192,8 @@ FEATURE_READERS = {
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
 SET_RUNTIME = (
     "crates/ljos_bdd/src/author/set.rs",
+    "crates/ljos_cli/src/bundle.rs",
+    "crates/ljos_cli/src/bundle/",
     "crates/ljos_compiler_module/",
     "crates/ljos_dylib/",
     "crates/ljos_engine/src/module_header.rs",

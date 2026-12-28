@@ -32,6 +32,7 @@
 
 use std::{
     collections::HashMap,
+    ffi::OsString,
     fmt::Write as _,
     path::{Path, PathBuf},
 };
@@ -147,7 +148,7 @@ pub struct Check {
     project: Option<PathBuf>,
     /// Instead of checking: print the modules a build of the one
     /// directory reaches from its root (`reaches QtQuick,
-    /// QtQuick.Controls`), what `mise run bundle` builds in. Where it
+    /// QtQuick.Controls`), what `ljos bundle` builds in. Where it
     /// makes what only a GPU draws, a line names the first place (`needs
     /// the GPU: Main.ljos:4:5: View3D`): the processor alone can't draw it.
     #[arg(long, conflicts_with_all = ["tree", "stats", "port", "tsc"])]
@@ -267,12 +268,28 @@ pub struct Checked {
 }
 
 impl Check {
+    /// The check `ljos check <words> <dir>` makes, for another command of
+    /// this program.
+    pub fn of(dir: &Path, words: &[String]) -> anyhow::Result<Self> {
+        let command =
+            <Self as Args>::augment_args(clap::Command::new("check").no_binary_name(true));
+        let words = words.iter().map(OsString::from);
+        let matches =
+            command.try_get_matches_from(words.chain([OsString::from("--"), dir.into()]))?;
+        Ok(<Self as clap::FromArgMatches>::from_arg_matches(&matches)?)
+    }
+
+    /// `--reaches`, each line of it to `say`.
+    pub fn reach(&self, say: &mut dyn FnMut(String)) -> anyhow::Result<()> {
+        reaches::report(self, say)
+    }
+
     pub fn run(self) -> anyhow::Result<()> {
         if self.port {
             return port::run(&self);
         }
         if self.reaches {
-            return reaches::run(&self);
+            return self.reach(&mut |line| outln!("{line}"));
         }
         let mut checked = Checked {
             lint: !self.no_lint,

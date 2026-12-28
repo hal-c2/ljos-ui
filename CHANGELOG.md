@@ -807,7 +807,7 @@ The rest is in `git log`.
   program that registers parts by name in place of the `modules.rs` its
   build writes adds `controls::WINDOW` when it leaves the controls out.
   `ljos check --reaches` says which parts a build links and what asked for
-  each, as `mise run bundle --list-parts` does, and `bundle` always names a
+  each, as `ljos bundle --list-parts` does, and `bundle` always names a
   large part linked for one of its types.
 - `ljos`: what draws a window beside the processor is now two features, `gl`
   and `wgpu`, both on by default. A program that builds `ljos` (or
@@ -815,17 +815,17 @@ The rest is in `git log`.
   adds `"gl"` on Linux, else the processor draws its windows: all but a
   `ShaderEffect`'s own program and 3D views. `quick3d` brings `wgpu`, and
   macOS, iOS, Windows and Android draw with wgpu whatever the features say.
-  A Linux program `mise run bundle` builds no longer carries wgpu, unless it
+  A Linux program `ljos bundle` builds no longer carries wgpu, unless it
   has 3D views, its users change it, or it asks for it (`--with wgpu`): where
   GL cannot be had the processor draws its windows, and the log says so.
   `bundle --no-gpu` leaves GL out too, refuses a program that needs a GPU
   at the line that does, and warns of a window that can be seen through,
   which the processor draws over black. `ljos::build`'s `pack_reached` refuses
   such a program too.
-- `mise run bundle`: the machine a program is built for is the one cargo's
+- `ljos bundle`: the machine a program is built for is the one cargo's
   settings name (`build.target`) where `--target` names none. Settings that
   name more than one ask for `--target`.
-- `mise run bundle`, `ljos check --reaches`: a `match` is read arm by arm. A
+- `ljos bundle`, `ljos check --reaches`: a `match` is read arm by arm. A
   program whose picture a `match` chooses links the readers its arms name,
   and no longer every reader there is.
 - `ljos`: X11 and the title bar a program draws itself, where the Wayland
@@ -834,8 +834,13 @@ The rest is in `git log`.
   `default-features = false` adds `"x11", "title-bar"` on Linux to keep them:
   without `x11` it opens its windows on Wayland alone, and says so where there
   is only X11; without `title-bar` its windows have a plain frame there that
-  shows no title. `mise run bundle` keeps both, and `--no-x11` and
+  shows no title. `ljos bundle` keeps both, and `--no-x11` and
   `--no-title-bar` leave each out.
+- `ljos bundle DIR` builds a directory of QML into one program, in any
+  directory and with no checkout of Ljós: an application that copied
+  `examples/packed-app`, or was built with `mise run bundle` in a checkout,
+  needs neither. The program is built with the Ljós that `ljos` was built
+  from. `mise run bundle` takes the same options as before.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

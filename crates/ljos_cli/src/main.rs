@@ -13,6 +13,7 @@ mod attach;
 mod audit;
 #[cfg(target_os = "linux")]
 mod bench;
+mod bundle;
 mod check;
 mod demand;
 mod design;
@@ -126,6 +127,12 @@ enum Command {
     /// its build wrote) and say whether it takes it. Exits with 2, writing
     /// nothing, when the update reaches what a shaken program left out.
     Update(update::Update),
+    /// Build a directory of `.ljos` and `.qml` files into one small program
+    /// that needs neither `ljos` nor the files, with the parts of the
+    /// toolkit its QML reaches and no others. Needs Rust; the first build
+    /// compiles the toolkit. With `--dylib`, a program and the shared
+    /// runtime it loads.
+    Bundle(Box<bundle::Bundle>),
     /// Measure QML applications on Ljós and on Qt inside a limit on
     /// memory and CPU (a systemd scope); writes `report.json` and
     /// `report.md`. Exits with 2 when an application was not inside the
@@ -296,6 +303,10 @@ fn run() -> anyhow::Result<()> {
         // 2 is an update the program would refuse, for a script to tell
         // from one that does not compile (1).
         Command::Update(update) => match update.run()? {
+            0 => Ok(()),
+            status => exit(i32::from(status)),
+        },
+        Command::Bundle(bundle) => match bundle.run()? {
             0 => Ok(()),
             status => exit(i32::from(status)),
         },

@@ -1,6 +1,6 @@
 //! `ljos check --reaches`: the modules a build of a directory reaches from
 //! its root, as `reaches QtQuick, QtQuick.Controls`
-//! (docs/research/14-tree-shaking.md §4). `mise run bundle` builds in the
+//! (docs/research/14-tree-shaking.md §4). `ljos bundle` builds in the
 //! opt-in crates these name and no others: a module only a file nothing
 //! reaches imports is not built in. Then the dependencies of the runtime
 //! it needs (§5, S5), as `needs network, regex` or `needs nothing`: the
@@ -8,7 +8,7 @@
 //! does not shake needs every one. Where a file reached makes what only a
 //! GPU draws (a ShaderEffect, a 3D view), `needs the GPU: Main.qml:4:5:
 //! ShaderEffect`, the first place and how many more: the processor alone
-//! cannot draw it (`mise run bundle --no-gpu` refuses it). Where one makes
+//! cannot draw it (`ljos bundle --no-gpu` refuses it). Where one makes
 //! a window whose colour is written to be seen through, `can be seen
 //! through: Main.qml:3:1: Window`, as the first line does: the processor
 //! draws it over black.
@@ -69,9 +69,11 @@ use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
 use super::Check;
-use crate::stdout::outln;
 
-pub fn run(check: &Check) -> anyhow::Result<()> {
+pub fn report(check: &Check, say: &mut dyn FnMut(String)) -> anyhow::Result<()> {
+    macro_rules! say_line {
+        ($($words:tt)*) => { say(format!($($words)*)) };
+    }
     let [dir] = check.dirs.as_slice() else {
         bail!("--reaches takes one directory, the program's");
     };
@@ -125,23 +127,23 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         }
     }
     let modules: Vec<String> = modules.into_iter().collect();
-    outln!("reaches {}", modules.join(", "));
+    say_line!("reaches {}", modules.join(", "));
     let needs: Vec<&str> = options
         .needs(&reach)
         .into_iter()
         .map(|need| need.feature())
         .collect();
     if needs.is_empty() {
-        outln!("needs nothing");
+        say_line!("needs nothing");
     } else {
-        outln!("needs {}", needs.join(", "));
+        say_line!("needs {}", needs.join(", "));
     }
     let gpu = Gpu::of(&reach);
     if !gpu.places().is_empty() {
-        outln!("{gpu}");
+        say_line!("{gpu}");
     }
     if let Some(windows) = SeeThrough::of(&reach) {
-        outln!("{windows}");
+        say_line!("{windows}");
     }
     // Each place that made the build read every picture format, so the
     // author can write the one it shows out.
@@ -160,19 +162,19 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
                 format!("{}:{}:{}", dynamic.file, dynamic.line, dynamic.column)
             };
             if dynamic.kind == DynamicKind::Picture {
-                outln!(
+                say_line!(
                     "computed: {place} may show a picture of any format, so the build reads every one (write its extension out to read only that one)"
                 );
             } else if dynamic.kind == DynamicKind::NetworkPicture {
                 // The server says what it sends: an address that names
                 // a format is the author's to write, when it has one.
-                outln!(
+                say_line!(
                     "from the network: {place} may show a picture of any format, so the build reads every one"
                 );
             } else {
                 // No address names what it decodes, so there is nothing
                 // the author could write out.
-                outln!(
+                say_line!(
                     "decodes its own: {place} may decode a picture of any format, so the build reads every one"
                 );
             }
@@ -185,25 +187,25 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
     let engine = ljos::engine();
     let oracle = EngineOracle::from_engine(&engine);
     let carried = options.carried(&[dir.as_path()], &engine, &reach, &oracle);
-    outln!("{}", carried.style_line());
+    say_line!("{}", carried.style_line());
     // A build that carries every style has said so once.
     if carried != Carried::Every {
-        outln!("{}", carried.files_line());
+        say_line!("{}", carried.files_line());
     }
     for link in options.links(&engine, &reach, &oracle) {
-        outln!("{link}");
+        say_line!("{link}");
     }
     let files = options
         .carried_files(&[dir.as_path()], &reach)
         .with_context(|| format!("cannot read the files under {}", dir.display()))?;
-    outln!("{}", files.line());
+    say_line!("{}", files.line());
     // One whose written parts bound it keeps what they bound; one with
     // nothing written out is kept only by `--keep`, so the author is
     // told where it is.
     if matches!(&files, CarriedFiles::Reached { left_out, .. } if !left_out.is_empty()) {
         for dynamic in &reach.dynamic {
             if dynamic.kind == DynamicKind::Asset && dynamic.keep.iter().all(|keep| keep == "*") {
-                outln!(
+                say_line!(
                     "computed: {}:{}:{} may name a file the build leaves out (--keep keeps it)",
                     dynamic.file,
                     dynamic.line,
@@ -212,20 +214,20 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
             }
         }
     }
-    outln!("{}", options.dead_code(&source, &reach).line());
+    say_line!("{}", options.dead_code(&source, &reach).line());
     let catalogues = options
         .catalogues(&[dir.as_path()], &reach)
         .with_context(|| format!("cannot read the catalogues under {}", dir.display()))?;
-    outln!("{}", catalogues.line());
+    say_line!("{}", catalogues.line());
     if !check.subset_font.is_empty() {
         if options.shake() == Shake::None {
             // What a user's edit writes may be in any script.
-            outln!("keeps every font whole");
+            say_line!("keeps every font whole");
         } else {
             let fonts = options
                 .fonts(&[dir.as_path()], &reach)
                 .with_context(|| format!("cannot read the fonts under {}", dir.display()))?;
-            outln!("{}", fonts.line());
+            say_line!("{}", fonts.line());
         }
     }
     // Against the engine, as the program's build and `ljos update`
@@ -245,7 +247,7 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         .with_context(|| format!("{} does not compile", dir.display()))?;
     let reach = options.reach(&source, &dirs, &oracle);
     let js = options.js_engine(&source, &engine, &reach, &oracle);
-    outln!("{}", js.line());
+    say_line!("{}", js.line());
     if let Some(kept) = &check.kept {
         // What the bundle turns on: what the QML needs and what `--with`
         // names. Recorded, or the kept set takes an update needing any

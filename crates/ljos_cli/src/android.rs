@@ -1468,7 +1468,8 @@ fn gradle() -> anyhow::Result<PathBuf> {
         .context("no gradle: install Gradle 8.13 or newer, or set GRADLE to its bin/gradle")
 }
 
-fn on_path(name: &str) -> Option<PathBuf> {
+/// The program of this name on `PATH`.
+pub fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?)
         .map(|d| d.join(name))
         .find(|p| p.is_file())

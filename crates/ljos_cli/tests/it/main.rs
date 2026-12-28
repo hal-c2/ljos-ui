@@ -4,10 +4,17 @@
 mod android_jni;
 mod android_text_input;
 mod broken_pipe;
+mod built_from;
+// What it stands in for are Linux's tools; the command itself is not.
+#[cfg(target_os = "linux")]
+mod bundle;
 mod check;
 mod check_lint;
 mod check_members;
 mod check_tier;
+// The build script's.
+#[path = "../../build/commit.rs"]
+mod commit;
 mod design;
 mod device_types;
 mod docs_site;

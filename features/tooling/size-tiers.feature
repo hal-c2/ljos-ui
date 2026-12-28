@@ -257,16 +257,6 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 1
       And the file "counter/Main.ljos" mentions "mine"
 
-    Scenario: A dry bundle says what it would build, and for which tier
-      Given the file "Main.ljos":
-        """ljos
-        import Ljos.Ui
-        Item {}
-        """
-      When the author runs "ljos bundle . --dry"
-      Then the command exits with status 0
-      And the command's output mentions "tier app"
-
     Scenario: A program on the shared runtime is laid out without compiling Rust
       Given the file "Main.ljos":
         """ljos

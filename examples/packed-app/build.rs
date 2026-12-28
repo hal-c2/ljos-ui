@@ -7,7 +7,7 @@
 //! the program reaches from its root, and `modules.rs` registers what the
 //! program keeps of the toolkit (docs/research/14-tree-shaking.md §6.2).
 //!
-//! `LJOS_APP_SHAKE` says how much it keeps: `types` (what `mise run
+//! `LJOS_APP_SHAKE` says how much it keeps: `types` (what `ljos
 //! bundle` asks for), `modules`, or `none`, every module, which a build
 //! that sets nothing gets. `LJOS_APP_KEEP` names, one a line, the files
 //! and types a shaken build keeps whatever reaches them, and
@@ -29,6 +29,11 @@
 //! `LJOS_APP_UPDATE_KEY` names, as 64 hex digits, the public key the
 //! updates of a shaken build must be signed with: the program then runs
 //! only those `ljos update --sign` signed with the key's seed (§7 S9).
+//!
+//! `LJOS_APP_FILES` stands for the content of the directory's files, as
+//! `ljos bundle` reads them: the build then runs again when it changes, and
+//! not when anything below the directory does, which for an application
+//! with a `target/` of its own is every time.
 //!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
@@ -111,6 +116,7 @@ fn main() {
         "LJOS_APP_LOCALES",
         "LJOS_APP_SUBSET_FONTS",
         "LJOS_APP_UPDATE_KEY",
+        "LJOS_APP_FILES",
     ] {
         println!("cargo:rerun-if-env-changed={var}");
     }
@@ -163,6 +169,9 @@ fn main() {
         .registering(CRATES)
         .loading(LOADED)
         .linking_cargo_features();
+    if std::env::var_os("LJOS_APP_FILES").is_some_and(|files| !files.is_empty()) {
+        options = options.without_watching();
+    }
     // `js`, one of its two default features, links the JS engine: its kept set
     // says whether it does, and a program built without it refuses an
     // update that needs it (features/tooling/no-js-engine.feature).

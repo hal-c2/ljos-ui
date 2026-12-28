@@ -1,5 +1,5 @@
 //! One directory of QML as a program of its own, built by
-//! `mise run bundle DIR`: the QML compiled into the pack this program
+//! `ljos bundle DIR`: the QML compiled into the pack this program
 //! carries, and only the parts of the toolkit its QML reaches.
 //!
 //! ```text
@@ -110,7 +110,7 @@ fn with_user_dir(app: ljos::App, dir: String) -> Result<ljos::App, String> {
 #[cfg(not(feature = "user-qml-module"))]
 fn with_user_dir(_: ljos::App, dir: String) -> Result<ljos::App, String> {
     Err(format!(
-        "--user-dir={dir}: built without user-qml (mise run bundle --with user-qml)"
+        "--user-dir={dir}: built without user-qml (ljos bundle --with user-qml)"
     ))
 }
 
