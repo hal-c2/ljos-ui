@@ -21,7 +21,7 @@ path = "src/main.rs"
 # bar where the Wayland compositor draws none (Linux; nothing elsewhere).
 # `mise run bundle` names each it keeps of the four.
 default = ["js", "gl", "x11", "title-bar"]
-js = ["ljos/js", "ljos_dylib?/js"]
+js = ["ljos/js", "ljos_dylib?/js", "ljos_pdf?/js"]
 gl = ["ljos/gl", "ljos_dylib?/gl"]
 x11 = ["ljos/x11", "ljos_dylib?/x11"]
 title-bar = ["ljos/title-bar", "ljos_dylib?/title-bar"]
@@ -105,7 +105,7 @@ ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
 # Qt.labs.lottieqt: Lottie animations.
 ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
 # QtQuick.Pdf, and PDF documents in an Image.
-ljos_pdf = { path = "../../crates/ljos_pdf", optional = true }
+ljos_pdf = { path = "../../crates/ljos_pdf", optional = true, default-features = false }
 # QtQuick.Timeline: keyframed animations.
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 # QtPositioning.
@@ -120,7 +120,7 @@ ljos_localstorage = { path = "../../crates/ljos_localstorage", optional = true }
 ljos_xml = { path = "../../crates/ljos_xml", optional = true }
 ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
 ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
-ljos_pdf = { path = "../../crates/ljos_pdf", optional = true }
+ljos_pdf = { path = "../../crates/ljos_pdf", optional = true, default-features = false }
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
 

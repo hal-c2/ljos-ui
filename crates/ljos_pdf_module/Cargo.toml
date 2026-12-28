@@ -18,7 +18,7 @@ doctest = false
 
 [dependencies]
 ljos_dylib = { path = "../ljos_dylib", default-features = false }
-ljos_pdf = { path = "../ljos_pdf" }
+ljos_pdf = { path = "../ljos_pdf", default-features = false }
 
 [lints]
 workspace = true
