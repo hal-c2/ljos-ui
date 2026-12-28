@@ -1107,6 +1107,44 @@ objects.ts:19:62: error: `n` has no type: write its type (`n: number`, say) [ts-
 ljos: 9 errors
         """
 
+    # TypeScript: TS2322 at 18 to 21; it accepts every other line.
+    Scenario: What a callback returns keeps the literals of a type it is given, and widens one written alone
+      Given the file "objects.ts" without its indentation:
+        """ts
+        type Kind = "a" | "b"
+        interface Row { kind: Kind; n: number }
+        const rows: Row[] = [{ kind: "a", n: 1 }]
+        const kept = Map.groupBy(rows, r => { return r.kind })
+        const named = Map.groupBy(rows, r => { return "x" })
+        const sizes = Map.groupBy(rows, r => r.n > 1 ? "big" : "small")
+        export const groups: Map<Kind, Row[]> = kept
+        export const names: Map<string, Row[]> = named
+        export const sized: Map<"big" | "small", Row[]> = sizes
+        export const kinds: Kind[] = rows.values().map(r => r.kind).toArray()
+        export const later: Kind[] = rows.values().map(r => { return r.kind }).toArray()
+        export const pairs: { kind: Kind; s: string }[] = rows.values().map(r => ({ kind: r.kind, s: "x" })).toArray()
+        export const flat: Kind[] = rows.values().flatMap(r => [r.kind]).toArray()
+        export const either: ("x" | Kind)[] = rows.values().map(r => r.n > 1 ? "x" : r.kind).toArray()
+        export const one: string[] = rows.values().map(r => "x").toArray()
+        export const listed: string[] = rows.values().flatMap(r => ["x"]).toArray()
+        export const soon: Promise<string>[] = rows.values().map(async r => "x").toArray()
+        export const wrong: number[] = rows.values().map(r => r.kind).toArray()
+        export const wide: "x"[] = rows.values().map(r => { return "x" }).toArray()
+        export const less: Map<"a", Row[]> = kept
+        export const text: Map<"x", Row[]> = named
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:18:14: error: `wrong` is a number[]; this gives it a ("a" | "b")[] [ts-assign-type]
+        objects.ts:19:14: error: `wide` is a "x"[]; this gives it a string[] [ts-assign-type]
+        objects.ts:20:14: error: `less` is `Map<"a", Row[]>`; this gives it `Map<"a" | "b", Row[]>` [ts-assign-type]
+        objects.ts:21:14: error: `text` is `Map<"x", Row[]>`; this gives it `Map<string, Row[]>` [ts-assign-type]
+        2 files, 4 errors, 0 warnings
+        ljos: 4 errors
+        """
+
     # TypeScript: TS2322 at 10, TS2769 at 11, 12, 14, 15 and 16, TS2339 at 13; it accepts every other
     # line. DECISION: what its library calls `any` is `unknown` to a callback that writes no type for it.
     Scenario: A callback of Array.from, replace and JSON.stringify is given what the library gives it
@@ -1159,6 +1197,7 @@ ljos: 7 errors
         export const maybe = (o: { p?: string }): string | undefined => Object.assign({ a: 1 }, o).p
         export const none = Object.assign({ a: 1 }, { b: 2 }).c
         export const wrong: string = Object.assign({ a: 1 }, { b: 2 }).b
+        export const any: string = Object.assign({ a: 1 }, { b: 1 }, { c: 1 }, { d: 1 }, { e: 1 }).other
         export const count: number = 0
         """
       When the files are checked
