@@ -161,8 +161,9 @@ impl Rust<'_> {
             .as_str()
             .or_else(|| metadata["target_directory"].as_str())
             .context("cargo metadata names no build directory")?;
-        let kept = kept::place().unwrap_or_else(|| self.app.join("target").join("ljos"));
-        Ok(kept_in(tree, &kept, dir.into()))
+        Ok(kept_in(tree, dir.into(), || {
+            kept::place().unwrap_or_else(|| self.app.join("target").join("ljos"))
+        }))
     }
 
     /// Builds the program. Every application builds to the same
@@ -208,15 +209,16 @@ impl Rust<'_> {
 }
 
 /// Where the build is kept, for a `tree` whose own cargo would keep it in
-/// `dir`: below `kept`, unless cargo's settings name a place.
-fn kept_in(tree: &Tree, kept: &Path, dir: PathBuf) -> PathBuf {
+/// `dir`: below `kept`, unless cargo's settings name a place. `kept` makes
+/// its directory, so it is called only for a build that goes there.
+fn kept_in(tree: &Tree, dir: PathBuf, kept: impl FnOnce() -> PathBuf) -> PathBuf {
     if !tree.cached {
         return dir;
     }
     // With nothing set, cargo builds in the tree it keeps, which nobody
     // cleans.
     let kept = if dir.starts_with(&tree.root) {
-        kept.to_owned()
+        kept()
     } else {
         dir.join("ljos")
     };
@@ -321,16 +323,19 @@ mod tests {
             root: root.into(),
             cached,
         };
-        for (tree, dir, kept) in [
+        let kept = || PathBuf::from("/kept");
+        for (tree, dir, place) in [
             (tree("/c/1a", true), "/c/1a/target", "/kept/1a"),
             (tree("/c/2b", true), "/c/2b/target", "/kept/2b"),
+        ] {
+            assert_eq!(kept_in(&tree, dir.into(), kept), Path::new(place));
+        }
+        let unused = || -> PathBuf { panic!("cargo's settings name the place") };
+        for (tree, dir, place) in [
             (tree("/c/1a", true), "/shared", "/shared/ljos/1a"),
             (tree("/src", false), "/src/target", "/src/target"),
         ] {
-            assert_eq!(
-                kept_in(&tree, Path::new("/kept"), dir.into()),
-                Path::new(kept)
-            );
+            assert_eq!(kept_in(&tree, dir.into(), unused), Path::new(place));
         }
     }
 
