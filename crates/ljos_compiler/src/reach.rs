@@ -203,6 +203,15 @@ pub struct Reach {
     /// program whole. Written only where there is one.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub gpu: BTreeSet<GpuPlace>,
+    /// Each window in the files reached whose colour, as it is written,
+    /// lets what is behind it through. The processor draws all of it but
+    /// that, over black, so such a program works without a GPU and is
+    /// told of rather than refused. Written only where there is one.
+    ///
+    /// DECISION: a colour the pass would have to work out (a property, a
+    /// theme's) is not named; the running program's log says it.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub see_through: BTreeSet<GpuPlace>,
     /// The translatable texts reached, by their context: the id where a
     /// text has one, else the source text.
     pub strings: BTreeMap<String, BTreeSet<String>>,
@@ -305,27 +314,33 @@ pub enum ReachError {
     Version { found: u32 },
 }
 
-/// Where a file makes an object only a GPU draws.
+/// Where a file makes an object only a GPU draws, or draws as it is meant.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GpuPlace {
     /// The file it is written in, with its extension.
     pub file: String,
+    /// 0 where only the file is known: a script the pass cannot parse.
     pub line: u32,
+    /// 0 in a script, whose compiled text keeps the lines of the file and
+    /// not its columns.
     pub column: u32,
-    /// The type made there: `ShaderEffect`, or the shader file a `.ljos`
-    /// file imports as one (`tint.frag`).
+    /// The type made there: `ShaderEffect`, `Window`, or the shader file a
+    /// `.ljos` file imports as one (`tint.frag`).
     #[serde(rename = "type")]
     pub type_name: String,
 }
 
 impl fmt::Display for GpuPlace {
-    /// `Main.qml:4:5: ShaderEffect`.
+    /// `Main.qml:4:5: ShaderEffect`; `effects.js:4: ShaderEffect` in a
+    /// script.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{}:{}:{}: {}",
-            self.file, self.line, self.column, self.type_name
-        )
+        f.write_str(&self.file)?;
+        for part in [self.line, self.column] {
+            if part > 0 {
+                write!(f, ":{part}")?;
+            }
+        }
+        write!(f, ": {}", self.type_name)
     }
 }
 
@@ -695,12 +710,7 @@ impl Walk {
 
     /// What only a GPU draws, a `type_name`, made at `span` of `file`.
     fn only_gpu(&mut self, file: &str, span: SourceSpan, type_name: &str) {
-        self.reach.gpu.insert(GpuPlace {
-            file: file.to_owned(),
-            line: span.line,
-            column: span.column,
-            type_name: type_name.to_owned(),
-        });
+        self.reach.gpu.insert(gpu_place(file, span, type_name));
     }
 
     /// A picture of a format not known before the program runs, at `span`
@@ -818,12 +828,13 @@ struct Walked {
     units: HashSet<Unit>,
 }
 
-/// The shader file, without its directory, whose type the file `key` is
-/// ([`crate::shader`]).
-fn shader_of(key: &str) -> Option<&str> {
-    let (shader, ty) = key.rsplit_once('/')?;
-    let is = ty == crate::shader::TYPE && ljos_ir::is_shader_path(shader);
-    is.then(|| shader.rsplit('/').next().unwrap_or(shader))
+fn gpu_place(file: &str, span: SourceSpan, type_name: &str) -> GpuPlace {
+    GpuPlace {
+        file: file.to_owned(),
+        line: span.line,
+        column: span.column,
+        type_name: type_name.to_owned(),
+    }
 }
 
 /// The file a part of the walk is in.
@@ -897,6 +908,8 @@ struct Watched {
     styles: Vec<styles::Written>,
     /// A binding of a member of one: which object's, and which member.
     fonts: HashMap<usize, (usize, styles::Member)>,
+    /// The bindings of a window's `color`, to where the window is.
+    windows: HashMap<usize, GpuPlace>,
 }
 
 /// A property of the runtime's that says how an object's text is read:
@@ -1129,6 +1142,19 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 for (module, ty) in &read.types {
                     self.script_type(module, ty.as_deref(), w);
                 }
+                // DECISION: of `Qt.createComponent(module, type)` in a
+                // script, the types written out are followed. One it works
+                // out is told of nowhere, as an address it works out is not.
+                for made in &read.made {
+                    if let Some(found) = self.oracle.module_type(&made.module, &made.name) {
+                        let span = SourceSpan {
+                            line: made.line,
+                            ..SourceSpan::default()
+                        };
+                        w.made(&script.key, span, &made.module, &made.name);
+                        self.native(&made.module, found, w);
+                    }
+                }
                 // DECISION: a script's strings name the files beside the
                 // QML it loads; a component file a script names is not
                 // followed, as a script's addresses never were.
@@ -1326,6 +1352,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                     binding,
                     watched.urls.get(&index),
                     watched.formats.get(&index),
+                    watched.windows.get(&index),
                     w,
                 );
                 if let Some(&(object, member)) = watched.fonts.get(&index) {
@@ -1566,13 +1593,13 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     ) {
         self.type_edge(here, &object.ty, w);
         match &object.ty {
-            TypeRef::Native { module, name } if shader_of(here.file.key).is_none() => {
+            // Only the compiler writes the type of a shader file, so the
+            // place is where the author puts it.
+            TypeRef::Native { module, name } if self.shader_of(here.file.key).is_none() => {
                 w.made(&here.name, object.span, module, name);
             }
-            // The type of a shader file is written by the compiler, so the
-            // place is where the author puts it.
             TypeRef::Component { file, .. } => {
-                if let Some(shader) = shader_of(file) {
+                if let Some(shader) = self.shader_of(file) {
                     w.only_gpu(&here.name, object.span, shader);
                 }
             }
@@ -1701,6 +1728,12 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             {
                 w.need(Need::Markdown);
             }
+            if let Literal::Color(text) | Literal::String(text) = &assignment.value
+                && is_see_through(text)
+                && let Some(window) = self.window_colour(here, set, path, &assignment.name)
+            {
+                w.reach.see_through.insert(window);
+            }
             if let Some(url) = url.filter(|url| url.placed) {
                 let mut keeps = Vec::new();
                 placed_keeps(&assignment.value, &mut keeps);
@@ -1719,6 +1752,37 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             {
                 watched.formats.insert(binding.expr.index(), format);
             }
+            if let Some(window) = self.window_colour(here, set, path, &binding.name) {
+                watched.windows.insert(binding.expr.index(), window);
+            }
+        }
+    }
+
+    /// The window the members set, where `name` of them is its colour,
+    /// which what is behind it may be seen through.
+    fn window_colour(
+        &self,
+        here: &Here<'r>,
+        set: Set<'r>,
+        path: Option<&[String]>,
+        name: &str,
+    ) -> Option<GpuPlace> {
+        let Set::Object(object) = set else {
+            return None;
+        };
+        (name == "color"
+            && path.is_some_and(<[String]>::is_empty)
+            && self.is_native(&object.ty, "Window"))
+        .then(|| gpu_place(&here.name, object.span, type_name(&object.ty)))
+    }
+
+    /// The shader file, without its directory, whose type the file `key`
+    /// is ([`crate::shader`]). A pass over some of a project's files alone
+    /// has no such file to read, and goes by its key.
+    fn shader_of<'k>(&self, key: &'k str) -> Option<&'k str> {
+        match self.files.get(key) {
+            Some(file) => crate::shader::of_type(key, file.compiled),
+            None => crate::shader::at(key),
         }
     }
 
@@ -2291,12 +2355,14 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     /// One script of the file: the types and singletons its names are,
     /// what it reads of the scripts the file imports, and what it names
     /// by a string.
+    #[allow(clippy::too_many_arguments)]
     fn binding(
         &self,
         here: &Here<'r>,
         binding: &Binding,
         url: Option<&UrlProperty>,
         format: Option<&FormatProperty>,
+        window: Option<&GpuPlace>,
         w: &mut Walk,
     ) {
         let compiled = here.compiled();
@@ -2346,9 +2412,15 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 if text.contains(PICTURE_LOADER) {
                     w.any_picture(&here.name, binding.span, DynamicKind::Picture);
                 }
-                for quote in quoted(text) {
-                    w.name(&quote);
-                    w.text(&quote);
+                let quotes = quoted(text);
+                for quote in &quotes {
+                    w.name(quote);
+                    w.text(quote);
+                }
+                if let Some(window) = window
+                    && quotes.iter().any(|quote| is_see_through(quote))
+                {
+                    w.reach.see_through.insert(window.clone());
                 }
             }
             if let Some(url) = url {
@@ -2394,6 +2466,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
         for call in &scanned.calls {
             self.call(here, binding, call, w);
+        }
+        if let Some(window) = window
+            && (scanned.see_through || scanned.strings.iter().any(|text| is_see_through(text)))
+        {
+            w.reach.see_through.insert(window.clone());
         }
         if let Some(url) = url {
             let value = scanned.value.unwrap_or_else(|| vec![vec![None]]);
@@ -3652,6 +3729,39 @@ struct ScriptRead {
     /// The types it names through the modules it imports, as (module,
     /// type); a module it may take any type of as (module, none).
     types: BTreeSet<(String, Option<String>)>,
+    /// The types it makes by their module and name, both written out.
+    made: Vec<Made>,
+}
+
+/// A type a script makes with `Qt.createComponent(module, type)`.
+#[derive(Debug, PartialEq, Eq)]
+struct Made {
+    module: String,
+    name: String,
+    /// Which line of the script does, as [`GpuPlace::line`].
+    line: u32,
+}
+
+/// The types only a GPU draws that `text`, which the pass cannot parse,
+/// may make, going by the strings in it (`quotes`).
+///
+/// DECISION: the call and the two names anywhere in it are enough: a
+/// program refused for a word too many has a flag to build it, and one
+/// built for a call too few draws nothing where the type is.
+fn made_from_quotes(text: &str, quotes: &[String]) -> Vec<Made> {
+    if !text.contains(COMPONENT_MAKER) {
+        return Vec::new();
+    }
+    let quoted = |name: &str| quotes.iter().any(|quote| quote == name);
+    GPU_TYPES
+        .iter()
+        .filter(|(module, name)| quoted(module) && quoted(name))
+        .map(|&(module, name)| Made {
+            module: module.to_owned(),
+            name: name.to_owned(),
+            line: 0,
+        })
+        .collect()
 }
 
 /// Reads a script module's text as an expression, which is what the
@@ -3678,10 +3788,16 @@ fn read_script(source: &str) -> ScriptRead {
                 .into_iter()
                 .flat_map(|(value, _)| value)
                 .collect(),
+            made: scanned
+                .calls
+                .iter()
+                .flat_map(|call| made_by(call, source))
+                .collect(),
         },
         None => {
             let strings = quoted(source);
             ScriptRead {
+                made: made_from_quotes(source, &strings),
                 // DECISION: one the pass cannot read may take any type of
                 // what it imports, as a binding it cannot read does.
                 types: modules
@@ -3704,6 +3820,31 @@ fn read_script(source: &str) -> ScriptRead {
             }
         }
     }
+}
+
+/// The types `call` of the script `source` makes by a module and a name
+/// written out. The compiler makes a script's text without moving a line
+/// of it, so the lines are the file's.
+fn made_by(call: &Call, source: &str) -> Vec<Made> {
+    let Call::Type { module, ty, at } = call else {
+        return Vec::new();
+    };
+    let before = &source.as_bytes()[..source.len().min(*at as usize)];
+    let line = 1 + before.iter().filter(|&&b| b == b'\n').count() as u32;
+    let mut out = Vec::new();
+    for module in module {
+        for ty in ty {
+            if let (Value::Written(module), Value::Written(name)) = (joined(module), joined(ty)) {
+                out.push(Made { module, name, line });
+            }
+        }
+    }
+    out
+}
+
+/// Whether a colour written as `text` lets through what is behind it.
+fn is_see_through(text: &str) -> bool {
+    ljos_ir::color::parse(text).is_some_and(|[.., alpha]| alpha < u16::MAX)
 }
 
 /// The strings quoted in `text` (`'a'`, `"b"`, `` `c` ``), for text the
@@ -4308,6 +4449,25 @@ fn either(mut first: Vec<Parts>, second: Vec<Parts>) -> Vec<Parts> {
     first
 }
 
+/// Whether `call`, of a function named `method`, gives a colour an alpha
+/// below 1 that is written out: `Qt.rgba(r, g, b, 0.5)`, `c.alpha(0.5)`,
+/// `Qt.alpha(c, 0.5)`.
+fn makes_see_through(method: &str, call: &CallExpression<'_>) -> bool {
+    let alpha = match method {
+        "rgba" | "hsla" | "hsva" => call.arguments.get(3),
+        "alpha" => call.arguments.last(),
+        _ => None,
+    };
+    matches!(
+        alpha.and_then(Argument::as_expression).map(Expression::get_inner_expression),
+        Some(Expression::NumericLiteral(alpha)) if alpha.value < 1.0
+    )
+}
+
+/// The function of `Qt` that makes a component by its address, or a type
+/// by its module and name.
+const COMPONENT_MAKER: &str = "createComponent";
+
 /// A call that makes a component by what it is given.
 enum Call {
     /// `Qt.createComponent(url)`, `loader.setSource(url)`,
@@ -4368,6 +4528,9 @@ struct Scanned {
     /// It reads a member by a name it works out: `item[key]`,
     /// `Reflect.get(item, key)`, `const { [key]: it } = item`.
     by_key: bool,
+    /// It makes a colour with an alpha below 1 written out
+    /// (`rgba(0, 0, 0, 0.5)`).
+    see_through: bool,
 }
 
 /// Reads a binding's text as the compiler wraps it: an expression, else
@@ -4401,6 +4564,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             glyphs: Vec::new(),
             pictures: Vec::new(),
             by_key: false,
+            see_through: false,
         };
         scanner.visit_program(&parsed.program);
         let result = if expression {
@@ -4422,6 +4586,7 @@ fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
             glyphs: scanner.glyphs,
             pictures: scanner.pictures,
             by_key: scanner.by_key,
+            see_through: scanner.see_through,
         });
     }
     None
@@ -4466,6 +4631,7 @@ struct Scanner<'n> {
     glyphs: Vec<u32>,
     pictures: Vec<(Vec<Parts>, u32)>,
     by_key: bool,
+    see_through: bool,
 }
 
 impl Scanner<'_> {
@@ -4505,25 +4671,28 @@ impl Scanner<'_> {
         // A canvas's `loadImage(url)`, called on the canvas or, in its own
         // handler, bare: the only way it decodes a picture (`drawImage`
         // draws what it loaded).
-        let method = match &call.callee {
+        let callee = call.callee.get_inner_expression();
+        let method = match callee {
             Expression::Identifier(callee) => Some(callee.name.as_str()),
             Expression::StaticMemberExpression(member) => Some(member.property.name.as_str()),
             _ => None,
         };
+        self.see_through |= method.is_some_and(|method| makes_see_through(method, call));
         if method == Some(PICTURE_LOADER)
             && let Some(first) = call.arguments.first()
         {
             let at = first.span().start.saturating_sub(self.shift);
             self.pictures.push((value_of(first), at));
         }
-        if let Expression::Identifier(callee) = &call.callee {
+        if let Expression::Identifier(callee) = callee {
             self.translation(callee.name.as_str(), call);
             return;
         }
-        let Expression::StaticMemberExpression(member) = &call.callee else {
+        let Expression::StaticMemberExpression(member) = callee else {
             return;
         };
-        let object = match &member.object {
+        // `(Qt).createComponent(…)` is Qt's as well.
+        let object = match member.object.get_inner_expression() {
             Expression::Identifier(object) => Some(object.name.as_str()),
             _ => None,
         };
@@ -4533,7 +4702,7 @@ impl Scanner<'_> {
         };
         let at = first.span().start.saturating_sub(self.shift);
         match (object, method) {
-            (Some("Qt"), "createComponent") => {
+            (Some("Qt"), COMPONENT_MAKER) => {
                 let first = value_of(first);
                 let by_address = |value: Vec<Parts>, or_module: bool| Call::Address {
                     callee: "Qt.createComponent".to_owned(),
@@ -5120,6 +5289,53 @@ mod tests {
         assert!(read.strings.contains(&"img/a.png".to_owned()));
         let read = read_script(r#"export const used = match (x) { _ => "img/b.png" }"#);
         assert!(read.strings.contains(&"img/b.png".to_owned()));
+    }
+
+    #[test]
+    fn a_script_says_which_types_it_makes_and_on_which_line() {
+        let made = |text: &str| {
+            read_script(text)
+                .made
+                .iter()
+                .map(|made| format!("{}.{} {}", made.module, made.name, made.line))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            made("(function () {\n\nQt.createComponent(\"QtQuick\",\n  \"ShaderEffect\")\n})"),
+            ["QtQuick.ShaderEffect 3"]
+        );
+        assert_eq!(
+            made(r#"(Qt).createComponent("QtQuick", big ? "Text" : "Image")"#),
+            ["QtQuick.Text 1", "QtQuick.Image 1"]
+        );
+        assert!(made(r#"Qt.createComponent("QtQuick", kind)"#).is_empty());
+        assert!(made(r#"Qt.createComponent("Page.qml")"#).is_empty());
+        // One the pass cannot parse, by its words: only what needs a GPU.
+        let unread = |call: &str| format!("export const a = match (x) {{ _ => {call} }}");
+        assert_eq!(
+            made(&unread(r#"Qt.createComponent("QtQuick", "ShaderEffect")"#)),
+            ["QtQuick.ShaderEffect 0"]
+        );
+        assert!(made(&unread(r#"Qt.createComponent("QtQuick", "Text")"#)).is_empty());
+        assert!(made(&unread(r#"say("QtQuick", "ShaderEffect")"#)).is_empty());
+    }
+
+    #[test]
+    fn a_colour_with_an_alpha_written_out_is_seen_through() {
+        assert!(is_see_through("transparent"));
+        assert!(is_see_through("#80ffffff"));
+        assert!(!is_see_through("#ff102030"));
+        assert!(!is_see_through("white"));
+        assert!(!is_see_through("no colour"));
+        let made = |text: &str| scan(text, &HashMap::new()).unwrap().see_through;
+        assert!(made("Qt.rgba(0, 0, 0, 0.5)"));
+        assert!(made("rgba(0, 0, 0, 0)"));
+        assert!(made("accent.alpha(0.2)"));
+        assert!(made("Qt.alpha(accent, 0.2)"));
+        assert!(!made("Qt.rgba(0, 0, 0, 1)"));
+        assert!(!made("Qt.rgba(0, 0, 0.5)"));
+        assert!(!made("Qt.rgba(0, 0, 0, fade)"));
+        assert!(!made("Qt.darker(accent, 0.5)"));
     }
 
     #[test]

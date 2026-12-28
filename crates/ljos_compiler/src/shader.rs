@@ -10,6 +10,7 @@
 //! A shader its reflection cannot read is still a type, with no uniforms:
 //! the `ShaderItem` says why in its `state` once it is drawn.
 
+use ljos_ir::CompiledFile;
 use ljos_shader::{Language, Reflected, reflect};
 
 /// The name of the file a shader's type is, under the shader's key.
@@ -26,7 +27,43 @@ pub(crate) fn files(key: &str, source: &str) -> Vec<(String, String)> {
     vec![(format!("{key}/{TYPE}"), file(shader, &reflected))]
 }
 
+/// The shader file, without its directory, whose type `compiled`, the file
+/// at `key`, is. None for a file an author wrote, even one that has such a
+/// key: a directory may be named `glow.frag` and hold a `Shader.qml`. The
+/// compiler's own is known by its text, which nothing but the shader's name
+/// and the properties it declares goes into.
+pub(crate) fn of_type<'k>(key: &'k str, compiled: &CompiledFile) -> Option<&'k str> {
+    let shader = at(key)?;
+    let root = compiled.components.first()?.objects.first()?;
+    let declared = root
+        .properties
+        .iter()
+        .map(|p| (p.ty.as_str(), p.name.as_str()));
+    crate::reach::compiled_from(compiled, &text(shader, declared)).then_some(shader)
+}
+
+/// The shader file, without its directory, whose type a file at `key` is
+/// if the compiler wrote it.
+pub(crate) fn at(key: &str) -> Option<&str> {
+    let (path, ty) = key.rsplit_once('/')?;
+    (ty == TYPE && ljos_ir::is_shader_path(path)).then(|| path.rsplit('/').next().unwrap_or(path))
+}
+
 fn file(shader: &str, reflected: &Reflected) -> String {
+    let uniforms = reflected
+        .uniforms
+        .iter()
+        .map(|uniform| (uniform.ty.name(), uniform.name.as_str()));
+    let textures = reflected
+        .textures
+        .iter()
+        .map(|texture| ("Item", texture.as_str()));
+    text(shader, uniforms.chain(textures))
+}
+
+/// The text of the type of `shader`, whose properties are `declared` as
+/// (type, name).
+fn text<'d>(shader: &str, declared: impl Iterator<Item = (&'d str, &'d str)>) -> String {
     let mut lines = vec![
         "import Ljos.Core".to_string(),
         "import Ljos.Ui".to_string(),
@@ -38,15 +75,8 @@ fn file(shader: &str, reflected: &Reflected) -> String {
         // a component's root is, and look a folder too high.
         format!("    shader: url(\"../{shader}\")"),
     ];
-    for uniform in &reflected.uniforms {
-        lines.push(format!(
-            "    property {} {}",
-            uniform.ty.name(),
-            uniform.name
-        ));
-    }
-    for texture in &reflected.textures {
-        lines.push(format!("    property Item {texture}"));
+    for (ty, name) in declared {
+        lines.push(format!("    property {ty} {name}"));
     }
     lines.push("}".to_string());
     lines.push(String::new());
