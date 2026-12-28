@@ -1107,7 +1107,7 @@ objects.ts:19:62: error: `n` has no type: write its type (`n: number`, say) [ts-
 ljos: 9 errors
         """
 
-    # TypeScript: TS2322 at 18 to 21; it accepts every other line.
+    # TypeScript: TS2322 at 18 to 21 and at 23; it accepts every other line.
     Scenario: What a callback returns keeps the literals of a type it is given, and widens one written alone
       Given the file "objects.ts" without its indentation:
         """ts
@@ -1132,6 +1132,8 @@ ljos: 9 errors
         export const wide: "x"[] = rows.values().map(r => { return "x" }).toArray()
         export const less: Map<"a", Row[]> = kept
         export const text: Map<"x", Row[]> = named
+        export const block: Kind[] = rows.values().flatMap(r => { return [r.kind] }).toArray()
+        export const both: "a"[] = rows.values().flatMap(r => ["a"]).toArray()
         export const count: number = 0
         """
       When the files are checked
@@ -1141,8 +1143,9 @@ ljos: 9 errors
         objects.ts:19:14: error: `wide` is a "x"[]; this gives it a string[] [ts-assign-type]
         objects.ts:20:14: error: `less` is `Map<"a", Row[]>`; this gives it `Map<"a" | "b", Row[]>` [ts-assign-type]
         objects.ts:21:14: error: `text` is `Map<"x", Row[]>`; this gives it `Map<string, Row[]>` [ts-assign-type]
-        2 files, 4 errors, 0 warnings
-        ljos: 4 errors
+        objects.ts:23:14: error: `both` is a "a"[]; this gives it a string[] [ts-assign-type]
+        2 files, 5 errors, 0 warnings
+        ljos: 5 errors
         """
 
     # TypeScript: TS2322 at 10, TS2769 at 11, 12, 14, 15 and 16, TS2339 at 13; it accepts every other

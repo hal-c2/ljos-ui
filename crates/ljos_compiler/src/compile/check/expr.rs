@@ -6015,12 +6015,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             wants.push(elem_want);
         }
         if !tuple_like {
-            let elems: Vec<Ty> = elems
-                .into_iter()
-                .zip(wants)
-                .map(|(elem, want)| self.widen_unwanted(elem, want))
-                .collect();
-            let all = self.arena.union(elems);
+            // Where nothing is wanted of an element, only a literal written
+            // here widens, as in any array: `rows.flatMap(r => [r.kind])`
+            // gives the kinds the row declares.
+            let mut all = Vec::with_capacity(elems.len());
+            for ((elem, want), element) in elems.into_iter().zip(wants).zip(&array.elements) {
+                all.push(if want.is_some() {
+                    self.widen_unwanted(elem, want)
+                } else {
+                    let mut written = Vec::new();
+                    self.fresh(element.to_expression(), &mut written);
+                    self.arena.widen_parts(elem, &written)
+                });
+            }
+            let all = self.arena.union(all);
             return Some(self.arena.array(all, false));
         }
         if let Some(object) = objects
