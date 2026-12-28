@@ -749,14 +749,6 @@ impl<'a> Pass<'_, 'a> {
                 }
             },
             Resolved::Type(ty) => self.type_used(ty, read.span),
-            Resolved::ImportNs(ImportSource::Module(uri)) => {
-                if let Some(name) = chain.first()
-                    && name.starts_with(char::is_uppercase)
-                    && matches!(among([uri.as_str()], name), Found::Outside)
-                {
-                    self.lacks(name, read.span);
-                }
-            }
             // What the context has of the name is only known at run time;
             // a type is what it is with or without one.
             Resolved::ContextProp {
@@ -768,13 +760,14 @@ impl<'a> Pass<'_, 'a> {
                     | Resolved::Singleton(_)
                     | Resolved::Attached { .. }
                     | Resolved::Enum(_)
-                    | Resolved::ImportNs(_)
             ) =>
             {
                 self.read(read, fallback);
             }
+            // A type read through an import's name is resolved as the type:
+            // what is left of the import alone names none.
             Resolved::Enum(_)
-            | Resolved::ImportNs(ImportSource::Path(_))
+            | Resolved::ImportNs(_)
             | Resolved::ContextProp { .. }
             | Resolved::Local
             | Resolved::Global { .. }
