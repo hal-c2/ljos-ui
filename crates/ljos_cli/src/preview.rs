@@ -571,8 +571,8 @@ mod tests {
             .unwrap();
         clock.set(Time::from_millis(1000));
         turn(&engine, me, None);
-        let picture = picture(&engine, me);
-        let pixel = |x: usize| &picture.data()[x * 4..x * 4 + 3];
+        let pixels = picture(&engine, me).data();
+        let pixel = |x: usize| &pixels[x * 4..x * 4 + 3];
         for (x, lit) in [(0, false), (19, false), (20, true), (59, true), (60, false)] {
             assert_eq!(pixel(x) == [255, 0, 0], lit, "pixel {x}: {:?}", pixel(x));
         }
