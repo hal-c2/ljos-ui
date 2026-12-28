@@ -707,17 +707,18 @@ impl Engine {
         let found = all.index.borrow().get(ty).copied();
         // A script that imports a module of the program's set itself
         // (`.import QtQuick.LocalStorage as Sql`) loads the module's
-        // library the first time it names a type of it: here, where a type
-        // comes once, so what went wrong is said once.
+        // library the first time it names a type of it.
         if found.is_none()
             && let TypeRef::Native { module, name } = ty
             && self.lookup_type(module, name).is_none()
             && !self.is_native_singleton(module, name)
             && let Err(why) = self.load_type(module, name)
         {
-            self.warn(format!(
-                "type \"{name}\" is not in module \"{module}\": {why}"
-            ));
+            self.say_library_missing(&EngineError::LibraryNotLoaded {
+                uri: module.to_string(),
+                name: name.to_string(),
+                why,
+            });
         }
         // A module written in QML names its singleton by its file, and a
         // file importing the module by the module: both are one object.

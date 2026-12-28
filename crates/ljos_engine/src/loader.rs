@@ -8,7 +8,7 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -1887,6 +1887,10 @@ struct ModuleHints(RefCell<HashMap<String, String>>);
 #[derive(Default)]
 struct TypeHints(RefCell<HashMap<(String, String), String>>);
 
+/// What [`Engine::say_library_missing`] has said.
+#[derive(Default)]
+struct SaidMissing(RefCell<HashSet<String>>);
+
 impl Engine {
     /// Says what brings the module `uri`, and the modules below it
     /// (`uri.impl`), when a file imports it and this engine does not have
@@ -1932,11 +1936,32 @@ impl Engine {
                 .then(find)
                 .flatten()
                 .ok_or_else(|| self.unknown_type(uri, name)),
-            Err(why) => Err(EngineError::UnknownType {
+            Err(why) => Err(EngineError::LibraryNotLoaded {
                 uri: uri.to_owned(),
                 name: name.to_owned(),
-                hint: format!(": {why}"),
+                why,
             }),
+        }
+    }
+
+    /// The type a script reads, `None` where it reads `undefined`. A
+    /// script's read has nowhere to return an error to, so a library that
+    /// cannot be loaded is said in the log.
+    pub(crate) fn type_for_script(&self, found: Result<MetaRef, EngineError>) -> Option<MetaRef> {
+        found.inspect_err(|why| self.say_library_missing(why)).ok()
+    }
+
+    /// Warns of a library that cannot be loaded, once for each type: a
+    /// binding may read the type at every change. Any other error is the
+    /// reader's to answer for, as it was.
+    pub(crate) fn say_library_missing(&self, why: &EngineError) {
+        if !matches!(why, EngineError::LibraryNotLoaded { .. }) {
+            return;
+        }
+        let why = why.to_string();
+        let said = self.extension::<SaidMissing>();
+        if said.0.borrow_mut().insert(why.clone()) {
+            self.warn(why);
         }
     }
 

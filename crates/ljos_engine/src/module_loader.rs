@@ -4,14 +4,15 @@
 //! A program built against the shared runtime (`bundle --dylib`) finds
 //! the runtime through its own `RPATH`, and the runtime finds its modules
 //! beside itself: `lib/ljos/modules.json` names each library and the URIs
-//! it registers. Nothing here runs until an import is missing from the
-//! engine. Nothing scans or watches a directory, and a program that
+//! it registers. Nothing here runs until an import, or a type of an
+//! imported module, is missing from the engine. Nothing scans or watches a directory, and a program that
 //! imports only what it was linked with never reads the manifest (rule 6).
 //!
 //! A library may also add types to a module the runtime has itself
 //! (`"types": ["Ljos.Models.JsonListModel"]`). Importing `Ljos.Models`
 //! does not say which of its models a file uses, so such a library is
-//! loaded when the first object of one of its types is made
+//! loaded when the first object of one of its types is made, or a script
+//! first reads one, by its name or by a name it works out
 //! ([`Engine::load_type`]).
 //!
 //! A library may also provide a capability rather than modules: the

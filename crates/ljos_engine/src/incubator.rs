@@ -1394,12 +1394,35 @@ impl Engine {
             Some((alias, bare)) => (Some(alias), bare),
             None => (None, written),
         };
-        let module = self.import_with(imports, alias, |module| {
+        // `None` inside: the first module to have the type has it in a
+        // library that cannot be loaded. The search ends there, since a
+        // later import's type of the same name is another type.
+        let module: Option<String> = self.import_with(imports, alias, |module| {
             self.brought(module, &mut |m| {
-                self.lookup_type(m, bare).map(|_| m.to_owned())
+                if self.lookup_type(m, bare).is_some() {
+                    return Some(Some(m.to_owned()));
+                }
+                // A type's name begins with a capital: any other name is
+                // no reason to ask what the program's set has.
+                if !bare.starts_with(|c: char| c.is_ascii_uppercase()) {
+                    return None;
+                }
+                match self.load_type(m, bare) {
+                    Ok(loaded) => {
+                        (loaded && self.lookup_type(m, bare).is_some()).then(|| Some(m.to_owned()))
+                    }
+                    Err(why) => {
+                        self.say_library_missing(&EngineError::LibraryNotLoaded {
+                            uri: m.to_owned(),
+                            name: bare.to_owned(),
+                            why,
+                        });
+                        Some(None)
+                    }
+                }
             })
         })?;
-        Some((module, bare.to_owned()))
+        Some((module?, bare.to_owned()))
     }
 
     /// The type a path in a string begins with in the file that declares
@@ -1516,7 +1539,7 @@ impl Engine {
         module: &str,
         name: &str,
     ) -> Option<ObjectId> {
-        let meta = self.native_meta(module, name).ok()?;
+        let meta = self.type_for_script(self.native_meta(module, name))?;
         self.attached_by_type(obj, &meta)
     }
 
@@ -2826,7 +2849,7 @@ impl Engine {
                     (*ty == e.ty && *key == e.key).then_some(*n)
                 };
                 let v = e.value.or_else(|| native.then(kept).flatten()).or_else(|| {
-                    let meta = self.type_meta(&inst.file, &e.ty).ok();
+                    let meta = self.type_for_script(self.type_meta(&inst.file, &e.ty));
                     // `Qt` is a namespace, not a registered type.
                     let of_qt = matches!(&e.ty, TypeRef::Native { name, .. } if name == "Qt");
                     let named = |key: &str| {
@@ -3570,9 +3593,9 @@ impl Engine {
         match plan {
             Some(p) => p
                 .meta
-                .get_or_init(|| self.type_meta(&inst.file, ty).ok())
+                .get_or_init(|| self.type_for_script(self.type_meta(&inst.file, ty)))
                 .clone(),
-            None => self.type_meta(&inst.file, ty).ok(),
+            None => self.type_for_script(self.type_meta(&inst.file, ty)),
         }
     }
 
@@ -3679,9 +3702,9 @@ impl Engine {
                 },
                 None => JsValue::Undefined,
             },
-            Arg::Type(t) => match self.type_meta(&inst.file, t) {
-                Ok(m) => self.type_face(s, &m, Some(&inst.file.url), inst.file.is_ljos_ui()),
-                Err(_) => JsValue::Undefined,
+            Arg::Type(t) => match self.type_for_script(self.type_meta(&inst.file, t)) {
+                Some(m) => self.type_face(s, &m, Some(&inst.file.url), inst.file.is_ljos_ui()),
+                None => JsValue::Undefined,
             },
             // What stands for the object: the script asks for it where the
             // name is written (`__ljos_single`), and it is made then.

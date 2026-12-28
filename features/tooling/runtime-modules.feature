@@ -142,6 +142,33 @@ Feature: A program shares one runtime and loads a module when a file imports it
       When the program loads "Main.qml"
       Then the program's loaded modules are empty
 
+    # The compiler does not see such a name, so the running program looks
+    # it up in what the file imports.
+    Scenario: A type a script comes to by a name it works out loads its library
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item { Component.onCompleted: console.log("by name: " + (this["Json" + "ListModel"] !== undefined)) }
+        """
+      When the program loads "Main.qml"
+      Then the log says "by name: true"
+      And the log says "module \"Ljos.Models\" loaded from lib/ljos/libljos_jsonmodel.so"
+      And the program's loaded modules are "Ljos.Models"
+
+    Scenario: A name no module has loads nothing
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item { Component.onCompleted: console.log("by name: " + (this["Json" + "Nothing"] !== undefined)) }
+        """
+      When the program loads "Main.qml"
+      Then the log says "by name: false"
+      And the program's loaded modules are empty
+
     Scenario: A module loaded once stays loaded when its last item goes
       Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
       When the item that imported it is destroyed
@@ -180,6 +207,36 @@ Feature: A program shares one runtime and loads a module when a file imports it
         """
       When the program loads "Main.qml"
       Then loading fails with "type \"JsonListModel\" is not in module \"Ljos.Models\": module \"jsonmodel\" is not installed: its library lib/ljos/libljos_jsonmodel.so is missing"
+
+    Scenario: A script that reads a type whose library is missing says which library that is
+      Given a program built with "--dylib"
+      And the file "lib/ljos/libljos_jsonmodel.so" is removed
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item { Component.onCompleted: console.log("read: " + typeof JsonListModel) }
+        """
+      When the program loads "Main.qml"
+      Then the log says "read: undefined"
+      And the log says "type \"JsonListModel\" is not in module \"Ljos.Models\": module \"jsonmodel\" is not installed: its library lib/ljos/libljos_jsonmodel.so is missing"
+
+    Scenario: A script that imports a module whose library is missing says which library that is
+      Given a program built with "--dylib"
+      And the file "lib/ljos/libljos_localstorage.so" is removed
+      And the file "store.js":
+        """js
+        .import QtQuick.LocalStorage as Sql
+        function kept() { return typeof Sql.LocalStorage }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "store.js" as Store
+        Item { Component.onCompleted: console.log("local storage: " + Store.kept()) }
+        """
+      When the program loads "Main.qml"
+      Then the log says "type \"LocalStorage\" is not in module \"QtQuick.LocalStorage\": module \"localstorage\" is not installed: its library lib/ljos/libljos_localstorage.so is missing"
 
     Scenario: A module from another build of the runtime is refused before any of its code runs
       Given a program built with "--dylib"

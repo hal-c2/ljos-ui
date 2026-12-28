@@ -594,8 +594,12 @@ The steps, as built in D2 (`crates/ljos_engine/src/module_loader.rs`):
 A type a library adds to one of the runtime's modules (`types`, §4.1) is
 found the same way, later: when an object of it is first made, or a
 script first reads it, and the engine does not have it
-(`Engine::load_type`). If the library cannot be loaded, the error names
-it: `type "JsonListModel" is not in module "Ljos.Models": module
+(`Engine::load_type`). A script may also work the name out
+(`this["Json" + "ListModel"]`): the modules the file imports are asked
+in their order, each with its library, so the type is the one it would
+be with every library linked in. If the library cannot be loaded, the
+error names it, and the log does where a script reads the type and gets
+`undefined`: `type "JsonListModel" is not in module "Ljos.Models": module
 "jsonmodel" is not installed: its library lib/ljos/libljos_jsonmodel.so
 is missing`. A module only a script imports (`.import
 QtQuick.LocalStorage as Sql`) is loaded when the script first uses it.
