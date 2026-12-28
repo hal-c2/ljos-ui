@@ -1,0 +1,27 @@
+[package]
+name = "ljos_panel"
+description = "Ljós on a Linux machine with a screen and no window system: ljos_bare's seams over DRM or a framebuffer, evdev and one blocking wait"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Linux's interfaces alone: elsewhere the crate is empty.
+[target.'cfg(target_os = "linux")'.dependencies]
+ljos_bare = { path = "../ljos_bare" }
+ljos_runtime = { path = "../ljos_runtime" }
+# What the mailbox is guarded by; a program for a panel has threads.
+critical-section = { workspace = true, features = ["std"] }
+# `event`: the wait and what ends it. `fs`: devices as they come and go.
+# `mm`: the screen's memory. `param`: where in a page it starts.
+rustix = { workspace = true, features = ["event", "fs", "mm", "param", "std"] }
+thiserror.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rustix = { workspace = true, features = ["pipe"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

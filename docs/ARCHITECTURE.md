@@ -230,6 +230,9 @@ ljos-ui/
 │   │                           timer and wait seams, a loop that sleeps, bounded mailbox,
 │   │                           input decoders (encoder, button levels, a sampling window);
 │   │                           no engine, no board (gate/: the 256 KB memory gate)
+│   ├── ljos_panel/             ljos_bare's seams on Linux with no window system (the `panel`
+│   │                           tier): DRM or a framebuffer, evdev, one blocking wait;
+│   │                           no engine, no egui; empty on other systems
 │   ├── ljos_host/              PlatformHost, WinitHost, AndroidHost, (IosHost),
 │   │                           PlatformTextInput impls, clipboard, prefs backends
 │   ├── ljos_platform/          system services behind traits (clipboard, dialogs,
@@ -2318,7 +2321,7 @@ All decided by the user on 2026-10-10, except D17 (2026-12-06) and D18, which is
 | D15 | App-defined MCP tools (`Ljos.Mcp`) for end users' agents | **Built (#1169),** off unless the application is started with `app`, served by the inspector's `ToolRegistry` on loopback with its token (section 19.8). A block offers the tools its file declares, and a tool that `asks` runs only once the person allows the call through the application's `McpConsent`. |
 | D16 | The live inspector in release builds | **Only with an explicit `--allow-mcp-in-release` flag,** which prints a warning; meant for internal QA builds. |
 | D17 | Dynamic linking for shipped programs (decided 2026-12-06) | **A basic feature, beside the static build.** Programs share one runtime library, and load heavy parts as modules when a file imports them. Within a set the seam is a Rust `dylib` checked by the set's id; for third parties it will be a C table later. iOS stays static by default ([note 15](research/15-runtime-modules.md)). |
-| D18 | How a program says how small it is to be (note 17, 2026-12-26) | **One setting, `tier`, under `[package.metadata.ljos]` in its `Cargo.toml`:** `device`, `panel`, `compact`, `app` (the default) or `full`, each with what the one before it has. `ljos check --tier` overrides it. What a file uses that its tier lacks (a type, a member, or an expression that needs the script engine in one of the first three) is the error `outside-tier` at its line, in `ljos check` and the language server, where each application of a workspace has the tier of its own manifest. `ljos_compiler::tier` asks Ljós's own two sets of types (`qt_types::sets`), never Qt's table. `panel` and `compact` are not built yet: they are checked as `device`, whose types they will have too, and the check says so ([note 17](research/17-size-tiers.md)). |
+| D18 | How a program says how small it is to be (note 17, 2026-12-26) | **One setting, `tier`, under `[package.metadata.ljos]` in its `Cargo.toml`:** `device`, `panel`, `compact`, `app` (the default) or `full`, each with what the one before it has. `ljos check --tier` overrides it. What a file uses that its tier lacks (a type, a member, or an expression that needs the script engine in one of the first three) is the error `outside-tier` at its line, in `ljos check` and the language server, where each application of a workspace has the tier of its own manifest. `ljos_compiler::tier` asks Ljós's own two sets of types (`qt_types::sets`), never Qt's table. `device` and `panel` run the same program, with `ljos_bare_ui`'s types and no script engine: on a board through its own seams, on Linux with no window system through `ljos_panel`. `ljos run --tier` shows either in a window for its author, which is never shipped, since it publishes no accessibility tree. `compact` is not built yet: it is checked as `device`, whose types it will have too, and the check says so ([note 17](research/17-size-tiers.md)). |
 
 ---
 
