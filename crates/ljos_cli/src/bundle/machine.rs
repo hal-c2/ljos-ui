@@ -8,9 +8,10 @@ use anyhow::bail;
 use super::cargo::{self, Rust, Settings};
 use super::configured::{self, Linker};
 
-/// `triple` as a part of a variable's name.
+/// `triple` as a part of a variable's name, as cargo and the `cc` crate
+/// write it.
 fn suffix(triple: &str) -> String {
-    triple.replace('-', "_")
+    triple.replace(['-', '.'], "_")
 }
 
 /// What the author set for the program's machine is that machine's alone:
@@ -141,6 +142,11 @@ mod tests {
             zig_target("armv7-unknown-linux-musleabihf"),
             "armv7-linux-musleabihf"
         );
+    }
+
+    #[test]
+    fn a_variable_has_neither_the_dashes_nor_the_dots_of_a_target() {
+        assert_eq!(suffix("thumbv8m.main-none-eabi"), "thumbv8m_main_none_eabi");
     }
 
     #[test]

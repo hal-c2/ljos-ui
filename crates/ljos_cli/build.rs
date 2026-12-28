@@ -2,8 +2,12 @@
 
 use std::path::Path;
 
+#[path = "build/commit.rs"]
+mod commit;
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=build/commit.rs");
     println!("cargo:rerun-if-env-changed=LJOS_TOOLKIT_REV");
     if let Some(revision) = revision() {
         println!("cargo:rustc-env=LJOS_BUILT_FROM={revision}");
@@ -46,14 +50,10 @@ fn main() {
 /// checked out for `cargo install --git`. A developer's checkout has none,
 /// as a commit would then link `ljos` again.
 fn revision() -> Option<String> {
-    let whole = |text: String| {
-        let text = text.trim().to_ascii_lowercase();
-        (text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())).then_some(text)
-    };
     if let Ok(named) = std::env::var("LJOS_TOOLKIT_REV")
         && !named.is_empty()
     {
-        let revision = whole(named);
+        let revision = commit::whole(&named);
         assert!(
             revision.is_some(),
             "LJOS_TOOLKIT_REV is not a revision's 40 hex digits"
@@ -64,9 +64,7 @@ fn revision() -> Option<String> {
     if !tree.join(".cargo-ok").is_file() {
         return None;
     }
-    std::fs::read_to_string(tree.join(".git/HEAD"))
-        .ok()
-        .and_then(whole)
+    commit::commit_of(&tree.join(".git"))
 }
 
 /// Whether this is the `dist` profile. Cargo tells a build script only the
