@@ -3040,6 +3040,30 @@ impl<V: Clone + 'static> Graph<V> {
     /// as in [`Graph::modify`]; otherwise this returns `false`, nothing is
     /// changed, and the caller writes the usual way.
     pub fn replace_quietly(&self, n: NodeId, v: V) -> Result<bool, ReactiveError> {
+        self.swap_value(n, v, |p| {
+            !p.animated && matches!(p.base.content, Content::Value(None))
+        })
+    }
+
+    /// [`Graph::replace_quietly`] for a property the host writes over a
+    /// binding ([`WriteKind::Host`]): the binding stays, and takes the value
+    /// back when what it reads changes. The host tells later, with a write
+    /// of the same value and [`Graph::notify`].
+    ///
+    /// What it is for: state that others hear about before the property
+    /// itself says that it changed, and read there already as it is now.
+    pub fn show_quietly(&self, n: NodeId, v: V) -> Result<bool, ReactiveError> {
+        self.swap_value(n, v, |p| !p.animated || p.host)
+    }
+
+    /// Gives `n` the value `v` and marks nothing, where it has a value that
+    /// is up to date, nothing covers it and `may` says so.
+    fn swap_value(
+        &self,
+        n: NodeId,
+        v: V,
+        may: impl FnOnce(&Prop<V>) -> bool,
+    ) -> Result<bool, ReactiveError> {
         let old = {
             let mut g = self.inner.borrow_mut();
             let node = g.nodes.get_mut(n).ok_or(ReactiveError::DeadNode(n))?;
@@ -3047,10 +3071,9 @@ impl<V: Clone + 'static> Graph<V> {
                 return Err(ReactiveError::NotAProperty(n));
             };
             let plain = p.overrides.is_empty()
-                && !p.animated
-                && matches!(p.base.content, Content::Value(None))
                 && node.state == NodeState::Clean
-                && !node.flags.has(Flags::HELD);
+                && !node.flags.has(Flags::HELD)
+                && may(p);
             if !plain || node.value.is_none() {
                 return Ok(false);
             }

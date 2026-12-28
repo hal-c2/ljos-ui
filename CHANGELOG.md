@@ -669,6 +669,9 @@ The rest is in `git log`.
   again says its new row in `onReused`.
   `Layout.useDefaultSizePolicy` and `EnterKey.type`, which `Ljos.Ui` has too,
   are kept and read back. (#1967)
+- A binding on `Drag.active` starts the next drag after `Drag.drop()`,
+  `cancel()` or `start()`, which used to end it, and `Drag.active` is
+  already right in a `DropArea`'s `entered`, `exited` and `dropped`. (#1967)
 - No row of a `ListView`, `GridView` or `PathView` is the current one while
   its `Component.onCompleted` runs, as on Qt: `onIsCurrentItemChanged` tells
   the first current row afterwards. (#1967)

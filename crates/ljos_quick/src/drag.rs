@@ -6,10 +6,15 @@
 //!
 //! - Turning `active` on tells the area under the hot spot at once
 //!   (`entered`, `containsDrag`, then `Drag.target`, then `active`).
+//! - `active` reads as it is now in all of these, though it says that it
+//!   changed last: true for an area that is entered as a drag starts,
+//!   false for one that is dropped on or left as it ends.
 //! - Moving the item is told later and only once for many moves, as in
 //!   Qt: a 0 ms timer carries it. `drop()` tells the last move first.
 //! - `drop()` gives the area `dropped` and no `exited`; turning `active`
 //!   off or `cancel()` gives it `exited`.
+//! - `start()`, `drop()` and `cancel()` leave a binding on `active` in
+//!   place, to start the next drag; a script's `active = …` ends it.
 //!
 //! `Drag.Automatic` and `startDrag()` hand the drag to the host's window
 //! system when it carries drags out of the application
@@ -208,6 +213,8 @@ impl Default for DragAttached {
 struct DragState {
     tracker: Tracker,
     active: Cell<bool>,
+    /// What `Drag.active` last said it is, while it reads otherwise.
+    told: Cell<Option<bool>>,
     /// The item moved since the areas were last told.
     pending: Cell<bool>,
     /// Carries moves to the next turn of the event loop.
@@ -240,7 +247,7 @@ impl DragAttached {
     #[ljos(invokable)]
     fn start(cx: &Cx, supported_actions: Value) {
         set_supported(cx.engine, cx.this, &supported_actions);
-        begin(cx.engine, cx.this, false, WriteKind::Imperative);
+        begin(cx.engine, cx.this, false, WriteKind::Host);
     }
 
     /// Starts a drag that says `dragStarted` and, when it ends,
@@ -248,20 +255,20 @@ impl DragAttached {
     #[ljos(invokable, name = "startDrag")]
     fn start_drag(cx: &Cx, supported_actions: Value) {
         set_supported(cx.engine, cx.this, &supported_actions);
-        begin(cx.engine, cx.this, true, WriteKind::Imperative);
+        begin(cx.engine, cx.this, true, WriteKind::Host);
     }
 
     /// Ends the drag without a drop.
     #[ljos(invokable)]
     fn cancel(cx: &Cx) {
-        end(cx.engine, cx.this, false, WriteKind::Imperative);
+        end(cx.engine, cx.this, false, WriteKind::Host);
     }
 
     /// Drops on the area the drag is over. What that area did:
     /// `Qt.IgnoreAction` when it did not take the drop.
     #[ljos(invokable)]
     fn drop(cx: &Cx) -> i32 {
-        end(cx.engine, cx.this, true, WriteKind::Imperative)
+        end(cx.engine, cx.this, true, WriteKind::Host)
     }
 }
 
@@ -354,9 +361,36 @@ fn show_target(engine: &Engine, att: ObjectId, st: &DragState) {
     }
 }
 
-fn show_active(engine: &Engine, att: ObjectId, on: bool, how: WriteKind) {
-    if engine.peek(att, DragAttached::ACTIVE.index).to_boolean() != on {
-        let _ = engine.write_internal(att, DragAttached::ACTIVE.index, Value::Bool(on), how);
+/// `Drag.active` reads `on` from here. What reads it hears of that from
+/// [`show_active`], once the areas were told.
+fn turn(engine: &Engine, att: ObjectId, st: &DragState, on: bool) {
+    let p = DragAttached::ACTIVE.index;
+    if engine.peek(att, p).to_boolean() == on {
+        return;
+    }
+    let quiet = engine.property_node(att, p).is_ok_and(|n| {
+        let g = engine.graph();
+        g.show_quietly(n, Value::Bool(on)).unwrap_or(false)
+    });
+    if quiet {
+        let _ = engine.with_mut(att, |a: &mut DragAttached| a.active = on);
+        if st.told.get().is_none() {
+            st.told.set(Some(!on));
+        }
+    }
+}
+
+fn show_active(engine: &Engine, att: ObjectId, st: &DragState, on: bool, how: WriteKind) {
+    let p = DragAttached::ACTIVE.index;
+    let reads = engine.peek(att, p).to_boolean();
+    let told = st.told.take();
+    if reads == on && told.unwrap_or(reads) == on {
+        return;
+    }
+    // Also where it reads so already: a script's write ends its binding.
+    let _ = engine.write_internal(att, p, Value::Bool(on), how);
+    if reads == on {
+        let _ = engine.notify(att, p);
     }
 }
 
@@ -379,16 +413,17 @@ fn begin(engine: &Engine, att: ObjectId, automatic: bool, how: WriteKind) {
         return;
     }
     if automatic && hand_out(engine, att, &st) {
-        show_active(engine, att, true, how);
+        show_active(engine, att, &st, true, how);
         let _ = engine.emit_by_name(att, "dragStarted", &[]);
         return;
     }
     st.active.set(true);
     st.automatic.set(automatic);
+    turn(engine, att, &st, true);
     watch_moves(engine, att, &st);
     flush(engine, att, &st);
     if st.active.get() {
-        show_active(engine, att, true, how);
+        show_active(engine, att, &st, true, how);
         if automatic {
             let _ = engine.emit_by_name(att, "dragStarted", &[]);
         }
@@ -458,6 +493,7 @@ fn handed_back(
         out.att.set(None);
     }
     let took = st.tracker.target();
+    turn(engine, att, &st, false);
     drop_area::leave(engine, &st.tracker);
     st.active.set(false);
     st.pending.set(false);
@@ -468,7 +504,7 @@ fn handed_back(
     }
     // The window system ended it, not a script: a binding on `active`
     // stays, to start the next drag.
-    show_active(engine, att, false, WriteKind::Host);
+    show_active(engine, att, &st, false, WriteKind::Host);
     if st.automatic.replace(false) {
         let action = action.map_or(drop_area::IGNORE_ACTION, ljos_platform::DropAction::qt);
         let _ = engine.emit_by_name(att, "dragFinished", &[Value::Int(action)]);
@@ -509,6 +545,7 @@ fn end(engine: &Engine, att: ObjectId, dropping: bool, how: WriteKind) -> i32 {
             flush(engine, att, &st);
         }
         took = st.tracker.target();
+        turn(engine, att, &st, false);
         match offer(engine, att) {
             Some(o) => drop_area::drop(engine, &st.tracker, &o),
             None => {
@@ -517,6 +554,7 @@ fn end(engine: &Engine, att: ObjectId, dropping: bool, how: WriteKind) -> i32 {
             }
         }
     } else {
+        turn(engine, att, &st, false);
         drop_area::leave(engine, &st.tracker);
         drop_area::IGNORE_ACTION
     };
@@ -526,7 +564,7 @@ fn end(engine: &Engine, att: ObjectId, dropping: bool, how: WriteKind) -> i32 {
     if action == drop_area::IGNORE_ACTION || took.is_none() {
         show_target(engine, att, &st);
     }
-    show_active(engine, att, false, how);
+    show_active(engine, att, &st, false, how);
     if st.automatic.replace(false) {
         let _ = engine.emit_by_name(att, "dragFinished", &[Value::Int(action)]);
     }
@@ -629,15 +667,16 @@ pub(crate) fn register(engine: &Engine) {
 }
 
 fn toggle(engine: &Engine, att: ObjectId, on: bool, how: WriteKind) {
+    let Some(st) = state(engine, att) else { return };
     let kind = read(engine, att, DragAttached::DRAG_TYPE.index).to_number() as i32;
     if on {
         if kind == drag_type::NONE {
             // Qt keeps the value and does nothing with it.
-            show_active(engine, att, true, how);
+            show_active(engine, att, &st, true, how);
             return;
         }
         begin(engine, att, kind == drag_type::AUTOMATIC, how);
-    } else if let Some(st) = state(engine, att).filter(|st| st.active.get()) {
+    } else if st.active.get() {
         // The window system took the press that a binding follows; the
         // drag it carries goes on.
         if st.out.get() != 0 && how == WriteKind::Host {
@@ -645,7 +684,7 @@ fn toggle(engine: &Engine, att: ObjectId, on: bool, how: WriteKind) {
         }
         end(engine, att, false, how);
     } else {
-        show_active(engine, att, false, how);
+        show_active(engine, att, &st, false, how);
     }
 }
 
