@@ -224,7 +224,7 @@ Feature: ljos bundle
       And the command's output mentions "tier app"
       And the command's output mentions "ljos_example_packed_app"
 
-  # docs/research/17-size-tiers.md section 4: the program a microcontroller
+  # docs/research/17-size-tiers.md section 2.1: the program a microcontroller
   # runs, on a Linux screen with no window system.
   Rule: The panel tier is a program with no window
 
@@ -260,6 +260,24 @@ Feature: ljos bundle
       When the author runs "ljos bundle . --dry"
       Then the command exits with status 0
       And the command's output mentions "ljos_example_packed_panel"
+
+    Scenario: An update is refused whether the manifest or the command says the tier
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file "Cargo.toml":
+        """
+        [package]
+        name = "counter"
+
+        [package.metadata.ljos]
+        tier = "panel"
+        """
+      When the author runs "ljos bundle . --update-for old"
+      Then the command exits with status 1
+      And the command's output mentions "--update-for is for a program of tier app"
 
     Scenario: What a panel has no part for is refused where it is written
       Given the file "Main.ljos":

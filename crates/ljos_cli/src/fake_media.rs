@@ -32,6 +32,13 @@ fn asked_by_environment() -> bool {
 }
 
 impl FakeMedia {
+    /// Whether the command line names the option. A run that has no devices
+    /// refuses that; the variable is set for a whole job, and says nothing
+    /// of one run.
+    pub(crate) fn is_named(self) -> bool {
+        self.fake_media_devices
+    }
+
     /// Puts the fakes in on `engine` when asked to; after the modules are
     /// registered and before anything captures.
     pub(crate) fn install(self, engine: &Engine) {

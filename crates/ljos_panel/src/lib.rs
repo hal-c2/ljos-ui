@@ -1,5 +1,5 @@
 //! Ljós on a Linux machine with a screen and no window system: the `panel`
-//! tier (docs/research/17-size-tiers.md §4).
+//! tier (docs/research/17-size-tiers.md §2.1).
 //!
 //! The program is the one a microcontroller runs, a [`ljos_bare::Program`]
 //! (`ljos_bare_ui`'s `Screen`), and [`Panel`] gives it what a board gives
