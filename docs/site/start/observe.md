@@ -84,7 +84,7 @@ Works like Erlang's Table Viewer (`app_objects` with `models` and `model`). List
 
 ### Modules
 
-Lists what `app_modules` answers: the shared runtime a program built with `--dylib` runs on, each module library it has loaded (Lottie, 3D, media and the like) with its file, its build's set id, how long opening, checking and registering it took and, on Linux, how much memory it maps; and the modules it could still load. The page asks when you open it, and again when the application logs that it loaded a module; it never asks on a timer. A program linked into one file says so instead.
+Lists what `app_modules` answers: the shared runtime a program built with `--dylib` runs on, each module library it has loaded (Lottie, 3D, media and the like) with its file, its build's set id, how long opening, checking and registering it took and, on Linux, how much memory it maps; and each library it could still load, with the modules and types that load it. The page asks when you open it, and again when the application logs that it loaded a module; it never asks on a timer. A program linked into one file says so instead.
 
 ### Audit
 

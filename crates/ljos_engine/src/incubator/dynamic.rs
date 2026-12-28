@@ -385,14 +385,22 @@ impl Engine {
             self.warn(error.clone());
             return self.failed_component("", &format!("{error}\n"), owner);
         }
-        if !self.has_module(uri) {
+        // Nothing imports the module here, so a library of the program's
+        // set that has the type is loaded now.
+        let library = match self.lookup_type(uri, name) {
+            Some(_) => Ok(false),
+            None => self.load_type(uri, name),
+        };
+        if library.is_ok() && !self.has_module(uri) {
             let error = format!("<Unknown File>: No module named \"{uri}\" found\n");
             return self.failed_component("", &error, owner);
         }
         if self.lookup_type(uri, name).is_none() {
-            // Qt's words, and then why when the type's file did not load.
-            let why = match self.type_not_loaded(uri, name) {
-                Some(EngineError::TypeNotLoaded { file, cause, .. }) => {
+            // Qt's words, and then why when the type's file, or the
+            // library it is in, did not load.
+            let why = match (library, self.type_not_loaded(uri, name)) {
+                (Err(why), _) => format!(": {why}"),
+                (_, Some(EngineError::TypeNotLoaded { file, cause, .. })) => {
                     format!(": {}", crate::error::not_loaded(&file, &cause))
                 }
                 _ => String::new(),

@@ -151,6 +151,28 @@ class Plans(unittest.TestCase):
         for path in ("crates/ljos_bdd/src/author/set.rs", "crates/ljos_engine/src/module_loader/mapped.rs"):
             self.assertEqual(files(path), set(features), path)
         self.assertEqual(files("Cargo.lock", "mise-tasks/bundle"), set(features))
+        # The parts a set is built with, which run everything too.
+        for quick in (True, False):
+            self.assertEqual(files("scripts/set-parts.txt", quick=quick), set(features), quick)
+
+    def test_a_module_library_runs_the_set_programs(self):
+        # Nothing links a module library: the program opens it. So its dependents select no
+        # feature file, and only what is said of the set does.
+        features = {**FEATURES, cc.SET_PROGRAMS: "Feature: r\n  Scenario: a\n    Given x\n"}
+        libraries = [Path(p).name for p in cc.SET_RUNTIME if p.endswith("_module/")]
+        self.assertIn("ljos_lottie_module", libraries)
+        for library in libraries:
+            ws = cc.Workspace.from_metadata({**META, "packages": [*META["packages"], package(library)]})
+            for quick in (True, False):
+                with self.subTest(library, quick=quick):
+                    out = cc.plan("pr", [f"crates/{library}/src/lib.rs"], ws, features, quick=quick)[0]
+                    self.assertFalse(out["full"])
+                    self.assertEqual(feature_files(out), {cc.SET_PROGRAMS})
+
+    def test_every_module_library_is_part_of_the_shared_runtime(self):
+        root = Path(__file__).resolve().parent.parent
+        on_disk = {f"crates/{d.name}/" for d in (root / "crates").glob("*_module")}
+        self.assertEqual(on_disk, {p for p in cc.SET_RUNTIME if p.endswith("_module/")})
 
     def test_the_shared_runtime_paths_exist(self):
         root = Path(__file__).resolve().parent.parent

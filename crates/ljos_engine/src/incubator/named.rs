@@ -416,7 +416,7 @@ impl Engine {
         if named.kind == NamedTypeKind::Singleton {
             return Some(self.singleton_js(self.singleton_handle(&named.ty, reader.context)));
         }
-        let meta = self.type_meta(file, &named.ty).ok()?;
+        let meta = self.type_for_script(self.type_meta(file, &named.ty))?;
         let attached = (named.kind == NamedTypeKind::Attached)
             .then(|| self.attached_object(reader.object?, &meta).ok())
             .flatten();

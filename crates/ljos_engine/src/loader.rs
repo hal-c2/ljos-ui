@@ -8,7 +8,7 @@ use alloc::borrow::ToOwned;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::rc::Rc;
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
@@ -24,6 +24,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
+use crate::log::LogLevel;
 use crate::meta::MetaRef;
 use crate::value::Value;
 
@@ -1887,6 +1888,10 @@ struct ModuleHints(RefCell<HashMap<String, String>>);
 #[derive(Default)]
 struct TypeHints(RefCell<HashMap<(String, String), String>>);
 
+/// What [`Engine::say_library_missing`] has said.
+#[derive(Default)]
+struct SaidMissing(RefCell<HashSet<String>>);
+
 impl Engine {
     /// Says what brings the module `uri`, and the modules below it
     /// (`uri.impl`), when a file imports it and this engine does not have
@@ -1911,6 +1916,56 @@ impl Engine {
             .0
             .borrow_mut()
             .insert((uri.to_owned(), name.to_owned()), hint.to_owned());
+    }
+
+    /// The type `find` finds, which is `name` of `uri`: when it finds none,
+    /// once more after the library of the program's set that registers the
+    /// type is loaded, which a program linked statically has none of. The
+    /// error names the type, and says why when its library cannot be
+    /// loaded.
+    pub(crate) fn found_or_loaded(
+        &self,
+        uri: &str,
+        name: &str,
+        find: impl Fn() -> Option<MetaRef>,
+    ) -> Result<MetaRef, EngineError> {
+        if let Some(meta) = find() {
+            return Ok(meta);
+        }
+        match self.load_type(uri, name) {
+            Ok(loaded) => loaded
+                .then(find)
+                .flatten()
+                .ok_or_else(|| self.unknown_type(uri, name)),
+            Err(why) => Err(EngineError::LibraryNotLoaded {
+                uri: uri.to_owned(),
+                name: name.to_owned(),
+                why,
+            }),
+        }
+    }
+
+    /// The type a script reads, `None` where it reads `undefined`. A
+    /// script's read has nowhere to return an error to, so a library that
+    /// cannot be loaded is said in the log.
+    pub(crate) fn type_for_script(&self, found: Result<MetaRef, EngineError>) -> Option<MetaRef> {
+        found.inspect_err(|why| self.say_library_missing(why)).ok()
+    }
+
+    /// Warns of a library that cannot be loaded, once for each type: a
+    /// binding may read the type at every change. It is said at once, not
+    /// held with what the binding says while a creation runs: a later run
+    /// would replace what is held, and not say this again. Any other error
+    /// is the reader's to answer for, as it was.
+    pub(crate) fn say_library_missing(&self, why: &EngineError) {
+        if !matches!(why, EngineError::LibraryNotLoaded { .. }) {
+            return;
+        }
+        let why = why.to_string();
+        let said = self.extension::<SaidMissing>();
+        if said.0.borrow_mut().insert(why.clone()) {
+            self.log(LogLevel::Warning, "qml", why);
+        }
     }
 
     /// The error that `name` is not a type of `uri`, with what brings it

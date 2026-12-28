@@ -22,7 +22,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, ExitStatus, Stdio},
-    sync::OnceLock,
+    sync::{Mutex, OnceLock, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -422,10 +422,21 @@ fn paths(list: &str) -> Vec<String> {
         .collect()
 }
 
-/// The module libraries every set a scenario builds carries, by the
-/// bundle's `--with` name: a set holds a library per module, and which of
-/// them a program loads is up to the files it imports.
-const MODULE_LIBRARIES: &str = "lottie";
+/// The parts every set a scenario builds carries, whatever its QML reaches,
+/// by the bundle's `--with` names. mise-tasks/features/run and
+/// scripts/ci-features-build.sh read the same file, so what they build is
+/// the runtime the scenarios' programs link.
+const SET_PARTS: &str = include_str!("../../../../scripts/set-parts.txt");
+
+/// The names on the line `kind` of [`SET_PARTS`]: `modules`, the module
+/// libraries, or `pictures`, the picture formats.
+fn set_parts(kind: &str) -> &'static str {
+    SET_PARTS
+        .lines()
+        .find_map(|line| line.strip_prefix(kind)?.strip_prefix(' '))
+        .map_or("", str::trim)
+}
+
 /// Where a set keeps its module libraries, from the set.
 const MODULES_DIR: &str = "lib/ljos";
 /// What a module's header starts with: its magic, then header version 1
@@ -740,28 +751,36 @@ impl Program {
         }
     }
 
-    /// Whether the modules the program's log says it loaded are `wanted`,
-    /// and the libraries it maps under `lib/ljos` are those it loaded
-    /// them from, no fewer and no more: a library the program let go would
-    /// be unmapped, one it opened without saying so would be mapped.
+    /// Whether the libraries the program's log says it loaded are those of
+    /// `wanted` (see [`libraries_named`]), and those it maps under
+    /// `lib/ljos` are the same, no fewer and no more: a library the program
+    /// let go would be unmapped, one it opened without saying so would be
+    /// mapped.
     ///
     /// # Errors
-    /// The program ended, or loaded others, or maps others.
+    /// The program ended, or loaded others, or maps others, or `wanted` has
+    /// a name that is no one library's.
     pub fn loaded_modules_are(&self, wanted: &[String]) -> Result<(), String> {
         let running = self.still_running()?;
         let said = self.said()?;
         let logged = loaded_in_log(&said);
-        let uris: BTreeSet<&str> = logged
-            .iter()
-            .flat_map(|(uris, _)| uris.iter().map(String::as_str))
-            .collect();
-        let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
-        if uris != want {
+        let from: BTreeSet<String> = logged.iter().map(|(_, file)| file.clone()).collect();
+        let named = if wanted.is_empty() {
+            BTreeSet::new()
+        } else {
+            let manifest = running.set.join(MODULES_DIR).join("modules.json");
+            let text = fs::read_to_string(&manifest)
+                .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
+            let manifest: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("{} is not JSON: {e}", manifest.display()))?;
+            libraries_named(&manifest, wanted)?
+        };
+        // A library said to be loaded twice is one too many as well.
+        if from != named || logged.len() != from.len() {
             return Err(format!(
-                "the program's log says it loaded {uris:?}, not {want:?}:\n{said}"
+                "the program's log says it loaded {logged:?}, not {wanted:?} from {named:?}:\n{said}"
             ));
         }
-        let from: BTreeSet<String> = logged.into_iter().map(|(_, file)| file).collect();
         let mapped = mapped_under(running.child.id(), &running.set, MODULES_DIR)?;
         if mapped != from {
             return Err(format!(
@@ -930,6 +949,60 @@ impl Program {
         }
     }
 
+    /// The libraries the last answer says the program could still load.
+    fn answered_loadable(&self) -> Result<&Vec<Value>, String> {
+        let answer = self.answer()?;
+        answer["loadable"]
+            .as_array()
+            .ok_or_else(|| format!("the answer has no list of what could be loaded:\n{answer:#}"))
+    }
+
+    /// Whether the last answer says the program could still load the
+    /// library `name`, from a file under `lib/ljos/`, for the type `of` it
+    /// adds to a module.
+    ///
+    /// # Errors
+    /// It does not, or no tool was called.
+    pub fn answer_can_load(&self, name: &str, of: &str) -> Result<(), String> {
+        let loadable = self.answered_loadable()?;
+        let has_type = |library: &Value| {
+            library["types"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|t| t == of))
+        };
+        let in_set = |library: &Value| {
+            library["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with(&format!("{MODULES_DIR}/")))
+        };
+        if loadable
+            .iter()
+            .any(|l| l["name"] == name && has_type(l) && in_set(l))
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "no library {name:?} with {of:?} under {MODULES_DIR}/ is said to be left to load:\n{:#}",
+            json!(loadable)
+        ))
+    }
+
+    /// Whether the last answer leaves the library `name` out of those the
+    /// program could still load.
+    ///
+    /// # Errors
+    /// It has it, or no tool was called.
+    pub fn answer_cannot_load(&self, name: &str) -> Result<(), String> {
+        let loadable = self.answered_loadable()?;
+        if loadable.iter().any(|l| l["name"] == name) {
+            return Err(format!(
+                "{name:?} is said to be left to load:\n{:#}",
+                json!(loadable)
+            ));
+        }
+        Ok(())
+    }
+
     /// Whether the last answer lists the runtime the program loaded, with
     /// its library under `lib/` and the id of its build.
     ///
@@ -1029,7 +1102,11 @@ pub(super) const KEPT_BY: &str = "in CI the job `features-build` keeps it (on a 
 /// programs, else built, and kept in [`PROGRAMS_OUT_VAR`] when that is
 /// set.
 fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
-    let flags_key = key(&[flags.join(" ").as_bytes(), MODULE_LIBRARIES.as_bytes()]);
+    let flags_key = key(&[
+        flags.join(" ").as_bytes(),
+        set_parts("modules").as_bytes(),
+        set_parts("pictures").as_bytes(),
+    ]);
     let mut files = Vec::new();
     files_below(project, "", &mut files)?;
     files.sort();
@@ -1064,9 +1141,7 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         let built = PathBuf::from(out).join(&flags_key);
         // The libraries are the same build for every program with these
         // flags: the first keeps them.
-        if !built.join("lib").exists() && set.join("lib").exists() {
-            copy_tree(&set.join("lib"), &built.join("lib"))?;
-        }
+        keep_libraries(flags, &built, set)?;
         fs::create_dir_all(built.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
         copy_runnable(
             &set.join("bin").join("set"),
@@ -1074,6 +1149,52 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         )?;
     }
     Ok(())
+}
+
+/// Keeps the libraries of `set`, built with `flags`, in `built`, or checks
+/// that they are those it keeps already. A static program has none.
+///
+/// They are copied beside their place and take it whole: a run that ends
+/// during the copy leaves nothing a later one would take for a kept
+/// runtime, whose manifest can be there before the libraries it names.
+fn keep_libraries(flags: &[String], built: &Path, set: &Path) -> Result<(), String> {
+    // Scenarios run on threads of one process, and two may build a program
+    // with the same flags.
+    static KEEPING: Mutex<()> = Mutex::new(());
+    let _keeping = KEEPING.lock().unwrap_or_else(PoisonError::into_inner);
+    let (from, kept) = (set.join("lib"), built.join("lib"));
+    if kept.exists() {
+        return one_runtime(flags, built, set);
+    }
+    if !from.exists() {
+        return Ok(());
+    }
+    let part = built.join("lib.part");
+    if part.exists() {
+        fs::remove_dir_all(&part).map_err(|e| format!("cannot remove {}: {e}", part.display()))?;
+    }
+    copy_tree(&from, &part)?;
+    fs::rename(&part, &kept).map_err(|e| format!("cannot keep {}: {e}", kept.display()))
+}
+
+/// Whether `set`, built with `flags`, has the runtime `built` keeps for
+/// those flags, by the set id each manifest names. A program kept beside
+/// another build's runtime would fail where it is copied to, on a runner
+/// that has no way to say why.
+fn one_runtime(flags: &[String], built: &Path, set: &Path) -> Result<(), String> {
+    let manifest = |of: &Path| {
+        let path = of.join(MODULES_DIR).join("modules.json");
+        fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    };
+    if manifest(built)? == manifest(set)? {
+        return Ok(());
+    }
+    Err(format!(
+        "the program built with {flags:?} from these files has another runtime than the one kept \
+         for those flags ({}): its QML reaches a part of the toolkit the others' does not, which \
+         every such program is to be built with (scripts/set-parts.txt)",
+        built.display()
+    ))
 }
 
 /// Why the program built with `flags`, which would be `program`, is not
@@ -1165,9 +1286,9 @@ fn is_dylib(flags: &[String]) -> bool {
 const STATIC_PROFILE: &str = "dev";
 
 /// Lays a set out from `project` with the bundle: the program built with
-/// `flags`, and every module library of [`MODULE_LIBRARIES`]; a static
-/// program, in [`STATIC_PROFILE`] unless the flags name one, goes alone
-/// into the set's `bin/`, under the name a set's program has.
+/// `flags`, with the parts of [`SET_PARTS`]; a static program, in
+/// [`STATIC_PROFILE`] unless the flags name one, goes alone into the set's
+/// `bin/`, under the name a set's program has.
 ///
 /// A cold build takes minutes, so the bundle writes to a log beside the
 /// set and the watchdog is told: a scenario it ends says it was building
@@ -1176,7 +1297,10 @@ fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
     let workspace = crate::checkout::root();
     let mut args: Vec<String> = flags.to_vec();
     if is_dylib(flags) {
-        args.extend(["--with".to_owned(), MODULE_LIBRARIES.to_owned()]);
+        args.extend([
+            "--with".to_owned(),
+            format!("{},{}", set_parts("modules"), set_parts("pictures")),
+        ]);
     } else if !flags
         .iter()
         .any(|f| f == "--profile" || f.starts_with("--profile="))
@@ -1256,14 +1380,17 @@ Rectangle {{
     ))
 }
 
-/// QML that imports `uri`, makes one item of it in a `Loader`, and lets
-/// the item go a moment later, writing [`GONE`] as it goes.
+/// QML that imports `uri`, makes one object of it in an item of a `Loader`,
+/// and lets the item go a moment later, the object writing [`GONE`] as it
+/// goes. The item around it is there for a type that is none, as a model.
 fn importing(uri: &str) -> Result<String, String> {
     let item = match uri {
         "Qt.labs.lottieqt" => "LottieAnimation",
+        "QtQml.XmlListModel" => "XmlListModel",
         other => {
             return Err(format!(
-                "the steps have no QML that imports {other:?}; they know \"Qt.labs.lottieqt\""
+                "the steps have no QML that imports {other:?}; they know \"Qt.labs.lottieqt\" \
+                 and \"QtQml.XmlListModel\""
             ));
         }
     };
@@ -1275,8 +1402,10 @@ Item {{
     Loader {{
         id: holder
         sourceComponent: Component {{
-            {item} {{
-                Component.onDestruction: console.log("{GONE}")
+            Item {{
+                {item} {{
+                    Component.onDestruction: console.log("{GONE}")
+                }}
             }}
         }}
     }}
@@ -1333,6 +1462,45 @@ fn loaded_in_log(said: &str) -> Vec<(Vec<String>, String)> {
                 .map(|uri| uri.strip_prefix('"')?.strip_suffix('"').map(str::to_owned))
                 .collect::<Option<_>>()?;
             Some((uris, file.to_owned()))
+        })
+        .collect()
+}
+
+/// The files, by their path from the set, of the libraries `wanted` names in
+/// `manifest`, the set's `modules.json`. A library is named by a module that
+/// is its own (`Qt.labs.lottieqt` or `Ljos.Lottie`, or both), by what it
+/// provides (`compiler`) or by the name the bundle gives it (`jsonmodel`). A
+/// module of the runtime's that libraries only add types to names none of
+/// them: `Ljos.Models` would be the JSON model's as much as the XML list's.
+///
+/// # Errors
+/// A name is no library's, or that of several.
+fn libraries_named(manifest: &Value, wanted: &[String]) -> Result<BTreeSet<String>, String> {
+    let libraries = manifest["modules"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    wanted
+        .iter()
+        .map(|name| {
+            let is_its = |library: &&Value| {
+                let lists = |key: &str| {
+                    library[key]
+                        .as_array()
+                        .is_some_and(|names| names.iter().any(|n| n == name.as_str()))
+                };
+                library["name"] == name.as_str() || lists("uris") || lists("provides")
+            };
+            let files: Vec<&str> = libraries
+                .iter()
+                .filter(is_its)
+                .filter_map(|library| library["file"].as_str())
+                .collect();
+            match files[..] {
+                [file] => Ok(format!("{MODULES_DIR}/{file}")),
+                _ => Err(format!(
+                    "{name:?} names {files:?} in the set's modules.json, not one library:\n{manifest:#}"
+                )),
+            }
         })
         .collect()
 }
@@ -1583,9 +1751,14 @@ impl Thread {
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeSet, fs};
+
+    use serde_json::json;
+
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, Set, Thread, Threads, is_library, key, laid_out,
-        loaded_in_log, not_kept, of_another_build, pattern_of, provide,
+        Dynamic, MODULE_HEADER, MODULES_DIR, RUNTIME, STD, Set, Thread, Threads, is_library,
+        keep_libraries, key, laid_out, libraries_named, loaded_in_log, not_kept, of_another_build,
+        one_runtime, pattern_of, provide, set_parts,
     };
     use crate::backend::testrun;
 
@@ -1729,6 +1902,25 @@ Dynamic Section:
     }
 
     #[test]
+    fn a_program_is_kept_only_beside_its_own_runtime() {
+        let set_of = |id: &str| {
+            let set = tempfile::tempdir().unwrap();
+            let modules = set.path().join("lib/ljos");
+            std::fs::create_dir_all(&modules).unwrap();
+            std::fs::write(modules.join("modules.json"), id).unwrap();
+            set
+        };
+        let (kept, same, other) = (set_of("a"), set_of("a"), set_of("b"));
+        let flags = ["--dylib".to_owned()];
+        assert_eq!(one_runtime(&flags, kept.path(), same.path()), Ok(()));
+        let err = one_runtime(&flags, kept.path(), other.path()).unwrap_err();
+        assert!(
+            err.contains("another runtime") && err.contains("scripts/set-parts.txt"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn the_log_says_which_modules_came_from_which_library() {
         let said = "\
 warning: something else
@@ -1749,6 +1941,71 @@ info: module loaded from nowhere
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_library_is_named_by_a_module_of_its_own_by_what_it_provides_or_by_its_name() {
+        let manifest = json!({ "modules": [
+            { "name": "lottie", "file": "l.so", "uris": ["Qt.labs.lottieqt", "Ljos.Lottie"] },
+            { "name": "jsonmodel", "file": "j.so", "uris": [],
+              "types": ["Ljos.Models.JsonListModel"] },
+            { "name": "xml", "file": "x.so", "uris": ["QtQml.XmlListModel"],
+              "types": ["Ljos.Models.XmlListModel"] },
+            { "name": "user-qml", "file": "c.so", "uris": [], "provides": ["compiler"] },
+        ] });
+        let named = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            libraries_named(&manifest, &names)
+        };
+        let files = |files: &[&str]| -> Result<BTreeSet<String>, String> {
+            Ok(files.iter().map(|f| format!("lib/ljos/{f}")).collect())
+        };
+        assert_eq!(named(&["Ljos.Lottie"]), files(&["l.so"]));
+        assert_eq!(
+            named(&["Qt.labs.lottieqt", "Ljos.Lottie"]),
+            files(&["l.so"])
+        );
+        assert_eq!(
+            named(&["jsonmodel", "QtQml.XmlListModel"]),
+            files(&["j.so", "x.so"])
+        );
+        assert_eq!(named(&["compiler"]), files(&["c.so"]));
+        assert_eq!(named(&[]), files(&[]));
+        // Both add a type to it, so it says neither.
+        assert!(named(&["Ljos.Models"]).is_err());
+        assert!(named(&["Ljos.Timeline"]).is_err());
+    }
+
+    #[test]
+    fn the_parts_of_a_set_are_named_for_each_kind() {
+        assert!(set_parts("modules").split(',').any(|p| p == "lottie"));
+        assert!(set_parts("pictures").split(',').any(|p| p == "webp"));
+        for kind in ["modules", "pictures"] {
+            assert!(!set_parts(kind).contains(' '), "{kind}: one word");
+        }
+        assert_eq!(set_parts("others"), "");
+    }
+
+    #[test]
+    fn libraries_whose_copy_was_cut_short_are_not_taken_for_kept_ones() {
+        let (set, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let modules = set.path().join(MODULES_DIR);
+        fs::create_dir_all(&modules).unwrap();
+        fs::write(modules.join("modules.json"), "a").unwrap();
+        fs::write(modules.join("libljos_x.so"), "x").unwrap();
+        // The manifest and a library of another build, and not the rest.
+        let part = out.path().join("lib.part").join("ljos");
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("modules.json"), "a").unwrap();
+        fs::write(part.join("libljos_old.so"), "o").unwrap();
+        let flags = ["--dylib".to_owned()];
+        assert_eq!(keep_libraries(&flags, out.path(), set.path()), Ok(()));
+        let kept = out.path().join(MODULES_DIR);
+        assert_eq!(fs::read(kept.join("libljos_x.so")).unwrap(), b"x");
+        assert!(!kept.join("libljos_old.so").exists());
+        assert!(!out.path().join("lib.part").exists());
+        // Kept now, and compared by the next program's.
+        assert_eq!(keep_libraries(&flags, out.path(), set.path()), Ok(()));
     }
 
     #[test]

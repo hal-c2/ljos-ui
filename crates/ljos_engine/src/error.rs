@@ -102,6 +102,14 @@ pub enum EngineError {
         file: String,
         cause: alloc::boxed::Box<EngineError>,
     },
+    /// A type whose module library is named by the program's set and cannot
+    /// be loaded. `why` names the library and what is wrong with it.
+    #[error("type \"{name}\" is not in module \"{uri}\": {why}")]
+    LibraryNotLoaded {
+        uri: String,
+        name: String,
+        why: String,
+    },
     /// `bind` and override writes on a property that has no reactive node
     /// cannot happen; this reports graph misuse that slipped through.
     #[error(transparent)]

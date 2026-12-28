@@ -1,0 +1,24 @@
+[package]
+name = "ljos_jsonmodel_module"
+description = "Ljos.Models as a module library of a set (lib/ljos/libljos_jsonmodel.so): the runtime loads it the first time a file uses the module (docs/research/15-runtime-modules.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib against the shared runtime, as ljos_lottie_module is, whose
+# Cargo.toml says why. It asks no feature of the runtime: it runs in a set
+# built without the JS engine too.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_jsonmodel = { path = "../ljos_jsonmodel" }
+
+[lints]
+workspace = true

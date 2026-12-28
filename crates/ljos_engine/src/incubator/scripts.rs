@@ -470,7 +470,7 @@ impl Engine {
         let script = file.ir.scripts.iter().find(|script| script.key == key)?;
         let named = |name: &str| script.names.iter().find(|import| import.name == name);
         let of_type = |ty: &TypeRef| {
-            let meta = self.type_meta(&file, ty).ok()?;
+            let meta = self.type_for_script(self.type_meta(&file, ty))?;
             Some(self.type_face(s, &meta, Some(&file.url), file.is_ljos_ui()))
         };
         let Some(import) = named(name) else {

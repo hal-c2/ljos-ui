@@ -25,6 +25,12 @@ impl Engine {
         Ok(false)
     }
 
+    /// `Ok(false)`: no library adds a type to a module without a dynamic
+    /// linker.
+    pub(crate) fn load_type(&self, _uri: &str, _name: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// `Ok(false)`: no library provides `capability` without a dynamic
     /// linker.
     pub fn load_capability(&self, _capability: &str) -> Result<bool, EngineError> {

@@ -5159,6 +5159,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_folderlistmodel_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_folderlistmodel",
+]
+
+[[package]]
 name = "ljos_front"
 version = "0.0.0"
 dependencies = [
@@ -5306,6 +5314,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_jsonmodel_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_jsonmodel",
+]
+
+[[package]]
 name = "ljos_localstorage"
 version = "0.0.0"
 dependencies = [
@@ -5313,6 +5329,14 @@ dependencies = [
  "ljos_platform",
  "rusqlite",
  "tempfile",
+]
+
+[[package]]
+name = "ljos_localstorage_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_localstorage",
 ]
 
 [[package]]
@@ -5544,6 +5568,14 @@ dependencies = [
  "ljos",
  "ljos_compiler",
  "ljos_front",
+]
+
+[[package]]
+name = "ljos_positioning_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_positioning",
 ]
 
 [[package]]
@@ -5904,6 +5936,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_timeline_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_timeline",
+]
+
+[[package]]
 name = "ljos_web"
 version = "0.0.0"
 dependencies = [
@@ -5993,6 +6033,14 @@ dependencies = [
  "ljos_compiler",
  "ljos_front",
  "quick-xml 0.42.0",
+]
+
+[[package]]
+name = "ljos_xml_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_xml",
 ]
 
 [[package]]

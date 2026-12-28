@@ -265,6 +265,37 @@ process, warm unless noted:
     other program of the set that has loaded it. At rest the set's
     program uses about 1.6 MiB more anonymous memory than the static
     one. Idle CPU is 0.0 % over 5 s before and after the first file.
+  As built (D5, x86_64 Linux, the `dylib` profile, stripped, `--shake
+  none`), against main at `399d56b2fb`. On main each of these parts was
+  linked into every program that asked for it, not into the runtime. The
+  second column is what that added to a 1.16 MB program:
+
+  | Part | In the program, before | Its library | gzip -9 |
+  |---|---|---|---|
+  | local storage (SQLite) | 2.24 MB | 2.37 MB | 1.21 MB |
+  | JSON model | 0.24 MB | 0.31 MB | 0.13 MB |
+  | positioning | 0.19 MB | 0.29 MB | 0.11 MB |
+  | folder list | 0.16 MB | 0.22 MB | 0.09 MB |
+  | XML list model | 0.16 MB | 0.21 MB | 0.09 MB |
+  | timeline | 0.16 MB | 0.21 MB | 0.08 MB |
+
+  - **The program** with all of them and Lottie is 1.16 MB, the size of
+    one with none, against 4.26 MB. The runtime is 94.52 MB against
+    94.44 MB, 74 kB more.
+  - **A library costs 0.05–0.13 MB more** than the same code linked into
+    one program, so the five small ones pay from the second program that
+    uses them. They are libraries all the same: a file a user or an agent
+    changes may import one, and the program need not be built again.
+  - **The load** takes 0.1–0.3 ms at the median (the `ljos.modules` log
+    line, 14 runs each), 2.4 ms at the slowest.
+  - **Memory:** a program that imports none of them maps none, and its
+    private memory is that of main's (10.35 MiB against 10.33 MiB). One
+    that imports a part maps 188–260 kB of its library, 16–48 kB of it
+    private, and has 32–52 kB more private memory than the same program
+    on main, which has the part linked in.
+  - **PDF** is not a module yet. It adds 8.38 MB to the runtime that asks
+    for it (102.82 MB against 94.44 MB), which every program of the set
+    maps.
 
 ### 1.7 What the numbers say
 
@@ -482,11 +513,11 @@ build inside the program's set.
 
 | Part | Today | As a module |
 |---|---|---|
-| Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change. |
+| Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change (built: D2, D5). |
 | The compiler (`user-qml`) | `#[cfg(feature = "user-qml")]` in `ljos_shell` (`user.rs`, `roots.rs`, `lib.rs`). `ljos_dev::UserQml` and `UserSession`. `EngineOracle::from_engine` feeds the compiler the engine's types. | The configuration (`UserQml::dir`) moves into the runtime. The behaviour goes behind a hook the module registers, a `UserLayer` trait object the shell calls. The shell starts watching the directory, and loads the module when the directory first has a file. |
 | Quick3D | `ljos_shell`'s `quick3d` feature (`scene3d.rs`, `gl_scene3d.rs`). `ljos_egui`'s `quick3d` feature. | The scene types register as today. The painter becomes a registered scene painter the shell asks for. |
 | Media, web engine | `ljos_shell` features `media`, `webengine` | The same pattern: types register, and the shell's per-frame hooks become registered ones. |
-| A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). The hint table becomes the manifest. |
+| A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). In a set, the manifest names the modules. The hint stays for a static program, which has no manifest, to name the feature it was built without. |
 
 ## 4. Finding, loading, reporting
 
@@ -498,7 +529,10 @@ The build writes `lib/ljos/modules.json` beside the modules:
 { "set": "<hex id>",
   "modules": [
     { "name": "lottie", "file": "libljos_lottie.so",
-      "uris": ["Qt.labs.lottieqt"], "needs": [] },
+      "uris": ["Qt.labs.lottieqt", "Ljos.Lottie"], "needs": [] },
+    { "name": "xml", "file": "libljos_xml.so",
+      "uris": ["QtQml.XmlListModel"],
+      "types": ["Ljos.Models.XmlListModel", "Ljos.Models.XmlListModelRole"], "needs": [] },
     { "name": "quick3d", "file": "libljos_quick3d.so",
       "uris": ["QtQuick3D", "QtQuick3D.Helpers", "QtQuick3D.Physics"], "needs": [] } ] }
 ```
@@ -506,6 +540,12 @@ The build writes `lib/ljos/modules.json` beside the modules:
 - **The runtime reads the manifest once,** when a program first imports a
   module it does not have. It is a few hundred bytes. A program that
   imports nothing beyond the runtime never opens it.
+- **`uris` are the modules a library has whole,** under each of their
+  names: Qt's and Ljós's.
+- **`types` are those it adds to a module the runtime has itself.**
+  `Ljos.Models` is the runtime's, and the XML, JSON and folder list
+  libraries each add their model to it. The import does not say which
+  model a file uses, so it loads none of them; the type does (§4.2).
 - **Every set has one,** even one with no modules (`"modules": []`).
   `bundle --dylib` writes it, and a set with a manifest says what it
   carries whether or not a file ever asks.
@@ -550,6 +590,19 @@ The steps, as built in D2 (`crates/ljos_engine/src/module_loader.rs`):
    - the path;
    - the set id;
    - the time spent in each of open, check and register.
+
+A type a library adds to one of the runtime's modules (`types`, §4.1) is
+found the same way, later: when an object of it is first made, or a
+script first reads it, and the engine does not have it
+(`Engine::load_type`). A script may also work the name out
+(`this["Json" + "ListModel"]`): the modules the file imports are asked
+in their order, each with its library, so the type is the one it would
+be with every library linked in. If the library cannot be loaded, the
+error names it, and the log does where a script reads the type and gets
+`undefined`: `type "JsonListModel" is not in module "Ljos.Models": module
+"jsonmodel" is not installed: its library lib/ljos/libljos_jsonmodel.so
+is missing`. A module only a script imports (`.import
+QtQuick.LocalStorage as Sql`) is loaded when the script first uses it.
 
 Loading is synchronous on the UI thread when a file being compiled or
 loaded imports the module. The file cannot go on without the types. §1
@@ -614,8 +667,11 @@ does no work while idle (below).
   is. It answers `runtime` (path from the set's root, set id and mapped
   size, or `null` when linked statically), `modules` (name, URIs, path,
   set id, `load_ms` with `open_ms`, `check_ms` and `register_ms` beside
-  it, mapped size) and `loadable`, the URIs the manifests name that are
-  not loaded yet. The mapped size is `{rss_kib, pss_kib}`, the sums of
+  it, mapped size) and `loadable`, the libraries the manifests name that are
+  not loaded yet (`Engine::loadable_libraries()`: name, URIs, types added
+  to other modules, capabilities, path). They were URIs until D5, when
+  several libraries came to add types to `Ljos.Models`: with one of them
+  loaded the URI is there, and says nothing of the others. The mapped size is `{rss_kib, pss_kib}`, the sums of
   `Rss` and `Pss` over the library's mappings, read from
   `/proc/self/smaps` only when the tool is called; elsewhere it is `null`
   until D9. The Observer's Modules page sits before Audit, which stays
@@ -704,7 +760,7 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 | D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. As built: the crate `ljos_lottie_module` wraps `ljos_lottie` in `export_module!`, and `bundle --dylib --with lottie` builds it in the program's cargo run. The scenarios build their set with `--with lottie`, since a set carries only the modules asked for. | A module loaded on import, refused when from another build, and reported | D1 |
 | D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. As built: the tool is `app_modules`, the tab is Modules before Audit, and the scenario's program is built with `--dylib --inspector` (§4.5). | What is loaded is visible to agents and people | D2 |
 | D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. As built: `ljos_engine::user` holds `UserQml`, the `UserLayer`/`UserRun` trait objects and the `UserLayers` registry. A program with `user-qml-module` links only those, a directory watch (`notify`) and `ljos_quick::reload_state`. `ljos_dev::install_layer` registers the layer: a static program calls it at setup (`user-qml`), and the crate `ljos_compiler_module` calls it from `export_module!(provides, register)`. The manifest's `"provides": ["compiler"]` and `Engine::load_capability` find the module. The shell's watch sees the first file, or a run-time compile (`Qt.createQmlObject`), or a file the application loads from its user's `loads_from` directory, and loads it. `EngineOracle` moved to its own crate, `ljos_oracle`, so the module links it without the facade's features. `bundle --dylib --with user-qml` builds the module, and packed-app takes `--user-dir`. Measured (§1.6): the module is 14.91 MB (5.71 MB gzipped), unmapped until the first file, loaded in about 1 ms; the runtime grows 0.40 MB and a static program 19 kB. | Programs users may change stop mapping the parser until they do | D2 |
-| D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. | Each program maps only what it imports | D2 |
+| D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. As built: a crate `ljos_<name>_module` for each part but PDF, which is left. `modules.json` also has `types`, for a library that adds a type to a module the runtime has (`Ljos.Models`): it loads when the first object of that type is made (§4.1, §4.2). The hint stays for static programs, which have no manifest. Measured (§1.6): a program with all of them is 1.16 MB against 4.26 MB, and a library loads in 0.1–0.3 ms. | Each program maps only what it imports | D2 |
 | D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them | D2 |
 | D7 | **Quick3D and physics.** The scene painter is registered. wgpu stays in the runtime. | 3D out of every program without it | D2, D6's pattern |
 | D8 | **The `ljos` CLI on the layout.** `ljos run` is an executable plus the runtime and every module. Tests, `features:ljos` and the tools build the set once (BUILD-SIZE's part). | One build of the toolkit for all tools. Less disk. | D1–D2 |

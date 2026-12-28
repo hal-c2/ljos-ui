@@ -755,9 +755,7 @@ impl Engine {
         name: &str,
         owner: Option<ObjectId>,
     ) -> Result<ObjectId, EngineError> {
-        let meta = self
-            .lookup_type(uri, name)
-            .ok_or_else(|| self.unknown_type(uri, name))?;
+        let meta = self.found_or_loaded(uri, name, || self.lookup_type(uri, name))?;
         let obj = self.create(meta, owner)?;
         self.complete_made(obj)
     }

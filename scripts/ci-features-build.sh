@@ -53,10 +53,12 @@ build() {
   # library, built as one ships. A debug runtime builds no faster and weighs 2.5 times as much
   # in the artifact every shard downloads. It takes longer than all of the above, so it is built
   # only when a scenario reads it. The bundle reads the QML with the `ljos` built above rather
-  # than build one of its own.
-  local reads
+  # than build one of its own. The formats are those of every set (scripts/set-parts.txt), so
+  # that the scenarios' own programs share this one's runtime.
+  local reads pictures
+  pictures="$(sed -n 's/^pictures  *//p' scripts/set-parts.txt)"
   reads="$(python3 scripts/kept_programs.py flags set "$@")"
-  [ -z "$reads" ] || LJOS_BIN="$bin/ljos" mise-tasks/bundle examples/packed-app/qml --dylib --out "$bin/set/packed-app"
+  [ -z "$reads" ] || LJOS_BIN="$bin/ljos" mise-tasks/bundle examples/packed-app/qml --dylib --with "$pictures" --out "$bin/set/packed-app"
   ls -la "$bin"
 }
 # Runs the scenarios of the files given that build a program of the kind $1, and says which.

@@ -4,9 +4,16 @@
 //! A program built against the shared runtime (`bundle --dylib`) finds
 //! the runtime through its own `RPATH`, and the runtime finds its modules
 //! beside itself: `lib/ljos/modules.json` names each library and the URIs
-//! it registers. Nothing here runs until an import is missing from the
-//! engine. Nothing scans or watches a directory, and a program that
+//! it registers. Nothing here runs until an import, or a type of an
+//! imported module, is missing from the engine. Nothing scans or watches a directory, and a program that
 //! imports only what it was linked with never reads the manifest (rule 6).
+//!
+//! A library may also add types to a module the runtime has itself
+//! (`"types": ["Ljos.Models.JsonListModel"]`). Importing `Ljos.Models`
+//! does not say which of its models a file uses, so such a library is
+//! loaded when the first object of one of its types is made, or a script
+//! first reads one, by its name or by a name it works out
+//! ([`Engine::load_type`]).
 //!
 //! A library may also provide a capability rather than modules: the
 //! compiler a user's directory needs (`"provides": ["compiler"]`), loaded
@@ -92,6 +99,31 @@ impl LoadedModule {
     }
 }
 
+/// A module library this engine could load and has not
+/// ([`Engine::loadable_libraries`]), as its set's manifest has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadableModule {
+    /// The manifest's name for it (`lottie`).
+    pub name: String,
+    /// The module URIs it registers.
+    pub uris: Vec<String>,
+    /// The types it adds to modules it does not register whole
+    /// (`Ljos.Models.JsonListModel`).
+    pub types: Vec<String>,
+    /// The capabilities it provides (`compiler`).
+    pub provides: Vec<String>,
+    /// Where the manifest says the library is; nothing opened it.
+    pub path: PathBuf,
+}
+
+impl LoadableModule {
+    /// The library's path from the set's root, as a loaded one's is shown.
+    #[must_use]
+    pub fn shown_path(&self) -> String {
+        runtime().map_or_else(|| self.path.display().to_string(), |r| r.shown(&self.path))
+    }
+}
+
 /// The shared runtime this program runs on ([`Engine::runtime_library`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeLibrary {
@@ -127,6 +159,10 @@ struct Entry {
     /// A library that only provides a capability registers no URI.
     #[serde(default)]
     uris: Vec<String>,
+    /// The types it adds to modules it does not register whole, each by
+    /// its module and its name (`Ljos.Models.JsonListModel`).
+    #[serde(default)]
+    types: Vec<String>,
     /// What it provides besides its modules, loaded by name
     /// ([`Engine::load_capability`]): `compiler`.
     #[serde(default)]
@@ -134,6 +170,37 @@ struct Entry {
     /// Names of modules of the same manifest to load first.
     #[serde(default)]
     needs: Vec<String>,
+}
+
+impl Entry {
+    /// Whether it registers the module `uri` whole.
+    fn registers(&self, uri: &str) -> bool {
+        self.uris.iter().any(|u| u == uri)
+    }
+
+    /// Whether it registers the type `name` of the module `uri`, which it
+    /// has whole or adds the type to.
+    fn has_type(&self, uri: &str, name: &str) -> bool {
+        self.registers(uri) || self.adds_to(uri).any(|n| n == name)
+    }
+
+    /// The names of the types it adds to `uri`.
+    fn adds_to<'a>(&'a self, uri: &'a str) -> impl Iterator<Item = &'a str> {
+        self.types
+            .iter()
+            .filter_map(|ty| ty.rsplit_once('.'))
+            .filter(move |(module, _)| *module == uri)
+            .map(|(_, name)| name)
+    }
+
+    /// Every module it has types of.
+    fn modules(&self) -> impl Iterator<Item = &str> {
+        self.uris.iter().map(String::as_str).chain(
+            self.types
+                .iter()
+                .filter_map(|ty| ty.rsplit_once('.').map(|(module, _)| module)),
+        )
+    }
 }
 
 /// A manifest read, and the directory it was read from.
@@ -150,6 +217,38 @@ struct Found {
 struct Manifests {
     found: Vec<Found>,
     problems: Vec<String>,
+}
+
+impl Manifests {
+    /// Its libraries but those whose name `is_loaded`. A name two manifests
+    /// have is the first's library, which is the one a load takes.
+    fn without(&self, is_loaded: impl Fn(&str) -> bool) -> Vec<LoadableModule> {
+        let mut seen = std::collections::HashSet::new();
+        self.found
+            .iter()
+            .flat_map(|f| f.manifest.modules.iter().map(move |e| (f, e)))
+            .filter(|(_, e)| seen.insert(e.name.as_str()) && !is_loaded(&e.name))
+            .map(|(f, e)| LoadableModule {
+                name: e.name.clone(),
+                uris: e.uris.clone(),
+                types: e.types.clone(),
+                provides: e.provides.clone(),
+                path: f.dir.join(&e.file),
+            })
+            .collect()
+    }
+
+    /// The first library `wanted` holds of, in the search order.
+    fn entry(&self, wanted: impl Fn(&Entry) -> bool) -> Option<(&Found, &Entry)> {
+        self.found.iter().find_map(|found| {
+            found
+                .manifest
+                .modules
+                .iter()
+                .find(|entry| wanted(entry))
+                .map(|entry| (found, entry))
+        })
+    }
 }
 
 /// The per-engine state ([`Engine::extension`]).
@@ -220,7 +319,8 @@ impl Engine {
     }
 
     /// The URIs the program's set could load if a file imported them:
-    /// those its manifests name. Reads the manifests, once, so it is for
+    /// those its manifests name, and the modules a library of theirs adds
+    /// a type to. Reads the manifests, once, so it is for
     /// a compiler about to resolve imports, not for every frame.
     #[must_use]
     pub fn loadable_modules(&self) -> Vec<String> {
@@ -232,33 +332,49 @@ impl Engine {
             .found
             .iter()
             .flat_map(|f| f.manifest.modules.iter())
-            .flat_map(|e| e.uris.iter().cloned())
+            .flat_map(|e| e.modules().map(str::to_owned))
             .collect();
         uris.sort_unstable();
         uris.dedup();
         uris
     }
 
+    /// The libraries of the program's set it has not loaded, in the order
+    /// the manifests have them. Of libraries that add types to one module
+    /// each is listed until it is loaded itself, which
+    /// [`Engine::loadable_modules`], by URI, cannot tell.
+    #[must_use]
+    pub fn loadable_libraries(&self) -> Vec<LoadableModule> {
+        let Some(runtime) = runtime() else {
+            return Vec::new();
+        };
+        let loader = self.extension::<ModuleLoader>();
+        let manifests = loader.manifests(runtime);
+        let loaded = loader.loaded.borrow();
+        manifests.without(|name| loaded.iter().any(|m| m.name == name))
+    }
+
     /// Loads the module library that registers `uri`, for the file at
     /// `url` that imports it. `Ok(true)` once the engine has `uri`,
     /// `Ok(false)` when no manifest names it (it is not installed, as
     /// before modules), and an error that says why when one does and it
-    /// cannot be loaded.
+    /// cannot be loaded. `Ok(true)` too, with nothing loaded, for a module
+    /// the libraries only add types to: a program that registered none of
+    /// its other types imports it for one of theirs, and
+    /// [`Engine::load_type`] loads that type's library.
     pub(crate) fn load_module_for(&self, url: &str, uri: &str) -> Result<bool, EngineError> {
         let Some(runtime) = runtime() else {
             return Ok(false);
         };
         let loader = self.extension::<ModuleLoader>();
         let manifests = loader.manifests(runtime);
-        let named = manifests.found.iter().find_map(|found| {
-            found
-                .manifest
-                .modules
-                .iter()
-                .find(|e| e.uris.iter().any(|u| u == uri))
-                .map(|entry| (found, entry))
-        });
-        let Some((found, entry)) = named else {
+        let Some((found, entry)) = manifests.entry(|e| e.registers(uri)) else {
+            if manifests
+                .entry(|e| e.adds_to(uri).next().is_some())
+                .is_some()
+            {
+                return Ok(true);
+            }
             return match manifests.problems.first() {
                 Some(problem) => Err(EngineError::Load(format!(
                     "{url}: module \"{uri}\" is not installed: {problem}"
@@ -276,6 +392,25 @@ impl Engine {
                 runtime.shown(&found.dir.join(&entry.file))
             )))
         }
+    }
+
+    /// Loads the module library that registers the type `name` of `uri`,
+    /// which the engine lacks: `Ok(true)` when it is loaded, now or
+    /// before, so the type is worth another look; `Ok(false)` when no
+    /// manifest names it; and otherwise why it cannot be loaded, naming
+    /// the library (`module "jsonmodel" is not installed: …`).
+    pub(crate) fn load_type(&self, uri: &str, name: &str) -> Result<bool, String> {
+        let Some(runtime) = runtime() else {
+            return Ok(false);
+        };
+        let loader = self.extension::<ModuleLoader>();
+        let manifests = loader.manifests(runtime);
+        let Some((found, entry)) = manifests.entry(|e| e.has_type(uri, name)) else {
+            return Ok(false);
+        };
+        self.load_entry(&loader, runtime, found, entry)
+            .map_err(|why| format!("module \"{}\" {why}", entry.name))?;
+        Ok(true)
     }
 
     /// Loads the library that provides `capability` (`compiler`), unless
@@ -298,15 +433,8 @@ impl Engine {
             return Ok(true);
         }
         let manifests = loader.manifests(runtime);
-        let named = manifests.found.iter().find_map(|found| {
-            found
-                .manifest
-                .modules
-                .iter()
-                .find(|e| e.provides.iter().any(|p| p == capability))
-                .map(|entry| (found, entry))
-        });
-        let Some((found, entry)) = named else {
+        let provides = |e: &Entry| e.provides.iter().any(|p| p == capability);
+        let Some((found, entry)) = manifests.entry(provides) else {
             return match manifests.problems.first() {
                 Some(problem) => Err(EngineError::Load(format!(
                     "module \"{capability}\" is not installed: {problem}"
@@ -687,7 +815,10 @@ mod tests {
 
     use core::time::Duration;
 
-    use super::{LoadedModule, Manifest, Runtime, RuntimeLibrary, loaded_line, opening_failed};
+    use super::{
+        Found, LoadedModule, Manifest, Manifests, Runtime, RuntimeLibrary, loaded_line,
+        opening_failed,
+    };
 
     fn runtime() -> Runtime {
         Runtime {
@@ -738,6 +869,51 @@ mod tests {
         assert_eq!(m.modules[0].file, "libljos_lottie.so");
         assert!(m.modules[0].needs.is_empty());
         assert!(m.modules[0].provides.is_empty());
+        assert!(m.modules[0].types.is_empty());
+    }
+
+    #[test]
+    fn a_library_has_the_types_of_its_modules_and_those_it_adds() {
+        let text = r#"{ "set": "ab", "modules": [
+            { "name": "jsonmodel", "file": "libljos_jsonmodel.so",
+              "types": ["Ljos.Models.JsonListModel"] },
+            { "name": "xml", "file": "libljos_xml.so", "uris": ["QtQml.XmlListModel"],
+              "types": ["Ljos.Models.XmlListModel", "Ljos.Models.XmlListModelRole"] } ] }"#;
+        let manifests = Manifests {
+            found: vec![Found {
+                dir: PathBuf::from("/set/lib/ljos"),
+                manifest: serde_json::from_str(text).expect("a manifest"),
+            }],
+            problems: Vec::new(),
+        };
+        let has = |uri: &str, name: &str| {
+            manifests
+                .entry(|e| e.has_type(uri, name))
+                .map(|(_, e)| e.name.as_str())
+        };
+        assert_eq!(has("Ljos.Models", "JsonListModel"), Some("jsonmodel"));
+        assert_eq!(has("Ljos.Models", "XmlListModelRole"), Some("xml"));
+        assert_eq!(has("QtQml.XmlListModel", "XmlListModel"), Some("xml"));
+        // The runtime's own, which no library adds.
+        assert_eq!(has("Ljos.Models", "ListModel"), None);
+        assert_eq!(has("Ljos", "Models"), None);
+        // No library registers the module they add types to.
+        assert!(manifests.entry(|e| e.registers("Ljos.Models")).is_none());
+        let modules: Vec<&str> = manifests.found[0].manifest.modules[1].modules().collect();
+        assert_eq!(
+            modules,
+            ["QtQml.XmlListModel", "Ljos.Models", "Ljos.Models"]
+        );
+        // One loaded library leaves the other to load, though both add to
+        // the same module.
+        let left = manifests.without(|name| name == "xml");
+        let names: Vec<&str> = left.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["jsonmodel"]);
+        assert_eq!(left[0].types, ["Ljos.Models.JsonListModel"]);
+        assert_eq!(
+            left[0].path,
+            PathBuf::from("/set/lib/ljos/libljos_jsonmodel.so")
+        );
     }
 
     #[test]

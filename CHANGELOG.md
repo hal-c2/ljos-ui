@@ -845,6 +845,21 @@ The rest is in `git log`.
   `examples/packed-app`, or was built with `mise run bundle` in a checkout,
   needs neither. The program is built with the Ljós that `ljos` was built
   from. `mise run bundle` takes the same options as before.
+- A set `ljos bundle --dylib` lays out has a module library each for
+  the XML list model, the JSON model, local storage, the folder list, the
+  timeline and positioning (`lib/ljos/libljos_xml.so` and the rest), when its
+  QML imports them, as it had for Lottie. The runtime loads one when a file
+  imports it, and the program no longer links it. `lib/ljos/modules.json`
+  names the types a library adds to a module of the runtime's (`"types":
+  ["Ljos.Models.JsonListModel"]`): that library loads when the first object
+  of the type is made. Lottie's is found as `Ljos.Lottie` too.
+  A script that reads such a type by a name it works out
+  (`this["Json" + "ListModel"]`) loads it too, and one that needs a library
+  the set lacks says which in the log.
+- The inspector tool `app_modules` lists in `loadable` the libraries the
+  program could still load, each with its name, modules, types, capabilities
+  and file. It listed module names, which does not tell several libraries of
+  one module apart.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

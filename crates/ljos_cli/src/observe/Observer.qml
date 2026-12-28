@@ -7395,8 +7395,22 @@ ApplicationWindow {
                         runtime = typeof s.runtime === "object" && s.runtime !== null && !Array.isArray(s.runtime)
                             ? s.runtime : null
                         list = Array.isArray(s.modules) ? s.modules : []
-                        loadable = Array.isArray(s.loadable) ? s.loadable : []
+                        loadable = Array.isArray(s.loadable) ? s.loadable.map(toLoad) : []
                         known = true
+                    }
+
+                    // A library not loaded yet, with what loads it: its
+                    // modules, the types it adds to others and what it
+                    // provides by name. An older inspector gave only URIs.
+                    function toLoad(l) {
+                        if (typeof l === "string")
+                            return l
+                        if (typeof l !== "object" || l === null)
+                            return "?"
+                        const of = [l.uris, l.types, l.provides]
+                            .flatMap(names => Array.isArray(names) ? names : [])
+                            .filter(name => name !== l.name)
+                        return of.length > 0 ? told(l.name) + " (" + of.join(", ") + ")" : told(l.name)
                     }
 
                     // A size the platform cannot tell is left out.

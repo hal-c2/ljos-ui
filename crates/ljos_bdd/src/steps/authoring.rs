@@ -739,6 +739,16 @@ fn answer_lists_runtime(w: &mut LjosWorld) -> StepResult {
     w.author().0.program()?.answer_lists_runtime()
 }
 
+#[then(regex = r#"^the answer says the program could still load "([^"]+)" for "([^"]+)"$"#)]
+fn answer_can_load(w: &mut LjosWorld, library: String, of: String) -> StepResult {
+    w.author().0.program()?.answer_can_load(&library, &of)
+}
+
+#[then(regex = r#"^the answer does not say the program could still load "([^"]+)"$"#)]
+fn answer_cannot_load(w: &mut LjosWorld, library: String) -> StepResult {
+    w.author().0.program()?.answer_cannot_load(&library)
+}
+
 // A packed application (features/tooling/packed-log.feature): the project
 // compiled into a pack and run by a program on the `ljos` facade.
 

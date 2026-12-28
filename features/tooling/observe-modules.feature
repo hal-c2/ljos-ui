@@ -52,4 +52,5 @@ Feature: The observer lists the module libraries an application has loaded
     And the observer shows "Qt.labs.lottieqt"
     And the observer shows "lib/ljos/libljos_lottie"
     And the observer shows "loaded in"
+    And the observer shows "jsonmodel (Ljos.Models.JsonListModel)"
     And the observer does not show "linked statically"

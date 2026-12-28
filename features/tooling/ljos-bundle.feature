@@ -60,6 +60,22 @@ Feature: ljos bundle
       Then the command exits with status 0
       And the command's output mentions "--features localstorage"
 
+    # The import names a module of the runtime's own; the type it makes is
+    # in a crate a program is built without unless something uses it.
+    Scenario: A model made from Ljos.Models brings in the part that has it
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Models
+        Item {
+            XmlListModel {}
+            FolderListModel {}
+        }
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "--features jsonmodel,folderlistmodel,xml"
+
   Rule: The program is for the machine cargo builds for
 
     Scenario: Cargo's settings beside the application name another machine

@@ -267,32 +267,35 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && { [ -z "$filtered" ] || [ -n "$keepi
   program_flags=()
   while IFS= read -r flags; do [ -z "$flags" ] || program_flags+=("$flags"); done <<<"$wants_programs"
   sets="$(checkout_dir features)/sets"
+  # What a set carries, whatever its QML reaches: the bundle turns that reach into the
+  # runtime's features, so without the same parts in each the set and the scenarios' own
+  # programs would be builds of the runtime of their own.
+  modules="$(sed -n 's/^modules  *//p' scripts/set-parts.txt)"
+  pictures="$(sed -n 's/^pictures  *//p' scripts/set-parts.txt)"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
-    no_build "the set the scenarios read" "LJOS_DYLIB_SET (mise-tasks/bundle examples/packed-app/qml --dylib --out <dir>)"
+    no_build "the set the scenarios read" "LJOS_DYLIB_SET (mise-tasks/bundle examples/packed-app/qml --dylib --with $pictures --out <dir>)"
     echo "features: laying out the set the scenarios read, before they start"
     # The set's directory names its program, which the scenarios call <set>.
-    mise-tasks/bundle examples/packed-app/qml --dylib --out "$sets/packed-app" ||
-      die "features: the bundle could not lay out the set (mise-tasks/bundle examples/packed-app/qml --dylib)"
+    mise-tasks/bundle examples/packed-app/qml --dylib --with "$pictures" --out "$sets/packed-app" ||
+      die "features: the bundle could not lay out the set (mise-tasks/bundle examples/packed-app/qml --dylib --with $pictures)"
     export LJOS_DYLIB_SET="$sets/packed-app"
   fi
   if [ "${#program_flags[@]}" -gt 0 ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
-    # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, lay_out and
-    # MODULE_LIBRARIES): the same flags and the same reach make the same runtime and module
-    # libraries, which the scenario then only relinks inside its deadline. The bundle turns
-    # what the QML reaches into the runtime's features, so the program here is the one the
-    # steps write (set.rs, `importing`), not packed-app, which reaches the network and
-    # markdown and so is another build of the runtime; and a program of other flags is one
-    # too, so each set of flags is built.
+    # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, lay_out,
+    # and scripts/set-parts.txt): the same flags and the same reach make the same runtime
+    # and module libraries, which the scenario then only relinks inside its deadline. The
+    # program here is the one the steps write (set.rs, `importing`), and a program of other
+    # flags is another build, so each set of flags is built.
     no_build "the runtime of programs built with ${program_flags[*]}" "LJOS_DYLIB_PROGRAMS"
     program="$sets/program-qml"
     mkdir -p "$program"
     printf 'import QtQuick\nimport Qt.labs.lottieqt\n\nItem {\n    LottieAnimation {}\n}\n' >"$program/Main.qml"
     for flags in "${program_flags[@]}"; do
       read -ra each <<<"$flags"
-      # As lay_out adds them: every module library to a program on the shared runtime,
-      # and STATIC_PROFILE to a static one whose flags name no profile.
+      # As lay_out adds them: every module library and picture format to a program on the
+      # shared runtime, and STATIC_PROFILE to a static one whose flags name no profile.
       case " $flags " in
-        *" --dylib "*) each+=(--with lottie) ;;
+        *" --dylib "*) each+=(--with "$modules,$pictures") ;;
         *" --profile "* | *" --profile="*) ;;
         *) each+=(--profile dev) ;;
       esac
