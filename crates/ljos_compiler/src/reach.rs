@@ -22,9 +22,9 @@ use ljos_ir::{
 use ljos_syntax::JsText as _;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    Argument, BindingProperty, CallExpression, ComputedMemberExpression, Expression,
-    IdentifierReference, NewExpression, Program, Statement, StaticMemberExpression, StringLiteral,
-    TaggedTemplateExpression, TemplateLiteral,
+    Argument, ArrowFunctionBody, BindingProperty, CallExpression, ComputedMemberExpression,
+    Expression, IdentifierReference, NewExpression, Program, Statement, StaticMemberExpression,
+    StringLiteral, TaggedTemplateExpression, TemplateLiteral,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
@@ -2388,9 +2388,8 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             .source
             .and_then(|source| source.get(binding.span.start as usize..binding.span.end as usize));
         let Some(scanned) = text.and_then(|text| scan(text, &namespaces)) else {
-            // DECISION: a script the pass cannot read (one with `match`,
-            // which only the compiler lowers) may read anything of what
-            // it imports, and its value may be anything.
+            // DECISION: a script the pass cannot read may read anything of
+            // what it imports, and its value may be anything.
             for script in namespaces.values() {
                 w.read(script, "*");
             }
@@ -2416,6 +2415,12 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                 for quote in &quotes {
                     w.name(quote);
                     w.text(quote);
+                }
+                for made in made_from_quotes(text, &quotes) {
+                    if let Some(found) = self.oracle.module_type(&made.module, &made.name) {
+                        w.made(&here.name, binding.span, &made.module, &made.name);
+                        self.native(&made.module, found, w);
+                    }
                 }
                 if let Some(window) = window
                     && quotes.iter().any(|quote| is_see_through(quote))
@@ -4106,6 +4111,10 @@ fn written_format(expression: &Expression<'_>) -> Option<bool> {
         Expression::TSAsExpression(inner) => written_format(&inner.expression),
         Expression::TSSatisfiesExpression(inner) => written_format(&inner.expression),
         Expression::TSNonNullExpression(inner) => written_format(&inner.expression),
+        Expression::CallExpression(call) => arms(call)?
+            .into_iter()
+            .map(written_format)
+            .reduce(markdown_either)?,
         _ => None,
     }
 }
@@ -4385,7 +4394,65 @@ fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
         {
             evaluate_at(&member.object, depth + 1)
         }
+        Expression::CallExpression(call) => match arms(call) {
+            Some(arms) => arms
+                .into_iter()
+                .map(|arm| evaluate_at(arm, depth + 1))
+                .reduce(either)
+                .unwrap_or_else(anything),
+            None => anything(),
+        },
         _ => anything(),
+    }
+}
+
+/// The values a function called where it is written returns, one for each
+/// `return`: what a `match` is once it is written away. None of any other
+/// call.
+fn arms<'b, 'a>(call: &'b CallExpression<'a>) -> Option<Vec<&'b Expression<'a>>> {
+    let Expression::ArrowFunctionExpression(arrow) = call.callee.without_parentheses() else {
+        return None;
+    };
+    if arrow.r#async || !call.arguments.is_empty() {
+        return None;
+    }
+    let ArrowFunctionBody::FunctionBody(body) = &arrow.body else {
+        return None;
+    };
+    let mut out = Vec::new();
+    for statement in &body.statements {
+        returns(statement, &mut out)?;
+    }
+    Some(out)
+}
+
+/// Adds what `statement` may return to `out`. None where it is of a kind a
+/// `match` is not written as, which may return more.
+fn returns<'b, 'a>(statement: &'b Statement<'a>, out: &mut Vec<&'b Expression<'a>>) -> Option<()> {
+    match statement {
+        Statement::ReturnStatement(statement) => {
+            let value = statement.argument.as_ref()?;
+            // It throws, and returns nothing.
+            let throws = matches!(value, Expression::CallExpression(call)
+                if matches!(&call.callee, Expression::Identifier(callee) if callee.name == "$nomatch"));
+            if !throws {
+                out.push(value);
+            }
+            Some(())
+        }
+        Statement::IfStatement(statement) => {
+            returns(&statement.consequent, out)?;
+            statement
+                .alternate
+                .as_ref()
+                .map_or(Some(()), |alternate| returns(alternate, out))
+        }
+        Statement::BlockStatement(block) => block
+            .body
+            .iter()
+            .try_for_each(|statement| returns(statement, out)),
+        Statement::VariableDeclaration(_) | Statement::ExpressionStatement(_) => Some(()),
+        _ => None,
     }
 }
 
@@ -4537,62 +4604,84 @@ struct Scanned {
 }
 
 /// Reads a binding's text as the compiler wraps it: an expression, else
-/// a block of statements. None where it parses as neither.
+/// a block of statements. One with `match`, `is` or `|>` is read with them
+/// written away, as the compiler reads it. None where it parses as neither.
 fn scan(text: &str, namespaces: &HashMap<&str, &str>) -> Option<Scanned> {
-    for expression in [true, false] {
-        let (prefix, suffix) = if expression {
-            ("function $h() { return (", "\n); }")
-        } else {
-            ("function $h() {\n", "\n}")
-        };
+    let wrappers = [
+        ("function $h() { return (", "\n); }", true),
+        ("function $h() {\n", "\n}", false),
+    ];
+    let plain = wrappers.iter().find_map(|&(prefix, suffix, expression)| {
         let wrapped = format!("{prefix}{text}{suffix}");
-        let allocator = Allocator::default();
-        // A piece of a QML document, where a string literal may go on
-        // over the end of a line.
-        let parsed = Parser::new(&allocator, &wrapped, SourceType::ts()).parse_qml_script();
-        if !parsed.diagnostics.is_empty() {
-            continue;
-        }
-        let mut scanner = Scanner {
-            namespaces,
-            shift: prefix.len() as u32,
-            calls: Vec::new(),
-            strings: Vec::new(),
-            reads: Vec::new(),
-            network: false,
-            texts: Vec::new(),
-            collates: false,
-            translates: false,
-            computes_translation: false,
-            glyphs: Vec::new(),
-            pictures: Vec::new(),
-            by_key: false,
-            see_through: false,
-        };
-        scanner.visit_program(&parsed.program);
-        let result = if expression {
-            returned(&parsed.program)
-        } else {
-            None
-        };
-        return Some(Scanned {
-            calls: scanner.calls,
-            strings: scanner.strings,
-            reads: scanner.reads,
-            value: result.map(evaluate),
-            network: scanner.network,
-            format: result.and_then(written_format),
-            texts: scanner.texts,
-            collates: scanner.collates,
-            translates: scanner.translates,
-            computes_translation: scanner.computes_translation,
-            glyphs: scanner.glyphs,
-            pictures: scanner.pictures,
-            by_key: scanner.by_key,
-            see_through: scanner.see_through,
-        });
+        scan_wrapped(&wrapped, prefix.len() as u32, expression, None, namespaces)
+    });
+    plain.or_else(|| {
+        wrappers.iter().find_map(|&(prefix, suffix, expression)| {
+            let sugared = ljos_syntax::desugar(&format!("{prefix}{text}{suffix}"));
+            if sugared.uses.is_empty() || !sugared.diagnostics.is_empty() {
+                return None;
+            }
+            let (shift, map) = (prefix.len() as u32, Some(&sugared.map));
+            scan_wrapped(&sugared.text, shift, expression, map, namespaces)
+        })
+    })
+}
+
+/// [`scan`] of a binding in its wrapper, which starts `shift` bytes before
+/// it. `map` leads back from a text whose sugar is written away.
+fn scan_wrapped(
+    wrapped: &str,
+    shift: u32,
+    expression: bool,
+    map: Option<&ljos_syntax::SpanMap>,
+    namespaces: &HashMap<&str, &str>,
+) -> Option<Scanned> {
+    let allocator = Allocator::default();
+    // A piece of a QML document, where a string literal may go on over the
+    // end of a line.
+    let parsed = Parser::new(&allocator, wrapped, SourceType::ts()).parse_qml_script();
+    if !parsed.diagnostics.is_empty() {
+        return None;
     }
-    None
+    let mut scanner = Scanner {
+        namespaces,
+        shift,
+        map,
+        calls: Vec::new(),
+        strings: Vec::new(),
+        reads: Vec::new(),
+        network: false,
+        texts: Vec::new(),
+        collates: false,
+        translates: false,
+        computes_translation: false,
+        glyphs: Vec::new(),
+        pictures: Vec::new(),
+        by_key: false,
+        see_through: false,
+    };
+    scanner.visit_program(&parsed.program);
+    let result = if expression {
+        returned(&parsed.program)
+    } else {
+        None
+    };
+    Some(Scanned {
+        calls: scanner.calls,
+        strings: scanner.strings,
+        reads: scanner.reads,
+        value: result.map(evaluate),
+        network: scanner.network,
+        format: result.and_then(written_format),
+        texts: scanner.texts,
+        collates: scanner.collates,
+        translates: scanner.translates,
+        computes_translation: scanner.computes_translation,
+        glyphs: scanner.glyphs,
+        pictures: scanner.pictures,
+        by_key: scanner.by_key,
+        see_through: scanner.see_through,
+    })
 }
 
 /// Whether `script` is one a `qmldir` lists that is read through the import
@@ -4622,6 +4711,8 @@ struct Scanner<'n> {
     namespaces: &'n HashMap<&'n str, &'n str>,
     /// The wrapper's length: a span less it is into the binding's text.
     shift: u32,
+    /// Where the text read comes from, when it is not the binding's own.
+    map: Option<&'n ljos_syntax::SpanMap>,
     calls: Vec<Call>,
     strings: Vec<String>,
     reads: Vec<(String, Option<String>)>,
@@ -4638,6 +4729,13 @@ struct Scanner<'n> {
 }
 
 impl Scanner<'_> {
+    /// Where what starts at `start` of the text read is in the binding's.
+    fn at(&self, start: u32) -> u32 {
+        self.map
+            .map_or(start, |map| map.start(start))
+            .saturating_sub(self.shift)
+    }
+
     /// Notes `object.name`, or `object["name"]`, as a read of one of the
     /// names the text was given, if `object` is one. `S.Prices` alone, one
     /// of those names itself, is a read of all there is behind it.
@@ -4684,7 +4782,7 @@ impl Scanner<'_> {
         if method == Some(PICTURE_LOADER)
             && let Some(first) = call.arguments.first()
         {
-            let at = first.span().start.saturating_sub(self.shift);
+            let at = self.at(first.span().start);
             self.pictures.push((value_of(first), at));
         }
         if let Expression::Identifier(callee) = callee {
@@ -4703,7 +4801,7 @@ impl Scanner<'_> {
         let Some(first) = call.arguments.first() else {
             return;
         };
-        let at = first.span().start.saturating_sub(self.shift);
+        let at = self.at(first.span().start);
         match (object, method) {
             (Some("Qt"), COMPONENT_MAKER) => {
                 let first = value_of(first);
@@ -4838,6 +4936,10 @@ impl<'a> Visit<'a> for Scanner<'_> {
     }
 
     fn visit_string_literal(&mut self, it: &StringLiteral<'a>) {
+        // The `"string"` of a pattern's `typeof` test is not the author's.
+        if self.map.is_some_and(|map| map.is_written(it.span.start)) {
+            return;
+        }
         let text = it.value.text();
         self.network |= is_network_address(&text);
         // `text["localeCompare"](other)`: the method by its name.
@@ -5163,6 +5265,64 @@ mod tests {
         assert_eq!(format("rich ? format : Text.PlainText"), None);
         assert_eq!(format("format"), None);
         assert_eq!(format("root.format"), None);
+    }
+
+    #[test]
+    fn a_match_is_read_arm_by_arm() {
+        let scanned = |text| scan(text, &HashMap::new()).unwrap();
+        let values = |text| -> Vec<String> {
+            let value = scanned(text).value.unwrap();
+            value.iter().map(|p| joined(p).text().to_owned()).collect()
+        };
+        assert_eq!(
+            values(r#"match (kind) { when 0: "a.svg"; default: "b.png"; }"#),
+            ["a.svg", "b.png"]
+        );
+        // Without a default it throws where nothing matches.
+        assert_eq!(
+            values(r#"match (kind) { when "x": "a.svg"; when "y": "b.png"; }"#),
+            ["a.svg", "b.png"]
+        );
+        assert_eq!(
+            values(r#"kind is String ? "a.svg" : "b.png""#),
+            ["a.svg", "b.png"]
+        );
+        assert_eq!(
+            scanned("match (rich) { when true: Text.MarkdownText; default: Text.PlainText; }")
+                .format,
+            Some(true)
+        );
+        assert_eq!(
+            scanned("match (rich) { when true: Text.PlainText; default: chosen; }").format,
+            None
+        );
+        // What tests the patterns is not the program's own text.
+        let strings = scanned(r#"match (kind) { when String: "a.svg"; default: "b.svg"; }"#);
+        assert_eq!(strings.strings, ["a.svg", "b.svg"]);
+    }
+
+    #[test]
+    fn a_call_in_a_match_is_where_the_author_wrote_it() {
+        let text = r#"match (kind) { when 0: canvas.loadImage("a.svg"); default: 1; }"#;
+        let scanned = scan(text, &HashMap::new()).unwrap();
+        assert_eq!(scanned.pictures.len(), 1);
+        assert_eq!(
+            scanned.pictures[0].1 as usize,
+            text.find("\"a.svg\"").unwrap()
+        );
+    }
+
+    #[test]
+    fn a_function_called_where_it_is_written_may_return_anything_a_loop_does() {
+        let value = |text| scan(text, &HashMap::new()).unwrap().value.unwrap();
+        assert_eq!(value("(() => { return 'a.svg'; })()").len(), 1);
+        for text in [
+            "(() => { for (;;) { return name; } })()",
+            "(async () => { return 'a.svg'; })()",
+            "((name) => { return name; })('a.svg')",
+        ] {
+            assert_eq!(joined(&value(text)[0]).text(), "*", "{text}");
+        }
     }
 
     #[test]

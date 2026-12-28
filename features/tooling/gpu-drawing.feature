@@ -270,6 +270,42 @@ Feature: A program carries only what it draws with
       Then the command exits with status 1
       And the command's output mentions "--no-gpu is for Linux: a program for aarch64-linux-android is always drawn with wgpu"
 
+    Scenario: The machine cargo's settings name is the one a program is built for
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "cargo-home/config.toml":
+        """toml
+        [build]
+        target = "aarch64-linux-android"
+        """
+      And the author's environment has "CARGO_HOME" set to "{project}/cargo-home"
+      And the author's environment has no "CARGO_BUILD_TARGET"
+      When the author runs "mise-tasks/bundle . --dry --no-gpu"
+      Then the command exits with status 1
+      And the command's output mentions "--no-gpu is for Linux: a program for aarch64-linux-android is always drawn with wgpu"
+      When the author runs "mise-tasks/bundle . --dry --no-gpu --target x86_64-unknown-linux-gnu"
+      Then the command exits with status 0
+
+    Scenario: Settings that name two machines leave it to --target
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item { }
+        """
+      And the file "cargo-home/config.toml":
+        """toml
+        [build]
+        target = ["x86_64-unknown-linux-gnu", "aarch64-linux-android"]
+        """
+      And the author's environment has "CARGO_HOME" set to "{project}/cargo-home"
+      And the author's environment has no "CARGO_BUILD_TARGET"
+      When the author runs "mise-tasks/bundle . --dry --no-gpu"
+      Then the command exits with status 1
+      And the command's output mentions "name it with --target"
+
   Rule: The report of what a program reaches names what needs the GPU
 
     Scenario: A file nothing reaches needs nothing

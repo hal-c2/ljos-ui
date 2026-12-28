@@ -120,8 +120,12 @@ dir="$(physical "$dir")"
   die "$(task_name): $dir has no $root.ljos or $root.qml (name the root with --root)"
 name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
-# Cargo takes CARGO_BUILD_TARGET where no --target is given.
-built_for="${triple:-${CARGO_BUILD_TARGET:-}}"
+[ "$triple" != host-tuple ] || triple="$(host_triple)"
+built_for="$triple"
+if [ -z "$built_for" ]; then
+  built_for="$(cargo_build_target)" ||
+    die "$(task_name): which machine cargo builds for cannot be told from its settings (above): name it with --target"
+fi
 # Where the shell has a painter on EGL (ljos_shell's build.rs). Elsewhere it
 # draws with wgpu, whatever the program's features say.
 machine="${built_for:-$(uname -s)}"
@@ -210,11 +214,14 @@ else
   need_pinned_rust >&2
   ljos_pins="$(checkout_dir bundle)/ljos"
   # RUSTFLAGS given with a target are the target's, as cargo takes them, and
-  # CARGO_BUILD_TARGET would make a ljos of that machine.
+  # CARGO_BUILD_TARGET or build.target would make a ljos of that machine.
   ljos_built="$(
     cd "$ljos_root" || exit 1
     [ -z "$built_for" ] || unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
-    [ -z "${CARGO_BUILD_TARGET:-}" ] || CARGO_BUILD_TARGET="$(host_triple)"
+    if [ -n "$(cargo_build_target 2>&1)" ]; then
+      CARGO_BUILD_TARGET="$(host_triple)"
+      export CARGO_BUILD_TARGET
+    fi
     pin_programs "$ljos_pins" build --quiet -p ljos_cli --bin ljos
   )" ||
     die "$(task_name): ljos, which reads what the QML reaches, did not build"
