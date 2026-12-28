@@ -9,7 +9,15 @@ use super::reach::Report;
 /// The crate every program is built from.
 const PROGRAM: &str = "ljos_example_packed_app";
 /// The program that crate builds.
-pub const BINARY: &str = "packed-app";
+const BINARY: &str = "packed-app";
+/// The crate every program for a panel is built from, and its program.
+const PANEL_PROGRAM: &str = "ljos_example_packed_panel";
+const PANEL_BINARY: &str = "packed-panel";
+
+/// Whether cargo's target `name` is a program built here.
+pub fn is_program(name: &str) -> bool {
+    [BINARY, PANEL_BINARY].contains(&name)
+}
 
 /// A part a set carries as a library of its own, by its `--with` name
 /// (docs/research/15-runtime-modules.md §4.1): the program leaves it out
@@ -192,11 +200,23 @@ pub fn cargo_words(
     words
 }
 
-/// The variable that has a profile keep its symbols. Cargo names a
+/// The words cargo builds a panel's program with, `build` first. Its files
+/// are read where they lie in the program (`in-place`), which no other
+/// program of a workspace asks of the engine they share.
+pub fn panel_words(profile: &str, target: Option<&str>) -> Vec<String> {
+    let mut words = vec!["build", "-p", PANEL_PROGRAM, "--bin", PANEL_BINARY];
+    words.extend(["--profile", profile, "--features", "in-place"]);
+    if let Some(target) = target {
+        words.extend(["--target", target]);
+    }
+    words.into_iter().map(str::to_owned).collect()
+}
+
+/// The variable of a profile's `setting` (`STRIP`, `PANIC`). Cargo names a
 /// profile's variables in capitals, with `_` for `-`.
-pub fn strip_variable(profile: &str) -> String {
+pub fn profile_variable(profile: &str, setting: &str) -> String {
     format!(
-        "CARGO_PROFILE_{}_STRIP",
+        "CARGO_PROFILE_{}_{setting}",
         profile.replace('-', "_").to_uppercase()
     )
 }
@@ -306,6 +326,14 @@ mod tests {
     }
 
     #[test]
+    fn a_panels_program_reads_its_files_in_place() {
+        assert_eq!(
+            panel_words("small", Some("t")).join(" "),
+            "build -p ljos_example_packed_panel --bin packed-panel --profile small --features in-place --target t"
+        );
+    }
+
+    #[test]
     fn a_set_builds_its_modules_with_the_program() {
         let features = owned(&["user-qml", "dylib", "lottie"]);
         let modules = modules(&features);
@@ -319,7 +347,10 @@ mod tests {
 
     #[test]
     fn a_profiles_variable_is_in_capitals() {
-        assert_eq!(strip_variable("my-small"), "CARGO_PROFILE_MY_SMALL_STRIP");
+        assert_eq!(
+            profile_variable("my-small", "STRIP"),
+            "CARGO_PROFILE_MY_SMALL_STRIP"
+        );
     }
 
     #[test]

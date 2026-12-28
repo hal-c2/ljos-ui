@@ -5087,6 +5087,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_example_packed_panel"
+version = "0.0.0"
+dependencies = [
+ "ljos",
+ "ljos_bare_ui",
+ "ljos_engine",
+ "ljos_panel",
+]
+
+[[package]]
 name = "ljos_example_qtjennydemo"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,12 @@
+import Ljos.Ui
+
+// What the program shows when its build was given no directory of its own.
+Rectangle {
+  fill: "#101418"
+  Text {
+    anchors.centerIn: parent
+    text: "Built with no files of its own:\nljos bundle --tier panel DIR builds DIR's"
+    color: "#e6e9ec"
+    font.pixelSize: 16
+  }
+}

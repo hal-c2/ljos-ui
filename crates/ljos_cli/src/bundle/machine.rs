@@ -63,18 +63,22 @@ pub fn prepare(rust: &mut Rust<'_>, triple: &str, host: &str, work: &Path) -> an
             "no linker for {triple}: put zig on PATH, or set {linker} (or target.{triple}.linker in cargo's settings)"
         );
     }
-    if triple.contains("-linux-") {
-        let sysroot = rust
-            .settings
-            .get(&format!("PKG_CONFIG_SYSROOT_DIR_{suffix}"));
-        if !sysroot.is_some_and(|dir| Path::new(&dir).is_dir()) {
-            bail!(
-                "the text stack links fontconfig: set PKG_CONFIG_SYSROOT_DIR (and PKG_CONFIG_PATH) to a sysroot of {triple} with fontconfig's development files"
-            );
-        }
-        rust.settings
-            .set(format!("PKG_CONFIG_ALLOW_CROSS_{suffix}"), "1");
+    Ok(())
+}
+
+/// The sysroot the text stack of a program with a window is linked from.
+pub fn need_sysroot(settings: &mut Settings, triple: &str, host: &str) -> anyhow::Result<()> {
+    if triple == host || !triple.contains("-linux-") {
+        return Ok(());
     }
+    let suffix = suffix(triple);
+    let sysroot = settings.get(&format!("PKG_CONFIG_SYSROOT_DIR_{suffix}"));
+    if !sysroot.is_some_and(|dir| Path::new(&dir).is_dir()) {
+        bail!(
+            "the text stack links fontconfig: set PKG_CONFIG_SYSROOT_DIR (and PKG_CONFIG_PATH) to a sysroot of {triple} with fontconfig's development files"
+        );
+    }
+    settings.set(format!("PKG_CONFIG_ALLOW_CROSS_{suffix}"), "1");
     Ok(())
 }
 

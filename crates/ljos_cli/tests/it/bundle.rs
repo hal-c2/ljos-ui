@@ -20,7 +20,7 @@ esac
 {
   echo "cargo $*"
   echo "in $(pwd -P)"
-  env | grep -aE '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|CARGO_TARGET_|LJOS_APP_)' | sort
+  env | grep -aE '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|CARGO_TARGET_|CARGO_PROFILE_|LJOS_APP_)' | sort
 } >>"$BENCH/notes"
 target="${CARGO_BUILD_TARGET:-$SETTINGS_TARGET}" into='' was=''
 for word in "$@"; do
@@ -32,8 +32,10 @@ done
 [ -n "$into" ] || exit 0
 made="$into/${target:+$target/}small"
 mkdir -p "$made"
-printf built >"$made/packed-app"
-echo '{"reason":"compiler-artifact","target":{"name":"packed-app"},"executable":"'"$made/packed-app"'"}'
+program=packed-app
+case " $* " in *" ljos_example_packed_panel "*) program=packed-panel ;; esac
+printf built >"$made/$program"
+echo '{"reason":"compiler-artifact","target":{"name":"'$program'"},"executable":"'"$made/$program"'"}'
 "#;
 
 const RUSTC: &str = "#!/bin/sh\n\
@@ -413,6 +415,61 @@ fn a_report_names_the_machine_cargo_built_for() {
         assert!(report.contains(&format!("--target {triple} ")), "{report}");
         assert_eq!(report.contains(" --cross "), cross, "{report}");
     }
+}
+
+/// It links no text stack, so another machine's asks for no sysroot, and a
+/// panic of it ends in its service manager, not in tables it carries.
+#[test]
+fn a_panels_program_is_built_with_no_sysroot_and_no_unwinding() {
+    let bench = Bench::new();
+    for (words, made_for) in [(vec![], HOST), (vec!["--target", BOARD], BOARD)] {
+        let words: Vec<_> = ["--tier", "panel"].into_iter().chain(words).collect();
+        let said = passed(&bench.bundle(&words, &[]));
+        assert!(
+            said.contains(&format!("5 bytes (small profile, {made_for}")),
+            "{said}"
+        );
+        assert!(said.contains("no accessibility tree"), "{said}");
+        let program = bench.at("app/target/bundle/app");
+        assert_eq!(std::fs::read_to_string(&program).unwrap(), "built");
+        let notes = bench.notes();
+        for line in [
+            "CARGO_PROFILE_SMALL_PANIC=abort".to_owned(),
+            "LJOS_APP_ROOT=Main".to_owned(),
+            format!("LJOS_APP_DIR={}", bench.at("app").display()),
+        ] {
+            assert!(notes.lines().any(|noted| noted == line), "{line}\n{notes}");
+        }
+        assert!(notes.contains(" --bin packed-panel "), "{notes}");
+        assert!(notes.contains("\nLJOS_APP_FILES="), "{notes}");
+    }
+    // A program with a window unwinds: a handler's panic is not its end.
+    passed(&bench.bundle(&["--tier", "app"], &[]));
+    assert!(!bench.notes().contains("_PANIC="), "{}", bench.notes());
+}
+
+#[test]
+fn a_report_of_a_panels_program_strips_it_itself() {
+    let bench = Bench::new();
+    passed(&bench.bundle(&["--tier", "panel", "--report"], &[]));
+    let notes = bench.notes();
+    assert!(notes.contains("CARGO_PROFILE_SMALL_STRIP=false"), "{notes}");
+    assert!(notes.contains(" --name=app "), "{notes}");
+    let out = bench.at("app/target/bundle/app");
+    assert_eq!(std::fs::read_to_string(out).unwrap(), "stripped");
+}
+
+#[test]
+fn a_panels_program_for_no_linux_is_refused_before_any_build() {
+    let bench = Bench::new();
+    let refused = bench.bundle(
+        &["--tier", "panel"],
+        &[("CARGO_BUILD_TARGET", "aarch64-apple-darwin")],
+    );
+    let said = said(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(said.contains("aarch64-apple-darwin"), "{said}");
+    assert_eq!(bench.notes(), "");
 }
 
 #[test]

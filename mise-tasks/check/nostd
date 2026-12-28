@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-#MISE description="The crates a device without an operating system runs (ljos_ir, ljos_reactive, ljos_runtime, ljos_i18n, ljos_engine, ljos_render, ljos_glyphs, the bare-metal host ljos_bare and its items ljos_bare_ui) build with no standard library, for riscv32imac-unknown-none-elf, and pass clippy there"
+#MISE description="The crates a device without an operating system runs (ljos_ir, ljos_reactive, ljos_runtime, ljos_i18n, ljos_engine, ljos_render, ljos_glyphs, the bare-metal host ljos_bare and its items ljos_bare_ui) build with no standard library, for riscv32imac-unknown-none-elf, and pass clippy there; and the program `ljos bundle --tier panel` builds from them passes clippy here"
 #MISE dir="{{config_root}}"
 set -euo pipefail
 # shellcheck source-path=SCRIPTDIR source=../_lib/env.sh
@@ -17,3 +17,6 @@ need_rust_target "$target"
 crates=(-p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_glyphs -p ljos_bare -p ljos_bare_ui)
 cargo build "${crates[@]}" --no-default-features --target "$target"
 cargo clippy "${crates[@]}" --no-default-features --target "$target" -- -D warnings
+# The same crates on Linux, their files read in place: a feature no build of
+# the whole workspace asks for, so nothing else lints this program.
+cargo clippy -p ljos_example_packed_panel --features in-place -- -D warnings

@@ -247,7 +247,8 @@ fn words_for(tree: Option<&Tree>, words: &[String]) -> Vec<String> {
 
 /// The program, where `message` is cargo saying it has built it.
 fn program_of(message: &serde_json::Value) -> Option<PathBuf> {
-    (message["reason"] == "compiler-artifact" && message["target"]["name"] == plan::BINARY)
+    let name = message["target"]["name"].as_str();
+    (message["reason"] == "compiler-artifact" && name.is_some_and(plan::is_program))
         .then(|| message["executable"].as_str().map(PathBuf::from))
         .flatten()
 }
@@ -290,10 +291,9 @@ mod tests {
                 "executable": executable,
             })
         };
-        assert_eq!(
-            program_of(&message("packed-app", "/p".into())),
-            Some("/p".into())
-        );
+        for name in ["packed-app", "packed-panel"] {
+            assert_eq!(program_of(&message(name, "/p".into())), Some("/p".into()));
+        }
         assert_eq!(program_of(&message("build-script", "/p".into())), None);
         assert_eq!(
             program_of(&message("packed-app", serde_json::Value::Null)),

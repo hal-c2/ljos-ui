@@ -104,6 +104,7 @@ It says which modules and dependencies the program reaches, and which place need
 - `--no-title-bar`: Leave out the title bar the program draws itself where the Wayland compositor draws none, as GNOME's does not (Linux). A window has a plain frame there, which moves, resizes and closes it and shows no title.
 - `--shake <types|modules|none>`: How much of the toolkit is kept: the parts that register the types reached (the default), every type of each module reached, or everything.
 - `--target <TRIPLE>`: Build for another machine, such as `aarch64-unknown-linux-gnu`. Needs Rust's standard library for it, a linker (the one cargo's settings name for it, or `zig` on `PATH`) and, on Linux, a sysroot with fontconfig (`PKG_CONFIG_SYSROOT_DIR`). Without it the program is for the machine cargo builds for: `CARGO_BUILD_TARGET`, or `build.target` in its settings, or this one.
+- `--tier <TIER>`: What the program is built on, in place of `tier` under `[package.metadata.ljos]` in the directory's `Cargo.toml`: `app` (the default) or `panel`. See [A screen with no window system](#a-screen-with-no-window-system).
 - `--dylib`: Lay out a program and the shared runtime it loads, so that several programs share one toolkit. Linux only.
 - `--profile <NAME>`: Cargo's profile (default: `small`, for size; `release` builds quicker and larger).
 - `--update-for <PROGRAM>`: Make an update of the directory's QML for an installed program instead of a program. Exits with `2` when the program would refuse it. See [Production bundles](./hot-reload.md#production-bundles).
@@ -115,6 +116,22 @@ It says which modules and dependencies the program reaches, and which place need
 ljos bundle --report .
 ./target/bundle/my-app
 ```
+
+### A screen with no window system
+
+```sh
+ljos run --tier panel Main.ljos
+ljos bundle --tier panel --target aarch64-unknown-linux-musl .
+```
+
+A program of the `panel` tier has the whole screen of a Linux machine that runs no desktop: it draws to DRM, or to a framebuffer where there is no DRM, and hears touch screens, keys and knobs. It carries its files compiled to Rust, with no JavaScript engine and no window. The first command shows it in a window on your own machine; the second builds the program, and `--target` needs no sysroot for it.
+
+- It takes what a microcontroller takes: `Ljos.Ui`, and files that need no JavaScript engine. A line it cannot carry is refused by its place before anything is built.
+- Its text is drawn from glyphs baked into it, of the styles and characters its files name. A font computed while the program runs (`font.pixelSize: base * 2`) is not among them, and the build stops there. For that, build with `ljos::build::Device` in a build script of your own and name the font with `Device::with_style`; `examples/smartwatch` in the repository does.
+- It publishes no accessibility tree, so a screen reader finds nothing in it.
+- A panic aborts it, which its service manager sees as a failure: have it start the program again.
+- The user it runs as needs to read and write the screen's device and read `/dev/input`; on most systems those are the groups `video` and `input`.
+- The options about windows, the JavaScript engine and the toolkit's parts are refused by name.
 
 ## `ljos check`
 
