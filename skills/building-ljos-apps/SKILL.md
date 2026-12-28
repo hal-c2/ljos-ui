@@ -46,7 +46,7 @@ It pays when several programs ship together. One program alone is larger on the 
 
 Depend on `ljos_dylib` from the same place as `ljos`: the same git URL and `rev`, or a path into the same checkout. From two places, cargo sees two `ljos` packages, and the program links one of them twice.
 
-Make it an optional dependency behind a `dylib` feature, so the static build stays the default. Give it the same features as `ljos`: its features are the facade's, by the same names (`shell`, `gl`, `wgpu`, `standard`, `collation`, `woff`, `monospace`, `media`, `media-audio`, `media-camera`, `webengine`, `webrtc`, `pdf`, `quick3d`, `gltf`, `user-qml`, `dev`, `mcp`, `styles`, `styles-material`, `styles-macos`, `styles-ios`, `styles-windows`, `styles-fluentwinui3`). Its defaults are `shell`, `standard`, `js`, `gl` and `wgpu`, while `ljos`'s defaults also have media, collation, WOFF and the monospace face, so turn the defaults off on both and list what the program uses. List `standard` with `shell`: it registers the standard modules (QtQml, QtQuick, QtQuick.Controls), and without it the program stops at its first `import QtQuick` with "module is not installed". List `gl` too: on Linux it draws the windows, and without it (or `wgpu`) the processor does. `wgpu` adds about 2 MB and draws where GL doesn't start; `quick3d` brings it. A feature of your own that turns on a part of `ljos` also turns it on in the runtime, with `?` so that it does not pull the runtime into a static build:
+Make it an optional dependency behind a `dylib` feature, so the static build stays the default. Give it the same features as `ljos`: its features are the facade's, by the same names (`shell`, `gl`, `wgpu`, `x11`, `title-bar`, `standard`, `collation`, `woff`, `monospace`, `media`, `media-audio`, `media-camera`, `webengine`, `webrtc`, `pdf`, `quick3d`, `gltf`, `user-qml`, `dev`, `mcp`, `styles`, `styles-material`, `styles-macos`, `styles-ios`, `styles-windows`, `styles-fluentwinui3`). Its defaults are `shell`, `standard`, `js`, `gl`, `wgpu`, `x11` and `title-bar`, while `ljos`'s defaults also have media, collation, WOFF and the monospace face, so turn the defaults off on both and list what the program uses. List `standard` with `shell`: it registers the standard modules (QtQml, QtQuick, QtQuick.Controls), and without it the program stops at its first `import QtQuick` with "module is not installed". List `gl` too: on Linux it draws the windows, and without it (or `wgpu`) the processor does. `wgpu` adds about 2 MB and draws where GL doesn't start; `quick3d` brings it. List `x11` and `title-bar` as well: without them the program starts on Wayland desktops alone, and its windows show no title where the compositor draws no title bar. A feature of your own that turns on a part of `ljos` also turns it on in the runtime, with `?` so that it does not pull the runtime into a static build:
 
 ```toml
 [features]
@@ -54,8 +54,8 @@ dylib = ["dep:ljos_dylib"]
 media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
 
 [dependencies]
-ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["shell", "gl", "standard"] }
-ljos_dylib = { git = "https://github.com/olafura/ljos-ui", rev = "…", optional = true, default-features = false, features = ["shell", "gl", "standard"] }
+ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
+ljos_dylib = { git = "https://github.com/olafura/ljos-ui", rev = "…", optional = true, default-features = false, features = ["shell", "gl", "x11", "title-bar", "standard"] }
 
 [build-dependencies]
 ljos = { git = "https://github.com/olafura/ljos-ui", rev = "…", default-features = false, features = ["build"] }

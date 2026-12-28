@@ -1,5 +1,6 @@
 //! Whether the compositor draws the blur a window asks for (#985), on
-//! Wayland and X11, and when that changes.
+//! Wayland and (with the feature `x11`) X11, and when that changes. On
+//! Wayland also whether it draws windows' frames.
 //!
 //! The blur is KDE's, as `set_backdrop` asks for it: on Wayland the
 //! `org_kde_kwin_blur_manager` global (wayland.app/protocols/kde-blur),
@@ -40,7 +41,12 @@ use std::thread::JoinHandle;
 /// The Wayland global of KDE's blur, which winit's `set_blur` binds.
 const BLUR_GLOBAL: &str = "org_kde_kwin_blur_manager";
 
+/// The Wayland global of a compositor that draws windows' frames, which
+/// winit asks for them (wayland.app/protocols/xdg-decoration-unstable-v1).
+const FRAMES_GLOBAL: &str = "zxdg_decoration_manager_v1";
+
 /// The X11 window property of KDE's blur, which `kde_blur::set` sets.
+#[cfg(feature = "x11")]
 const BLUR_ATOM: &[u8] = b"_KDE_NET_WM_BLUR_BEHIND_REGION";
 
 /// Wakes the loop: the answer changed.
@@ -51,6 +57,8 @@ pub(crate) type Wake = Box<dyn Fn() + Send + 'static>;
 #[derive(Default)]
 pub(crate) struct Backdrops {
     drawn: Arc<AtomicBool>,
+    /// The compositor was asked and draws no frames.
+    no_frames: bool,
     /// Held for its drop, which ends the thread.
     _watch: Option<Watch>,
 }
@@ -92,15 +100,28 @@ impl Backdrops {
     /// its changes, each of which `wake` is called for.
     pub(crate) fn watch(wayland: bool, wake: Wake) -> Self {
         let drawn = Arc::new(AtomicBool::new(false));
-        let watch = if wayland {
-            wayland::watch(&drawn, wake)
+        let (watch, frames) = if wayland {
+            wayland::watch(&drawn, wake).unzip()
         } else {
-            x11::watch(&drawn, wake)
+            #[cfg(feature = "x11")]
+            {
+                (x11::watch(&drawn, wake), None)
+            }
+            #[cfg(not(feature = "x11"))]
+            (None, None)
         };
         Self {
             drawn,
+            no_frames: frames == Some(false),
             _watch: watch,
         }
+    }
+
+    /// The compositor leaves windows' frames to the application. False
+    /// where it was not to be asked, and on X11, whose window managers
+    /// draw them.
+    pub(crate) fn leaves_frames(&self) -> bool {
+        self.no_frames
     }
 
     /// The blur is drawn; nothing here draws glass.
@@ -132,10 +153,12 @@ mod wayland {
 
     use super::*;
 
-    /// The names of the blur globals the registry has now.
+    /// The names of the blur globals the registry has now, and whether
+    /// one of the frames' was ever there.
     #[derive(Default)]
     pub(super) struct Globals {
         blur: BTreeSet<u32>,
+        frames: bool,
     }
 
     impl Globals {
@@ -144,6 +167,7 @@ mod wayland {
             if interface == BLUR_GLOBAL {
                 self.blur.insert(name);
             }
+            self.frames |= interface == FRAMES_GLOBAL;
         }
 
         /// The registry took a global away, which it names only by number.
@@ -153,6 +177,10 @@ mod wayland {
 
         pub(super) fn has_blur(&self) -> bool {
             !self.blur.is_empty()
+        }
+
+        pub(super) fn has_frames(&self) -> bool {
+            self.frames
         }
     }
 
@@ -175,13 +203,15 @@ mod wayland {
         }
     }
 
-    pub(super) fn watch(drawn: &Arc<AtomicBool>, wake: Wake) -> Option<Watch> {
+    /// The watch, and whether the compositor draws windows' frames.
+    pub(super) fn watch(drawn: &Arc<AtomicBool>, wake: Wake) -> Option<(Watch, bool)> {
         let conn = Connection::connect_to_env().ok()?;
         let mut queue = conn.new_event_queue();
         let _registry = conn.display().get_registry(&queue.handle(), ());
         let mut globals = Globals::default();
         queue.roundtrip(&mut globals).ok()?;
         drawn.store(globals.has_blur(), Ordering::Release);
+        let frames = globals.has_frames();
         let socket = conn.backend().poll_fd().as_raw_fd();
         let shared = Arc::clone(drawn);
         let thread = spawn(move || {
@@ -190,14 +220,16 @@ mod wayland {
                 tell(&shared, globals.has_blur(), &wake);
             }
         })?;
-        Some(Watch {
+        let watch = Watch {
             socket,
             thread: Some(thread),
             _keep: Box::new(conn),
-        })
+        };
+        Some((watch, frames))
     }
 }
 
+#[cfg(feature = "x11")]
 mod x11 {
     use x11rb::connection::Connection as _;
     use x11rb::protocol::Event;
@@ -326,6 +358,7 @@ mod x11 {
 
 /// The X server's compositing manager announces KDE's blur: the root
 /// window has a property of its name, or `_NET_SUPPORTED` names it.
+#[cfg(feature = "x11")]
 fn announced(blur: u32, root_props: &[u32], supported: &[u32]) -> bool {
     root_props.contains(&blur) || supported.contains(&blur)
 }
@@ -334,6 +367,7 @@ fn announced(blur: u32, root_props: &[u32], supported: &[u32]) -> bool {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "x11")]
     #[test]
     fn the_blur_is_announced_by_a_root_property_or_net_supported() {
         assert!(announced(7, &[1, 7], &[]));
@@ -356,6 +390,15 @@ mod tests {
     }
 
     #[test]
+    fn a_compositor_draws_frames_when_its_registry_says_so() {
+        let mut globals = wayland::Globals::default();
+        globals.added(1, "xdg_wm_base");
+        assert!(!globals.has_frames());
+        globals.added(2, FRAMES_GLOBAL);
+        assert!(globals.has_frames());
+    }
+
+    #[test]
     fn the_loop_is_woken_only_when_the_answer_changes() {
         let wakes = Arc::new(std::sync::atomic::AtomicU32::new(0));
         let counted = Arc::clone(&wakes);
@@ -373,5 +416,6 @@ mod tests {
     #[test]
     fn without_a_compositor_nothing_is_drawn() {
         assert_eq!(Backdrops::default().support(), (false, false));
+        assert!(!Backdrops::default().leaves_frames());
     }
 }

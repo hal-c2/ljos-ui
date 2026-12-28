@@ -115,7 +115,7 @@ ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 x11rb.workspace = true
 
 [features]
-default = ["shell", "standard", "shader-compile", "media", "media-audio", "media-camera", "collation", "woff", "monospace", "js", "gl", "wgpu"]
+default = ["shell", "standard", "shader-compile", "media", "media-audio", "media-camera", "collation", "woff", "monospace", "js", "gl", "wgpu", "x11", "title-bar"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
 js = ["ljos_controls/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_shell?/js", "ljos_styles/js"]
@@ -136,6 +136,19 @@ gl = ["ljos_shell?/gl"]
 # it the processor does, and a log line says so. `quick3d` brings it, as
 # 3D views are drawn by wgpu.
 wgpu = ["ljos_shell?/wgpu"]
+# What `shell` opens the windows of a Linux program with, beside Wayland,
+# which every build has; nothing on other systems. Both are on by default,
+# as no build knows which desktop its program is started on, and a program
+# that sets `default-features = false` names those it wants.
+#
+# `x11`: X11, for a desktop without a Wayland compositor. Without it a
+# program started where there is X11 alone ends, and says why.
+x11 = ["ljos_shell?/x11"]
+# `title-bar`: a title bar drawn by the program where the Wayland
+# compositor draws none (GNOME's). Without it a window has a plain frame
+# there, which moves, resizes and closes it and shows no title, and a log
+# line says so.
+title-bar = ["ljos_shell?/title-bar"]
 # With `shell`: the standard modules (QtQml, QtQuick, QtQuick.Controls and
 # its styles) registered on the Engine the shell makes. On by default. A
 # program built shaken (`ljos::build`, docs/research/14-tree-shaking.md)

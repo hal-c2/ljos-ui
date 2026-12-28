@@ -256,13 +256,13 @@ With `user-qml`, the build keeps the text of each file it compiles in the pack, 
 
 ```toml
 [dependencies]
-ljos = { version = "…", default-features = false, features = ["shell", "gl", "wgpu", "user-qml"] }
+ljos = { version = "…", default-features = false, features = ["shell", "gl", "wgpu", "x11", "title-bar", "user-qml"] }
 
 [build-dependencies]
 ljos = { version = "…", default-features = false, features = ["build", "user-qml"] }
 ```
 
-`gl` and `wgpu` are what draws the windows on Linux: GL, and wgpu where GL doesn't start. Your users' files may hold a `ShaderEffect`, which the processor doesn't draw, so an app they change keeps both. macOS and Windows draw with wgpu whatever you list.
+`gl` and `wgpu` are what draws the windows on Linux: GL, and wgpu where GL doesn't start. Your users' files may hold a `ShaderEffect`, which the processor doesn't draw, so an app they change keeps both. `x11` and `title-bar` are what they open with: X11 as well as Wayland, and a title bar where the Wayland compositor draws none. macOS and Windows draw with wgpu whatever you list, and have a title bar of their own.
 
 ```rust
 // build.rs

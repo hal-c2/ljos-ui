@@ -21,7 +21,7 @@ ljos_render = { path = "../ljos_render", features = ["b0", "threads"] }
 ljos_engine = { path = "../ljos_engine", default-features = false, features = ["std"] }
 ljos_quick = { path = "../ljos_quick", default-features = false }
 ljos_runtime = { path = "../ljos_runtime" }
-ljos_host = { path = "../ljos_host" }
+ljos_host = { path = "../ljos_host", default-features = false, features = ["winit"] }
 # Only with `media` (on by default): QtMultimedia, registered beside the
 # standard modules.
 ljos_media = { path = "../ljos_media", optional = true, default-features = false, features = ["decode"] }
@@ -41,11 +41,11 @@ egui.workspace = true
 # Not its clipboard: the platform's is the system's (see desktop.rs). Not
 # its AccessKit adapter either: egui-winit's is the published one, and the
 # shell holds the fork (vendor/ACCESSKIT.md) itself.
-egui-winit = { version = "0.37.0", default-features = false, features = ["links", "wayland", "x11"] }
+egui-winit = { version = "0.37.0", default-features = false, features = ["links", "wayland"] }
 accesskit_winit.workspace = true
 # A window drawn on the processor shares its pixels with the window system
 # (src/cpu.rs); the system's libraries are loaded when one is.
-softbuffer = { workspace = true, features = ["wayland", "wayland-dlopen", "x11", "x11-dlopen"] }
+softbuffer = { workspace = true, features = ["wayland", "wayland-dlopen"] }
 thiserror = { workspace = true, features = ["std"] }
 # Only with `eframe`: for a host that has an eframe application of its own
 # and shows a `ShellApp` in it.
@@ -137,15 +137,15 @@ egui_glow = { workspace = true, optional = true }
 glow = { workspace = true, optional = true }
 glutin = { workspace = true, optional = true }
 # The painter there only where `wgpu` asks for it.
-egui-wgpu = { version = "0.37.0", optional = true, features = ["winit", "wayland", "x11"] }
+egui-wgpu = { version = "0.37.0", optional = true, features = ["winit", "wayland"] }
 pollster = { version = "1.0.1", optional = true }
 # Drags from other applications on Wayland (src/wayland_drag.rs), on the
 # connection winit opened: libwayland's, as winit's is.
 wayland-client = { workspace = true, features = ["system"] }
 libc.workspace = true
-# Drags from other applications on X11 (src/x11_drag.rs): winit's XDND
-# takes files only and keeps the position to itself.
-x11rb.workspace = true
+# Only with `x11`: drags from other applications there (src/x11_drag.rs),
+# as winit's XDND takes files only and keeps the position to itself.
+x11rb = { workspace = true, optional = true }
 # QtQuick3D on the GL painter (src/gl_scene3d.rs): wgpu's GL backend on the
 # painter's own context, so a window with a 3D view still has one driver.
 wgpu = { workspace = true, optional = true, features = ["gles"] }
@@ -198,7 +198,7 @@ libc.workspace = true
 naga = { workspace = true, optional = true, features = ["wgsl-in", "glsl-out"] }
 
 [features]
-default = ["standard", "network", "regex", "markdown", "svg", "jpeg", "webp", "gif", "tiff", "worker", "shader-compile", "media", "media-audio", "media-camera", "js", "gl", "wgpu"]
+default = ["standard", "network", "regex", "markdown", "svg", "jpeg", "webp", "gif", "tiff", "worker", "shader-compile", "media", "media-audio", "media-camera", "js", "gl", "wgpu", "x11", "title-bar"]
 # What draws beside the processor, which every build has (src/cpu.rs).
 #
 # `gl`: GL through EGL. Nothing where the platform has none (macOS, iOS,
@@ -210,6 +210,20 @@ gl = ["dep:egui_glow", "dep:glow", "dep:glutin", "dep:naga"]
 # drawn on the processor, which draws all but a ShaderEffect's program and
 # 3D views, and a log line says so.
 wgpu = ["dep:egui-wgpu", "dep:pollster", "ljos_egui/wgpu"]
+# What the windows of a Linux program open with, beside Wayland, which
+# every build has. Nothing elsewhere. Which desktop a program is started
+# on is not known when it is built, so both are on by default and nothing
+# a program's QML says turns them off.
+#
+# `x11`: X11, for a desktop without a Wayland compositor and for
+# `ShellConfig::prefer_x11`. Without it a program started where there is
+# X11 alone says so and ends.
+x11 = ["ljos_host/x11", "egui-winit/x11", "softbuffer/x11", "softbuffer/x11-dlopen", "glutin?/x11", "egui-wgpu?/x11", "dep:x11rb"]
+# `title-bar`: a title bar with the window's title, drawn by the program
+# where the Wayland compositor draws none (GNOME's). Without it a window
+# has a plain frame there, which moves, resizes and closes it and shows
+# no title, and a log line says so.
+title-bar = ["ljos_host/title-bar"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
 js = ["ljos_controls/js", "ljos_egui/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_styles/js"]

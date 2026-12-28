@@ -1,7 +1,8 @@
 # 17. Size tiers: one app, from a microcontroller to everything
 
 Design note, 2026-12-26, read at main `5835c7ff9`. The sizes were measured again the same day
-at main `dc3b40ccd` (step G1, #1998). What is built since says **Done** in section 9 (section 2.2 is step G8, #2005).
+at main `dc3b40ccd` (step G1, #1998). What is built since says **Done** in section 9 (section 2.2 is step G8,
+#2005; the title bar and X11 in section 3 are step G11, #2008).
 The steps are issues, in order, in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`; a rule
 that is not built yet is `@backlog`.
 
@@ -20,7 +21,7 @@ what keeps it from existing, and how an author picks a point without knowing any
 | `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,110,325 B (smartwatch, board image), measured | smaller with less app |
 | `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | does not exist | about 5 MB, estimated |
 | `compact` | a desktop window | R, on the processor | the small set, and text input, lists and focus | none | static | does not exist | 10–12 MB, estimated |
-| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 28,943,104 B (hello), measured 2026-12-28 | about 27 MB, estimated |
+| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 28,946,048 B (hello), measured 2026-12-28 | about 27.7 MB, estimated |
 | `full` | the same, changed by the person using it | the same | everything | yes | the shared runtime and its modules | 114.96 MB, a set with the compiler, measured | the same, with 3D, media and the web engine as files of their own |
 
 - **Tree shaking is close to its end.** Leaving out what a program does not reach takes hello
@@ -114,7 +115,7 @@ Two things in hello were not expected:
   places are the toolkit's own.
 - **`tiny_skia`, 329,669 B, and `ttf_parser`, 72,735 B, draw the title bar.** In a shaken program they
   come only from `sctk-adwaita`, winit's title bar for Wayland compositors that draw none
-  (`cargo tree -i`, 2026-12-26).
+  (`cargo tree -i`, 2026-12-26). It is a feature since #2008 (section 3).
 
 ## 2. The middle
 
@@ -244,13 +245,24 @@ What it leaves, by family, and what could still go:
 | Family (hello, symbols) | Can it go? | By what | What is lost | Step |
 |---|---|---|---|---|
 | engine, Quick, controls: 8.22 MB | partly; **how much is not known** | first a report by module and by who names it. A type is registered by reach, but the scene, the layout and the input code name types themselves, which keeps them linked | nothing, if unreached | #1999 |
-| platform: 4.72 MB | little | the drawn title bar (0.40 MB) and X11 as features | without the first, no title bar on a compositor that draws none; without the second, no X11 | #2008 |
+| platform: 4.72 MB | little | the drawn title bar (0.57 MB of the file) and X11 (0.69 MB) **are features**, both on by default | without the first, a plain frame with no title on a compositor that draws none; without the second, no X11 | #2008 |
 | unwinding tables: 3.56 MB, 11.8 % of the file with their headers | in `device` and `panel` | panics that abort | a failing part takes the program down, and no `ErrorBoundary` catches it | #2012 |
-| 2D rasterizers: 1.81 MB | the title bar's part, above | R stays: grabs and processor windows draw with it | — | #2008 |
+| 2D rasterizers: 1.81 MB | the title bar's part, 0.36 MB, with `--no-title-bar` | R stays: grabs and processor windows draw with it | — | #2008 |
 | text and fonts: 2.06 MB of code, 0.83 MB of faces | Liberation Sans Bold, 414,568 B, when no reached text is bold | reach on `font.weight`, `font.bold` and rich text; any that is computed keeps the face (note 14 keeps it always, as the matcher chooses at run time) | nothing, if unreached | #2009 |
 | wgpu and naga: 2.24 MB | **gone** on Linux, unless the program needs them | section 2.2 | section 2.2 | #2005 |
 | script engine: 0.82 MB | yes | below | nothing | #2006, #2007 |
 | standard library: 0.72 MB | no | building it with the program needs a nightly compiler | — | — |
+
+**X11 and the title bar stay unless the author leaves them out.** Both are weighed in
+`docs/BENCHMARKS.md`; without either, hello is 27,683,360 B.
+
+- **DECISION: a setting and not reach.** Nothing in a program's files says which desktops its users
+  have. So `mise run bundle` keeps both parts, and `--no-x11` and `--no-title-bar` leave them out. A program
+  built without its default features names `x11` and `title-bar` itself.
+- **DECISION: the title bar is winit's, made a feature,** and Ljós draws none of its own. Without it a
+  compositor that draws no title bars shows a plain dark frame: it moves, resizes, minimizes,
+  maximizes and closes the window, and has no title.
+- **DECISION: a program without X11 says so** where there is only X11, and names the feature to add.
 
 **Accessibility stays,** in every tier with a window, and there is no setting that takes it out.
 D-Bus, AccessKit and their codecs are about 1.3 MB of hello's symbols (`zbus`, `zvariant`,
@@ -280,8 +292,9 @@ So two steps: register the generated Rust (#2006), then rewrite or lower the 20 
 The generated Rust has a weight of its own, so #2006 may cost more than the 0.82 MB it saves. It
 measures both, and if it loses, the bundle picks whichever is smaller for the program.
 
-Together #2005, #2006, #2007, #2008 and #2009 were 3.9 MB of symbols and data. #2005 is done, and hello
-is 28.9 MB. The other four are 1.7 MB: **about 27 MB for hello, estimated**. #1999 may find more, and is the only step that could find much more.
+#2005 and #2008 are done, and hello is 28.9 MB as `bundle` builds it: #2008 takes 1.26 MB only from a
+program whose author asks for it. The script engine (#2006, #2007) and the bold face (#2009) are 1.2 MB
+more: **about 27.7 MB for hello, and 26.5 MB without X11 and the title bar, estimated**. #1999 may find more, and is the only step that could find much more.
 
 ## 4. Two sets of types
 
@@ -465,7 +478,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G8 | **Done.** Linux programs without wgpu and naga | G1 | #2005 |
 | G9 | Packed programs run the Rust compiled ahead of time | G1 | #2006 |
 | G10 | The toolkit's controls need no script engine | G9 | #2007 |
-| G11 | The drawn title bar and X11 are features | G1 | #2008 |
+| G11 | **Done.** The drawn title bar and X11 are features | G1 | #2008 |
 | G12 | The bold face by reach | G1 | #2009 |
 | G13 | `ljos::build` builds a device program | — | #2010 |
 | G14 | `panel`: the device path on a Linux framebuffer | G13 | #2011 |

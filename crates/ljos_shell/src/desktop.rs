@@ -54,6 +54,11 @@ use crate::{
 /// The log category of what the shell has to say.
 const CATEGORY: &str = "ljos.shell";
 
+/// What the log says, once, where [`WinitHost::draws_plain_frames`].
+const PLAIN_FRAME: &str = "this compositor draws no title bars, and the program is built without \
+    its own: windows have a plain frame that moves, resizes and closes them and shows no title; \
+    the feature `title-bar` of the `ljos` crate adds the title bar";
+
 /// How often what the windows want is compared with what they have
 /// within one turn of the loop, when applying it changes it again (the
 /// platform's size is written to the window, which is a change).
@@ -409,6 +414,9 @@ struct Desktop<M> {
     /// A window drawn on the processor shows what only GL draws: every
     /// window goes to GL once the pass ends.
     to_gl: bool,
+    /// A window with a frame has a plain one here
+    /// ([`WinitHost::draws_plain_frames`]), which was not said yet.
+    plain_frames: bool,
     /// Why the loop ended, when it was not asked to.
     failure: Rc<RefCell<Option<ShellError>>>,
     screens: Vec<Screen>,
@@ -578,6 +586,7 @@ impl<M: Send + 'static> Desktop<M> {
             painter_choice: starting.chosen().choice,
             painter_automatic: starting.chosen().automatic,
             to_gl: false,
+            plain_frames: false,
             starting: Some(starting),
             failure,
             screens: Vec::new(),
@@ -972,6 +981,9 @@ impl<M: Send + 'static> Desktop<M> {
         let Some(window) = host.window(id).cloned() else {
             return;
         };
+        if attrs.decorations && std::mem::take(&mut self.plain_frames) {
+            engine.log(LogLevel::Warning, CATEGORY, PLAIN_FRAME);
+        }
         if let Some(drags) = self.drags.borrow().as_ref()
             && let Err(why) = drags.window_opened(&window)
         {
@@ -2514,13 +2526,12 @@ pub(crate) fn run<M: Send + 'static>(
         .system_fonts
         .then(crate::desktop_font::Reading::start);
     // The application menu on macOS is the shell's (src/appkit_menu.rs).
-    let host = WinitHost::<ShellEvent>::with_options(
-        crate::platform::prefers_x11(
-            config.prefer_x11,
-            std::env::var("LJOS_PREFER_X11").ok().as_deref(),
-        ),
-        true,
-    )?;
+    let prefers_x11 = crate::platform::prefers_x11(
+        config.prefer_x11,
+        std::env::var("LJOS_PREFER_X11").ok().as_deref(),
+    );
+    let host = WinitHost::<ShellEvent>::with_options(prefers_x11, true)?;
+    let plain_frames = host.draws_plain_frames();
     let proxy: Proxy = Arc::new(Mutex::new(host.proxy()));
     // Before the drivers start: a process that hands its links over to
     // the application's instance has nothing more to do.
@@ -2598,6 +2609,9 @@ pub(crate) fn run<M: Send + 'static>(
             if let Some(said) = chosen.not_built_said() {
                 app.engine().log(LogLevel::Warning, CATEGORY, said);
             }
+            if let Some(said) = crate::platform::x11_not_built_said(prefers_x11) {
+                app.engine().log(LogLevel::Warning, CATEGORY, said);
+            }
             crate::color_space::settle(
                 &mut config,
                 std::env::var(crate::color_space::VAR).ok().as_deref(),
@@ -2613,6 +2627,7 @@ pub(crate) fn run<M: Send + 'static>(
             // only for which display each window lands on.
             desktop.screens = screens;
             desktop.exit = exit;
+            desktop.plain_frames = plain_frames;
             #[cfg(feature = "mcp")]
             {
                 desktop.began = began;

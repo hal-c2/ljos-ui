@@ -571,6 +571,25 @@ was 1,003,224 B, the wgpu family 1,207,066 B, and the unwinding tables of both 3
 symbol left in the program that draws with GL. Leaving GL out too saves another 430,624 B: egui and
 the platform layer stay. The budgets of both programs are the sizes that draw with GL.
 
+**X11 and the title bar, 2026-12-28 (#2008).** Two parts of the window layer can be left out, and
+`bundle` keeps both unless it is told otherwise. The same command and profile, x86-64, rustc 1.98.1:
+
+| Program | Built with | Stripped | Less | gzip -9 | `.text` | `.rodata` | Unwinding tables |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `bench/hello` | both (what `bundle` builds) | 28,946,048 B | | 12,490,022 B | 18.49 MB | 4.93 MB | 3.47 MB |
+| `bench/hello` | `--no-x11` | 28,253,088 B | 692,960 B | 12,196,695 B | 17.95 MB | 4.89 MB | 3.38 MB |
+| `bench/hello` | `--no-title-bar` | 28,376,192 B | 569,856 B | 12,238,778 B | 18.01 MB | 4.88 MB | 3.44 MB |
+| `bench/hello` | neither | 27,683,360 B | 1,262,688 B | 11,945,231 B | 17.47 MB | 4.84 MB | 3.35 MB |
+| `examples/smartwatch` | both (what `bundle` builds) | 28,239,568 B | | 12,168,297 B | 17.87 MB | 5.15 MB | 3.25 MB |
+| `examples/smartwatch` | `--no-x11` | 27,546,352 B | 693,216 B | 11,872,064 B | 17.33 MB | 5.11 MB | 3.17 MB |
+| `examples/smartwatch` | `--no-title-bar` | 27,669,072 B | 570,496 B | 11,916,652 B | 17.39 MB | 5.11 MB | 3.22 MB |
+| `examples/smartwatch` | neither | 26,976,496 B | 1,263,072 B | 11,624,778 B | 16.85 MB | 5.07 MB | 3.14 MB |
+
+Of hello's symbols, X11 is 236,688 B of winit, 73,769 B of `x11_dl` and 92,242 B of the two `x11rb` crates;
+55,890 B of `x11rb` stay, because the clipboard reads X11 with it. The title bar is `tiny_skia`
+(355,545 B with its paths), `ttf_parser` (72,735 B) and `sctk_adwaita` (35,731 B), and none of
+them has a symbol left without it. Making them features cost each default program 2,944 B.
+
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"
 above builds for another machine.

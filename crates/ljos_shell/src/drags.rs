@@ -32,7 +32,12 @@ pub(crate) enum At {
     #[cfg_attr(
         not(any(
             target_os = "windows",
-            all(unix, not(target_vendor = "apple"), not(target_os = "android"))
+            all(
+                feature = "x11",
+                unix,
+                not(target_vendor = "apple"),
+                not(target_os = "android")
+            )
         )),
         allow(dead_code)
     )]

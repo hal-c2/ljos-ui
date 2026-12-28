@@ -186,7 +186,8 @@ pub struct ShellConfig {
     /// no drags from other applications. False keeps Wayland where there
     /// is one.
     /// The environment's `LJOS_PREFER_X11` (`1` or `0`) overrides it, for
-    /// the user to choose either way.
+    /// the user to choose either way. A program built without the `x11`
+    /// feature has Wayland alone, and logs that it does.
     pub prefer_x11: bool,
     /// [`run`] draws its windows on the processor, into memory it shares
     /// with the window system (`wl_shm`, X11's MIT-SHM), with no graphics

@@ -6,7 +6,8 @@
 //! `.ljsh` a build packs beside each shader is read without it. This asks
 //! cargo, as `no_mcp.rs` does. Nor does the shell of such a program, on a
 //! platform with EGL, link wgpu unless it is asked for: the shell's own
-//! shaders are in GLSL by then, so naga is gone with it.
+//! shaders are in GLSL by then, so naga is gone with it. Its X11 and the
+//! title bar it draws itself are linked by `x11` and `title-bar` alone.
 
 use std::process::Command;
 
@@ -115,6 +116,30 @@ mod painters {
         assert!(links(&crates, "vello_cpu"), "{crates:?}");
         for name in ["egui_glow", "glow", "glutin", "egui-wgpu", "wgpu", "naga"] {
             assert!(!links(&crates, name), "the processor's shell links {name}");
+        }
+    }
+
+    #[test]
+    fn a_shell_links_x11_and_the_title_bar_only_where_it_is_asked_for_them() {
+        // Each part, and a crate that nothing else brings. Not x11rb: the
+        // clipboard asks the X server too, on any desktop.
+        let parts = [("x11", "x11-dl"), ("title-bar", "sctk-adwaita")];
+        let without = linked(false, &["shell", "standard", "js", "gl"]);
+        assert!(links(&without, "wayland-client"), "{without:?}");
+        for (part, brought) in parts {
+            assert!(!links(&without, brought), "a shell links {brought} unasked");
+            let with = linked(false, &["shell", "gl", part]);
+            assert!(links(&with, brought), "`{part}` brings no {brought}");
+            for (other, theirs) in parts {
+                assert!(
+                    other == part || !links(&with, theirs),
+                    "`{part}` brings {theirs}"
+                );
+            }
+        }
+        let defaults = linked(true, &[]);
+        for (part, brought) in parts {
+            assert!(links(&defaults, brought), "the defaults leave {part} out");
         }
     }
 

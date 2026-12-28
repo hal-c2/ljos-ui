@@ -65,6 +65,7 @@ fn window_system_takes_gpu_buffers(display: &OwnedDisplayHandle) -> Option<bool>
             let interfaces = unsafe { wayland::globals(handle.display.as_ptr().cast()) }?;
             Some(wayland::takes_gpu_buffers(&interfaces))
         }
+        #[cfg(feature = "x11")]
         RawDisplayHandle::Xlib(_) | RawDisplayHandle::Xcb(_) => x11::takes_gpu_buffers(),
         _ => None,
     }
@@ -114,6 +115,7 @@ mod wayland {
     }
 }
 
+#[cfg(feature = "x11")]
 mod x11 {
     use x11rb::protocol::xproto::ConnectionExt;
 

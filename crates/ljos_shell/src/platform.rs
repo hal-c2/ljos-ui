@@ -195,7 +195,23 @@ pub(crate) fn note_no_wayland_drops(engine: &Engine) {
 /// Why files from other applications do not come on Wayland, and how to
 /// have them.
 const NO_WAYLAND_DROPS: &str = "the compositor offers no data device to take drags from; run \
-    the application on X11 or XWayland, with LJOS_PREFER_X11=1 or ShellConfig::prefer_x11";
+    the application on X11 or XWayland, with LJOS_PREFER_X11=1 or ShellConfig::prefer_x11, in \
+    a program built with the feature `x11` (on by default)";
+
+/// What the log says of X11 asked for (`prefers_x11`) in a program that
+/// has none; `None` where it has, and where there is no X11 to have.
+pub(crate) fn x11_not_built_said(preferred: bool) -> Option<&'static str> {
+    let missing = cfg!(all(
+        not(feature = "x11"),
+        unix,
+        not(target_vendor = "apple"),
+        not(target_os = "android")
+    ));
+    (preferred && missing).then_some(
+        "the application's windows were to open on X11, and it is built without X11: the \
+         feature `x11` of the `ljos` crate adds it; they open on Wayland",
+    )
+}
 
 /// Whether the shell asks for X11: the environment's `LJOS_PREFER_X11`
 /// when it says yes or no, else the application's choice.

@@ -6,6 +6,8 @@
 #USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR); only this flag sets up zig, allows pkg-config to cross and checks the sysroot: a build CARGO_BUILD_TARGET sends to another machine brings its own linker and PKG_CONFIG_ALLOW_CROSS, as with bench:size --cli"
 #USAGE flag "--3d" help="With QtQuick3D's views, which wgpu draws"
 #USAGE flag "--no-gpu" help="Leave out GL as well as wgpu: the processor alone draws the program (Linux), which needs less memory and draws large animated areas more slowly. QML that only a GPU draws (a ShaderEffect, a 3D view) is refused, its line named, and a window that can be seen through is warned of: it is drawn over black. Without it a program for Linux draws with GL, and where GL cannot be had with the processor (with wgpu when its QML has 3D views, when its users change it, or with --with wgpu)"
+#USAGE flag "--no-x11" help="Leave out X11 (Linux): the program opens its windows on Wayland alone, and on a desktop with X11 alone it says why it does not start"
+#USAGE flag "--no-title-bar" help="Leave out the title bar the program draws itself where the Wayland compositor draws none (Linux; GNOME's): a window has a plain frame there, which moves, resizes and closes it and shows no title"
 #USAGE flag "--no-js" help="Leave out the JavaScript engine (QuickJS) whatever the QML needs: a file that needs it is refused when it loads, and the message names the `js` feature. Without --no-js or --js, a static program is built without it when every file it carries is lowered (each binding, handler and function runs on tier 0 or tier 1, and no file imports a script), and with it otherwise, the first place that needs it named"
 #USAGE flag "--js" help="Keep the JavaScript engine even when every file the program carries is lowered: for a program that will be given QML it does not carry yet (an update with a script)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
@@ -39,7 +41,7 @@ dir=. root=Main title="" triple="" features=() out="" dry=false profile="" repor
 # auto: without the JS engine when every file the program carries is
 # lowered (the reach's `runs without the JS engine`); keep: --js; without:
 # --no-js.
-js=auto no_gpu=false
+js=auto no_gpu=false no_x11=false no_title_bar=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 list_code=false list_parts=false docs=""
 locales=() subset_fonts=() update_for="" update_key="" sign=""
@@ -53,6 +55,8 @@ while [ $# -gt 0 ]; do
     --target=*) triple="${1#*=}" ;;
     --3d) features+=(quick3d) ;;
     --no-gpu) no_gpu=true ;;
+    --no-x11) no_x11=true ;;
+    --no-title-bar) no_title_bar=true ;;
     --inspector) features+=(inspector); inspector=true ;;
     --dylib) dylib=true ;;
     --no-js)
@@ -106,6 +110,10 @@ for part in ${features[@]+"${features[@]}"}; do
       gl | wgpu) die "$(task_name): --no-gpu draws on the processor alone, and --with $part needs the GPU: one or the other" ;;
     esac
   fi
+  case "$part:$no_x11:$no_title_bar" in
+    x11:true:* | title-bar:*:true)
+      die "$(task_name): --no-$part leaves out what --with $part asks for: one or the other" ;;
+  esac
 done
 case "$shake" in
   types | modules | none) ;;
@@ -135,6 +143,10 @@ case "$machine" in
 esac
 [ "$no_gpu" = false ] || [ "$egl" = true ] ||
   die "$(task_name): --no-gpu is for Linux: a program for $machine is always drawn with wgpu"
+[ "$no_x11" = false ] || [ "$egl" = true ] ||
+  die "$(task_name): --no-x11 is for Linux: a program for $machine has neither X11 nor a title bar of its own"
+[ "$no_title_bar" = false ] || [ "$egl" = true ] ||
+  die "$(task_name): --no-title-bar is for Linux: a program for $machine has neither X11 nor a title bar of its own"
 if [ "$dylib" = true ]; then
   # Only Linux's layout exists so far: Android's APK, macOS's @rpath bundles
   # and Windows's DLL search are steps D9 and D10 of
@@ -499,15 +511,30 @@ elif [ "$inspector" = true ] || [ "$user_qml" = true ]; then
 else
   echo "draws with GL, and on the processor where GL cannot be had (--with wgpu draws with wgpu there)"
 fi
-# packed-app's default features are `js` and `gl`: a program without either
-# leaves its defaults out, and names the one it keeps.
+# What its windows open with beside Wayland. Which desktop the program is
+# started on is not known here, so only the author's word leaves either out.
+[ "$no_x11" = false ] ||
+  echo "opens its windows on Wayland alone (--no-x11): on a desktop with X11 alone it does not start, and says why"
+[ "$no_title_bar" = false ] ||
+  echo "leaves title bars to the compositor (--no-title-bar): where it draws none, a window has a plain frame without its title, which still moves, resizes and closes it"
+# packed-app's default features are `js`, `gl`, `x11` and `title-bar`: a
+# program without one of them leaves its defaults out, and names those it
+# keeps.
+left_out=false
+case "$no_gpu $no_x11 $no_title_bar" in *true*) left_out=true ;; esac
 defaults=true
-if [ "$js" = without ] || [ "$no_gpu" = true ]; then
+if [ "$js" = without ] || [ "$left_out" = true ]; then
   defaults=false
-  [ "$js" = without ] || features+=(js)
-  if [ "$no_gpu" = false ] && [ "$egl" = true ]; then
-    case " ${features[*]-} " in *" gl "*) ;; *) features+=(gl) ;; esac
+  kept_parts=()
+  [ "$js" = without ] || kept_parts+=(js)
+  if [ "$egl" = true ]; then
+    [ "$no_gpu" = true ] || kept_parts+=(gl)
+    [ "$no_x11" = true ] || kept_parts+=(x11)
+    [ "$no_title_bar" = true ] || kept_parts+=(title-bar)
   fi
+  for part in ${kept_parts[@]+"${kept_parts[@]}"}; do
+    case " ${features[*]-} " in *" $part "*) ;; *) features+=("$part") ;; esac
+  done
 fi
 kept="$(printf '%s\n' ${keep[@]+"${keep[@]}"})"
 kept_styles="$(printf '%s\n' ${keep_styles[@]+"${keep_styles[@]}"})"
@@ -601,10 +628,10 @@ if [ "$report" = true ]; then
 fi
 
 # A report of a program built without the JS engine also weighs the program
-# with it, drawn by the same painters, so that what leaving it out saves is
-# seen.
+# with it, with the same painters and window systems, so that what leaving
+# it out saves is seen.
 with_js_args=("${args[@]}")
-[ "$no_gpu" = false ] || with_js_args+=(--no-default-features --features js)
+[ "$left_out" = false ] || with_js_args+=(--no-default-features --features js)
 [ "$defaults" = true ] || args+=(--no-default-features)
 weigh_js=false
 if [ "$js" = without ] && [ "$report" = true ] && [ "$dylib" = false ]; then weigh_js=true; fi
