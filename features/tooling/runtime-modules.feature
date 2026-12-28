@@ -118,6 +118,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
             }
             VideoOutput {
                 id: output
+                width: 64; height: 48
                 onSourceRectChanged: if (sourceRect.width > 0) console.log("a picture " + sourceRect.width + " by " + sourceRect.height)
             }
         }
