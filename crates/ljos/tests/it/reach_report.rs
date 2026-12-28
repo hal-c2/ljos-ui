@@ -73,7 +73,7 @@ fn a_text_edited_since_the_compile_is_not_read_for_the_pack() {
     ljos::build::compile_dirs(&[dir.path()], |_| {}, &pack).unwrap();
     let source = ljos::MapSource::from_pack(&std::fs::read(&pack).unwrap()).unwrap();
     let reach =
-        || ljos::build::Options::new().reach(&source, &[dir.path()], &ljos_front::QtTypeOracle);
+        || ljos::build::Options::new().reach(&source, &[dir.path()], ljos_front::QtTypeOracle);
     assert!(reach().files.contains("Page.qml"), "{:?}", reach().files);
 
     // The same places, another file: the pack still loads `Page.qml`.

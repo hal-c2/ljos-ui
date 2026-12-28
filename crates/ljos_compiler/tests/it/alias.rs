@@ -42,7 +42,7 @@ fn tree() -> tempfile::TempDir {
 }
 
 /// The file the `Player` of `Main` is made of.
-fn player(s: &ReloadSession<QtTypeOracle>) -> String {
+fn player(s: &ReloadSession) -> String {
     let main = s.live().get("Main").expect("Main compiled");
     main.components
         .iter()

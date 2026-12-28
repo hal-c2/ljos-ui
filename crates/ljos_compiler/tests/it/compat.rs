@@ -11,7 +11,7 @@ use qml_compat::Outcome;
 
 const BUTTON: &str = "import QtQuick\nRectangle { color: \"red\" }\n";
 
-fn lowered(project: &Project<Runtime>, key: &str) -> bool {
+fn lowered(project: &Project, key: &str) -> bool {
     matches!(project.lowering(key), Some(Outcome::Lowered(_)))
 }
 
@@ -439,7 +439,7 @@ const TILES: &str = "import QtQuick\nItem { Tile { color: \"blue\" } }\n";
 /// The files of `root`, read with `project`, lowered through [`Roots`] as
 /// `ljos migrate` lowers them: each file's outcome, by its name.
 fn lowered_in(
-    project: Project<Runtime>,
+    project: Project,
     files: &[(&str, &str)],
 ) -> std::collections::BTreeMap<String, Outcome> {
     let root = std::path::PathBuf::from("/work/app");

@@ -9,7 +9,6 @@
 //! all are read again, now with what they were read as in them. What a
 //! declaration does wrong is said by the last reading alone.
 
-use ljos_front::TypeOracle;
 use ljos_syntax::Span;
 use ljos_syntax::js::{Declaration, TSTypeParameterDeclaration};
 
@@ -42,7 +41,7 @@ impl<'d, 'a> Ahead<'d, 'a> {
     }
 }
 
-impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
+impl<'c, 't, 'a, 'p> Checker<'c, 't, 'a, 'p> {
     /// The type parameters of the type `ahead` declares, and whether all
     /// its declarations declare the same.
     pub(super) fn type_generics(&mut self, ahead: &Ahead<'_, 'a>) -> (Generics, bool) {

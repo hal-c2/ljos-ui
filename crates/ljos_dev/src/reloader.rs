@@ -13,7 +13,7 @@ use ljos_compiler::confine::{Refusal, UserDir};
 use ljos_compiler::sources::PackSources;
 use ljos_compiler::{AliasError, Aliases, CompileFault, FileSet, ReloadSession};
 use ljos_design::theme::Theme;
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 use ljos_ir::{CompiledFile, ReloadPatch};
 
 use crate::fingerprint::{Fingerprints, Said};
@@ -54,8 +54,8 @@ pub enum Build {
 
 /// A project's files as they change, and the patches that follow.
 #[derive(Debug)]
-pub struct Reloader<O> {
-    session: ReloadSession<O>,
+pub struct Reloader {
+    session: ReloadSession,
     prints: Fingerprints,
     /// What [`take_left_out`](Self::take_left_out) last gave.
     left_out: Vec<CompileFault>,
@@ -122,21 +122,24 @@ struct ThemeFile {
 /// What became of the theme file since the last build.
 pub type ThemeChange = Result<Option<Theme>, Vec<CompileFault>>;
 
-impl<O: TypeOracle + Clone> Reloader<O> {
+impl Reloader {
     /// Over files given by [`save`](Self::save).
-    pub fn in_memory(oracle: O) -> Self {
+    pub fn in_memory(oracle: impl Into<AnyOracle>) -> Self {
         Self::over(ReloadSession::in_memory(oracle))
     }
 
     /// Over every QML file under `root`.
-    pub fn open(root: &Path, oracle: O) -> Result<Self, ljos_compiler::Error> {
+    pub fn open(root: &Path, oracle: impl Into<AnyOracle>) -> Result<Self, ljos_compiler::Error> {
         Ok(Self::over(ReloadSession::open(root, oracle)?))
     }
 
     /// Over every QML file under each of `roots`, the import path of an
     /// application whose QML is spread over several trees:
     /// [`ReloadSession::open_roots`].
-    pub fn open_roots(roots: &[&Path], oracle: O) -> Result<Self, ljos_compiler::Error> {
+    pub fn open_roots(
+        roots: &[&Path],
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<Self, ljos_compiler::Error> {
         Ok(Self::over(ReloadSession::open_roots(roots, oracle)?))
     }
 
@@ -145,7 +148,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     pub fn open_reaching(
         root: &Path,
         entry: &str,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
     ) -> Result<Self, ljos_compiler::Error> {
         Ok(Self::over(ReloadSession::open_reaching(
             root, entry, oracle,
@@ -157,7 +160,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     pub fn open_roots_aliased(
         roots: &[&Path],
         aliases: Aliases,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
     ) -> Result<Self, ljos_compiler::Error> {
         Ok(Self::over(ReloadSession::open_roots_aliased(
             roots, aliases, oracle,
@@ -171,7 +174,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         root: &Path,
         entry: &str,
         aliases: Aliases,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
     ) -> Result<Self, ljos_compiler::Error> {
         Ok(Self::over(ReloadSession::open_reaching_aliased(
             root, entry, aliases, oracle,
@@ -183,14 +186,18 @@ impl<O: TypeOracle + Clone> Reloader<O> {
     /// with the files the application was built with
     /// ([`seed`](Self::seed)) and start it with
     /// [`start_seeded`](Self::start_seeded).
-    pub fn layered(dir: UserDir, base: Arc<PackSources>, oracle: O) -> Self {
+    pub fn layered(dir: UserDir, base: Arc<PackSources>, oracle: impl Into<AnyOracle>) -> Self {
         Self::over(ReloadSession::layered(dir, base, oracle))
     }
 
     /// As [`layered`](Self::layered) with none of the user's files read
     /// yet: the first build reads them, and its patch is what they
     /// change of what the application runs.
-    pub fn layered_base(dir: UserDir, base: Arc<PackSources>, oracle: O) -> Self {
+    pub fn layered_base(
+        dir: UserDir,
+        base: Arc<PackSources>,
+        oracle: impl Into<AnyOracle>,
+    ) -> Self {
         Self::over(ReloadSession::layered_base(dir, base, oracle))
     }
 
@@ -246,7 +253,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         self.session.refuse(why);
     }
 
-    fn over(session: ReloadSession<O>) -> Self {
+    fn over(session: ReloadSession) -> Self {
         Self {
             session,
             prints: Fingerprints::new(),
@@ -385,7 +392,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
         self.session.set_compat(lower);
     }
 
-    pub fn session(&self) -> &ReloadSession<O> {
+    pub fn session(&self) -> &ReloadSession {
         &self.session
     }
 
@@ -766,9 +773,7 @@ impl<O: TypeOracle + Clone> Reloader<O> {
 
 /// Every file of the session by key with its extension and its text, the
 /// JavaScript files too.
-fn texts<O: TypeOracle + Clone>(
-    session: &ReloadSession<O>,
-) -> impl Iterator<Item = (&str, Said<'_>)> {
+fn texts(session: &ReloadSession) -> impl Iterator<Item = (&str, Said<'_>)> {
     session
         .files()
         .filter_map(|key| Some((key, session.source(key)?)))

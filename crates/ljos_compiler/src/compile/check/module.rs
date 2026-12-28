@@ -10,7 +10,6 @@
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 use ljos_front::{
-    TypeOracle,
     names::Target,
     project::{self, Source},
     types::Types,
@@ -149,9 +148,9 @@ fn reached(directory: &str, path: &str) -> Option<String> {
 /// and those its Workers run, then those they import, each once. A file
 /// in Ljós's API, `dialect`, reaches the JavaScript files it imports
 /// through their declarations too.
-pub(in crate::compile) fn modules<'a, O: TypeOracle>(
+pub(in crate::compile) fn modules<'a>(
     allocator: &'a Allocator,
-    project: &'a Project<O>,
+    project: &'a Project,
     key: &str,
     document: &LjosDocument<'a>,
     dialect: bool,
@@ -409,7 +408,7 @@ pub(in crate::compile) fn modules<'a, O: TypeOracle>(
 /// What is said of the `.ts` module at `key` that has `keyword`, the
 /// syntax of an `.lts` one: why it is an error, and the rename that ends
 /// it, unless a file is where the rename would put it (`module-clash`).
-fn lts_syntax<O: TypeOracle>(project: &Project<O>, key: &str, keyword: &str) -> String {
+fn lts_syntax(project: &Project, key: &str, keyword: &str) -> String {
     let name = key.rsplit('/').next().unwrap_or(key);
     let renamed = erase::lts_name(name);
     let why = format!(
@@ -431,7 +430,7 @@ pub(super) fn listed(words: &[String]) -> String {
     }
 }
 
-impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
+impl<'c, 't, 'a, 'p> Checker<'c, 't, 'a, 'p> {
     /// The module at `key`, read: None when the file reaches no module
     /// there, or it is being read.
     pub(super) fn module_at(&mut self, key: &str) -> Option<usize> {

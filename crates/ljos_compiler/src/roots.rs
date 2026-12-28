@@ -12,13 +12,12 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use ljos_front::TypeOracle;
-
 use crate::Project;
 
 /// The projects of several roots, with the root each file is read with.
-pub struct Roots<O> {
-    roots: Vec<(PathBuf, Project<O>)>,
+#[derive(Default)]
+pub struct Roots {
+    roots: Vec<(PathBuf, Project)>,
     /// Per root, the directories of the import path its project was loaded
     /// with besides it, whose files are keyed from them.
     import_path: Vec<Vec<PathBuf>>,
@@ -26,7 +25,7 @@ pub struct Roots<O> {
     of: BTreeMap<String, (usize, String)>,
 }
 
-impl<O> std::fmt::Debug for Roots<O> {
+impl std::fmt::Debug for Roots {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Roots")
             .field(
@@ -38,24 +37,14 @@ impl<O> std::fmt::Debug for Roots<O> {
     }
 }
 
-impl<O> Default for Roots<O> {
-    fn default() -> Self {
-        Self {
-            roots: Vec::new(),
-            import_path: Vec::new(),
-            of: BTreeMap::new(),
-        }
-    }
-}
-
-impl<O: TypeOracle> Roots<O> {
+impl Roots {
     pub fn new() -> Self {
         Self::default()
     }
 
     /// Adds `project`, whose files are under `root` (an absolute path), as
     /// the next root: the first is root 0.
-    pub fn push(&mut self, root: PathBuf, project: Project<O>) {
+    pub fn push(&mut self, root: PathBuf, project: Project) {
         self.push_with_import_path(root, Vec::new(), project);
     }
 
@@ -67,7 +56,7 @@ impl<O: TypeOracle> Roots<O> {
         &mut self,
         root: PathBuf,
         import_path: Vec<PathBuf>,
-        project: Project<O>,
+        project: Project,
     ) {
         self.roots.push((root, project));
         self.import_path.push(import_path);
@@ -95,20 +84,20 @@ impl<O: TypeOracle> Roots<O> {
     /// The project the file `key` is read with, to change, and the file's
     /// key there: `ljos migrate` puts the lowered files in to compile them as
     /// they will be written.
-    pub fn project_mut(&mut self, key: &str) -> Option<(&mut Project<O>, &str)> {
+    pub fn project_mut(&mut self, key: &str) -> Option<(&mut Project, &str)> {
         let (at, in_project) = self.of.get(key)?;
         Some((&mut self.roots[*at].1, in_project))
     }
 
     /// The root file `key` is read with, its project and its key there.
-    fn of(&self, key: &str) -> (&Path, &Project<O>, &str) {
+    fn of(&self, key: &str) -> (&Path, &Project, &str) {
         let (at, in_project) = &self.of[key];
         let (root, project) = &self.roots[*at];
         (root, project, in_project)
     }
 }
 
-impl<O: TypeOracle> qml_compat::Project for Roots<O> {
+impl qml_compat::Project for Roots {
     fn locals<'a>(
         &'a self,
         key: &'a str,
@@ -150,13 +139,13 @@ impl<O: TypeOracle> qml_compat::Project for Roots<O> {
 /// The files the lowering holds, as a project names them. One the project
 /// has another text of (a variant its selectors chose) is read as the
 /// project has it, as a run of the project reads it.
-struct InProject<'a, O> {
+struct InProject<'a> {
     held: &'a dyn qml_compat::Held,
-    project: &'a Project<O>,
+    project: &'a Project,
     root: &'a Path,
 }
 
-impl<O: TypeOracle> qml_compat::Held for InProject<'_, O> {
+impl qml_compat::Held for InProject<'_> {
     fn text(&self, key: &str) -> Option<&str> {
         let text = self.held.text(&self.key(key))?;
         (self.project.source(key) == Some(text)).then_some(text)
@@ -168,7 +157,7 @@ impl<O: TypeOracle> qml_compat::Held for InProject<'_, O> {
     }
 }
 
-impl<O: TypeOracle> InProject<'_, O> {
+impl InProject<'_> {
     fn key(&self, key: &str) -> String {
         in_root(self.root, self.project, key)
     }
@@ -179,7 +168,7 @@ impl<O: TypeOracle> InProject<'_, O> {
 /// import path is not `key` below `root`, even where that directory is
 /// itself below `root` (`-I lib`'s `Parts/Gauge` is `lib/Parts/Gauge`); a
 /// file added as text is below `root`.
-fn in_root<O: TypeOracle>(root: &Path, project: &Project<O>, key: &str) -> String {
+fn in_root(root: &Path, project: &Project, key: &str) -> String {
     match project.own_path(key) {
         Some(path) => file_key(path),
         None => file_key(&root.join(format!("{key}.qml"))),

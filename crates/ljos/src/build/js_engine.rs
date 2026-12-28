@@ -47,10 +47,7 @@ pub(crate) enum Runs {
 /// the scripts it imports, and of the expressions neither tier 0 nor tier 1
 /// runs. Those the tiers run have none, as it would only add to the
 /// program's size. `None` for a file that needs none.
-pub(crate) fn rust_for<O: ljos_front::TypeOracle>(
-    file: &CompiledFile,
-    oracle: &O,
-) -> Option<Generated> {
+pub(crate) fn rust_for(file: &CompiledFile, oracle: &super::AnyOracle) -> Option<Generated> {
     let lowered = ljos_engine::lowered(file);
     if file.scripts.is_empty() && !lowered.contains(&false) {
         return None;
@@ -64,12 +61,12 @@ pub(crate) fn rust_for<O: ljos_front::TypeOracle>(
 /// `reach` reaches, which are those [`JsEngine`] counts, and of the toolkit's
 /// files `library` of `engine`. Each is read as the program loads it, for
 /// code is matched to a file by its content. `None` when none needs any.
-pub(crate) fn rust_of<O: ljos_front::TypeOracle>(
+pub(crate) fn rust_of(
     own: Option<&ljos_engine::MapSource>,
     reach: &super::Reach,
     engine: &ljos_engine::Engine,
     library: &std::collections::BTreeSet<String>,
-    oracle: &O,
+    oracle: &super::AnyOracle,
 ) -> Option<String> {
     let own = own.into_iter().flat_map(|pack| {
         pack.keys().filter_map(move |key| {
@@ -192,29 +189,29 @@ impl super::Options {
     /// takes signed updates ([`with_update_key`](Self::with_update_key))
     /// has its own files held to tier 0 and tier 1 all the same: an update
     /// brings no Rust, so one like the program itself would need the engine.
-    pub fn js_engine<O: ljos_front::TypeOracle>(
+    pub fn js_engine(
         &self,
         source: &ljos_engine::MapSource,
         engine: &ljos_engine::Engine,
         reach: &super::Reach,
-        oracle: &O,
+        oracle: impl Into<super::AnyOracle>,
     ) -> JsEngine {
         let runs = if self.update_key.is_some() {
             Runs::Tiers
         } else {
             Runs::TiersAndRust
         };
-        self.js_engine_beside(source, engine, reach, oracle, runs)
+        self.js_engine_beside(source, engine, reach, &oracle.into(), runs)
     }
 
     /// [`js_engine`](Self::js_engine), for own files whose expressions
     /// `runs` runs.
-    pub(crate) fn js_engine_beside<O: ljos_front::TypeOracle>(
+    pub(crate) fn js_engine_beside(
         &self,
         source: &ljos_engine::MapSource,
         engine: &ljos_engine::Engine,
         reach: &super::Reach,
-        oracle: &O,
+        oracle: &super::AnyOracle,
         runs: Runs,
     ) -> JsEngine {
         if self.shake() == super::Shake::None {

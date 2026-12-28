@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 
 use ljos_compiler::Project;
 use ljos_front::{
-    QtTypeOracle, TypeOracle,
+    TypeOracle,
     project::{FunctionShape, Shape, Source, Written, directory, join},
     types::{Kind, Types},
 };
@@ -28,10 +28,7 @@ type Named = Option<String>;
 
 /// Every file and script of `project`, by key, that one of `types` (a module
 /// and a name each) reaches which `project` has no file for.
-pub(super) fn reached(
-    types: &[(String, String)],
-    project: &Project<QtTypeOracle>,
-) -> HashSet<String> {
+pub(super) fn reached(types: &[(String, String)], project: &Project) -> HashSet<String> {
     let mut undescribed: HashMap<&str, HashSet<&str>> = HashMap::new();
     for (uri, name) in types {
         if project.front().module_type(uri, name).is_none() {
@@ -89,7 +86,7 @@ pub(super) fn reached(
 }
 
 struct Reader<'p> {
-    project: &'p Project<QtTypeOracle>,
+    project: &'p Project,
     /// The types nothing describes, by module.
     undescribed: HashMap<&'p str, HashSet<&'p str>>,
     /// The key of each file and script, by its path from its root.

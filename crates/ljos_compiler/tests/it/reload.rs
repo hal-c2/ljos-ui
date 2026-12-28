@@ -5,7 +5,7 @@ use ljos_compiler::{CompileFault, ReloadSession, reload_lint};
 use ljos_front::QtTypeOracle;
 use ljos_ir::{KeySeg, ObjectKey, ReloadOp, ReloadPatch};
 
-fn session(files: &[(&str, &str)]) -> ReloadSession<QtTypeOracle> {
+fn session(files: &[(&str, &str)]) -> ReloadSession {
     let mut s = ReloadSession::in_memory(QtTypeOracle);
     for (key, source) in files {
         s.set_file(key, *source);
@@ -377,12 +377,12 @@ fn a_patch_that_is_not_acknowledged_is_offered_again_from_the_same_base() {
 /// Whether a text that makes a `Helper` compiles in `s` with no error.
 /// It imports nothing: without Qt's table an import of QtQuick stands in
 /// for any name, a `Helper` that is not there too.
-fn makes_helper(s: &mut ReloadSession<QtTypeOracle>) -> bool {
+fn makes_helper(s: &mut ReloadSession) -> bool {
     s.compile_text("inline", "Helper { }\n", &[])
         .is_ok_and(|compiled| !compiled.has_errors())
 }
 
-fn with_helper() -> ReloadSession<QtTypeOracle> {
+fn with_helper() -> ReloadSession {
     session(&[
         ("Main", "import QtQuick\nItem { width: 10 }\n"),
         ("Helper", "import QtQuick\nItem { }\n"),
@@ -534,7 +534,7 @@ fn a_session_warns_with_the_lint() {
 }
 
 /// The first line of each warning the application runs at `generation`.
-fn running(s: &ReloadSession<QtTypeOracle>, generation: u64) -> Vec<String> {
+fn running(s: &ReloadSession, generation: u64) -> Vec<String> {
     s.running_warnings(generation)
         .map(|(_, w)| w.message.lines().next().unwrap_or_default().to_owned())
         .collect()
@@ -686,7 +686,7 @@ fn a_saved_file_of_a_selectors_directory_compiles_as_the_file_it_replaces() {
 
 /// A session whose files are lowered to Ljós's API
 /// ([`ReloadSession::set_compat`]).
-fn lowered(files: &[(&str, &str)]) -> ReloadSession<QtTypeOracle> {
+fn lowered(files: &[(&str, &str)]) -> ReloadSession {
     let mut s = ReloadSession::in_memory(QtTypeOracle);
     for (key, source) in files {
         s.set_file(key, *source);
@@ -699,7 +699,7 @@ fn lowered(files: &[(&str, &str)]) -> ReloadSession<QtTypeOracle> {
 }
 
 /// The patch the session has now, acknowledged.
-fn taken(s: &mut ReloadSession<QtTypeOracle>) -> ReloadPatch {
+fn taken(s: &mut ReloadSession) -> ReloadPatch {
     let p = s.build().expect("compiles").expect("a change");
     s.ack(p.generation);
     p
@@ -798,7 +798,7 @@ fn not_text() -> std::io::Error {
 }
 
 /// The files the next build of `s` is refused for, each with why.
-fn refused(s: &mut ReloadSession<QtTypeOracle>) -> Vec<(String, String)> {
+fn refused(s: &mut ReloadSession) -> Vec<(String, String)> {
     let faults = s.build().expect_err("the build is held");
     faults.into_iter().map(|f| (f.file, f.message)).collect()
 }

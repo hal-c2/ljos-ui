@@ -181,6 +181,7 @@ dependencies = [
  "critical-section",
  "hashbrown",
  "once_cell",
+ "slotmap",
  "smallvec",
  "thiserror",
 ]

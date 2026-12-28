@@ -4,7 +4,6 @@
 //! `value["b"]` and `value[key]`, so each name has the type that read has, and
 //! one the value has no member for is said at the name, as TypeScript says it.
 
-use ljos_front::TypeOracle;
 use ljos_syntax::{
     JsText as _, Span,
     js::{
@@ -242,7 +241,7 @@ impl Taken {
     }
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// The key `key` of a pattern, whose expression is read here.
     pub(super) fn taken(&mut self, key: &PropertyKey<'a>) -> Taken {
         if let Some(name) = written_name(key) {

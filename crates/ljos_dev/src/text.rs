@@ -15,11 +15,11 @@ use std::rc::Rc;
 
 use ljos_compiler::{Diagnostic, Project, Severity, compile_text};
 use ljos_engine::{ComponentText, ComponentTextCompiler, ComponentTextError};
-use ljos_front::{QtTypeOracle, TypeOracle};
+use ljos_front::QtTypeOracle;
 
 /// Compiles texts against `project`: a text sees the types a file of its
 /// key would see.
-pub fn text_compiler<O: TypeOracle + 'static>(project: Project<O>) -> ComponentTextCompiler {
+pub fn text_compiler(project: Project) -> ComponentTextCompiler {
     let project = RefCell::new(project);
     Rc::new(move |text: ComponentText<'_>| compile(&mut project.borrow_mut(), text))
 }
@@ -32,7 +32,7 @@ pub fn text_compiler<O: TypeOracle + 'static>(project: Project<O>) -> ComponentT
 #[derive(Debug)]
 pub struct ProjectTexts {
     dirs: Vec<PathBuf>,
-    project: RefCell<Option<Project<QtTypeOracle>>>,
+    project: RefCell<Option<Project>>,
 }
 
 impl ProjectTexts {
@@ -80,8 +80,8 @@ impl ProjectTexts {
     }
 }
 
-fn compile<O: TypeOracle>(
-    project: &mut Project<O>,
+fn compile(
+    project: &mut Project,
     text: ComponentText<'_>,
 ) -> Result<ljos_ir::CompiledFile, Vec<ComponentTextError>> {
     outcome(compile_text(project, text.key, text.text))
@@ -125,7 +125,7 @@ fn errors<'a>(
 mod tests {
     use super::*;
 
-    fn project() -> Project<QtTypeOracle> {
+    fn project() -> Project {
         let mut project = Project::new(QtTypeOracle);
         project.add("Panel", "import QtQuick\nItem { property int n: 1 }\n");
         project.add("dyn/Panel", "import QtQuick\nItem { property int n: 2 }\n");

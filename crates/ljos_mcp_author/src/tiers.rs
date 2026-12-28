@@ -33,7 +33,7 @@ const BUDGET: usize = 14 * 1024;
 /// An expression's text is cut here: a handler can run to pages.
 const SOURCE_BYTES: usize = 600;
 
-type Compiler = ljos_compiler::Project<QtTypeOracle>;
+type Compiler = ljos_compiler::Project;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

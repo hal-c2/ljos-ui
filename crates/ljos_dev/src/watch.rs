@@ -21,7 +21,6 @@ use std::{
 
 use ljos_compiler::CompileFault;
 use ljos_design::theme::Theme;
-use ljos_front::TypeOracle;
 use ljos_ir::ReloadPatch;
 use notify::{
     EventKind, RecursiveMode, Watcher as _,
@@ -282,28 +281,20 @@ impl Watcher {
     /// from each save. `sink` runs on the watcher's thread and must not
     /// block: it posts to the application's inbox. It returns false when
     /// nobody listens any more, and the thread ends.
-    pub fn spawn<O>(
-        reloader: Reloader<O>,
+    pub fn spawn(
+        reloader: Reloader,
         sink: impl FnMut(DevMsg) -> bool + Send + 'static,
-    ) -> Result<Self, WatchError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, WatchError> {
         Self::spawn_with_quiet(reloader, QUIET, sink)
     }
 
     /// As [`spawn`](Self::spawn) with another quiet time than the
     /// standard 120 ms.
-    pub fn spawn_with_quiet<O>(
-        reloader: Reloader<O>,
+    pub fn spawn_with_quiet(
+        reloader: Reloader,
         quiet: Duration,
         sink: impl FnMut(DevMsg) -> bool + Send + 'static,
-    ) -> Result<Self, WatchError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, WatchError> {
         Self::spawn_shared(Arc::new(Mutex::new(reloader)), quiet, sink)
     }
 
@@ -311,43 +302,31 @@ impl Watcher {
     /// the application asks too: for a file the program reaches only when
     /// it runs ([`Reloader::provide`]). Whoever asks while a build runs
     /// waits for it.
-    pub fn spawn_shared<O>(
-        reloader: Arc<Mutex<Reloader<O>>>,
+    pub fn spawn_shared(
+        reloader: Arc<Mutex<Reloader>>,
         quiet: Duration,
         sink: impl FnMut(DevMsg) -> bool + Send + 'static,
-    ) -> Result<Self, WatchError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
-        Self::start(reloader, Some(quiet), sink)
+    ) -> Result<Self, WatchError> {
+        Self::start(reloader, Some(quiet), Box::new(sink))
     }
 
     /// A watcher of `reloader` that keeps no watch on the disk: it reads
     /// the files only when [`flush`](Self::flush) asks, and builds what
     /// they say then, as a save is built. For an application that reads
     /// its files again only when asked, or whose watch was lost.
-    pub fn on_request_shared<O>(
-        reloader: Arc<Mutex<Reloader<O>>>,
+    pub fn on_request_shared(
+        reloader: Arc<Mutex<Reloader>>,
         sink: impl FnMut(DevMsg) -> bool + Send + 'static,
-    ) -> Result<Self, WatchError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
-        Self::start(reloader, None, sink)
+    ) -> Result<Self, WatchError> {
+        Self::start(reloader, None, Box::new(sink))
     }
 
     /// `quiet`: the quiet time of a watch on the disk; None keeps none.
-    fn start<O>(
-        reloader: Arc<Mutex<Reloader<O>>>,
+    fn start(
+        reloader: Arc<Mutex<Reloader>>,
         quiet: Option<Duration>,
-        sink: impl FnMut(DevMsg) -> bool + Send + 'static,
-    ) -> Result<Self, WatchError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+        sink: Sink,
+    ) -> Result<Self, WatchError> {
         // The directories outside the roots an alias may name are
         // watched as the roots are, aliased or not, so naming one needs no
         // new watch.
@@ -386,7 +365,7 @@ impl Watcher {
             rx,
             asked: asked.clone(),
             reloader,
-            sink: Box::new(sink),
+            sink,
             watching,
             followed,
             data_saved: BTreeSet::new(),
@@ -569,13 +548,17 @@ struct Watching {
     follow_dirs: BTreeSet<PathBuf>,
 }
 
-struct Run<O> {
+/// Whom the watcher tells what follows from a save; false when nobody
+/// listens any more.
+pub(crate) type Sink = Box<dyn FnMut(DevMsg) -> bool + Send>;
+
+struct Run {
     /// Dropped before the sink: once whoever the sink tells sees it
     /// dropped, a flush already finds nobody to take it.
     rx: mpsc::Receiver<Cmd>,
     asked: Arc<Mutex<Asked>>,
-    reloader: Arc<Mutex<Reloader<O>>>,
-    sink: Box<dyn FnMut(DevMsg) -> bool + Send>,
+    reloader: Arc<Mutex<Reloader>>,
+    sink: Sink,
     watching: Arc<Mutex<Watching>>,
     /// The data files followed; [`Events`] reads them too.
     followed: Arc<Mutex<BTreeSet<PathBuf>>>,
@@ -600,7 +583,7 @@ struct Run<O> {
     answering: usize,
 }
 
-impl<O> Drop for Run<O> {
+impl Drop for Run {
     fn drop(&mut self) {
         // Before the queue goes: a flush that finds the queue gone was
         // counted here.
@@ -639,7 +622,7 @@ impl<O> Drop for Run<O> {
     }
 }
 
-impl<O: TypeOracle + Clone> Run<O> {
+impl Run {
     fn run(&mut self) {
         loop {
             // A deadline only while a save waits and the application can

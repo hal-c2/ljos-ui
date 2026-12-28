@@ -19,7 +19,7 @@ export function onMessage(message: Request): Reply {
 ";
 
 /// The project of `main` and the modules beside it.
-fn project(main: &str, modules: &[(&str, &str)]) -> Project<Runtime> {
+fn project(main: &str, modules: &[(&str, &str)]) -> Project {
     let mut project = Project::new(Runtime::new());
     project.add_ljos("Main", main);
     for (path, text) in modules {
@@ -437,7 +437,7 @@ fn a_javascript_import_in_a_worker_module_is_a_worker_scope_error() {
 }
 
 /// Every error `compile_file` finds in the project's `Main`.
-fn project_errors(project: &Project<Runtime>) -> Vec<(Option<String>, Code, String)> {
+fn project_errors(project: &Project) -> Vec<(Option<String>, Code, String)> {
     match compile_file(project, "Main") {
         Ok(compiled) => compiled
             .all_diagnostics()

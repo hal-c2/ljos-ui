@@ -7,7 +7,7 @@ use ljos_front::QtTypeOracle;
 
 const MAIN: &str = "import QtQuick\nItem {\n  width: 10\n}\n";
 
-fn started(files: &[(&str, &str)]) -> Reloader<QtTypeOracle> {
+fn started(files: &[(&str, &str)]) -> Reloader {
     let mut r = Reloader::in_memory(QtTypeOracle);
     for (key, text) in files {
         r.save(key, Some((*text).to_owned()));
@@ -20,14 +20,14 @@ fn started(files: &[(&str, &str)]) -> Reloader<QtTypeOracle> {
 
 /// A build, and the build after the quiet time again when the first held
 /// back an error: what a watcher with no event between them tells.
-fn told(r: &mut Reloader<QtTypeOracle>) -> Build {
+fn told(r: &mut Reloader) -> Build {
     match r.build() {
         Build::Unsettled => r.build(),
         other => other,
     }
 }
 
-fn patch_of(r: &mut Reloader<QtTypeOracle>) -> u64 {
+fn patch_of(r: &mut Reloader) -> u64 {
     match r.build() {
         Build::Patch { patch, .. } => patch.generation,
         other => panic!("expected a patch, got {other:?}"),
@@ -587,7 +587,7 @@ const LOGIC: &str = "function size() { return 10 }\n";
 const NOT_TEXT: &[u8] = b"function size() { \xff\xfe }";
 
 /// The files a reloader says it left out, each with why.
-fn left_out(r: &mut Reloader<QtTypeOracle>) -> Vec<(String, String)> {
+fn left_out(r: &mut Reloader) -> Vec<(String, String)> {
     r.take_left_out()
         .unwrap_or_default()
         .into_iter()
@@ -685,7 +685,7 @@ fn a_ljos_link_put_beside_a_qml_file_is_a_fault_and_the_qml_one_is_not_read_for_
 const LINK: &str = "a link, which the compile does not follow";
 
 /// The faults the next build of `r` fails with, by file and why.
-fn failed(r: &mut Reloader<QtTypeOracle>) -> Vec<(String, String)> {
+fn failed(r: &mut Reloader) -> Vec<(String, String)> {
     match told(r) {
         Build::Failed(faults) => faults.into_iter().map(|f| (f.file, f.message)).collect(),
         other => panic!("expected a fault, got {other:?}"),

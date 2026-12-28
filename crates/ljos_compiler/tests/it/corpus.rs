@@ -59,7 +59,7 @@ fn the_corpus_baseline() {
     let Some(root) = examples("the_corpus_baseline") else {
         return;
     };
-    let measured = baseline::measure(&root, || QtTypeOracle);
+    let measured = baseline::measure(&root, QtTypeOracle);
     println!("{measured}");
     assert!(measured.files > 0);
     // What the parser gives up on is a regression of the front end.

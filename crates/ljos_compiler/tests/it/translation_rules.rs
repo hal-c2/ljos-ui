@@ -21,7 +21,7 @@ fn found_in_qml(source: &str) -> Vec<(Code, Severity, String)> {
     check(&project)
 }
 
-fn check(project: &Project<Runtime>) -> Vec<(Code, Severity, String)> {
+fn check(project: &Project) -> Vec<(Code, Severity, String)> {
     let diagnostics = match compile_file(project, "Main") {
         Ok(compiled) => compiled.diagnostics,
         Err(diagnostics) => diagnostics,

@@ -17,7 +17,7 @@ QtObject {
 }
 "#;
 
-fn project(main: &str) -> Project<Runtime> {
+fn project(main: &str) -> Project {
     let mut project = Project::new(Runtime::new());
     project.add("Theme", THEME);
     project.add("Main", main);

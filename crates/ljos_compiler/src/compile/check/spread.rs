@@ -9,7 +9,6 @@
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
-use ljos_front::TypeOracle;
 use ljos_syntax::{
     GetSpan, Span,
     js::{Expression, SpreadElement},
@@ -247,7 +246,7 @@ impl<'e, 'a> Making<'e, 'a> {
     }
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Adds what `...value` gives to each object type `makings` makes.
     /// Whether the literal has a type after it.
     pub(super) fn spread_into(

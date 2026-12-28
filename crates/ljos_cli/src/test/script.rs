@@ -14,7 +14,6 @@ use ljos_compiler::Project;
 use ljos_dev::mcp::{Inspector, InspectorConfig};
 use ljos_drive::Stage;
 use ljos_engine::Engine;
-use ljos_front::QtTypeOracle;
 use ljos_mcp_core::{
     Cap, CapSet,
     glue::local::{LocalClient, LocalError, LocalWake},
@@ -83,7 +82,7 @@ impl App {
 pub(super) struct Host {
     root: PathBuf,
     source: Files,
-    project: Rc<RefCell<Project<QtTypeOracle>>>,
+    project: Rc<RefCell<Project>>,
     broken: Broken,
     fake_media: crate::fake_media::FakeMedia,
     apps: Vec<Option<App>>,
@@ -93,7 +92,7 @@ impl Host {
     pub(super) fn new(
         root: PathBuf,
         source: Files,
-        project: Rc<RefCell<Project<QtTypeOracle>>>,
+        project: Rc<RefCell<Project>>,
         broken: Broken,
         fake_media: crate::fake_media::FakeMedia,
     ) -> Self {

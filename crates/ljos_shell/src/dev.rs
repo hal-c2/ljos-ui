@@ -13,9 +13,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ljos_dev::{
-    Aliases, DevOptions, DevSession, Host, Overlay, QtTypeOracle, Reloader, Report, TypeOracle,
-};
+use ljos_dev::{Aliases, AnyOracle, DevOptions, DevSession, Host, Overlay, QtTypeOracle, Report};
 use ljos_egui::LjosView;
 use ljos_engine::{Engine, ObjectId, Value};
 use ljos_quick::Item;
@@ -134,17 +132,13 @@ impl<M> Setup<'_, M> {
     ///
     /// # Errors
     /// As [`watch_in`](Self::watch_in).
-    pub fn watch_with<O>(
+    pub fn watch_with(
         &mut self,
         main: &Path,
         project: Option<&Path>,
         properties: Vec<(String, Value)>,
-        oracle: O,
-    ) -> Result<ObjectId, SetupError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<ObjectId, SetupError> {
         let session = DevSession::open_configured(
             self.engine,
             main,
@@ -187,17 +181,13 @@ impl<M> Setup<'_, M> {
     ///
     /// # Errors
     /// As [`watch_roots`](Self::watch_roots).
-    pub fn watch_roots_with<O>(
+    pub fn watch_roots_with(
         &mut self,
         roots: &[&Path],
         entries: &[&str],
         properties: Vec<(String, Value)>,
-        oracle: O,
-    ) -> Result<ObjectId, SetupError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<ObjectId, SetupError> {
         let session = DevSession::open_roots_configured(
             self.engine,
             roots,
@@ -261,16 +251,12 @@ impl<M> Setup<'_, M> {
     ///
     /// # Errors
     /// As [`watch_qml_dirs`](Self::watch_qml_dirs).
-    pub fn watch_qml_dirs_with<O>(
+    pub fn watch_qml_dirs_with(
         &mut self,
         entries: &[&str],
         properties: Vec<(String, Value)>,
-        oracle: O,
-    ) -> Result<ObjectId, SetupError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<ObjectId, SetupError> {
         if self.dev.qml_dirs.is_empty() {
             return Err("the application gave no QML directories to watch".into());
         }

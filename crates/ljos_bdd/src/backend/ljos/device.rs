@@ -334,7 +334,7 @@ fn bake(loaded: &Loaded) -> Result<&'static [u8], String> {
             source: Some(text),
         })
         .collect();
-    let found = reach::analyse(&files, Some(key_of(&loaded.entry)), &super::oracle()).reach;
+    let found = reach::analyse(&files, Some(key_of(&loaded.entry)), super::oracle()).reach;
     let (request, diagnostics) =
         ljos_glyphs_bake::Request::from_reach(&found, found.kept_characters([]), &[]);
     if let Some(d) = diagnostics

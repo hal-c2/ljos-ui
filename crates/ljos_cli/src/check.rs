@@ -755,7 +755,7 @@ impl Checked {
             .iter()
             .any(|file| file.key == "Main")
             .then_some("Main");
-        let analysis = reach::analyse(&files, root, &ljos_front::QtTypeOracle);
+        let analysis = reach::analyse(&files, root, ljos_front::QtTypeOracle);
         for finding in analysis.findings {
             match finding.diagnostic.severity {
                 Severity::Error => self.errors += 1,
@@ -819,7 +819,7 @@ impl Checked {
             .chain(imported)
             .all(|file| file.result.as_ref().is_ok_and(|file| !file.has_errors()));
         if reached.is_some() && !imported.is_empty() && is_whole {
-            let program = reach::analyse(&files, Some("Main"), &ljos_front::QtTypeOracle).reach;
+            let program = reach::analyse(&files, Some("Main"), ljos_front::QtTypeOracle).reach;
             files.retain(|file| !program.unreached.contains(&file.name()));
         }
         let checker = Checker::new(self.tier, &files);

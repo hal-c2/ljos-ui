@@ -24,7 +24,7 @@ use ljos_engine::{
     ComponentSource, ComponentText, ComponentTextCompiler, ComponentTextError, Engine, MapSource,
     WeakEngine,
 };
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 use ljos_ir::CompiledFile;
 use ljos_js::Bytecode;
 
@@ -38,7 +38,7 @@ pub(crate) struct DiskTexts {
 
 /// The native types a text is compiled against.
 enum Oracle {
-    Ready(EngineOracle),
+    Ready(AnyOracle),
     /// Those of the engine when its first text is made. Describing every
     /// registered type loads each style library's files and builds their
     /// types, megabytes a program that makes no text never needs. Weak: the
@@ -49,7 +49,7 @@ enum Oracle {
 struct State {
     dirs: Vec<PathBuf>,
     oracle: Oracle,
-    project: Option<Project<EngineOracle>>,
+    project: Option<Project>,
     /// Every directory read, with its time when it was read.
     stamps: Vec<(PathBuf, Option<SystemTime>)>,
     /// Directories outside `dirs` that a text was placed in, with the key
@@ -66,7 +66,7 @@ struct State {
 
 impl DiskTexts {
     pub(crate) fn new(dirs: &[&Path], oracle: EngineOracle) -> Self {
-        Self::with_oracle(dirs, Oracle::Ready(oracle))
+        Self::with_oracle(dirs, Oracle::Ready(oracle.into()))
     }
 
     /// Against the types `engine` has when its first text is made.
@@ -124,7 +124,7 @@ impl DiskTexts {
                     .upgrade()
                     .ok_or_else(|| plain("the engine is gone".to_owned()))?;
                 let oracle = EngineOracle::from_engine(&engine);
-                state.borrow_mut().oracle = Oracle::Ready(oracle);
+                state.borrow_mut().oracle = Oracle::Ready(oracle.into());
             }
             state.borrow_mut().compile(text)
         });
@@ -137,7 +137,7 @@ impl DiskTexts {
 /// a URL a file makes from its own (`Qt.resolvedUrl("plugin")`) is a key's
 /// too. On a source that names them where they are, `file:///plugin` is
 /// the directory `/plugin`, which no root holds.
-fn named_by_key<O: TypeOracle>(source: &dyn ComponentSource, project: &Project<O>) -> bool {
+fn named_by_key(source: &dyn ComponentSource, project: &Project) -> bool {
     project
         .files()
         .find(|key| source.contains(key))
@@ -182,8 +182,8 @@ pub(crate) fn plain(message: String) -> Vec<ComponentTextError> {
 }
 
 /// `text` compiled in `project`, or the errors found in it.
-pub(crate) fn compile_component_text<O: TypeOracle>(
-    project: &mut Project<O>,
+pub(crate) fn compile_component_text(
+    project: &mut Project,
     text: ComponentText<'_>,
 ) -> Result<CompiledFile, Vec<ComponentTextError>> {
     match compile_text(project, text.key, text.text) {
@@ -199,7 +199,7 @@ impl State {
     }
 
     /// The project, read again when a directory changed since it was.
-    fn fresh(&mut self) -> Result<&mut Project<EngineOracle>, String> {
+    fn fresh(&mut self) -> Result<&mut Project, String> {
         if self.stale() {
             let roots: Vec<&Path> = self.dirs.iter().map(PathBuf::as_path).collect();
             let Oracle::Ready(oracle) = &self.oracle else {
@@ -304,12 +304,7 @@ impl State {
 
 /// The QML files and scripts of `dir` in `project`, keyed under `prefix`
 /// as a file of the directory is.
-fn add_beside(
-    project: &mut Project<EngineOracle>,
-    urls: &mut HashMap<String, String>,
-    dir: &Path,
-    prefix: &str,
-) {
+fn add_beside(project: &mut Project, urls: &mut HashMap<String, String>, dir: &Path, prefix: &str) {
     let Ok(read) = std::fs::read_dir(dir) else {
         return;
     };

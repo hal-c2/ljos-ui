@@ -28,7 +28,7 @@
 //! bundler or for Node is what a project brings, and a classic script can
 //! have neither `import` nor `export`, so no script changes what it is.
 
-use ljos_front::{TypeOracle, project};
+use ljos_front::project;
 use ljos_syntax::{
     Allocator, JsText as _, Span,
     ast::{LjosDocument, LjosImportSource},
@@ -43,8 +43,8 @@ use crate::{CheckedModule, Code, Diagnostic, script::module as erase};
 /// Holds each script `document` reaches to being one that runs. Where the
 /// document is in Ljós's API, says each script it imports too, and holds
 /// each it reaches to what the subset leaves out.
-pub(in crate::compile) fn javascript<'a, O: TypeOracle>(
-    compiler: &mut Compiler<'_, 'a, '_, O>,
+pub(in crate::compile) fn javascript<'a>(
+    compiler: &mut Compiler<'_, 'a, '_>,
     document: &LjosDocument<'a>,
 ) {
     let project = compiler.project;

@@ -8,6 +8,7 @@
 //! description of the types it implements where it has not.
 
 use std::fmt;
+use std::sync::Arc;
 
 /// The types a runtime provides, by the modules that export them.
 ///
@@ -406,6 +407,22 @@ impl<T> Property<T> {
             value: None,
         }
     }
+
+    /// The property with its value's type given another way.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Property<U> {
+        Property {
+            is_component: self.is_component,
+            is_url: self.is_url,
+            is_text: self.is_text,
+            is_script: self.is_script,
+            takes_key: self.takes_key,
+            is_list: self.is_list,
+            is_readonly: self.is_readonly,
+            is_final: self.is_final,
+            has_reset: self.has_reset,
+            value: self.value.map(f),
+        }
+    }
 }
 
 /// The types of the table [`qt_types`] was built with: Qt's own description
@@ -789,5 +806,159 @@ fn qt_property(property: &'static qt_types::Property) -> Property<QtType> {
         is_final: property.is_final,
         has_reset: property.has_reset,
         value: property.value_type().map(QtType),
+    }
+}
+
+/// One type of an [`AnyOracle`]: of the table of types, or one of the
+/// oracle's own, by its number there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnyType {
+    Qt(QtType),
+    Native(u32),
+}
+
+impl AnyType {
+    /// The type as the table knows it. The table alone never gives another,
+    /// so one here is of some other oracle.
+    fn of_table(self) -> QtType {
+        match self {
+            AnyType::Qt(ty) => ty,
+            AnyType::Native(index) => {
+                unreachable!("native type {index} is not of the table of types")
+            }
+        }
+    }
+}
+
+/// Whichever [`TypeOracle`] a program has, as one type.
+///
+/// The compiler and the checker ask this one, so a program has them once. A
+/// compiler generic over its oracle is built again for each oracle, and
+/// again in each crate that names one: the `ljos` CLI had eight.
+///
+/// Cloning one is cheap: the clones share the oracle.
+#[derive(Clone)]
+pub struct AnyOracle(Kept);
+
+#[derive(Clone)]
+enum Kept {
+    /// [`QtTypeOracle`], which most programs have, asked directly.
+    Table,
+    Shared(Arc<dyn TypeOracle<Type = AnyType> + Send + Sync>),
+}
+
+impl AnyOracle {
+    /// `oracle`, whose own types are [`AnyType::Native`].
+    pub fn new(oracle: impl TypeOracle<Type = AnyType> + Send + Sync + 'static) -> Self {
+        AnyOracle(Kept::Shared(Arc::new(oracle)))
+    }
+}
+
+impl From<QtTypeOracle> for AnyOracle {
+    fn from(_: QtTypeOracle) -> Self {
+        AnyOracle(Kept::Table)
+    }
+}
+
+impl From<&QtTypeOracle> for AnyOracle {
+    fn from(_: &QtTypeOracle) -> Self {
+        AnyOracle(Kept::Table)
+    }
+}
+
+impl From<&AnyOracle> for AnyOracle {
+    fn from(oracle: &AnyOracle) -> Self {
+        oracle.clone()
+    }
+}
+
+impl fmt::Debug for AnyOracle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self.0 {
+            Kept::Table => "AnyOracle(the table of types)",
+            Kept::Shared(_) => "AnyOracle(an oracle of the program's)",
+        })
+    }
+}
+
+/// The methods of [`TypeOracle`], each asked of the oracle that is kept.
+/// `[ty]` says the first argument is a type; what follows `=>` makes the
+/// table's answer one of [`AnyType`]'s, where a type is in it.
+macro_rules! asked {
+    ($(fn $name:ident[$($ty:ident)?]($($arg:ident: $of:ty),*) -> $gives:ty $(=> $any:expr)?;)*) => {
+        $(fn $name(&self, $($ty: AnyType,)? $($arg: $of),*) -> $gives {
+            match &self.0 {
+                Kept::Table => {
+                    let answer = QtTypeOracle.$name($($ty.of_table(),)? $($arg),*);
+                    $(let answer = $any(answer);)?
+                    answer
+                }
+                Kept::Shared(oracle) => oracle.$name($($ty,)? $($arg),*),
+            }
+        })*
+    };
+}
+
+fn any(ty: Option<QtType>) -> Option<AnyType> {
+    ty.map(AnyType::Qt)
+}
+
+// A method left out would answer the trait's default whatever the oracle
+// says.
+#[deny(clippy::missing_trait_methods)]
+impl TypeOracle for AnyOracle {
+    type Type = AnyType;
+
+    asked! {
+        fn has_module[](uri: &str) -> bool;
+        fn module_type[](uri: &str, name: &str) -> Option<AnyType> => any;
+        fn type_of_class[](class: &str) -> Option<AnyType> => any;
+        fn type_names[](uri: &str) -> Vec<String>;
+        fn only_brings[](uri: &str, name: &str) -> bool;
+        fn name[ty]() -> &str;
+        fn special[ty]() -> Option<Special>;
+        fn is_singleton[ty]() -> bool;
+        fn is_creatable[ty]() -> bool;
+        fn is_file[ty]() -> bool;
+        fn property[ty](name: &str) -> Option<Property<AnyType>>
+            => |found: Option<Property<QtType>>| found.map(|property| property.map(AnyType::Qt));
+        fn signal[ty](name: &str) -> Option<Vec<String>>;
+        fn has_method[ty](name: &str) -> bool;
+        fn method_returns[ty](name: &str) -> Option<String>;
+        fn default_property[ty]() -> Option<&str>;
+        fn attached[ty]() -> Option<AnyType> => any;
+        fn attaches_nothing[ty]() -> bool;
+        fn has_enum_key[ty](scope: Option<&str>, key: &str) -> bool;
+        fn has_enum[ty](name: &str) -> bool;
+        fn enum_home[ty](name: &str) -> Option<AnyType> => any;
+        fn enum_is_flags[ty](name: &str) -> bool;
+        fn plain_enum_keys[ty](name: &str) -> Option<Vec<String>>;
+        fn required[ty]() -> Vec<String>;
+        fn is_member_name[](name: &str) -> bool;
+        fn property_type[ty](name: &str) -> Option<String>;
+        fn enum_value[ty](scope: Option<&str>, key: &str) -> Option<i64>;
+        fn module[ty]() -> Option<String>;
+        fn members_known[ty]() -> bool;
+        fn members_checked[ty]() -> bool;
+        fn reads_checked[ty]() -> bool;
+        fn members_complete[ty]() -> bool;
+        fn members_warned[ty]() -> bool;
+        fn is_unlisted[ty]() -> bool;
+        fn adds_member[ty](name: &str) -> bool;
+        fn additions[ty]() -> Vec<AnyType>
+            => |added: Vec<QtType>| added.into_iter().map(AnyType::Qt).collect::<Vec<_>>();
+        fn unknown_type_note[](name: &str) -> Option<&'static str>;
+        fn stands_in[](uri: &str) -> bool;
+        fn builds_part_of[](uri: &str) -> bool;
+        fn has_below[](uri: &str, name: &str) -> Option<&str>;
+        fn stands_in_as_item[](name: &str) -> bool;
+        fn is_built[ty]() -> bool;
+        fn holds_object[ty](name: &str) -> bool;
+        fn class_name[ty]() -> Option<&str>;
+        fn prototype[ty]() -> Option<AnyType> => any;
+        fn template[ty]() -> Option<AnyType> => any;
+        fn toolkit_base[ty]() -> Option<AnyType> => any;
+        fn signal_types[ty](name: &str) -> Option<Vec<String>>;
+        fn is_value[ty]() -> bool;
     }
 }

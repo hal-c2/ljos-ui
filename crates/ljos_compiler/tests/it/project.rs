@@ -482,7 +482,7 @@ fn only_the_context_d_ts_at_the_root_is_read() {
     for (path, text) in files {
         std::fs::write(root.join(path), text).expect("write");
     }
-    let read = |project: &ljos_compiler::Project<Runtime>| {
+    let read = |project: &ljos_compiler::Project| {
         let mut keys: Vec<String> = project.declarations().map(|(k, _)| k.to_owned()).collect();
         keys.sort_unstable();
         keys
@@ -658,7 +658,7 @@ fn an_earlier_directorys_file_is_read_over_a_later_ones_whichever_extension_each
 }
 
 /// The files `project` left out, each by its name and with why.
-fn left_out(project: &ljos_compiler::Project<Runtime>) -> Vec<(String, String)> {
+fn left_out(project: &ljos_compiler::Project) -> Vec<(String, String)> {
     project
         .left_out()
         .map(|(_, path, why)| {

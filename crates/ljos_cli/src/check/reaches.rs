@@ -107,7 +107,7 @@ pub fn report(check: &Check, say: &mut dyn FnMut(String)) -> anyhow::Result<()> 
     let source = options
         .compile_source(&[dir.as_path()])
         .with_context(|| format!("{} does not compile", dir.display()))?;
-    let reach = options.reach(&source, &[dir.as_path()], &ljos_front::QtTypeOracle);
+    let reach = options.reach(&source, &[dir.as_path()], ljos_front::QtTypeOracle);
     // The modules whose types are reached, and those the files reached
     // import: an import whose types the pass does not see named (a
     // module read only from a script) is still the program's to build in.

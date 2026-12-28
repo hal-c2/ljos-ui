@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
-    TypeOracle,
+    AnyType, TypeOracle,
     names::{DESTROY, Resolution, Target},
     types::Kind as QKind,
 };
@@ -302,7 +302,7 @@ const SYMBOL_RULE: &str = "a script names only `Symbol.customMatcher`, `Symbol.d
 /// What stands for `destroy()` in a file of the dialect (DIALECT.md §4.11).
 const DESTROY_RULE: &str = "have a view's model or a `Loader` make the object, and remove its row or set `active` to false";
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     // Functions.
 
     /// The type of a function from its annotations alone, for a call before
@@ -1808,7 +1808,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// `Component.createFromText(text, parent, place)`; and the time:
     /// `Clock.now(r)`, `Instant.of(ms)`, `Instant.parseIso(text)`,
     /// `Instant.parseRfc2822(text)`.
-    pub(super) fn type_static(&mut self, kind: &QKind<O::Type>, name: &str) -> Option<Ty> {
+    pub(super) fn type_static(&mut self, kind: &QKind<AnyType>, name: &str) -> Option<Ty> {
         let QKind::Builtin(ty) = kind else {
             return None;
         };
@@ -9430,7 +9430,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// The member of a QML object that a bare name found as `resolution`
     /// is, as a script writes it.
-    fn scope_member(&mut self, resolution: Resolution<O::Type>) -> Option<super::Own> {
+    fn scope_member(&mut self, resolution: Resolution<AnyType>) -> Option<super::Own> {
         if resolution.aimed.is_some() || !resolution.roles.is_empty() {
             return None;
         }

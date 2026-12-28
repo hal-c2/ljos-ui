@@ -170,7 +170,7 @@ impl Rig {
         // Beside the pack, as a build writes it, and read back from the
         // file: what the scenario reads is what a reader of the file gets.
         // `ljos::dev::compile` with no Engine compiles against the table.
-        let reach = options.reach(&source, &[self.dir.path()], &ljos_front::QtTypeOracle);
+        let reach = options.reach(&source, &[self.dir.path()], ljos_front::QtTypeOracle);
         let pack = if packing.shaken {
             options.pack_reached(&source, &[self.dir.path()], &reach)
         } else {

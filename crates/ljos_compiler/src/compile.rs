@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use ljos_front::{
-    Special, TypeOracle,
+    AnyOracle, AnyType, Special, TypeOracle,
     names::{self, Names, Resolution, Target},
     paths::{End, Lack},
     project::Source,
@@ -49,10 +49,7 @@ mod statics;
 /// A file with errors still compiles, as far as it can: what did not parse is
 /// left out and what is unknown is marked so, and the errors come with the
 /// result. Only a file the parser gave up on is an `Err`.
-pub fn compile_file<O: TypeOracle>(
-    project: &Project<O>,
-    key: &str,
-) -> Result<Compiled, Vec<Diagnostic>> {
+pub fn compile_file(project: &Project, key: &str) -> Result<Compiled, Vec<Diagnostic>> {
     let mut compiled = compile_alone(project, key);
     let diagnostics = match &mut compiled {
         Ok(compiled) => &mut compiled.diagnostics,
@@ -87,9 +84,9 @@ pub fn compile_file<O: TypeOracle>(
 /// what `Material` is read from, if anything: `M` of `M.Material`, `p` of
 /// `p.Material` and of `(p.Material)`, as written; `Appearance` is read
 /// from it too.
-fn renamed_member<O: TypeOracle>(
-    oracle: &O,
-    ty: O::Type,
+fn renamed_member(
+    oracle: &AnyOracle,
+    ty: AnyType,
     written: &str,
     receiver: Option<&str>,
     old: &str,
@@ -251,10 +248,7 @@ fn extension_findings(
     found
 }
 
-fn compile_alone<O: TypeOracle>(
-    project: &Project<O>,
-    key: &str,
-) -> Result<Compiled, Vec<Diagnostic>> {
+fn compile_alone(project: &Project, key: &str) -> Result<Compiled, Vec<Diagnostic>> {
     let Some(source) = project.source(key) else {
         return Err(vec![Diagnostic::error(
             Code::NotInProject,
@@ -375,10 +369,7 @@ fn compile_alone<O: TypeOracle>(
 
 /// The modules of `project` at `keys`, each checked as the file that
 /// imports it checks it, whether or not one does.
-pub fn check_modules<O: TypeOracle>(
-    project: &Project<O>,
-    keys: &[String],
-) -> Vec<crate::CheckedModule> {
+pub fn check_modules(project: &Project, keys: &[String]) -> Vec<crate::CheckedModule> {
     // The checker reads a module through a file that reaches it: here, one
     // at the project's root with nothing in it but their imports.
     let key = "";
@@ -571,8 +562,8 @@ struct Plan {
     replace: Option<(String, usize)>,
 }
 
-struct Compiler<'t, 'a, 'p, O: TypeOracle> {
-    project: &'p Project<O>,
+struct Compiler<'t, 'a, 'p> {
+    project: &'p Project,
     key: &'p str,
     /// The file as written, for where a finding is.
     original: &'a str,
@@ -583,9 +574,9 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// with (`$import0`): one more than any name of the file has.
     dollars: usize,
     lines: Lines,
-    types: Types<'p, O>,
-    tree: &'t Tree<'a, O::Type>,
-    names: Names<'t, 'a, 'p, O>,
+    types: Types<'p, AnyOracle>,
+    tree: &'t Tree<'a, AnyType>,
+    names: Names<'t, 'a, 'p, AnyOracle>,
     /// Each object of the tree, as an object of a component.
     place: Vec<ObjRef>,
     components: Vec<ComponentDef>,
@@ -617,7 +608,7 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// The enums of the file's components: inline name, enum, keys.
     enums: Vec<FileEnum>,
     /// The `Qt` global, for its enums.
-    qt: Option<O::Type>,
+    qt: Option<AnyType>,
     warned: HashSet<String>,
     /// The file is written in Ljós's API, and its scripts are checked
     /// ([`check`]).
@@ -646,15 +637,15 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     reads: Vec<crate::NameRead>,
 }
 
-impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
+impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
     fn new(
-        project: &'p Project<O>,
+        project: &'p Project,
         key: &'p str,
         original: &'a str,
         source: &'a str,
         lines: Lines,
-        types: Types<'p, O>,
-        tree: &'t Tree<'a, O::Type>,
+        types: Types<'p, AnyOracle>,
+        tree: &'t Tree<'a, AnyType>,
     ) -> Self {
         let mut counts = vec![0u32; tree.contexts.len()];
         let place = tree
@@ -1301,7 +1292,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// ([`TypeOracle::members_checked`], [`TypeOracle::members_warned`]).
     /// One the runtime is sure to have no more members of refuses a file
     /// that is to run ([`TypeOracle::members_complete`]).
-    fn missing_member(&self, ty: O::Type) -> Option<Severity> {
+    fn missing_member(&self, ty: AnyType) -> Option<Severity> {
         let oracle = self.types.oracle;
         if oracle.members_checked(ty)
             || !self.project.is_only_checked() && oracle.members_complete(ty)
@@ -1387,7 +1378,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         };
         // What a property holds that only Ljós's own table describes is as
         // unsure in a check as a name that table lacks.
-        let of_any = |of: Option<O::Type>| {
+        let of_any = |of: Option<AnyType>| {
             let is_warned = self.project.is_only_checked()
                 && of.is_some_and(|ty| self.types.oracle.members_warned(ty));
             if is_warned {
@@ -1459,7 +1450,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     fn check_type_member(
         &mut self,
         name: &str,
-        found: &Found<O::Type>,
+        found: &Found<AnyType>,
         chain: &[String],
         offset: u32,
     ) {
@@ -1802,7 +1793,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// Warns of a binding to a member of Material's attached type that is
     /// `Appearance`'s now ([`renamed_member`]).
-    fn renamed_member(&mut self, ty: O::Type, path: &[&str], n: usize, span: Span) {
+    fn renamed_member(&mut self, ty: AnyType, path: &[&str], n: usize, span: Span) {
         let written = path[..n].join(".");
         let receiver = (n > 1).then(|| path[..n - 1].join("."));
         if let Some(message) = renamed_member(
@@ -2097,7 +2088,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     // ---- types ------------------------------------------------------------
 
-    fn type_ref(&self, found: &Found<O::Type>, qualifier: Option<&str>) -> TypeRef {
+    fn type_ref(&self, found: &Found<AnyType>, qualifier: Option<&str>) -> TypeRef {
         match &found.kind {
             Kind::Builtin(ty) => {
                 let oracle = self.types.oracle;
@@ -2338,7 +2329,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// The type of the object a group written on `owner` leads to through
     /// properties that hold objects: `form.button` of `form.button.onClicked`,
     /// where `form`'s component has `button` as an alias.
-    fn group_kind(&self, owner: usize, path: &[&str]) -> Option<Kind<O::Type>> {
+    fn group_kind(&self, owner: usize, path: &[&str]) -> Option<Kind<AnyType>> {
         let (first, rest) = path.split_first()?;
         let object = &self.tree.objects[owner];
         if object.declared.contains_key(first) {
@@ -2358,7 +2349,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     }
 
     /// The property a member names, past any alias of it.
-    fn member_type(&self, owner: usize, slot: &Slot, name: &str) -> Option<End<O::Type>> {
+    fn member_type(&self, owner: usize, slot: &Slot, name: &str) -> Option<End<AnyType>> {
         // What a PropertyChanges changes is its target's.
         let owner = match slot {
             Slot::Own => self.tree.target(owner).unwrap_or(owner),
@@ -2450,7 +2441,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The enum a member holds a key of, where the type table says it holds
     /// one: the type that has the enum, and the enum's name.
-    fn held_enum(&self, owner: usize, slot: &Slot, name: &str) -> Option<HeldEnum<O::Type>> {
+    fn held_enum(&self, owner: usize, slot: &Slot, name: &str) -> Option<HeldEnum<AnyType>> {
         // What a PropertyChanges is given for its target is for the state
         // to check when it is entered: Qt loads such a file.
         if matches!(slot, Slot::Own) && self.tree.target(owner).is_some() {
@@ -2487,7 +2478,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// The type with the enum `name` that a member of the value type `ty`
     /// holds: the enums of `font` are those of `Font`, whatever class a type
     /// table says has them.
-    fn enums_of_value(&self, ty: O::Type, name: &str) -> Option<O::Type> {
+    fn enums_of_value(&self, ty: AnyType, name: &str) -> Option<AnyType> {
         let oracle = self.types.oracle;
         if !oracle.is_value(ty) {
             return None;
@@ -2509,7 +2500,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     fn plain_key(
         &self,
         expression: &Expression<'a>,
-        held: &HeldEnum<O::Type>,
+        held: &HeldEnum<AnyType>,
     ) -> Result<Option<Literal>, ()> {
         let oracle = self.types.oracle;
         let HeldEnum { ty, name, .. } = held;
@@ -2564,7 +2555,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
         }
     }
 
-    fn enum_value(&self, kind: &Kind<O::Type>, scope: Option<&str>, key: &str) -> Option<i64> {
+    fn enum_value(&self, kind: &Kind<AnyType>, scope: Option<&str>, key: &str) -> Option<i64> {
         match kind {
             Kind::Builtin(ty) => self.types.oracle.enum_value(*ty, scope, key),
             // The enums of the file being compiled are read off its own tree;
@@ -2762,7 +2753,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     /// role when the model has one, and `Ljos.Core`'s macro otherwise. Any
     /// other name `Ljos.Core` gives is the same: the model's role, else
     /// `Ljos.Core`'s.
-    fn lookup(&self, name: &str, offset: u32) -> Option<Resolution<O::Type>> {
+    fn lookup(&self, name: &str, offset: u32) -> Option<Resolution<AnyType>> {
         let mut resolution = self.names.lookup(name, offset)?;
         if resolution.aimed.is_some() {
             return Some(resolution);
@@ -3168,7 +3159,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 names.push(Param { name, arg });
             }
         };
-        let of_type = |found: &Found<O::Type>, alias: Option<&str>| {
+        let of_type = |found: &Found<AnyType>, alias: Option<&str>| {
             let ty = self.type_ref(found, alias);
             if self.types.is_singleton(&found.kind) {
                 Arg::Singleton(ty)
@@ -3852,7 +3843,7 @@ fn singletons(arg: &Arg) -> impl Iterator<Item = &TypeRef> {
     one.into_iter().chain(behind.map(|named| &named.ty))
 }
 
-impl<O: TypeOracle> crate::script::Importer for Compiler<'_, '_, '_, O> {
+impl crate::script::Importer for Compiler<'_, '_, '_> {
     fn has(&self, name: &str) -> bool {
         is_key_name(name)
             && (self.types.import_named(name).is_some() || self.types.find(&[name]).is_some())
@@ -3912,8 +3903,8 @@ pub(crate) fn worker_modules(source: &str, scripts: ljos_syntax::Scripts) -> Vec
 
 /// The shaders the file `key` imports that are there and cannot be read
 /// ([`Project::unread_import`]).
-fn unread_shaders<O: TypeOracle>(
-    project: &Project<O>,
+fn unread_shaders(
+    project: &Project,
     key: &str,
     document: &LjosDocument<'_>,
     span: impl Fn(Span) -> SourceSpan,
@@ -3941,16 +3932,13 @@ fn unread_shaders<O: TypeOracle>(
 /// it cannot be read, or it is [`outside_project`] and nothing looked for
 /// it there (`ljos test` does). Said of a script, a module a module imports
 /// and a worker's module.
-fn why_not_read<O>(project: &Project<O>, key: &str) -> Option<String>
-where
-    O: TypeOracle,
-{
+fn why_not_read(project: &Project, key: &str) -> Option<String> {
     why_unread(project, key).or_else(|| outside_project(key).then(|| OUTSIDE_PROJECT.to_owned()))
 }
 
 /// Why the script or the shader `key` was not read, where it is there and
 /// was not: said after "is unavailable: ".
-fn why_unread<O: TypeOracle>(project: &Project<O>, key: &str) -> Option<String> {
+fn why_unread(project: &Project, key: &str) -> Option<String> {
     let why = project.unread_import(key)?;
     Some(if why.starts_with("cannot ") {
         format!("it {why}")

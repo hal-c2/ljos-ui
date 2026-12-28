@@ -216,11 +216,10 @@ impl<M> Setup<'_, M> {
     /// types the program registers; it is called when the user first has
     /// a file. Call it before `user_qml`.
     #[cfg(feature = "user-qml")]
-    pub fn link_user_compiler<O>(&mut self, oracle: impl Fn(&Engine) -> O + 'static)
-    where
-        O: ljos_dev::TypeOracle + Clone + Send + 'static,
-        ljos_dev::Reloader<O>: Send,
-    {
+    pub fn link_user_compiler<O: Into<ljos_dev::AnyOracle>>(
+        &mut self,
+        oracle: impl Fn(&Engine) -> O + 'static,
+    ) {
         ljos_dev::install_layer(self.engine, oracle);
     }
 

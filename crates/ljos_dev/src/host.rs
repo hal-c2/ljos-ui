@@ -15,7 +15,7 @@ use ljos_compiler::{Alias, AliasError, Aliases, CompileFault, ReloadSession};
 use ljos_engine::{
     ComponentSource, Engine, MapSource, ObjectId, ReloadError, ReloadFault, ReloadOutcome, Value,
 };
-use ljos_front::{QtTypeOracle, TypeOracle};
+use ljos_front::{AnyOracle, QtTypeOracle};
 use ljos_ir::{CompiledFile, ReloadOp, ReloadPatch};
 use ljos_quick::focus::{FocusReason, active_focus_item, force_active_focus};
 use ljos_runtime::{Clock, CoalesceKey, DrainBudget, UiInbox, WakeHook};
@@ -122,10 +122,7 @@ pub fn set_theme(
 /// each file that did not compile is missing. `base` is the URL of the
 /// project's directory, for what a file names beside itself (a picture).
 #[must_use]
-pub fn component_source<O: TypeOracle + Clone>(
-    session: &ReloadSession<O>,
-    base: Option<&str>,
-) -> MapSource {
+pub fn component_source(session: &ReloadSession, base: Option<&str>) -> MapSource {
     let mut source = match base {
         Some(base) => MapSource::new().with_base_url(base),
         None => MapSource::new(),
@@ -147,7 +144,7 @@ pub fn component_source<O: TypeOracle + Clone>(
 /// `Qt.createComponent`'s URL) read and compiled when the engine asks.
 /// That file is the session's from then on, so a save of it reloads. The
 /// engine waits while the watcher builds.
-struct DevSource<O> {
+struct DevSource {
     urls: MapSource,
     /// With more than one root, each with its `file://` URL: a file's
     /// URL is beside it, in whichever root has it.
@@ -155,14 +152,14 @@ struct DevSource<O> {
     /// The key prefix of each directory outside the roots an alias may
     /// name, with its `file://` URL: a file's URL is beside it there too.
     mounts: Vec<(String, String)>,
-    reloader: Arc<Mutex<Reloader<O>>>,
+    reloader: Arc<Mutex<Reloader>>,
     /// The keys the engine loaded and whose warnings are not yet told:
     /// the next pump tells them. No frame is asked for, as the objects
     /// made of a file loaded in a frame ask for the next one.
     loaded: Arc<Mutex<Vec<String>>>,
 }
 
-impl<O: TypeOracle + Clone> DevSource<O> {
+impl DevSource {
     /// The file name of `rest`, the part of the key `key` below a root or
     /// a mount, with the file's own extension (docs/DIALECT.md §4.23).
     fn file_of(&self, key: &str, rest: &str) -> String {
@@ -170,7 +167,7 @@ impl<O: TypeOracle + Clone> DevSource<O> {
     }
 }
 
-impl<O: TypeOracle + Clone> ComponentSource for DevSource<O> {
+impl ComponentSource for DevSource {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
         let file = lock(&self.reloader).provide(key)?.ok()?;
         lock(&self.loaded).push(key.to_owned());
@@ -535,18 +532,14 @@ impl DevSession {
     /// compiled against `oracle`: Qt's types, and the ones the program
     /// registers on `engine`. A reload makes the root again with the same
     /// properties.
-    pub fn open_with<O>(
+    pub fn open_with(
         engine: &Engine,
         main: &Path,
         project: Option<&Path>,
         properties: Vec<(String, Value)>,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
         Self::open_aliased(
             engine,
             main,
@@ -562,19 +555,15 @@ impl DevSession {
     /// imported from its directory (`ljos run --alias`). A directory
     /// outside the project is watched as the project is, and is one
     /// [`set_alias`](Self::set_alias) may name again later.
-    pub fn open_aliased<O>(
+    pub fn open_aliased(
         engine: &Engine,
         main: &Path,
         project: Option<&Path>,
         properties: Vec<(String, Value)>,
         aliases: Aliases,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
         let options = DevOptions {
             aliases,
             ..DevOptions::default()
@@ -584,19 +573,35 @@ impl DevSession {
 
     /// As [`open_with`](Self::open_with), the project read as `options`
     /// say.
-    pub fn open_configured<O>(
+    pub fn open_configured(
         engine: &Engine,
         main: &Path,
         project: Option<&Path>,
         properties: Vec<(String, Value)>,
         options: DevOptions,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
+        Self::configured(
+            engine,
+            main,
+            project,
+            properties,
+            options,
+            oracle.into(),
+            wake,
+        )
+    }
+
+    fn configured(
+        engine: &Engine,
+        main: &Path,
+        project: Option<&Path>,
+        properties: Vec<(String, Value)>,
+        options: DevOptions,
+        oracle: AnyOracle,
+        wake: WakeHook,
+    ) -> Result<Self, DevError> {
         // The watcher is told absolute paths; with the same root they
         // are the project's.
         let main = std::fs::canonicalize(main).map_err(|_| DevError::NotQml(main.to_owned()))?;
@@ -646,18 +651,14 @@ impl DevSession {
     ///
     /// # Errors
     /// A root that cannot be read, or no entries.
-    pub fn open_roots<O>(
+    pub fn open_roots(
         engine: &Engine,
         roots: &[&Path],
         entries: &[&str],
         properties: Vec<(String, Value)>,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
         Self::open_roots_aliased(
             engine,
             roots,
@@ -671,19 +672,15 @@ impl DevSession {
 
     /// As [`open_roots`](Self::open_roots), with each module of `aliases`
     /// imported from its directory, as [`open_aliased`](Self::open_aliased).
-    pub fn open_roots_aliased<O>(
+    pub fn open_roots_aliased(
         engine: &Engine,
         roots: &[&Path],
         entries: &[&str],
         properties: Vec<(String, Value)>,
         aliases: Aliases,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
         let options = DevOptions {
             aliases,
             ..DevOptions::default()
@@ -694,19 +691,35 @@ impl DevSession {
     /// As [`open_roots`](Self::open_roots), the project read as `options`
     /// say. Without a theme file of the caller's choosing it is the
     /// [`THEME_FILE`] nearest the first entry, up to the first root.
-    pub fn open_roots_configured<O>(
+    pub fn open_roots_configured(
         engine: &Engine,
         roots: &[&Path],
         entries: &[&str],
         properties: Vec<(String, Value)>,
         options: DevOptions,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
+        Self::configured_roots(
+            engine,
+            roots,
+            entries,
+            properties,
+            options,
+            oracle.into(),
+            wake,
+        )
+    }
+
+    fn configured_roots(
+        engine: &Engine,
+        roots: &[&Path],
+        entries: &[&str],
+        properties: Vec<(String, Value)>,
+        options: DevOptions,
+        oracle: AnyOracle,
+        wake: WakeHook,
+    ) -> Result<Self, DevError> {
         if entries.is_empty() || roots.is_empty() {
             return Err(DevError::NoEntry);
         }
@@ -722,19 +735,15 @@ impl DevSession {
         Self::start(engine, reloader, roots, entries, properties, theme, wake)
     }
 
-    fn start<O>(
+    fn start(
         engine: &Engine,
-        mut reloader: Reloader<O>,
+        mut reloader: Reloader,
         roots: Vec<PathBuf>,
         entries: Vec<String>,
         properties: Vec<(String, Value)>,
         (theme, candidates): (PathBuf, Vec<PathBuf>),
         wake: WakeHook,
-    ) -> Result<Self, DevError>
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Result<Self, DevError> {
         prepare(engine);
         // Before the root is made, so that nothing shows the module's own
         // roles first.

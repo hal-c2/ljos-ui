@@ -9,6 +9,7 @@
 //! arrow, a class, `try`) is refused here, with the construct named; the
 //! generator refuses what it cannot compile.
 
+use ljos_front::{AnyOracle, TypeOracle};
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, ScriptModule, Stmt, UnaryOp};
 use ljos_ir::{CompiledFile, Script};
 use ljos_syntax::JSStr;
@@ -741,9 +742,9 @@ fn template(it: &TemplateLiteral<'_>) -> Result<Expr, Refused> {
 
 /// The types of a runtime as the generator asks for them: through the
 /// oracle the file was compiled against.
-struct OracleTypes<'o, O>(&'o O);
+struct OracleTypes<'o>(&'o AnyOracle);
 
-impl<O: ljos_front::TypeOracle> ljos_aot::Types for OracleTypes<'_, O> {
+impl ljos_aot::Types for OracleTypes<'_> {
     fn property(&self, ty: &ljos_ir::TypeRef, name: &str) -> Option<ljos_aot::PropertyType> {
         let ljos_ir::TypeRef::Native { module, name: ty } = ty else {
             return None;
@@ -764,9 +765,9 @@ impl<O: ljos_front::TypeOracle> ljos_aot::Types for OracleTypes<'_, O> {
 
 /// The file's bindings and handlers as Rust, for the runtime at `rt`
 /// (`::ljos::aot`), typed against `oracle`.
-pub fn generate<O: ljos_front::TypeOracle>(
+pub fn generate(
     file: &CompiledFile,
-    oracle: &O,
+    oracle: impl Into<AnyOracle>,
     rt: &str,
 ) -> ljos_aot::Generated {
     generate_without(file, oracle, rt, &[])
@@ -783,9 +784,9 @@ pub fn generate<O: ljos_front::TypeOracle>(
 /// so its content key is another for each script body the code was made
 /// from: code made from one build's scripts never matches another build's
 /// file.
-pub fn generate_stripped<O: ljos_front::TypeOracle>(
+pub fn generate_stripped(
     file: &CompiledFile,
-    oracle: &O,
+    oracle: impl Into<AnyOracle>,
     rt: &str,
 ) -> (ljos_aot::Generated, CompiledFile) {
     let mut stripped = file.clone();
@@ -795,7 +796,7 @@ pub fn generate_stripped<O: ljos_front::TypeOracle>(
         file,
         &module,
         ljos_ir::aot::content_key(&stripped),
-        &OracleTypes(oracle),
+        &OracleTypes(&oracle.into()),
         rt,
         &[],
     );
@@ -805,9 +806,9 @@ pub fn generate_stripped<O: ljos_front::TypeOracle>(
 /// [`generate`], with no Rust for the expressions `left_out` marks, by
 /// index: those of a component a shaken build left out
 /// ([`ljos_aot::generate_without`]).
-pub fn generate_without<O: ljos_front::TypeOracle>(
+pub fn generate_without(
     file: &CompiledFile,
-    oracle: &O,
+    oracle: impl Into<AnyOracle>,
     rt: &str,
     left_out: &[bool],
 ) -> ljos_aot::Generated {
@@ -816,7 +817,7 @@ pub fn generate_without<O: ljos_front::TypeOracle>(
         file,
         &module,
         ljos_ir::aot::content_key(file),
-        &OracleTypes(oracle),
+        &OracleTypes(&oracle.into()),
         rt,
         left_out,
     )

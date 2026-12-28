@@ -146,7 +146,7 @@ pub fn needs_engine(
 /// application generates it.
 #[must_use]
 pub fn generate(file: &ljos_ir::CompiledFile) -> ljos_aot::Generated {
-    ljos_compiler::aot::generate(file, &ljos_front::QtTypeOracle, super::RUNTIME)
+    ljos_compiler::aot::generate(file, ljos_front::QtTypeOracle, super::RUNTIME)
 }
 
 #[cfg(test)]

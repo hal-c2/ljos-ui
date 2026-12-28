@@ -50,7 +50,7 @@ pub use host::{
 };
 pub use ljos_compiler::{Alias, AliasError, Aliases, CompileFault, add_linked_styles};
 /// What the watched files are compiled against.
-pub use ljos_front::{QtTypeOracle, TypeOracle};
+pub use ljos_front::{AnyOracle, QtTypeOracle, TypeOracle};
 pub use overlay::Overlay;
 pub use reloader::{Build, Reloader, ThemeChange, Touch, classify};
 pub use text::{ProjectTexts, text_compiler};

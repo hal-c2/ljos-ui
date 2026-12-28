@@ -12,7 +12,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ljos_front::TypeOracle;
 use ljos_syntax::{
     GetSpan, JsText as _, Span,
     js::{Expression, PropertyKey, TSMethodSignatureKind, TSSignature},
@@ -82,7 +81,7 @@ struct Named {
     numeric: bool,
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// The object type whose members are `members`.
     pub(super) fn record(&mut self, members: &[TSSignature<'a>]) -> Ty {
         let mut bodies = Bodies::default();

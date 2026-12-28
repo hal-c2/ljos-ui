@@ -7,15 +7,9 @@ use std::sync::Arc;
 use ljos_engine::{Engine, MetaObject, MetaRef, PropertyAccess, PropertyFlags, TypeTag};
 #[cfg(feature = "dump")]
 use ljos_engine::{TypeDump, TypeEntry};
-use ljos_front::{Property as FrontProperty, QtType, QtTypeOracle, Special, TypeOracle};
-
-/// One type as the compiler sees it in a render with backends: of the
-/// table of types, or native (an index into the oracle's own list).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EngineType {
-    Qt(QtType),
-    Native(u32),
-}
+use ljos_front::{
+    AnyOracle, AnyType, Property as FrontProperty, QtType, QtTypeOracle, Special, TypeOracle,
+};
 
 /// A [`TypeOracle`] over the table of types plus native types the table
 /// does not describe. An application's native types do not reach the
@@ -353,11 +347,11 @@ impl EngineOracle {
         &self.natives[index as usize]
     }
 
-    fn named(&self, name: &str) -> Option<EngineType> {
+    fn named(&self, name: &str) -> Option<AnyType> {
         self.natives
             .iter()
             .position(|n| n.name == name)
-            .map(|i| EngineType::Native(i as u32))
+            .map(|i| AnyType::Native(i as u32))
     }
 }
 
@@ -471,23 +465,20 @@ fn flatten(
     Ok(NativeType::from_entry(entry, module, Some(base)))
 }
 
-fn qt_property(property: FrontProperty<QtType>) -> FrontProperty<EngineType> {
-    FrontProperty {
-        is_component: property.is_component,
-        is_url: property.is_url,
-        is_text: property.is_text,
-        is_script: property.is_script,
-        takes_key: property.takes_key,
-        is_list: property.is_list,
-        is_readonly: property.is_readonly,
-        is_final: property.is_final,
-        has_reset: property.has_reset,
-        value: property.value.map(EngineType::Qt),
+impl From<EngineOracle> for AnyOracle {
+    fn from(oracle: EngineOracle) -> Self {
+        AnyOracle::new(oracle)
+    }
+}
+
+impl From<&EngineOracle> for AnyOracle {
+    fn from(oracle: &EngineOracle) -> Self {
+        AnyOracle::new(oracle.clone())
     }
 }
 
 impl TypeOracle for EngineOracle {
-    type Type = EngineType;
+    type Type = AnyType;
 
     fn has_module(&self, uri: &str) -> bool {
         QtTypeOracle.has_module(uri)
@@ -495,20 +486,20 @@ impl TypeOracle for EngineOracle {
             || self.is_loadable(uri)
     }
 
-    fn module_type(&self, uri: &str, name: &str) -> Option<EngineType> {
+    fn module_type(&self, uri: &str, name: &str) -> Option<AnyType> {
         let qt = QtTypeOracle.module_type(uri, name);
         if let Some(ty) = qt
             && QtTypeOracle.is_built(ty)
         {
-            return Some(EngineType::Qt(ty));
+            return Some(AnyType::Qt(ty));
         }
         // A type of Qt's that Ljós does not build itself, which a module
         // the program registers has (an opt-in module, as QtWebEngine).
         self.natives
             .iter()
             .position(|n| n.module == uri && n.name == name)
-            .map(|i| EngineType::Native(i as u32))
-            .or(qt.map(EngineType::Qt))
+            .map(|i| AnyType::Native(i as u32))
+            .or(qt.map(AnyType::Qt))
     }
 
     fn type_names(&self, uri: &str) -> Vec<String> {
@@ -523,47 +514,49 @@ impl TypeOracle for EngineOracle {
         QtTypeOracle.only_brings(uri, name)
     }
 
-    fn name(&self, ty: EngineType) -> &str {
+    fn name(&self, ty: AnyType) -> &str {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.name(ty),
-            EngineType::Native(i) => &self.native(i).name,
+            AnyType::Qt(ty) => QtTypeOracle.name(ty),
+            AnyType::Native(i) => &self.native(i).name,
         }
     }
 
-    fn special(&self, ty: EngineType) -> Option<Special> {
+    fn special(&self, ty: AnyType) -> Option<Special> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.special(ty),
-            EngineType::Native(_) => None,
+            AnyType::Qt(ty) => QtTypeOracle.special(ty),
+            AnyType::Native(_) => None,
         }
     }
 
-    fn is_singleton(&self, ty: EngineType) -> bool {
+    fn is_singleton(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.is_singleton(ty),
-            EngineType::Native(i) => self.native(i).singleton,
+            AnyType::Qt(ty) => QtTypeOracle.is_singleton(ty),
+            AnyType::Native(i) => self.native(i).singleton,
         }
     }
 
-    fn is_creatable(&self, ty: EngineType) -> bool {
+    fn is_creatable(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.is_creatable(ty),
-            EngineType::Native(i) => self.native(i).creatable,
+            AnyType::Qt(ty) => QtTypeOracle.is_creatable(ty),
+            AnyType::Native(i) => self.native(i).creatable,
         }
     }
 
     /// A native type is taken for a file only when it is a library's
     /// singleton file; the engine is not asked about other files.
-    fn is_file(&self, ty: EngineType) -> bool {
+    fn is_file(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.is_file(ty),
-            EngineType::Native(i) => self.native(i).file,
+            AnyType::Qt(ty) => QtTypeOracle.is_file(ty),
+            AnyType::Native(i) => self.native(i).file,
         }
     }
 
-    fn property(&self, ty: EngineType, name: &str) -> Option<FrontProperty<EngineType>> {
+    fn property(&self, ty: AnyType, name: &str) -> Option<FrontProperty<AnyType>> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.property(ty, name).map(qt_property),
-            EngineType::Native(i) => {
+            AnyType::Qt(ty) => QtTypeOracle
+                .property(ty, name)
+                .map(|property| property.map(AnyType::Qt)),
+            AnyType::Native(i) => {
                 let native = self.native(i);
                 let info = native.property(name)?;
                 // A group the toolkit type has, as the table has it.
@@ -573,7 +566,7 @@ impl TypeOracle for EngineOracle {
                         .is_none_or(|g| !self.members_checked(g))
                     && let Some(p) = QtTypeOracle.property(qt, name)
                 {
-                    return Some(qt_property(p));
+                    return Some(p.map(AnyType::Qt));
                 }
                 Some(FrontProperty {
                     is_component: matches!(&info.ty, TypeTag::Object(Some(n)) if n.as_str() == "Component"),
@@ -594,75 +587,75 @@ impl TypeOracle for EngineOracle {
                         ty => ty
                             .members_module()
                             .and_then(|uri| QtTypeOracle.module_type(uri, &ty.name()))
-                            .map(EngineType::Qt),
+                            .map(AnyType::Qt),
                     },
                 })
             }
         }
     }
 
-    fn signal(&self, ty: EngineType, name: &str) -> Option<Vec<String>> {
+    fn signal(&self, ty: AnyType, name: &str) -> Option<Vec<String>> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.signal(ty, name),
-            EngineType::Native(i) => self.native(i).signal(name).map(<[String]>::to_vec),
+            AnyType::Qt(ty) => QtTypeOracle.signal(ty, name),
+            AnyType::Native(i) => self.native(i).signal(name).map(<[String]>::to_vec),
         }
     }
 
     // A native type of the engine's table is flat (its bases' members are
     // its own) and names its signals' arguments without types: the
     // checker takes it as built on nothing and its arguments as unknown.
-    fn prototype(&self, ty: EngineType) -> Option<EngineType> {
+    fn prototype(&self, ty: AnyType) -> Option<AnyType> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.prototype(ty).map(EngineType::Qt),
-            EngineType::Native(_) => None,
+            AnyType::Qt(ty) => QtTypeOracle.prototype(ty).map(AnyType::Qt),
+            AnyType::Native(_) => None,
         }
     }
 
-    fn template(&self, ty: EngineType) -> Option<EngineType> {
+    fn template(&self, ty: AnyType) -> Option<AnyType> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.template(ty).map(EngineType::Qt),
-            EngineType::Native(_) => None,
+            AnyType::Qt(ty) => QtTypeOracle.template(ty).map(AnyType::Qt),
+            AnyType::Native(_) => None,
         }
     }
 
-    fn toolkit_base(&self, ty: EngineType) -> Option<EngineType> {
+    fn toolkit_base(&self, ty: AnyType) -> Option<AnyType> {
         match ty {
-            EngineType::Qt(_) => None,
-            EngineType::Native(i) => self.native(i).toolkit.map(EngineType::Qt),
+            AnyType::Qt(_) => None,
+            AnyType::Native(i) => self.native(i).toolkit.map(AnyType::Qt),
         }
     }
 
-    fn type_of_class(&self, class: &str) -> Option<EngineType> {
-        QtTypeOracle.type_of_class(class).map(EngineType::Qt)
+    fn type_of_class(&self, class: &str) -> Option<AnyType> {
+        QtTypeOracle.type_of_class(class).map(AnyType::Qt)
     }
 
-    fn signal_types(&self, ty: EngineType, name: &str) -> Option<Vec<String>> {
+    fn signal_types(&self, ty: AnyType, name: &str) -> Option<Vec<String>> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.signal_types(ty, name),
-            EngineType::Native(_) => None,
+            AnyType::Qt(ty) => QtTypeOracle.signal_types(ty, name),
+            AnyType::Native(_) => None,
         }
     }
 
-    fn is_value(&self, ty: EngineType) -> bool {
+    fn is_value(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.is_value(ty),
-            EngineType::Native(_) => false,
+            AnyType::Qt(ty) => QtTypeOracle.is_value(ty),
+            AnyType::Native(_) => false,
         }
     }
 
-    fn has_method(&self, ty: EngineType, name: &str) -> bool {
+    fn has_method(&self, ty: AnyType, name: &str) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.has_method(ty, name),
-            EngineType::Native(i) => self.native(i).methods.iter().any(|(m, _)| m == name),
+            AnyType::Qt(ty) => QtTypeOracle.has_method(ty, name),
+            AnyType::Native(i) => self.native(i).methods.iter().any(|(m, _)| m == name),
         }
     }
 
-    fn method_returns(&self, ty: EngineType, name: &str) -> Option<String> {
+    fn method_returns(&self, ty: AnyType, name: &str) -> Option<String> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.method_returns(ty, name),
+            AnyType::Qt(ty) => QtTypeOracle.method_returns(ty, name),
             // DECISION: a method that gives nothing stays `unknown`, as the
             // checker has no written name for `void`.
-            EngineType::Native(i) => self
+            AnyType::Native(i) => self
                 .native(i)
                 .methods
                 .iter()
@@ -674,31 +667,31 @@ impl TypeOracle for EngineOracle {
         }
     }
 
-    fn default_property(&self, ty: EngineType) -> Option<&str> {
+    fn default_property(&self, ty: AnyType) -> Option<&str> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.default_property(ty),
-            EngineType::Native(i) => self.native(i).default_property.as_deref(),
+            AnyType::Qt(ty) => QtTypeOracle.default_property(ty),
+            AnyType::Native(i) => self.native(i).default_property.as_deref(),
         }
     }
 
-    fn attached(&self, ty: EngineType) -> Option<EngineType> {
+    fn attached(&self, ty: AnyType) -> Option<AnyType> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.attached(ty).map(EngineType::Qt),
-            EngineType::Native(i) => self.named(self.native(i).attached.as_deref()?),
+            AnyType::Qt(ty) => QtTypeOracle.attached(ty).map(AnyType::Qt),
+            AnyType::Native(i) => self.named(self.native(i).attached.as_deref()?),
         }
     }
 
-    fn attaches_nothing(&self, ty: EngineType) -> bool {
+    fn attaches_nothing(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.attaches_nothing(ty),
-            EngineType::Native(i) => self.native(i).attached.is_none(),
+            AnyType::Qt(ty) => QtTypeOracle.attaches_nothing(ty),
+            AnyType::Native(i) => self.native(i).attached.is_none(),
         }
     }
 
-    fn has_enum_key(&self, ty: EngineType, scope: Option<&str>, key: &str) -> bool {
+    fn has_enum_key(&self, ty: AnyType, scope: Option<&str>, key: &str) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.has_enum_key(ty, scope, key),
-            EngineType::Native(i) => match scope {
+            AnyType::Qt(ty) => QtTypeOracle.has_enum_key(ty, scope, key),
+            AnyType::Native(i) => match scope {
                 Some(scope) => self
                     .native(i)
                     .enumeration(scope)
@@ -708,27 +701,27 @@ impl TypeOracle for EngineOracle {
         }
     }
 
-    fn has_enum(&self, ty: EngineType, name: &str) -> bool {
+    fn has_enum(&self, ty: AnyType, name: &str) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.has_enum(ty, name),
-            EngineType::Native(i) => self.native(i).enumeration(name).is_some(),
+            AnyType::Qt(ty) => QtTypeOracle.has_enum(ty, name),
+            AnyType::Native(i) => self.native(i).enumeration(name).is_some(),
         }
     }
 
-    fn enum_home(&self, ty: EngineType, name: &str) -> Option<EngineType> {
+    fn enum_home(&self, ty: AnyType, name: &str) -> Option<AnyType> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.enum_home(ty, name).map(EngineType::Qt),
+            AnyType::Qt(ty) => QtTypeOracle.enum_home(ty, name).map(AnyType::Qt),
             // A native type is no other's base here: what it has, it has.
-            EngineType::Native(i) => self.native(i).enumeration(name).is_some().then_some(ty),
+            AnyType::Native(i) => self.native(i).enumeration(name).is_some().then_some(ty),
         }
     }
 
-    fn enum_is_flags(&self, ty: EngineType, name: &str) -> bool {
+    fn enum_is_flags(&self, ty: AnyType, name: &str) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.enum_is_flags(ty, name),
+            AnyType::Qt(ty) => QtTypeOracle.enum_is_flags(ty, name),
             // What a property of the type says it holds; a type that only
             // has the enum may hold several keys, as the trait allows.
-            EngineType::Native(i) => !self
+            AnyType::Native(i) => !self
                 .native(i)
                 .properties
                 .iter()
@@ -736,10 +729,10 @@ impl TypeOracle for EngineOracle {
         }
     }
 
-    fn plain_enum_keys(&self, ty: EngineType, name: &str) -> Option<Vec<String>> {
+    fn plain_enum_keys(&self, ty: AnyType, name: &str) -> Option<Vec<String>> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.plain_enum_keys(ty, name),
-            EngineType::Native(i) => {
+            AnyType::Qt(ty) => QtTypeOracle.plain_enum_keys(ty, name),
+            AnyType::Native(i) => {
                 if self.enum_is_flags(ty, name) {
                     return None;
                 }
@@ -749,10 +742,10 @@ impl TypeOracle for EngineOracle {
         }
     }
 
-    fn required(&self, ty: EngineType) -> Vec<String> {
+    fn required(&self, ty: AnyType) -> Vec<String> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.required(ty),
-            EngineType::Native(i) => {
+            AnyType::Qt(ty) => QtTypeOracle.required(ty),
+            AnyType::Native(i) => {
                 let mut required: Vec<String> = Vec::new();
                 for p in &self.native(i).properties {
                     if p.required && !required.contains(&p.name) {
@@ -768,17 +761,17 @@ impl TypeOracle for EngineOracle {
         QtTypeOracle.is_member_name(name) || self.natives.iter().any(|n| n.property(name).is_some())
     }
 
-    fn property_type(&self, ty: EngineType, name: &str) -> Option<String> {
+    fn property_type(&self, ty: AnyType, name: &str) -> Option<String> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.property_type(ty, name),
-            EngineType::Native(i) => self.native(i).property(name).map(|p| p.ty.name()),
+            AnyType::Qt(ty) => QtTypeOracle.property_type(ty, name),
+            AnyType::Native(i) => self.native(i).property(name).map(|p| p.ty.name()),
         }
     }
 
-    fn enum_value(&self, ty: EngineType, scope: Option<&str>, key: &str) -> Option<i64> {
+    fn enum_value(&self, ty: AnyType, scope: Option<&str>, key: &str) -> Option<i64> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.enum_value(ty, scope, key),
-            EngineType::Native(i) => match scope {
+            AnyType::Qt(ty) => QtTypeOracle.enum_value(ty, scope, key),
+            AnyType::Native(i) => match scope {
                 Some(scope) => self
                     .native(i)
                     .enumeration(scope)?
@@ -790,78 +783,78 @@ impl TypeOracle for EngineOracle {
         }
     }
 
-    fn module(&self, ty: EngineType) -> Option<String> {
+    fn module(&self, ty: AnyType) -> Option<String> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.module(ty),
-            EngineType::Native(i) => {
+            AnyType::Qt(ty) => QtTypeOracle.module(ty),
+            AnyType::Native(i) => {
                 let module = &self.native(i).module;
                 (!module.is_empty()).then(|| module.clone())
             }
         }
     }
 
-    fn members_known(&self, ty: EngineType) -> bool {
+    fn members_known(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.members_known(ty),
-            EngineType::Native(_) => true,
+            AnyType::Qt(ty) => QtTypeOracle.members_known(ty),
+            AnyType::Native(_) => true,
         }
     }
 
-    fn members_checked(&self, ty: EngineType) -> bool {
+    fn members_checked(&self, ty: AnyType) -> bool {
         // A native type's members are what it registered, and the Engine
         // makes none at run time: a name it lacks is a mistake in the file.
         // So are those of the group and attached types it reaches; one the
         // table's types reach too is the toolkit's, and is left as the
         // table's types are.
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.members_checked(ty),
-            EngineType::Native(i) => self.native(i).checked,
+            AnyType::Qt(ty) => QtTypeOracle.members_checked(ty),
+            AnyType::Native(i) => self.native(i).checked,
         }
     }
 
-    fn members_complete(&self, ty: EngineType) -> bool {
+    fn members_complete(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.members_complete(ty),
-            EngineType::Native(_) => self.members_checked(ty),
+            AnyType::Qt(ty) => QtTypeOracle.members_complete(ty),
+            AnyType::Native(_) => self.members_checked(ty),
         }
     }
 
-    fn members_warned(&self, ty: EngineType) -> bool {
+    fn members_warned(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.members_warned(ty),
-            EngineType::Native(_) => false,
+            AnyType::Qt(ty) => QtTypeOracle.members_warned(ty),
+            AnyType::Native(_) => false,
         }
     }
 
-    fn is_unlisted(&self, ty: EngineType) -> bool {
+    fn is_unlisted(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.is_unlisted(ty),
-            EngineType::Native(_) => false,
+            AnyType::Qt(ty) => QtTypeOracle.is_unlisted(ty),
+            AnyType::Native(_) => false,
         }
     }
 
-    fn reads_checked(&self, ty: EngineType) -> bool {
+    fn reads_checked(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.reads_checked(ty),
-            EngineType::Native(_) => self.members_checked(ty),
+            AnyType::Qt(ty) => QtTypeOracle.reads_checked(ty),
+            AnyType::Native(_) => self.members_checked(ty),
         }
     }
 
-    fn adds_member(&self, ty: EngineType, name: &str) -> bool {
+    fn adds_member(&self, ty: AnyType, name: &str) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.adds_member(ty, name),
-            EngineType::Native(_) => false,
+            AnyType::Qt(ty) => QtTypeOracle.adds_member(ty, name),
+            AnyType::Native(_) => false,
         }
     }
 
-    fn additions(&self, ty: EngineType) -> Vec<EngineType> {
+    fn additions(&self, ty: AnyType) -> Vec<AnyType> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle
+            AnyType::Qt(ty) => QtTypeOracle
                 .additions(ty)
                 .into_iter()
-                .map(EngineType::Qt)
+                .map(AnyType::Qt)
                 .collect(),
-            EngineType::Native(_) => Vec::new(),
+            AnyType::Native(_) => Vec::new(),
         }
     }
 
@@ -891,27 +884,27 @@ impl TypeOracle for EngineOracle {
         QtTypeOracle.has_below(uri, name)
     }
 
-    fn is_built(&self, ty: EngineType) -> bool {
+    fn is_built(&self, ty: AnyType) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.is_built(ty),
-            EngineType::Native(_) => true,
+            AnyType::Qt(ty) => QtTypeOracle.is_built(ty),
+            AnyType::Native(_) => true,
         }
     }
 
-    fn holds_object(&self, ty: EngineType, name: &str) -> bool {
+    fn holds_object(&self, ty: AnyType, name: &str) -> bool {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.holds_object(ty, name),
-            EngineType::Native(i) => self
+            AnyType::Qt(ty) => QtTypeOracle.holds_object(ty, name),
+            AnyType::Native(i) => self
                 .native(i)
                 .property(name)
                 .is_some_and(|p| matches!(p.ty, TypeTag::Object(_))),
         }
     }
 
-    fn class_name(&self, ty: EngineType) -> Option<&str> {
+    fn class_name(&self, ty: AnyType) -> Option<&str> {
         match ty {
-            EngineType::Qt(ty) => QtTypeOracle.class_name(ty),
-            EngineType::Native(_) => None,
+            AnyType::Qt(ty) => QtTypeOracle.class_name(ty),
+            AnyType::Native(_) => None,
         }
     }
 }

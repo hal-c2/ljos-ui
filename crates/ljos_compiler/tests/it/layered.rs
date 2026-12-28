@@ -40,7 +40,7 @@ fn seeded(
     dir: &std::path::Path,
     sources: &[(&str, &str)],
     pack: &FileSet,
-) -> (ReloadSession<QtTypeOracle>, Vec<bool>) {
+) -> (ReloadSession, Vec<bool>) {
     let mut s = ReloadSession::layered(UserDir::new(dir), base(sources), QtTypeOracle);
     let taken = sources
         .iter()
@@ -205,11 +205,7 @@ const USES: &str =
     "import QtQuick\nimport \"calc.js\" as Calc\nItem { property int n: Calc.n() }\n";
 const CALC: &str = "function n() { return 1 }\n";
 
-type Seeded = (
-    ReloadSession<QtTypeOracle>,
-    FileSet,
-    Vec<ljos_compiler::CompileFault>,
-);
+type Seeded = (ReloadSession, FileSet, Vec<ljos_compiler::CompileFault>);
 
 /// A layered session over `Main` that imports `calc.js`, seeded with
 /// what a build compiled from both.
@@ -456,7 +452,7 @@ fn a_text_sees_the_seed_a_users_broken_file_runs_after_a_build_of_nothing() {
     let faults = s.start_seeded();
     assert!(!faults.is_empty(), "Card does not compile");
     assert!(faults.iter().all(|f| f.file == "Card.qml"), "{faults:?}");
-    let makes_card = |s: &mut ReloadSession<QtTypeOracle>| {
+    let makes_card = |s: &mut ReloadSession| {
         s.compile_text("inline", "Card { }\n", &[])
             .is_ok_and(|compiled| !compiled.has_errors())
     };
@@ -469,7 +465,7 @@ const USERS_LJOS: &str = "import Ljos.Ui\nRectangle { width: 40 }\n";
 const USERS_QML: &str = "import QtQuick\nRectangle { width: 30 }\n";
 
 /// The files the session says it left out, each with why.
-fn left_out(s: &ReloadSession<QtTypeOracle>) -> Vec<(String, String)> {
+fn left_out(s: &ReloadSession) -> Vec<(String, String)> {
     s.left_out()
         .into_iter()
         .map(|f| (f.file, f.message))
@@ -584,7 +580,7 @@ fn a_users_script_a_save_leaves_unreadable_keeps_the_text_it_ran_until_it_is_men
     assert_eq!(faults.len(), 1, "{faults:?}");
     assert_eq!(faults[0].file, "calc.js");
     assert_eq!(faults[0].message, "not UTF-8");
-    let text = |s: &ReloadSession<QtTypeOracle>| {
+    let text = |s: &ReloadSession| {
         s.scripts()
             .find(|(key, _)| *key == "calc.js")
             .map(|(_, text)| text.to_owned())

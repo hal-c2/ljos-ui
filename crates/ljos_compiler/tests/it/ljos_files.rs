@@ -77,7 +77,7 @@ fn a_save_in_one_of_two_directories_comes_with_its_text_and_its_extension() {
     std::fs::write(app.join("logic.js"), "var a = 1\n").unwrap();
     let mut s = ReloadSession::open_roots(&[&over, &app], QtTypeOracle).unwrap();
     s.start();
-    let read = |s: &mut ReloadSession<QtTypeOracle>, key: &str| {
+    let read = |s: &mut ReloadSession, key: &str| {
         let (path, text) = s.read_saved(key).expect("a place on the disk");
         (path, text.map_err(|e| ljos_compiler::why_unread(&e)))
     };

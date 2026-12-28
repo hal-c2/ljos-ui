@@ -65,7 +65,7 @@ fn shipped(dir: &Path, out: &Path) {
             project.add(f, read(&qml.join(format!("{f}.qml"))));
         }
         let file = compile_file(&project, key).unwrap_or_else(|d| panic!("{key}: {d:?}"));
-        ljos_compiler::aot::generate(&file.file, &ljos_front::QtTypeOracle, "ljos_engine::aot")
+        ljos_compiler::aot::generate(&file.file, ljos_front::QtTypeOracle, "ljos_engine::aot")
     };
     let world = compile(&["World", "Shell", "Swap"], "World");
     let bench = compile(&["Bench"], "Bench");

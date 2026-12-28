@@ -17,11 +17,10 @@ use std::{
 
 use anyhow::Context as _;
 use clap::Args;
-use ljos::dev::{EngineOracle, EngineType};
+use ljos::dev::EngineOracle;
 use ljos_a11y::{ColorScheme, HostPrefs};
 use ljos_compiler::{Severity, compile_roots_compat};
 use ljos_engine::{Engine, LogLevel, MapSource};
-use ljos_front::TypeOracle;
 use serde_json::{Value, json};
 
 /// The size of a root that says none, in logical pixels.
@@ -618,11 +617,11 @@ impl Loaded {
 /// Compiles every file under `dir` against `oracle`, as Qt loads a
 /// program: a file with a mistake stops nothing until an object of it is
 /// made, so only the entry's own mistake stops the program.
-fn load_project<O: TypeOracle<Type = EngineType>>(
+fn load_project(
     dir: &Path,
     import_path: &[PathBuf],
     entry: &str,
-    oracle: O,
+    oracle: EngineOracle,
     compat: Compat,
 ) -> anyhow::Result<Loaded> {
     let base = format!("file://{}", dir.to_string_lossy().replace('\\', "/"));
@@ -706,11 +705,11 @@ fn load_project<O: TypeOracle<Type = EngineType>>(
 /// project whose files import the modules and files below each of
 /// `import_path` too, with each of `entries` a file of it that must
 /// compile.
-pub(crate) fn load_with<O: TypeOracle<Type = EngineType>>(
+pub(crate) fn load_with(
     dir: &Path,
     import_path: &[PathBuf],
     entries: &[String],
-    oracle: O,
+    oracle: EngineOracle,
 ) -> anyhow::Result<MapSource> {
     let loaded = load_project(dir, import_path, "", oracle, Compat::Keep)?;
     if let Some(error) = entries.iter().find_map(|entry| loaded.errors.get(entry)) {
@@ -723,11 +722,11 @@ pub(crate) fn load_with<O: TypeOracle<Type = EngineType>>(
 }
 
 /// [`load_project`], told in `notes`.
-fn compile<O: TypeOracle<Type = EngineType>>(
+fn compile(
     dir: &Path,
     entry: &str,
     notes: &mut Notes,
-    oracle: O,
+    oracle: EngineOracle,
     compat: Compat,
 ) -> anyhow::Result<MapSource> {
     let loaded = load_project(dir, &[], entry, oracle, compat)?;

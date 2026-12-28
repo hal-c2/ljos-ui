@@ -18,7 +18,6 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use ljos_front::TypeOracle;
 use ljos_route::{Location, Pattern, Table};
 use ljos_syntax::{
     GetSpan, JsText as _, Span,
@@ -44,7 +43,7 @@ pub(crate) struct Known {
 }
 
 /// The routes of `project`, read from each file.
-pub(crate) fn known<O: TypeOracle>(project: &Project<O>) -> Known {
+pub(crate) fn known(project: &Project) -> Known {
     let mut known = Known {
         table: Table::new(),
         complete: true,
@@ -131,10 +130,7 @@ fn declared(object: &LjosObject<'_>, parent: Option<usize>, known: &mut Known) {
 
 /// Checks the locations `document` writes out against the project's
 /// routes.
-pub(super) fn check<'a, O: TypeOracle>(
-    compiler: &mut Compiler<'_, 'a, '_, O>,
-    document: &LjosDocument<'a>,
-) {
+pub(super) fn check<'a>(compiler: &mut Compiler<'_, 'a, '_>, document: &LjosDocument<'a>) {
     let imports_ljos = document.imports.iter().any(|import| {
         matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == "Ljos")
     });

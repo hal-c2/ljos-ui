@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fmt;
 
-use ljos_front::TypeOracle;
+use ljos_front::{AnyOracle, AnyType, TypeOracle};
 use ljos_ir::{
     Arg, Binding, CompIdx, CompiledFile, ComponentKind, Dialect, Import, ImportSource, Literal,
     Members, ObjectDef, Param, Resolved, SourceSpan, TypeRef, is_script_path,
@@ -585,7 +585,15 @@ impl Finding {
 /// What `files` reach from `root` (a key, `Main`), with what a build
 /// could not see. Without a root, or with one that is not among the
 /// files, every file is a root and none is unreached.
-pub fn analyse<O: TypeOracle>(files: &[ReachFile<'_>], root: Option<&str>, oracle: &O) -> Analysis {
+pub fn analyse(
+    files: &[ReachFile<'_>],
+    root: Option<&str>,
+    oracle: impl Into<AnyOracle>,
+) -> Analysis {
+    analyse_with(files, root, &oracle.into())
+}
+
+fn analyse_with(files: &[ReachFile<'_>], root: Option<&str>, oracle: &AnyOracle) -> Analysis {
     let root = root.filter(|root| files.iter().any(|file| file.key == *root));
     // A text read after its file compiled may hold an edit since: its
     // imports and scripts are not the ones the compiled file runs, so it
@@ -654,7 +662,7 @@ fn is_test(key: &str) -> bool {
         .is_some_and(|stem| stem.starts_with("tst_"))
 }
 
-struct Project<'r, O> {
+struct Project<'r> {
     files: HashMap<&'r str, &'r ReachFile<'r>>,
     /// The key of the file everything is reached from, which the program
     /// loads itself rather than placing it in another file.
@@ -662,7 +670,7 @@ struct Project<'r, O> {
     /// Of each `.ljos` file with its text, the name each name it imports
     /// from a script is exported as: `count` of `import { count as tally }`.
     exports: HashMap<&'r str, HashMap<String, String>>,
-    oracle: &'r O,
+    oracle: &'r AnyOracle,
 }
 
 /// One file or inline component: what a type names.
@@ -920,8 +928,8 @@ struct FormatProperty {
     property: String,
 }
 
-impl<'r, O: TypeOracle> Project<'r, O> {
-    fn new(files: &'r [ReachFile<'r>], root: Option<&str>, oracle: &'r O) -> Self {
+impl<'r> Project<'r> {
+    fn new(files: &'r [ReachFile<'r>], root: Option<&str>, oracle: &'r AnyOracle) -> Self {
         Self {
             files: files.iter().map(|file| (file.key, file)).collect(),
             root: root.map(str::to_owned),
@@ -2082,7 +2090,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
-    fn native(&self, uri: &str, ty: O::Type, w: &mut Walk) {
+    fn native(&self, uri: &str, ty: AnyType, w: &mut Walk) {
         let module = self.oracle.module(ty).unwrap_or_else(|| uri.to_owned());
         w.reach
             .modules
@@ -2295,7 +2303,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
     }
 
     /// The runtime's type a component is built on.
-    fn native_of(&self, ty: &TypeRef, depth: usize) -> Option<O::Type> {
+    fn native_of(&self, ty: &TypeRef, depth: usize) -> Option<AnyType> {
         match ty {
             TypeRef::Native { module, name } => self.oracle.module_type(module, name),
             TypeRef::Component { file, inline } if depth < DEPTH => {
@@ -2307,7 +2315,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         }
     }
 
-    fn is_loader(&self, ty: O::Type) -> bool {
+    fn is_loader(&self, ty: AnyType) -> bool {
         self.descends(ty, "Loader")
     }
 
@@ -2338,7 +2346,7 @@ impl<'r, O: TypeOracle> Project<'r, O> {
             .is_some_and(|ty| !self.is_loader(ty))
     }
 
-    fn descends(&self, ty: O::Type, name: &str) -> bool {
+    fn descends(&self, ty: AnyType, name: &str) -> bool {
         let mut at = Some(ty);
         for _ in 0..DEPTH {
             let Some(ty) = at else {

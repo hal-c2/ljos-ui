@@ -18,7 +18,7 @@ use std::collections::HashSet;
 
 use ljos_front::scope::is_group;
 use ljos_front::{
-    TypeOracle,
+    AnyOracle, TypeOracle,
     project::Key,
     types::{Kind as QKind, Types},
 };
@@ -153,10 +153,7 @@ fn written_value<'a>(value: &LjosBindingValue<'a>, found: &mut Vec<(&'a str, Spa
 /// with `module` bound to a relative module path: that path, as written,
 /// and the module's key. A file that uses the component reads the module
 /// for its types; the component's own file ships it.
-fn component_module<O: TypeOracle>(
-    project: &crate::Project<O>,
-    key: &Key,
-) -> Option<(String, String)> {
+fn component_module(project: &crate::Project, key: &Key) -> Option<(String, String)> {
     let worker = project.oracle.module_type(MODULE, WORKER)?;
     let front = project.front();
     let mut key = key.clone();
@@ -186,9 +183,9 @@ fn component_module<O: TypeOracle>(
 /// DECISION: a component named only in a script's type (`s: Sorter`) is
 /// not looked for; its Worker takes and gives what the table says unless
 /// the file also makes one or declares a property of it.
-pub(super) fn component_modules<O: TypeOracle>(
-    project: &crate::Project<O>,
-    types: &Types<'_, O>,
+pub(super) fn component_modules(
+    project: &crate::Project,
+    types: &Types<'_, AnyOracle>,
     document: &LjosDocument<'_>,
 ) -> Vec<String> {
     fn names<'a>(object: &LjosObject<'a>, found: &mut Vec<Vec<&'a str>>) {
@@ -241,7 +238,7 @@ pub(super) fn component_modules<O: TypeOracle>(
     modules
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Gives each Worker of the file the members its module types. Before
     /// `functions` and the bindings, which call its `postMessage` and
     /// handle its `message`.

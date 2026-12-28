@@ -452,7 +452,8 @@ weighed 160.63 MB stripped; its `.rodata` was 21.05 MB, and the styles' pack
 
 CI checks the report and the budget's logic (`scripts/size_report_test.py` in `ci:test`, and
 `bench:size --check --dry` in `tasks:smoke`). The two applications' budgets need a fat-LTO build
-each, which the nightly run makes (`size-budgets`) and a pull request's does not.
+each and the command's a release build, which the nightly run makes (`size-budgets`) and a pull
+request's does not.
 
 **Against other toolkits.** The cross-toolkit comparison of 2026-11 listed Ljós at 139 MB stripped:
 the whole `ljos` command, because no build for one application existed then. The bundled minimal

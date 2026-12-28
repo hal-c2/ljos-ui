@@ -937,6 +937,13 @@ The rest is in `git log`.
   (`ljos::build`, docs/research/14-tree-shaking.md). Without either, the
   shell registers no standard module, and the program says so when it
   starts (`warning: no standard module is registered`, in the app's log).
+- The compiler is there once in a program that links it, whatever gives it its
+  types; the `ljos` command held it eight times over, and is 13 MB smaller with
+  one. What took a type parameter for that takes `impl Into<AnyOracle>` (an
+  `EngineOracle`, a `QtTypeOracle`, or your own `TypeOracle` through
+  `AnyOracle::new`), and `Project`, `ReloadSession`, `Reloader` and `Roots`
+  have none. `ljos::dev::EngineType` is `AnyType`: a type of your own is
+  `AnyType::Native(index)`, one of the table `AnyType::Qt(ty)`.
 - A program for a microcontroller is built by one call,
   `ljos::build::Device::of_package(…).compile_dirs(…)`, in place of a build
   script that calls the compiler and the glyph baker itself

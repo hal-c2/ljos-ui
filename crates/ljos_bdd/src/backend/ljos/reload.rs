@@ -14,7 +14,7 @@ use super::{Live, Result, failed, key_of};
 
 /// What a scenario that reloads has beside the live engine.
 pub(super) struct Rig {
-    reloader: Reloader<ljos::dev::EngineOracle>,
+    reloader: Reloader,
     quiet: Debounce<Time>,
     /// Whether the files have compiled once: from then on a change is a
     /// patch.
@@ -49,7 +49,7 @@ impl Rig {
 
 /// Saves the scenario's file `name`: its extension says its API, as the
 /// file on disk would (docs/DIALECT.md §4.23).
-fn save(reloader: &mut Reloader<ljos::dev::EngineOracle>, name: &str, text: Option<String>) {
+fn save(reloader: &mut Reloader, name: &str, text: Option<String>) {
     match ljos_ir::files::split(name) {
         Some((key, dialect)) => reloader.save_as(key, dialect, text),
         None => reloader.save(key_of(name), text),

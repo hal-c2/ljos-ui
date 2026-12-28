@@ -196,9 +196,10 @@ pub use self::gpu::{Gpu, SeeThrough};
 pub use self::js_engine::JsEngine;
 pub use self::shake::{Crate, Link, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
-pub use crate::compile::{CompileError, EngineOracle, EngineType, NativeTypeError};
+pub use crate::compile::{AnyType, CompileError, EngineOracle, NativeTypeError};
 use crate::compile::{OnError, compile_styled, compile_styled_with_oracle};
 use crate::types::WRITE_VAR;
+pub use ljos_front::AnyOracle;
 
 /// Where a program that links `ljos` has what its compiled code calls.
 const RUNTIME: &str = "::ljos::aot";
@@ -409,7 +410,7 @@ fn registered_source(
     }
     register(&engine);
     let oracle = EngineOracle::from_engine(&engine);
-    let source = compile_styled_with_oracle(dirs, oracle.clone(), style, OnError::Fail)?;
+    let source = compile_styled_with_oracle(dirs, (&oracle).into(), style, OnError::Fail)?;
     Ok((source, oracle, engine))
 }
 
@@ -1713,7 +1714,8 @@ impl Options {
         out: &Path,
         own: OwnRust,
     ) -> Result<(MapSource, DeadCode), BuildError> {
-        let reach = self.reach(source, dirs, oracle);
+        let oracle = AnyOracle::from(oracle);
+        let reach = self.reach(source, dirs, &oracle);
         self.drawn_without_gpu(&reach)?;
         if !self.gpu
             && let Some(windows) = SeeThrough::of(&reach)
@@ -1769,7 +1771,7 @@ impl Options {
             source: std::io::Error::other(e),
         })?;
         write_file(path, &text)?;
-        let closure = self.closure(engine, &reach, oracle);
+        let closure = self.closure(engine, &reach, &oracle);
         let packs = if shake != Shake::None && closure.registration.parts.contains(&shake::CONTROLS)
         {
             // The style is the one the compile chose: the build runs
@@ -1801,7 +1803,7 @@ impl Options {
                 OwnRust::Beside => Some(&packed),
                 OwnRust::Apart => None,
             };
-            js_engine::rust_of(own, &reach, engine, &closure.files, oracle)
+            js_engine::rust_of(own, &reach, engine, &closure.files, &oracle)
         };
         let mut modules_rs =
             closure
@@ -1820,7 +1822,7 @@ impl Options {
     pub fn compile_source(&self, dirs: &[&Path]) -> Result<MapSource, BuildError> {
         Ok(compile_styled_with_oracle(
             dirs,
-            ljos_front::QtTypeOracle,
+            ljos_front::QtTypeOracle.into(),
             self.controls_style(dirs),
             OnError::Fail,
         )?)
@@ -1840,7 +1842,7 @@ impl Options {
     ) -> Result<MapSource, BuildError> {
         Ok(compile_styled_with_oracle(
             dirs,
-            EngineOracle::from_engine(engine),
+            EngineOracle::from_engine(engine).into(),
             self.controls_style(dirs),
             OnError::Fail,
         )?)
@@ -1858,7 +1860,7 @@ impl Options {
     ) -> Result<MapSource, BuildError> {
         Ok(compile_styled(
             dirs,
-            EngineOracle::from_engine(engine),
+            EngineOracle::from_engine(engine).into(),
             self.controls_style(dirs),
             OnError::Fail,
             false,
@@ -1890,13 +1892,13 @@ impl Options {
     /// §7, S9): what its build writes beside the pack ([`kept_path`]) and
     /// into `modules.rs` as `KEPT`, which an update of its QML is checked
     /// against. `engine` has every module the QML was compiled against.
-    pub fn installed<O: ljos_front::TypeOracle>(
+    pub fn installed(
         &self,
         engine: &Engine,
         reach: &Reach,
-        oracle: &O,
+        oracle: impl Into<AnyOracle>,
     ) -> Installed {
-        let closure = self.closure(engine, reach, oracle);
+        let closure = self.closure(engine, reach, &oracle.into());
         self.installed_from(engine, reach, &closure)
     }
 
@@ -2003,12 +2005,22 @@ impl Options {
     /// it ([`Wants`], at [`ljos_engine::update::WANTS`]), which the
     /// program checks before it runs it ([`App::update`](crate::App::update)).
     /// Fails as a build that shakes fails on names it cannot follow.
-    pub fn update_pack<O: ljos_front::TypeOracle>(
+    pub fn update_pack(
         &self,
         source: &MapSource,
         dirs: &[&Path],
         engine: &Engine,
-        oracle: &O,
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<(Vec<u8>, Wants), BuildError> {
+        self.update_pack_with(source, dirs, engine, &oracle.into())
+    }
+
+    fn update_pack_with(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        engine: &Engine,
+        oracle: &AnyOracle,
     ) -> Result<(Vec<u8>, Wants), BuildError> {
         let reach = self.reach(source, dirs, oracle);
         let shake = self.shake();
@@ -2132,12 +2144,7 @@ impl Options {
     /// What this build keeps of the standard modules and of the style
     /// files for `reach`. A build that does not shake keeps every part
     /// and names no file: it registers the whole of each.
-    fn closure<O: ljos_front::TypeOracle>(
-        &self,
-        engine: &Engine,
-        reach: &Reach,
-        oracle: &O,
-    ) -> shake::Closure {
+    fn closure(&self, engine: &Engine, reach: &Reach, oracle: &AnyOracle) -> shake::Closure {
         let shake = self.shake();
         // Only a build that shakes reads the style files: one that does
         // not keeps them all.
@@ -2163,12 +2170,22 @@ impl Options {
     /// QML reaches, or every style when it does not shake. What a build's
     /// report prints. `engine` has every module the QML was compiled
     /// against.
-    pub fn carried<O: ljos_front::TypeOracle>(
+    pub fn carried(
         &self,
         dirs: &[&Path],
         engine: &Engine,
         reach: &Reach,
-        oracle: &O,
+        oracle: impl Into<AnyOracle>,
+    ) -> Carried {
+        self.carried_with(dirs, engine, reach, &oracle.into())
+    }
+
+    fn carried_with(
+        &self,
+        dirs: &[&Path],
+        engine: &Engine,
+        reach: &Reach,
+        oracle: &AnyOracle,
     ) -> Carried {
         if self.shake() == Shake::None {
             return Carried::Every;
@@ -2202,13 +2219,13 @@ impl Options {
     /// What this build registers of the standard modules for `reach`:
     /// what `modules.rs` names, for a build that compiled its QML some
     /// other way. `engine` has every module the QML was compiled against.
-    pub fn registration<O: ljos_front::TypeOracle>(
+    pub fn registration(
         &self,
         engine: &Engine,
         reach: &Reach,
-        oracle: &O,
+        oracle: impl Into<AnyOracle>,
     ) -> Registration {
-        self.closure(engine, reach, oracle).registration
+        self.closure(engine, reach, &oracle.into()).registration
     }
 
     /// Why this build keeps each part of the standard modules that not
@@ -2216,13 +2233,8 @@ impl Options {
     /// that a part kept for one type of it ([`Link::alone`]) is seen. None
     /// for a build that does not shake. `engine` has every module the QML
     /// was compiled against.
-    pub fn links<O: ljos_front::TypeOracle>(
-        &self,
-        engine: &Engine,
-        reach: &Reach,
-        oracle: &O,
-    ) -> Vec<Link> {
-        self.closure(engine, reach, oracle).links
+    pub fn links(&self, engine: &Engine, reach: &Reach, oracle: impl Into<AnyOracle>) -> Vec<Link> {
+        self.closure(engine, reach, &oracle.into()).links
     }
 
     /// What `source`'s files, compiled from `dirs` against `oracle`,
@@ -2231,23 +2243,27 @@ impl Options {
     /// build that compiled it some other way. A file a keep pattern names
     /// ([`keeping`](Self::keeping)) is a root as well: a build that keeps
     /// a page a computed address loads keeps what the page reaches too.
-    pub fn reach<O: ljos_front::TypeOracle>(
-        &self,
-        source: &MapSource,
-        dirs: &[&Path],
-        oracle: &O,
-    ) -> Reach {
+    pub fn reach(&self, source: &MapSource, dirs: &[&Path], oracle: impl Into<AnyOracle>) -> Reach {
         self.analyse(source, dirs, oracle).reach
     }
 
     /// The [`reach`](Self::reach), with what the pass found to tell the
     /// author on the way: a build that bakes glyphs says where a size it
     /// leaves out is written.
-    pub fn analyse<O: ljos_front::TypeOracle>(
+    pub fn analyse(
         &self,
         source: &MapSource,
         dirs: &[&Path],
-        oracle: &O,
+        oracle: impl Into<AnyOracle>,
+    ) -> reach::Analysis {
+        self.analyse_with(source, dirs, &oracle.into())
+    }
+
+    fn analyse_with(
+        &self,
+        source: &MapSource,
+        dirs: &[&Path],
+        oracle: &AnyOracle,
     ) -> reach::Analysis {
         use ljos_engine::ComponentSource as _;
 
@@ -2554,7 +2570,7 @@ fn typed_source(
             source,
         })?;
     let source =
-        match compile_styled_with_oracle(dirs, oracle.clone(), style.clone(), OnError::Fail) {
+        match compile_styled_with_oracle(dirs, (&oracle).into(), style.clone(), OnError::Fail) {
             Ok(source) => source,
             Err(e) if writing => {
                 for line in e.to_string().lines() {
@@ -2564,7 +2580,7 @@ fn typed_source(
                     "cargo:warning=packed as failing while {} is written; build again once it is",
                     types.display()
                 );
-                compile_styled_with_oracle(dirs, oracle.clone(), style, OnError::Record)?
+                compile_styled_with_oracle(dirs, (&oracle).into(), style, OnError::Record)?
             }
             Err(source) => {
                 return Err(BuildError::AgainstTypes {

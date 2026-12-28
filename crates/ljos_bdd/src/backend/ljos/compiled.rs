@@ -81,7 +81,7 @@ impl Live {
 fn write(
     file: &ljos_ir::CompiledFile,
     key: [u8; 32],
-    oracle: &impl ljos_front::TypeOracle,
+    oracle: &ljos::dev::EngineOracle,
 ) -> Result<()> {
     let generated = ljos_compiler::aot::generate(file, oracle, RUNTIME);
     let checkout = crate::checkout::to_write(&format!("what {WRITE_VAR}=write writes"));
