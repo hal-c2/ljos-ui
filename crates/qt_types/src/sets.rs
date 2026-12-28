@@ -71,6 +71,23 @@ impl Type {
         self.ty.name == "QtObject"
     }
 
+    /// Whether the type is `of`, a type of the same set, or is made on it.
+    pub fn inherits(self, of: Type) -> bool {
+        self.set == of.set
+            && self
+                .ty
+                .find_in(self.set.table(), false, &|ty| {
+                    (ty.class == of.ty.class).then_some(())
+                })
+                .is_some()
+    }
+
+    /// The property that takes the objects written inside one of the type.
+    pub fn default_property(self) -> Option<&'static str> {
+        self.ty
+            .find_in(self.set.table(), false, &|ty| ty.default_property)
+    }
+
     pub fn has_property(self, name: &str) -> bool {
         self.ty.property_in(self.set.table(), name).is_some()
     }
@@ -136,6 +153,10 @@ mod tests {
             let text = set.type_named("QtQuick", "Text").expect("both have Text");
             let font = text.value_type("font").expect("a font has members");
             assert!(font.has_property("pixelSize"), "{set:?}");
+            assert!(text.inherits(item) && !item.inherits(text), "{set:?}");
+            let object = set.type_named("QtQml", "QtObject").expect("both have it");
+            assert!(item.inherits(object) && !font.inherits(object), "{set:?}");
+            assert_eq!(item.default_property(), Some("data"), "{set:?}");
             let keys = set.type_named("QtQuick", "Keys").expect("both have Keys");
             assert!(
                 keys.attached()

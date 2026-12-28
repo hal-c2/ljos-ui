@@ -72,8 +72,9 @@ pub struct Compiled {
     /// The TypeScript modules the file reaches, each checked as Ljós code
     /// with its findings at its own lines.
     pub modules: Vec<CheckedModule>,
-    /// The names the file's expressions read from outside themselves, in
-    /// the order they are compiled, for a check of what the file uses
+    /// The names the file's expressions read from outside themselves, the
+    /// types they read off a value (`other.Layout.row`) and those its
+    /// signals' parameters name, for a check of what the file uses
     /// ([`tier`]).
     pub reads: Vec<NameRead>,
 }
@@ -84,6 +85,8 @@ pub struct Compiled {
 pub struct NameRead {
     pub name: String,
     /// The members read off the name, up to two: `["bold"]` of `font.bold`.
+    /// Of a type named through an import they are the type's: `["row"]` of
+    /// `L.Layout.row`.
     pub chain: Vec<String>,
     pub resolved: ljos_ir::Resolved,
     /// The object the expression is written in.

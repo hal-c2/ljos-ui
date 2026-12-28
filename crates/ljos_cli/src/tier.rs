@@ -2,9 +2,9 @@
 //! `tier` its manifest sets, and what of a file needs the JavaScript
 //! engine, which some tiers do not have.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use anyhow::{Context as _, bail};
+use anyhow::{Context as _, anyhow, bail};
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use ljos_compiler::tier::{NeedsEngine, Tier};
 
@@ -15,27 +15,44 @@ pub fn parser() -> impl TypedValueParser<Value = Tier> {
         .map(|name| name.parse().expect("only a tier's name is let through"))
 }
 
-/// The tier of the application in `dir`: `tier` under
-/// `[package.metadata.ljos]` in the nearest `Cargo.toml` from `dir` up, as
-/// Cargo finds the package of a directory. `app` where there is no manifest
-/// or it names no tier.
-pub fn of_project(dir: &Path) -> anyhow::Result<Tier> {
+/// The manifest of the application in `dir`: the nearest `Cargo.toml` from
+/// `dir` up, as Cargo finds the package of a directory.
+pub fn manifest_of(dir: &Path) -> Option<PathBuf> {
     let dir = dir.canonicalize().unwrap_or_else(|_| dir.to_owned());
-    let Some(manifest) = dir
-        .ancestors()
+    dir.ancestors()
         .map(|dir| dir.join("Cargo.toml"))
         .find(|manifest| manifest.is_file())
-    else {
+}
+
+/// The tier an application's `manifest` sets: `tier` under
+/// `[package.metadata.ljos]`. `app` where there is no manifest or it names
+/// no tier.
+pub fn set_by(manifest: Option<&Path>) -> anyhow::Result<Tier> {
+    let Some(manifest) = manifest else {
         return Ok(Tier::default());
     };
     let shown = manifest.display();
-    let text =
-        std::fs::read_to_string(&manifest).with_context(|| format!("cannot read {shown}"))?;
+    let text = std::fs::read_to_string(manifest).with_context(|| format!("cannot read {shown}"))?;
     of_manifest(&text).with_context(|| format!("{shown}"))
 }
 
+/// The tier of the application in `dir`.
+pub fn of_project(dir: &Path) -> anyhow::Result<Tier> {
+    set_by(manifest_of(dir).as_deref())
+}
+
 fn of_manifest(text: &str) -> anyhow::Result<Tier> {
-    let manifest: toml::Table = text.parse()?;
+    // The parser's own report quotes the line, which may hold what is not
+    // for a log: a manifest can be a link out of the project.
+    let manifest: toml::Table = text.parse().map_err(|e: toml::de::Error| {
+        let before = e
+            .span()
+            .and_then(|span| text.get(..span.start))
+            .unwrap_or("");
+        let line = before.matches('\n').count() + 1;
+        let column = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
+        anyhow!("line {line}, column {column}: {}", e.message())
+    })?;
     let tier = ["package", "metadata", "ljos"]
         .into_iter()
         .try_fold(&manifest, |table, key| table.get(key)?.as_table())
@@ -133,6 +150,21 @@ mod tests {
         );
         assert!(of_manifest("[package.metadata.ljos]\ntier = 1\n").is_err());
         assert!(of_manifest("tier = ").is_err());
+    }
+
+    #[test]
+    fn a_manifest_that_does_not_parse_is_named_by_the_place_and_not_quoted() {
+        for (broken, place) in [
+            ("token = hunter2\n", "line 2, column 9"),
+            ("token = \"hunter2\n", "line 2, "),
+            ("token = \"hunter2\" hunter2\n", "line 2, "),
+            ("a = 1\na = \"hunter2\"\n", "line 3, column 1"),
+        ] {
+            let error = of_manifest(&format!("[package]\n{broken}")).unwrap_err();
+            let said = format!("{error:#} {error:?}");
+            assert!(said.contains(place), "{broken}: {said}");
+            assert!(!said.contains("hunter2"), "{broken}: {said}");
+        }
     }
 
     /// As Cargo reads a command run below a package, and the nearest one

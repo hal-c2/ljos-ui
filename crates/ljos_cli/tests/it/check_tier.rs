@@ -111,6 +111,63 @@ fn each_project_of_a_tree_has_its_own_tier() {
     assert!(said.contains("a/watch/Main.ljos:3:5: error: "), "{said}");
 }
 
+/// A manifest that is wrong is its own project's error: every other project
+/// of the tree is checked, and each has its declarations written.
+#[test]
+fn a_wrong_manifest_does_not_stop_the_tree() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write(
+        dir.path(),
+        "a/broken/Main.ljos",
+        "import Ljos.Ui\nItem {\n    width 4\n}\n",
+    );
+    write(dir.path(), "a/broken/Cargo.toml", "[package\n");
+    write(dir.path(), "a/watch/Main.ljos", LIST);
+    write(
+        dir.path(),
+        "a/watch/size.lts",
+        "export const size: number = 4\n",
+    );
+    write(
+        dir.path(),
+        "a/watch/Cargo.toml",
+        "[package.metadata.ljos]\ntier = \"device\"\n",
+    );
+    let (status, said) = check(dir.path(), &["--quiet", "--tree", "."]);
+    assert_eq!(status, 1, "{said}");
+    assert!(said.contains("a/broken: error: checked for the "), "{said}");
+    assert!(said.contains("a/broken/Main.ljos:"), "{said}");
+    assert!(said.contains("a/watch/Main.ljos:3:5: error: "), "{said}");
+    assert!(dir.path().join("a/watch/.ljos").is_dir(), "{said}");
+}
+
+/// What an import path's component is made of is known, and the component
+/// itself is not the project's to have findings of.
+#[test]
+fn a_component_of_the_import_path_is_what_it_is_made_of() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write(
+        dir.path(),
+        "lib/Bricks/qmldir",
+        "module Bricks\nBrick 1.0 Brick.ljos\n",
+    );
+    write(
+        dir.path(),
+        "lib/Bricks/Brick.ljos",
+        "import Ljos.Ui\nRectangle {\n    property string transitions: \"\"\n    state: \"off\"\n}\n",
+    );
+    write(
+        dir.path(),
+        "app/Main.ljos",
+        "import Ljos.Ui\nimport Bricks\nItem {\n    Brick {\n        transitions: \"fast\"\n        \
+         state: \"on\"\n    }\n}\n",
+    );
+    let (status, said) = check(dir.path(), &["--tier", "device", "-I", "lib", "app"]);
+    assert_eq!(status, 1, "{said}");
+    assert_eq!(said.matches("[outside-tier]").count(), 1, "{said}");
+    assert!(said.contains("Main.ljos:6:16: error: "), "{said}");
+}
+
 /// A file `Main` does not reach is no part of the program.
 #[test]
 fn a_file_nothing_reaches_is_not_held_to_the_tier() {

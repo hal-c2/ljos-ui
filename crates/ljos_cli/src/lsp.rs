@@ -8,8 +8,9 @@
 //! `.qml` file in Ljós's API the rename to `.ljos`, with what names it by
 //! its file name (docs/DIALECT.md §4.23). Saving an
 //! `.lts` module writes the project's `.ljos/` again. What a file uses that
-//! the project's size tier lacks is published too; the tier is the
-//! manifest's (`crate::tier`), read when the project is.
+//! its application's size tier lacks is published too: the tier is that of
+//! the manifest nearest the file (`crate::tier`), read when the project is,
+//! so each application of a workspace has its own.
 //!
 //! Between messages the server waits on its input and looks at nothing
 //! (CLAUDE.md rule 6). It handles together the messages that have come
@@ -33,7 +34,7 @@
 //! a crate of the protocol's types: the server speaks a handful of them.
 
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     io::{self, BufRead, Write},
     path::{Path, PathBuf},
     sync::mpsc,
@@ -46,6 +47,7 @@ use ljos_compiler::{
     tier::{Checker, Tier},
 };
 use ljos_front::QtTypeOracle;
+use ljos_ir::CompiledFile;
 use serde_json::{Value, json};
 
 /// The protocol's error for a request the server has no answer to.
@@ -124,16 +126,15 @@ struct Server<W> {
     /// The project as last read from disk, with the open documents' texts
     /// put over their files'; read when first needed.
     project: Option<Project<QtTypeOracle>>,
-    /// The files nothing reaches from `Main`, with the read of the project
-    /// they were worked out from: every file is compiled for it, so it is
-    /// done once a read, not on every change.
-    unreached: Option<(usize, BTreeSet<String>)>,
-    /// The size tier the manifest of the project last read sets, or why it
-    /// cannot be told: the files are then checked as an `app`'s.
-    tier: Result<Tier, String>,
-    /// The last such reason that was said: it is not said again on every
-    /// read of the project.
-    told_tier: Option<String>,
+    /// Every file of the project, compiled, with the read of the project it
+    /// was done from: done once a read, not on every change.
+    whole: Option<(usize, Whole)>,
+    /// The application the files of a directory are of, by the directory,
+    /// as the project last read has it.
+    apps: HashMap<PathBuf, App>,
+    /// By application, the last reason said why its tier cannot be told: it
+    /// is not said again on every read of the project.
+    told_tier: BTreeMap<String, String>,
     out: W,
     /// `shutdown` was asked.
     shut: bool,
@@ -141,6 +142,54 @@ struct Server<W> {
     loads: usize,
     /// How many times a file was checked.
     checks: usize,
+}
+
+/// An application of the project: what has a manifest of its own, or else
+/// the whole of it.
+#[derive(Clone)]
+struct App {
+    /// The directory of its manifest, as a key below the root; empty for
+    /// the root's own, whose manifest may also be above it.
+    dir: String,
+    /// The size tier the manifest sets, or why it cannot be told: the files
+    /// are then checked as an `app`'s.
+    tier: Result<Tier, String>,
+}
+
+impl App {
+    fn has(&self, key: &str) -> bool {
+        self.dir.is_empty()
+            || key
+                .strip_prefix(&self.dir)
+                .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    /// The key of its `Main`, where `ljos check` of it looks for one.
+    fn main(&self) -> String {
+        if self.dir.is_empty() {
+            "Main".to_owned()
+        } else {
+            format!("{}/Main", self.dir)
+        }
+    }
+}
+
+/// The project's files, compiled: what a check of one of them is told of
+/// the program it is part of.
+///
+/// DECISION: they are kept as long as the project is, as the check for a
+/// tier asks about the program's other files on every change. What an open
+/// document adds or drops since is seen at the next save, which reads the
+/// project again.
+struct Whole {
+    /// By key.
+    files: BTreeMap<String, CompiledFile>,
+    /// The keys of those with an error, of their own or of a module they
+    /// import.
+    broken: Vec<String>,
+    /// By the key of an application's `Main`, the names of the files it
+    /// reaches.
+    reached: HashMap<String, BTreeSet<String>>,
 }
 
 /// An open document: its text as the editor has it, and the version the
@@ -159,9 +208,9 @@ impl<W: Write> Server<W> {
             told: false,
             unread: HashSet::new(),
             project: None,
-            unreached: None,
-            tier: Ok(Tier::default()),
-            told_tier: None,
+            whole: None,
+            apps: HashMap::new(),
+            told_tier: BTreeMap::new(),
             out,
             shut: false,
             loads: 0,
@@ -373,7 +422,7 @@ impl<W: Write> Server<W> {
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
             project.set_only_checked(true);
             self.loads += 1;
-            self.tier = crate::tier::of_project(&self.root).map_err(|e| format!("{e:#}"));
+            self.apps.clear();
             for (uri, document) in &self.open {
                 if let Some(key) = path_of(uri).and_then(|path| key_below(&self.root, &path)) {
                     overlay(&mut project, &key, &document.text);
@@ -388,26 +437,42 @@ impl<W: Write> Server<W> {
     /// project that cannot be read is said once, until it is read again,
     /// and nothing is published: no finding is not the same as no check.
     fn publish(&mut self, uri: &str) -> io::Result<()> {
-        let key = path_of(uri).and_then(|path| key_below(&self.root, &path));
-        let diagnostics = match (key, self.open.contains_key(uri)) {
-            (Some(key), true) => {
+        let path = path_of(uri);
+        let key = path.as_deref().and_then(|path| key_below(&self.root, path));
+        let diagnostics = match (path.zip(key), self.open.contains_key(uri)) {
+            (Some((path, key)), true) => {
                 let text = self.open[uri].text.clone();
                 self.checks += 1;
                 match self.project().map(|_| ()) {
                     Ok(()) => {
                         self.told = false;
-                        let tier = self.tier()?;
-                        // No part of the program: `ljos check` does not
-                        // look at what its tier lacks either.
-                        let unreached =
-                            ljos_ir::files::split(&key).is_some() && self.unreached(&key);
-                        let tier = if unreached { Tier::default() } else { tier };
-                        let project = self.project.as_ref().expect("the project was just read");
-                        let mut found = check(project, &key, &text, tier);
-                        if unreached {
-                            found.push(unreached_hint());
+                        let app = self.app(&path);
+                        let tier = self.tier(&app)?;
+                        match ljos_ir::files::split(&key) {
+                            Some((file, _)) => {
+                                let (project, whole) = self.whole(&app);
+                                if whole.is_left_out(&app, file) {
+                                    // No part of the program: `ljos check`
+                                    // does not look at what its tier lacks
+                                    // either.
+                                    let mut found =
+                                        check(project, &key, &text, Tier::default(), &[]);
+                                    // An edge from a file with errors may be
+                                    // missing.
+                                    if !whole.broken.iter().any(|key| app.has(key)) {
+                                        found.push(unreached_hint());
+                                    }
+                                    found
+                                } else {
+                                    check(project, &key, &text, tier, &whole.program(&app))
+                                }
+                            }
+                            None => {
+                                let project =
+                                    self.project.as_ref().expect("the project was just read");
+                                check(project, &key, &text, tier, &[])
+                            }
                         }
-                        found
                     }
                     Err(e) => {
                         if !self.told {
@@ -433,43 +498,54 @@ impl<W: Write> Server<W> {
         )
     }
 
-    /// The size tier to check for, as the project last read says it. That
-    /// the manifest cannot be understood is said once.
-    fn tier(&mut self) -> io::Result<Tier> {
-        let why = match &self.tier {
-            Ok(tier) => {
-                let tier = *tier;
-                self.told_tier = None;
-                return Ok(tier);
-            }
-            Err(why) => why.clone(),
+    /// The application the file at `path` is of, as `ljos check` of its
+    /// directory finds the manifest.
+    fn app(&mut self, path: &Path) -> App {
+        let dir = path.parent().unwrap_or(&self.root);
+        if let Some(app) = self.apps.get(dir) {
+            return app.clone();
+        }
+        let manifest = crate::tier::manifest_of(dir);
+        let app = App {
+            dir: manifest
+                .as_deref()
+                .and_then(Path::parent)
+                .and_then(|of| key_below(&self.root, of))
+                .unwrap_or_default(),
+            tier: crate::tier::set_by(manifest.as_deref()).map_err(|e| format!("{e:#}")),
         };
-        if self.told_tier.as_ref() != Some(&why) {
+        self.apps.insert(dir.to_owned(), app.clone());
+        app
+    }
+
+    /// The size tier to check the files of `app` for. That its manifest
+    /// cannot be understood is said once.
+    fn tier(&mut self, app: &App) -> io::Result<Tier> {
+        let why = match &app.tier {
+            Ok(tier) => {
+                self.told_tier.remove(&app.dir);
+                return Ok(*tier);
+            }
+            Err(why) => why,
+        };
+        if self.told_tier.get(&app.dir) != Some(why) {
             let message = format!("ljos: checked for the \"{}\" tier: {why}", Tier::default());
-            self.told_tier = Some(why);
+            self.told_tier.insert(app.dir.clone(), why.clone());
             self.notify("window/showMessage", json!({"type": 1, "message": message}))?;
         }
         Ok(Tier::default())
     }
 
-    /// Whether nothing reaches the file `key` (its name, with its
-    /// extension) from `Main`, as `ljos check` says it.
-    ///
-    /// DECISION: it is worked out from the project as last read, with the
-    /// open documents as they were then: an edit that adds or drops a use
-    /// of a file is seen at the next save, which reads the project again.
-    fn unreached(&mut self, key: &str) -> bool {
-        if self.project().is_err() {
-            return false;
+    /// The project, which was read, and every file of it compiled, with what
+    /// the `Main` of `app` reaches of them.
+    fn whole(&mut self, app: &App) -> (&Project<QtTypeOracle>, &Whole) {
+        let project = self.project.as_ref().expect("the project was read");
+        if self.whole.as_ref().is_none_or(|(at, _)| *at != self.loads) {
+            self.whole = Some((self.loads, Whole::of(project)));
         }
-        let loads = self.loads;
-        if self.unreached.as_ref().is_none_or(|(at, _)| *at != loads) {
-            let project = self.project.as_ref().expect("the project was just read");
-            self.unreached = Some((loads, unreached_files(project)));
-        }
-        self.unreached
-            .as_ref()
-            .is_some_and(|(_, unreached)| unreached.contains(key))
+        let (_, whole) = self.whole.as_mut().expect("the files were compiled");
+        whole.reach(project, app);
+        (project, whole)
     }
 
     /// An `.lts` module that is saved has its declaration written again,
@@ -642,9 +718,16 @@ impl<W: Write> Server<W> {
 ///
 /// DECISION: the server publishes the compiler's findings, which are what
 /// `ljos check` reports of one file without `--lint`, and what the file
-/// uses that the size tier `tier` lacks; the project-wide passes (members,
-/// lints, `--tsc`) stay with `ljos check`.
-fn check(project: &Project<QtTypeOracle>, key: &str, text: &str, tier: Tier) -> Vec<Value> {
+/// uses that the size tier `tier` lacks, as a file of the program
+/// `program`; the project-wide passes (members, lints, `--tsc`) stay with
+/// `ljos check`.
+fn check(
+    project: &Project<QtTypeOracle>,
+    key: &str,
+    text: &str,
+    tier: Tier,
+    program: &[(&str, &CompiledFile)],
+) -> Vec<Value> {
     let key = key.to_owned();
     let mut cut = false;
     let mut note = None;
@@ -683,6 +766,16 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str, tier: Tier) -> 
                     let generated = crate::tier::generate(&compiled.file);
                     crate::tier::needs_engine(&compiled.file, &generated)
                 };
+                // The file as it is now, and what it is built on, stand for
+                // what the program had of them.
+                let fresh: HashSet<&str> = files.iter().map(|file| file.key).collect();
+                files.extend(program.iter().filter(|(key, _)| !fresh.contains(key)).map(
+                    |&(key, compiled)| reach::ReachFile {
+                        key,
+                        compiled,
+                        source: None,
+                    },
+                ));
                 found.extend(Checker::new(tier, &files).file(file, &compiled.reads, &scripts));
                 note = tier.note();
                 (false, found)
@@ -802,33 +895,70 @@ fn used_components(
     (out, false)
 }
 
-/// The files of `project` nothing reaches from `Main`, by name; none when
-/// it has no `Main` or a file of it does not compile, as an edge from a
-/// file with errors may be missing.
-fn unreached_files(project: &Project<QtTypeOracle>) -> BTreeSet<String> {
-    let keys: Vec<&str> = project.files().collect();
-    if !keys.contains(&"Main") {
-        return BTreeSet::new();
-    }
-    let mut compiled = Vec::with_capacity(keys.len());
-    for key in keys {
-        match compile_file(project, key) {
-            // A module the file imports may be what has the error.
-            Ok(file) if !file.has_errors() => compiled.push((key, file)),
-            _ => return BTreeSet::new(),
+impl Whole {
+    fn of(project: &Project<QtTypeOracle>) -> Self {
+        let mut whole = Self {
+            files: BTreeMap::new(),
+            broken: Vec::new(),
+            reached: HashMap::new(),
+        };
+        for key in project.files() {
+            let compiled = compile_file(project, key);
+            if compiled.as_ref().ok().is_none_or(|file| file.has_errors()) {
+                whole.broken.push(key.to_owned());
+            }
+            if let Ok(compiled) = compiled {
+                whole.files.insert(key.to_owned(), compiled.file);
+            }
         }
+        whole
     }
-    let files: Vec<reach::ReachFile<'_>> = compiled
-        .iter()
-        .map(|(key, file)| reach::ReachFile {
-            key,
-            compiled: &file.file,
-            source: project.written(key),
-        })
-        .collect();
-    reach::analyse(&files, Some("Main"), project.oracle())
-        .reach
-        .unreached
+
+    /// Works out what the `Main` of `app` reaches, once.
+    fn reach(&mut self, project: &Project<QtTypeOracle>, app: &App) {
+        let main = app.main();
+        if !self.files.contains_key(&main) || self.reached.contains_key(&main) {
+            return;
+        }
+        let files: Vec<reach::ReachFile<'_>> = self
+            .files
+            .iter()
+            .map(|(key, compiled)| reach::ReachFile {
+                key,
+                compiled,
+                source: project.written(key),
+            })
+            .collect();
+        let reached = reach::analyse(&files, Some(&main), project.oracle())
+            .reach
+            .files;
+        self.reached.insert(main, reached);
+    }
+
+    /// The files of the program `app` is, by key: what its `Main` reaches,
+    /// or where it has none all that are below it.
+    fn program(&self, app: &App) -> Vec<(&str, &CompiledFile)> {
+        let reached = self.reached.get(&app.main());
+        self.files
+            .iter()
+            .filter(|(key, file)| match reached {
+                Some(reached) => reached.contains(&file.dialect.file_name(key)),
+                None => app.has(key),
+            })
+            .map(|(key, file)| (key.as_str(), file))
+            .collect()
+    }
+
+    /// Whether the `Main` of `app` does not reach the file `key`. One that
+    /// is not among the files, as it was not when they were read, is not
+    /// said to be left out.
+    fn is_left_out(&self, app: &App, key: &str) -> bool {
+        let (Some(reached), Some(file)) = (self.reached.get(&app.main()), self.files.get(key))
+        else {
+            return false;
+        };
+        !reached.contains(&file.dialect.file_name(key))
+    }
 }
 
 /// That nothing reaches the file, said at its start: the protocol has no
@@ -1255,6 +1385,135 @@ mod tests {
             told[0].contains("Cargo.toml") && told[0].contains("\"tiny\" is no size tier"),
             "{told:?}"
         );
+    }
+
+    fn opened(path: &std::path::Path) -> Value {
+        let text = std::fs::read_to_string(path).unwrap();
+        json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": url(path), "languageId": "qml", "version": 1, "text": text}}})
+    }
+
+    /// The findings that a file is outside its tier among the last
+    /// published for each document, as `ljos check` prints them.
+    fn outside_tier(
+        server: &super::Server<Vec<u8>>,
+        root: &std::path::Path,
+    ) -> std::collections::BTreeSet<String> {
+        let mut heard = &server.out[..];
+        let mut last = std::collections::HashMap::new();
+        while let Some(message) = read(&mut heard).unwrap() {
+            if message["method"] == "textDocument/publishDiagnostics" {
+                let uri = message["params"]["uri"].as_str().unwrap().to_owned();
+                last.insert(uri, message["params"]["diagnostics"].clone());
+            }
+        }
+        last.iter()
+            .flat_map(|(uri, found)| {
+                let name = super::key_below(root, &super::path_of(uri).unwrap()).unwrap();
+                found
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|d| d["code"] == "outside-tier")
+                    .map(move |d| {
+                        let start = &d["range"]["start"];
+                        format!(
+                            "{name}:{}:{}: error: {} [outside-tier]",
+                            start["line"].as_u64().unwrap() + 1,
+                            start["character"].as_u64().unwrap() + 1,
+                            d["message"].as_str().unwrap()
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// The editor and `ljos check` have one list of findings, for each
+    /// application of a workspace: its own manifest's tier, and the files
+    /// its own `Main` reaches and no other.
+    #[test]
+    fn a_workspace_is_told_what_ljos_check_says_of_each_application() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let device = "[package.metadata.ljos]\ntier = \"device\"\n";
+        write("Cargo.toml", "[workspace]\n");
+        write("apps/clock/Cargo.toml", device);
+        write("apps/lamp/Cargo.toml", device);
+        write("apps/desk/Cargo.toml", "[package]\nname = \"desk\"\n");
+        // What the root's parent has is not told: the page is not built on
+        // by `Glow`, and is of the program all the same.
+        let glow = "import Ljos.Ui\nItem { visible: parent.state === \"on\" }\n";
+        let declares = "import Ljos.Ui\nItem { property string state: \"\" }\n";
+        let documents = [
+            write(
+                "apps/clock/Main.ljos",
+                "import Ljos.Ui\nItem {\n    Glow {}\n    Loader { source: \"Page.ljos\" }\n}\n",
+            ),
+            write("apps/clock/Glow.ljos", glow),
+            write("apps/clock/Page.ljos", declares),
+            write(
+                "apps/lamp/Main.ljos",
+                "import Ljos.Ui\nItem {\n    Glow {}\n    ListView {}\n}\n",
+            ),
+            write("apps/lamp/Glow.ljos", glow),
+            write("apps/lamp/Spare.ljos", declares),
+            write(
+                "apps/desk/Main.ljos",
+                "import Ljos.Ui\nItem {\n    ListView {}\n}\n",
+            ),
+        ];
+        let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
+        for path in &documents {
+            server.handle(&opened(path)).unwrap();
+        }
+        let mut checked = crate::check::Checked::default();
+        for app in ["apps/clock", "apps/lamp", "apps/desk"] {
+            let path = dir.path().join(app);
+            checked.set_tier(None, &path);
+            checked.project(&path, app, None, &[]).unwrap();
+        }
+        let said: std::collections::BTreeSet<String> = checked
+            .diagnostics
+            .into_iter()
+            .filter(|line| line.ends_with("[outside-tier]"))
+            .collect();
+        assert_eq!(outside_tier(&server, dir.path()), said);
+        let places: Vec<&str> = said
+            .iter()
+            .map(|line| line.split(": ").next().unwrap())
+            .collect();
+        assert_eq!(
+            places,
+            [
+                "apps/clock/Main.ljos:4:5",
+                "apps/lamp/Glow.ljos:2:17",
+                "apps/lamp/Main.ljos:4:5",
+            ]
+        );
+    }
+
+    /// A manifest that changed while no document did has every open one
+    /// checked for the tier it now sets.
+    #[test]
+    fn a_changed_manifest_has_the_open_documents_checked_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("Main.ljos");
+        let manifest = dir.path().join("Cargo.toml");
+        std::fs::write(&main, "import Ljos.Ui\nItem {\n    ListView {}\n}\n").unwrap();
+        std::fs::write(&manifest, "[package]\nname = \"clock\"\n").unwrap();
+        let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
+        server.handle(&opened(&main)).unwrap();
+        assert!(outside_tier(&server, dir.path()).is_empty());
+        std::fs::write(&manifest, "[package.metadata.ljos]\ntier = \"device\"\n").unwrap();
+        server
+            .handle(&json!({"jsonrpc": "2.0", "method": "workspace/didChangeWatchedFiles", "params": {"changes": [{"uri": url(&manifest), "type": 2}]}}))
+            .unwrap();
+        assert_eq!(outside_tier(&server, dir.path()).len(), 1);
     }
 
     /// What is published for `Main.qml`, which places `before` components

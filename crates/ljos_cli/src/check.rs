@@ -41,7 +41,7 @@ use clap::Args;
 use ljos::dev::EngineOracle;
 use ljos_compiler::{
     Severity, baseline, compile_project, compile_project_with, compile_roots_with, reach,
-    tier::{Checker, NeedsEngine, Tier, import_at, kind_name},
+    tier::{Checker, Imported, NeedsEngine, Tier, import_at, kind_name},
     tier1::{Counts, Coverage, Fell, Tally},
 };
 use ljos_mcp_author::LjosFrontEnd;
@@ -296,7 +296,7 @@ impl Check {
                 for project in baseline::project_dirs(dir) {
                     let label = project.strip_prefix(dir).unwrap_or(&project);
                     let types = project_types(named.as_ref(), &project)?;
-                    checked.set_tier(self.tier, &project)?;
+                    checked.set_tier(self.tier, &project);
                     checked.project(
                         &project,
                         &label.to_string_lossy(),
@@ -306,7 +306,7 @@ impl Check {
                 }
             } else {
                 let types = project_types(named.as_ref(), dir)?;
-                checked.set_tier(self.tier, dir)?;
+                checked.set_tier(self.tier, dir);
                 checked.project(dir, "", types, &self.import_path)?;
             }
         }
@@ -468,16 +468,24 @@ fn project_files(
 
 impl Checked {
     /// Checks the project in `dir`, which is next, for the tier `named`, or
-    /// else for its own.
-    fn set_tier(&mut self, named: Option<Tier>, dir: &Path) -> anyhow::Result<()> {
-        self.tier = match named {
-            Some(tier) => tier,
-            None => crate::tier::of_project(dir)?,
-        };
+    /// else for its own. One whose manifest does not say has an error of its
+    /// own, and is checked for all else: its findings and those of the
+    /// projects after it do not wait on the manifest.
+    pub fn set_tier(&mut self, named: Option<Tier>, dir: &Path) {
+        self.tier = named
+            .map_or_else(|| crate::tier::of_project(dir), Ok)
+            .unwrap_or_else(|why| {
+                self.errors += 1;
+                self.diagnostics.push(format!(
+                    "{}: error: checked for the \"{}\" tier, as its own is not known: {why:#}",
+                    dir.display(),
+                    Tier::default()
+                ));
+                Tier::default()
+            });
         if !self.tier.is_built() {
             self.not_built.insert(self.tier);
         }
-        Ok(())
     }
 
     /// Compiles the project in `dir`, against the program's own `types`
@@ -497,11 +505,12 @@ impl Checked {
         // A module many files import is checked with each, and said once.
         let mut modules: std::collections::BTreeMap<String, Vec<ljos_compiler::Diagnostic>> =
             std::collections::BTreeMap::new();
-        let results = if import_path.is_empty() {
-            match types {
+        let (results, imported) = if import_path.is_empty() {
+            let results = match types {
                 Some(oracle) => compile_project_with(dir, oracle)?,
                 None => compile_project(dir)?,
-            }
+            };
+            (results, Vec::new())
         } else {
             // The import path's files are compiled with the project's, as
             // the program reads them, and are the project's to check only
@@ -513,13 +522,11 @@ impl Checked {
                 Some(oracle) => compile_roots_with(&roots, oracle)?,
                 None => compile_roots_with(&roots, ljos_front::QtTypeOracle)?,
             };
-            all.into_iter()
-                .filter(|file| {
-                    file.path
-                        .as_deref()
-                        .is_none_or(|path| path.starts_with(dir))
-                })
-                .collect()
+            all.into_iter().partition(|file| {
+                file.path
+                    .as_deref()
+                    .is_none_or(|path| path.starts_with(dir))
+            })
         };
         // Each file's text as read once here, for the reach pass after:
         // none for a file that did not compile or is generated.
@@ -560,7 +567,7 @@ impl Checked {
                         let Some(types) = stood_in else {
                             let (line, column) = source
                                 .as_deref()
-                                .map_or((1, 1), |source| import_at(source, uri));
+                                .map_or((1, 1), |source| import_at(source, Imported::Module(uri)));
                             self.warnings += 1;
                             self.diagnostics.push(format!(
                                 "{name}:{line}:{column}: warning: module \"{uri}\" is not \
@@ -642,7 +649,14 @@ impl Checked {
         }
         let reached = self.reach(label, &results, &sources);
         needs_js.retain(|(file, ..)| reached.as_ref().is_none_or(|r| r.contains(file)));
-        self.outside_tier(label, &results, &sources, reached.as_ref(), &needs_js);
+        self.outside_tier(
+            label,
+            &results,
+            &sources,
+            &imported,
+            reached.as_ref(),
+            &needs_js,
+        );
         self.needs_js.extend(
             needs_js
                 .iter()
@@ -742,7 +756,9 @@ impl Checked {
     }
 
     /// What the files a run loads use that the project's tier lacks.
-    /// `needs_js` is what of them needs the JavaScript engine, by the file.
+    /// `needs_js` is what of them needs the JavaScript engine, by the file,
+    /// and `imported` the import path's files, for what the project's are
+    /// made of.
     ///
     /// DECISION: a file `Main` does not reach is not looked at, as it is no
     /// part of the program: it has its finding as unreached already.
@@ -751,17 +767,24 @@ impl Checked {
         label: &str,
         results: &[ljos_compiler::FileResult],
         sources: &[Option<String>],
+        imported: &[ljos_compiler::FileResult],
         reached: Option<&std::collections::BTreeSet<String>>,
         needs_js: &[(String, String, Vec<NeedsEngine>)],
     ) {
-        let files: Vec<reach::ReachFile> = results
+        let is_reached = |file: &ljos_compiler::FileResult| {
+            reached.is_none_or(|reached| reached.contains(&file.name()))
+        };
+        let own = results
             .iter()
-            .zip(sources)
+            .zip(sources.iter().map(Option::as_deref))
+            .filter(|(file, _)| is_reached(file));
+        let files: Vec<reach::ReachFile> = own
+            .chain(imported.iter().map(|file| (file, None)))
             .filter_map(|(file, source)| {
                 Some(reach::ReachFile {
                     key: &file.key,
                     compiled: &file.result.as_ref().ok()?.file,
-                    source: source.as_deref(),
+                    source,
                 })
             })
             .collect();
@@ -771,9 +794,7 @@ impl Checked {
                 continue;
             };
             let name = file.name();
-            if ljos_compiler::is_generated(&file.key)
-                || reached.is_some_and(|reached| !reached.contains(&name))
-            {
+            if ljos_compiler::is_generated(&file.key) || !is_reached(file) {
                 continue;
             }
             let scripts = needs_js

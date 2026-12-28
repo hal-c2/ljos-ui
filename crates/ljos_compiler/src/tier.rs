@@ -7,17 +7,15 @@
 //! cannot follow. What it does not see: members read inside an imported
 //! TypeScript module or off a local, the types of a function's parameters,
 //! members past the second of a chain, a delegate's roles, and the types a
-//! program registers itself.
+//! program registers itself. An object is taken for a child of the item it
+//! is written in; where that is not told, a member of its `parent` that a
+//! component of the program declares is left alone.
 
-use std::{
-    collections::{HashMap, HashSet},
-    fmt,
-    str::FromStr,
-};
+use std::{collections::HashMap, fmt, str::FromStr};
 
 use ljos_ir::{
-    BindingKind, CompiledFile, Import, ImportSource, Literal, Members, ObjectDef, ObjectValue,
-    Resolved, SourceSpan, TypeRef,
+    BindingKind, CompIdx, CompiledFile, Import, ImportSource, Literal, Members, ObjIdx, ObjRef,
+    ObjectDef, ObjectValue, Resolved, SourceSpan, TypeRef,
 };
 use qt_types::sets::{Set, Type};
 
@@ -178,10 +176,18 @@ pub fn kind_name(kind: BindingKind) -> &'static str {
     }
 }
 
-/// The line and column, from 1, of the import of `what` in `source`: a
-/// module, or a path in quotes. An import keeps no place of its own in the
-/// IR; 1:1 if none is found.
-pub fn import_at(source: &str, what: &str) -> (usize, usize) {
+/// What an import is of, as a file writes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Imported<'a> {
+    /// `import QtQuick as Q`: never the name it is imported by.
+    Module(&'a str),
+    /// `import "./Kit.ljos"`, `import { a } from "./logic.lts"`.
+    Path(&'a str),
+}
+
+/// The line and column, from 1, of the import of `what` in `source`. An
+/// import keeps no place of its own in the IR; 1:1 if none is found.
+pub fn import_at(source: &str, what: Imported<'_>) -> (usize, usize) {
     source
         .lines()
         .enumerate()
@@ -192,9 +198,17 @@ pub fn import_at(source: &str, what: &str) -> (usize, usize) {
             if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$') {
                 return None;
             }
-            rest.split(|c: char| c.is_whitespace() || matches!(c, ';' | ',' | '{' | '}'))
-                .any(|word| word.trim_matches(['"', '\'']) == what)
-                .then(|| (i + 1, line.chars().count() - text.chars().count() + 1))
+            let is_it = match what {
+                Imported::Module(uri) => {
+                    rest.split(|c: char| c.is_whitespace() || c == ';')
+                        .find(|word| !word.is_empty())
+                        == Some(uri)
+                }
+                Imported::Path(path) => ['"', '\'']
+                    .iter()
+                    .any(|quote| rest.contains(&format!("{quote}{path}{quote}"))),
+            };
+            is_it.then(|| (i + 1, line.chars().count() - text.chars().count() + 1))
         })
         .unwrap_or((1, 1))
 }
@@ -208,8 +222,9 @@ struct Both {
 
 impl Both {
     /// How many of the names of `path`, each a member of the one before,
-    /// it takes to come to one the whole set has and the small one lacks.
-    fn outside(self, path: &[&str]) -> Option<usize> {
+    /// it takes to come to one the whole set has and the small one lacks,
+    /// and the type that one is read off, as the whole set has it.
+    fn outside(self, path: &[&str]) -> Option<(usize, Type)> {
         let has = |ty: Type, name: &str| {
             ty.has_property(name) || ty.has_signal(name) || ty.has_method(name)
         };
@@ -219,7 +234,7 @@ impl Both {
                 return None;
             }
             if !has(at.small, name) {
-                return Some(i + 1);
+                return Some((i + 1, at.whole));
             }
             // The small set declares many an object as a `QtObject` where
             // the whole one says which (`Item.parent`): it is the same
@@ -266,30 +281,46 @@ impl Found {
 pub struct Checker<'a> {
     tier: Tier,
     files: HashMap<&'a str, ReachFile<'a>>,
-    /// The members the project's files declare, whatever on: an object read
-    /// off another (`parent.state`) may be of a component that has its own.
-    declared: HashSet<&'a str>,
+    /// The members the files' objects declare, and by each what native types
+    /// the objects that do are made of: none for one the pass cannot tell.
+    declared: HashMap<&'a str, Vec<Option<Type>>>,
 }
 
 impl<'a> Checker<'a> {
-    /// `files` are the project's: what a component of one is made of is
-    /// read in the file it is written in.
+    /// `files` are all the program's, those of its import path with them,
+    /// and none that is no part of it: what a component is made of is read
+    /// in the file it is written in, and an object whose component is not
+    /// known may be of any of them ([`Checker::may_declare`]).
     pub fn new(tier: Tier, files: &[ReachFile<'a>]) -> Self {
-        Self {
+        let mut checker = Self {
             tier,
             files: files.iter().map(|file| (file.key, *file)).collect(),
-            declared: files
-                .iter()
-                .flat_map(|file| &file.compiled.components)
-                .flat_map(|component| &component.objects)
-                .flat_map(|object| {
-                    let properties = object.properties.iter().map(|p| p.name.as_str());
-                    let signals = object.signals.iter().map(|s| s.name.as_str());
-                    let functions = object.functions.iter().map(|f| f.name.as_str());
-                    properties.chain(signals).chain(functions)
-                })
-                .collect(),
+            declared: HashMap::new(),
+        };
+        if tier.set() == Set::Whole {
+            return checker;
         }
+        let mut declared: HashMap<&str, Vec<Option<Type>>> = HashMap::new();
+        for file in files {
+            let objects = file.compiled.components.iter().flat_map(|c| &c.objects);
+            for object in objects {
+                let properties = object.properties.iter().map(|p| p.name.as_str());
+                let signals = object.signals.iter().map(|s| s.name.as_str());
+                let functions = object.functions.iter().map(|f| f.name.as_str());
+                let mut names = properties.chain(signals).chain(functions).peekable();
+                if names.peek().is_none() {
+                    continue;
+                }
+                let made_of = checker
+                    .made_of(file.compiled, object, |_| false)
+                    .map(|both| both.whole);
+                for name in names {
+                    declared.entry(name).or_default().push(made_of);
+                }
+            }
+        }
+        checker.declared = declared;
+        checker
     }
 
     /// What the file `key` uses that the tier lacks, each an error where it
@@ -308,8 +339,8 @@ impl<'a> Checker<'a> {
         if self.tier.set() == Set::Small {
             pass.imports();
             for (at, component) in file.compiled.components.iter().enumerate() {
-                for object in &component.objects {
-                    pass.object(at, object);
+                for (index, object) in component.objects.iter().enumerate() {
+                    pass.object(at, index, object);
                 }
             }
             for read in reads {
@@ -329,13 +360,18 @@ impl<'a> Checker<'a> {
         found
     }
 
-    /// The type as both sets have it that has the member `name` of
-    /// `object`, unless a file of the project declares the member.
-    fn native(&self, file: &'a CompiledFile, object: &'a ObjectDef, name: &str) -> Option<Both> {
+    /// The native type, as both sets have it, that `object` and the
+    /// components it is one of come down to: none where one is `barred`.
+    fn made_of(
+        &self,
+        file: &'a CompiledFile,
+        object: &'a ObjectDef,
+        barred: impl Fn(&ObjectDef) -> bool,
+    ) -> Option<Both> {
         let (mut file, mut object) = (file, object);
         // The bound only stops components made of each other.
         for _ in 0..16 {
-            if declares(object, name) {
+            if barred(object) {
                 return None;
             }
             match &object.ty {
@@ -348,6 +384,79 @@ impl<'a> Checker<'a> {
             }
         }
         None
+    }
+
+    /// How many of the names of `path`, a member of the object `at` of
+    /// `file`, it takes to come to one the tier lacks: none where a
+    /// component declares it, or may.
+    fn lacking(&self, file: &'a CompiledFile, at: ObjRef, path: &[&str]) -> Option<usize> {
+        let (first, rest) = path.split_first()?;
+        let object = object_at(file, at)?;
+        let both = self.made_of(file, object, |object| declares(object, first))?;
+        // An object written in the file is known with all it declares, where
+        // a type says only that a parent is an item.
+        if *first == "parent"
+            && let Some(parent) = self.parent(file, at)
+        {
+            return self.lacking(file, parent, rest).map(|count| count + 1);
+        }
+        self.outside(both, path)
+    }
+
+    /// As [`Checker::lacking`], of what a `both` has by itself.
+    fn outside(&self, both: Both, path: &[&str]) -> Option<usize> {
+        let (count, of) = both.outside(path)?;
+        (count == 1 || !self.may_declare(of, path[count - 1])).then_some(count)
+    }
+
+    /// Whether an object of which only the native type `of` is known may be
+    /// one whose component declares `name`. What is no object, a `font`, is
+    /// of no component.
+    fn may_declare(&self, of: Type, name: &str) -> bool {
+        let object = Set::Whole.type_named("QtQml", "QtObject");
+        if !object.is_some_and(|object| of.inherits(object)) {
+            return false;
+        }
+        [Some(name), name.strip_suffix("Changed")]
+            .into_iter()
+            .flatten()
+            .filter_map(|name| self.declared.get(name))
+            .flatten()
+            .any(|made_of| made_of.is_none_or(|ty| ty.inherits(of)))
+    }
+
+    /// What `parent` is of the object `at`, where the file says: an object
+    /// among the children of an item that keeps them itself.
+    fn parent(&self, file: &'a CompiledFile, at: ObjRef) -> Option<ObjRef> {
+        let object = object_at(file, at)?;
+        let parent = ObjRef {
+            component: at.component,
+            object: object.parent?,
+        };
+        let holder = object_at(file, parent)?;
+        let is_child = holder
+            .children
+            .iter()
+            .any(|child| matches!(child, ObjectValue::Object(child) if *child == at.object));
+        let members = &object.members;
+        let is_given = members.assignments.iter().any(|a| a.name == "parent")
+            || members.bindings.iter().any(|b| b.name == "parent")
+            || members.objects.iter().any(|o| o.name == "parent");
+        if !is_child || is_given || object.on.is_some() {
+            return None;
+        }
+        // A component with a default property of its own puts its children
+        // where it likes, and one with a `contentItem` puts them in that.
+        let ty = self
+            .made_of(file, holder, |object| {
+                object.properties.iter().any(|p| p.is_default)
+            })?
+            .whole;
+        let item = Set::Whole.type_named("QtQuick", "Item")?;
+        (ty.inherits(item)
+            && ty.default_property() == Some("data")
+            && !ty.has_property("contentItem"))
+        .then_some(parent)
     }
 }
 
@@ -371,7 +480,7 @@ impl<'a> Pass<'_, 'a> {
     }
 
     /// Where the file imports `what`.
-    fn import_span(&self, what: &str) -> SourceSpan {
+    fn import_span(&self, what: Imported<'_>) -> SourceSpan {
         let (line, column) = self
             .file
             .source
@@ -402,7 +511,7 @@ impl<'a> Pass<'_, 'a> {
             {
                 continue;
             }
-            self.lacks(uri, self.import_span(uri));
+            self.lacks(uri, self.import_span(Imported::Module(uri)));
         }
     }
 
@@ -425,7 +534,7 @@ impl<'a> Pass<'_, 'a> {
                         "\"{path}\" runs as a script, and the \"{tier}\" tier has no JavaScript \
                          engine"
                     ),
-                    self.import_span(path),
+                    self.import_span(Imported::Path(path)),
                 ),
             }
         }
@@ -445,7 +554,7 @@ impl<'a> Pass<'_, 'a> {
         from_source().unwrap_or_else(|| type_name(&object.ty))
     }
 
-    fn object(&mut self, component: usize, object: &'a ObjectDef) {
+    fn object(&mut self, component: usize, index: usize, object: &'a ObjectDef) {
         let file = self.file.compiled;
         if let TypeRef::Native { module, name } = &object.ty
             && matches!(look_up(file, module, name), Found::Outside)
@@ -454,17 +563,23 @@ impl<'a> Pass<'_, 'a> {
             self.lacks(self.written(object), object.span);
             return;
         }
-        let siblings = &file.components[component].objects;
-        if let (Some(path), Some(parent)) = (&object.on, object.parent)
-            && let Some(parent) = siblings.get(parent.index())
-        {
+        let component = CompIdx(component as u32);
+        let at = ObjRef {
+            component,
+            object: ObjIdx(index as u32),
+        };
+        if let (Some(path), Some(parent)) = (&object.on, object.parent) {
             let path: Vec<&str> = path.iter().map(String::as_str).collect();
+            let parent = ObjRef {
+                component,
+                object: parent,
+            };
             self.member(parent, &path, object.span);
         }
-        self.members(object, component, &[], &object.members);
+        self.members(at, object, &[], &object.members);
         for group in &object.grouped {
             let path: Vec<&str> = group.path.iter().map(String::as_str).collect();
-            self.members(object, component, &path, &group.members);
+            self.members(at, object, &path, &group.members);
         }
         for attached in &object.attached {
             let places = places(file, component, object, &attached.members);
@@ -485,11 +600,7 @@ impl<'a> Pass<'_, 'a> {
         }
         for property in &object.properties {
             if let Some(alias) = &property.alias {
-                let target = alias.object.and_then(|at| {
-                    let component = file.components.get(at.component.index())?;
-                    component.objects.get(at.object.index())
-                });
-                if let Some(target) = target {
+                if let Some(target) = alias.object {
                     let path: Vec<&str> = alias.path.iter().map(String::as_str).collect();
                     self.member(target, &path, property.span);
                 }
@@ -497,26 +608,13 @@ impl<'a> Pass<'_, 'a> {
                 self.named(&property.ty, property.span);
             }
         }
-        for signal in &object.signals {
-            for param in signal.params.iter().filter(|param| !param.names_component) {
-                if let Some(ty) = &param.ty {
-                    self.named(ty, object.span);
-                }
-            }
-        }
     }
 
-    /// What `object` is given, under the group `path`.
-    fn members(
-        &mut self,
-        object: &'a ObjectDef,
-        component: usize,
-        path: &[&str],
-        members: &'a Members,
-    ) {
-        for (name, span) in places(self.file.compiled, component, object, members) {
+    /// What `object`, which is at `at`, is given under the group `path`.
+    fn members(&mut self, at: ObjRef, object: &'a ObjectDef, path: &[&str], members: &'a Members) {
+        for (name, span) in places(self.file.compiled, at.component, object, members) {
             let path: Vec<&str> = path.iter().copied().chain(name.split('.')).collect();
-            self.member(object, &path, span);
+            self.member(at, &path, span);
         }
         self.enums(members);
     }
@@ -546,34 +644,28 @@ impl<'a> Pass<'_, 'a> {
         }
     }
 
-    /// The member `path` of `object`.
-    fn member(&mut self, object: &'a ObjectDef, path: &[&str], span: SourceSpan) {
-        let Some(first) = path.first() else {
-            return;
-        };
-        let Some(both) = self.checker.native(self.file.compiled, object, first) else {
-            return;
-        };
-        if let Some(count) = both.outside(path) {
+    /// The member `path` of the object `at`.
+    fn member(&mut self, at: ObjRef, path: &[&str], span: SourceSpan) {
+        let file = self.file.compiled;
+        if let Some(count) = self.checker.lacking(file, at, path)
+            && let Some(object) = object_at(file, at)
+        {
             self.lacks_member(type_name(&object.ty), &path[..count], span);
         }
     }
 
     /// The member `path` of what the type `name` attaches.
     fn attached(&mut self, name: &str, ty: Both, path: &[&str], span: SourceSpan) {
-        if let Some(count) = ty.attached().and_then(|both| both.outside(path)) {
+        if let Some(count) = ty
+            .attached()
+            .and_then(|both| self.checker.outside(both, path))
+        {
             self.lacks_member(name, &path[..count], span);
         }
     }
 
-    /// The member the names of `path` lead to from a `ty`, unless what is
-    /// before the last may be an object that declares it.
+    /// That the member the names of `path` lead to from a `ty` is outside.
     fn lacks_member(&mut self, ty: &str, path: &[&str], span: SourceSpan) {
-        if let [_, .., last] = path
-            && self.checker.declared.contains(last)
-        {
-            return;
-        }
         let what = format!("{ty}.{}", path.join("."));
         let message = self.checker.tier.lacks(&what, false);
         self.error(message, span);
@@ -616,36 +708,24 @@ impl<'a> Pass<'_, 'a> {
 
     /// A name an expression reads, taken for `resolved`.
     fn read(&mut self, read: &NameRead, resolved: &Resolved) {
-        let file = self.file.compiled;
         let chain: Vec<&str> = read.chain.iter().map(String::as_str).collect();
-        let object = |at: ljos_ir::ObjRef| {
-            file.components
-                .get(at.component.index())?
-                .objects
-                .get(at.object.index())
-        };
-        let from = |object: Option<&'a ObjectDef>, pass: &mut Self| {
-            if let Some(object) = object {
-                let path: Vec<&str> = std::iter::once(read.name.as_str())
-                    .chain(chain.iter().copied())
-                    .collect();
-                pass.member(object, &path, read.span);
-            }
+        let from = |at: ObjRef, pass: &mut Self| {
+            let path: Vec<&str> = std::iter::once(read.name.as_str())
+                .chain(chain.iter().copied())
+                .collect();
+            pass.member(at, &path, read.span);
         };
         match resolved {
-            Resolved::ScopeProp => from(object(read.scope), self),
+            Resolved::ScopeProp => from(read.scope, self),
             Resolved::RootProp => from(
-                file.components
-                    .get(read.scope.component.index())
-                    .and_then(|component| component.objects.first()),
+                ObjRef {
+                    component: read.scope.component,
+                    object: ObjIdx(0),
+                },
                 self,
             ),
-            Resolved::OuterProp(at) => from(object(*at), self),
-            Resolved::Id(at) | Resolved::OuterId(at) => {
-                if let Some(object) = object(*at) {
-                    self.member(object, &chain, read.span);
-                }
-            }
+            Resolved::OuterProp(at) => from(*at, self),
+            Resolved::Id(at) | Resolved::OuterId(at) => self.member(*at, &chain, read.span),
             Resolved::Attached { ty, member } => match self.type_ref(ty) {
                 Found::Unknown => {}
                 Found::Outside => self.lacks(type_name(ty), read.span),
@@ -663,7 +743,7 @@ impl<'a> Pass<'_, 'a> {
                 Found::Unknown => {}
                 Found::Outside => self.lacks(type_name(ty), read.span),
                 Found::In(both) => {
-                    if let Some(count) = both.outside(&chain) {
+                    if let Some(count) = self.checker.outside(both, &chain) {
                         self.lacks_member(type_name(ty), &chain[..count], read.span);
                     }
                 }
@@ -703,17 +783,30 @@ impl<'a> Pass<'_, 'a> {
     }
 }
 
+fn object_at(file: &CompiledFile, at: ObjRef) -> Option<&ObjectDef> {
+    file.components
+        .get(at.component.index())?
+        .objects
+        .get(at.object.index())
+}
+
 /// The names given in `members`, each with where it is written: an object
 /// given to a property is written where the first of its values is.
 fn places<'a>(
     file: &'a CompiledFile,
-    component: usize,
+    component: CompIdx,
     object: &ObjectDef,
     members: &'a Members,
 ) -> Vec<(&'a str, SourceSpan)> {
     let value_span = |value: &ObjectValue| {
         match value {
-            ObjectValue::Object(at) => file.components[component].objects.get(at.index()),
+            ObjectValue::Object(object) => object_at(
+                file,
+                ObjRef {
+                    component,
+                    object: *object,
+                },
+            ),
             ObjectValue::Component(at) => file.components.get(at.index())?.objects.first(),
         }
         .map(|object| object.span)
@@ -802,7 +895,7 @@ fn declares(object: &ObjectDef, name: &str) -> bool {
 mod tests {
     use qt_types::sets::Set;
 
-    use super::{PLANNED, Tier};
+    use super::{Imported, PLANNED, Tier, import_at};
 
     /// What `compact` is to add is there to add, and is not already there:
     /// a name that comes to the small set leaves the list.
@@ -811,6 +904,23 @@ mod tests {
         for name in PLANNED {
             assert!(Set::Whole.type_named("QtQuick", name).is_some(), "{name}");
             assert!(Set::Small.type_named("QtQuick", name).is_none(), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_import_is_found_by_what_it_is_of_and_not_by_its_name() {
+        let source = "import QtQuick as Widgets\nimportant: true\n\
+                      import { Kit, Widgets } from \"./my kit.lts\"\n  import Widgets;\n\
+                      import \"Widgets\" as W\nimport{ a } from './a.ts'\n";
+        for (what, at) in [
+            (Imported::Module("QtQuick"), (1, 1)),
+            (Imported::Module("Widgets"), (4, 3)),
+            (Imported::Path("./my kit.lts"), (3, 1)),
+            (Imported::Path("Widgets"), (5, 1)),
+            (Imported::Path("./a.ts"), (6, 1)),
+            (Imported::Module("Nowhere"), (1, 1)),
+        ] {
+            assert_eq!(import_at(source, what), at, "{what:?}");
         }
     }
 

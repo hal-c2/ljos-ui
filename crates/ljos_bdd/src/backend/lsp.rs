@@ -49,7 +49,8 @@ pub struct Session {
 /// the program.
 const DEADLINE: Duration = Duration::from_secs(60);
 
-/// Runs the session. The report's lines are what was last published for
+/// Runs the session on `files` and what lies beside them (a manifest, a
+/// picture). The report's lines are what was last published for
 /// the file, as `line:column: severity: message [code]`, counted from 1;
 /// its JSON has `published`, those lines for each file the server
 /// published for, and `actions`, each with its `title`, its `renames`
@@ -58,7 +59,11 @@ const DEADLINE: Duration = Duration::from_secs(60);
 ///
 /// # Errors
 /// The program cannot be started, breaks the protocol or takes too long.
-pub fn run(files: &[QmlFile], session: &Session) -> Result<TestReport> {
+pub fn run(
+    files: &[QmlFile],
+    beside: &BTreeMap<String, Vec<u8>>,
+    session: &Session,
+) -> Result<TestReport> {
     // An editor's files are as they are outside a scenario: from their
     // first column.
     let flush: Vec<QmlFile> = files
@@ -68,7 +73,7 @@ pub fn run(files: &[QmlFile], session: &Session) -> Result<TestReport> {
             source: crate::author::text_of(&f.source),
         })
         .collect();
-    let staged = Staged::new(&flush, &BTreeMap::new())?;
+    let staged = Staged::new(&flush, beside)?;
     let opened = flush
         .iter()
         .find(|f| f.name == session.file)

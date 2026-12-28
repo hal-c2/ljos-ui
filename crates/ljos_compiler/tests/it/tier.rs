@@ -164,6 +164,61 @@ fn a_member_of_the_parent_is_an_items_or_the_components_own() {
     assert_eq!(of_main(Tier::Device, &own), Vec::<String>::new());
 }
 
+/// What a parent has is known where the file says which object that is: a
+/// component elsewhere that declares the member changes nothing there. The
+/// parent of a component's root may be of any component.
+#[test]
+fn a_member_another_component_declares_is_not_the_parents() {
+    let dir = project(&[
+        (
+            "Lamp.ljos",
+            "import Ljos.Ui\nItem {\n    property string state: \"\"\n    signal lit\n}\n",
+        ),
+        (
+            "Glow.ljos",
+            "import Ljos.Ui\nItem {\n    visible: parent.state === \"on\"\n    \
+             opacity: parent.states.length\n}\n",
+        ),
+        (
+            "Main.ljos",
+            "import Ljos.Ui\nRectangle {\n    Glow {\n        visible: parent.state === \
+             \"on\"\n    }\n    Lamp {\n        Item { visible: parent.state === \"on\" }\n    \
+             }\n    Row { Item { Item { visible: parent.parent.state === \"on\" } } }\n}\n",
+        ),
+    ]);
+    let found = findings(dir.path(), Tier::Device, &[]);
+    let of = |file: &str| {
+        let found: Vec<&str> = found
+            .iter()
+            .filter(|(key, _)| key == file)
+            .map(|(_, found)| found.split(" is not in the ").next().expect("a name"))
+            .collect();
+        found
+    };
+    assert_eq!(of("Glow"), ["4:14 Item.parent.states"]);
+    assert_eq!(
+        of("Main"),
+        ["4:18 Glow.parent.state", "9:34 Item.parent.parent.state"]
+    );
+}
+
+/// Where a component puts what is written inside it is its own to say.
+#[test]
+fn a_child_a_component_takes_for_itself_has_a_parent_that_is_not_told() {
+    let dir = project(&[
+        (
+            "Frame.ljos",
+            "import Ljos.Ui\nItem {\n    default property alias content: inner.data\n    \
+             Item {\n        id: inner\n        property string state: \"\"\n    }\n}\n",
+        ),
+        (
+            "Main.ljos",
+            "import Ljos.Ui\nFrame {\n    Item { visible: parent.state === \"on\" }\n}\n",
+        ),
+    ]);
+    assert_eq!(findings(dir.path(), Tier::Device, &[]), []);
+}
+
 /// A component's own members are its own; what it does not declare is its
 /// root's, whichever file that is in.
 #[test]
@@ -209,6 +264,74 @@ fn a_module_outside_the_tier_is_named_at_its_import() {
         "import Ljos.Ui\nimport QtQuick.Controls\nItem {\n    Slider {}\n}\n",
     );
     assert_eq!(names(&found), ["2:1 QtQuick.Controls", "4:5 Slider"]);
+}
+
+/// An import that gives another module the name of this one is not it.
+#[test]
+fn an_import_by_the_modules_name_is_not_the_modules() {
+    let found = of_main(
+        Tier::Device,
+        "import Ljos.Ui\nimport QtQuick as QtNetwork\nimport QtNetwork\nItem {\n}\n",
+    );
+    assert_eq!(names(&found), ["3:1 QtNetwork"]);
+}
+
+/// Each parameter's type has its own place, however many a signal has.
+#[test]
+fn a_type_a_signals_parameter_names_is_named_where_it_is_written() {
+    let found = of_main(
+        Tier::Device,
+        "import Ljos.Ui\nimport QtQuick as Q\nItem {\n    \
+         signal picked(from: ListView, to: ListView, at: int)\n    \
+         signal dropped(on: Q.ListView, by: Item)\n}\n",
+    );
+    assert_eq!(
+        names(&found),
+        ["4:25 ListView", "4:39 ListView", "5:24 ListView"]
+    );
+}
+
+/// What a type attaches is asked of the type, bare, off a value and through
+/// an import's name alike.
+#[test]
+fn what_is_attached_is_checked_however_it_is_named() {
+    let found = of_main(
+        Tier::Device,
+        "import Ljos.Ui\nimport QtQuick as Q\nItem {\n    id: root\n    \
+         Keys.onDigit0Pressed: {}\n    \
+         property var a: ListView.isCurrentItem\n    \
+         property var b: root.ListView.isCurrentItem\n    \
+         property var c: Q.ListView.isCurrentItem\n    \
+         property var d: root.Q.ListView.isCurrentItem\n    \
+         property var e: Keys.digit0Pressed\n    \
+         property var f: root.Keys.digit0Pressed\n    \
+         property var g: Q.Keys.digit0Pressed\n    \
+         property var h: [Keys.enabled, root.Keys.enabled, Q.Keys.enabled]\n}\n",
+    );
+    assert_eq!(
+        names(&found),
+        [
+            "5:5 Keys.digit0Pressed",
+            "6:21 ListView",
+            "7:26 ListView",
+            "8:21 ListView",
+            "9:28 ListView",
+            "10:21 Keys.digit0Pressed",
+            "11:26 Keys.digit0Pressed",
+            "12:21 Keys.digit0Pressed",
+        ]
+    );
+}
+
+#[test]
+fn a_singleton_outside_the_tier_is_named_where_it_is_read() {
+    let found = of_main(
+        Tier::Device,
+        "import Ljos.Ui\nimport QtQuick as Q\nItem {\n    \
+         property var a: Application.styleHints\n    \
+         property var b: Q.Application.styleHints\n}\n",
+    );
+    assert_eq!(names(&found), ["4:21 Application", "5:21 Application"]);
 }
 
 /// What needs the engine is the caller's to find; it is an error in a tier

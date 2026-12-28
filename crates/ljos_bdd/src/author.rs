@@ -1290,6 +1290,11 @@ impl Slot {
         Ok(rig)
     }
 
+    /// The files of [`Self::give`], for a run on a project of its own.
+    pub fn given(&self) -> &BTreeMap<String, Vec<u8>> {
+        &self.given
+    }
+
     /// A file of bytes beside the QML, for the project the author's steps
     /// act on. Nothing is made until a step of theirs asks for it.
     pub fn give(&mut self, name: &str, bytes: &[u8]) {

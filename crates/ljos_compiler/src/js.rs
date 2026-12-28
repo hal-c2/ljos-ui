@@ -93,7 +93,8 @@ pub(crate) struct Free {
     /// Offsets into the script's text.
     pub span: Span,
     /// The members read off the name: `["AlignLeft"]` of `Text.AlignLeft`
-    /// and of `Text["AlignLeft"]`, up to two.
+    /// and of `Text["AlignLeft"]`, up to three: two of a type's that is
+    /// named through an import.
     pub chain: Vec<String>,
     /// Where each member of `chain` ends in the script's text.
     pub chain_ends: Vec<u32>,
@@ -128,8 +129,12 @@ pub(crate) struct TypeMember {
     pub name: String,
     /// What the member is read off, whole.
     pub object: Span,
+    /// Where what names the member starts.
+    pub starts: u32,
     /// Where the member ends: with its name, or with the bracket after it.
     pub end: u32,
+    /// The members read off it, up to two: `["row"]` of `other.Layout.row`.
+    pub tail: Vec<String>,
     /// Where `object` starts when it is nothing but a name.
     pub base: Option<u32>,
     /// `object` as `value.Name`, where `Name` may be a namespace the type
@@ -601,6 +606,7 @@ pub(crate) fn analyze_with(
         casts,
         scopes: Vec::new(),
         chains: HashMap::new(),
+        tails: HashMap::new(),
         not_values: Vec::new(),
         chain_of: HashMap::new(),
         absorbed: Vec::new(),
@@ -917,6 +923,9 @@ struct Reader<'s, 'r> {
     /// The members read off a free name and where each ends, by where the
     /// name starts.
     chains: HashMap<u32, Chain>,
+    /// The members read off one named as a type is, by where what names it
+    /// starts: [`TypeMember::tail`].
+    tails: HashMap<u32, Vec<String>>,
     /// Member expressions that are not read for their value: one that is
     /// assigned to, or called (the call needs its `this`).
     not_values: Vec<Span>,
@@ -1646,6 +1655,11 @@ impl Reader<'_, '_> {
         let mut first_is_key = it.is_key;
         let mut object = it.object;
         while let Some(inner) = self.named_member(object) {
+            if is_type_name(inner.name) {
+                self.tails
+                    .entry(inner.starts)
+                    .or_insert_with(|| chain.iter().rev().take(2).cloned().collect());
+            }
             chain.push(inner.name.to_string());
             ends.push(inner.end);
             first_is_key = inner.is_key;
@@ -1653,9 +1667,9 @@ impl Reader<'_, '_> {
         }
         if let Expression::Identifier(base) = object {
             chain.reverse();
-            chain.truncate(2);
+            chain.truncate(3);
             ends.reverse();
-            ends.truncate(2);
+            ends.truncate(3);
             self.chains.entry(base.span.start).or_insert(Chain {
                 names: chain,
                 ends,
@@ -1684,7 +1698,9 @@ impl Reader<'_, '_> {
         self.analysis.type_members.push(TypeMember {
             name: it.name.to_string(),
             object: self.local(it.object.span()),
+            starts: it.starts - self.offset,
             end: it.end - self.offset,
+            tail: self.tails.remove(&it.starts).unwrap_or_default(),
             base,
             through,
             chain: self.chain_of.get(&it.starts).copied(),
@@ -2212,7 +2228,7 @@ mod tests {
                 Form::Expression,
                 &[]
             ),
-            ["Text[\"AlignLeft\"]", "Image[\"Fill\", \"Stretch\"]"]
+            ["Text[\"AlignLeft\"]", "Image[\"Fill\", \"Stretch\", \"x\"]"]
         );
     }
 
@@ -2224,7 +2240,7 @@ mod tests {
             free(text, Form::Expression, &[]),
             [
                 "Text[\"AlignLeft\"]",
-                "Q[\"Image\", \"Fill\"]",
+                "Q[\"Image\", \"Fill\", \"Stretch\"]",
                 "Q[\"Text\", \"Wrap\"]",
                 "A[]",
                 "k[]",
@@ -2249,7 +2265,11 @@ mod tests {
             ends,
             [
                 vec!["Text['AlignLeft']"],
-                vec!["Q[\"Image\"]", "Q[\"Image\"].Fill"],
+                vec![
+                    "Q[\"Image\"]",
+                    "Q[\"Image\"].Fill",
+                    "Q[\"Image\"].Fill[`Stretch`]"
+                ],
                 vec!["Q?.['Text']", "Q?.['Text']?.Wrap"],
             ]
         );
@@ -2259,6 +2279,30 @@ mod tests {
         };
         assert!(keyed("A['B']") && keyed("A['B'].C") && keyed("A?.['B']['C']"));
         assert!(!keyed("A.B") && !keyed("A.B['C']") && !keyed("A[k]") && !keyed("A"));
+    }
+
+    #[test]
+    fn a_member_named_as_a_type_knows_what_is_read_off_it() {
+        let text = "a.Layout.row.x.y + (b.c).Q['Keys']?.enabled + d.Layout + (e.Layout).row.x";
+        let analysis = analyze(text, Form::Expression, &[]).unwrap();
+        let found: Vec<(&str, Vec<&str>)> = analysis
+            .type_members
+            .iter()
+            .map(|m| {
+                let tail = m.tail.iter().map(String::as_str).collect();
+                (&text[m.starts as usize..m.end as usize], tail)
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("Layout", vec!["row", "x"]),
+                ("'Keys']", vec!["enabled"]),
+                ("Q", vec!["Keys", "enabled"]),
+                ("Layout", vec![]),
+                ("Layout", vec![]),
+            ]
+        );
     }
 
     #[test]

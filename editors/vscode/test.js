@@ -24,6 +24,7 @@ fs.writeFileSync(server, '#!/bin/sh\ntrap "" TERM\nexec sleep 600\n', { mode: 0o
 const clients = [];
 const errors = [];
 const commands = {};
+const watched = [];
 // How the next client's start goes: 'runs', 'fails', or 'fails unkillable'
 // (its process ignores every signal).
 let nextStart = 'runs';
@@ -80,7 +81,10 @@ class LanguageClient {
 const vscode = {
   workspace: {
     getConfiguration: () => ({ get: () => server }),
-    createFileSystemWatcher: () => ({ dispose() {} }),
+    createFileSystemWatcher: (pattern) => {
+      watched.push(pattern);
+      return { dispose() {} };
+    },
     onDidChangeConfiguration: () => ({ dispose() {} }),
   },
   commands: {
@@ -110,6 +114,12 @@ const tick = () => new Promise((r) => setImmediate(r));
   await extension.activate({ subscriptions: [] });
   const first = clients[0];
   assert.strictEqual(first.state, State.Running);
+
+  // The server reads all of these from disk, and is told when one changes:
+  // Cargo.toml has the size tier the files are checked for.
+  assert.strictEqual(watched.length, 1);
+  const names = /^\*\*\/\{(.*)\}$/.exec(watched[0])[1].split(',');
+  assert.deepStrictEqual(names.sort(), ['*.ljos', '*.lts', '*.qml', '*.ts', 'Cargo.toml']);
 
   // The server does not answer `shutdown`: it is ended, and the next starts.
   first.shutdown = 'times out';
