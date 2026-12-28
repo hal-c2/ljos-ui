@@ -292,7 +292,7 @@ class Build(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         self.dir = Path(scratch.name)
-        for file in ("ci-features-build.sh", "kept_programs.py", "set-steps.txt"):
+        for file in ("ci-features-build.sh", "kept_programs.py", "set-steps.txt", "set-parts.txt"):
             (self.dir / "scripts").mkdir(exist_ok=True)
             shutil.copy(ROOT / "scripts" / file, self.dir / "scripts" / file)
         made = json.dumps({

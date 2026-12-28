@@ -1,0 +1,14 @@
+# The parts of the toolkit a set carries whatever its QML reaches, by the bundle's `--with` names.
+# Every place that builds one for the ledger reads them here, since the parts are features of the
+# shared runtime: with other ones a set is another build of the runtime, minutes long, and a program
+# of it does not run beside the runtime kept for the rest.
+#   crates/ljos_bdd/src/author/set.rs   lays out the programs of the scenarios' own (both lines)
+#   mise-tasks/features/run             builds their runtime before the ledger, and the set it reads
+#   scripts/ci-features-build.sh        lays out that set in CI (pictures)
+#
+# One a line: which parts, then their names.
+#   modules   the module libraries, one file each; the files a program imports say which it loads
+#   pictures  the picture formats: a LottieAnimation may decode any, so a program with one and a
+#             program without would otherwise be two builds
+modules   lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning
+pictures  gif,jpeg,svg,tiff,webp

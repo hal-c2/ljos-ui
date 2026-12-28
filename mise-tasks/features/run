@@ -267,11 +267,11 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && { [ -z "$filtered" ] || [ -n "$keepi
   program_flags=()
   while IFS= read -r flags; do [ -z "$flags" ] || program_flags+=("$flags"); done <<<"$wants_programs"
   sets="$(checkout_dir features)/sets"
-  # What a set may show, whatever its QML reaches: the bundle turns that reach into the
-  # runtime's features, so without the same formats in each the set and the scenarios' own
-  # programs would be builds of the runtime of their own (PICTURES in
-  # crates/ljos_bdd/src/author/set.rs; scripts/ci-features-build.sh lays out the same set).
-  pictures=gif,jpeg,svg,tiff,webp
+  # What a set carries, whatever its QML reaches: the bundle turns that reach into the
+  # runtime's features, so without the same parts in each the set and the scenarios' own
+  # programs would be builds of the runtime of their own.
+  modules="$(sed -n 's/^modules  *//p' scripts/set-parts.txt)"
+  pictures="$(sed -n 's/^pictures  *//p' scripts/set-parts.txt)"
   if [ -n "$wants_set" ] && [ -z "${LJOS_DYLIB_SET:-}" ]; then
     no_build "the set the scenarios read" "LJOS_DYLIB_SET (mise-tasks/bundle examples/packed-app/qml --dylib --with $pictures --out <dir>)"
     echo "features: laying out the set the scenarios read, before they start"
@@ -282,7 +282,7 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && { [ -z "$filtered" ] || [ -n "$keepi
   fi
   if [ "${#program_flags[@]}" -gt 0 ] && [ -z "${LJOS_DYLIB_PROGRAMS:-}" ]; then
     # As each scenario builds its program (crates/ljos_bdd/src/author/set.rs, lay_out,
-    # MODULE_LIBRARIES and PICTURES): the same flags and the same reach make the same runtime
+    # and scripts/set-parts.txt): the same flags and the same reach make the same runtime
     # and module libraries, which the scenario then only relinks inside its deadline. The
     # program here is the one the steps write (set.rs, `importing`), and a program of other
     # flags is another build, so each set of flags is built.
@@ -295,7 +295,7 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && { [ -z "$filtered" ] || [ -n "$keepi
       # As lay_out adds them: every module library and picture format to a program on the
       # shared runtime, and STATIC_PROFILE to a static one whose flags name no profile.
       case " $flags " in
-        *" --dylib "*) each+=(--with "lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning,$pictures") ;;
+        *" --dylib "*) each+=(--with "$modules,$pictures") ;;
         *" --profile "* | *" --profile="*) ;;
         *) each+=(--profile dev) ;;
       esac

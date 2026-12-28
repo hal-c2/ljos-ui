@@ -103,6 +103,7 @@ FULL = (
     "scripts/kept_programs.py",
     "scripts/kept_programs_test.py",
     "scripts/set-steps.txt",
+    "scripts/set-parts.txt",
     # What every features job checks its downloaded programs against.
     "scripts/artifact_files.py",
     "scripts/artifact_files_test.py",

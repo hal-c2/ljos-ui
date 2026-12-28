@@ -667,7 +667,7 @@ the runtime takes far longer than a scenario's deadline), or named by `LJOS_DYLI
 builds the runtime and module libraries the scenarios' own programs link, so each scenario only
 relinks its program. A program the scenario builds (`Given a program built with`) is
 laid out from the scenario's own files, with every module library the bundle makes for an import
-and every picture format (`MODULE_LIBRARIES` and `PICTURES` in `crates/ljos_bdd/src/author/set.rs`),
+and every picture format (`scripts/set-parts.txt`, which each place that builds a set reads),
 so that the programs of one set of flags share one build of the runtime whatever their QML reaches.
 A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that builds them and
 sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files; a program whose
@@ -694,14 +694,14 @@ building everything else the ledger runs.
 | `Then each copy maps the set's runtime and is counted only part of its pages` | each maps the runtime from the set's `lib/`, and its `Pss` there is less than its `Rss`: the pages are shared, not read twice |
 | `Then a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start` | `packed_log` (`LJOS_PACKED_LOG_BIN`), linked as the bundle links a static program, needs no `libljos*` and no `libstd-*` |
 | `Given a program built with "--dylib"` | a set the scenario's files are laid out into by `When the program loads`, with those flags and every module library a file can import, so that the set carries `lib/ljos/libljos_lottie.so`, `libljos_xml.so` and the rest; with `--inspector` too, the program serves the inspector |
-| `Given a program built with "--dylib" that has loaded "uri"` | the same, laid out from QML of the steps' own that imports the module in an item of a `Loader`, run until it is idle with the module loaded; the QML lets the item go 200 ms after it starts. Only `Qt.labs.lottieqt` has such QML |
+| `Given a program built with "--dylib" that has loaded "uri"` | the same, laid out from QML of the steps' own that imports the module in an item of a `Loader`, run until it is idle with the module loaded; the QML lets the item go 200 ms after it starts. Only `Qt.labs.lottieqt` and `QtQml.XmlListModel` have such QML |
 | `Given the file "lib/…" is removed` | the set's file is removed once it is laid out, before the program runs |
 | `Given "lib/…" is replaced by the same module from another build` | the module library's header gets another set id once the set is laid out: what a build from other sources, flags or compiler carries |
 | `When the program loads "Main.qml"` | the set laid out from the scenario's files with that file its root, and its program run with `--headless`, no display, no session bus, no `LD_LIBRARY_PATH` and no `LJOS_MODULE_PATH`, until the scheduler has run none of its threads for 1.5 s or it has ended |
 | `When the item that imported it is destroyed` | waits until the steps' own QML says its item is gone, and the program is idle again |
 | `When the program is idle for <n> seconds` | the program is left alone that long, what the scheduler ran of each of its threads read before and after (`/proc/<pid>/task/*/schedstat`: nanoseconds on a CPU and times put on one, far finer than `/proc/<pid>/stat`'s 10 ms ticks) |
 | `Then the log says "text"` | the program's log, which it writes to its errors, has the text |
-| `Then the program's loaded modules are "uri"` / `are empty` | the modules its log says it loaded (`module "uri" loaded from lib/ljos/… in … ms`) are those (a library with several names for its module is named by any one of them), and the files it maps under `lib/ljos` (`/proc/<pid>/maps`) are the libraries the log names, no more and no fewer; the program is still running |
+| `Then the program's loaded modules are "uri"` / `are empty` | the modules its log says it loaded (`module "uri" loaded from lib/ljos/… in … ms`) are those (a library with several names is named by any one of them, and each name stands for one library, so that a second one that adds its types to the same module is an error), and the files it maps under `lib/ljos` (`/proc/<pid>/maps`) are the libraries the log names, no more and no fewer; the program is still running |
 | `Then no file under "dir" is mapped by the program` | no file below that directory of the set is in `/proc/<pid>/maps` |
 | `Then loading fails with "text"` | the program ended unsuccessfully, and its errors have the text |
 | `Then the program used no CPU time while idle` | the scheduler ran none of its threads while it was left alone; a failure names each thread that ran, how often and for how long, and what the program logged |
