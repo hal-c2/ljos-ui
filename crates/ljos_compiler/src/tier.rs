@@ -73,6 +73,12 @@ impl Tier {
         matches!(self, Tier::App | Tier::Full)
     }
 
+    /// Whether a program of the tier is shown in a window, by a system that
+    /// has settings of its own, such as a colour scheme.
+    pub const fn has_window(self) -> bool {
+        !matches!(self, Tier::Device | Tier::Panel)
+    }
+
     /// Whether a program can be built for the tier today.
     pub const fn is_built(self) -> bool {
         !matches!(self, Tier::Compact)
