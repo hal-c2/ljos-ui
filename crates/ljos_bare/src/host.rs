@@ -223,6 +223,7 @@ impl<'a, const N: usize> Host<'a, N> {
             sent = true;
         }
         if sent {
+            self.seams.display.shown();
             self.stats.frames += 1;
         }
         self.damage.clear();
@@ -233,6 +234,29 @@ impl<'a, const N: usize> Host<'a, N> {
     /// something is: the alarm is armed for the program's next deadline
     /// and [`Wait::wait`] returns on it, on input or on a message.
     pub fn step(&mut self, program: &mut dyn Program) {
+        self.counted_turn(program);
+        self.sleep(program);
+    }
+
+    /// Steps until `keep` says no. It is asked between the turn and the
+    /// sleep, with what the loop has done so far, so a loop that ends does
+    /// not first wait for something that never comes.
+    pub fn run_while(
+        &mut self,
+        program: &mut dyn Program,
+        mut keep: impl FnMut(&HostStats) -> bool,
+    ) {
+        loop {
+            self.counted_turn(program);
+            if !keep(&self.stats) {
+                return;
+            }
+            self.sleep(program);
+        }
+    }
+
+    /// A turn, and what the wake before it was for.
+    fn counted_turn(&mut self, program: &mut dyn Program) {
         let turn = self.turn(program);
         if core::mem::take(&mut self.woke) {
             let s = &mut self.stats;
@@ -245,6 +269,10 @@ impl<'a, const N: usize> Host<'a, N> {
                 _ => s.empty_wakes += 1,
             }
         }
+    }
+
+    /// One sleep until something is due, or none when it is already.
+    fn sleep(&mut self, program: &mut dyn Program) {
         let next = program.next_deadline();
         let now = self.seams.timer.now();
         if next.is_some_and(|d| d <= now) || !self.mailbox.is_empty() {

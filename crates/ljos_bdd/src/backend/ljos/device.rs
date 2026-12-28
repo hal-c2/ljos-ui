@@ -299,17 +299,8 @@ fn refusals_for_want_of_js(engine: &Engine) -> Rc<RefCell<Option<String>>> {
 /// A 16-bit pixel as a panel shows it: each channel's high bits again in
 /// its low bits, so full white is white.
 fn rgba(pixel: u16) -> [u8; 4] {
-    let widen = |v: u16, bits: u32| {
-        #[allow(clippy::cast_possible_truncation)]
-        let c = ((u32::from(v) * 255 + (1 << (bits - 1))) / ((1 << bits) - 1)) as u8;
-        c
-    };
-    [
-        widen(pixel >> 11, 5),
-        widen((pixel >> 5) & 0x3f, 6),
-        widen(pixel & 0x1f, 5),
-        255,
-    ]
+    let [red, green, blue] = ljos_bare::rgb888(pixel);
+    [red, green, blue, 255]
 }
 
 /// The glyphs the files reach, baked as a device's build bakes them. The

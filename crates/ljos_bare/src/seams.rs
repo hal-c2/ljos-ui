@@ -33,6 +33,29 @@ pub trait Display {
     /// RGB565 order. Returns once the buffer may be drawn into again; a
     /// display that sends by DMA waits for the transfer here.
     fn flush(&mut self, band: Band, pixels: &[u16]);
+
+    /// The last band of a frame has been flushed. For a display that shows
+    /// what it was sent only when told to, once for all of it; one that
+    /// shows each band as it comes has nothing to do.
+    fn shown(&mut self) {}
+}
+
+/// An RGB565 `pixel` as red, green and blue of eight bits each, spread
+/// over the whole range: full white is 255, not 248.
+#[must_use]
+pub const fn rgb888(pixel: u16) -> [u8; 3] {
+    [
+        widened(pixel >> 11, 31),
+        widened((pixel >> 5) & 0x3f, 63),
+        widened(pixel & 0x1f, 31),
+    ]
+}
+
+/// `value` of 0 to `max` as the nearest of 0 to 255.
+#[allow(clippy::cast_possible_truncation)]
+const fn widened(value: u16, max: u16) -> u8 {
+    // At most 63 * 255 + 31, and the quotient at most 255.
+    ((value * 255 + max / 2) / max) as u8
 }
 
 /// Where a touch is in its life.
@@ -107,4 +130,20 @@ pub trait Wait {
     /// gives the mailbox a waker that raises one
     /// ([`Mailbox::set_waker`](crate::Mailbox::set_waker)).
     fn wait(&mut self, ready: &dyn Fn() -> bool);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rgb888;
+
+    #[test]
+    fn a_pixel_is_spread_over_the_whole_range() {
+        assert_eq!(rgb888(0x0000), [0, 0, 0]);
+        assert_eq!(rgb888(0xffff), [255, 255, 255]);
+        assert_eq!(rgb888(0xf800), [255, 0, 0]);
+        assert_eq!(rgb888(0x07e0), [0, 255, 0]);
+        assert_eq!(rgb888(0x001f), [0, 0, 255]);
+        // 16/31, 32/63 and 1/31 of 255.
+        assert_eq!(rgb888(16 << 11 | 32 << 5 | 1), [132, 130, 8]);
+    }
 }
