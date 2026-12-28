@@ -26,6 +26,8 @@ ljos_platform = { path = "../ljos_platform", default-features = false }
 # Only with `media` (on by default): QtMultimedia. Its sound output is
 # `media-audio`'s.
 ljos_media = { path = "../ljos_media", optional = true, default-features = false, features = ["decode"] }
+# Only with `pdf`: PDF documents in an Image, and QtQuick.Pdf.
+ljos_pdf = { path = "../ljos_pdf", optional = true, default-features = false }
 ljos_webengine = { path = "../ljos_webengine", optional = true }
 ljos_webrtc = { path = "../ljos_webrtc", optional = true }
 # Only with `shell`: the desktop loop an application runs in. Without it
@@ -124,7 +126,7 @@ x11rb.workspace = true
 default = ["shell", "standard", "shader-compile", "media", "media-audio", "media-camera", "collation", "woff", "monospace", "js", "gl", "wgpu", "x11", "title-bar"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
-js = ["ljos_controls/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_shell?/js", "ljos_styles/js"]
+js = ["ljos_controls/js", "ljos_engine/js", "ljos_media?/js", "ljos_pdf?/js", "ljos_platform/js", "ljos_quick/js", "ljos_shell?/js", "ljos_styles/js"]
 # An application's own Rust on a page: its derive and `#[ljos_impl]` also
 # generate the face `ljos-web faces` builds. Nothing on any other target.
 web = ["dep:ljos_web"]
@@ -276,7 +278,7 @@ build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_aot", "
 # (hayro, with a rasteriser and font readers of its own). Off by default:
 # without it a PDF source is an unsupported format and the module is not
 # installed, as in a Qt without its PDF plugin.
-pdf = ["ljos_quick/pdf", "ljos_controls/pdf"]
+pdf = ["dep:ljos_pdf", "ljos_shell?/pdf"]
 # QtQuick3D's View3D drawn: by the desktop painter on its own device (GL's
 # context or egui-wgpu's), and everywhere else (headless pictures, the CPU
 # painter) as a picture read back from an off-screen device. `ljos_quick3d` turns it on;

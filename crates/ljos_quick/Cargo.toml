@@ -20,10 +20,6 @@ js = ["ljos_engine/js", "ljos_platform/js"]
 # default, for the same reason as `regex`: the facade's defaults, `dev-qml`
 # and `user-qml-module` turn it on.
 shader-compile = ["ljos_shader/compile"]
-# An Image shows the pages of a PDF document, drawn by hayro, which brings
-# a rasteriser and font readers of its own. Off, a PDF source is an
-# unsupported format, as in a Qt without its PDF plugin.
-pdf = ["dep:hayro"]
 # RegularExpressionValidator's pattern engines (regex-automata and
 # fancy-regex). Off, a pattern compiles to nothing and the validator accepts
 # everything, saying how to build them in. Not a default: so many crates
@@ -85,8 +81,6 @@ thiserror = { workspace = true, features = ["std"] }
 zune-jpeg = { workspace = true, optional = true }
 jpeg-decoder = { workspace = true, optional = true }
 resvg = { workspace = true, optional = true }
-# PDF documents in an Image (`pdf`).
-hayro = { workspace = true, optional = true }
 unicode-general-category = { workspace = true }
 
 [dev-dependencies]

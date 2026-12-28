@@ -35,6 +35,7 @@ use ljos_runtime::{
 };
 
 use super::decode::{self, LoadError, Origin, Request};
+use super::document;
 
 /// Decodes that may be under way at once. Each sends one message, so the
 /// inbox (twice this) can never be full; further requests wait in a queue
@@ -1301,20 +1302,26 @@ impl ImageStore {
 
     /// Reads and decodes `key` on this thread. With `cache`, the cache is
     /// asked first and keeps the result.
-    pub(crate) fn load_now(&self, key: &ImageKey, cache: bool) -> Result<ImageHandle, LoadError> {
-        self.load_picture_now(key, cache).map(|p| p.image)
+    pub(crate) fn load_now(
+        &self,
+        engine: &Engine,
+        key: &ImageKey,
+        cache: bool,
+    ) -> Result<ImageHandle, LoadError> {
+        self.load_picture_now(engine, key, cache).map(|p| p.image)
     }
 
     /// As [`ImageStore::load_now`], with the size the picture reports.
     pub(crate) fn load_picture_now(
         &self,
+        engine: &Engine,
         key: &ImageKey,
         cache: bool,
     ) -> Result<Picture, LoadError> {
         if cache && let Some(picture) = self.cached_picture(key) {
             return Ok(picture);
         }
-        let picture = Picture::of(&self.decode_now(key)?);
+        let picture = Picture::of(&self.decode_now(engine, key)?);
         if cache {
             self.keep(key, &picture);
         }
@@ -1330,7 +1337,19 @@ impl ImageStore {
 
     /// Reads and decodes `key` on this thread, every frame of it when the
     /// request is `animated`, past the cache (which keeps single pictures).
-    pub(crate) fn decode_now(&self, key: &ImageKey) -> Result<decode::Loaded, LoadError> {
+    /// A document of pages has its reader loaded for it first.
+    pub(crate) fn decode_now(
+        &self,
+        engine: &Engine,
+        key: &ImageKey,
+    ) -> Result<decode::Loaded, LoadError> {
+        match self.read_now(key) {
+            Err(LoadError::NoReader { .. }) if document::load_reader(engine) => self.read_now(key),
+            read => read,
+        }
+    }
+
+    fn read_now(&self, key: &ImageKey) -> Result<decode::Loaded, LoadError> {
         let origin = self.locate(key)?;
         let loaded = decode::load(&key.url, &origin, key.request)?;
         self.note(&key.url, loaded.vector);
@@ -1421,7 +1440,13 @@ impl ImageStore {
         if pixels > super::ASIDE_PIXELS {
             return None;
         }
-        Some(self.load_now(&key, true))
+        // What has a header is no document, which is what `decode_now`
+        // needs an engine for.
+        Some(self.read_now(&key).map(|loaded| {
+            let picture = Picture::of(&loaded);
+            self.keep(&key, &picture);
+            picture.image
+        }))
     }
 
     fn load_as(
@@ -1687,6 +1712,20 @@ impl ImageStore {
         }
         let count = done.len();
         for Done { key, result, panic } in done {
+            // A document in a program that has not loaded what reads one:
+            // whoever waits for it goes on waiting while it is read again,
+            // over the network too. It is the first such picture alone.
+            if matches!(result, Err(LoadError::NoReader { .. }))
+                && self.state.borrow().jobs.contains_key(&key)
+                && document::load_reader(engine)
+            {
+                {
+                    let mut s = self.state.borrow_mut();
+                    s.in_flight = s.in_flight.saturating_sub(1);
+                }
+                self.start(engine, key);
+                continue;
+            }
             let (waiters, next) = {
                 let mut s = self.state.borrow_mut();
                 s.in_flight = s.in_flight.saturating_sub(1);

@@ -1028,7 +1028,7 @@ fn read_shape(e: &Engine, s: Option<ObjectId>) -> Shape {
             url: e.resolve_url(s, raw.as_str()),
             request: Default::default(),
         };
-        match ImageStore::of(e).load_now(&key, true) {
+        match ImageStore::of(e).load_now(e, &key, true) {
             Ok(img) => Shape::Mask(mask_of(e, key.url, img)),
             Err(_) => Shape::Rect,
         }
@@ -1564,7 +1564,7 @@ fn load_picture(e: &Engine, url: &Atom) -> Option<ImageHandle> {
         url: url.as_str().to_owned(),
         request: Default::default(),
     };
-    match ImageStore::of(e).load_now(&key, true) {
+    match ImageStore::of(e).load_now(e, &key, true) {
         Ok(image) => Some(image),
         Err(err) => {
             e.log(

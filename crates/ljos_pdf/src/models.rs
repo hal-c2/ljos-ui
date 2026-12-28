@@ -270,7 +270,7 @@ fn search(e: &Engine, me: ObjectId) {
     // what a search found is plain data, the model is not.
     let slot: Arc<Mutex<Vec<Hit>>> = Arc::default();
     let filled = Arc::clone(&slot);
-    crate::off_thread::off_thread(move || {
+    ljos_quick::off_thread(move || {
         let hits = doc.map(|d| find(&d, &needle)).unwrap_or_default();
         *filled.lock().unwrap_or_else(PoisonError::into_inner) = hits;
         reply.send(move |e: &Engine| {

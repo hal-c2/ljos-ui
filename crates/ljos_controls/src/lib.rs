@@ -403,18 +403,4 @@ fn register_styles(
             }
         }
     }
-    // The viewers of `QtQuick.Pdf`, which is there with `ljos_quick`'s
-    // feature, and `Ljos.Pdf`'s under the same names.
-    #[cfg(feature = "pdf")]
-    for name in styles.get("QtQuick/Pdf").cloned().unwrap_or_default() {
-        let key = format!("QtQuick/Pdf/{name}");
-        for (uri, version) in [
-            ("QtQuick.Pdf", Version::new(5, 0)),
-            ("Ljos.Pdf", Version::new(1, 0)),
-        ] {
-            if let Err(err) = engine.register_file_type(uri, version, &key) {
-                util::warn(engine, format!("{uri}.{name}: {err}"));
-            }
-        }
-    }
 }

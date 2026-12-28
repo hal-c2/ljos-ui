@@ -1,5 +1,6 @@
 //! From a URL to pixels: fetching the bytes, decoding PNG, JPEG and GIF
-//! or drawing an SVG or a page of a PDF, and scaling to the size an item asked for.
+//! or drawing an SVG or a page of a document, and scaling to the size an
+//! item asked for.
 //!
 //! Everything here is plain data in and out, with no engine in sight, so
 //! the same function runs on the UI thread for a synchronous Image and on
@@ -8,6 +9,8 @@
 use std::sync::Arc;
 
 use ljos_render::ImageHandle;
+
+use super::document::{self, DocumentReader};
 
 /// The size and part of a picture an item asked for. Part of the cache
 /// key: two items share pixels only when they ask for the same thing.
@@ -108,6 +111,13 @@ pub enum LoadError {
     UnknownProtocol(String),
     #[error("Error decoding: {url}: {reason}")]
     Decode { url: String, reason: String },
+    /// A document of pages (PDF) in a program that has not got what reads
+    /// one, which is a format of its own rather than a picture that does
+    /// not decode: the store loads the reader where the program's set has
+    /// it, and asks again. To an item it is the format no Qt without its
+    /// PDF plugin reads.
+    #[error("Error decoding: {url}: Unsupported image format")]
+    NoReader { url: String },
     /// A network source whose bytes did not arrive, in the words of the
     /// failure (a refused connection, a reply that was not a success).
     #[error("{0}")]
@@ -524,11 +534,10 @@ pub(crate) fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
 
 /// Decodes `bytes` of `url`, then scales and clips them to `request`.
 pub(crate) fn load_bytes(url: &str, bytes: &[u8], request: Request) -> Result<Loaded, LoadError> {
-    // Without the `pdf` feature a document is a format there is no reader
-    // for, as in a Qt without its PDF plugin.
-    #[cfg(feature = "pdf")]
-    if is_pdf(bytes) {
-        return draw_pdf(url, bytes, request);
+    if let Some(reader) = document::reader()
+        && document::is_document(bytes)
+    {
+        return draw_document(reader, url, bytes, request);
     }
     if is_svg(bytes) {
         let image = draw_svg(url, bytes, request)?;
@@ -1333,9 +1342,6 @@ fn is_svg(bytes: &[u8]) -> bool {
 /// drawing is enlarged as readily as it is shrunk, and with both sides
 /// asked and a fill mode that does not keep the shape it is stretched to
 /// exactly them.
-// Only drawings (SVG, PDF) are made at a size of their own; with neither
-// built in, nothing but its test calls this.
-#[cfg(any(feature = "svg", feature = "pdf", test))]
 pub fn drawing_size(intrinsic: (f64, f64), request: Request) -> (u32, u32) {
     let (iw, ih) = intrinsic;
     let side = |n: f64| n.round().max(0.0) as u32;
@@ -1400,113 +1406,49 @@ fn not_built(format: &str, feature: &str) -> String {
     format!("this build reads no {format} pictures (the `{feature}` feature is off)")
 }
 
-/// Whether `bytes` are a PDF document, by its header, which readers look
-/// for in the first kilobyte.
-#[cfg(feature = "pdf")]
-fn is_pdf(bytes: &[u8]) -> bool {
-    bytes[..bytes.len().min(1024)]
-        .windows(5)
-        .any(|w| w == b"%PDF-")
-}
-
-/// Draws page `request.page` of a PDF document, or its first page when it
-/// has no such page, as a drawing: a page is as large as its crop box in
-/// points (Qt 6.11.2, measured on qml6), made at the size `request` asks
-/// for in device pixels, over nothing.
-/// The passwords documents opened with, by URL: an image of a page is drawn
-/// on any thread, from the file alone, and its request is a key in a cache
-/// that no password belongs in. A password is only ever right for its file.
-#[cfg(feature = "pdf")]
-static PDF_PASSWORDS: std::sync::Mutex<std::collections::BTreeMap<String, String>> =
-    std::sync::Mutex::new(std::collections::BTreeMap::new());
-
-/// Says what the document at `url` was opened with. An empty password is how
-/// any other document opens, and takes nothing to remember.
-#[cfg(feature = "pdf")]
-pub(crate) fn remember_pdf_password(url: &str, password: &str) {
-    let mut known = PDF_PASSWORDS.lock().unwrap_or_else(|e| e.into_inner());
-    if password.is_empty() {
-        known.remove(url);
-    } else {
-        known.insert(url.to_owned(), password.to_owned());
-    }
-}
-
-#[cfg(feature = "pdf")]
-fn pdf_password(url: &str) -> String {
-    let known = PDF_PASSWORDS.lock().unwrap_or_else(|e| e.into_inner());
-    known.get(url).cloned().unwrap_or_default()
-}
-
-#[cfg(feature = "pdf")]
-fn draw_pdf(url: &str, bytes: &[u8], request: Request) -> Result<Loaded, LoadError> {
-    use hayro::hayro_interpret::util::TransformExt as _;
-    use hayro::vello_cpu;
+/// Draws page `request.page` of a document, or its first page when it has
+/// no such page, as a drawing: a page is as large as its crop box in points
+/// (Qt 6.11.2, measured on qml6), made at the size `request` asks for in
+/// device pixels, over nothing.
+fn draw_document(
+    reader: &dyn DocumentReader,
+    url: &str,
+    bytes: &[u8],
+    request: Request,
+) -> Result<Loaded, LoadError> {
     // Qt's words for a document it cannot read, whatever the reason.
     let unreadable = || LoadError::decode(url, "Unable to read image data");
-    let password = pdf_password(url);
-    let pdf = hayro::hayro_syntax::Pdf::new_with_password(bytes.to_vec(), &password)
-        .map_err(|_| unreadable())?;
-    let pages = pdf.pages();
-    let page = usize::try_from(request.page)
-        .ok()
-        .and_then(|i| pages.get(i))
-        .or_else(|| pages.first())
-        .ok_or_else(unreadable)?;
-    let (w, h) = page.render_dimensions();
-    let (w, h) = (f64::from(w), f64::from(h));
-    let (lw, lh) = drawing_size((w, h), request);
-    let scale = request.scale_factor();
-    let device = |n: u32| {
-        let n = (f64::from(n) * scale).round().max(1.0);
-        // As many pixels a side as the rasteriser takes.
-        (n <= f64::from(u16::MAX))
-            .then_some(n as u16)
-            .ok_or_else(|| too_large(url))
+    let document = reader.open(url, bytes).ok_or_else(unreadable)?;
+    let pages = document.pages();
+    if pages == 0 {
+        return Err(unreadable());
+    }
+    let page = if request.page < pages {
+        request.page
+    } else {
+        0
     };
-    let (pw, ph) = (device(lw)?, device(lh)?);
+    let (lw, lh) = drawing_size(document.size(page), request);
+    let scale = request.scale_factor();
+    let device = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
+    let (pw, ph) = (device(lw), device(lh));
     // A document has no header `within_budget` reads, and a page may be
     // 200 inches a side at any scale: held to the budget of every other
     // picture here, or one page could ask for gigabytes and the machine
     // swap until it is drawn.
-    if !fits((u32::from(pw), u32::from(ph))) {
+    if !fits((pw, ph)) {
         return Err(too_large(url));
     }
-    let mut ctx = vello_cpu::RenderContext::new(pw, ph);
-    let transform = hayro::kurbo::Affine::scale_non_uniform(f64::from(pw) / w, f64::from(ph) / h)
-        * page.initial_transform(true).to_kurbo();
-    hayro::render_into(
-        page,
-        &hayro::RenderCache::new(),
-        &hayro::hayro_interpret::InterpreterSettings::default(),
-        &hayro::RenderSettings::default(),
-        &mut ctx,
-        transform,
-    );
-    ctx.flush();
-    let mut pixmap = vello_cpu::Pixmap::new(pw, ph);
-    ctx.render_with(
-        &mut pixmap,
-        &mut vello_cpu::Resources::default(),
-        vello_cpu::RasterizerSettings {
-            target_init: vello_cpu::TargetInit::Clear(vello_cpu::color::palette::css::TRANSPARENT),
-            ..Default::default()
-        },
-    );
-    // vello_cpu keeps premultiplied RGBA, as an `ImageHandle` does.
-    let image = ImageHandle::from_premultiplied(
-        u32::from(pw),
-        u32::from(ph),
-        pixmap.data_as_u8_slice().to_vec(),
-    )
-    .map_err(|err| LoadError::decode(url, err.to_string()))?;
+    let pixels = document.draw(page, pw, ph).ok_or_else(|| too_large(url))?;
+    let image = ImageHandle::from_premultiplied(pw, ph, pixels)
+        .map_err(|err| LoadError::decode(url, err.to_string()))?;
     let image = clip(url, image, request.clip, scale)?;
     Ok(Loaded {
         natural: (image.width(), image.height()),
         image,
         vector: true,
         frames: None,
-        pages: u32::try_from(pages.len()).unwrap_or(u32::MAX),
+        pages,
     })
 }
 
@@ -1546,6 +1488,10 @@ fn decode_raw<'a>(url: &str, bytes: &[u8]) -> Result<Raw<'a>, LoadError> {
     } else if let Some(tga) = Tga::of(bytes) {
         tga.decode(bytes)
             .map_err(|reason| LoadError::decode(url, reason))?
+    } else if document::is_document(bytes) {
+        return Err(LoadError::NoReader {
+            url: ljos_engine::diagnostic_url(url),
+        });
     } else {
         return Err(LoadError::decode(url, "Unsupported image format"));
     };
@@ -2223,218 +2169,106 @@ mod tests {
         assert!(load_bytes("sky.hdr", &hdr, Request::default()).is_err());
     }
 
-    /// A PDF document with a page of each size in points, each filled red
-    /// over its left half.
-    fn pdf(pages: &[(u32, u32)]) -> Vec<u8> {
-        let mut objects = vec![
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            String::new(),
-        ];
-        let mut kids = Vec::new();
-        for (i, (w, h)) in pages.iter().enumerate() {
-            kids.push(format!("{} 0 R", 3 + 2 * i));
-            objects.push(format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {w} {h}] /Contents {} 0 R >>",
-                4 + 2 * i
-            ));
-            let paint = format!("1 0 0 rg 0 0 {} {h} re f", w / 2);
-            objects.push(format!(
-                "<< /Length {} >>\nstream\n{paint}\nendstream",
-                paint.len()
-            ));
-        }
-        objects[1] = format!(
-            "<< /Type /Pages /Kids [{}] /Count {} >>",
-            kids.join(" "),
-            pages.len()
-        );
-        document(&objects, "")
-    }
+    /// Reads the bytes of a "document" as its pages' sizes, a pair of
+    /// bytes each behind the header, and draws a page all of one colour.
+    struct Sizes;
 
-    /// A PDF document of these objects, numbered from 1, with `trailer`
-    /// added to its trailer's entries.
-    fn document(objects: &[String], trailer: &str) -> Vec<u8> {
-        let mut out = String::from("%PDF-1.4\n");
-        let mut offsets = Vec::new();
-        for (i, body) in objects.iter().enumerate() {
-            offsets.push(out.len());
-            out += &format!("{} 0 obj\n{body}\nendobj\n", i + 1);
-        }
-        let xref = out.len();
-        out += &format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
-        for at in offsets {
-            out += &format!("{at:010} 00000 n \n");
-        }
-        let trailer = trailer.replace("{xref}", &xref.to_string());
-        out += &format!(
-            "trailer\n<< /Size {} /Root 1 0 R {trailer} >>\nstartxref\n{xref}\n%%EOF\n",
-            objects.len() + 1
-        );
-        out.into_bytes()
-    }
+    struct Paper(Vec<(u32, u32)>);
 
-    /// Loads `bytes` on a thread of its own, failing if that takes longer
-    /// than a document of a few objects ever could: a reader that goes
-    /// round a loop in the document fails this rather than hanging.
-    #[cfg(feature = "pdf")]
-    fn load_in_time(bytes: Vec<u8>) -> Result<Loaded, LoadError> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(load_bytes("a.pdf", &bytes, Request::default()));
-        });
-        rx.recv_timeout(std::time::Duration::from_secs(20))
-            .expect("the document is read, or refused, in time")
-    }
-
-    /// A page of 40 by 20 points whose content is `content`, with
-    /// `resources`; objects from 5 on are `more`.
-    #[cfg(feature = "pdf")]
-    fn page_document(content: &str, resources: &str, more: &[String]) -> Vec<u8> {
-        let mut objects = vec![
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-            format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 20] /Resources {resources} \
-                 /Contents 4 0 R >>"
-            ),
-            format!(
-                "<< /Length {} >>\nstream\n{content}\nendstream",
-                content.len()
-            ),
-        ];
-        objects.extend_from_slice(more);
-        document(&objects, "")
-    }
-
-    #[test]
-    #[cfg(feature = "pdf")]
-    fn a_page_tree_that_is_its_own_kid_is_read_in_time() {
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-            "<< /Type /Pages /Kids [2 0 R 3 0 R] /Count 2 >>".to_owned(),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 20] >>".to_owned(),
-        ];
-        if let Ok(loaded) = load_in_time(document(&objects, "")) {
-            assert_eq!(loaded.pages, 1);
+    impl DocumentReader for Sizes {
+        fn open(&self, _: &str, bytes: &[u8]) -> Option<Box<dyn super::document::Document>> {
+            let sides = bytes.strip_prefix(b"%PDF-")?;
+            let (pages, rest) = sides.as_chunks::<2>();
+            rest.is_empty().then(|| {
+                let sizes = pages.iter().map(|&[w, h]| (u32::from(w), u32::from(h)));
+                Box::new(Paper(sizes.collect())) as Box<dyn super::document::Document>
+            })
         }
     }
 
-    #[test]
-    #[cfg(feature = "pdf")]
-    fn a_cross_reference_section_that_follows_itself_is_read_in_time() {
-        let bytes = document(
-            &[
-                "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 20] >>".to_owned(),
-            ],
-            "/Prev {xref}",
-        );
-        let _ = load_in_time(bytes);
-    }
+    impl super::document::Document for Paper {
+        fn pages(&self) -> u32 {
+            u32::try_from(self.0.len()).unwrap()
+        }
 
-    #[test]
-    #[cfg(feature = "pdf")]
-    fn a_stream_whose_length_is_wrong_is_read_in_time() {
-        for length in ["-1", "0", "99999999", "4 0 R"] {
-            let content = "0 0 1 rg 0 0 20 20 re f";
-            let objects = [
-                "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
-                "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 20] /Contents 4 0 R >>".to_owned(),
-                format!("<< /Length {length} >>\nstream\n{content}\nendstream"),
-            ];
-            let _ = load_in_time(document(&objects, ""));
+        fn size(&self, page: u32) -> (f64, f64) {
+            let (w, h) = self.0[page as usize];
+            (f64::from(w), f64::from(h))
+        }
+
+        fn draw(&self, _: u32, width: u32, height: u32) -> Option<Vec<u8>> {
+            // As a rasteriser with sides of sixteen bits.
+            let side = |n: u32| u16::try_from(n).ok();
+            side(width).zip(side(height))?;
+            Some([255, 0, 0, 255].repeat(width as usize * height as usize))
         }
     }
 
-    #[test]
-    #[cfg(feature = "pdf")]
-    fn a_form_that_draws_itself_twice_is_drawn_in_time() {
-        let form = "/F0 Do /F0 Do";
-        let bytes = page_document(
-            "/F0 Do",
-            "<< /XObject << /F0 5 0 R >> >>",
-            &[format!(
-                "<< /Type /XObject /Subtype /Form /BBox [0 0 40 20] \
-                 /Resources << /XObject << /F0 5 0 R >> >> /Length {} >>\nstream\n{form}\nendstream",
-                form.len()
-            )],
-        );
-        let _ = load_in_time(bytes);
+    fn page(bytes: &[u8], request: Request) -> Result<Loaded, LoadError> {
+        draw_document(&Sizes, "a.pdf", bytes, request)
     }
 
     #[test]
-    #[cfg(feature = "pdf")]
-    fn a_pdf_page_is_drawn_at_its_size_in_points_over_nothing() {
-        let bytes = pdf(&[(40, 20), (10, 30)]);
-        let first = load_bytes("a.pdf", &bytes, Request::default()).unwrap();
+    fn a_page_is_as_large_as_it_says_and_one_there_is_not_is_the_first() {
+        let bytes = b"%PDF-\x28\x14\x0a\x1e";
+        let first = page(bytes, Request::default()).unwrap();
         assert_eq!((first.pages, first.natural), (2, (40, 20)));
         assert!(first.vector);
-        let px = first.image.data();
-        let at = |x: usize, y: usize| &px[(y * 40 + x) * 4..][..4];
-        assert_eq!(at(5, 10), [255, 0, 0, 255]);
-        assert_eq!(at(35, 10), [0, 0, 0, 0]);
-        let second = Request {
-            page: 1,
-            ..Request::default()
-        };
-        let second = load_bytes("a.pdf", &bytes, second).unwrap();
-        assert_eq!(second.natural, (10, 30));
+        for (asked, size) in [(1, (10, 30)), (5, (40, 20))] {
+            let request = Request {
+                page: asked,
+                ..Request::default()
+            };
+            assert_eq!(page(bytes, request).unwrap().natural, size, "page {asked}");
+        }
     }
 
     #[test]
-    #[cfg(feature = "pdf")]
-    fn a_pdf_page_there_is_not_is_the_first_and_a_size_asked_keeps_its_shape() {
-        let bytes = pdf(&[(40, 20)]);
-        let missing = Request {
-            page: 5,
-            ..Request::default()
-        };
-        assert_eq!(
-            load_bytes("a.pdf", &bytes, missing).unwrap().natural,
-            (40, 20)
-        );
-        let wider = load_bytes("a.pdf", &bytes, ask(100, 0, false)).unwrap();
-        assert_eq!(wider.natural, (100, 50));
-        let sharp = load_bytes("a.pdf", &bytes, Request::default().at_scale(2.0)).unwrap();
+    fn a_page_asked_at_a_size_keeps_its_shape() {
+        let bytes = b"%PDF-\x28\x14";
+        assert_eq!(page(bytes, ask(100, 0, false)).unwrap().natural, (100, 50));
+        let sharp = page(bytes, Request::default().at_scale(2.0)).unwrap();
         assert_eq!((sharp.image.width(), sharp.image.height()), (80, 40));
     }
 
     #[test]
-    #[cfg(feature = "pdf")]
-    fn a_pdf_page_larger_than_the_budget_is_too_large() {
-        // The largest page PDF allows, 200 inches a side: 14400 by 14400
-        // pixels at four bytes is over 256 MiB.
-        let bytes = pdf(&[(14400, 14400)]);
-        let err = load_in_time(bytes.clone()).unwrap_err();
-        assert_eq!(err, too_large("a.pdf"));
-        let small = Request {
-            width: 100,
-            height: 100,
+    fn a_page_larger_than_the_budget_or_than_can_be_drawn_is_too_large() {
+        let bytes = b"%PDF-\x28\x28";
+        for side in [14_400, 70_000] {
+            let err = page(bytes, ask(side, 0, false)).unwrap_err();
+            assert_eq!(err, too_large("a.pdf"), "{side}");
+        }
+        // Within the budget, and longer than the rasteriser's sides.
+        let ribbon = page(b"%PDF-\x01\x01", ask(70_000, 1, false)).unwrap_err();
+        assert_eq!(ribbon, too_large("a.pdf"));
+    }
+
+    #[test]
+    fn a_document_that_cannot_be_read_or_has_no_page_is_an_error() {
+        for bytes in [&b"%PDF-1"[..], b"%PDF-"] {
+            let err = page(bytes, Request::default()).unwrap_err();
+            assert!(matches!(err, LoadError::Decode { .. }), "{err:?}");
+        }
+    }
+
+    // Nothing in this crate's tests sets a reader.
+    #[test]
+    fn a_document_with_nothing_to_read_it_is_an_unsupported_format() {
+        let bytes = b"%PDF-1.4\n1 0 obj\n<< >>\nendobj\n";
+        let texture = Request {
+            texture: true,
             ..Request::default()
         };
-        assert_eq!(
-            load_bytes("a.pdf", &bytes, small).unwrap().natural,
-            (100, 100)
-        );
-    }
-
-    #[test]
-    #[cfg(feature = "pdf")]
-    fn a_broken_pdf_is_an_error() {
-        let err = load_bytes("a.pdf", b"%PDF-1.4\nnothing", Request::default()).unwrap_err();
-        assert!(matches!(err, LoadError::Decode { .. }), "{err:?}");
-    }
-
-    #[test]
-    #[cfg(not(feature = "pdf"))]
-    fn without_the_pdf_feature_a_document_is_an_unsupported_format() {
-        let err = load_bytes("file:///a.pdf", &pdf(&[(40, 20)]), Request::default()).unwrap_err();
-        assert_eq!(
-            err.to_string(),
-            "Error decoding: file:///a.pdf: Unsupported image format"
-        );
+        for request in [Request::default(), texture] {
+            let err = load_bytes("file:///a.pdf", bytes, request).unwrap_err();
+            assert!(matches!(err, LoadError::NoReader { .. }), "{err:?}");
+            assert_eq!(
+                err.to_string(),
+                "Error decoding: file:///a.pdf: Unsupported image format"
+            );
+        }
+        let other = load_bytes("a.png", b"no picture", Request::default()).unwrap_err();
+        assert!(matches!(other, LoadError::Decode { .. }), "{other:?}");
     }
 
     /// A 3 by 2 GIF of one colour a frame, each frame `delay` hundredths.

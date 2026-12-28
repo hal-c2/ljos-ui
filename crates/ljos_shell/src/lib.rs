@@ -602,6 +602,8 @@ impl<M: Send + 'static> ShellApp<M> {
         ljos_dev::add_linked_styles(ljos_styles::style_names());
         #[cfg(feature = "media")]
         ljos_media::register(&engine);
+        #[cfg(feature = "pdf")]
+        ljos_pdf::register(&engine);
         #[cfg(feature = "webengine")]
         ljos_webengine::register(&engine);
         #[cfg(feature = "webrtc")]

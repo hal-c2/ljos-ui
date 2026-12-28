@@ -608,7 +608,7 @@ fn show(e: &Engine, me: ObjectId) {
             return;
         }
         // A drawing has no header to wait on; it is made here.
-        None => store.load_now(&key, true).ok(),
+        None => store.load_now(e, &key, true).ok(),
     }
     .map(|img| (f64::from(img.width()), f64::from(img.height())));
     with_run(e, me, |r| r.awaited = None);
