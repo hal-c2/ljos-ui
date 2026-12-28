@@ -83,7 +83,7 @@ fn a_tier_that_is_not_built_is_said_to_be() {
     }
     for (tier, notes) in [
         ("device", 0),
-        ("panel", 1),
+        ("panel", 0),
         ("compact", 1),
         ("app", 0),
         ("full", 0),

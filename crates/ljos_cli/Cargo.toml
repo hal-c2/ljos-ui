@@ -17,6 +17,12 @@ path = "src/main.rs"
 # the client of one that `ljos observe` and `ljos attach` are.
 ljos_mcp_core = { path = "../ljos_mcp_core", features = ["http", "remote", "client"] }
 ljos_mcp_author = { path = "../ljos_mcp_author" }
+# `ljos run --tier device|panel`: the program as a device draws it, whose
+# critical section on a desktop is std's. `tests/it/device_types.rs` writes
+# the table of the small set from its types.
+ljos_bare = { path = "../ljos_bare" }
+ljos_bare_ui = { path = "../ljos_bare_ui" }
+critical-section = { workspace = true, features = ["std"] }
 # `ljos i18n extract`: the compiler finds the texts, ljos_i18n writes `.ts` and `.po`.
 ljos_aot = { path = "../ljos_aot" }
 ljos_compiler = { path = "../ljos_compiler" }
@@ -151,10 +157,6 @@ ljos_syntax = { path = "../ljos_syntax" }
 # `tests/it/own_types.rs` describes `Ljos.WebRtc` with the rest, so QML that
 # uses it is checked whether or not this build has the `webrtc` feature.
 ljos_webrtc = { path = "../ljos_webrtc" }
-# `tests/it/device_types.rs` writes the table of the small set from the
-# device's own types. The host's critical section is std's.
-ljos_bare_ui = { path = "../ljos_bare_ui" }
-critical-section = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

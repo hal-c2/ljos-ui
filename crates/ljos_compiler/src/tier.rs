@@ -75,7 +75,7 @@ impl Tier {
 
     /// Whether a program can be built for the tier today.
     pub const fn is_built(self) -> bool {
-        !matches!(self, Tier::Panel | Tier::Compact)
+        !matches!(self, Tier::Compact)
     }
 
     /// The types a program of the tier chooses from.

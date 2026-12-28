@@ -930,3 +930,13 @@ The rest is in `git log`.
   script that calls the compiler and the glyph baker itself
   (`examples/smartwatch/device`). Its manifest sets the tier:
   `tier = "device"` under `[package.metadata.ljos]`.
+- The `panel` tier is built: the program a microcontroller runs, on a Linux
+  machine with a screen and no window system. `ljos_panel::Panel` shows it on
+  DRM or a framebuffer and hears touch screens, keys and knobs
+  (`examples/smartwatch/panel`). `ljos::build::Device` builds it, with
+  `tier = "panel"` in the manifest.
+- `ljos run --tier device` and `--tier panel` show such a program in a window,
+  for its author, drawn as the device draws it.
+- `ljos_bare`: `Display::shown` tells a display that a frame is whole, and
+  `Host::run_while` runs the loop until its caller has had enough. A display
+  written before needs no change.

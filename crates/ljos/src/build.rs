@@ -154,7 +154,9 @@
 //! the device reads where its flash has them, and the glyphs it draws
 //! (docs/research/16-small-devices.md). The firmware's manifest sets the
 //! `device` tier, and what the tier does not have fails the build at its
-//! line, as `ljos check` says it:
+//! line, as `ljos check` says it. The `panel` tier, a Linux machine with a
+//! screen and no window system, is built the same way and runs on
+//! `ljos_panel`:
 //!
 //! ```toml
 //! [package.metadata.ljos]
@@ -188,7 +190,7 @@ use ljos_engine::{Engine, EngineError, MapSource, TypeDump, TypeDumpError};
 use ljos_front::project::ControlsStyle;
 
 pub use self::catalogs::Catalogues;
-pub use self::device::{Device, DeviceProgram, GlyphStyle};
+pub use self::device::{Device, DevicePreview, DeviceProgram, GlyphStyle};
 pub use self::fonts::Fonts;
 pub use self::gpu::{Gpu, SeeThrough};
 pub use self::js_engine::JsEngine;
@@ -311,8 +313,8 @@ pub enum BuildError {
     /// The tier of the package a [`Device`] is built for is not known.
     #[error(transparent)]
     Tier(#[from] tier::TierError),
-    /// No `Cargo.toml` says that a [`Device`]'s package is for a device.
-    #[error("{}: no Cargo.toml here or above, whose {SET_DEVICE} says that the program is for a device", package.display())]
+    /// No `Cargo.toml` says that a [`Device`]'s package is for one.
+    #[error("{}: no Cargo.toml here or above, whose {SET_DEVICE} says what the program is for", package.display())]
     NoManifest { package: PathBuf },
     /// The package's manifest sets a tier that [`Device`] does not build.
     #[error("{}", not_a_device(manifest, *set))]
@@ -341,8 +343,9 @@ pub enum BuildError {
     Placed(#[from] ljos_compiler::aot::Unplaced),
 }
 
-/// The lines that make a package one for a device.
-const SET_DEVICE: &str = "`tier = \"device\"` under `[package.metadata.ljos]`";
+/// The lines that make a package one for a device, or a panel.
+const SET_DEVICE: &str =
+    "`tier = \"device\"` under `[package.metadata.ljos]`, or `tier = \"panel\"`";
 
 fn not_a_device(manifest: &Path, set: tier::Tier) -> String {
     let built = if set.is_built() {
@@ -351,7 +354,7 @@ fn not_a_device(manifest: &Path, set: tier::Tier) -> String {
         ", which is not built yet"
     };
     format!(
-        "{}: the program is of the \"{set}\" tier{built}, and this builds one of the \"device\" tier: write {SET_DEVICE}",
+        "{}: the program is of the \"{set}\" tier{built}, and this builds one for a device or a panel: write {SET_DEVICE}",
         manifest.display()
     )
 }

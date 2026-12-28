@@ -1180,17 +1180,18 @@ fn reach_leaves_out_type(w: &mut LjosWorld, ty: String) -> StepResult {
     }
 }
 
-// A program for a device, as its firmware's build script makes it
+// A program for a device, as its firmware's build script makes it, or for
+// a panel, which is built the same way
 // (features/tooling/size-tiers.feature).
 
-#[when("the program is built for a device")]
+#[when(regex = r"^the program is built for a (?:device|panel)$")]
 fn built_for_device(w: &mut LjosWorld) -> StepResult {
     let (author, files) = w.author_acts();
     author.build_for_device(files)
 }
 
 // Every file the program carries, with its extension; no other.
-#[then("the device's program has the files:")]
+#[then(regex = r"^the (?:device|panel)'s program has the files:$")]
 fn device_has_files(w: &mut LjosWorld, step: &Step) -> StepResult {
     let want = column(step, 0)?;
     let program = w.author().0.device()?.as_ref()?;
@@ -1204,7 +1205,7 @@ fn device_has_files(w: &mut LjosWorld, step: &Step) -> StepResult {
     }
 }
 
-#[then(regex = r#"^the build for a device fails with "(.*)"$"#)]
+#[then(regex = r#"^the build for a (?:device|panel) fails with "(.*)"$"#)]
 fn device_build_fails(w: &mut LjosWorld, text: String) -> StepResult {
     let text = unquoted(&text);
     match w.author().0.device()? {

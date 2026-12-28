@@ -236,6 +236,119 @@ Feature: One app, built for a microcontroller, a window or everything
       When the program is built for a device
       Then the build for a device fails with "write `tier = "device"` under `[package.metadata.ljos]`"
 
+  # A screen, a touch panel and a knob of a machine are not in a scenario: crates/ljos_panel's own
+  # tests hand it theirs, and what it takes on a real one is measured (docs/research/17-size-tiers.md).
+  Rule: A build for a panel takes what a device's does
+
+    Background:
+      Given the text file "Cargo.toml":
+        """
+        [package]
+        name = "lamp"
+
+        [package.metadata.ljos]
+        tier = "panel"
+        """
+
+    Scenario: The program has the files it reaches
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Glow {}
+        }
+        """
+      And the file "Glow.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {}
+        """
+      When the program is built for a panel
+      Then the panel's program has the files:
+        | file      |
+        | Glow.ljos |
+        | Main.ljos |
+
+    Scenario: What a panel does not have fails the build and names the panel's tier
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          ListView { model: 3 }
+        }
+        """
+      When the program is built for a panel
+      Then the build for a panel fails with "Main.ljos:3:3: error: ListView is not in the "panel" tier"
+
+    Scenario: The check says nothing of a tier that is not built
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos check ."
+      Then the command exits with status 0
+      And the command's output does not mention "not built yet"
+
+  Rule: An author sees a program for a device or a panel in a window
+
+    Background:
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          id: lamp
+          property bool lit: false
+          width: 200
+          height: 100
+          fill: lamp.lit ? "#ff0000" : "#0000ff"
+          Tap { onTapped: lamp.lit = !lamp.lit }
+        }
+        """
+
+    Scenario Outline: The window shows what the screen would, as large as the program
+      When the author starts "ljos run Main.ljos --tier <tier> --headless --mcp=inspect"
+      And the agent calls the tool "app_screenshot"
+      Then the answer has a PNG picture 200 by 100 pixels
+      And the pixel at 150, 80 of the picture is "#0000ff"
+
+      Examples:
+        | tier   |
+        | device |
+        | panel  |
+
+    Scenario: The screen is as large as --size says
+      When the author starts "ljos run Main.ljos --tier panel --size 320x240 --headless --mcp=inspect"
+      And the agent calls the tool "app_screenshot"
+      Then the answer has a PNG picture 320 by 240 pixels
+      And the pixel at 150, 80 of the picture is "#0000ff"
+
+    Scenario: A click is a finger on the screen
+      When the author starts "ljos run Main.ljos --tier panel --headless --mcp=inspect,input"
+      And the agent calls the tool "app_click" with:
+        """json
+        {"at": [50, 50]}
+        """
+      And the agent calls the tool "app_screenshot"
+      Then the pixel at 150, 80 of the picture is "#ff0000"
+
+    Scenario: What the tier lacks is refused before anything is shown
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          ListView { model: 3 }
+        }
+        """
+      When the author runs "ljos run Main.ljos --tier panel --headless"
+      Then the command exits with status 1
+      And the command's output mentions "Main.ljos:3:3: error: ListView is not in the "panel" tier"
+
+    Scenario: A tier with nothing to show it on yet is refused
+      When the author runs "ljos run Main.ljos --tier compact --headless"
+      Then the command exits with status 1
+      And the command's output mentions "the "compact" tier is not built yet"
+
   @backlog
   Rule: An author starts and builds an app with ljos alone
 
