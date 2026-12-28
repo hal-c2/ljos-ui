@@ -4,6 +4,7 @@
 use peniko::kurbo::{Affine, Rect};
 
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 
 /// True when `t` only scales (by positive factors) and translates, so text

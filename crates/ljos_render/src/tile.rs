@@ -41,6 +41,7 @@ use crate::display_list::{
     Spread, fill_area,
 };
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 use crate::image::{CoverageImage, ImageBlit, ImageHandle, image_blit, nine_patch_blits};
 use crate::rgba::{Rgba, mul_u8};

@@ -9,6 +9,7 @@
 use alloc::vec::Vec;
 
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 use crate::kurbo::{
     Arc, BezPath, CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveExtrema, PathEl, PathSeg,

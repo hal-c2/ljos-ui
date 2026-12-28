@@ -37,6 +37,7 @@ use crate::counter::IdCounter;
 use crate::damage::PixelRect;
 use crate::display_list::{Insets, TileMode};
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 
 static NEXT_IMAGE_ID: IdCounter = IdCounter::starting_at(1);

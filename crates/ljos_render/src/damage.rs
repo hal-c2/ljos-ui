@@ -20,6 +20,7 @@ use crate::compose::{FrameSnapshot, PaintItem, bbox_of};
 #[cfg(feature = "std")]
 use crate::display_list::DrawOp;
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 use crate::tree::NodeId;
 

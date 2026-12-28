@@ -24,6 +24,7 @@
 
 use crate::Rgba;
 #[cfg(not(feature = "std"))]
+#[allow(unused_imports)] // see `crate::float`
 use crate::float::FloatExt;
 use crate::peniko;
 
