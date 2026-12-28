@@ -1,6 +1,8 @@
 """Tests for mcp_front.py with stand-ins for the build and the server (mise run ci:test)."""
 
 import json
+import os
+import select
 import signal
 import subprocess
 import sys
@@ -13,11 +15,13 @@ from pathlib import Path
 FRONT = Path(__file__).resolve().parent / "mcp_front.py"
 
 # Builds for as long as the file `slow` is there (`beats` grows), fails where `broken` is, and
-# then is a server that says which build it is of and echoes a call.
+# then is a server that says which build it is of and echoes a call. All its processes hold the
+# pipe `alive` open, from before the first one writes anything.
 BACKEND = r"""
 import json, os, subprocess, sys, time
 here = sys.argv[1]
 at = lambda name: os.path.join(here, name)
+alive = os.open(at("alive"), os.O_WRONLY)
 with open(at("builds"), "a") as file: file.write("x")
 print("Compiling ljos", file=sys.stderr, flush=True)
 if os.path.exists(at("slow")):
@@ -27,7 +31,7 @@ if os.path.exists(at("slow")):
         while os.path.exists(sys.argv[1]):
             with open(sys.argv[2], "a") as file: file.write("x")
             time.sleep(0.02)
-    ''', at("slow"), at("beats")])
+    ''', at("slow"), at("beats")], pass_fds=[alive])
 if os.path.exists(at("broken")):
     print("\033[1m\033[91merror[E0433]\033[0m: cannot find `Scripts`", file=sys.stderr)
     sys.exit(101)
@@ -69,7 +73,8 @@ mcp_front.main()
 
 
 class Client:
-    def __init__(self, here, wait="20", front=(FRONT,), command=None):
+    def __init__(self, here, alive, wait="20", front=(FRONT,), command=None):
+        self.alive = alive
         command = command or [sys.executable, here / "backend.py", here]
         self.process = subprocess.Popen(
             [sys.executable, *front, "--kept", here / "kept" / "a.json", "--wait", wait, "--", *command],
@@ -133,10 +138,27 @@ class Client:
         self.process.stdout.close()
         return code
 
+    def left(self):
+        """Waits, once the front has ended, until its build or server has too, and says whether one
+        is still there after 10 s."""
+        # The guard has the front's errors open as well: at their end it has done its work, and a
+        # build that has not opened `alive` by then never gets to.
+        self.overhearing.join(10)
+        if self.overhearing.is_alive():
+            return True
+        try:
+            os.read(self.alive, 1)
+        except BlockingIOError:
+            return not select.select([self.alive], [], [], 10)[0]
+        return False
+
     def stop(self):
         self.limit.cancel()
         with self.process as process:
             process.kill()
+            # What it started writes into the directory that is removed next.
+            if self.left():
+                raise AssertionError("the front was killed, and what it started goes on")
 
 
 class McpFront(unittest.TestCase):
@@ -145,9 +167,12 @@ class McpFront(unittest.TestCase):
         self.addCleanup(place.cleanup)
         self.here = Path(place.name)
         (self.here / "backend.py").write_text(BACKEND)
+        os.mkfifo(self.here / "alive")
+        self.alive = os.open(self.here / "alive", os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, self.alive)
 
     def client(self, **settings):
-        client = Client(self.here, **settings)
+        client = Client(self.here, self.alive, **settings)
         self.addCleanup(client.stop)
         return client
 
@@ -188,8 +213,11 @@ class McpFront(unittest.TestCase):
         client.hello()
         text, error = client.call("qml_check")
         self.assertIn("still being built", text)
-        self.assertIn("Compiling ljos", text)
         self.assertTrue(error)
+        # The build may need longer than the first call waits to say anything.
+        while "It last said" not in text:
+            text, _ = client.call("qml_check")
+        self.assertIn("Compiling ljos", text)
 
     def test_a_failed_build_is_read_through_the_server_and_built_again(self):
         (self.here / "broken").touch()
@@ -343,6 +371,7 @@ class McpFront(unittest.TestCase):
             "closes its end": lambda client: client.end(),
             "sends SIGTERM": lambda client: client.process.terminate(),
             "sends SIGINT": lambda client: client.process.send_signal(signal.SIGINT),
+            "sends SIGKILL": lambda client: client.process.kill(),
             "waits, and closes both ends": lambda client: (wait(client), client.process.stdout.close()),
             "waits, and sends SIGTERM": lambda client: (wait(client), client.process.terminate()),
         }
@@ -360,10 +389,7 @@ class McpFront(unittest.TestCase):
                     client.call("qml_check")
                 go(client)
                 client.process.wait(5)
-                time.sleep(0.1)
-                built = beats.stat().st_size
-                time.sleep(0.3)
-                self.assertEqual(beats.stat().st_size, built, "it builds on")
+                self.assertFalse(client.left(), "it builds on")
                 beats.unlink()
 
 
