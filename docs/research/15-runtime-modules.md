@@ -265,6 +265,37 @@ process, warm unless noted:
     other program of the set that has loaded it. At rest the set's
     program uses about 1.6 MiB more anonymous memory than the static
     one. Idle CPU is 0.0 % over 5 s before and after the first file.
+  As built (D5, x86_64 Linux, the `dylib` profile, stripped, `--shake
+  none`), against main at `399d56b2fb`. On main each of these parts was
+  linked into every program that asked for it, not into the runtime. The
+  second column is what that added to a 1.16 MB program:
+
+  | Part | In the program, before | Its library | gzip -9 |
+  |---|---|---|---|
+  | local storage (SQLite) | 2.24 MB | 2.37 MB | 1.21 MB |
+  | JSON model | 0.24 MB | 0.31 MB | 0.13 MB |
+  | positioning | 0.19 MB | 0.29 MB | 0.11 MB |
+  | folder list | 0.16 MB | 0.22 MB | 0.09 MB |
+  | XML list model | 0.16 MB | 0.21 MB | 0.09 MB |
+  | timeline | 0.16 MB | 0.21 MB | 0.08 MB |
+
+  - **The program** with all of them and Lottie is 1.16 MB, the size of
+    one with none, against 4.26 MB. The runtime is 94.52 MB against
+    94.44 MB, 74 kB more.
+  - **A library costs 0.05–0.13 MB more** than the same code linked into
+    one program, so the five small ones pay from the second program that
+    uses them. They are libraries all the same: a file a user or an agent
+    changes may import one, and the program need not be built again.
+  - **The load** takes 0.1–0.3 ms at the median (the `ljos.modules` log
+    line, 14 runs each), 2.4 ms at the slowest.
+  - **Memory:** a program that imports none of them maps none, and its
+    private memory is that of main's (10.35 MiB against 10.33 MiB). One
+    that imports a part maps 188–260 kB of its library, 16–48 kB of it
+    private, and has 32–52 kB more private memory than the same program
+    on main, which has the part linked in.
+  - **PDF** is not a module yet. It adds 8.38 MB to the runtime that asks
+    for it (102.82 MB against 94.44 MB), which every program of the set
+    maps.
 
 ### 1.7 What the numbers say
 
@@ -722,7 +753,7 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 | D2 | **The loader and the first module: Lottie.** `ModuleLoader`, the header and set id, `modules.json`. `check_imports` and the oracle ask the loader. `Engine::loaded_modules`, the log line, and the error messages. `ljos_lottie` built as `lib/ljos/libljos_lottie.so`. As built: the crate `ljos_lottie_module` wraps `ljos_lottie` in `export_module!`, and `bundle --dylib --with lottie` builds it in the program's cargo run. The scenarios build their set with `--with lottie`, since a set carries only the modules asked for. | A module loaded on import, refused when from another build, and reported | D1 |
 | D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. As built: the tool is `app_modules`, the tab is Modules before Audit, and the scenario's program is built with `--dylib --inspector` (§4.5). | What is loaded is visible to agents and people | D2 |
 | D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. As built: `ljos_engine::user` holds `UserQml`, the `UserLayer`/`UserRun` trait objects and the `UserLayers` registry. A program with `user-qml-module` links only those, a directory watch (`notify`) and `ljos_quick::reload_state`. `ljos_dev::install_layer` registers the layer: a static program calls it at setup (`user-qml`), and the crate `ljos_compiler_module` calls it from `export_module!(provides, register)`. The manifest's `"provides": ["compiler"]` and `Engine::load_capability` find the module. The shell's watch sees the first file, or a run-time compile (`Qt.createQmlObject`), or a file the application loads from its user's `loads_from` directory, and loads it. `EngineOracle` moved to its own crate, `ljos_oracle`, so the module links it without the facade's features. `bundle --dylib --with user-qml` builds the module, and packed-app takes `--user-dir`. Measured (§1.6): the module is 14.91 MB (5.71 MB gzipped), unmapped until the first file, loaded in about 1 ms; the runtime grows 0.40 MB and a static program 19 kB. | Programs users may change stop mapping the parser until they do | D2 |
-| D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. | Each program maps only what it imports | D2 |
+| D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. As built: a crate `ljos_<name>_module` for each part but PDF, which is left. `modules.json` also has `types`, for a library that adds a type to a module the runtime has (`Ljos.Models`): it loads when the first object of that type is made (§4.1, §4.2). The hint stays for static programs, which have no manifest. Measured (§1.6): a program with all of them is 1.16 MB against 4.26 MB, and a library loads in 0.1–0.3 ms. | Each program maps only what it imports | D2 |
 | D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them | D2 |
 | D7 | **Quick3D and physics.** The scene painter is registered. wgpu stays in the runtime. | 3D out of every program without it | D2, D6's pattern |
 | D8 | **The `ljos` CLI on the layout.** `ljos run` is an executable plus the runtime and every module. Tests, `features:ljos` and the tools build the set once (BUILD-SIZE's part). | One build of the toolkit for all tools. Less disk. | D1–D2 |
