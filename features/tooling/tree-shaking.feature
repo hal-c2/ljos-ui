@@ -240,7 +240,7 @@ Feature: A program built from a directory carries only what its files reach
         """
 
     Scenario: The build says which modules it reaches, and needs no list of parts
-      When the author runs "mise-tasks/bundle . --dry"
+      When the author runs "mise-tasks/bundle . --dry --js"
       Then the command exits with status 0
       And the command's output mentions "reaches QtQuick, QtQuick.Controls"
       And the command's output does not mention "--features"

@@ -227,8 +227,9 @@ pub struct Check {
     /// The program takes only updates signed with this key (`mise run
     /// bundle --update-key`): the `.pub` file `ljos update --new-key`
     /// wrote, or its 64 hex digits. `--kept` records it. The JS engine is
-    /// then left out only when the compiler lowered every file, as an
-    /// update can bring no Rust.
+    /// then left out only when the compiler lowered every file of the
+    /// directory's own, as an update can bring no Rust. What the program
+    /// has of the toolkit keeps its Rust.
     #[arg(long, requires = "reaches", value_name = "KEY")]
     update_key: Option<String>,
 }

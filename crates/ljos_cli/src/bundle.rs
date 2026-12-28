@@ -188,8 +188,8 @@ pub struct Bundle {
     /// The program takes only updates signed with this key: the public key
     /// file `ljos update --new-key` wrote (app.key.pub) or its 64 hex
     /// digits. An update brings no Rust, so such a program keeps the
-    /// JavaScript engine unless the compiler lowered every file (--js and
-    /// --no-js decide otherwise).
+    /// JavaScript engine unless the compiler lowered every file of the
+    /// directory's own (--js and --no-js decide otherwise).
     #[arg(long, value_name = "KEY")]
     update_key: Option<String>,
     /// With --update-for: sign the update with this key file of `ljos
