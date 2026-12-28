@@ -1,8 +1,8 @@
 # 17. Size tiers: one app, from a microcontroller to everything
 
 Design note, 2026-12-26, read at main `5835c7ff9`. The sizes were measured again the same day
-at main `dc3b40ccd` (step G1, #1998). Nothing else here is built. The steps are issues, in order,
-in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`, all `@backlog`.
+at main `dc3b40ccd` (step G1, #1998). Section 2.2 is built (step G8, #2005).
+Nothing else here is. The steps are issues, in order, in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`, all `@backlog`.
 
 The same `.ljos` files run today on a microcontroller with no operating system
 ([16](16-small-devices.md)) and on a desktop ([14](14-tree-shaking.md),
@@ -19,19 +19,20 @@ what keeps it from existing, and how an author picks a point without knowing any
 | `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,110,325 B (smartwatch, board image), measured | smaller with less app |
 | `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | does not exist | about 5 MB, estimated |
 | `compact` | a desktop window | R, on the processor | the small set, and text input, lists and focus | none | static | does not exist | 10–12 MB, estimated |
-| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 33,175,304 B (hello), measured | about 29 MB, estimated |
+| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 28,943,104 B (hello), measured 2026-12-28 | about 27 MB, estimated |
 | `full` | the same, changed by the person using it | the same | everything | yes | the shared runtime and its modules | 114.96 MB, a set with the compiler, measured | the same, with 3D, media and the web engine as files of their own |
 
 - **Tree shaking is close to its end.** Leaving out what a program does not reach takes hello
   from 41.8 to 33.2 MB (one commit, 2026-12-26). What is left is linked whatever the QML
-  says. A further 4 MB or so can go from `app`, but by making parts optional, not by finding more
-  unreached code (section 3).
+  says. wgpu and naga were 3.5 MB of that, and are gone from a Linux program that does not need them
+  (section 2.2). Another 2 MB or so can go from `app`, but by making parts optional, not by finding
+  more unreached code (section 3).
 - **The toolkit grew as fast as shaking cut it.** Picture readers by reach (note 14, S5b) took about
   1.1 MB of symbols out of hello after 2026-12-16, and the engine, Quick and the controls put 1.1 MB back
   in ten days, so the program weighs what it did. The smartwatch, which uses no control, gained 1.4 MB
   and gave back 1.5 when it stopped linking them (section 1).
-- **Dropping the GPU does not make a small program.** It is worth about 7 % of the file (estimated)
-  and about 26 MiB of memory (measured, section 2.2). The step from 33 MB to 10 comes from the other
+- **Dropping the GPU does not make a small program.** It is worth 12 % of the file and, on a machine
+  with a GPU, about 16 MiB of private memory (both measured, section 2.2). The step from 29 MB to 10 comes from the other
   end: giving the device path a window.
 - **Loadable modules work on Linux for two parts,** Lottie and the compiler. 3D, media, the web
   engine, PDF and the small import modules are designed and unbuilt (section 5).
@@ -41,7 +42,8 @@ what keeps it from existing, and how an author picks a point without knowing any
 ## How to read the numbers
 
 - **Measured** has a date and a commit. The sizes of hello and the smartwatch are of 2026-12-26, main
-  `dc3b40ccd`, rustc 1.98.1, all from one run on one machine (BENCHMARKS.md, "What a program weighs").
+  `dc3b40ccd`, rustc 1.98.1, all from one run on one machine (BENCHMARKS.md, "What a program weighs"),
+  unless another date stands beside them.
 - **Cited** names the note that measured it.
 - **Estimated** is arithmetic on measured symbol sizes. Symbols are not file bytes: hello's add up
   to 25.8 MB of its 33.2. An estimate is a reason to do a step, and never a result of it.
@@ -66,8 +68,8 @@ MB is 10⁶ bytes, MiB is 2²⁰.
 | Everything | the `ljos` command | 160.63 MB | — | cited, BENCHMARKS.md, 2026-12-16 |
 
 Memory in a window, `minimal` (BENCHMARKS.md, SHM1, 2026-10-26, software GL): 11.7 MiB private drawn
-on the processor, 37.9 MiB through GL, 83.2 MiB for `qml6`. No run has compared the two on a machine
-with a GPU.
+on the processor, 37.9 MiB through GL, 83.2 MiB for `qml6`. On a machine with a GPU, hello has 11.3 MiB
+on the processor and 27.0 through GL (section 2.2).
 
 hello's 33.2 MB, by family of symbols (x86-64, `dc3b40ccd`):
 
@@ -168,25 +170,70 @@ the three crates that have it.
 
 The other way to a middle is to take the GPU out of `ljos_shell`. The drawing is there:
 `crates/ljos_shell/src/cpu.rs` draws a window with R through shared memory, and
-`features/window/cpu-drawing.feature` holds it to the reference picture. What blocks a build
-without the GPU is in the manifest and two enums:
+`features/window/cpu-drawing.feature` holds it to the reference picture. What blocked a build
+without the GPU was in the manifest and two enums:
 
-- `egui-wgpu`, and `ljos_egui`'s `wgpu` feature, are not optional in `crates/ljos_shell/Cargo.toml`;
-- `egui_glow`, `glow`, `glutin` and `naga` are not optional on Linux;
-- `Gpu::Wgpu` and `Painter::Wgpu` in `surface.rs` exist in every build, and `Painter::Gl` in every
+- `egui-wgpu`, and `ljos_egui`'s `wgpu` feature, were not optional in `crates/ljos_shell/Cargo.toml`;
+- `egui_glow`, `glow`, `glutin` and `naga` were not optional on Linux;
+- `Gpu::Wgpu` and `Painter::Wgpu` in `surface.rs` were in every build, and `Painter::Gl` in every
   build for a platform with EGL (`cfg(gl_painter)`, set by target in `build.rs`);
-- naga runs while the program runs, to turn the shell's own WGSL into GLSL (`gl_backdrop.rs`,
+- naga ran while the program ran, to turn the shell's own WGSL into GLSL (`gl_backdrop.rs`,
   `gl_blend.rs`). Those shaders are known when Ljós is built.
 
-wgpu and naga are 2,235,013 B of symbols in hello (section 1), 7 % of the file. egui, winit and the
-platform layer stay. So a program without a GPU would still be about 31 MB (estimated), and the memory it
-saves is saved today by `ShellConfig::drawn_on_processor`.
+**As built.** `ljos_shell` and the facade have the features `gl` and `wgpu`, both on by default.
+`quick3d` brings `wgpu`, and a platform without EGL has wgpu whatever they say. The shell's build
+script runs naga and writes the GLSL, and a test holds it to what naga writes. The bundler asks for
+`gl` alone unless the program needs more (`features/tooling/gpu-drawing.feature`).
+
+**Measured, 2026-12-28** (x86-64, on main `004224c8de`; BENCHMARKS.md, "What a program weighs"):
+
+| Program | GL and wgpu, as before | GL | the processor alone |
+|---|---:|---:|---:|
+| `bench/hello` | 32,461,048 B | 28,943,104 B | 28,512,480 B |
+| `examples/smartwatch` | 31,754,440 B | 28,236,624 B | not built |
+
+Leaving wgpu and naga out saves 3.52 MB. This note expected less, from their 2,235,013 B of symbols
+(section 1): their unwinding tables, relocations and constants go with them. Leaving GL out as well saves
+only 0.43 MB more, as egui, winit and the platform layer stay. aarch64 was not built again.
+
+**On a GPU, 2026-12-28** (hello in a window on an AMD Radeon 8060S with Mesa 26.3.1; medians of 16 starts,
+and of 6 for wgpu on Vulkan alone; BENCHMARKS.md, "hello on a GPU"):
+
+| Drawn by | Driver | Private memory | PSS | First frame |
+|---|---|---:|---:|---:|
+| GL | radeonsi | 27.0 MiB | 66.9 MiB | 196 ms |
+| wgpu, as the shell starts it | RADV, with radeonsi opened beside it | 22.2 MiB | 64.4 MiB | 186 ms |
+| wgpu, on Vulkan alone | RADV | 17.5 MiB | 53.5 MiB | 156 ms (another run) |
+| the processor | none | 11.3 MiB | 34.2 MiB | 137 ms |
+
+The processor's window has 15.7 MiB less of its own than GL's, and is up first. GL and wgpu cannot be
+told apart by their first frame: the machine was busy, and their ranges overlap. wgpu takes less
+memory than GL here, so leaving it out is a gain in the file and not in memory. Leaving it out does not
+change what a window drawn by GL takes (27.1 MiB before, 27.0 after).
 
 - **DECISION: "no GPU" is not a tier.** It is a build option of `app`.
 - **DECISION: on Linux `app` keeps GL and leaves wgpu out,** unless the program reaches 3D or asks for
   wgpu. GL is what the shell tries first there, and wgpu is the fallback (#2005). What is lost: where
   GL does not start, the window is drawn on the processor instead of through Vulkan. macOS, iOS,
   Windows and Android keep wgpu.
+- **DECISION: where GL does not start, what the processor cannot draw is left out and logged:** a
+  `ShaderEffect`'s own program (or a shader file's a `.ljos` file imports as a type), and what is
+  behind a window that can be seen through. The bundler names the first line that makes a `ShaderEffect`
+  or a shader file's type and counts the rest, so the author can keep wgpu with `--with wgpu`. GL that
+  is refused for one window leaves the others drawn with it; only where EGL does not start does the
+  processor draw them all. Nothing else in a Linux
+  program used wgpu: screenshots and grabs draw on the processor, and the list of drivers left out
+  (`drivers.rs`) only sets the environment.
+- **DECISION: a program its users change keeps wgpu,** as does `full` and the `ljos` command. What a
+  file written later will need is not known when the program is built.
+- **DECISION: `--no-gpu` is refused at the line** of the first `ShaderEffect`, shader file or `View3D`
+  the program makes, one a script makes by its name (`Qt.createComponent("QtQuick", "ShaderEffect")`)
+  included. A type kept by name (`--keep`) and a later update's files are not counted: the running
+  program logs what it leaves out.
+- **DECISION: a window that can be seen through is a warning with `--no-gpu`, not a refusal.** The
+  processor draws it over black, and the program still works. The bundler knows it beforehand where the
+  window's colour is written out (`"transparent"`, `"#80ffffff"`, `Qt.rgba(0, 0, 0, 0.5)`), and names
+  the window's line. A colour worked out while the program runs is told of by its log.
 
 ## 3. Have we exhausted tree shaking?
 
@@ -200,7 +247,7 @@ What it leaves, by family, and what could still go:
 | unwinding tables: 3.56 MB, 11.8 % of the file with their headers | in `device` and `panel` | panics that abort | a failing part takes the program down, and no `ErrorBoundary` catches it | #2012 |
 | 2D rasterizers: 1.81 MB | the title bar's part, above | R stays: grabs and processor windows draw with it | — | #2008 |
 | text and fonts: 2.06 MB of code, 0.83 MB of faces | Liberation Sans Bold, 414,568 B, when no reached text is bold | reach on `font.weight`, `font.bold` and rich text; any that is computed keeps the face (note 14 keeps it always, as the matcher chooses at run time) | nothing, if unreached | #2009 |
-| wgpu and naga: 2.24 MB | yes, on Linux | section 2.2 | section 2.2 | #2005 |
+| wgpu and naga: 2.24 MB | **gone** on Linux, unless the program needs them | section 2.2 | section 2.2 | #2005 |
 | script engine: 0.82 MB | yes | below | nothing | #2006, #2007 |
 | standard library: 0.72 MB | no | building it with the program needs a nightly compiler | — | — |
 
@@ -232,8 +279,8 @@ So two steps: register the generated Rust (#2006), then rewrite or lower the 20 
 The generated Rust has a weight of its own, so #2006 may cost more than the 0.82 MB it saves. It
 measures both, and if it loses, the bundle picks whichever is smaller for the program.
 
-Together #2005, #2006, #2007, #2008 and #2009 are 3.9 MB of symbols and data: **about 29 MB for hello,
-estimated**. #1999 may find more, and is the only step that could find much more.
+Together #2005, #2006, #2007, #2008 and #2009 were 3.9 MB of symbols and data. #2005 is done, and hello
+is 28.9 MB. The other four are 1.7 MB: **about 27 MB for hello, estimated**. #1999 may find more, and is the only step that could find much more.
 
 ## 4. Two sets of types
 
@@ -391,7 +438,7 @@ Each of these belongs to the step named:
 | hello and the smartwatch on main, x86-64 and aarch64, `none` and `types` | **measured,** 2026-12-26, `dc3b40ccd`: section 1 | #1998 |
 | hello and the smartwatch with and without QuickJS, and the generated Rust's size | the engine is 0.82 MB of symbols; what replaces it is unknown | #2006 |
 | which modules of `ljos_quick`, `ljos_engine` and `ljos_controls` hello keeps, and who names them | 8.22 MB, the largest family, never explained, and 1.1 MB of it is ten days old | #1999 |
-| memory and first frame on a machine with a GPU: R, GL, wgpu | SHM1 ran on software GL only | #2005 |
+| memory and first frame on a machine with a GPU: R, GL, wgpu | **measured,** 2026-12-28, on AMD only: section 2.2 | #2005 |
 | the smartwatch on a framebuffer: file, memory, a whole frame, a damaged one, idle CPU | `panel` is an estimate | #2011 |
 | the first `compact` window: the same, and a screen reader reading it | the 10–12 MB is an estimate | #2015 |
 | hello and the smartwatch with panics that abort | D11 asked, and the tables are not the whole answer | #2012 |
@@ -411,7 +458,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G5 | `ljos bundle`, outside the repository | — | #2002 |
 | G6 | `ljos new` | G5 | #2003 |
 | G7 | What an import costs: `ljos check --costs` | G2, G5 | #2004 |
-| G8 | Linux programs without wgpu and naga | G1 | #2005 |
+| G8 | **Done.** Linux programs without wgpu and naga | G1 | #2005 |
 | G9 | Packed programs run the Rust compiled ahead of time | G1 | #2006 |
 | G10 | The toolkit's controls need no script engine | G9 | #2007 |
 | G11 | The drawn title bar and X11 are features | G1 | #2008 |

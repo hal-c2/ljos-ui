@@ -16,7 +16,7 @@ crate-type = ["cdylib", "rlib"]
 # `standard`: the shell registers the standard modules, as a program
 # that is not built shaken has them.
 [dependencies]
-ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "standard", "js"] }
+ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "gl", "standard", "js"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 ljos = { path = "../../crates/ljos", default-features = false, features = ["android", "standard", "js"] }

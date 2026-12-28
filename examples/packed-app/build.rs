@@ -32,7 +32,10 @@
 //!
 //! The package's features `network`, `regex` and `markdown` say which of
 //! the runtime's optional dependencies the program links; a shaken build
-//! whose QML needs another fails here, naming it (§7 S5).
+//! whose QML needs another fails here, naming it (§7 S5). Its features
+//! `gl`, `wgpu` and `quick3d` say what draws beside the processor: built
+//! with none of them for a platform that would draw with GL, it fails here
+//! when its QML needs the GPU, naming the line.
 
 use std::path::PathBuf;
 
@@ -160,11 +163,23 @@ fn main() {
         .registering(CRATES)
         .loading(LOADED)
         .linking_cargo_features();
-    // `js`, its one default feature, links the JS engine: its kept set
+    // `js`, one of its two default features, links the JS engine: its kept set
     // says whether it does, and a program built without it refuses an
     // update that needs it (features/tooling/no-js-engine.feature).
     if std::env::var_os("CARGO_FEATURE_JS").is_none() {
         options = options.without_js();
+    }
+    // `gl`, the other one, and `wgpu` draw it on the GPU. Where there is no
+    // EGL the shell draws with wgpu whatever the features say.
+    let set = |var: &str| std::env::var_os(var).is_some();
+    let egl = set("CARGO_CFG_UNIX")
+        && !std::env::var("CARGO_CFG_TARGET_VENDOR").is_ok_and(|v| v == "apple")
+        && !std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "android");
+    let gpu = ["GL", "WGPU", "QUICK3D"]
+        .iter()
+        .any(|feature| set(&format!("CARGO_FEATURE_{feature}")));
+    if egl && !gpu {
+        options = options.without_gpu();
     }
     // The inspector is an author's tool, and an author's tools read them.
     let docs = std::env::var("LJOS_APP_DOCS").unwrap_or_default();

@@ -142,11 +142,6 @@ impl Display {
 }
 
 impl Gl {
-    /// A context for windows like `window` on `display`.
-    pub(crate) fn new(display: &OwnedDisplayHandle, window: &Window) -> Result<Rc<Gl>, String> {
-        Gl::with_display(Display::start(display)?, window)
-    }
-
     /// A context for windows like `window` on a display already started.
     pub(crate) fn with_display(display: Display, window: &Window) -> Result<Rc<Gl>, String> {
         let Display(egl) = display;

@@ -11,6 +11,10 @@
 //! leaves a driver out, only its environment, so the shell sets that
 //! before anything loads either.
 //!
+//! Each half is there with its painter (`gl_painter`, `wgpu_painter`): a
+//! program that cannot load the Vulkan loader does not look for its
+//! drivers, and one the processor draws loads none.
+//!
 //! Mesa's software rasteriser (llvmpipe, and lavapipe for Vulkan) starts
 //! one thread per core and wakes every one of them for each frame. On 32
 //! cores an animation at 60 frames a second woke the process about 8,000
@@ -19,15 +23,17 @@
 //! use only by its environment, so the shell caps that too, unless the
 //! user chose. Hardware drivers do not read it.
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Once,
-};
+use std::sync::Once;
+
+#[cfg(any(gl_painter, wgpu_painter))]
+use std::path::{Path, PathBuf};
 
 /// Present while NVIDIA's kernel driver is loaded.
+#[cfg(any(gl_painter, wgpu_painter))]
 const NVIDIA_DRIVER: &str = "/proc/driver/nvidia";
 
 /// Variables by which the user chose the Vulkan drivers themselves.
+#[cfg(wgpu_painter)]
 const VULKAN_CHOSEN: [&str; 5] = [
     "VK_DRIVER_FILES",
     "VK_ICD_FILENAMES",
@@ -37,12 +43,15 @@ const VULKAN_CHOSEN: [&str; 5] = [
 ];
 
 /// The first Vulkan loader that reads `VK_LOADER_DRIVERS_DISABLE`.
+#[cfg(wgpu_painter)]
 const DISABLE_SINCE: (u32, u32, u32) = (1, 3, 234);
 
 /// The variable by which Mesa's software rasteriser is told its threads.
+#[cfg(any(gl_painter, wgpu_painter))]
 const RASTER_THREADS: &str = "LP_NUM_THREADS";
 /// The most threads the software rasteriser is given unless the user
 /// chose: more woke the process more often and showed no more frames.
+#[cfg(any(gl_painter, wgpu_painter))]
 const MOST_RASTER_THREADS: usize = 4;
 
 /// Whether the drivers have been chosen, in this process.
@@ -61,6 +70,11 @@ fn once(chosen: &Once, choose: impl FnOnce()) {
     chosen.call_once(choose);
 }
 
+/// A program the processor draws starts no driver.
+#[cfg(not(any(gl_painter, wgpu_painter)))]
+fn choose_now() {}
+
+#[cfg(any(gl_painter, wgpu_painter))]
 fn choose_now() {
     let raster = raster_threads(
         std::env::var_os(RASTER_THREADS).is_some(),
@@ -75,6 +89,7 @@ fn choose_now() {
     }
     #[cfg(gl_painter)]
     let egl = egl_vendors();
+    #[cfg(wgpu_painter)]
     let vulkan = vulkan_drivers();
     // SAFETY: called once, through `choose`, on the main thread by `run`
     // or by the font reader's start, before the shell starts any thread of
@@ -86,6 +101,7 @@ fn choose_now() {
         if let Some(kept) = egl {
             std::env::set_var("__EGL_VENDOR_LIBRARY_FILENAMES", kept);
         }
+        #[cfg(wgpu_painter)]
         if let Some((name, value)) = vulkan {
             std::env::set_var(name, value);
         }
@@ -94,6 +110,7 @@ fn choose_now() {
 
 /// The threads to give the software rasteriser, or `None` to leave it as
 /// it is: the user chose, or it would start no more than that anyway.
+#[cfg(any(gl_painter, wgpu_painter))]
 fn raster_threads(chosen: bool, cores: usize) -> Option<usize> {
     (!chosen && cores > MOST_RASTER_THREADS).then_some(MOST_RASTER_THREADS)
 }
@@ -114,6 +131,7 @@ fn egl_vendors() -> Option<String> {
 
 /// The variable to set and its value, or `None` to leave the Vulkan
 /// loader as it is.
+#[cfg(wgpu_painter)]
 fn vulkan_drivers() -> Option<(&'static str, String)> {
     if VULKAN_CHOSEN.iter().any(|v| std::env::var_os(v).is_some()) {
         return None;
@@ -130,6 +148,7 @@ fn vulkan_drivers() -> Option<(&'static str, String)> {
 
 /// Where the Vulkan loader looks for drivers on Linux, as its
 /// documentation lists them.
+#[cfg(wgpu_painter)]
 fn vulkan_dirs() -> Vec<PathBuf> {
     let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
     let home = var("HOME").map(PathBuf::from);
@@ -161,6 +180,7 @@ fn vulkan_dirs() -> Vec<PathBuf> {
 
 /// The JSON manifests in `dirs` with their contents, by name within each
 /// directory.
+#[cfg(any(gl_painter, wgpu_painter))]
 fn manifests(dirs: impl IntoIterator<Item = PathBuf>) -> Vec<(PathBuf, String)> {
     let mut found = Vec::new();
     for dir in dirs {
@@ -180,6 +200,7 @@ fn manifests(dirs: impl IntoIterator<Item = PathBuf>) -> Vec<(PathBuf, String)> 
     found
 }
 
+#[cfg(any(gl_painter, wgpu_painter))]
 fn is_nvidia(manifest: &str) -> bool {
     manifest.to_ascii_lowercase().contains("nvidia")
 }
@@ -187,6 +208,7 @@ fn is_nvidia(manifest: &str) -> bool {
 /// The files of `manifests` (path, contents) that are not NVIDIA's,
 /// joined as the loaders read them, when one of them is; `None` when there
 /// is nothing to leave out or nothing would be left.
+#[cfg(any(gl_painter, wgpu_painter))]
 fn without_nvidia(manifests: &[(PathBuf, String)]) -> Option<String> {
     let kept: Vec<&Path> = manifests
         .iter()
@@ -202,6 +224,7 @@ fn without_nvidia(manifests: &[(PathBuf, String)]) -> Option<String> {
 
 /// The file names of NVIDIA's manifests, as `VK_LOADER_DRIVERS_DISABLE`
 /// matches them; `None` when there is none or nothing else would be left.
+#[cfg(wgpu_painter)]
 fn nvidia_names(manifests: &[(PathBuf, String)]) -> Option<String> {
     let names: Vec<&str> = manifests
         .iter()
@@ -215,7 +238,7 @@ fn nvidia_names(manifests: &[(PathBuf, String)]) -> Option<String> {
 /// The installed Vulkan loader's version, from the name of the file
 /// `libvulkan.so.1` resolves to (`libvulkan.so.1.4.357`). The loader is
 /// opened for its path and closed again; that loads no driver.
-#[cfg(target_env = "gnu")]
+#[cfg(all(wgpu_painter, target_env = "gnu"))]
 fn loader_version() -> Option<(u32, u32, u32)> {
     use std::ffi::CStr;
     // SAFETY: dlopen, dlinfo and dlclose are called with a valid name, the
@@ -241,13 +264,13 @@ fn loader_version() -> Option<(u32, u32, u32)> {
     version_of(file.file_name()?.to_str()?)
 }
 
-#[cfg(not(target_env = "gnu"))]
+#[cfg(all(wgpu_painter, not(target_env = "gnu")))]
 fn loader_version() -> Option<(u32, u32, u32)> {
     None
 }
 
 /// The start of glibc's `struct link_map`, as `<link.h>` gives it.
-#[cfg(target_env = "gnu")]
+#[cfg(all(wgpu_painter, target_env = "gnu"))]
 #[repr(C)]
 struct LinkMap {
     addr: usize,
@@ -255,13 +278,15 @@ struct LinkMap {
 }
 
 /// `1.4.357` from `libvulkan.so.1.4.357`.
+#[cfg(wgpu_painter)]
 fn version_of(file: &str) -> Option<(u32, u32, u32)> {
     let mut parts = file.strip_prefix("libvulkan.so.")?.split('.');
     let mut next = || parts.next()?.parse::<u32>().ok();
     Some((next()?, next()?, next()?))
 }
 
-#[cfg(test)]
+// Every test build has wgpu: the dev-dependencies ask for the feature.
+#[cfg(all(test, wgpu_painter))]
 mod tests {
     use super::*;
 

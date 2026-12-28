@@ -801,6 +801,18 @@ The rest is in `git log`.
   `ljos check --reaches` says which parts a build links and what asked for
   each, as `mise run bundle --list-parts` does, and `bundle` always names a
   large part linked for one of its types.
+- `ljos`: what draws a window beside the processor is now two features, `gl`
+  and `wgpu`, both on by default. A program that builds `ljos` (or
+  `ljos_dylib`) with `default-features = false` and `features = ["shell"]`
+  adds `"gl"` on Linux, else the processor draws its windows: all but a
+  `ShaderEffect`'s own program and 3D views. `quick3d` brings `wgpu`, and
+  macOS, iOS, Windows and Android draw with wgpu whatever the features say.
+  A Linux program `mise run bundle` builds no longer carries wgpu, unless it
+  has 3D views, its users change it, or it asks for it (`--with wgpu`): where
+  GL cannot be had the processor draws its windows, and the log says so.
+  `bundle --no-gpu` leaves GL out too, refuses a program that needs a GPU
+  at the line that does, and warns of a window that can be seen through,
+  which the processor draws over black.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

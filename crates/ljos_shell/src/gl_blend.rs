@@ -4,9 +4,9 @@
 //! Sources: W3C, Compositing and Blending Level 1 (§5.1, §5.8, §5.9,
 //! §9.1.1), which `ljos_render::BlendMode` and its shader
 //! (crates/ljos_render/src/shaders/blend.wgsl) follow;
-//! [`ljos_render::b0::BlendPaint`]; naga's, glow's and egui_glow's public
-//! APIs; the OpenGL ES 3.0 specification (`glBlitFramebuffer`,
-//! `texelFetch`). No other implementation of blend modes was read.
+//! [`ljos_render::b0::BlendPaint`]; glow's and egui_glow's public APIs; the
+//! OpenGL ES 3.0 specification (`glBlitFramebuffer`, `texelFetch`). No
+//! other implementation of blend modes was read.
 //!
 //! B0 hands a group over between two paint callbacks holding a
 //! [`BlendPaint`]; [`blends`] turns each into the [`Blended`] callback the
@@ -32,7 +32,8 @@ use egui::epaint::{ClippedShape, PaintCallbackInfo, Shape};
 use glow::HasContext;
 use ljos_render::b0::BlendPaint;
 
-use crate::gl_backdrop::{Level, Text, bound, delete_levels, level, link, parse, write};
+use crate::gl_backdrop::{Level, delete_levels, level, link};
+use crate::gl_text::texts;
 
 /// The blend groups one GL painter draws, shared by the callbacks it runs.
 #[derive(Clone, Default)]
@@ -349,44 +350,13 @@ unsafe fn fit_one(gl: &glow::Context, slot: &mut Option<Level>, [w, h]: [i32; 2]
     }
 }
 
-/// The composite's program: drawn onto the target, so not flipped. The
-/// uniforms take buffer binding 0; the layer is read from texture unit 0
-/// and the copy beneath from unit 1.
-fn blend_text(es: bool) -> Result<Text, String> {
-    let (module, info) = parse(ljos_render::BLEND_WGSL)?;
-    let (vertex, vr) = write(
-        &module,
-        &info,
-        naga::ShaderStage::Vertex,
-        "vs_main",
-        es,
-        false,
-    )?;
-    let (fragment, fr) = write(
-        &module,
-        &info,
-        naga::ShaderStage::Fragment,
-        "fs_main",
-        es,
-        false,
-    )?;
-    let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0], &[1, 2])?;
-    Ok(Text {
-        vertex,
-        fragment,
-        blocks,
-        samplers,
-    })
-}
-
 unsafe fn link_blend(gl: &glow::Context) -> Result<Linked, String> {
     if !crate::gl_backdrop::supported(gl) {
         return Err("it needs GL 3.3 or GLES 3.0".into());
     }
-    let text = blend_text(gl.version().is_embedded)?;
     // SAFETY: the caller's context is current.
     unsafe {
-        let program = link(gl, &text)?;
+        let program = link(gl, &texts(gl.version().is_embedded).blend)?;
         let vao = gl
             .create_vertex_array()
             .inspect_err(|_| gl.delete_program(program))?;
@@ -401,23 +371,6 @@ unsafe fn link_blend(gl: &glow::Context) -> Result<Linked, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_composite_translates_for_both_versions() {
-        for es in [true, false] {
-            let text = blend_text(es).expect("translates");
-            assert_eq!(text.blocks.len(), 1, "{:?}", text.blocks);
-            let units: Vec<u32> = text.samplers.iter().map(|(_, u)| *u).collect();
-            assert!(
-                units.contains(&0) && units.contains(&1),
-                "{:?}",
-                text.samplers
-            );
-            for (name, _) in text.blocks.iter().chain(&text.samplers) {
-                assert!(text.fragment.contains(name.as_str()), "{name}");
-            }
-        }
-    }
 
     #[test]
     fn gl_pixels_count_rows_from_the_bottom() {

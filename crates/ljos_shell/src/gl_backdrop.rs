@@ -2,8 +2,8 @@
 //!
 //! Sources: ARCHITECTURE.md §7.1.1; crates/ljos_render/src/backdrop.rs and
 //! its shaders (shaders/backdrop_blur.wgsl, shaders/backdrop_glass.wgsl),
-//! which say what is drawn; [`ljos_render::b0::BackdropPaint`]; naga's,
-//! glow's and egui_glow's public APIs; the OpenGL ES 3.0 specification
+//! which say what is drawn; [`ljos_render::b0::BackdropPaint`]; glow's and
+//! egui_glow's public APIs; the OpenGL ES 3.0 specification
 //! (`glBlitFramebuffer`, uniform blocks). No other implementation of a
 //! backdrop blur or of glass was read.
 //!
@@ -14,17 +14,15 @@
 //! drawn, blurs them with the dual filter down and up through pictures of
 //! half the size each, and composites the glass over the window.
 //!
-//! The WGSL is translated to GLSL by naga once per painter, at the first
-//! backdrop drawn: the shaders stay one source for wgpu and GL.
+//! The programs' GLSL is written from that WGSL as the shell is built
+//! (src/gl_text.rs): the shaders stay one source for wgpu and GL.
 //!
 //! GL counts rows from the bottom, the shaders from the top. The pictures
 //! of the blur keep the shaders' order (row 0 at the top, as in wgpu):
-//! naga flips the blur's clip space, and the copy from the window flips
-//! as it copies. The glass draws onto the window, so its vertex shader is
-//! translated without that flip, and its fragment shader is given the
-//! pixel's position counted from the top in place of `gl_FragCoord`
-//! ([`from_top`]): the device pixels it works in, its grain and its light
-//! are then those B0 computes for it and R draws.
+//! the blur's programs are flipped, and the copy from the window flips
+//! as it copies. The glass draws onto the window, so its program is not
+//! flipped and counts its pixels from the top (build/glsl.rs), as B0 and R
+//! do.
 //!
 //! A backdrop keeps its blurred picture while what it reads is the same
 //! ([`Key`]): a frame that changes something over or beside it draws the
@@ -42,7 +40,8 @@ use ljos_render::b0::{BackdropPaint, BlendPaint};
 use ljos_render::kurbo::{Affine, Rect};
 use ljos_render::{BackdropOp, NodeId};
 use ljos_runtime::MemoryPressure;
-use naga::back::glsl;
+
+use crate::gl_text::{TARGET_HEIGHT, Text, texts};
 
 /// The backdrops one GL painter draws, shared by the callbacks it runs.
 #[derive(Clone, Default)]
@@ -751,222 +750,17 @@ pub(crate) unsafe fn delete_levels(gl: &glow::Context, levels: &[Level]) {
 // ---------------------------------------------------------------------------
 // The programs.
 
-/// The GLSL of one program and how its resources are bound.
-#[derive(Debug)]
-pub(crate) struct Text {
-    pub(crate) vertex: String,
-    pub(crate) fragment: String,
-    /// Each uniform block's name and the buffer binding it takes.
-    pub(crate) blocks: Vec<(String, u32)>,
-    /// The combined samplers and the texture unit each reads.
-    pub(crate) samplers: Vec<(String, u32)>,
-}
-
-/// The GLSL version GL runs: ES 3.00 on GLES, 3.30 on desktop GL, as the
-/// `ShaderEffect` programs do.
-fn version(es: bool) -> glsl::Version {
-    if es {
-        glsl::Version::Embedded {
-            version: 300,
-            is_webgl: false,
-        }
-    } else {
-        glsl::Version::Desktop(330)
-    }
-}
-
-/// The WGSL `source` parsed and validated, as ljos_render's shader test
-/// does.
-pub(crate) fn parse(source: &str) -> Result<(naga::Module, naga::valid::ModuleInfo), String> {
-    let module = naga::front::wgsl::parse_str(source).map_err(|e| e.emit_to_string(source))?;
-    let info = naga::valid::Validator::new(
-        naga::valid::ValidationFlags::all(),
-        naga::valid::Capabilities::empty(),
-    )
-    .validate(&module)
-    .map_err(|e| e.emit_to_string(source))?;
-    Ok((module, info))
-}
-
-/// One entry point in GLSL. `flip` is naga's own move from wgpu's clip
-/// space to GL's, which turns the picture upside down in GL's rows: what
-/// keeps a picture drawn into a texture in wgpu's order.
-pub(crate) fn write(
-    module: &naga::Module,
-    info: &naga::valid::ModuleInfo,
-    stage: naga::ShaderStage,
-    entry: &str,
-    es: bool,
-    flip: bool,
-) -> Result<(String, glsl::ReflectionInfo), String> {
-    let options = glsl::Options {
-        version: version(es),
-        writer_flags: if flip {
-            glsl::WriterFlags::ADJUST_COORDINATE_SPACE
-        } else {
-            glsl::WriterFlags::empty()
-        },
-        ..Default::default()
-    };
-    let pipeline = glsl::PipelineOptions {
-        shader_stage: stage,
-        entry_point: entry.into(),
-        multiview: None,
-    };
-    let mut out = String::new();
-    let reflection = glsl::Writer::new(
-        &mut out,
-        module,
-        info,
-        &options,
-        &pipeline,
-        naga::proc::BoundsCheckPolicies::default(),
-    )
-    .and_then(|mut w| w.write())
-    .map_err(|e| format!("{entry}: {e}"))?;
-    Ok((out, reflection))
-}
-
-/// A program's uniform blocks with the buffer binding each takes, and its
-/// samplers with their texture units: what [`Text`] keeps as `blocks` and
-/// `samplers`.
-pub(crate) type Bound = (Vec<(String, u32)>, Vec<(String, u32)>);
-
-/// What the shaders read: `uniforms` are the WGSL bindings of the uniform
-/// blocks, in the order of the buffer bindings they take, and `textures`
-/// those of the textures, in the order of the units they are read from.
-pub(crate) fn bound(
-    module: &naga::Module,
-    reflections: &[&glsl::ReflectionInfo],
-    uniforms: &[u32],
-    textures: &[u32],
-) -> Result<Bound, String> {
-    let mut blocks = Vec::new();
-    let mut samplers = Vec::new();
-    for r in reflections {
-        for (&handle, name) in &r.uniforms {
-            let binding = module.global_variables[handle]
-                .binding
-                .as_ref()
-                .map(|b| b.binding);
-            let slot = uniforms
-                .iter()
-                .position(|&u| Some(u) == binding)
-                .ok_or_else(|| format!("{name}: a uniform block of no known binding"))?;
-            blocks.push((name.clone(), slot as u32));
-        }
-        for (name, mapping) in &r.texture_mapping {
-            let binding = module.global_variables[mapping.texture]
-                .binding
-                .as_ref()
-                .map(|b| b.binding);
-            let unit = textures
-                .iter()
-                .position(|&t| Some(t) == binding)
-                .ok_or_else(|| format!("{name}: a texture of no known binding"))?;
-            if !samplers.iter().any(|(n, _)| n == name) {
-                samplers.push((name.clone(), unit as u32));
-            }
-        }
-    }
-    Ok((blocks, samplers))
-}
-
-/// The blur's two programs: `vs_main` with `fs_down`, and with `fs_up`.
-/// Both draw into the blur's pictures, so both are flipped.
-fn blur_text(es: bool) -> Result<[Text; 2], String> {
-    let (module, info) = parse(ljos_render::BLUR_WGSL)?;
-    let (vertex, vr) = write(
-        &module,
-        &info,
-        naga::ShaderStage::Vertex,
-        "vs_main",
-        es,
-        true,
-    )?;
-    let program = |entry: &str| -> Result<Text, String> {
-        let (fragment, fr) = write(&module, &info, naga::ShaderStage::Fragment, entry, es, true)?;
-        let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0], &[1])?;
-        Ok(Text {
-            vertex: vertex.clone(),
-            fragment,
-            blocks,
-            samplers,
-        })
-    };
-    Ok([program("fs_down")?, program("fs_up")?])
-}
-
-/// The glass: drawn onto the target, so not flipped, and told where its
-/// pixel is from the top ([`from_top`]). `glass` takes buffer binding 0
-/// and `quad` 1.
-fn glass_text(es: bool) -> Result<Text, String> {
-    let (module, info) = parse(ljos_render::GLASS_WGSL)?;
-    let (vertex, vr) = write(
-        &module,
-        &info,
-        naga::ShaderStage::Vertex,
-        "vs_main",
-        es,
-        false,
-    )?;
-    let (fragment, fr) = write(
-        &module,
-        &info,
-        naga::ShaderStage::Fragment,
-        "fs_main",
-        es,
-        false,
-    )?;
-    let (blocks, samplers) = bound(&module, &[&vr, &fr], &[0, 3], &[1, 4, 5])?;
-    Ok(Text {
-        vertex,
-        fragment: from_top(&fragment),
-        blocks,
-        samplers,
-    })
-}
-
-/// The uniform the glass is told the target's height by.
-const TARGET_HEIGHT: &str = "ljos_target_height";
-
-/// `fragment` with `gl_FragCoord` counted from the target's top, as WGSL's
-/// `@builtin(position)` is: pixel centres, so `height - y` is exact.
-fn from_top(fragment: &str) -> String {
-    let flipped =
-        format!("vec4(gl_FragCoord.x, {TARGET_HEIGHT} - gl_FragCoord.y, gl_FragCoord.zw)");
-    let body = fragment.replace("gl_FragCoord", &flipped);
-    // `highp` is allowed by GLSL 3.30 and needed before ES's default
-    // precision is declared.
-    let declared = format!("uniform highp float {TARGET_HEIGHT};\n");
-    let mut at = 0;
-    for line in body.split_inclusive('\n') {
-        let t = line.trim();
-        if t.is_empty() || t.starts_with('#') || t.starts_with("precision ") {
-            at += line.len();
-        } else {
-            break;
-        }
-    }
-    let mut out = String::with_capacity(body.len() + declared.len());
-    out.push_str(&body[..at]);
-    out.push_str(&declared);
-    out.push_str(&body[at..]);
-    out
-}
-
 unsafe fn link_all(gl: &glow::Context) -> Result<Linked, String> {
     let es = gl.version().is_embedded;
     if !supported(gl) {
         return Err("it needs GL 3.3 or GLES 3.0".into());
     }
-    let [down, up] = blur_text(es)?;
-    let glass = glass_text(es)?;
+    let texts = texts(es);
     // SAFETY: the caller's context is current.
     unsafe {
-        let down = link(gl, &down)?;
-        let up = link(gl, &up).inspect_err(|_| gl.delete_program(down))?;
-        let glass_p = link(gl, &glass).inspect_err(|_| {
+        let down = link(gl, &texts.blur_down)?;
+        let up = link(gl, &texts.blur_up).inspect_err(|_| gl.delete_program(down))?;
+        let glass_p = link(gl, &texts.glass).inspect_err(|_| {
             gl.delete_program(down);
             gl.delete_program(up);
         })?;
@@ -1032,8 +826,8 @@ pub(crate) unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Progr
         let p = gl.create_program()?;
         let mut shaders = Vec::new();
         for (kind, source) in [
-            (glow::VERTEX_SHADER, &text.vertex),
-            (glow::FRAGMENT_SHADER, &text.fragment),
+            (glow::VERTEX_SHADER, text.vertex),
+            (glow::FRAGMENT_SHADER, text.fragment),
         ] {
             // glow's handles have no Drop: every way out frees what this
             // made, as `link_all` does one level up.
@@ -1073,16 +867,17 @@ pub(crate) unsafe fn link(gl: &glow::Context, text: &Text) -> Result<glow::Progr
         }
         // ES 3.00 and GLSL 3.30 have no `binding` layout: blocks and
         // samplers are bound here. The names are the ones naga wrote into
-        // this program's text (`every_bound_block_is_in_its_programs_text`),
+        // this program's text (gl_text.rs's
+        // `every_bound_block_and_sampler_is_in_its_programs_text`),
         // so one the driver does not know is a block it dropped as unread,
         // whose binding nothing reads.
-        for (name, slot) in &text.blocks {
+        for (name, slot) in text.blocks {
             if let Some(i) = gl.get_uniform_block_index(p, name) {
                 gl.uniform_block_binding(p, i, *slot);
             }
         }
         gl.use_program(Some(p));
-        for (name, unit) in &text.samplers {
+        for (name, unit) in text.samplers {
             if let Some(at) = gl.get_uniform_location(p, name) {
                 gl.uniform_1_i32(Some(&at), *unit as i32);
             }
@@ -1207,70 +1002,5 @@ mod tests {
             level_sizes([10, 3], 3),
             vec![[10, 3], [5, 1], [2, 1], [1, 1]]
         );
-    }
-
-    #[test]
-    fn every_bound_block_is_in_its_programs_text() {
-        for es in [false, true] {
-            let [down, up] = blur_text(es).expect("the blur's GLSL");
-            for text in [down, up, glass_text(es).expect("the glass's GLSL")] {
-                assert!(!text.blocks.is_empty(), "es {es}: no uniform blocks");
-                for (name, _) in &text.blocks {
-                    assert!(
-                        text.vertex.contains(name.as_str())
-                            || text.fragment.contains(name.as_str()),
-                        "es {es}: block {name} is in neither shader's text"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn the_glass_counts_rows_from_the_top() {
-        let es = "#version 300 es\n\nprecision highp float;\nprecision highp int;\n\nstruct V { vec4 position; };\nvoid main() {\n    V v = V(gl_FragCoord);\n}\n";
-        let out = from_top(es);
-        let declared = out
-            .find("uniform highp float ljos_target_height;")
-            .expect("declared");
-        assert!(declared > out.find("precision highp int;").expect("kept"));
-        assert!(declared < out.find("struct V").expect("kept"));
-        assert!(out.contains(
-            "V(vec4(gl_FragCoord.x, ljos_target_height - gl_FragCoord.y, gl_FragCoord.zw))"
-        ));
-    }
-
-    #[test]
-    fn the_shaders_translate_for_gles_and_desktop_gl() {
-        for es in [true, false] {
-            let [down, up] = blur_text(es).unwrap_or_else(|e| panic!("blur, es {es}: {e}"));
-            for t in [&down, &up] {
-                assert_eq!(t.blocks.len(), 1, "{:?}", t.blocks);
-                assert_eq!(t.blocks[0].1, 0);
-                assert_eq!(t.samplers.len(), 1, "{:?}", t.samplers);
-                assert!(t.fragment.contains(&t.blocks[0].0));
-                assert!(t.fragment.contains(&t.samplers[0].0));
-                assert_eq!(t.samplers[0].1, 0);
-            }
-            let g = glass_text(es).unwrap_or_else(|e| panic!("glass, es {es}: {e}"));
-            let mut slots: Vec<u32> = g.blocks.iter().map(|b| b.1).collect();
-            slots.sort_unstable();
-            assert_eq!(slots, vec![0, 1], "{:?}", g.blocks);
-            // The blurred picture on unit 0, the sharp one on unit 1, the
-            // wider gaussian on 2.
-            let mut units: Vec<u32> = g.samplers.iter().map(|s| s.1).collect();
-            units.sort_unstable();
-            assert_eq!(units, vec![0, 1, 2], "{:?}", g.samplers);
-            assert!(g.fragment.contains(TARGET_HEIGHT));
-            let head = if es {
-                "#version 300 es"
-            } else {
-                "#version 330"
-            };
-            assert!(g.vertex.starts_with(head) && g.fragment.starts_with(head));
-            // Drawn onto the window as B0 placed it: not flipped.
-            assert!(!g.vertex.contains("gl_Position.yz = vec2(-gl_Position.y"));
-            assert!(down.vertex.contains("gl_Position.yz = vec2(-gl_Position.y"));
-        }
     }
 }

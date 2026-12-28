@@ -148,6 +148,53 @@ fn a_shaken_build_without_a_dependency_its_qml_needs_stops_and_names_it() {
     .unwrap();
 }
 
+#[test]
+fn a_build_the_processor_draws_alone_stops_at_what_needs_a_gpu() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem {\n  Glow { }\n  ShaderEffect { }\n}\n",
+    );
+    write(dir.path(), "Glow.qml", "import QtQuick\nShaderEffect { }\n");
+    // Whether it shakes or not: the processor draws it no better.
+    for shake in [Shake::None, Shake::Types] {
+        let options = || Options::new().without_sources().with_shake(shake);
+        let Err(BuildError::NeedsGpu(gpu)) = built(options().without_gpu(), dir.path(), out.path())
+        else {
+            panic!("a build without a GPU painter took a ShaderEffect ({shake:?})");
+        };
+        assert_eq!(gpu.places().len(), 2);
+        let message = BuildError::NeedsGpu(gpu).to_string();
+        assert!(
+            message.starts_with("needs the GPU: Glow.qml:2:1: ShaderEffect (and 1 more place)\n"),
+            "{message}"
+        );
+        // One that may draw on a GPU builds.
+        built(options(), dir.path(), out.path()).unwrap();
+    }
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem {\n  Rectangle { }\n}\n",
+    );
+    // What nothing reaches is not drawn.
+    let without_gpu = || {
+        Options::new()
+            .without_sources()
+            .with_shake(Shake::Types)
+            .without_gpu()
+    };
+    built(without_gpu(), dir.path(), out.path()).unwrap();
+    // The processor draws a window that can be seen through, over black.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nWindow { color: \"transparent\" }\n",
+    );
+    built(without_gpu(), dir.path(), out.path()).unwrap();
+}
+
 /// A program's own type named as one of the runtime's that needs a
 /// dependency (`Ljos.Core`'s `Worker`): it is the program's, and needs
 /// none of it.

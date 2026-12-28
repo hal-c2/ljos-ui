@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit its QML reaches, and no JS engine when every file it carries is lowered, built for size and stripped; --dylib lays it out as a program and the shared runtime it loads (Linux), --target builds it for another machine, --report says what it weighs and where (and, without the JS engine, what it would weigh with it), --dry says what it would build"
+#MISE description="Build a directory of QML into one small program of its own (examples/packed-app): the QML compiled into a pack it carries, no parser, only the parts of the toolkit its QML reaches, and no JS engine when every file it carries is lowered, on Linux no wgpu unless its QML has 3D views, built for size and stripped; --dylib lays it out as a program and the shared runtime it loads (Linux), --target builds it for another machine, --report says what it weighs and where (and, without the JS engine, what it would weigh with it), --dry says what it would build"
 #USAGE arg "[dir]" help="The application's directory (default: the current one)"
 #USAGE flag "--root <name>" help="The root component, a file of the directory without .ljos or .qml (default: Main)"
 #USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
 #USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR); only this flag sets up zig, allows pkg-config to cross and checks the sysroot: a build CARGO_BUILD_TARGET sends to another machine brings its own linker and PKG_CONFIG_ALLOW_CROSS, as with bench:size --cli"
-#USAGE flag "--3d" help="With QtQuick3D's views (wgpu)"
+#USAGE flag "--3d" help="With QtQuick3D's views, which wgpu draws"
+#USAGE flag "--no-gpu" help="Leave out GL as well as wgpu: the processor alone draws the program (Linux), which needs less memory and draws large animated areas more slowly. QML that only a GPU draws (a ShaderEffect, a 3D view) is refused, its line named, and a window that can be seen through is warned of: it is drawn over black. Without it a program for Linux draws with GL, and where GL cannot be had with the processor (with wgpu when its QML has 3D views, when its users change it, or with --with wgpu)"
 #USAGE flag "--no-js" help="Leave out the JavaScript engine (QuickJS) whatever the QML needs: a file that needs it is refused when it loads, and the message names the `js` feature. Without --no-js or --js, a static program is built without it when every file it carries is lowered (each binding, handler and function runs on tier 0 or tier 1, and no file imports a script), and with it otherwise, the first place that needs it named"
 #USAGE flag "--js" help="Keep the JavaScript engine even when every file the program carries is lowered: for a program that will be given QML it does not carry yet (an update with a script)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
-#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml), the dependencies a value computed while the program runs may need (network, regex, markdown, worker, svg, jpeg, webp, gif, tiff) and opt-in modules the QML does not reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
+#USAGE flag "--with <parts>" help="What else to build in, comma-separated: the facade's optional parts (collation, woff, monospace, media, pdf, user-qml), wgpu to draw with it where GL cannot be had (Linux; about 2 MB), the dependencies a value computed while the program runs may need (network, regex, markdown, worker, svg, jpeg, webp, gif, tiff) and opt-in modules the QML does not reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, timeline, positioning); see examples/packed-app/Cargo.toml"
 #USAGE flag "--shake <mode>" help="How much of the toolkit the program keeps: types (the default) the parts that register the types its QML reaches, modules every type of each module it reaches, none everything; --inspector and user-qml keep everything whatever this says"
 #USAGE flag "--keep <pattern>" help="A file (pages/*.qml, img/*.png) or type (QtQuick.Canvas) to keep whatever reaches it, * standing for anything: what a computed address names; may be given again"
 #USAGE flag "--keep-style <style>" help="Carry every file of this style (Universal) besides the one the QML was compiled for (QT_QUICK_CONTROLS_STYLE), so the program started with it is not told its build left it out; may be given again"
@@ -38,7 +39,7 @@ dir=. root=Main title="" triple="" features=() out="" dry=false profile="" repor
 # auto: without the JS engine when every file the program carries is
 # lowered (the reach's `runs without the JS engine`); keep: --js; without:
 # --no-js.
-js=auto
+js=auto no_gpu=false
 shake=types keep=() keep_styles=() inspector=false list_styles=false list_files=false
 list_code=false list_parts=false docs=""
 locales=() subset_fonts=() update_for="" update_key="" sign=""
@@ -51,6 +52,7 @@ while [ $# -gt 0 ]; do
     --target) triple="${2:?--target needs a triple}"; shift ;;
     --target=*) triple="${1#*=}" ;;
     --3d) features+=(quick3d) ;;
+    --no-gpu) no_gpu=true ;;
     --inspector) features+=(inspector); inspector=true ;;
     --dylib) dylib=true ;;
     --no-js)
@@ -98,6 +100,12 @@ done
 # what that keeps.
 for part in ${features[@]+"${features[@]}"}; do
   [ "$part" != inspector ] || inspector=true
+  if [ "$no_gpu" = true ]; then
+    case "$part" in
+      quick3d) die "$(task_name): --no-gpu draws on the processor alone, and --3d needs the GPU: one or the other" ;;
+      gl | wgpu) die "$(task_name): --no-gpu draws on the processor alone, and --with $part needs the GPU: one or the other" ;;
+    esac
+  fi
 done
 case "$shake" in
   types | modules | none) ;;
@@ -114,11 +122,19 @@ name="$(basename "$dir")"
 [ -n "$title" ] || title="$root"
 # Cargo takes CARGO_BUILD_TARGET where no --target is given.
 built_for="${triple:-${CARGO_BUILD_TARGET:-}}"
+# Where the shell has a painter on EGL (ljos_shell's build.rs). Elsewhere it
+# draws with wgpu, whatever the program's features say.
+machine="${built_for:-$(uname -s)}"
+case "$machine" in
+  *-android* | *-apple-* | *-windows-* | Darwin | MINGW* | MSYS* | CYGWIN*) egl=false ;;
+  *) egl=true ;;
+esac
+[ "$no_gpu" = false ] || [ "$egl" = true ] ||
+  die "$(task_name): --no-gpu is for Linux: a program for $machine is always drawn with wgpu"
 if [ "$dylib" = true ]; then
   # Only Linux's layout exists so far: Android's APK, macOS's @rpath bundles
   # and Windows's DLL search are steps D9 and D10 of
   # docs/research/15-runtime-modules.md.
-  machine="${built_for:-$(uname -s)}"
   case "$machine" in
     *-android*)
       die "$(task_name): --dylib lays out a Linux set; Android's is step D10 of docs/research/15-runtime-modules.md, not $machine's" ;;
@@ -267,7 +283,10 @@ for locale in ${locales[@]+"${locales[@]}"}; do reach_args+=(--locale "$locale")
 for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset-font "$pattern"); done
 # Its lines: the modules reached, the dependencies of the runtime they
 # need (`needs network, regex`, `needs nothing`; every one for a build that
-# does not shake), the style the QML is compiled for (`style: Basic`, or
+# does not shake), the first place only a GPU draws where there is one
+# (`needs the GPU: Main.qml:4:5: ShaderEffect`), the first window written to
+# be seen through where there is one (`can be seen through: Main.qml:3:1:
+# Window`), the style the QML is compiled for (`style: Basic`, or
 # `carries every style`), for a build that shakes the style files it
 # carries, each part of the toolkit it links and what asked for it (`links
 # controls::DESIGN for Ljos.Design.Motion`; a large part linked for one
@@ -285,14 +304,16 @@ for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset
 # has colour glyphs)`). Read by what each begins with, as the style files'
 # line is not always there.
 reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot tell what $dir reaches"
-reaches="" needs="" style="" carries="" files="" computed=() code="" catalogues="" fonts="" js_line=""
+reaches="" needs="" style="" carries="" files="" computed=() code="" catalogues="" fonts="" js_line="" gpu_line="" see_through_line=""
 links=()
 while IFS= read -r line; do
   case "$line" in
     # A root that reaches nothing prints a bare `reaches`.
     "reaches") reaches="" ;;
     "reaches "*) reaches="${line#reaches }" ;;
-    # Before `needs `, which this begins with too.
+    # Before `needs `, which these begin with too.
+    "needs the GPU: "*) gpu_line="$line" ;;
+    "can be seen through: "*) see_through_line="$line" ;;
     "runs without the JS engine" | "needs the JS engine"*) js_line="$line" ;;
     "needs "*) needs="$line" ;;
     "style: "* | "carries every style") [ -n "$style" ] || style="$line" ;;
@@ -307,6 +328,16 @@ while IFS= read -r line; do
 done <<<"$reach_out"
 echo "reaches $reaches"
 [ -z "$needs" ] || echo "$needs"
+if [ -n "$gpu_line" ]; then
+  [ "$no_gpu" = false ] ||
+    die "$(task_name): $gpu_line"$'\n'"--no-gpu draws on the processor alone, which cannot draw it: build without --no-gpu, or leave it out of the QML"
+  echo "$gpu_line"
+fi
+# The processor draws such a window all the same, so the program is built.
+# GL draws it as it is written, and nothing need be said.
+if [ -n "$see_through_line" ] && [ "$no_gpu" = true ]; then
+  echo "WARNING: $see_through_line: --no-gpu draws on the processor alone, which draws the window over black"
+fi
 [ -z "$style" ] || echo "$style"
 if [ "$list_styles" = true ] && [ -n "$carries" ]; then echo "$carries"; fi
 # The parts linked are counted, and listed when asked. A large one linked
@@ -435,6 +466,42 @@ for feature in ${features[@]+"${features[@]}"}; do
   case " ${unique[*]-} " in *" $feature "*) ;; *) unique+=("$feature") ;; esac
 done
 features=(${unique[@]+"${unique[@]}"})
+# What draws the program. On Linux GL does, and what draws where GL cannot
+# be had is the processor, as wgpu is about 2 MB of the program for a
+# machine without a working GL alone: it is built in where 3D views need it
+# anyway, and where QML the build has not seen may (a program its users
+# change, or one the inspector looks at).
+quick3d=false wgpu=false
+case " ${features[*]-} " in *" quick3d "*) quick3d=true ;; esac
+case " ${features[*]-} " in *" wgpu "*) wgpu=true ;; esac
+if [ "$no_gpu" = true ]; then
+  # Reached without a View3D: the module's crate still draws with wgpu.
+  [ "$quick3d" = false ] ||
+    die "$(task_name): the QML reaches QtQuick3D, which wgpu draws, and --no-gpu draws on the processor alone: one or the other"
+  echo "draws on the processor alone (--no-gpu)"
+elif [ "$egl" = false ]; then
+  echo "draws with wgpu, as every program for $machine does"
+elif [ "$quick3d" = true ]; then
+  echo "draws with GL, and with wgpu, which 3D views need"
+elif [ "$wgpu" = true ]; then
+  echo "draws with GL, and with wgpu where GL cannot be had (--with wgpu)"
+elif [ "$inspector" = true ] || [ "$user_qml" = true ]; then
+  wgpu=true
+  features+=(wgpu)
+  echo "draws with GL, and with wgpu where GL cannot be had: a program its users change, or one the inspector looks at, may be given QML that needs the GPU"
+else
+  echo "draws with GL, and on the processor where GL cannot be had (--with wgpu draws with wgpu there)"
+fi
+# packed-app's default features are `js` and `gl`: a program without either
+# leaves its defaults out, and names the one it keeps.
+defaults=true
+if [ "$js" = without ] || [ "$no_gpu" = true ]; then
+  defaults=false
+  [ "$js" = without ] || features+=(js)
+  if [ "$no_gpu" = false ] && [ "$egl" = true ]; then
+    case " ${features[*]-} " in *" gl "*) ;; *) features+=(gl) ;; esac
+  fi
+fi
 kept="$(printf '%s\n' ${keep[@]+"${keep[@]}"})"
 kept_styles="$(printf '%s\n' ${keep_styles[@]+"${keep_styles[@]}"})"
 kept_locales="$(printf '%s\n' ${locales[@]+"${locales[@]}"})"
@@ -526,12 +593,12 @@ if [ "$report" = true ]; then
   keep_symbols="CARGO_PROFILE_$(printf '%s' "${profile//-/_}" | tr '[:lower:]' '[:upper:]')_STRIP"
 fi
 
-# packed-app's one default feature is `js`; the program's other parts are
-# named, so leaving the defaults out leaves out only the engine. A report of
-# a program built without it also weighs the program with it, built from
-# the same arguments, so that what leaving it out saves is seen.
+# A report of a program built without the JS engine also weighs the program
+# with it, drawn by the same painters, so that what leaving it out saves is
+# seen.
 with_js_args=("${args[@]}")
-[ "$js" != without ] || args+=(--no-default-features)
+[ "$no_gpu" = false ] || with_js_args+=(--no-default-features --features js)
+[ "$defaults" = true ] || args+=(--no-default-features)
 weigh_js=false
 if [ "$js" = without ] && [ "$report" = true ] && [ "$dylib" = false ]; then weigh_js=true; fi
 

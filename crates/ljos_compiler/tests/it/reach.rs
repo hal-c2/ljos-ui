@@ -23,9 +23,10 @@ fn analyse(files: &[(&str, &str)]) -> (Analysis, Vec<ljos_compiler::FileResult>)
 }
 
 fn analyse_results(dir: &Path, results: &[ljos_compiler::FileResult]) -> Analysis {
-    let sources: Vec<String> = results
+    // The compiler's own (a shader file's type) has none.
+    let sources: Vec<Option<String>> = results
         .iter()
-        .map(|result| std::fs::read_to_string(dir.join(result.name())).expect("its source"))
+        .map(|result| std::fs::read_to_string(dir.join(result.name())).ok())
         .collect();
     let files: Vec<ReachFile<'_>> = results
         .iter()
@@ -38,7 +39,7 @@ fn analyse_results(dir: &Path, results: &[ljos_compiler::FileResult]) -> Analysi
             ReachFile {
                 key: &result.key,
                 compiled: &compiled.file,
-                source: Some(source),
+                source: source.as_deref(),
             }
         })
         .collect();
@@ -605,6 +606,252 @@ fn a_type_needs_by_its_module_and_its_name() {
         reach::type_needs(&reach).into_iter().collect::<Vec<_>>(),
         [Need::Worker]
     );
+}
+
+/// The places only a GPU draws, as a build's report names them.
+fn gpu(analysis: &Analysis) -> Vec<String> {
+    analysis.reach.gpu.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn a_shader_effect_and_a_3d_view_need_the_gpu_where_they_are_made() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport QtQuick3D\n\nItem {\n    ShaderEffect { }\n    \
+             Glow { }\n    View3D { }\n}\n",
+        ),
+        ("Glow.qml", "import QtQuick\n\nShaderEffect { }\n"),
+        ("Old.qml", "import QtQuick\n\nShaderEffect { }\n"),
+    ]);
+    assert_eq!(
+        gpu(&analysis),
+        [
+            "Glow.qml:3:1: ShaderEffect",
+            "Main.qml:5:5: ShaderEffect",
+            "Main.qml:7:5: View3D",
+        ]
+    );
+    // No dependency the program links by name.
+    assert!(needs(&analysis).is_empty(), "{:?}", needs(&analysis));
+}
+
+#[test]
+fn ljos_dialect_needs_the_gpu_through_its_own_modules() {
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "import Ljos.Scene3D\n\nItem {\n    ShaderItem { }\n    View3D { }\n}\n",
+    )]);
+    assert_eq!(
+        gpu(&analysis),
+        ["Main.ljos:4:5: ShaderItem", "Main.ljos:5:5: View3D"],
+        "{:?}",
+        analysis.reach.modules
+    );
+}
+
+#[test]
+fn a_shader_file_needs_the_gpu_where_it_is_placed_and_not_where_it_is_imported() {
+    let files = |body: &str| {
+        analyse(&[
+            (
+                "Main.ljos",
+                &format!("import Ljos.Ui\nimport \"fx/tint.frag\" as Tint\n\nItem {{\n{body}}}\n"),
+            ),
+            (
+                "fx/tint.frag",
+                "#version 440\nlayout(location = 0) out vec4 color;\n\
+                 void main() { color = vec4(1.0); }\n",
+            ),
+        ])
+        .0
+    };
+    let placed = files("    Tint { }\n    Item { Tint { } }\n");
+    assert_eq!(
+        gpu(&placed),
+        ["Main.ljos:5:5: tint.frag", "Main.ljos:6:12: tint.frag"]
+    );
+    let imported = files("    property Tint glow: null\n");
+    assert!(gpu(&imported).is_empty(), "{:?}", gpu(&imported));
+}
+
+#[test]
+fn a_type_made_by_its_module_and_name_needs_the_gpu() {
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\n\nItem {\n    \
+         Component.onCompleted: Qt.createComponent(\"QtQuick\", \"ShaderEffect\")\n}\n",
+    )]);
+    let places = gpu(&analysis);
+    assert_eq!(places.len(), 1, "{places:?}");
+    assert!(
+        places[0].starts_with("Main.qml:4:") && places[0].ends_with(": ShaderEffect"),
+        "{places:?}"
+    );
+}
+
+/// A script's own `Qt.createComponent`, whichever kind of script it is and
+/// whoever imports it. Its line is the file's, though the compiler has
+/// rewritten what is above it.
+#[test]
+fn a_type_a_script_makes_by_its_module_and_name_needs_the_gpu() {
+    let make = "Qt.createComponent(\"QtQuick\", \"ShaderEffect\")";
+    let importer = |import: &str, call: &str| {
+        format!("import QtQuick\n{import}\n\nItem {{\n    Component.onCompleted: {call}\n}}\n")
+    };
+    let classic = format!("// the glow\nfunction glow() {{\n    return {make}\n}}\n");
+    let module = format!("export function glow() {{\n    return {make}\n}}\n");
+    let matched = format!(
+        "export function kind(x: number): string {{\n    return match (x) {{\n        \
+         when 1: \"one\";\n        default: \"many\";\n    }}\n}}\n\n\
+         export function glow(): unknown {{\n    return {make}\n}}\n"
+    );
+    for (name, text, line) in [
+        ("glow.js", classic.clone(), 3),
+        ("glow.mjs", module.clone(), 2),
+        ("glow.ts", module.clone(), 2),
+        ("glow.lts", matched, 9),
+    ] {
+        let main = importer(&format!("import \"{name}\" as Glow"), "Glow.glow()");
+        let (analysis, _) = analyse(&[("Main.qml", &main), (name, &text)]);
+        assert_eq!(
+            gpu(&analysis),
+            [format!("{name}:{line}: ShaderEffect")],
+            "{text}"
+        );
+        assert!(
+            natives(&analysis, "QtQuick").contains("ShaderEffect"),
+            "a shaken build links what the script makes: {:?}",
+            analysis.reach.modules
+        );
+    }
+    // A script only another script imports.
+    let main = importer("import \"outer.js\" as Outer", "Outer.glow()");
+    let (analysis, _) = analyse(&[
+        ("Main.qml", &main),
+        (
+            "outer.js",
+            ".import \"glow.js\" as Glow\nfunction glow() { return Glow.glow() }\n",
+        ),
+        ("glow.js", &classic),
+    ]);
+    assert_eq!(gpu(&analysis), ["glow.js:3: ShaderEffect"]);
+    // What it only names, or makes of what the processor draws.
+    let main = importer("import \"glow.js\" as Glow", "Glow.glow()");
+    let (analysis, _) = analyse(&[
+        ("Main.qml", &main),
+        (
+            "glow.js",
+            "function glow() {\n    say(\"QtQuick\", \"ShaderEffect\")\n    \
+             return Qt.createComponent(\"QtQuick\", \"Text\")\n}\n",
+        ),
+    ]);
+    assert!(gpu(&analysis).is_empty(), "{:?}", gpu(&analysis));
+}
+
+/// A file an author wrote, where the compiler puts a shader's type.
+#[test]
+fn a_component_named_as_a_shaders_type_is_the_authors() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\n\nItem {\n    Loader { source: \"glow.frag/Shader.qml\" }\n}\n",
+        ),
+        (
+            "glow.frag/Shader.qml",
+            "import QtQuick\n\nItem {\n    ShaderEffect { }\n}\n",
+        ),
+    ]);
+    assert_eq!(gpu(&analysis), ["glow.frag/Shader.qml:4:5: ShaderEffect"]);
+}
+
+/// The windows whose colour lets what is behind them through.
+fn see_through(analysis: &Analysis) -> Vec<String> {
+    let windows = &analysis.reach.see_through;
+    windows.iter().map(ToString::to_string).collect()
+}
+
+#[test]
+fn a_window_is_seen_through_where_its_colour_is_written_so() {
+    let window = |colour: &str| {
+        let main = format!(
+            "import QtQuick\n\nWindow {{\n    id: root\n    property bool glass\n    \
+             property color theme\n    color: {colour}\n    \
+             Rectangle {{ color: \"transparent\" }}\n}}\n"
+        );
+        see_through(&analyse(&[("Main.qml", &main)]).0)
+    };
+    for colour in [
+        "\"transparent\"",
+        "\"#80ffffff\"",
+        "Qt.rgba(0, 0, 0, 0.5)",
+        "Qt.alpha(theme, 0.5)",
+        "glass ? \"transparent\" : \"white\"",
+    ] {
+        assert_eq!(window(colour), ["Main.qml:3:1: Window"], "{colour}");
+    }
+    for colour in ["\"white\"", "\"#ff102030\"", "Qt.rgba(0, 0, 0, 1)", "theme"] {
+        assert!(window(colour).is_empty(), "{colour}: {:?}", window(colour));
+    }
+}
+
+#[test]
+fn a_window_is_seen_through_by_any_of_its_names() {
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport QtQuick.Controls\n\nApplicationWindow {\n    \
+             color: \"transparent\"\n    Glass { }\n    Dim { color: \"#80000000\" }\n    \
+             Window {\n        id: late\n    }\n    Item {\n        states: State {\n            \
+             PropertyChanges { target: late; color: \"transparent\" }\n        }\n    }\n}\n",
+        ),
+        (
+            "Glass.qml",
+            "import QtQuick\n\nWindow { color: \"transparent\" }\n",
+        ),
+        ("Dim.qml", "import QtQuick\n\nWindow { }\n"),
+        (
+            "Old.qml",
+            "import QtQuick\n\nWindow { color: \"transparent\" }\n",
+        ),
+    ]);
+    assert_eq!(
+        see_through(&analysis),
+        [
+            "Glass.qml:3:1: Window",
+            "Main.qml:4:1: ApplicationWindow",
+            "Main.qml:7:5: Dim",
+            "Main.qml:8:5: Window",
+        ]
+    );
+    assert!(gpu(&analysis).is_empty(), "{:?}", gpu(&analysis));
+    // In Ljós's dialect too.
+    let (analysis, _) = analyse(&[(
+        "Main.ljos",
+        "import Ljos.Ui\n\nWindow {\n    color: rgba(0, 0, 0, 0.5)\n}\n",
+    )]);
+    assert_eq!(see_through(&analysis), ["Main.ljos:3:1: Window"]);
+}
+
+#[test]
+fn a_type_the_processor_draws_needs_no_gpu() {
+    // A test of a type (`is`) and a property's type make nothing.
+    let (analysis, _) = analyse(&[(
+        "Main.qml",
+        "import QtQuick\nimport QtQuick.Effects\n\nItem {\n    \
+         property ShaderEffect glow\n    \
+         MultiEffect { blurEnabled: true }\n    Canvas { }\n}\n",
+    )]);
+    assert!(gpu(&analysis).is_empty(), "{:?}", gpu(&analysis));
+    let json = analysis.reach.to_json().unwrap();
+    assert!(!json.contains("\"gpu\""), "{json}");
+}
+
+#[test]
+fn what_needs_the_gpu_is_read_back_from_the_reach() {
+    let (analysis, _) = analyse(&[("Main.qml", "import QtQuick\n\nShaderEffect { }\n")]);
+    let json = analysis.reach.to_json().unwrap();
+    assert_eq!(reach::Reach::from_json(&json).unwrap(), analysis.reach);
 }
 
 #[test]

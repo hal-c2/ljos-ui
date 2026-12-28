@@ -152,6 +152,7 @@
 mod assets;
 mod catalogs;
 mod fonts;
+mod gpu;
 mod js_engine;
 mod shake;
 mod styles;
@@ -168,6 +169,7 @@ use ljos_front::project::ControlsStyle;
 
 pub use self::catalogs::Catalogues;
 pub use self::fonts::Fonts;
+pub use self::gpu::{Gpu, SeeThrough};
 pub use self::js_engine::JsEngine;
 pub use self::shake::{Crate, Link, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
@@ -255,6 +257,13 @@ pub enum BuildError {
         needs.join(",")
     )]
     Needs { needs: Vec<String> },
+    /// The QML reaches what only a GPU draws, and the program is built to
+    /// be drawn by the processor alone ([`Options::without_gpu`]): it
+    /// would run, and leave each of these places empty.
+    #[error(
+        "{0}\nthe program is built without `gl` and `wgpu`, so the processor alone draws it, which cannot draw that: build with one of those features of `ljos` (`gl` on Linux), or leave it out"
+    )]
+    NeedsGpu(Gpu),
     /// An update reaches what the program it is for was built without
     /// ([`Options::write_update`]): the program would refuse it.
     #[error(transparent)]
@@ -430,6 +439,9 @@ pub struct Options {
     /// built without it refuses an update that needs it
     /// ([`without_js`](Self::without_js)).
     js: bool,
+    /// Whether the program can draw on a GPU
+    /// ([`without_gpu`](Self::without_gpu)).
+    gpu: bool,
     /// Whether an update this builds names the JS engine among what it
     /// needs, when a file of it needs the engine: not for a program whose
     /// kept set does not record it ([`Installed::records_js`]), which would
@@ -600,6 +612,7 @@ impl Default for Options {
             crates: Vec::new(),
             linked: None,
             js: true,
+            gpu: true,
             update_names_js: true,
             strip_docs: None,
             locales: None,
@@ -756,6 +769,22 @@ impl Options {
     #[must_use]
     pub fn without_js(mut self) -> Self {
         self.js = false;
+        self
+    }
+
+    /// The program is built without a painter for a GPU (`ljos`'s `gl`
+    /// and `wgpu` features off, on a platform where that leaves the
+    /// processor alone): QML that reaches a `ShaderEffect` or a 3D view is
+    /// refused, its line named ([`BuildError::NeedsGpu`]), whether the
+    /// build shakes or not. A window written to be seen through is drawn
+    /// over black, and Cargo warns of its line. As with [`linking`](Self::linking), the build
+    /// script says it of the program.
+    ///
+    /// DECISION: an update of such a program is not refused for one. The
+    /// program draws the rest of it, and its log says what was left out.
+    #[must_use]
+    pub fn without_gpu(mut self) -> Self {
+        self.gpu = false;
         self
     }
 
@@ -1564,6 +1593,17 @@ impl Options {
         out: &Path,
     ) -> Result<(MapSource, DeadCode), BuildError> {
         let reach = self.reach(source, dirs, oracle);
+        let gpu = Gpu::of(&reach);
+        if !self.gpu && !gpu.places().is_empty() {
+            return Err(BuildError::NeedsGpu(gpu));
+        }
+        if !self.gpu
+            && let Some(windows) = SeeThrough::of(&reach)
+        {
+            println!(
+                "cargo:warning={windows}, which this build has no GPU painter for: the processor draws it over black"
+            );
+        }
         let shake = self.shake();
         let (pack, dead) = if shake == Shake::None {
             // Not an error: a small build that does not shake may leave them
@@ -2244,6 +2284,8 @@ fn merge(into: &mut Reach, from: Reach) {
     into.assets.extend(from.assets);
     into.named.extend(from.named);
     into.needs.extend(from.needs);
+    into.gpu.extend(from.gpu);
+    into.see_through.extend(from.see_through);
     for (context, texts) in from.strings {
         into.strings.entry(context).or_default().extend(texts);
     }

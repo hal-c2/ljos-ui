@@ -402,7 +402,7 @@ struct Desktop<M> {
     /// The graphics instances made while the application starts, until
     /// the first window takes one.
     starting: Option<Starting>,
-    /// What draws the windows: GL, unless `LJOS_PAINTER` says wgpu.
+    /// What draws the windows ([`surface::Chosen::from_env`]).
     painter_choice: surface::Choice,
     /// The shell chose the processor ([`surface::Chosen::automatic`]).
     painter_automatic: bool,
@@ -1004,9 +1004,10 @@ impl<M: Send + 'static> Desktop<M> {
             self.painter_choice,
         );
         let painter = match (attached, slot.painter.as_ref()) {
-            (Ok(why), Some(painter)) => {
-                if let Some(why) = why {
-                    log_gl_refused(engine, &why);
+            (Ok(refused), Some(painter)) => {
+                if let Some(refused) = refused {
+                    log_gl_refused(engine, painter, &refused.why);
+                    self.painter_choice = surface::Built::HERE.after(&refused, self.painter_choice);
                 }
                 painter
             }
@@ -1116,10 +1117,15 @@ impl<M: Send + 'static> Desktop<M> {
                 &mut self.gpu,
                 display,
                 &window,
-                surface::Choice::Gl,
+                self.painter_choice,
             ) {
-                Ok(Some(why)) => log_gl_refused(&engine, &why),
-                Ok(None) => {}
+                Ok(refused) => {
+                    if let (Some(refused), Some(painter)) = (refused, &slot.painter) {
+                        log_gl_refused(&engine, painter, &refused.why);
+                        self.painter_choice =
+                            surface::Built::HERE.after(&refused, self.painter_choice);
+                    }
+                }
                 Err(e) => {
                     engine.log(
                         LogLevel::Warning,
@@ -1502,6 +1508,8 @@ impl<M: Send + 'static> Desktop<M> {
         };
         #[cfg(feature = "mcp")]
         let mut meter: Option<Meter> = None;
+        // A program built without a GPU's painter has no other.
+        #[cfg_attr(not(any(gl_painter, wgpu_painter)), allow(irrefutable_let_patterns))]
         let shown = if let Painter::Cpu(painter) = painter {
             // egui's pictures are never drawn: the scene is.
             slot.pending.clear();
@@ -2541,6 +2549,7 @@ pub(crate) fn run<M: Send + 'static>(
     let chosen = surface::Chosen::from_env(
         std::env::var("LJOS_PAINTER").ok().as_deref(),
         config.drawn_on_processor,
+        surface::Built::HERE,
         || opaque && only_software(&host.display_handle()),
     );
     let starting = Starting::start(host.display_handle(), chosen);
@@ -2585,6 +2594,9 @@ pub(crate) fn run<M: Send + 'static>(
                     CATEGORY,
                     "drawn on the processor: EGL would draw in software",
                 );
+            }
+            if let Some(said) = chosen.not_built_said() {
+                app.engine().log(LogLevel::Warning, CATEGORY, said);
             }
             crate::color_space::settle(
                 &mut config,
@@ -2723,12 +2735,17 @@ fn say_not_shown(engine: &Engine, why: &dyn std::fmt::Display) {
     );
 }
 
-/// Says that a window GL was asked for is drawn with wgpu, and why.
-fn log_gl_refused(engine: &Engine, why: &str) {
+/// Says what draws a window GL was asked for, and why GL does not.
+fn log_gl_refused(engine: &Engine, painter: &Painter, why: &str) {
+    let draws = if painter.draws_scene() {
+        "on the processor"
+    } else {
+        "with wgpu"
+    };
     engine.log(
         LogLevel::Warning,
         CATEGORY,
-        format!("drawing with wgpu: GL could not be had ({why})"),
+        format!("drawing {draws}: GL could not be had ({why})"),
     );
 }
 

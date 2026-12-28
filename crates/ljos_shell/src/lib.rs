@@ -1,6 +1,7 @@
 //! The desktop shell: its own loop on `ljos_host` with egui-winit, and
 //! egui's GL painter on EGL, egui-wgpu where that cannot be had, or the
-//! processor (ARCHITECTURE.md §7.3), one [`Engine`] with QtQuick
+//! processor (ARCHITECTURE.md §7.3; the features `gl` and `wgpu` say which
+//! a program has beside the processor), one [`Engine`] with QtQuick
 //! registered, a platform window for the root and one for every QML
 //! `Window` that is shown, and the UI inbox through which other threads
 //! talk to the Engine (§7.2 step 1; principle: threads talk to the Engine
@@ -65,6 +66,7 @@ mod appkit_menu;
 #[cfg(target_os = "macos")]
 mod appkit_toolbar;
 mod back_told;
+#[cfg(wgpu_painter)]
 mod backdrop_wgpu;
 mod badge;
 mod color_space;
@@ -87,8 +89,12 @@ mod gl_mesh;
 mod gl_scene3d;
 #[cfg(gl_painter)]
 mod gl_shader;
+#[cfg(gl_painter)]
+mod gl_text;
 mod instance;
-// The Android shell's; built everywhere so that its tests run on any host.
+// The Android shell's; built wherever wgpu is, so that its tests run on any
+// host.
+#[cfg(wgpu_painter)]
 #[cfg_attr(not(all(feature = "android", target_os = "android")), allow(dead_code))]
 mod gpu_flags;
 mod headless;
@@ -187,7 +193,8 @@ pub struct ShellConfig {
     /// driver: the reference renderer draws what changed. A `ShaderEffect`'s
     /// own program and what egui draws (the inspector) are left out, and
     /// the log says so once. False draws with GL, or wgpu where there is
-    /// no GL; where EGL would offer only a software rasteriser and the
+    /// no GL, or on the processor in a program built without wgpu (the
+    /// features `gl` and `wgpu`); where EGL would offer only a software rasteriser and the
     /// background is opaque, the shell draws on the processor itself, and
     /// goes to GL as soon as a window shows what it leaves out. The
     /// environment's `LJOS_PAINTER` (`cpu`, `gl` or `wgpu`) overrides it.

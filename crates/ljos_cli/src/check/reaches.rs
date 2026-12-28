@@ -5,7 +5,15 @@
 //! reaches imports is not built in. Then the dependencies of the runtime
 //! it needs (§5, S5), as `needs network, regex` or `needs nothing`: the
 //! bundle turns on `ljos`'s features of those names, and a build that
-//! does not shake needs every one. For a build that shakes, each picture
+//! does not shake needs every one. Where a file reached makes what only a
+//! GPU draws (a ShaderEffect, a 3D view), `needs the GPU: Main.qml:4:5:
+//! ShaderEffect`, the first place and how many more: the processor alone
+//! cannot draw it (`mise run bundle --no-gpu` refuses it). Where one makes
+//! a window whose colour is written to be seen through, `can be seen
+//! through: Main.qml:3:1: Window`, as the first line does: the processor
+//! draws it over black.
+//!
+//! For a build that shakes, each picture
 //! whose address is computed with no extension written out, which keeps
 //! every picture reader (S5b): `computed: Main.qml:4:11 may show a picture
 //! of any format, so the build reads every one (write its extension out to
@@ -54,7 +62,9 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context as _, bail};
 use ljos::build::reach::DynamicKind;
-use ljos::build::{Carried, CarriedFiles, EngineOracle, JsEngine, Need, Options, Shake};
+use ljos::build::{
+    Carried, CarriedFiles, EngineOracle, Gpu, JsEngine, Need, Options, SeeThrough, Shake,
+};
 use ljos_engine::ComponentSource as _;
 use ljos_ir::ImportSource;
 
@@ -125,6 +135,13 @@ pub fn run(check: &Check) -> anyhow::Result<()> {
         outln!("needs nothing");
     } else {
         outln!("needs {}", needs.join(", "));
+    }
+    let gpu = Gpu::of(&reach);
+    if !gpu.places().is_empty() {
+        outln!("{gpu}");
+    }
+    if let Some(windows) = SeeThrough::of(&reach) {
+        outln!("{windows}");
     }
     // Each place that made the build read every picture format, so the
     // author can write the one it shows out.

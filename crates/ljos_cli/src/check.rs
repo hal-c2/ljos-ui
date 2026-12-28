@@ -131,7 +131,9 @@ pub struct Check {
     project: Option<PathBuf>,
     /// Instead of checking: print the modules a build of the one
     /// directory reaches from its root (`reaches QtQuick,
-    /// QtQuick.Controls`), what `mise run bundle` builds in.
+    /// QtQuick.Controls`), what `mise run bundle` builds in. Where it
+    /// makes what only a GPU draws, a line names the first place (`needs
+    /// the GPU: Main.ljos:4:5: View3D`): the processor alone can't draw it.
     #[arg(long, conflicts_with_all = ["tree", "stats", "port", "tsc"])]
     reaches: bool,
     /// With `--reaches`: the root component, a file of the directory
