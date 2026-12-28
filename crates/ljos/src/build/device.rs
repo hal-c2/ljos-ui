@@ -130,9 +130,9 @@ impl Device {
     /// The package may be in one of `dirs`, as firmware kept beside the
     /// application's files is. Give such a package a target directory that
     /// is not in it: cargo can watch a directory only with all that is
-    /// below, so where a build's output is, the files there now are watched
-    /// each by itself, and one added beside them is noticed with the next
-    /// change of another.
+    /// below, so where a build's output or a `.git` is, the files there now
+    /// are watched each by itself, and one added beside them is noticed with
+    /// the next change of another.
     ///
     /// # Errors
     /// As [`compile`](Self::compile), or a file cannot be written.
@@ -431,7 +431,7 @@ fn is_font(path: &Path) -> bool {
     path.to_str().is_some_and(reach::is_font_file)
 }
 
-/// Adds `dir` to `paths`, or, where there is a build's output below it, each
+/// Adds `dir` to `paths`, or, where there is an [output](is_output) below it, each
 /// file and directory of it that is none: cargo looks through the whole of a
 /// directory it is told of, and one with a target directory in it would
 /// never be unchanged.
@@ -443,7 +443,7 @@ fn watched(dir: &Path, paths: &mut Vec<PathBuf>) {
     }
 }
 
-/// What of `dir` no build writes, or none where that is all of it.
+/// What of `dir` is no [output](is_output), or none where that is all of it.
 fn parts_beside_output(dir: &Path) -> Option<Vec<PathBuf>> {
     // One that cannot be read is the compile's to refuse.
     let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
@@ -471,12 +471,15 @@ fn parts_beside_output(dir: &Path) -> Option<Vec<PathBuf>> {
     (!whole).then_some(parts)
 }
 
-/// Whether the directory `path`, whose name is `name`, is a build's output:
-/// one the compile's walk skips by its name, or a target directory of
-/// another name, which cargo tags. What a tool keeps under a name with a dot
-/// changes seldom, and is no reason to miss a file added beside it.
+/// Whether the directory `path`, whose name is `name`, is written while the
+/// application is not: a build's output, which is one the compile's walk
+/// skips by its name or a target directory of another name, which cargo
+/// tags, or git's own, whose index every `git add` writes. What another tool
+/// keeps under a name with a dot changes seldom, and is no reason to miss a
+/// file added beside it.
 fn is_output(path: &Path, name: &str) -> bool {
-    (ljos_compiler::skipped_dir(name) && !name.starts_with('.'))
+    name == ".git"
+        || (ljos_compiler::skipped_dir(name) && !name.starts_with('.'))
         || path.join("CACHEDIR.TAG").is_file()
 }
 
@@ -542,12 +545,25 @@ mod tests {
     #[test]
     fn a_directory_with_firmware_in_it_is_watched_whole() {
         let (_dir, app) = directory();
-        for name in ["Main.ljos", ".git/index", "device/Cargo.toml"] {
+        for name in ["Main.ljos", ".idea/app.iml", "device/Cargo.toml"] {
             write(&app, name);
         }
         assert_eq!(
             watched(&app.join("device"), &app),
             ["device/Cargo.toml", ""]
+        );
+    }
+
+    /// `git add` writes the index, and changes nothing the build reads.
+    #[test]
+    fn a_repository_is_watched_without_what_git_keeps() {
+        let (_dir, app) = directory();
+        for name in ["Cargo.toml", "Main.ljos", ".git/index", "parts/Dial.ljos"] {
+            write(&app, name);
+        }
+        assert_eq!(
+            watched(&app, &app),
+            ["Cargo.toml", "Cargo.toml", "Main.ljos", "parts"]
         );
     }
 
