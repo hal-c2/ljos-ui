@@ -162,6 +162,8 @@ pub(crate) enum Method {
     Primitive(&'static str),
     Array(&'static str),
     Map(&'static str),
+    /// Of what lib's `IteratorObject` is: `names.values().map`.
+    Iterator(&'static str),
     /// `Math.max`, `Number.isFinite`, `console.log`, …
     Static(Global, &'static str),
     /// `then`, `catch` and `finally` of a promise.
@@ -1606,6 +1608,30 @@ impl Tuple {
         (!rest).then_some(self.elems.len())
     }
 
+    /// Its elements where it holds `count`, which it may, or that many and
+    /// maybe more: what an optional place and a rest stand for is there.
+    pub(crate) fn of_length(&self, count: usize, more: bool) -> Vec<Elem> {
+        let after = self.rest().map_or(0, |at| self.elems.len() - at - 1);
+        let (head, tail) = self.elems.split_at(self.elems.len() - after);
+        let there = |elem: &Elem| Elem {
+            ty: elem.ty,
+            place: Place::Required,
+        };
+        let head_count = count.saturating_sub(after);
+        let rest = head.last().filter(|elem| elem.place == Place::Rest);
+        let places = head.iter().filter(|elem| elem.place != Place::Rest);
+        let mut elems: Vec<Elem> = places.clone().take(head_count).map(there).collect();
+        if let Some(rest) = rest {
+            elems.resize(head_count, there(rest));
+        }
+        if more {
+            elems.extend(places.skip(head_count).copied());
+            elems.extend(rest.copied());
+        }
+        elems.extend(tail.iter().copied());
+        elems
+    }
+
     /// Where its rest element is, if it has one: the places before it are
     /// counted from the start, those after it from the end.
     fn rest(&self) -> Option<usize> {
@@ -2803,9 +2829,9 @@ impl Arena {
     /// The object type of the members of `ty` that a literal type may tell
     /// it by: all of an object type's, and of a string's, an array's, a
     /// tuple's, a symbol's and a library value's those that are no methods,
-    /// of a library value's only those among `names`, which the types beside
-    /// it have. tsc makes no `never` of a method beside a literal, nor of
-    /// what a function has.
+    /// of a library value's only its `[Symbol.toStringTag]` and those among
+    /// `names`, which the types beside it have. tsc makes no `never` of a
+    /// method beside a literal, nor of what a function has.
     fn told_by(&mut self, ty: Ty, names: &[Box<str>]) -> Option<Ty> {
         let field = |name: &str, ty: Ty, optional: bool| Field {
             name: name.into(),
@@ -2815,7 +2841,8 @@ impl Arena {
             symbol: false,
             numeric: false,
         };
-        let fields = match self.kind(ty) {
+        let tag = super::builtins::string_tag(self, ty);
+        let mut fields = match self.kind(ty) {
             Kind::Record(_) | Kind::Indexed(_) => return Some(ty),
             Kind::String | Kind::Color | Kind::Str(_) | Kind::Template(_) | Kind::Array { .. } => {
                 vec![field("length", Ty::NUMBER, false)]
@@ -2836,13 +2863,19 @@ impl Arena {
             Kind::Map { .. } | Kind::Promise(_) | Kind::Web(_) | Kind::Global(_) => names
                 .iter()
                 .filter_map(|name| {
-                    let value = super::builtins::library_member_value(self, ty, name)?;
+                    let value = super::builtins::library_member_value(self, ty, name)
+                        .or_else(|| super::builtins::web_beside(self, ty, name))?;
                     let method = matches!(self.kind(value), Kind::Function(_));
                     (!method).then(|| field(name, value, false))
                 })
                 .collect(),
+            Kind::Generator { .. } | Kind::Iterator { .. } => Vec::new(),
             _ => return None,
         };
+        fields.extend(tag.map(|tag| Field {
+            symbol: true,
+            ..field(super::expr::TO_STRING_TAG, tag, false)
+        }));
         Some(self.object(Indexed {
             fields: fields.into_boxed_slice(),
             ..Indexed::default()
@@ -4788,6 +4821,7 @@ impl Arena {
                 Method::Primitive(name)
                 | Method::Array(name)
                 | Method::Map(name)
+                | Method::Iterator(name)
                 | Method::Static(_, name)
                 | Method::Promise(name)
                 | Method::Web(_, name) => format!("{name}()"),

@@ -14,7 +14,7 @@ use ljos_syntax::{
     js::{ArrayExpressionElement, AssignmentOperator, Expression, LogicalOperator},
 };
 
-use super::expr::is_const;
+use super::expr::{is_const, written_in_place};
 use super::ty::{Field, Kind, Ty};
 use super::{Checker, Keep};
 use crate::members::members;
@@ -44,6 +44,25 @@ enum Holds {
 /// Whether `e` is `[]`, written in place.
 pub(super) fn is_empty_array(e: &Expression<'_>) -> bool {
     matches!(e.without_parentheses(), Expression::ArrayExpression(array) if array.elements.is_empty())
+}
+
+/// Whether `e` is a literal with an `[]` within it, or a choice of only such
+/// and `[]`: a value beside it may say what the `[]` is an array of.
+pub(super) fn is_open(e: &Expression<'_>) -> bool {
+    let within = |e: &Expression<'_>| written_in_place(e) == Some(true) || is_open(e);
+    match e.without_parentheses() {
+        Expression::ConditionalExpression(e) => within(&e.consequent) && within(&e.alternate),
+        Expression::ObjectExpression(object) => members(object).any(|member| {
+            // A method, a getter or a setter gives a function.
+            member.given.value().is_some_and(within)
+        }),
+        Expression::ArrayExpression(array) => array
+            .elements
+            .iter()
+            .filter_map(|element| element.as_expression())
+            .any(within),
+        _ => false,
+    }
 }
 
 /// Whether `e` may be a literal or function written in place, which what is
@@ -205,6 +224,19 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return self.expr(e, Some(Ty::NEVER));
         }
         self.own_literal = keep;
+        self.expr(e, want)
+    }
+
+    /// `e`, one of several values that are joined and `is_open`, `beside`
+    /// others of the type `other`, never where there are none: what stands
+    /// there in place of its `[]` says what that is an array of, and holds
+    /// it to nothing, as TypeScript takes its `never[]` in.
+    pub(super) fn beside(&mut self, e: &Expression<'a>, other: Ty, keep: Keep) -> Ty {
+        let want = (other != Ty::NEVER).then_some(other);
+        self.own_literal = match want {
+            Some(_) => Keep::Hint,
+            None => keep,
+        };
         self.expr(e, want)
     }
 

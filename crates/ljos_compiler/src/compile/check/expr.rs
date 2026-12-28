@@ -31,7 +31,7 @@ use oxc_ast_visit::Visit;
 use super::super::past_comments;
 use super::duplicates::Twice;
 use super::flow::{Key, Targets, Writes, called_at_once};
-use super::joined::{EMPTY, is_empty_array, is_typed_by_place};
+use super::joined::{EMPTY, is_empty_array, is_open, is_typed_by_place};
 use super::module::{Space, bases_first, is_value};
 use super::patterns::{Source, Taken};
 use super::shadow::{Between, Shadows};
@@ -601,6 +601,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             called_wanted,
             keep,
         } = std::mem::take(&mut self.next_fn);
+        let kept = self.keeps_returned == Some(params.span.start);
+        if kept {
+            self.keeps_returned = None;
+        }
         let want = want.and_then(|want| self.contextual_sig(want));
         let mut list = Vec::with_capacity(params.items.len());
         for (at, p) in params.items.iter().enumerate() {
@@ -719,13 +723,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 .is_none_or(|rest| rest.type_annotation.is_none());
         let declared = declared_written
             .or(contextual.filter(|_| (elaborated || !widen) && keep != Keep::Hint));
+        // What a function's own return type says holds what it returns.
+        let keep = match declared {
+            Some(_) if keep == Keep::Hint => Keep::No,
+            _ => keep,
+        };
         let soft = contextual.filter(|_| declared.is_none());
         let hint = hint.or(soft);
         // A literal returned where literals of its kind are wanted stays
         // that literal, as tsc infers `() => "a"` as `() => "a"` for
         // `() => "a" | "b"`, and for `` () => `k${string}` ``.
         let keeps_literal = |checker: &mut Self, given: Ty| {
-            contextual.is_some_and(|wanted| {
+            kept || contextual.is_some_and(|wanted| {
                 (checker.arena.has_template(wanted) || checker.arena.widen(wanted) != wanted)
                     && checker.takes(wanted, given)
             })
@@ -764,7 +773,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 let ty = checker.arena.open(param.ty);
                 let inner = match &p.initializer {
                     Some(initializer) if ty == Ty::ERROR => {
-                        let given = checker.default_value(initializer, ty, Some(ty));
+                        let given = checker.taken_apart(&p.pattern, initializer, |this| {
+                            this.default_value(initializer, ty, Some(ty))
+                        });
                         checker.arena.widen(given)
                     }
                     Some(initializer) => checker.held_default(initializer, ty, ty, &p.pattern),
@@ -2560,12 +2571,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Tuple(tuple) => builtins::array_member(&mut self.arena, tuple.array, name),
             Kind::Map { .. } => builtins::map_member(&mut self.arena, part, name),
             Kind::Promise(_) => web::promise_member(&mut self.arena, part, name),
-            // DECISION: what `next`, `return` and `throw` give is lib's
-            // `IteratorResult`, which is not typed here yet: let by.
-            Kind::Generator { .. } | Kind::Iterator { .. } => (builtins::GENERATOR_UNTYPED
-                .contains(&name)
-                || builtins::ITERATOR_UNTYPED.contains(&name))
-            .then_some(Ty::ERROR),
+            Kind::Generator { .. } | Kind::Iterator { .. } => {
+                builtins::iterator_member(&mut self.arena, part, name)
+            }
             Kind::Web(class) => web::member(&mut self.arena, part, class, name),
             Kind::Color => self
                 .color_member(name)
@@ -3594,8 +3602,33 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Kind::Method(
                 receiver,
                 Method::Array("reduce" | "reduceRight")
+                | Method::Iterator("reduce")
                 | Method::Web(Web::Uint8Array, "reduce" | "reduceRight"),
             ) => self.reduce(receiver, call),
+            Kind::Method(receiver, Method::Iterator(name @ ("map" | "flatMap"))) => {
+                self.iterator_map(receiver, name == "flatMap", call)
+            }
+            Kind::Method(receiver, Method::Iterator(name @ ("filter" | "find"))) => {
+                self.iterator_told(receiver, name, call)
+            }
+            Kind::Method(_, Method::Static(global @ (Global::Object | Global::Map), "groupBy")) => {
+                self.group_by(global == Global::Map, call, want)
+            }
+            // DECISION: what lib gives a callback of these as `any` is
+            // `unknown`, as a `catch` callback's reason is, or what the
+            // callback writes it is.
+            Kind::Method(_, Method::Static(Global::Json, "stringify")) => {
+                let value = any_params(call.arguments.get(1), 1).first().copied();
+                let sig = builtins::stringify(&mut self.arena, value.unwrap_or(Ty::UNKNOWN));
+                let f = self.arena.function(sig);
+                self.apply_call(f, call)
+            }
+            Kind::Method(_, Method::Primitive("replace" | "replaceAll")) => {
+                let args = any_params(call.arguments.get(1), 1);
+                let sig = builtins::text_replace(&mut self.arena, &args);
+                let f = self.arena.function(sig);
+                self.apply_call(f, call)
+            }
             Kind::Method(receiver, Method::Array("filter")) => self.filter(receiver, call),
             Kind::Method(_, Method::Static(Global::Array, "from")) => self.array_from(call),
             Kind::Method(_, Method::Static(Global::Array, "of")) => self.array_of(call),
@@ -3734,7 +3767,8 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         }
         let mut given_types = Vec::with_capacity(arguments.len());
         for (at, argument) in arguments.iter().enumerate() {
-            let want = self.sig_param(f, at).map(|(ty, _)| ty);
+            let param = self.sig_param(f, at);
+            let want = param.map(|(ty, _)| ty);
             let ty = match &read {
                 Some(types) => types[at],
                 None => self.placed(Some(argument.span()), |this| this.argument(argument, want)),
@@ -3754,20 +3788,44 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     Some(argument) => self.excess(argument, want, ty, &Said::Named(name.clone())),
                     None => false,
                 };
-                if !excess && !self.takes(want, ty) {
+                // Leaving an optional parameter out and giving `undefined` for
+                // it are one, and the library's signatures name only the
+                // type of what is given.
+                let optional = at < count && param.is_some_and(|(_, optional)| optional);
+                if !excess && !self.takes(want, ty) && !(optional && self.takes_or_none(want, ty)) {
                     let said = Said::Named(name.clone());
                     let elaborated = match argument.as_expression() {
                         Some(argument) => self.elaborate(argument, want, ty, &said),
                         None => false,
                     };
                     if !elaborated {
-                        let wanted = self.word(want);
-                        self.check_assign(&name, want, &wanted, ty, argument.span());
+                        let asked = self.asked(want);
+                        let wanted = self.word(asked);
+                        self.check_assign(&name, asked, &wanted, ty, argument.span());
                     }
                 }
             }
         }
         (ret, given_types)
+    }
+
+    /// Whether `want` or `undefined` takes `ty`.
+    fn takes_or_none(&mut self, want: Ty, ty: Ty) -> bool {
+        let either = self.arena.or(want, Ty::UNDEFINED);
+        self.takes(either, ty)
+    }
+
+    /// `want` as a message says it: a callback whose return nothing is
+    /// asked of gives `unknown`.
+    fn asked(&mut self, want: Ty) -> Ty {
+        match self.arena.kind(want) {
+            Kind::Function(sig) if sig.ret == Ty::ERROR && sig.guard.is_none() => {
+                let mut sig = Sig::clone(sig);
+                sig.ret = Ty::UNKNOWN;
+                self.arena.function(sig)
+            }
+            _ => want,
+        }
     }
 
     /// What the array `array` holds where it is given for `param`, an
@@ -3916,7 +3974,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             // call has yet to make (`first({ value: 1, kids: [] })`): read
             // quietly, and again as what the call makes of the parameter.
             let unsaid = param.is_some_and(|param| self.arena.is_generic(param))
-                && written.is_some_and(holds_empty);
+                && matches!(
+                    written,
+                    Some(Expression::ObjectExpression(_) | Expression::ArrayExpression(_))
+                )
+                && written.is_some_and(is_open);
             self.quiet += u32::from(unsaid);
             let ty = self.argument(argument, want);
             self.quiet -= u32::from(unsaid);
@@ -4067,16 +4129,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let Kind::Array { elem, .. } = *self.arena.kind(receiver) else {
             return ret;
         };
-        if let Some(&predicate) = given.first()
-            && let Kind::Function(sig) = self.arena.kind(predicate)
-            && let Some(guard) = sig.guard
-            && guard.param == 0
-            && !guard.asserts
-            && self.takes(elem, guard.ty)
-        {
-            return self.arena.array(guard.ty, false);
+        match self.guarded_by(elem, given.first().copied()) {
+            Some(told) => self.arena.array(told, false),
+            None => ret,
         }
-        ret
+    }
+
+    /// What `predicate`, given each item of type `elem`, says those it
+    /// takes are, where it is a guard of one.
+    fn guarded_by(&mut self, elem: Ty, predicate: Option<Ty>) -> Option<Ty> {
+        let Kind::Function(sig) = self.arena.kind(predicate?) else {
+            return None;
+        };
+        let guard = sig.guard?;
+        let told = guard.param == 0 && !guard.asserts && self.takes(elem, guard.ty);
+        told.then_some(guard.ty)
     }
 
     /// The guard of the function `call` calls, and the argument it narrows.
@@ -4986,61 +5053,254 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     }
 
     /// `Array.from(items, map?)`: a new array of what is gone over in
-    /// `items` (`iterated`), or of what `map` gives for each. DECISION: an
-    /// array-like that is not gone over (`{ length: 3 }`) is not in it.
+    /// `items` (`iterated`), or of what an array-like has (`{ length: 3 }`),
+    /// or of what `map` gives for each.
     fn array_from(&mut self, call: &CallExpression<'a>) -> Ty {
-        let Some(items) = call.arguments.first() else {
-            self.report(
-                Code::TsAssignType,
-                "this call needs 1 arguments, and is given 0".to_string(),
-                call_name(call),
-            );
+        let Some(elem) = self.items_given("Array.from", call, 1) else {
             return Ty::ERROR;
         };
-        if call.arguments.len() > 2 {
+        let Some(map) = call.arguments.get(1..2) else {
+            return self.arena.array(elem, false);
+        };
+        // Nothing says what an array-like of a length alone has, so what
+        // `map` writes its element is does.
+        let item = match elem {
+            Ty::UNKNOWN => any_params(map.first(), 0).first().copied().unwrap_or(elem),
+            _ => elem,
+        };
+        let each = self.callback(
+            vec![("v", item, false), ("k", Ty::NUMBER, false)],
+            Ty::ERROR,
+        );
+        let takes = self.callback(vec![("mapfn", each, true)], Ty::ERROR);
+        let (_, given) = self.apply_with(takes, map, call.span);
+        let ret = given.first().map_or(Ty::ERROR, |&map| self.sig_ret(map));
+        let made = self.arena.widen(ret);
+        self.arena.array(made, false)
+    }
+
+    /// `Object.groupBy(items, by)`, or `Map.groupBy` where `map`, as
+    /// TypeScript's lib types them: the items gone over, in an array for
+    /// each key that `by` gives. A key of `Object.groupBy` is kept as it is
+    /// written (`"even" | "odd"`), as `K extends PropertyKey` keeps it; one
+    /// of `Map.groupBy` is what is wanted of the map, or widened.
+    fn group_by(&mut self, map: bool, call: &CallExpression<'a>, want: Option<Ty>) -> Ty {
+        let callee = if map { "Map.groupBy" } else { "Object.groupBy" };
+        let Some(elem) = self.items_given(callee, call, 2) else {
+            return Ty::ERROR;
+        };
+        let Some(by) = call.arguments.get(1..2) else {
+            return Ty::ERROR;
+        };
+        let key = match map {
+            true => Ty::ERROR,
+            false => self.arena.union([Ty::STRING, Ty::NUMBER, Ty::SYMBOL]),
+        };
+        let each = self.callback(
+            vec![("item", elem, false), ("index", Ty::NUMBER, false)],
+            key,
+        );
+        let takes = self.callback(vec![("keySelector", each, false)], Ty::ERROR);
+        // A function written here gives its keys as they are written.
+        let selector = by[0].as_expression().map(|by| by.without_parentheses());
+        let (written, body) = match selector {
+            Some(Expression::ArrowFunctionExpression(arrow)) => {
+                let body = match &arrow.body {
+                    ArrowFunctionBody::FunctionBody(_) => None,
+                    body => Some(body.to_expression()),
+                };
+                (arrow.return_type.is_none().then_some(&arrow.params), body)
+            }
+            Some(Expression::FunctionExpression(function)) => (
+                function.return_type.is_none().then_some(&function.params),
+                None,
+            ),
+            _ => (None, None),
+        };
+        self.keeps_returned = written.map(|params| params.span.start);
+        let (_, given) = self.apply_with(takes, by, call.span);
+        self.keeps_returned = None;
+        let key = given.first().map_or(Ty::ERROR, |&by| self.sig_ret(by));
+        let value = self.arena.array(elem, false);
+        if !map {
+            return self.arena.mapped(key, value, true, false);
+        }
+        let wanted = want.and_then(|want| match *self.arena.kind(want) {
+            Kind::Map { key, .. } => Some(key),
+            _ => None,
+        });
+        let key = match wanted {
+            Some(wanted) if self.takes(wanted, key) => wanted,
+            // Only the literals written there widen, as TypeScript has it.
+            _ => match (written, body) {
+                (None, _) => key,
+                (Some(_), None) => self.arena.widen(key),
+                (Some(_), Some(body)) => {
+                    let mut literals = Vec::new();
+                    self.fresh(body, &mut literals);
+                    self.arena.widen_parts(key, &literals)
+                }
+            },
+        };
+        self.arena.intern(Kind::Map { key, value })
+    }
+
+    /// What the items of `call`'s first argument are, which `callee`, a
+    /// function of lib's that also takes a callback, goes over: `least` of
+    /// the two it needs. None where there are none to go over, once the
+    /// rest is read, with an item TypeScript has as `unknown` there.
+    fn items_given(&mut self, callee: &str, call: &CallExpression<'a>, least: usize) -> Option<Ty> {
+        let count = call.arguments.len();
+        if count < least {
             self.report(
                 Code::TsAssignType,
-                format!(
-                    "this call takes 2 arguments, and is given {}",
-                    call.arguments.len()
-                ),
+                format!("this call needs {least} arguments, and is given {count}"),
+                call_name(call),
+            );
+        }
+        if count > 2 {
+            self.report(
+                Code::TsAssignType,
+                format!("this call takes 2 arguments, and is given {count}"),
                 past(&call.arguments, 2),
             );
         }
+        let items = call.arguments.first()?;
         let given = self.argument(items, None);
         let elem = match self.iterated(given) {
             Items::Of(elem) => Some(elem),
-            Items::Error => None,
+            Items::Error => Some(Ty::ERROR),
             Items::Not => {
-                let word = self.word(given);
-                self.report(
-                    Code::TsAssignType,
-                    format!(
-                        "`Array.from` takes what `for…of` goes over, as an array, a string or a \
-                         `Map`; this gives it {word}"
-                    ),
-                    items.span(),
-                );
-                None
+                let like = match callee {
+                    "Array.from" => self.array_like_items(given),
+                    _ => None,
+                };
+                if like.is_none() {
+                    let word = self.word(given);
+                    self.report(
+                        Code::TsAssignType,
+                        format!(
+                            "`{callee}` takes what `for…of` goes over, as an array, a string or a \
+                             `Map`; this gives it {word}"
+                        ),
+                        items.span(),
+                    );
+                }
+                like
             }
         };
-        let Some(elem) = elem else {
-            for argument in call.arguments.iter().skip(1) {
-                self.argument(argument, None);
-            }
-            return Ty::ERROR;
-        };
-        let mut made = elem;
-        for argument in call.arguments.iter().skip(1) {
-            let want = self.callback(
-                vec![("value", elem, false), ("index", Ty::NUMBER, true)],
+        if elem.is_none() {
+            let each = self.callback(
+                vec![("item", Ty::UNKNOWN, false), ("index", Ty::NUMBER, false)],
                 Ty::ERROR,
             );
-            let ty = self.argument(argument, Some(want));
-            let ret = self.sig_ret(ty);
-            made = self.arena.widen(ret);
+            for argument in call.arguments.iter().skip(1) {
+                self.argument(argument, Some(each));
+            }
         }
-        self.arena.array(made, false)
+        elem
+    }
+
+    /// What the items of `given` are where it is lib's `ArrayLike<T>`, an
+    /// object with a `length`: what a number reads off it, `unknown` where
+    /// it has a `length` alone. None where it is none.
+    fn array_like_items(&mut self, given: Ty) -> Option<Ty> {
+        let mut items = Vec::new();
+        for part in self.arena.members(given) {
+            let kind = self.arena.kind(part);
+            let (fields, ..) = kind.shape()?;
+            let length = fields
+                .iter()
+                .find(|field| field.name.as_ref() == "length" && !field.symbol)?;
+            let (length, optional) = (length.ty, length.optional);
+            let index = kind.keyed().and_then(|keyed| keyed.number.or(keyed.string));
+            match index {
+                Some(index) => items.push(index.value),
+                None => {
+                    let numbered: Vec<Ty> = fields
+                        .iter()
+                        .filter(|field| {
+                            !field.symbol
+                                && !field.name.is_empty()
+                                && field.name.bytes().all(|b| b.is_ascii_digit())
+                        })
+                        .map(|field| field.ty)
+                        .collect();
+                    match numbered.is_empty() {
+                        true => items.push(Ty::UNKNOWN),
+                        false => items.extend(numbered),
+                    }
+                }
+            }
+            if optional || !self.takes(Ty::NUMBER, length) {
+                return None;
+            }
+        }
+        (!items.is_empty()).then(|| self.arena.union(items))
+    }
+
+    /// `iterator.map(callback)` and `iterator.flatMap(callback)`: an
+    /// iterator of what the callback gives, or of what that goes over.
+    fn iterator_map(&mut self, receiver: Ty, flat: bool, call: &CallExpression<'a>) -> Ty {
+        let Some(elem) = builtins::yielded(&self.arena, receiver) else {
+            return self.loose_args(&call.arguments);
+        };
+        let ret = if flat {
+            let iterable = web::iterable(&mut self.arena, Ty::UNKNOWN);
+            let iterator = self.arena.intern(Kind::Iterator {
+                yields: Ty::UNKNOWN,
+                asynchronous: false,
+                class: None,
+            });
+            self.arena.or(iterable, iterator)
+        } else {
+            Ty::ERROR
+        };
+        let each = self.callback(
+            vec![("value", elem, false), ("index", Ty::NUMBER, false)],
+            ret,
+        );
+        let takes = self.callback(vec![("callback", each, false)], Ty::ERROR);
+        let (_, given) = self.apply_with_at(takes, &call.arguments, call.span, call_name(call));
+        let mut made = given.first().map_or(Ty::ERROR, |&map| self.sig_ret(map));
+        if flat {
+            let mut items = Vec::new();
+            for part in self.arena.members(made) {
+                items.push(match *self.arena.kind(part) {
+                    Kind::Iterator {
+                        yields,
+                        asynchronous: false,
+                        ..
+                    } => yields,
+                    _ => match self.iterated(part) {
+                        Items::Of(elem) => elem,
+                        Items::Error | Items::Not => Ty::ERROR,
+                    },
+                });
+            }
+            made = self.arena.union(items);
+        }
+        let made = self.arena.widen(made);
+        builtins::iterator_object(&mut self.arena, made)
+    }
+
+    /// `iterator.filter(predicate)` and `iterator.find(predicate)`: what a
+    /// predicate that is a guard narrows the items to, else the items.
+    fn iterator_told(&mut self, receiver: Ty, name: &'static str, call: &CallExpression<'a>) -> Ty {
+        let method = Method::Iterator(name);
+        let (Some(elem), Some(sig)) = (
+            builtins::yielded(&self.arena, receiver),
+            builtins::method_sig(&mut self.arena, receiver, method),
+        ) else {
+            return self.loose_args(&call.arguments);
+        };
+        let f = self.arena.function(sig);
+        let (ret, given) = self.apply_with_at(f, &call.arguments, call.span, call_name(call));
+        match self.guarded_by(elem, given.first().copied()) {
+            Some(told) if name == "find" => self.arena.or(told, Ty::UNDEFINED),
+            Some(told) => builtins::iterator_object(&mut self.arena, told),
+            None => ret,
+        }
     }
 
     /// `Object.values(o)` or `Object.entries(o)`, as TypeScript's lib types
@@ -5104,7 +5364,11 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.union(parts)
     }
 
-    /// `Object.assign(target, ...sources)`: the target, which it writes.
+    /// `Object.assign(target, ...sources)`: the target, which it writes, as
+    /// what the target and each source are together, `T & U & V & W` in
+    /// lib's overloads. Of more than three sources it is let by, `any`
+    /// there.
+    ///
     /// The fields the sources give are written, so one the target declares
     /// readonly is `ts-readonly`, and so is a readonly array that a source
     /// writes anything to (docs/DIALECT.md §4.27, §5.1). DECISION: a
@@ -5120,8 +5384,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         // Whether a source writes anything: one with fields, or an array,
         // whose length its type does not say.
         let mut writes = false;
+        let mut made = vec![target];
         for argument in sources {
             let ty = self.argument(argument, None);
+            made.push(ty);
             for part in self.arena.members(ty) {
                 match self.arena.kind(part) {
                     Kind::Record(fields) => {
@@ -5185,7 +5451,10 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         if let Some(message) = message {
             self.report(Code::TsReadonly, message, first.span());
         }
-        target
+        match made.len() {
+            ..=4 => self.arena.meet(made),
+            _ => Ty::ERROR,
+        }
     }
 
     /// The one argument of `Object.values`, `entries` or `freeze`, checked
@@ -5298,6 +5567,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         let elem = match *self.arena.kind(receiver) {
             Kind::Array { elem, .. } => elem,
             Kind::Web(Web::Uint8Array) => Ty::NUMBER,
+            Kind::Iterator { yields, .. } | Kind::Generator { yields, .. } => yields,
             _ => return self.loose_args(&call.arguments),
         };
         let acc = match call.arguments.get(1) {
@@ -5307,15 +5577,36 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             }
             None => elem,
         };
-        let want = self.callback(
-            vec![
-                ("acc", acc, false),
-                ("value", elem, false),
-                ("index", Ty::NUMBER, false),
-                ("array", receiver, false),
-            ],
-            acc,
-        );
+        let mut params = vec![
+            ("acc", acc, false),
+            ("value", elem, false),
+            ("index", Ty::NUMBER, false),
+        ];
+        let iterator = builtins::yielded(&self.arena, receiver).is_some();
+        // An iterator's callback is not given the iterator.
+        if !iterator {
+            params.push(("array", receiver, false));
+        }
+        let want = self.callback(params, acc);
+        if iterator {
+            let takes = self.callback(vec![("callbackfn", want, false)], Ty::ERROR);
+            let first = call.arguments.get(..1).unwrap_or_default();
+            self.apply_with_at(takes, first, call.span, call_name(call));
+            if call.arguments.len() > 2 {
+                self.report(
+                    Code::TsAssignType,
+                    format!(
+                        "this call takes 2 arguments, and is given {}",
+                        call.arguments.len()
+                    ),
+                    past(&call.arguments, 2),
+                );
+            }
+            for argument in call.arguments.iter().skip(2) {
+                self.argument(argument, None);
+            }
+            return acc;
+        }
         for (at, argument) in call.arguments.iter().enumerate() {
             if at != 1 {
                 self.argument(argument, (at == 0).then_some(want));
@@ -5804,15 +6095,35 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         });
         let fits = fitting.is_some();
         let wanted = fitting.or(tuples.first())?.clone();
+        Some(self.tuple_of(array, Some((&wanted, fits)), keep))
+    }
+
+    /// `array`, written in place, as the tuple it is: each element read as
+    /// the place of the tuple `wanted` wants it, which `fits` its length.
+    fn tuple_of(
+        &mut self,
+        array: &oxc_ast::ast::ArrayExpression<'a>,
+        wanted: Option<(&Tuple, bool)>,
+        keep: Keep,
+    ) -> Ty {
+        let count = array
+            .elements
+            .iter()
+            .filter(|element| !matches!(element, ArrayExpressionElement::SpreadElement(_)))
+            .count();
         // Without a spread its length is known, so a place after the
         // wanted tuple's rest is counted from its end.
         let length = (count == array.elements.len()).then_some(count);
         let mut elems: Vec<Elem> = Vec::with_capacity(array.elements.len());
         for element in &array.elements {
-            let place_want = match (elems.iter().any(|elem| elem.place == Slot::Rest), length) {
-                (true, _) => None,
-                (false, Some(length)) => wanted.place_of(elems.len(), length).map(|elem| elem.ty),
-                (false, None) => wanted
+            let after_rest = elems.iter().any(|elem| elem.place == Slot::Rest);
+            let place_want = match (wanted, length) {
+                (None, _) => None,
+                _ if after_rest => None,
+                (Some((wanted, _)), Some(length)) => {
+                    wanted.place_of(elems.len(), length).map(|elem| elem.ty)
+                }
+                (Some((wanted, _)), None) => wanted
                     .at(elems.len())
                     .map(|(wants, _)| self.arena.union(wants)),
             };
@@ -5840,21 +6151,27 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     place: Slot::Required,
                 }),
                 _ => {
+                    let e = element.to_expression();
                     self.own_literal = keep;
-                    let ty = self.expr(element.to_expression(), place_want);
+                    let ty = self.expr(e, place_want);
                     // Written in place, it is what its place wants where
                     // that takes it, as the array arm's elements are: no
                     // mutable tuple's variance holds it to its own type.
                     // A tuple of the wrong length keeps its own, said so.
-                    let ty = match place_want {
-                        Some(want)
-                            if fits
-                                && !matches!(keep, Keep::Infer | Keep::Hint)
+                    let ty = match (wanted, place_want) {
+                        (Some((_, true)), Some(want))
+                            if !matches!(keep, Keep::Infer | Keep::Hint)
                                 && self.takes(want, ty) =>
                         {
                             want
                         }
-                        _ => self.kept(ty, place_want, keep),
+                        (Some(_), _) => self.kept(ty, place_want, keep),
+                        // Only a literal written here widens, as in an array.
+                        (None, _) => {
+                            let mut written = Vec::new();
+                            self.fresh(e, &mut written);
+                            self.arena.widen_parts(ty, &written)
+                        }
                     };
                     elems.push(Elem {
                         ty,
@@ -5863,7 +6180,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
             }
         }
-        Some(self.arena.tuple(elems, false))
+        self.arena.tuple(elems, false)
     }
 
     /// Whether a tuple of `elems` goes where the object type `object` is:
@@ -6290,6 +6607,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         {
             return ty;
         }
+        // A pattern that takes it apart reads it as a tuple, an `[]` beside
+        // others too, which is given `never` to be an array of.
+        if let Expression::ArrayExpression(array) = e
+            && want.is_none_or(|want| matches!(want, Ty::ERROR | Ty::NEVER))
+            && self.apart.contains(&array.span.start)
+        {
+            return self.tuple_of(array, None, keep);
+        }
         match e {
             Expression::BooleanLiteral(b) => self.arena.boolean(b.value),
             Expression::NullLiteral(null) => {
@@ -6388,7 +6713,20 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     element.is_spread()
                         || element.as_expression().is_some_and(|e| !is_empty_array(e))
                 });
-                for element in &array.elements {
+                // The elements with an `[]` within that the others say the
+                // type of, which are read after them.
+                let mut open = Vec::new();
+                for (at, element) in array.elements.iter().enumerate() {
+                    if elem_want.is_none()
+                        && !constant
+                        && let Some(e) = element.as_expression()
+                        && is_open(e)
+                    {
+                        open.push((at, e));
+                        nests.push(None);
+                        elems.push(Ty::NEVER);
+                        continue;
+                    }
                     let ty = match element {
                         ArrayExpressionElement::SpreadElement(spread) => {
                             self.const_literal = constant;
@@ -6407,6 +6745,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     };
                     nests.push(element.as_expression().and_then(|e| self.nest_of(e, ty)));
                     elems.push(ty);
+                }
+                let others = match open.is_empty() {
+                    true => Ty::NEVER,
+                    false => self.arena.union(elems.iter().copied()),
+                };
+                for (at, e) in open {
+                    let ty = self.beside(e, others, keep);
+                    self.literals(e, &mut literals);
+                    if others == Ty::NEVER {
+                        nests[at] = self.nest_of(e, ty);
+                    }
+                    elems[at] = ty;
                 }
                 if elems.is_empty() {
                     return match (want, arrays.as_slice()) {
@@ -6845,21 +7195,36 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             Expression::ConditionalExpression(conditional) => {
                 self.test(&conditional.test, "`?:`");
                 let mark = self.facts.len();
-                self.facts(&conditional.test, true);
                 let branches = [&conditional.consequent, &conditional.alternate];
                 let mixed = !branches.iter().all(|branch| is_empty_array(branch));
-                // What `satisfies` is given may be either branch.
-                let yes = self.one_of(&conditional.consequent, want, keep, mixed);
-                let yes_ended = self.facts.split_off(mark);
-                self.facts(&conditional.test, false);
-                let no = self.one_of(&conditional.alternate, want, keep, mixed);
-                let no_ended = self.facts.split_off(mark);
-                self.meet_branches(mark, vec![yes_ended, no_ended]);
+                // One with an `[]` within that the other says the type of is
+                // read after it.
+                let open = branches.map(|branch| want.is_none() && is_open(branch));
+                let turns = match open {
+                    [true, false] => [1, 0],
+                    _ => [0, 1],
+                };
+                let mut given = [Ty::NEVER; 2];
+                let mut ended = [Vec::new(), Vec::new()];
+                for at in turns {
+                    self.facts(&conditional.test, at == 0);
+                    let beside = match open {
+                        [true, true] => Ty::NEVER,
+                        _ => given[1 - at],
+                    };
+                    // What `satisfies` is given may be either branch.
+                    given[at] = match open[at] {
+                        true => self.beside(branches[at], beside, keep),
+                        false => self.one_of(branches[at], want, keep, mixed),
+                    };
+                    ended[at] = self.facts.split_off(mark);
+                }
+                self.meet_branches(mark, ended.into());
                 let mut literals = Vec::new();
                 for branch in branches {
                     self.literals(branch, &mut literals);
                 }
-                self.joined(vec![yes, no], &literals)
+                self.joined(given.into(), &literals)
             }
             // `(x = s.k, true)` of `s is { let k: x }`: what the `is` binds.
             Expression::AssignmentExpression(assignment)
@@ -11041,7 +11406,12 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 Some(init) => {
                     let id = declarator.id.span();
                     let at = (written.is_some() && !self.desugared(id.start)).then_some(id);
-                    let given = self.placed(at, |this| this.expr(init, written));
+                    let given = match written {
+                        Some(_) => self.placed(at, |this| this.expr(init, written)),
+                        None => {
+                            self.taken_apart(&declarator.id, init, |this| this.expr(init, None))
+                        }
+                    };
                     first_value = Some(given);
                     if let Some(asynchronous) = using {
                         self.disposable(
@@ -11556,12 +11926,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.arena.union(parts)
             }
             TSType::TSIntersectionType(intersection) => {
-                let parts: Vec<Ty> = intersection
-                    .types
-                    .iter()
-                    .map(|part| self.annot(part))
-                    .collect();
-                self.arena.meet(parts)
+                self.written_intersection(&intersection.types)
             }
             TSType::TSParenthesizedType(inner) => self.annot(&inner.type_annotation),
             TSType::TSLiteralType(literal) => match &literal.literal {
@@ -11950,10 +12315,14 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     class: None,
                 });
             }
-            ("IterableIterator", [yields, rest @ ..]) if rest.len() < 3 => {
+            ("IterableIterator" | "IteratorObject", [yields, rest @ ..]) if rest.len() < 3 => {
                 let yields = self.annot(yields);
                 self.type_arguments(rest);
-                return self.arena.iterator("IterableIterator", yields);
+                let class = match name {
+                    "IterableIterator" => "IterableIterator",
+                    _ => "IteratorObject",
+                };
+                return self.arena.iterator(class, yields);
             }
             ("ArrayIterator" | "MapIterator" | "SetIterator" | "StringIterator", [yields]) => {
                 let class = match name {
@@ -12020,7 +12389,44 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 span,
             );
         }
+        self.let_by = builtins::let_by(name);
         Ty::ERROR
+    }
+
+    /// The type of an intersection as it is written. One with a type of
+    /// lib's that is let by is let by too, but where tsc makes `never` of
+    /// it: `Set<string> & { size: "a" }`.
+    ///
+    /// DECISION: where such a type is written there by its own name. One
+    /// that an alias or a type argument brings is let by.
+    fn written_intersection(&mut self, types: &[TSType<'a>]) -> Ty {
+        let mut parts = Vec::with_capacity(types.len());
+        let mut told = Vec::new();
+        for written in types {
+            self.let_by = None;
+            let ty = self.annot(written);
+            parts.push(ty);
+            let mut written = written;
+            while let TSType::TSParenthesizedType(inner) = written {
+                written = &inner.type_annotation;
+            }
+            if ty == Ty::ERROR
+                && let TSType::TSTypeReference(reference) = written
+                && let TSTypeName::IdentifierReference(name) = &reference.type_name
+                && let Some(library) = self.let_by.take()
+                && library == name.name.as_str()
+            {
+                told.push(builtins::let_by_told(&mut self.arena, library));
+            }
+        }
+        if !told.is_empty() {
+            told.extend(parts.iter().copied().filter(|ty| *ty != Ty::ERROR));
+            let met = self.arena.meet(told);
+            if self.arena.is_never(met) {
+                return Ty::NEVER;
+            }
+        }
+        self.arena.meet(parts)
     }
 
     /// The type parameter the type `ty` is, written alone (`K`).
@@ -13564,7 +13970,7 @@ fn pattern_name<'a>(pattern: &BindingPattern<'a>) -> &'a str {
 /// Whether `e` is an array written in place, or one `as const`, which
 /// TypeScript reads as a tuple where a generic's type parameter takes it;
 /// `Some(true)` where it is `[]`.
-fn written_in_place(e: &Expression<'_>) -> Option<bool> {
+pub(super) fn written_in_place(e: &Expression<'_>) -> Option<bool> {
     match e.without_parentheses() {
         Expression::ArrayExpression(array) => Some(array.elements.is_empty()),
         Expression::TSAsExpression(e) if is_const(&e.type_annotation) => {
@@ -13581,22 +13987,6 @@ fn cooked<'a>(quasis: &[TemplateElement<'a>]) -> Option<Vec<Cow<'a, str>>> {
         .iter()
         .map(|quasi| Some(quasi.value.cooked?.exact()))
         .collect()
-}
-
-/// Whether an object or array literal has an `[]` within it, in place.
-fn holds_empty(e: &Expression<'_>) -> bool {
-    let within = |e: &Expression<'_>| written_in_place(e) == Some(true) || holds_empty(e);
-    match e.without_parentheses() {
-        Expression::ObjectExpression(object) => object.properties.iter().any(|property| {
-            matches!(property, ObjectPropertyKind::ObjectProperty(property) if within(&property.value))
-        }),
-        Expression::ArrayExpression(array) => array
-            .elements
-            .iter()
-            .filter_map(|element| element.as_expression())
-            .any(within),
-        _ => false,
-    }
 }
 
 /// Whether `e` is only text written in place: a string or a template, or a
@@ -13629,6 +14019,27 @@ fn call_name(call: &CallExpression<'_>) -> Span {
         Expression::StaticMemberExpression(member) => member.property.span,
         callee => callee.span(),
     }
+}
+
+/// What the callback `argument` is given at `from` and after, where lib
+/// says `any`: the error, which lets by, where it writes what that is, and
+/// `unknown` where it does not.
+fn any_params(argument: Option<&Argument<'_>>, from: usize) -> Vec<Ty> {
+    let callback = argument
+        .and_then(|argument| argument.as_expression())
+        .map(|callback| callback.without_parentheses());
+    let params = match callback {
+        Some(Expression::ArrowFunctionExpression(arrow)) => &arrow.params,
+        Some(Expression::FunctionExpression(function)) => &function.params,
+        _ => return Vec::new(),
+    };
+    let written = params.items.iter().skip(from);
+    written
+        .map(|param| match param.type_annotation {
+            Some(_) => Ty::ERROR,
+            None => Ty::UNKNOWN,
+        })
+        .collect()
 }
 
 /// Where tsc says arguments are too many: from the first past the `count`
@@ -13693,10 +14104,9 @@ fn declared_function<'s, 'a>(statement: &'s Statement<'a>) -> Option<&'s Functio
 fn holds_written_array(e: &Expression<'_>) -> bool {
     match e.without_parentheses() {
         Expression::ArrayExpression(_) => true,
-        Expression::ObjectExpression(object) => object.properties.iter().any(|property| {
-            matches!(property, ObjectPropertyKind::ObjectProperty(property)
-                if holds_written_array(&property.value))
-        }),
+        Expression::ObjectExpression(object) => {
+            members(object).any(|member| member.given.value().is_some_and(holds_written_array))
+        }
         _ => false,
     }
 }

@@ -11,9 +11,9 @@ use ljos_syntax::{
     GetSpan, JsText as _, Span,
     js::{
         Argument, ArrowFunctionExpression, AssignmentOperator, AssignmentTarget,
-        AssignmentTargetPropertyIdentifier, BinaryOperator, BindingIdentifier, CallExpression,
-        ChainElement, ComputedMemberExpression, DoWhileStatement, Expression, ForStatement,
-        ForStatementInit, ForStatementLeft, Function, IfStatement, LabeledStatement,
+        AssignmentTargetPropertyIdentifier, BinaryExpression, BinaryOperator, BindingIdentifier,
+        CallExpression, ChainElement, ComputedMemberExpression, DoWhileStatement, Expression,
+        ForStatement, ForStatementInit, ForStatementLeft, Function, IfStatement, LabeledStatement,
         LogicalOperator, SimpleAssignmentTarget, Statement, SwitchStatement, TryStatement,
         UnaryOperator, VariableDeclarationKind, WhileStatement,
     },
@@ -24,7 +24,7 @@ use oxc_syntax::scope::{ScopeFlags, ScopeId};
 use super::expr::constant;
 use super::module::listed;
 use super::patterns::Source;
-use super::ty::{Kind, Place as Slot, Ty};
+use super::ty::{Elem, Kind, Place as Slot, Ty};
 use super::{Binding, Checker, Reads};
 use crate::Code;
 
@@ -581,6 +581,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 }
                 self.compare_fact(subject, pattern, sense);
             }
+            Expression::BinaryExpression(binary) if self.is_length_test(binary) => {
+                self.length_fact(binary, sense);
+            }
             Expression::BinaryExpression(binary)
                 if matches!(
                     binary.operator,
@@ -642,6 +645,86 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                 self.hold(e, Test::Truthy(sense));
             }
             _ => self.hold(e, Test::Truthy(sense)),
+        }
+    }
+
+    /// Whether `binary` is how an array's pattern in a `match` or an `is` is
+    /// written away: `$s.length === 2`, or `>= 2` where it has a rest.
+    fn is_length_test(&self, binary: &BinaryExpression<'a>) -> bool {
+        matches!(
+            binary.operator,
+            BinaryOperator::StrictEquality | BinaryOperator::GreaterEqualThan
+        ) && matches!(&binary.left, Expression::StaticMemberExpression(member) if member.property.name == "length")
+            && matches!(&binary.right, Expression::NumericLiteral(count) if self.desugared(count.span.start))
+    }
+
+    /// Pushes what such a test says of the tuples its subject may be: which
+    /// of them, and how many of their optional elements they have.
+    ///
+    /// DECISION: a pattern tells more than the comparison does in
+    /// TypeScript, which knows the length of no tuple with a rest and tells
+    /// one type alone nothing of `>=`: `[]` and `[let first, ...let rest]`
+    /// are all of `[] | [number, ...number[]]`.
+    fn length_fact(&mut self, binary: &BinaryExpression<'a>, sense: bool) {
+        let (Expression::StaticMemberExpression(member), Expression::NumericLiteral(count)) =
+            (&binary.left, &binary.right)
+        else {
+            return;
+        };
+        let Some(path) = self.path(&member.object) else {
+            return;
+        };
+        let count = count.value as usize;
+        let open = binary.operator == BinaryOperator::GreaterEqualThan;
+        let passes = |length: usize| (length == count || (open && length > count)) == sense;
+        let now = self.read(&path);
+        let parts = self.arena.members(now);
+        let mut kept = Vec::with_capacity(parts.len());
+        for &part in &parts {
+            let tuple = match self.arena.kind(part) {
+                Kind::Tuple(tuple) => tuple,
+                // `[...let all]` is of every array.
+                Kind::Array { .. } if open && count == 0 && !sense => continue,
+                _ => {
+                    kept.push(part);
+                    continue;
+                }
+            };
+            let least = tuple.required();
+            // The lengths it may still have: each of these, or from the
+            // second on any number.
+            let (exact, from) = match tuple.most() {
+                Some(most) if (least..=most).all(passes) => {
+                    kept.push(part);
+                    continue;
+                }
+                Some(most) => ((least..=most).filter(|&n| passes(n)).collect(), None),
+                None => match (open, sense) {
+                    (false, true) => (
+                        (least <= count).then_some(count).into_iter().collect(),
+                        None,
+                    ),
+                    (true, false) => ((least..count).collect(), None),
+                    (true, true) => (Vec::new(), Some(least.max(count))),
+                    (false, false) => (Vec::new(), Some(least + usize::from(least == count))),
+                },
+            };
+            if from == Some(least) {
+                kept.push(part);
+                continue;
+            }
+            let readonly = tuple.readonly;
+            let lengths = exact.into_iter().map(|n| tuple.of_length(n, false));
+            let made: Vec<Vec<Elem>> = lengths
+                .chain(from.map(|n| tuple.of_length(n, true)))
+                .collect();
+            for elems in made {
+                kept.push(self.arena.tuple(elems, readonly));
+            }
+        }
+        if kept != parts {
+            let ty = self.arena.union(kept);
+            self.tell(path, ty);
         }
     }
 
@@ -782,17 +865,18 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
             return;
         }
         let mut told = false;
-        let mut kept = Vec::with_capacity(parts.len());
+        // Those the test leaves nothing of, with what each reads; and what
+        // it leaves of the others.
+        let mut dropped = Vec::new();
+        let mut left = Vec::new();
         for &part in &parts {
             let read = if part == Ty::UNDEFINED {
                 if !optional && !path.ended {
-                    kept.push(part);
                     continue;
                 }
                 Ty::UNDEFINED
             } else {
                 let Some(read) = self.told_member(part, member) else {
-                    kept.push(part);
                     continue;
                 };
                 told |= self
@@ -802,14 +886,21 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
                     .all(|part| self.is_unit(*part));
                 read
             };
-            if self
-                .narrow(read, test)
-                .is_some_and(|left| left != Ty::NEVER)
-            {
-                kept.push(part);
+            match self.narrow(read, test) {
+                Some(ty) if ty != Ty::NEVER => left.push(ty),
+                _ => dropped.push((part, read)),
             }
         }
-        if told && kept.len() < parts.len() {
+        // As TypeScript has it, the test narrows what the member is of all
+        // of them, and leaves each that may have what is left: `n !== 0`
+        // leaves a `number` a `number`, which a member that is `0` is too.
+        let dropped: Vec<Ty> = dropped
+            .into_iter()
+            .filter(|&(_, read)| !left.iter().any(|&ty| self.takes(ty, read)))
+            .map(|(part, _)| part)
+            .collect();
+        if told && !dropped.is_empty() {
+            let kept = parts.into_iter().filter(|part| !dropped.contains(part));
             let ty = self.arena.union(kept);
             self.tell(path, ty);
         }
@@ -819,6 +910,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     /// where it has none of that name.
     fn told_member(&mut self, part: Ty, member: &str) -> Option<Ty> {
         if let Kind::Tuple(tuple) = self.arena.kind(part) {
+            if member == "length" {
+                return Some(tuple.length);
+            }
             let at: usize = member.parse().ok()?;
             // What stands after a rest element has no one place.
             let elem = tuple.elems.get(at)?;
