@@ -5079,6 +5079,7 @@ dependencies = [
  "ljos_jsonmodel",
  "ljos_localstorage",
  "ljos_lottie",
+ "ljos_media",
  "ljos_pdf",
  "ljos_positioning",
  "ljos_quick3d",
@@ -5475,6 +5476,14 @@ dependencies = [
  "ljos_runtime",
  "log",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ljos_media_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_media",
 ]
 
 [[package]]

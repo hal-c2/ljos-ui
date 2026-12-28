@@ -21,7 +21,7 @@ path = "src/main.rs"
 # bar where the Wayland compositor draws none (Linux; nothing elsewhere).
 # `mise run bundle` names each it keeps of the four.
 default = ["js", "gl", "x11", "title-bar"]
-js = ["ljos/js", "ljos_dylib?/js", "ljos_pdf?/js"]
+js = ["ljos/js", "ljos_dylib?/js", "ljos_media?/js", "ljos_pdf?/js"]
 gl = ["ljos/gl", "ljos_dylib?/gl"]
 x11 = ["ljos/x11", "ljos_dylib?/x11"]
 title-bar = ["ljos/title-bar", "ljos_dylib?/title-bar"]
@@ -39,8 +39,6 @@ inspector = ["ljos/mcp", "ljos_dylib?/mcp"]
 collation = ["ljos/collation", "ljos_dylib?/collation"]
 woff = ["ljos/woff", "ljos_dylib?/woff"]
 monospace = ["ljos/monospace", "ljos_dylib?/monospace"]
-# QtMultimedia, with sound through the system's output device.
-media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
 # A program its users change (`App::user_qml`, `--user-dir`): its pack
 # carries the QML's sources, and the program reads the user's directory.
 # With the compiler linked in (`user-qml`), or, in a set (`bundle --dylib
@@ -79,6 +77,8 @@ jsonmodel = ["dep:ljos_jsonmodel"]
 # Expressions too, as the shared runtime's Lottie module has them: the
 # program links QuickJS already.
 lottie = ["dep:ljos_lottie", "ljos_lottie/expressions"]
+# With sound and the system's cameras, as the module's types promise.
+media = ["dep:ljos_media", "ljos_media/audio", "ljos_media/v4l2"]
 # PDF documents in an Image too, which no import says: a program that only
 # shows one asks for it.
 pdf = ["dep:ljos_pdf"]
@@ -86,7 +86,7 @@ timeline = ["dep:ljos_timeline"]
 positioning = ["dep:ljos_positioning"]
 
 [dependencies]
-# Without media, collation, WOFF or the bundled monospace face: what a
+# Without collation, WOFF or the bundled monospace face: what a
 # small program leaves out unless its QML needs it.
 ljos = { path = "../../crates/ljos", default-features = false, features = ["shell"] }
 ljos_quick3d = { path = "../../crates/ljos_quick3d", optional = true }
@@ -104,6 +104,8 @@ ljos_xml = { path = "../../crates/ljos_xml", optional = true }
 ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
 # Qt.labs.lottieqt: Lottie animations.
 ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
+# QtMultimedia: sound, video and cameras.
+ljos_media = { path = "../../crates/ljos_media", optional = true, default-features = false, features = ["decode"] }
 # QtQuick.Pdf, and PDF documents in an Image.
 ljos_pdf = { path = "../../crates/ljos_pdf", optional = true, default-features = false }
 # QtQuick.Timeline: keyframed animations.
@@ -120,6 +122,7 @@ ljos_localstorage = { path = "../../crates/ljos_localstorage", optional = true }
 ljos_xml = { path = "../../crates/ljos_xml", optional = true }
 ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
 ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
+ljos_media = { path = "../../crates/ljos_media", optional = true, default-features = false }
 ljos_pdf = { path = "../../crates/ljos_pdf", optional = true, default-features = false }
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
