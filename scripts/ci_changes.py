@@ -186,7 +186,8 @@ FEATURE_READERS = {
 # libraries it loads, what lays them out and the steps that read them. Its programs were 29 to 40
 # of the 32 to 46 min a pull request's features job spent building, for 13 scenarios that caught
 # one pull request in two weeks, one that changed the bundle task (2026-12-22). Any other change
-# that breaks them is the main check's to find.
+# that breaks them is the main check's to find. A change to SET_RUNTIME always selects it, with
+# `--quick` or without: nothing links a module library, so its dependents name no feature file.
 # No other file runs it for the programs it builds: scripts/ci-features-build.sh keeps what each
 # file that runs needs, read from the file's own steps (scripts/kept_programs.py).
 SET_PROGRAMS = "features/tooling/runtime-modules.feature"
@@ -705,6 +706,11 @@ def plan(
         tested = ws.dependents(c.crates) | c.readers
         files, notes = select_features(c, ws, features)
         log.extend(notes)
+        # A set's program opens its libraries as it runs, so no crate the runner links leads
+        # from one of them to the scenarios that load it.
+        if about_the_set(paths) and SET_PROGRAMS in features and SET_PROGRAMS not in files:
+            files = files | {SET_PROGRAMS}
+            log.append(f"{SET_PROGRAMS}: SET_RUNTIME changed")
         lint = c.lint
         acceptance = c.acceptance or bool(c.crates & ws.linked_by(RUNNER))
     if quick and mode == "pr" and SET_PROGRAMS in files and not about_the_set(paths):
