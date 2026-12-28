@@ -933,8 +933,9 @@ The rest is in `git log`.
 - The `panel` tier is built: the program a microcontroller runs, on a Linux
   machine with a screen and no window system. `ljos_panel::Panel` shows it on
   DRM or a framebuffer and hears touch screens, keys and knobs
-  (`examples/smartwatch/panel`). `ljos::build::Device` builds it, with
-  `tier = "panel"` in the manifest.
+  (`examples/smartwatch/panel`). `ljos bundle --tier panel` makes one from a
+  directory, and `ljos::build::Device` from a build script, with
+  `tier = "panel"` in the manifest. A panic aborts a bundled one.
 - `ljos run --tier device` and `--tier panel` show such a program in a window,
   for its author, drawn as the device draws it.
 - `ljos_bare`: `Display::shown` tells a display that a frame is whole, and

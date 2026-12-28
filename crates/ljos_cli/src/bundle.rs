@@ -10,7 +10,8 @@
 //! ([`plan`]), and what draws the program ([`painters`]); then cargo
 //! ([`cargo`], and [`machine`] for another machine; what cargo's own
 //! settings say of it, [`configured`]), and what it built copied, weighed
-//! ([`report`]) or laid out as a set ([`set`]).
+//! ([`report`]) or laid out as a set ([`set`]). A program for a panel has
+//! none of the choices in the middle: [`panel`] makes it.
 
 use std::ffi::OsString;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
@@ -30,6 +31,7 @@ mod configured;
 mod kept;
 mod machine;
 mod painters;
+mod panel;
 pub(crate) mod plan;
 mod reach;
 mod report;
@@ -50,6 +52,12 @@ pub struct Bundle {
     /// The root component, a file of the directory without .ljos or .qml.
     #[arg(long, default_value = "Main", value_name = "NAME")]
     root: String,
+    /// What the program is for (default: the tier the application's
+    /// Cargo.toml names, or app). panel is a program for a Linux screen
+    /// with no window system: no window, no JS engine, and only what a
+    /// device draws; the options for a window are refused.
+    #[arg(long, value_parser = crate::tier::parser(), value_name = "TIER")]
+    tier: Option<Tier>,
     /// The window's title for a root that does not set one (default: the
     /// root's name).
     #[arg(long, value_name = "TITLE")]
@@ -57,10 +65,10 @@ pub struct Bundle {
     /// Build for another machine (aarch64-unknown-linux-gnu, say): needs
     /// Rust's standard library for it, a linker (zig on PATH will do) and,
     /// on Linux, a sysroot with fontconfig's development files
-    /// (`PKG_CONFIG_SYSROOT_DIR`). Without it the program is for the
-    /// machine cargo builds for (`CARGO_BUILD_TARGET`, or `build.target`
-    /// of its settings): such a build brings its own linker and pkg-config
-    /// settings.
+    /// (`PKG_CONFIG_SYSROOT_DIR`), which a program of tier panel does not
+    /// ask for. Without it the program is for the machine cargo builds for
+    /// (`CARGO_BUILD_TARGET`, or `build.target` of its settings): such a
+    /// build brings its own linker and pkg-config settings.
     #[arg(long, value_name = "TRIPLE")]
     target: Option<String>,
     /// With QtQuick3D's views, which wgpu draws.
@@ -273,6 +281,13 @@ struct Program<'a> {
     settings: Settings,
 }
 
+/// What a tier's program is planned as, before anything is fetched.
+#[allow(clippy::large_enum_variant)]
+enum Planned<'a> {
+    App(Program<'a>),
+    Panel(panel::Program<'a>),
+}
+
 impl Bundle {
     /// 0, or 2 for an update the program would refuse.
     pub fn run(mut self) -> anyhow::Result<u8> {
@@ -295,6 +310,9 @@ impl Bundle {
                 .with_context(|| format!("cannot tell where {} is", dir.display()))?,
             None => app.join("target").join("bundle"),
         };
+        if self.tier == Some(Tier::Panel) {
+            panel::refuse(&self)?;
+        }
         if let Some(program) = &self.update_for {
             return self.update(&app, program, &work.join(format!("{name}.update")));
         }
@@ -311,12 +329,17 @@ impl Bundle {
                 root = self.root
             );
         }
-        let tier = ljos::build::tier::of_project(&app)?;
-        if tier != Tier::App {
-            bail!(
-                "{} is an application of tier {tier}, which `ljos bundle` does not build yet: it builds tier app",
+        let tier = match self.tier {
+            Some(tier) => tier,
+            None => ljos::build::tier::of_project(&app)?,
+        };
+        match tier {
+            Tier::App => {}
+            Tier::Panel => panel::refuse(&self)?,
+            _ => bail!(
+                "{} is an application of tier {tier}, which `ljos bundle` does not build yet: it builds app and panel",
                 app.display(),
-            );
+            ),
         }
         let toolkit = Toolkit::find(self.toolkit.as_deref())?;
         let cargo_runs_in = toolkit.built_in(&app);
@@ -330,8 +353,12 @@ impl Bundle {
         };
         let machine = built_for.as_deref().unwrap_or(std::env::consts::OS);
         self.check_machine(machine)?;
-        self.drawing(machine, false)
-            .check(self.three_d, &self.parts())?;
+        if tier == Tier::Panel {
+            panel::check_machine(machine)?;
+        } else {
+            self.drawing(machine, false)
+                .check(self.three_d, &self.parts())?;
+        }
         let update_key = self.update_key.as_deref().map(public_key).transpose()?;
         let out = match &self.out {
             Some(out) => std::path::absolute(out)
@@ -363,7 +390,14 @@ impl Bundle {
             );
         }
 
-        let program = self.plan(&app, &name, &work, &out, built_for.as_deref(), update_key)?;
+        let built_for = built_for.as_deref();
+        let program = if tier == Tier::Panel {
+            Planned::Panel(panel::Program::of(
+                &self, &app, &name, &work, &out, built_for,
+            )?)
+        } else {
+            Planned::App(self.plan(&app, &name, &work, &out, built_for, update_key)?)
+        };
         // A dry run fetches nothing, so of a revision that is not here it
         // says the words without the place.
         let elsewhere = matches!(toolkit, Toolkit::Revision { .. });
@@ -373,10 +407,16 @@ impl Bundle {
             Some(toolkit.fetch(&work, &app)?)
         };
         if self.dry {
-            program.say(tree.as_ref())?;
+            match program {
+                Planned::App(program) => program.say(tree.as_ref())?,
+                Planned::Panel(program) => program.say(tree.as_ref()),
+            }
         } else {
             let tree = tree.context("no toolkit to build with")?;
-            program.build(&tree)?;
+            match program {
+                Planned::App(program) => program.build(&tree)?,
+                Planned::Panel(program) => program.build(&tree)?,
+            }
         }
         Ok(0)
     }
@@ -548,7 +588,7 @@ impl Bundle {
         }
         if self.report {
             // The report reads the symbols, and strips the program itself.
-            settings.set(plan::strip_variable(profile), "false");
+            settings.set(plan::profile_variable(profile, "STRIP"), "false");
         }
         Ok(Program {
             asked: self,
@@ -790,6 +830,16 @@ fn sweep(work: &Path) {
     }
 }
 
+/// A directory of this run's own below `work`, which goes with the run.
+fn run_directory(work: &Path) -> anyhow::Result<tempfile::TempDir> {
+    std::fs::create_dir_all(work).with_context(|| format!("cannot make {}", work.display()))?;
+    sweep(work);
+    tempfile::Builder::new()
+        .prefix(RUN)
+        .tempdir_in(work)
+        .with_context(|| format!("cannot make a directory in {}", work.display()))
+}
+
 /// How the name of a run's own directory begins.
 const RUN: &str = ".run.";
 
@@ -857,7 +907,7 @@ impl<'a> Program<'a> {
             };
         }
         if self.asked.report {
-            line += &format!("{}=false ", plan::strip_variable(self.profile));
+            line += &format!("{}=false ", plan::profile_variable(self.profile, "STRIP"));
         }
         for (name, value) in &self.variables {
             let value = value.to_string_lossy();
@@ -925,16 +975,11 @@ impl<'a> Program<'a> {
         }
         if let Some(triple) = &self.asked.target {
             machine::prepare(&mut rust, triple, &host, self.work)?;
+            machine::need_sysroot(&mut rust.settings, triple, &host)?;
         }
         let files = files_key(self.app)?;
         self.variables.push(("LJOS_APP_FILES", files.into()));
-        std::fs::create_dir_all(self.work)
-            .with_context(|| format!("cannot make {}", self.work.display()))?;
-        sweep(self.work);
-        let run = tempfile::Builder::new()
-            .prefix(RUN)
-            .tempdir_in(self.work)
-            .with_context(|| format!("cannot make a directory in {}", self.work.display()))?;
+        let run = run_directory(self.work)?;
         let target = self.named_target(&rust)?;
         let (words, with_js) = self.words(target.as_deref());
         let build_dir = rust.build_dir()?;

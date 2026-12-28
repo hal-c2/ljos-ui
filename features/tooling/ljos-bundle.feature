@@ -204,3 +204,90 @@ Feature: ljos bundle
       When the author runs "ljos bundle . --dry"
       Then the command exits with status 1
       And the command's output mentions "device, panel, compact, app, full"
+
+    Scenario: The tier of the command goes before the application's
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file "Cargo.toml":
+        """
+        [package]
+        name = "counter"
+
+        [package.metadata.ljos]
+        tier = "device"
+        """
+      When the author runs "ljos bundle . --tier app --dry"
+      Then the command exits with status 0
+      And the command's output mentions "tier app"
+      And the command's output mentions "ljos_example_packed_app"
+
+  # docs/research/17-size-tiers.md section 4: the program a microcontroller
+  # runs, on a Linux screen with no window system.
+  Rule: The panel tier is a program with no window
+
+    Scenario: A dry bundle for a panel says what it would build
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle { fill: "#102030" }
+        """
+      When the author runs "ljos bundle . --tier panel --dry"
+      Then the command exits with status 0
+      And the command's output mentions "tier panel"
+      And the command's output mentions "ljos_example_packed_panel"
+      And the command's output mentions "LJOS_APP_ROOT=Main"
+      And the command's output mentions "CARGO_PROFILE_SMALL_PANIC=abort"
+      And the command's output mentions "publishes no accessibility tree"
+      And the project has no "target"
+
+    Scenario: The application's own tier is enough
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file "Cargo.toml":
+        """
+        [package]
+        name = "counter"
+
+        [package.metadata.ljos]
+        tier = "panel"
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "ljos_example_packed_panel"
+
+    Scenario: What a panel has no part for is refused where it is written
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+            ListView {}
+        }
+        """
+      When the author runs "ljos bundle . --tier panel --dry"
+      Then the command exits with status 1
+      And the command's output mentions "Main.ljos:3"
+      And the command's output mentions "ListView is not in the "panel" tier"
+
+    Scenario Outline: <option> is for a program with a window
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle . --tier panel --dry <option>"
+      Then the command exits with status 1
+      And the command's output mentions "<option>"
+      And the command's output mentions "tier panel"
+
+      Examples:
+        | option      |
+        | --no-x11    |
+        | --js        |
+        | --inspector |
+        | --dylib     |

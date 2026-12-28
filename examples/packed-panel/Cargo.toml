@@ -1,0 +1,38 @@
+[package]
+name = "ljos_example_packed_panel"
+description = "One directory of Ljós files built into a program for a Linux screen with no window system: its files compiled to Rust, its glyphs baked, no script engine (ljos bundle --tier panel)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata.ljos]
+tier = "panel"
+
+[[bin]]
+name = "packed-panel"
+path = "src/main.rs"
+# So a build of the whole workspace leaves it out: `mise run check:nostd`
+# lints it.
+required-features = ["in-place"]
+
+[features]
+# The files read where they lie in the program. Every crate of one build
+# shares one engine, so this is asked for by the build of this program
+# alone.
+in-place = ["ljos_engine/in-place"]
+
+[dependencies]
+ljos_bare_ui = { path = "../../crates/ljos_bare_ui" }
+# `std` gives the engine the machine's zone and language; no `js`, as every
+# file is compiled to Rust.
+ljos_engine = { path = "../../crates/ljos_engine", default-features = false, features = ["std"] }
+ljos_panel = { path = "../../crates/ljos_panel" }
+
+[build-dependencies]
+ljos = { path = "../../crates/ljos", default-features = false, features = ["build"] }
+
+[lints]
+workspace = true

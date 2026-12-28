@@ -44,7 +44,7 @@ Ljós is a general-purpose Rust UI toolkit for malleable software: apps that peo
 | Differential fuzzing against Qt | `mise run fuzz:qt [area] [--cases N] [--seed S]` |
 | Qt's type table from the local Qt (git-ignored; `setup` makes it) | `mise run types [--qt <dir>]` |
 | Benchmarks against Qt (docs/BENCHMARKS.md) | `mise run bench [ids…]`, `bench:3d`, `bench:egui`, `bench:js`, `bench:cross`, `bench:hot [--check]` |
-| Build a directory into one small program, with this checkout's `ljos bundle` (an author with only `ljos` runs that) | `mise run bundle <dir> [--dry] [ljos bundle args…]` |
+| Build a directory into one small program, with this checkout's `ljos bundle` (an author with only `ljos` runs that); `--tier panel` for a screen with no window system | `mise run bundle <dir> [--tier panel] [--dry] [ljos bundle args…]` |
 | What a bundled program weighs, and the size budgets (+2 %) of the minimal app and of one with no control; a set on the shared runtime (Linux) | `mise run bundle <dir> --report [--dylib]`, `mise run bench:size [--app hello\|smartwatch] [--check \| --update]` |
 | The native-look styles' manifests from doc.qt.io (`ljos_styles` features `material`, `macos`, `ios`, `windows`, `fluentwinui3`; `ljos`'s `styles-*`) | `mise run styles:sync [--check] [--style <name>]` |
 | Play a Lottie file | `mise run lottie [file] [--qt] [--check]` |
