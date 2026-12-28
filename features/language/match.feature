@@ -949,6 +949,35 @@ Feature: Choosing a value with match, and testing one with is
         ljos: 1 errors
         """
 
+    # A pattern's length test leaves the tuples of that length, so the arms cover the union.
+    Scenario: Array patterns tell the tuples of a union apart by their length
+      Given the file "pairs.lts":
+        """ts
+        type Pair = [number, string] | [];
+        type More = [] | [number, ...number[]];
+        export const both = (s: Pair): number => match (s) { when []: 0; when [let n, let t]: n + t.length; };
+        export const rest = (s: More): number => match (s) { when []: 0; when [let n, ...let rest]: n + rest.length; };
+        export const turned = (s: Pair): number => match (s) { when [let n, ...let rest]: n + rest.length; when []: 0; };
+        export const inside = (s: { p: Pair }): number => match (s) { when { p: [] }: 0; when { p: [let n, let t] }: n; default: 1; };
+        export const mixed = (s: Pair | string): number => match (s) { when []: 0; when [let n, let t]: n; default: 2; };
+        export const tested = (s: Pair): number => s is [let n, let t] ? n : 0;
+        export const maybe = (s: [number, string?]): number => match (s) { when [let n]: n; when [let n, let t]: n; };
+        export const missing = (s: Pair): number => match (s) { when [let n, let t]: n; };
+        export const wrong = (s: Pair): string => match (s) { when []: ""; when [let n, let t]: n; };
+        """
+      And the file "tsconfig.json":
+        """json
+        { "extends": "./.ljos/tsconfig.base.json" }
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        pairs.lts:10:53: error: `match` on `[]` needs a `default:` [ts-match-exhaustive]
+        pairs.lts:11:51: error: this function returns a string; this gives it a number or a string [ts-assign-type]
+        1 files, 2 errors, 0 warnings
+        ljos: 2 errors
+        """
+
     Scenario: A match that awaits is what its arms give once awaited, in an async function and an async generator
       Given the file "pick.lts":
         """ts

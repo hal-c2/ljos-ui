@@ -786,6 +786,33 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         ljos: 15 errors
         """
 
+    # TypeScript 7.0.2: TS2345 at 9:58, 10:72 and 11:73.
+    Scenario: A library function's optional parameter takes undefined, as leaving it out does
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const first = (xs: number[]): number[] => xs.slice(undefined, 2);
+        export const parts = (s: string, most?: number): string[] => s.split(",", most);
+        export const tail = (s: string, at?: number): string => s.slice(at);
+        export const joined = (xs: number[], by: string | undefined): string => xs.join(by);
+        export const digits = (n: number, most?: number): string => n.toFixed(most);
+        export const where = (s: string, at?: number): number => s.indexOf("a", at);
+        export const sorted = (xs: number[], by?: (a: number, b: number) => number): number[] => xs.toSorted(by);
+        export const json = (xs: number[], indent?: number): string => JSON.stringify(xs, undefined, indent);
+        export const text = (xs: number[]): number[] => xs.slice("a", undefined);
+        export const maybe = (xs: number[], at?: string): number[] => xs.slice(at);
+        export const held = (xs: number[], at?: number): boolean => xs.includes(undefined, at);
+        export const count: number = 0;
+        """
+      When the files are checked
+      Then the check reports:
+        """
+        objects.ts:9:58: error: `start` is a number; this gives it a string [ts-assign-type]
+        objects.ts:10:72: error: `start` is a number; this gives it a string or undefined [ts-assign-type]
+        objects.ts:11:73: error: `value` is a number; this gives it undefined [ts-assign-type]
+        2 files, 3 errors, 0 warnings
+        ljos: 3 errors
+        """
+
     # TypeScript 7.0.2: TS2322 at 1 to 13, and TS2339 at 14.
     Scenario: A string's, a number's and a boolean's methods, and the functions beside them
       Given the file "objects.ts" without its indentation:
@@ -998,4 +1025,147 @@ Feature: The library's types of functions, promises, strings and array-likes in 
         objects.ts:20:14: error: `text` is `0`; this gives it `"0"` [ts-assign-type]
         2 files, 7 errors, 0 warnings
         ljos: 7 errors
+        """
+
+    # TypeScript: TS2339 at 9 and 10, TS2345 at 11 and 13, TS2322 at 12 and 16, TS2554 at 14 and 15; it
+    # accepts every other line.
+    Scenario: groupBy gives its callback the items it goes over, and names the groups by what that gives
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const xs: number[] = [1, 2, 3]
+        const names = new Map<string, number>()
+        export const parity = Object.groupBy(xs, n => n % 2 === 0 ? "even" : "odd")
+        export const even: number[] | undefined = parity.even
+        export const placed = Object.groupBy(["a", "b"], (s, i) => s.length + i)
+        export const pairs = Object.groupBy(names, ([key, n]) => n > 1 ? key : "few")
+        export const byMap: Map<string, number[]> = Map.groupBy(xs, n => n > 1 ? "big" : "small")
+        export const byText: Map<"a", number[]> = Map.groupBy(xs, n => "a")
+        export const none = parity.other
+        export const long = Object.groupBy(xs, n => n.length)
+        export const what = Object.groupBy(5, n => "a")
+        export const key = Object.groupBy(xs, n => ({ n }))
+        export const written = Object.groupBy(xs, (n: string) => n)
+        export const few = Object.groupBy(xs)
+        export const more = Object.groupBy(xs, n => "a", 1)
+        export const sure: number[] = parity.odd
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:9:28: error: `other` has no type: `{ even?: number[]; odd?: number[] }` has no member of that name [ts-no-any]
+objects.ts:10:47: error: `length` has no type: a number has no member of that name [ts-no-any]
+objects.ts:11:36: error: `Object.groupBy` takes what `for…of` goes over, as an array, a string or a `Map`; this gives it a number [ts-assign-type]
+objects.ts:12:44: error: this function returns a string or a number or a symbol; this gives it `{ n: number }` [ts-assign-type]
+objects.ts:13:43: error: `keySelector` is `(item: number, index: number) => string | number | symbol`; this gives it `(n: string) => string` [ts-assign-type]
+objects.ts:14:27: error: this call needs 2 arguments, and is given 1 [ts-assign-type]
+objects.ts:15:50: error: this call takes 2 arguments, and is given 3 [ts-assign-type]
+objects.ts:16:14: error: `sure` is a number[]; this gives it a number[] or undefined [ts-assign-type]
+2 files, 8 errors, 0 warnings
+ljos: 8 errors
+        """
+
+    # TypeScript: TS2322 at 13 and 15, TS2339 at 14, TS2554 at 16, TS2345 at 17, TS2339 and TS7006 at 18
+    # and 19; it accepts every other line.
+    Scenario: An iterator's methods give their callbacks what it goes over
+      Given the file "objects.ts" without its indentation:
+        """ts
+        const xs: number[] = [1, 2, 3]
+        const names = new Map<string, number>()
+        const isBig = (n: number): n is 5 => n > 4
+        function* made() { for (const x of xs) yield x }
+        export const doubled: number[] = xs.values().map(n => n * 2).toArray()
+        export const texts: string[] = names.keys().filter(k => k.length > 1).map((k, i) => k + i).toArray()
+        export const flat: number[] = names.entries().flatMap(([key, n]) => [key.length, n]).toArray()
+        export const total: number = made().reduce((sum, n) => sum + n, 0)
+        export const found: number | undefined = made().find(n => n > 1)
+        export const five: 5[] = made().filter(isBig).toArray()
+        export const some: boolean = made().take(2).drop(1).some(n => n > 1)
+        export const each = (): void => made().forEach((n, i) => { const at: number = n + i })
+        export const wrong: string[] = made().map(n => n).toArray()
+        export const long = made().map(n => n.length)
+        export const flatOf = made().flatMap(n => n)
+        export const least = made().map()
+        export const what = made().map(1)
+        export const plain = (it: Iterator<number>) => it.map(n => n)
+        export const over = (it: IterableIterator<number>) => it.map(n => n)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:13:14: error: `wrong` is a string[]; this gives it a number[] [ts-assign-type]
+objects.ts:14:39: error: `length` has no type: a number has no member of that name [ts-no-any]
+objects.ts:15:43: error: this function returns `Iterable` or an Iterator<unknown>; this gives it a number [ts-assign-type]
+objects.ts:16:29: error: this call needs 1 arguments, and is given 0 [ts-assign-type]
+objects.ts:17:32: error: `callback` is a function; this gives it a number [ts-assign-type]
+objects.ts:18:51: error: `map` has no type: an Iterator<number> has no member of that name [ts-no-any]
+objects.ts:18:55: error: `n` has no type: write its type (`n: number`, say) [ts-no-any]
+objects.ts:19:58: error: `map` has no type: an IterableIterator<number> has no member of that name [ts-no-any]
+objects.ts:19:62: error: `n` has no type: write its type (`n: number`, say) [ts-no-any]
+2 files, 9 errors, 0 warnings
+ljos: 9 errors
+        """
+
+    # TypeScript: TS2322 at 10, TS2769 at 11, 12, 14, 15 and 16, TS2339 at 13; it accepts every other
+    # line. DECISION: what its library calls `any` is `unknown` to a callback that writes no type for it.
+    Scenario: A callback of Array.from, replace and JSON.stringify is given what the library gives it
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const places: number[] = Array.from({ length: 3 }, (_, i) => i)
+        export const zeros: number[] = Array.from({ length: 3 }, () => 0)
+        export const nothing: number[] = Array.from({ length: 3 }, (v: undefined, i) => i)
+        export const letters: string[] = Array.from({ length: 2, 0: "a", 1: "b" }, v => v + "!")
+        export const upper: string = "a-b".replace(/-./g, found => found.toUpperCase())
+        export const pair: string = "a-b".replaceAll(/(.)-(.)/g, (all, a: string, b: string) => b + a)
+        export const kept: string = JSON.stringify({ a: 1 }, (key, value: number) => key === "a" ? value + 1 : value, 2)
+        export const only: string = JSON.stringify({ a: 1 }, ["a"], "  ")
+        export const plain: string = JSON.stringify([1], undefined, 2)
+        export const wrong: string[] = Array.from({ length: 3 }, (_, i) => i)
+        export const size = Array.from({ size: 3 })
+        export const text = Array.from({ length: "a" })
+        export const long = Array.from([1, 2], n => n.length)
+        export const written = Array.from([1, 2], (n: string) => n)
+        export const gives = "a".replace("a", found => found.length)
+        export const names = JSON.stringify([1], 5)
+        export const sizes = (s: Set<string>): number[] => Array.from(s, v => v.length)
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:10:14: error: `wrong` is a string[]; this gives it a number[] [ts-assign-type]
+objects.ts:11:32: error: `Array.from` takes what `for…of` goes over, as an array, a string or a `Map`; this gives it `{ size: number }` [ts-assign-type]
+objects.ts:12:32: error: `Array.from` takes what `for…of` goes over, as an array, a string or a `Map`; this gives it `{ length: string }` [ts-assign-type]
+objects.ts:13:47: error: `length` has no type: a number has no member of that name [ts-no-any]
+objects.ts:14:43: error: `mapfn` is `(v: number, k: number) => unknown`; this gives it `(n: string) => string` [ts-assign-type]
+objects.ts:15:48: error: this function returns a string; this gives it a number [ts-assign-type]
+objects.ts:16:42: error: `replacer` is a (string | number)[] or a function or null; this gives it a number [ts-assign-type]
+2 files, 7 errors, 0 warnings
+ljos: 7 errors
+        """
+
+    # TypeScript: TS2339 at 9, TS2322 at 10; it accepts every other line, and four sources give `any`.
+    Scenario: Object.assign gives the target and each source together
+      Given the file "objects.ts" without its indentation:
+        """ts
+        export const both: { a: number; b: string } = Object.assign({ a: 1 }, { b: "x" })
+        export const three = Object.assign({ a: 1 }, { b: "x" }, { c: true })
+        export const read: [number, string, boolean] = [three.a, three.b, three.c]
+        export const four: { d: number } = Object.assign({ a: 1 }, { b: 1 }, { c: 1 }, { d: 1 })
+        export const tagged = Object.assign((n: number): number => n, { tag: "x" })
+        export const called: number = tagged(tagged.tag.length)
+        export const list: string = Object.assign([1, 2], { b: "x" }).b
+        export const maybe = (o: { p?: string }): string | undefined => Object.assign({ a: 1 }, o).p
+        export const none = Object.assign({ a: 1 }, { b: 2 }).c
+        export const wrong: string = Object.assign({ a: 1 }, { b: 2 }).b
+        export const count: number = 0
+        """
+      When the files are checked
+      Then the check reports:
+        """
+objects.ts:9:55: error: `c` has no type: `{ a: number } & { b: number }` has no member of that name [ts-no-any]
+objects.ts:10:14: error: `wrong` is a string; this gives it a number [ts-assign-type]
+2 files, 2 errors, 0 warnings
+ljos: 2 errors
         """
