@@ -44,9 +44,10 @@ Feature: A program shares one runtime and loads a module when a file imports it
       And a program built on the facade without --dylib needs no library of Ljós's or of Rust's to start
 
   # Each program is built by the bundle from the scenario's files into a
-  # set that carries every module library the bundle makes (Lottie's), and
-  # runs headless; what it loaded is read from its log and from the files
-  # it maps.
+  # set that carries every module library the bundle makes, and runs
+  # headless; what it loaded is read from its log and from the files it
+  # maps. A library with two names for its module (Qt's and Ljós's) logs
+  # both.
   Rule: A module is loaded the first time a file imports it
 
     Scenario: A file that imports Lottie loads the Lottie module
@@ -58,7 +59,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
         Item { LottieAnimation { source: "spin.json" } }
         """
       When the program loads "Main.qml"
-      Then the log says "module \"Qt.labs.lottieqt\" loaded from lib/ljos/libljos_lottie.so"
+      Then the log says "modules \"Qt.labs.lottieqt\", \"Ljos.Lottie\" loaded from lib/ljos/libljos_lottie.so"
       And the program's loaded modules are "Qt.labs.lottieqt"
 
     Scenario: The library answers to both of the module's names
@@ -70,7 +71,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
         Item { LottieAnimation { source: "spin.json" } }
         """
       When the program loads "Main.qml"
-      Then the log says "module \"Qt.labs.lottieqt\" loaded from lib/ljos/libljos_lottie.so"
+      Then the log says "modules \"Qt.labs.lottieqt\", \"Ljos.Lottie\" loaded from lib/ljos/libljos_lottie.so"
 
     Scenario: A program that never imports a module never loads it
       Given a program built with "--dylib"
@@ -82,6 +83,64 @@ Feature: A program shares one runtime and loads a module when a file imports it
       When the program loads "Main.qml"
       Then the program's loaded modules are empty
       And no file under "lib/ljos" is mapped by the program
+
+    Scenario Outline: A file that imports a small part loads its module and no other
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import <import>
+        Item {}
+        """
+      When the program loads "Main.qml"
+      Then the program's loaded modules are "<import>"
+
+      Examples:
+        | import               |
+        | QtQml.XmlListModel   |
+        | QtQuick.LocalStorage |
+
+    Scenario: A script that imports a module itself loads it when it first uses it
+      Given a program built with "--dylib"
+      And the file "store.js":
+        """js
+        .import QtQuick.LocalStorage as Sql
+        function kept() { return typeof Sql.LocalStorage }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "store.js" as Store
+        Item { Component.onCompleted: console.log("local storage: " + Store.kept()) }
+        """
+      When the program loads "Main.qml"
+      Then the log says "local storage: object"
+      And the program's loaded modules are "QtQuick.LocalStorage"
+
+    # Ljos.Models is the runtime's own, with a type each from three
+    # libraries. The import does not say which of them a file uses.
+    Scenario: A library that adds a type to a module of the runtime's loads when the type is first made
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item { JsonListModel {} }
+        """
+      When the program loads "Main.qml"
+      Then the log says "module \"Ljos.Models\" loaded from lib/ljos/libljos_jsonmodel.so"
+      And the program's loaded modules are "Ljos.Models"
+
+    Scenario: A file that uses only the runtime's own types of such a module loads no library
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item { ListModel {} }
+        """
+      When the program loads "Main.qml"
+      Then the program's loaded modules are empty
 
     Scenario: A module loaded once stays loaded when its last item goes
       Given a program built with "--dylib" that has loaded "Qt.labs.lottieqt"
@@ -109,6 +168,18 @@ Feature: A program shares one runtime and loads a module when a file imports it
         """
       When the program loads "Main.qml"
       Then loading fails with "Main.qml: module \"Qt.labs.lottieqt\" is not installed: its library lib/ljos/libljos_lottie.so is missing"
+
+    Scenario: A type whose library is missing says which library that is
+      Given a program built with "--dylib"
+      And the file "lib/ljos/libljos_jsonmodel.so" is removed
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item { JsonListModel {} }
+        """
+      When the program loads "Main.qml"
+      Then loading fails with "type \"JsonListModel\" is not in module \"Ljos.Models\": module \"jsonmodel\" is not installed: its library lib/ljos/libljos_jsonmodel.so is missing"
 
     Scenario: A module from another build of the runtime is refused before any of its code runs
       Given a program built with "--dylib"

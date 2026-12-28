@@ -1913,6 +1913,33 @@ impl Engine {
             .insert((uri.to_owned(), name.to_owned()), hint.to_owned());
     }
 
+    /// The type `find` finds, which is `name` of `uri`: when it finds none,
+    /// once more after the library of the program's set that registers the
+    /// type is loaded, which a program linked statically has none of. The
+    /// error names the type, and says why when its library cannot be
+    /// loaded.
+    pub(crate) fn found_or_loaded(
+        &self,
+        uri: &str,
+        name: &str,
+        find: impl Fn() -> Option<MetaRef>,
+    ) -> Result<MetaRef, EngineError> {
+        if let Some(meta) = find() {
+            return Ok(meta);
+        }
+        match self.load_type(uri, name) {
+            Ok(loaded) => loaded
+                .then(find)
+                .flatten()
+                .ok_or_else(|| self.unknown_type(uri, name)),
+            Err(why) => Err(EngineError::UnknownType {
+                uri: uri.to_owned(),
+                name: name.to_owned(),
+                hint: format!(": {why}"),
+            }),
+        }
+    }
+
     /// The error that `name` is not a type of `uri`, with what brings it
     /// when [`Engine::register_type_hint`] named it. A file's type may be
     /// looked for in another module than the one the hint names (`QtQuick`

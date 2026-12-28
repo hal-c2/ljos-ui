@@ -55,53 +55,83 @@ const CRATES: &[Crate] = &[
         path: "ljos_quick3d::register",
         register: ljos_quick3d::register,
     },
-    #[cfg(feature = "folderlistmodel")]
-    Crate {
-        path: "ljos_folderlistmodel::register",
-        register: ljos_folderlistmodel::register,
-    },
-    #[cfg(feature = "localstorage")]
-    Crate {
-        path: "ljos_localstorage::register",
-        register: ljos_localstorage::register,
-    },
-    #[cfg(feature = "xml")]
-    Crate {
-        path: "ljos_xml::register",
-        register: ljos_xml::register,
-    },
-    #[cfg(feature = "jsonmodel")]
-    Crate {
-        path: "ljos_jsonmodel::register",
-        register: ljos_jsonmodel::register,
-    },
+    #[cfg(all(feature = "folderlistmodel", not(feature = "dylib")))]
+    FOLDER_LIST_MODEL,
+    #[cfg(all(feature = "localstorage", not(feature = "dylib")))]
+    LOCAL_STORAGE,
+    #[cfg(all(feature = "xml", not(feature = "dylib")))]
+    XML,
+    #[cfg(all(feature = "jsonmodel", not(feature = "dylib")))]
+    JSON_MODEL,
     #[cfg(all(feature = "lottie", not(feature = "dylib")))]
     LOTTIE,
-    #[cfg(feature = "timeline")]
-    Crate {
-        path: "ljos_timeline::register",
-        register: ljos_timeline::register,
-    },
-    #[cfg(feature = "positioning")]
-    Crate {
-        path: "ljos_positioning::register",
-        register: ljos_positioning::register,
-    },
+    #[cfg(all(feature = "timeline", not(feature = "dylib")))]
+    TIMELINE,
+    #[cfg(all(feature = "positioning", not(feature = "dylib")))]
+    POSITIONING,
 ];
 
 /// The modules a set carries as libraries of their own (`bundle --dylib`
 /// lays each out in `lib/ljos/`). A program on the shared runtime leaves
 /// them out of its registration, and the runtime loads one the first time
-/// a file imports it; a static program registers them with the rest.
+/// a file uses it; a static program registers them with the rest.
 const LOADED: &[Crate] = &[
+    #[cfg(all(feature = "folderlistmodel", feature = "dylib"))]
+    FOLDER_LIST_MODEL,
+    #[cfg(all(feature = "localstorage", feature = "dylib"))]
+    LOCAL_STORAGE,
+    #[cfg(all(feature = "xml", feature = "dylib"))]
+    XML,
+    #[cfg(all(feature = "jsonmodel", feature = "dylib"))]
+    JSON_MODEL,
     #[cfg(all(feature = "lottie", feature = "dylib"))]
     LOTTIE,
+    #[cfg(all(feature = "timeline", feature = "dylib"))]
+    TIMELINE,
+    #[cfg(all(feature = "positioning", feature = "dylib"))]
+    POSITIONING,
 ];
+
+#[cfg(feature = "folderlistmodel")]
+const FOLDER_LIST_MODEL: Crate = Crate {
+    path: "ljos_folderlistmodel::register",
+    register: ljos_folderlistmodel::register,
+};
+
+#[cfg(feature = "localstorage")]
+const LOCAL_STORAGE: Crate = Crate {
+    path: "ljos_localstorage::register",
+    register: ljos_localstorage::register,
+};
+
+#[cfg(feature = "xml")]
+const XML: Crate = Crate {
+    path: "ljos_xml::register",
+    register: ljos_xml::register,
+};
+
+#[cfg(feature = "jsonmodel")]
+const JSON_MODEL: Crate = Crate {
+    path: "ljos_jsonmodel::register",
+    register: ljos_jsonmodel::register,
+};
 
 #[cfg(feature = "lottie")]
 const LOTTIE: Crate = Crate {
     path: "ljos_lottie::register",
     register: ljos_lottie::register,
+};
+
+#[cfg(feature = "timeline")]
+const TIMELINE: Crate = Crate {
+    path: "ljos_timeline::register",
+    register: ljos_timeline::register,
+};
+
+#[cfg(feature = "positioning")]
+const POSITIONING: Crate = Crate {
+    path: "ljos_positioning::register",
+    register: ljos_positioning::register,
 };
 
 fn main() {

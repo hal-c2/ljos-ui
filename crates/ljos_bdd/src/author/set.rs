@@ -424,8 +424,10 @@ fn paths(list: &str) -> Vec<String> {
 
 /// The module libraries every set a scenario builds carries, by the
 /// bundle's `--with` name: a set holds a library per module, and which of
-/// them a program loads is up to the files it imports.
-const MODULE_LIBRARIES: &str = "lottie";
+/// them a program loads is up to the files it imports. features:run builds
+/// them with the same list (mise-tasks/features/run).
+const MODULE_LIBRARIES: &str =
+    "lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning";
 /// Where a set keeps its module libraries, from the set.
 const MODULES_DIR: &str = "lib/ljos";
 /// What a module's header starts with: its magic, then header version 1
@@ -740,10 +742,12 @@ impl Program {
         }
     }
 
-    /// Whether the modules the program's log says it loaded are `wanted`,
-    /// and the libraries it maps under `lib/ljos` are those it loaded
-    /// them from, no fewer and no more: a library the program let go would
-    /// be unmapped, one it opened without saying so would be mapped.
+    /// Whether the modules the program's log says it loaded are `wanted`
+    /// (a library with two names for its module, `Qt.labs.lottieqt` and
+    /// `Ljos.Lottie`, is wanted by either), and the libraries it maps
+    /// under `lib/ljos` are those it loaded them from, no fewer and no
+    /// more: a library the program let go would be unmapped, one it opened
+    /// without saying so would be mapped.
     ///
     /// # Errors
     /// The program ended, or loaded others, or maps others.
@@ -751,14 +755,10 @@ impl Program {
         let running = self.still_running()?;
         let said = self.said()?;
         let logged = loaded_in_log(&said);
-        let uris: BTreeSet<&str> = logged
-            .iter()
-            .flat_map(|(uris, _)| uris.iter().map(String::as_str))
-            .collect();
-        let want: BTreeSet<&str> = wanted.iter().map(String::as_str).collect();
-        if uris != want {
+        if !are_those(&logged, wanted) {
+            let uris: Vec<&Vec<String>> = logged.iter().map(|(uris, _)| uris).collect();
             return Err(format!(
-                "the program's log says it loaded {uris:?}, not {want:?}:\n{said}"
+                "the program's log says it loaded {uris:?}, not {wanted:?}:\n{said}"
             ));
         }
         let from: BTreeSet<String> = logged.into_iter().map(|(_, file)| file).collect();
@@ -1337,6 +1337,17 @@ fn loaded_in_log(said: &str) -> Vec<(Vec<String>, String)> {
         .collect()
 }
 
+/// Whether the libraries `logged` are those of the modules `wanted`: each
+/// module is one of a library's, and each library has one of the modules.
+fn are_those(logged: &[(Vec<String>, String)], wanted: &[String]) -> bool {
+    wanted
+        .iter()
+        .all(|uri| logged.iter().any(|(uris, _)| uris.contains(uri)))
+        && logged
+            .iter()
+            .all(|(uris, _)| uris.iter().any(|uri| wanted.contains(uri)))
+}
+
 /// The files under `dir` of the set at `set` that process `pid` maps, by
 /// their path from the set.
 fn mapped_under(pid: u32, set: &Path, dir: &str) -> Result<BTreeSet<String>, String> {
@@ -1584,8 +1595,8 @@ impl Thread {
 #[cfg(test)]
 mod tests {
     use super::{
-        Dynamic, MODULE_HEADER, RUNTIME, STD, Set, Thread, Threads, is_library, key, laid_out,
-        loaded_in_log, not_kept, of_another_build, pattern_of, provide,
+        Dynamic, MODULE_HEADER, RUNTIME, STD, Set, Thread, Threads, are_those, is_library, key,
+        laid_out, loaded_in_log, not_kept, of_another_build, pattern_of, provide,
     };
     use crate::backend::testrun;
 
@@ -1749,6 +1760,29 @@ info: module loaded from nowhere
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn a_library_is_wanted_by_any_name_of_its_module_and_no_other_may_be_loaded() {
+        let names = |uris: &[&str]| uris.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();
+        let lottie = (
+            names(&["Qt.labs.lottieqt", "Ljos.Lottie"]),
+            "l.so".to_owned(),
+        );
+        let xml = (names(&["QtQml.XmlListModel"]), "x.so".to_owned());
+        let both = [lottie.clone(), xml];
+        assert!(are_those(&both[..1], &names(&["Ljos.Lottie"])));
+        assert!(are_those(
+            &both,
+            &names(&["QtQml.XmlListModel", "Ljos.Lottie"])
+        ));
+        assert!(!are_those(&both, &names(&["Ljos.Lottie"])));
+        assert!(!are_those(
+            &[lottie],
+            &names(&["Ljos.Lottie", "Ljos.Timeline"])
+        ));
+        assert!(are_those(&[], &[]));
+        assert!(!are_those(&[], &names(&["Ljos.Lottie"])));
     }
 
     #[test]

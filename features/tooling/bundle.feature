@@ -160,13 +160,18 @@ Feature: A directory of QML built into a small program of its own
       Then the command exits with status 0
       And the command's output mentions "--features media,dylib"
 
-    Scenario: A module asked for is a library of the set, which the runtime loads when a file imports it
-      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with lottie --out app"
+    Scenario Outline: A module asked for is a library of the set, which the runtime loads when a file imports it
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with <module> --out app"
       Then the command exits with status 0
-      And the command's output mentions "-p ljos_lottie_module"
-      And the command's output mentions "ljos_example_packed_app/lottie"
-      And the command's output mentions "lib/ljos/libljos_lottie.so"
+      And the command's output mentions "-p ljos_<module>_module"
+      And the command's output mentions "ljos_example_packed_app/<module>"
+      And the command's output mentions "lib/ljos/libljos_<module>.so"
       And the command's output mentions "lib/ljos/modules.json"
+
+      Examples:
+        | module |
+        | lottie |
+        | xml    |
 
     Scenario: A profile named is the one a set is built with
       When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --profile release"

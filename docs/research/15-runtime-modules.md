@@ -482,11 +482,11 @@ build inside the program's set.
 
 | Part | Today | As a module |
 |---|---|---|
-| Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change. |
+| Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change (built: D2, D5). |
 | The compiler (`user-qml`) | `#[cfg(feature = "user-qml")]` in `ljos_shell` (`user.rs`, `roots.rs`, `lib.rs`). `ljos_dev::UserQml` and `UserSession`. `EngineOracle::from_engine` feeds the compiler the engine's types. | The configuration (`UserQml::dir`) moves into the runtime. The behaviour goes behind a hook the module registers, a `UserLayer` trait object the shell calls. The shell starts watching the directory, and loads the module when the directory first has a file. |
 | Quick3D | `ljos_shell`'s `quick3d` feature (`scene3d.rs`, `gl_scene3d.rs`). `ljos_egui`'s `quick3d` feature. | The scene types register as today. The painter becomes a registered scene painter the shell asks for. |
 | Media, web engine | `ljos_shell` features `media`, `webengine` | The same pattern: types register, and the shell's per-frame hooks become registered ones. |
-| A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). The hint table becomes the manifest. |
+| A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). In a set, the manifest names the modules. The hint stays for a static program, which has no manifest, to name the feature it was built without. |
 
 ## 4. Finding, loading, reporting
 
@@ -498,7 +498,10 @@ The build writes `lib/ljos/modules.json` beside the modules:
 { "set": "<hex id>",
   "modules": [
     { "name": "lottie", "file": "libljos_lottie.so",
-      "uris": ["Qt.labs.lottieqt"], "needs": [] },
+      "uris": ["Qt.labs.lottieqt", "Ljos.Lottie"], "needs": [] },
+    { "name": "xml", "file": "libljos_xml.so",
+      "uris": ["QtQml.XmlListModel"],
+      "types": ["Ljos.Models.XmlListModel", "Ljos.Models.XmlListModelRole"], "needs": [] },
     { "name": "quick3d", "file": "libljos_quick3d.so",
       "uris": ["QtQuick3D", "QtQuick3D.Helpers", "QtQuick3D.Physics"], "needs": [] } ] }
 ```
@@ -506,6 +509,12 @@ The build writes `lib/ljos/modules.json` beside the modules:
 - **The runtime reads the manifest once,** when a program first imports a
   module it does not have. It is a few hundred bytes. A program that
   imports nothing beyond the runtime never opens it.
+- **`uris` are the modules a library has whole,** under each of their
+  names: Qt's and Ljós's.
+- **`types` are those it adds to a module the runtime has itself.**
+  `Ljos.Models` is the runtime's, and the XML, JSON and folder list
+  libraries each add their model to it. The import does not say which
+  model a file uses, so it loads none of them; the type does (§4.2).
 - **Every set has one,** even one with no modules (`"modules": []`).
   `bundle --dylib` writes it, and a set with a manifest says what it
   carries whether or not a file ever asks.
@@ -550,6 +559,15 @@ The steps, as built in D2 (`crates/ljos_engine/src/module_loader.rs`):
    - the path;
    - the set id;
    - the time spent in each of open, check and register.
+
+A type a library adds to one of the runtime's modules (`types`, §4.1) is
+found the same way, later: when an object of it is first made, or a
+script first reads it, and the engine does not have it
+(`Engine::load_type`). If the library cannot be loaded, the error names
+it: `type "JsonListModel" is not in module "Ljos.Models": module
+"jsonmodel" is not installed: its library lib/ljos/libljos_jsonmodel.so
+is missing`. A module only a script imports (`.import
+QtQuick.LocalStorage as Sql`) is loaded when the script first uses it.
 
 Loading is synchronous on the UI thread when a file being compiled or
 loaded imports the module. The file cannot go on without the types. §1

@@ -14,8 +14,8 @@ pub const BINARY: &str = "packed-app";
 /// A part a set carries as a library of its own, by its `--with` name
 /// (docs/research/15-runtime-modules.md §4.1): the program leaves it out
 /// (packed-app's build.rs, `LOADED`) and the runtime loads it the first
-/// time a file imports one of its URIs, or, for the compiler, which
-/// registers none, when the user's first file comes.
+/// time a file imports one of its URIs or makes one of its types, or, for
+/// the compiler, which registers none, when the user's first file comes.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Module {
     pub part: &'static str,
@@ -24,15 +24,68 @@ pub struct Module {
     pub file: &'static str,
     /// Every name a file may import it by.
     pub uris: &'static [&'static str],
+    /// What it adds to a module of the runtime's, `Ljos.Models`: an import
+    /// of that does not say which of its types a file uses, so the first
+    /// object of one of these loads the library.
+    pub types: &'static [&'static str],
     pub provides: &'static [&'static str],
 }
 
 const MODULES: &[Module] = &[
     Module {
+        part: "folderlistmodel",
+        krate: "ljos_folderlistmodel_module",
+        file: "libljos_folderlistmodel.so",
+        uris: &["Qt.labs.folderlistmodel"],
+        types: &["Ljos.Models.FolderListModel"],
+        provides: &[],
+    },
+    Module {
+        part: "jsonmodel",
+        krate: "ljos_jsonmodel_module",
+        file: "libljos_jsonmodel.so",
+        uris: &[],
+        types: &["Ljos.Models.JsonListModel"],
+        provides: &[],
+    },
+    Module {
+        part: "localstorage",
+        krate: "ljos_localstorage_module",
+        file: "libljos_localstorage.so",
+        uris: &["QtQuick.LocalStorage", "Ljos.LocalStorage"],
+        types: &[],
+        provides: &[],
+    },
+    Module {
         part: "lottie",
         krate: "ljos_lottie_module",
         file: "libljos_lottie.so",
         uris: &["Qt.labs.lottieqt", "Ljos.Lottie"],
+        types: &[],
+        provides: &[],
+    },
+    Module {
+        part: "positioning",
+        krate: "ljos_positioning_module",
+        file: "libljos_positioning.so",
+        uris: &["QtPositioning", "Ljos.Positioning"],
+        types: &[],
+        provides: &[],
+    },
+    Module {
+        part: "timeline",
+        krate: "ljos_timeline_module",
+        file: "libljos_timeline.so",
+        uris: &["QtQuick.Timeline", "Ljos.Timeline"],
+        types: &[],
+        provides: &[],
+    },
+    Module {
+        part: "xml",
+        krate: "ljos_xml_module",
+        file: "libljos_xml.so",
+        uris: &["QtQml.XmlListModel"],
+        types: &["Ljos.Models.XmlListModel", "Ljos.Models.XmlListModelRole"],
         provides: &[],
     },
     Module {
@@ -40,6 +93,7 @@ const MODULES: &[Module] = &[
         krate: "ljos_compiler_module",
         file: "libljos_compiler.so",
         uris: &[],
+        types: &[],
         provides: &["compiler"],
     },
 ];
@@ -214,6 +268,17 @@ mod tests {
         ] {
             let report = Report::read(&format!("reaches {module}\nneeds nothing\n"));
             assert_eq!(features(&[], &report), [feature], "{module}");
+        }
+    }
+
+    /// A set that is built with a part because a file imports it says to
+    /// load the library by that import.
+    #[test]
+    fn a_set_loads_a_part_by_the_names_it_is_built_in_by() {
+        for module in MODULES {
+            for uri in module.uris {
+                assert_eq!(feature_of(uri), Some(module.part), "{uri}");
+            }
         }
     }
 

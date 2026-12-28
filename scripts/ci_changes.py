@@ -200,7 +200,13 @@ SET_RUNTIME = (
     "crates/ljos_engine/src/module_loader.rs",
     "crates/ljos_engine/src/module_loader/",
     "crates/ljos_engine/src/module_loader_absent.rs",
+    "crates/ljos_folderlistmodel_module/",
+    "crates/ljos_jsonmodel_module/",
+    "crates/ljos_localstorage_module/",
     "crates/ljos_lottie_module/",
+    "crates/ljos_positioning_module/",
+    "crates/ljos_timeline_module/",
+    "crates/ljos_xml_module/",
     "examples/packed-app/",
     "mise-tasks/bundle",
 )

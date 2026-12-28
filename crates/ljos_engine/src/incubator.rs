@@ -1503,8 +1503,9 @@ impl Engine {
 
     /// The type `name` of `module`, or of a module that one brings.
     fn native_meta(&self, module: &str, name: &str) -> Result<MetaRef, EngineError> {
-        self.brought(module, &mut |m| self.lookup_type(m, name))
-            .ok_or_else(|| self.unknown_type(module, name))
+        self.found_or_loaded(module, name, || {
+            self.brought(module, &mut |m| self.lookup_type(m, name))
+        })
     }
 
     /// What the type `name` of `module` attaches to `obj`, made on first

@@ -230,10 +230,11 @@ fn manifest(id: &str, modules: &[&Module]) -> String {
         .iter()
         .map(|module| {
             format!(
-                "\n    {{ \"name\": \"{}\", \"file\": \"{}\", \"uris\": [{}], \"provides\": [{}], \"needs\": [] }}",
+                "\n    {{ \"name\": \"{}\", \"file\": \"{}\", \"uris\": [{}], \"types\": [{}], \"provides\": [{}], \"needs\": [] }}",
                 module.part,
                 module.file,
                 list(module.uris),
+                list(module.types),
                 list(module.provides)
             )
         })
@@ -393,7 +394,10 @@ mod tests {
 
     #[test]
     fn the_manifest_is_json_with_modules_and_without() {
-        for parts in [vec![], vec!["lottie".to_owned(), "user-qml".to_owned()]] {
+        for parts in [
+            vec![],
+            ["lottie", "user-qml", "xml"].map(str::to_owned).to_vec(),
+        ] {
             let text = manifest("ab", &plan::modules(&parts));
             let read: serde_json::Value = serde_json::from_str(&text).unwrap();
             assert_eq!(read["set"], "ab");
@@ -402,6 +406,7 @@ mod tests {
                 assert_eq!(read["modules"][0]["uris"][0], "Qt.labs.lottieqt");
                 assert_eq!(read["modules"][0]["uris"][1], "Ljos.Lottie");
                 assert_eq!(read["modules"][1]["provides"][0], "compiler");
+                assert_eq!(read["modules"][2]["types"][0], "Ljos.Models.XmlListModel");
             }
         }
     }

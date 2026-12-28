@@ -289,10 +289,10 @@ if [ "${LJOS_BDD_BACKEND:-ljos}" != qt ] && { [ -z "$filtered" ] || [ -n "$keepi
     printf 'import QtQuick\nimport Qt.labs.lottieqt\n\nItem {\n    LottieAnimation {}\n}\n' >"$program/Main.qml"
     for flags in "${program_flags[@]}"; do
       read -ra each <<<"$flags"
-      # As lay_out adds them: every module library to a program on the shared runtime,
+      # As lay_out adds them: every module library (MODULE_LIBRARIES) to a program on the shared runtime,
       # and STATIC_PROFILE to a static one whose flags name no profile.
       case " $flags " in
-        *" --dylib "*) each+=(--with lottie) ;;
+        *" --dylib "*) each+=(--with "lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning") ;;
         *" --profile "* | *" --profile="*) ;;
         *) each+=(--profile dev) ;;
       esac

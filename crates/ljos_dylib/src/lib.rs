@@ -41,7 +41,7 @@ pub static LJOS_RUNTIME: modules::RuntimeHeader = modules::RuntimeHeader::new(SE
 /// this crate and on the module's own, and says only this:
 ///
 /// ```ignore
-/// ljos_dylib::export_module!(["Qt.labs.lottieqt"], ljos_lottie::register);
+/// ljos_dylib::export_module!(["Qt.labs.lottieqt", "Ljos.Lottie"], ljos_lottie::register);
 /// ```
 ///
 /// Built in the same cargo invocation as the program, it links the
