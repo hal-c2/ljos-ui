@@ -48,7 +48,7 @@ pub use item::Item;
 pub use positioner::{Positioner, PositionerAttached};
 pub use rectangle::{Rectangle, RectangleBorder};
 pub use scene::{Kind, Scene, SceneError};
-pub use screen::{Drawn, Screen, ScreenError};
+pub use screen::{Drawn, Screen, ScreenError, fit};
 
 /// The hash maps here: `hashbrown`'s, with the hasher `rustc-hash` has
 /// without `std`.

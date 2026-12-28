@@ -14,8 +14,8 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 
-use ljos_bare_ui::{Screen, ScreenError};
-use ljos_engine::{Engine, EngineError, MapSource, Value, Version};
+use ljos_bare_ui::{Screen, ScreenError, fit};
+use ljos_engine::{Engine, EngineError, MapSource, Version};
 use ljos_runtime::Time;
 use thiserror::Error;
 
@@ -92,13 +92,6 @@ pub fn load(engine: Engine, now: Time, width: u16, height: u16) -> Result<Screen
         .create_from_url("Main", None, Vec::new())
         .map_err(LoadError::Create)?;
     // Before the screen shows it, so its first frame has it in place.
-    for (name, panel, own) in [("x", width, WIDTH), ("y", height, HEIGHT)] {
-        let margin = (i32::from(panel) - i32::from(own)) / 2;
-        if margin != 0 {
-            engine
-                .write_by_name(root, name, Value::Real(f64::from(margin)))
-                .map_err(LoadError::Place)?;
-        }
-    }
+    fit(&engine, root, width, height).map_err(LoadError::Place)?;
     Ok(Screen::new(engine, root, GLYPHS, width, height, now)?)
 }

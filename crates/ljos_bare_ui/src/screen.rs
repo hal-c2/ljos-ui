@@ -12,7 +12,7 @@
 //! host sleeps until input arrives.
 
 use ljos_bare::{Band, Input, LineDamage, Program};
-use ljos_engine::{Engine, ObjectId};
+use ljos_engine::{Engine, EngineError, ObjectId, Value};
 use ljos_glyphs::FormatError;
 use ljos_render::{TileRenderer, TileStats};
 use ljos_runtime::Time;
@@ -123,6 +123,28 @@ impl Screen {
     pub fn set_picture_budget(&mut self, bytes: usize) {
         self.scene.set_picture_budget(bytes);
     }
+}
+
+/// Gives `root` its place on a panel `width` by `height`, before a
+/// [`Screen`] shows it: a root with no width or height of its own gets the
+/// panel's, and one that has its own keeps it and sits in the middle. A
+/// round panel a little larger than a face shows it whole, with the same
+/// margin all round; a smaller one shows its middle.
+pub fn fit(engine: &Engine, root: ObjectId, width: u16, height: u16) -> Result<(), EngineError> {
+    for (side, place, panel) in [("width", "x", width), ("height", "y", height)] {
+        let panel = f64::from(panel);
+        let own = engine.read_by_name(root, side).to_number();
+        if own > 0.0 {
+            // Whole pixels: a root between two would be drawn soft.
+            let margin = libm::trunc((panel - own) / 2.0);
+            if margin != 0.0 {
+                engine.write_by_name(root, place, Value::Real(margin))?;
+            }
+        } else {
+            engine.write_by_name(root, side, Value::Real(panel))?;
+        }
+    }
+    Ok(())
 }
 
 impl Program for Screen {

@@ -139,6 +139,7 @@ impl Preview {
              finger, the wheel a knob and Escape a button",
             self.tier
         ));
+        ljos_bare_ui::fit(&device, root, width, height).context("placing the root")?;
         let screen = Screen::new(device, root, glyphs, width, height, engine.now())?;
         show(engine, screen)
     }
@@ -559,6 +560,22 @@ mod tests {
         let me = preview(none, None).unwrap().show(&engine).unwrap();
         assert_eq!(picture(&engine, me).width(), u32::from(DEFAULT_SIZE.0));
         assert!(preview(BLINK, Some((70_000.0, 10.0))).is_err());
+    }
+
+    #[test]
+    fn a_root_smaller_than_the_screen_sits_in_its_middle() {
+        let (engine, clock) = engine();
+        let me = preview(BLINK, Some((80.0, 20.0)))
+            .unwrap()
+            .show(&engine)
+            .unwrap();
+        clock.set(Time::from_millis(1000));
+        turn(&engine, me, None);
+        let picture = picture(&engine, me);
+        let pixel = |x: usize| &picture.data()[x * 4..x * 4 + 3];
+        for (x, lit) in [(0, false), (19, false), (20, true), (59, true), (60, false)] {
+            assert_eq!(pixel(x) == [255, 0, 0], lit, "pixel {x}: {:?}", pixel(x));
+        }
     }
 
     #[test]
