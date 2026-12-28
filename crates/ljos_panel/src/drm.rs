@@ -82,25 +82,34 @@ impl Card {
     /// What drives displays, and what they are connected to.
     fn resources(&self) -> Result<(Vec<u32>, Vec<u32>), DeviceError> {
         const WHAT: &str = "the displays it has";
-        let mut counts = drm::CardRes::default();
-        self.ask(WHAT, drm::GET_RESOURCES, &mut counts)?;
-        let mut crtcs = vec![0; counts.count_crtcs as usize];
-        let mut connectors = vec![0; counts.count_connectors as usize];
-        let mut lists = drm::CardRes {
-            crtc_ids: sys::address(&mut crtcs),
-            count_crtcs: counts.count_crtcs,
-            connector_ids: sys::address(&mut connectors),
-            count_connectors: counts.count_connectors,
-            ..Default::default()
-        };
-        // SAFETY: the two lists are as long as said, and no other is asked
-        // for.
-        unsafe { sys::call(&self.file, drm::GET_RESOURCES, &mut lists) }
-            .map_err(|errno| refused(WHAT, errno))?;
-        // A connector may have come or gone between the calls.
-        crtcs.truncate(lists.count_crtcs as usize);
-        connectors.truncate(lists.count_connectors as usize);
-        Ok((crtcs, connectors))
+        loop {
+            let mut counts = drm::CardRes::default();
+            self.ask(WHAT, drm::GET_RESOURCES, &mut counts)?;
+            let mut crtcs = vec![0; counts.count_crtcs as usize];
+            let mut connectors = vec![0; counts.count_connectors as usize];
+            let mut lists = drm::CardRes {
+                crtc_ids: sys::address(&mut crtcs),
+                count_crtcs: counts.count_crtcs,
+                connector_ids: sys::address(&mut connectors),
+                count_connectors: counts.count_connectors,
+                ..Default::default()
+            };
+            // SAFETY: the two lists are as long as said, and no other is
+            // asked for.
+            unsafe { sys::call(&self.file, drm::GET_RESOURCES, &mut lists) }
+                .map_err(|errno| refused(WHAT, errno))?;
+            // A connector may have come between the calls, as a dock's do:
+            // there was no room for it, so all are asked for again.
+            if lists.count_crtcs > counts.count_crtcs
+                || lists.count_connectors > counts.count_connectors
+            {
+                continue;
+            }
+            // Or one has gone.
+            crtcs.truncate(lists.count_crtcs as usize);
+            connectors.truncate(lists.count_connectors as usize);
+            return Ok((crtcs, connectors));
+        }
     }
 
     /// The first display that is connected; without one, the first that

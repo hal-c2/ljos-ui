@@ -296,8 +296,8 @@ fn refusals_for_want_of_js(engine: &Engine) -> Rc<RefCell<Option<String>>> {
     first
 }
 
-/// A 16-bit pixel as a panel shows it: each channel's high bits again in
-/// its low bits, so full white is white.
+/// A 16-bit pixel as a panel shows it: each channel spread over the whole
+/// range, so full white is white.
 fn rgba(pixel: u16) -> [u8; 4] {
     let [red, green, blue] = ljos_bare::rgb888(pixel);
     [red, green, blue, 255]

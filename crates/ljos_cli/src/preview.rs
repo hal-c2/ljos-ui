@@ -105,14 +105,18 @@ impl Preview {
         let glyphs: &'static [u8] = Vec::leak(self.files.glyphs);
         ljos_bare_ui::text::set_glyphs(&device, glyphs)
             .map_err(|e| anyhow::anyhow!("the glyphs: {e:?}"))?;
-        let mut design = MapSource::new();
+        let (mut design, mut types) = (MapSource::new(), Vec::new());
         for (key, file) in self.files.design {
+            types.push(key.clone());
+            design.insert(key, file);
+        }
+        // Before its types: one is refused whose file no library has.
+        device.add_component_library(design);
+        for key in types {
             device
                 .register_file_type(DESIGN_URI, Version::new(1, 0), &key)
                 .context(DESIGN_URI)?;
-            design.insert(key, file);
         }
-        device.add_component_library(design);
         let mut main = MapSource::new().with_base_url(self.base);
         for (key, file) in self.files.main {
             main.insert(key, file);
@@ -538,6 +542,16 @@ mod tests {
         clock.set(Time::from_millis(2000));
         turn(&engine, me, None);
         assert_eq!(picture(&engine, me).id(), lit);
+    }
+
+    #[test]
+    fn a_program_has_the_design_modules_types() {
+        let text = "import Ljos.Ui\nimport Ljos.Design\n\
+            Rectangle { width: Spacing.md; height: 20; fill: \"#0000ff\" }\n";
+        let (engine, _clock) = engine();
+        let me = preview(text, None).unwrap().show(&engine).unwrap();
+        assert_eq!(picture(&engine, me).width(), 16);
+        assert_eq!(first_pixel(&engine, me), [0, 0, 255, 255]);
     }
 
     #[test]

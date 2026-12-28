@@ -143,9 +143,12 @@ drawn into memory, as no real panel was at hand:
 | file, aarch64, musl, static | 5,308,240 B |
 | private memory, of which its screen is 402 kB | 13,152 kB |
 | loaded, first frame, after the start | 25.6 ms, 44.5 ms |
-| a whole frame, 454 lines | 20.0 ms |
-| a damaged frame, 145 lines | 7.4 ms |
+| drawing a whole frame, 454 lines | 20.0 ms |
+| drawing a damaged frame, 145 lines | 7.4 ms |
 | an idle minute asleep: CPU time, wakes, frames | 7.0 ms, 7, 1 |
+
+The two frame times are of drawing the lines alone. What it takes to find out what changed and to
+prepare the scene comes before them and is not in them; the example prints a damaged frame with it.
 
 The minute is not 0: the watch changes its minute in it, which is the one frame, and all 7 wakes are
 timers of the watch's own. Nothing woke it for nothing. On aarch64 only the file was measured: the
@@ -509,7 +512,7 @@ Each of these belongs to the step named:
 | hello and the smartwatch with and without QuickJS, and the generated Rust's size | the engine is 0.82 MB of symbols; what replaces it is unknown | #2006 |
 | which modules of `ljos_quick`, `ljos_engine` and `ljos_controls` hello keeps, and who names them | 8.22 MB, the largest family, never explained, and 1.1 MB of it is ten days old | #1999 |
 | memory and first frame on a machine with a GPU: R, GL, wgpu | **measured,** 2026-12-28, on AMD only: section 2.2 | #2005 |
-| the smartwatch on a framebuffer: file, memory, a whole frame, a damaged one, idle CPU | **measured,** 2026-12-28, drawn into memory, and on aarch64 the file alone: section 2.1. A real screen and a real board are to do | #2011 |
+| the smartwatch on a framebuffer: file, memory, drawing a whole frame and a damaged one, idle CPU | **measured,** 2026-12-28, drawn into memory, and on aarch64 the file alone: section 2.1. A real screen and a real board are to do | #2011 |
 | the first `compact` window: the same, and a screen reader reading it | the 10–12 MB is an estimate | #2015 |
 | hello and the smartwatch with panics that abort | D11 asked, and the tables are not the whole answer. The smartwatch for a panel is **measured:** section 3 | #2012 |
 | the runtime and its export surface after D1b | a lone program costs 10.9–15.1 MiB more than static | #2022 |

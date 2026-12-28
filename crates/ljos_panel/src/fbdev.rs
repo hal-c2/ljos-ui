@@ -50,17 +50,28 @@ fn layout(fix: &fb::Fix, var: &fb::Var, page: usize) -> Result<(Layout, usize), 
         offset: f.offset,
         length: f.length,
     };
-    let colours = [var.red, var.green, var.blue, var.transp].map(field);
+    let channels = [var.red, var.green, var.blue, var.transp];
+    let colours = channels.map(field);
+    // A channel whose lowest bit is the leftmost is written by nothing here.
+    let mirrored = channels.iter().any(|c| c.length > 0 && c.msb_right != 0);
     let direct = fix.kind == fb::PACKED_PIXELS
         && matches!(fix.visual, fb::TRUECOLOR | fb::DIRECTCOLOR)
-        && var.grayscale == 0;
+        && var.grayscale == 0
+        && !mirrored;
     let format = direct
         .then(|| Format::of(var.bits_per_pixel, colours))
         .flatten()
         .ok_or_else(|| {
             DeviceError::Format(format!(
-                "{} bits a pixel, type {}, visual {}",
-                var.bits_per_pixel, fix.kind, fix.visual
+                "{} bits a pixel, type {}, visual {}{}",
+                var.bits_per_pixel,
+                fix.kind,
+                fix.visual,
+                if mirrored {
+                    ", a channel's bits in reverse"
+                } else {
+                    ""
+                }
             ))
         })?;
     // The mapping starts at the page the memory starts in.
@@ -138,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn a_screen_of_palettes_or_planes_is_told_of() {
+    fn a_screen_of_pixels_it_cannot_write_is_told_of() {
         let (fix, var) = screen();
         for (fix, var) in [
             (Fix { visual: 3, ..fix }, var),
@@ -154,6 +165,16 @@ mod tests {
                 fix,
                 Var {
                     grayscale: 1,
+                    ..var
+                },
+            ),
+            (
+                fix,
+                Var {
+                    red: Bitfield {
+                        msb_right: 1,
+                        ..var.red
+                    },
                     ..var
                 },
             ),

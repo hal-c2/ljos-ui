@@ -1230,11 +1230,24 @@ mod tests {
         }
         // The desktop's tiers take every option, as with no tier.
         asked(&["Main.ljos", "--tier", "app", "--watch"]).unwrap();
-        let why = asked(&["Main.ljos", "--tier", "panel", "--watch"]).unwrap_err();
-        assert!(
-            why.contains("--watch does not go with --tier panel"),
-            "{why}"
-        );
+        for option in [
+            "--watch",
+            "--example=minimal",
+            "--types=types.txt",
+            "--alias=App.Media=mocks",
+            "--theme=theme.json",
+            "--open=app://page",
+            "--allow-read",
+            "--allow-write=notes",
+            "--fake-media-devices",
+        ] {
+            let why = asked(&["Main.ljos", "--tier", "panel", option]).unwrap_err();
+            let name = option.split('=').next().unwrap();
+            assert!(
+                why.contains(&format!("{name} does not go with --tier panel")),
+                "{why}"
+            );
+        }
         let why = asked(&["Main.ljos", "--tier", "compact"]).unwrap_err();
         assert_eq!(why, "the \"compact\" tier is not built yet");
     }

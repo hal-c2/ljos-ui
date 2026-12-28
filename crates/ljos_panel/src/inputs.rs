@@ -16,17 +16,86 @@ use rustix::io::Errno;
 
 use crate::evdev::{Device, Read};
 
+/// What is watched for in a directory on the way to the devices': the next
+/// one on the way, and its own end.
+const WAY: WatchFlags = WatchFlags::CREATE
+    .union(WatchFlags::MOVED_TO)
+    .union(WatchFlags::MOVE_SELF)
+    .union(WatchFlags::ONLYDIR);
+
+/// What is watched for in the devices' own. A device is given to its group
+/// after it is made, which is when it can be opened.
+const DEVICES: WatchFlags = WAY.union(WatchFlags::ATTRIB).union(WatchFlags::DELETE);
+
 /// Every device of a directory that has something for a program.
 #[derive(Debug)]
 pub struct Inputs {
     dir: PathBuf,
-    /// Tells of devices that come. None without the directory: the machine
-    /// has no input.
-    watch: Option<OwnedFd>,
+    /// Tells of devices that come. None only of [`Inputs::none`].
+    watch: Option<Watch>,
     size: (u16, u16),
     devices: Vec<Plugged>,
     refused: Vec<(PathBuf, io::Error)>,
     said: Said,
+}
+
+/// The watch over the directory. While that is not there, as on a machine
+/// whose first input device is plugged in later, it is over the nearest one
+/// above it that is.
+#[derive(Debug)]
+struct Watch {
+    file: OwnedFd,
+    /// What the kernel calls the watch. One that was set before may have
+    /// left events.
+    id: i32,
+    /// The name on the way to the directory that is missing in the one
+    /// that is watched. None when that is the directory.
+    missing: Option<OsString>,
+}
+
+impl Watch {
+    fn over(dir: &Path) -> io::Result<Self> {
+        let file = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
+        let (id, missing) = nearest(&file, dir)?;
+        Ok(Self { file, id, missing })
+    }
+
+    /// Sets the watch again, after something on the way came or went.
+    fn again(&mut self, dir: &Path) -> io::Result<()> {
+        // Refused where the directory that was watched is gone: its watch
+        // went with it.
+        let _ = inotify::remove_watch(&self.file, self.id);
+        (self.id, self.missing) = nearest(&self.file, dir)?;
+        Ok(())
+    }
+}
+
+/// Watches `dir`, or the nearest directory above it that is there: the
+/// watch, and the name that is missing in that one.
+fn nearest(file: &OwnedFd, dir: &Path) -> io::Result<(i32, Option<OsString>)> {
+    'way: loop {
+        let mut missing: Option<&Path> = None;
+        for at in dir.ancestors() {
+            let what = if missing.is_none() { DEVICES } else { WAY };
+            match inotify::add_watch(file, at, what) {
+                Ok(id) => {
+                    let Some(missing) = missing else {
+                        return Ok((id, None));
+                    };
+                    // Made between the two calls, which nothing tells of.
+                    if missing.exists() {
+                        inotify::remove_watch(file, id)?;
+                        continue 'way;
+                    }
+                    let name = missing.file_name().unwrap_or_default();
+                    return Ok((id, Some(name.to_owned())));
+                }
+                Err(Errno::NOENT) => missing = Some(at),
+                Err(errno) => return Err(errno.into()),
+            }
+        }
+        return Err(Errno::NOENT.into());
+    }
 }
 
 #[derive(Debug)]
@@ -88,27 +157,15 @@ impl Inputs {
     }
 
     /// The devices `dir` has now and those it is given later, for a screen
-    /// of `size`.
+    /// of `size`. `dir` may come later too.
     ///
     /// # Errors
-    /// The directory is there and cannot be watched.
+    /// The directory, or without it the nearest one above it, cannot be
+    /// watched.
     pub fn of(dir: &Path, size: (u16, u16)) -> io::Result<Self> {
-        let watch = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
-        // A device is given to its group after it is made, which is when
-        // it can be opened.
-        let of = WatchFlags::CREATE
-            | WatchFlags::MOVED_TO
-            | WatchFlags::ATTRIB
-            | WatchFlags::DELETE
-            | WatchFlags::ONLYDIR;
-        let watch = match inotify::add_watch(&watch, dir, of) {
-            Ok(_) => Some(watch),
-            Err(Errno::NOENT) => None,
-            Err(errno) => return Err(errno.into()),
-        };
         let mut inputs = Self {
             dir: dir.to_owned(),
-            watch,
+            watch: Some(Watch::over(dir)?),
             size,
             ..Self::none()
         };
@@ -118,7 +175,8 @@ impl Inputs {
         Ok(inputs)
     }
 
-    /// The devices that could not be opened, and why.
+    /// The devices that could not be opened, and why; the directory, if it
+    /// can no longer be watched.
     pub fn refused(&self) -> &[(PathBuf, io::Error)] {
         &self.refused
     }
@@ -145,7 +203,7 @@ impl Inputs {
         let mut fds: Vec<_> = [other]
             .into_iter()
             .chain(self.devices.iter().map(|plugged| plugged.device.fd()))
-            .chain(self.watch.iter().map(AsFd::as_fd))
+            .chain(self.watch.iter().map(|watch| watch.file.as_fd()))
             .map(on)
             .collect();
         match poll(&mut fds, timeout) {
@@ -178,32 +236,48 @@ impl Inputs {
         }
     }
 
-    /// Reads what changed in the directory.
+    /// Reads what changed in the directory, or on the way to it.
     fn changed(&mut self) {
-        let Some(watch) = self.watch.take() else {
+        let Some(mut watch) = self.watch.take() else {
             return;
         };
+        // Whether the directory is another than it was, or none.
+        let mut moved = false;
         let mut space = [MaybeUninit::uninit(); 4096];
-        let mut reader = inotify::Reader::new(&watch, &mut space);
+        let mut reader = inotify::Reader::new(&watch.file, &mut space);
         // Until there is no more, or no more can be read.
         while let Ok(event) = reader.next() {
             let what = event.events();
+            // More came than the kernel keeps: any of it may be lost.
             if what.contains(ReadFlags::QUEUE_OVERFLOW) {
-                self.look();
+                moved = true;
+            }
+            if event.wd() != watch.id {
+                continue;
+            }
+            if what.intersects(ReadFlags::IGNORED | ReadFlags::MOVE_SELF) {
+                moved = true;
             }
             let Some(name) = event.file_name() else {
                 continue;
             };
             let name = OsStr::from_bytes(name.to_bytes());
-            if what.contains(ReadFlags::DELETE) {
+            if let Some(missing) = &watch.missing {
+                moved |= name == missing;
+            } else if what.contains(ReadFlags::DELETE) {
                 // An open device says itself that it is gone.
                 self.forgive(name);
             } else {
-                self.plug(
-                    name,
-                    what.intersects(ReadFlags::CREATE | ReadFlags::MOVED_TO),
-                );
+                self.plug(name);
             }
+        }
+        if moved {
+            self.refused.clear();
+            if let Err(why) = watch.again(&self.dir) {
+                self.refused.push((self.dir.clone(), why));
+            }
+            // After the watch, as at the start.
+            self.look();
         }
         self.watch = Some(watch);
     }
@@ -218,27 +292,28 @@ impl Inputs {
             .collect();
         names.sort();
         for name in names {
-            self.plug(&name, false);
+            self.plug(&name);
         }
     }
 
-    /// Opens the device `name`; a `new` one also where one of that name is
-    /// open, which is then gone.
-    fn plug(&mut self, name: &OsStr, new: bool) {
+    /// Opens the device `name`, unless it is open. One of that name that is
+    /// another device is gone.
+    fn plug(&mut self, name: &OsStr) {
         // Beside `event3` there are `mouse1` and `js0`, the same devices
         // said another way, and directories of links to them.
         if !name.as_bytes().starts_with(b"event") {
             return;
         }
+        let path = self.dir.join(name);
         if let Some(at) = self.devices.iter().position(|open| open.name == name) {
-            if !new {
+            // The event that tells of a device may come after it was found.
+            if self.devices[at].device.is_at(&path) {
                 return;
             }
             let Plugged { name, mut device } = self.devices.remove(at);
             device.unplug(&mut |input| self.said.take(&name, input));
         }
         self.forgive(name);
-        let path = self.dir.join(name);
         match Device::open(&path, self.size) {
             Ok(Some(device)) => self.devices.push(Plugged {
                 name: name.to_owned(),
@@ -268,50 +343,94 @@ impl Inputs {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsStr;
+    use std::ffi::{OsStr, OsString};
+    use std::fs::File;
     use std::os::fd::AsFd;
 
     use ljos_bare::{Input, Phase, TouchEvent};
     use rustix::event::{EventfdFlags, Timespec, eventfd};
 
     use super::{Inputs, Said};
+    use crate::evdev::Device;
+    use crate::evdev::tests::two_buttons;
 
-    /// A plain file is no input device, which is how one that comes is
-    /// seen here without one.
-    #[test]
-    fn a_device_that_comes_later_is_found() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("event0"), "").unwrap();
-        std::fs::write(dir.path().join("mouse0"), "").unwrap();
-        let mut inputs = Inputs::of(dir.path(), (10, 10)).unwrap();
-        let names = |inputs: &Inputs| -> Vec<_> {
-            let refused = inputs.refused().iter();
-            refused
-                .map(|(path, _)| path.file_name().unwrap().to_owned())
-                .collect()
-        };
-        assert_eq!(names(&inputs), ["event0"]);
+    /// The files that were opened as devices. A plain file is none, which
+    /// is how one that comes is seen here without one.
+    fn names(inputs: &Inputs) -> Vec<OsString> {
+        let refused = inputs.refused().iter();
+        refused
+            .map(|(path, _)| path.file_name().unwrap().to_owned())
+            .collect()
+    }
 
+    /// Sleeps and reads until the files are `expected`.
+    fn wait_for(inputs: &mut Inputs, expected: &str) {
         let never = eventfd(0, EventfdFlags::CLOEXEC).unwrap();
         // Long enough for a machine under load; it ends at the change.
         let minute = Timespec {
             tv_sec: 60,
             tv_nsec: 0,
         };
-        std::fs::write(dir.path().join("event1"), "").unwrap();
-        std::fs::remove_file(dir.path().join("event0")).unwrap();
-        while names(&inputs) != ["event1"] {
+        while names(inputs) != [expected] {
             let woken = inputs.sleep(never.as_fd(), Some(&minute)).unwrap();
-            assert!(woken.watch && !woken.other, "{:?}", names(&inputs));
+            assert!(woken.watch && !woken.other, "{:?}", names(inputs));
             inputs.read(&woken);
         }
     }
 
     #[test]
-    fn a_machine_with_no_input_devices_has_no_input() {
+    fn a_device_that_comes_later_is_found() {
         let dir = tempfile::tempdir().unwrap();
-        let inputs = Inputs::of(&dir.path().join("input"), (10, 10)).unwrap();
-        assert!(inputs.watch.is_none() && inputs.refused().is_empty());
+        std::fs::write(dir.path().join("event0"), "").unwrap();
+        std::fs::write(dir.path().join("mouse0"), "").unwrap();
+        let mut inputs = Inputs::of(dir.path(), (10, 10)).unwrap();
+        assert_eq!(names(&inputs), ["event0"]);
+        std::fs::write(dir.path().join("event1"), "").unwrap();
+        std::fs::remove_file(dir.path().join("event0")).unwrap();
+        wait_for(&mut inputs, "event1");
+    }
+
+    /// The directory is made with the first device and goes with the last.
+    #[test]
+    fn a_directory_that_comes_later_is_found_each_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("dev/input");
+        let mut inputs = Inputs::of(&input, (10, 10)).unwrap();
+        assert!(inputs.devices.is_empty() && inputs.refused().is_empty());
+
+        std::fs::create_dir_all(&input).unwrap();
+        std::fs::write(input.join("event0"), "").unwrap();
+        wait_for(&mut inputs, "event0");
+
+        std::fs::remove_dir_all(&input).unwrap();
+        std::fs::create_dir(&input).unwrap();
+        std::fs::write(input.join("event1"), "").unwrap();
+        wait_for(&mut inputs, "event1");
+
+        std::fs::rename(&input, dir.path().join("elsewhere")).unwrap();
+        std::fs::create_dir(&input).unwrap();
+        std::fs::write(input.join("event2"), "").unwrap();
+        wait_for(&mut inputs, "event2");
+    }
+
+    #[test]
+    fn a_device_is_plugged_once_until_it_is_another() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut inputs = Inputs::of(dir.path(), (10, 10)).unwrap();
+        let path = dir.path().join("event0");
+        std::fs::write(&path, "").unwrap();
+        // Found before the event that tells of it is read.
+        let open = File::open(&path).unwrap();
+        inputs.add("event0", Device::over(open.into(), two_buttons()));
+        inputs.changed();
+        assert_eq!(inputs.devices.len(), 1);
+        assert!(inputs.refused().is_empty());
+
+        std::fs::remove_file(&path).unwrap();
+        std::fs::write(&path, "").unwrap();
+        inputs.changed();
+        assert!(inputs.devices.is_empty());
+        assert_eq!(names(&inputs), ["event0"]);
     }
 
     #[test]

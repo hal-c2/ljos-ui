@@ -25,7 +25,8 @@
 //! The screen's device (`/dev/dri/card*`, or `/dev/fb*`) and the input
 //! devices (`/dev/input/event*`), which a distribution gives to the groups
 //! `video` and `input`. One program has the display at a time: one started
-//! while a desktop shows on it is refused ([`DeviceError::Taken`]).
+//! while a desktop shows on it is refused ([`DeviceError::Taken`]). An input
+//! device that is plugged in later is found then, the first one too.
 //!
 //! It leaves the virtual terminal alone. What a login prompt or the
 //! kernel's console writes is not shown while a program has a DRM display;

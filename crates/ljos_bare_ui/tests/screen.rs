@@ -49,3 +49,14 @@ fn a_root_with_its_own_size_sits_in_the_middle_in_whole_pixels() {
     assert_eq!(placed(root, (120, 120)), [10.0, 9.0, 100.0, 101.0]);
     assert_eq!(placed(root, (80, 80)), [-10.0, -10.0, 100.0, 101.0]);
 }
+
+#[test]
+fn a_root_with_a_place_of_its_own_has_the_panels_all_the_same() {
+    let root = "Item { x: 20; y: 5; width: 100; height: 101 }";
+    assert_eq!(placed(root, (100, 101)), [0.0, 0.0, 100.0, 101.0]);
+    assert_eq!(placed(root, (120, 120)), [10.0, 9.0, 100.0, 101.0]);
+    assert_eq!(
+        placed("Item { x: 20 }", (320, 240)),
+        [0.0, 0.0, 320.0, 240.0]
+    );
+}

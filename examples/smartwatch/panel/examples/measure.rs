@@ -1,7 +1,7 @@
 //! What the smartwatch costs a machine with a screen and no window system:
-//! the time of its first frame, of a whole frame and of one with a little
-//! changed, the memory it has to itself, and the processor's time over an
-//! idle stretch.
+//! the time of its first frame, of drawing every line, and of a frame with a
+//! little changed, the memory it has to itself, and the processor's time
+//! over an idle stretch.
 //!
 //! ```sh
 //! cargo run --profile small --manifest-path examples/smartwatch/panel/Cargo.toml \
@@ -52,11 +52,21 @@ impl Display for Memory {
     }
 }
 
-/// The watch, and what drawing each of its frames took.
+/// What one frame took.
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    /// Lines drawn.
+    lines: u32,
+    /// Finding out what changed, with all the scene is made ready of.
+    prepared: Duration,
+    /// Drawing the lines.
+    drawn: Duration,
+}
+
+/// The watch, and what each of its frames took.
 struct Timed {
     watch: Screen,
-    /// Lines drawn, and how long it took, a frame.
-    frames: Vec<(u32, Duration)>,
+    frames: Vec<Frame>,
 }
 
 impl Program for Timed {
@@ -77,16 +87,20 @@ impl Program for Timed {
     }
 
     fn damage(&mut self, damage: &mut LineDamage) {
+        let start = Instant::now();
         self.watch.damage(damage);
-        self.frames.push((0, Duration::ZERO));
+        self.frames.push(Frame {
+            prepared: start.elapsed(),
+            ..Frame::default()
+        });
     }
 
     fn draw(&mut self, band: Band, width: u16, pixels: &mut [u16]) {
         let start = Instant::now();
         self.watch.draw(band, width, pixels);
         let frame = self.frames.last_mut().expect("drawn after its damage");
-        frame.0 += u32::from(band.rows);
-        frame.1 += start.elapsed();
+        frame.lines += u32::from(band.rows);
+        frame.drawn += start.elapsed();
     }
 }
 
@@ -160,23 +174,24 @@ fn main() -> Result<(), Box<dyn Error>> {
         start.elapsed()
     });
     let whole = middle(whole.collect());
-    println!("a whole frame        {whole:>9.2?}   {height} lines");
+    println!("drawing it whole     {whole:>9.2?}   {height} lines, once it is prepared");
 
     // Awake, the second hand moves.
     timed.frames.clear();
     let until = Instant::now() + FALLS_ASLEEP;
     wake(FALLS_ASLEEP);
     panel.run_while(&mut timed, |_| Instant::now() < until);
-    let damaged = timed
-        .frames
-        .iter()
-        .filter(|f| f.0 > 0 && f.0 < height.into());
-    let (lines, times): (Vec<u32>, Vec<Duration>) = damaged.copied().unzip();
+    let mut damaged = timed.frames.clone();
+    damaged.retain(|f| f.lines > 0 && f.lines < height.into());
     println!(
         "a damaged frame      {:>9.2?}   {} lines a frame, {} frames",
-        middle(times),
-        lines.iter().sum::<u32>() / (lines.len() as u32).max(1),
-        lines.len()
+        middle(damaged.iter().map(|f| f.prepared + f.drawn).collect()),
+        damaged.iter().map(|f| f.lines).sum::<u32>() / (damaged.len() as u32).max(1),
+        damaged.len()
+    );
+    println!(
+        "of it, drawing       {:>9.2?}",
+        middle(damaged.iter().map(|f| f.drawn).collect())
     );
 
     let rollup = std::fs::read_to_string("/proc/self/smaps_rollup")?;
