@@ -87,6 +87,16 @@ impl Device {
         self.file.as_fd()
     }
 
+    /// Whether `path` names this device still, and not one made since. A
+    /// device that is gone says so itself when it is read.
+    pub fn is_at(&self, path: &Path) -> bool {
+        let (Ok(open), Ok(now)) = (rustix::fs::fstat(&self.file), rustix::fs::stat(path)) else {
+            return true;
+        };
+        // This one is open, so no other is given its number.
+        (open.st_dev, open.st_ino) == (now.st_dev, now.st_ino)
+    }
+
     /// Lifts its finger and lets its buttons go, as it is gone.
     pub fn unplug(&mut self, out: &mut dyn FnMut(Input)) {
         self.decoder.settle(&State::default(), out);
@@ -544,6 +554,13 @@ impl Finger {
                 let contact = (value >= 0).then_some(value);
                 if let Some(at) = self.slots.get_mut(slot) {
                     at.contact = contact;
+                    // It came while another was followed, which may lift
+                    // later in the same report.
+                    if let (Some(id), Some((of, _))) = (contact, self.follows)
+                        && of != slot
+                    {
+                        self.ignored.push((slot, id));
+                    }
                 }
                 // Another finger in the slot of the one that is followed,
                 // within one report: that one lifted.
@@ -751,6 +768,30 @@ pub mod tests {
         // change.
         let told = feed(&mut decoder, &[slot(0), contact(9), y(100), REPORT]);
         assert_eq!(told, [touch(Phase::Down, 60, 20)]);
+    }
+
+    /// What came first in the report is what decides.
+    #[test]
+    fn a_finger_that_comes_as_the_first_lifts_is_new_only_after_it() {
+        let first = [contact(7), x(500), y(500), REPORT];
+        let comes = [slot(1), contact(8), x(900), y(900)];
+        let lifts = [slot(0), contact(-1)];
+
+        let mut decoder = Decoder::of(&touchscreen(), (100, 100)).unwrap();
+        feed(&mut decoder, &first);
+        let told = feed(&mut decoder, &[&comes[..], &lifts, &[REPORT]].concat());
+        assert_eq!(told, [touch(Phase::Up, 50, 50)]);
+        // It stays another's until it lifts too.
+        let told = feed(&mut decoder, &[slot(1), x(300), REPORT]);
+        assert_eq!(told, []);
+        assert_eq!(feed(&mut decoder, &[contact(-1), REPORT]), []);
+        let told = feed(&mut decoder, &[contact(9), REPORT]);
+        assert_eq!(told, [touch(Phase::Down, 30, 90)]);
+
+        let mut decoder = Decoder::of(&touchscreen(), (100, 100)).unwrap();
+        feed(&mut decoder, &first);
+        let told = feed(&mut decoder, &[&lifts[..], &comes, &[REPORT]].concat());
+        assert_eq!(told, [touch(Phase::Up, 50, 50), touch(Phase::Down, 90, 90)]);
     }
 
     #[test]

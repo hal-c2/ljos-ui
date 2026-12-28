@@ -336,6 +336,27 @@ Feature: One app, built for a microcontroller, a window or everything
         | device |
         | panel  |
 
+    Scenario Outline: A program shows what it takes from Ljos.Design
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Design
+        Rectangle {
+          width: 100 + Spacing.md
+          height: 40
+          fill: "#0000ff"
+        }
+        """
+      When the author starts "ljos run Main.ljos --tier <tier> --headless --mcp=inspect"
+      And the agent calls the tool "app_screenshot"
+      Then the answer has a PNG picture 116 by 40 pixels
+      And the pixel at 110, 20 of the picture is "#0000ff"
+
+      Examples:
+        | tier   |
+        | device |
+        | panel  |
+
     Scenario: The screen is as large as --size says
       When the author starts "ljos run Main.ljos --tier panel --size 320x240 --headless --mcp=inspect"
       And the agent calls the tool "app_screenshot"
@@ -369,12 +390,19 @@ Feature: One app, built for a microcontroller, a window or everything
       And the command's output mentions "<said> does not go with --tier <tier>"
 
       Examples:
-        | tier   | option               | said                 |
-        | panel  | --watch              | --watch              |
-        | panel  | --compat lower       | --compat lower       |
-        | device | --compat lower       | --compat lower       |
-        | panel  | --fake-media-devices | --fake-media-devices |
-        | panel  | -- one               | What follows --      |
+        | tier   | option                  | said                 |
+        | panel  | --watch                 | --watch              |
+        | panel  | --example minimal       | --example            |
+        | panel  | --types types.txt       | --types              |
+        | panel  | --alias App.Media=mocks | --alias              |
+        | panel  | --theme theme.json      | --theme              |
+        | panel  | --open app://page       | --open               |
+        | panel  | --allow-read            | --allow-read         |
+        | panel  | --allow-write=notes     | --allow-write        |
+        | panel  | --compat lower          | --compat lower       |
+        | device | --compat lower          | --compat lower       |
+        | panel  | --fake-media-devices    | --fake-media-devices |
+        | panel  | -- one                  | What follows --      |
 
     Scenario: A tier with nothing to show it on yet is refused
       When the author runs "ljos run Main.ljos --tier compact --headless"
