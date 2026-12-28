@@ -460,7 +460,7 @@ application replaces that row. The other rows are cited from that comparison
 
 | Toolkit | Shipped size, stripped |
 |---|---|
-| Ljós, `bench/hello` bundled at `small` | 32.3 MB (32,262,296 B) |
+| Ljós, `bench/hello` bundled at `small` | 28.9 MB (28,943,104 B) |
 | Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
 | Flutter | 24.8 MB |
 | Slint | 22.6 MB |
@@ -469,9 +469,10 @@ application replaces that row. The other rows are cited from that comparison
 | gpui | 44.7 MB |
 
 Ljós's row is the measurement behind the budget, `--shake types` (the bundle's default):
-x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-27, commit `16d8d17490` (#2151). That
-one has one copy of the engine's binding and effect functions instead of one per closure (#1999),
-which was measured on its own on `4059bc4b67`: 33,385,384 B without it and 32,172,328 B with it.
+x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-28, without wgpu (#2005, below). Before
+that it was 32,262,296 B at commit `16d8d17490` (#2151), which has one copy of the engine's binding
+and effect functions instead of one per closure (#1999): on its own, on `4059bc4b67`, 33,385,384 B
+without it and 32,172,328 B with it.
 Main `dc3b40ccd`, 2026-12-26, is below. The budget's first run, 2026-12-05, before shaking was
 built, and `mise run bundle bench/hello --report --profile release`, measured:
 
@@ -552,6 +553,23 @@ control and used none: `Ljos.Design`'s `Motion` reads `Application`, which the c
 registered. Since #2063 the application, the screen and the window are a part of their own
 (`controls::WINDOW`), and the same program weighs 32,015,032 B on x86-64 and 28,505,264 B on aarch64
 (2026-12-26). Its budget is the x86-64 size.
+
+**Without wgpu, 2026-12-28 (#2005).** A Linux program draws with GL, and no longer links wgpu unless
+it needs it. The same command and profile, x86-64, rustc 1.98.1, on main `004224c8de` with this
+change. "GL and wgpu" is `--with wgpu`, which is what every program had before:
+
+| Program | Draws with | Stripped | gzip -9 | `.text` | `.rodata` | Unwinding tables |
+|---|---|---:|---:|---:|---:|---:|
+| `bench/hello` | GL and wgpu | 32,461,048 B | 14,023,731 B | 20.98 MB | 5.29 MB | 3.89 MB |
+| `bench/hello` | GL (what `bundle` builds) | 28,943,104 B | 12,490,418 B | 18.48 MB | 4.93 MB | 3.47 MB |
+| `bench/hello` | the processor alone (`--no-gpu`) | 28,512,480 B | 12,306,258 B | 18.22 MB | 4.81 MB | 3.43 MB |
+| `examples/smartwatch` | GL and wgpu | 31,754,440 B | 13,704,322 B | 20.37 MB | 5.52 MB | 3.67 MB |
+| `examples/smartwatch` | GL (what `bundle` builds) | 28,236,624 B | 12,168,004 B | 17.86 MB | 5.15 MB | 3.25 MB |
+
+Each program is 3.52 MB smaller, hello by 10.8 % and the smartwatch by 11.1 %. Of hello's symbols, naga
+was 1,003,224 B, the wgpu family 1,207,066 B, and the unwinding tables of both 377,980 B. Neither has a
+symbol left in the program that draws with GL. Leaving GL out too saves another 430,624 B: egui and
+the platform layer stay. The budgets of both programs are the sizes that draw with GL.
 
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"
@@ -6985,6 +7003,45 @@ a GPU keeps GL.
 The cost is a full-window repaint at about twice B0's processor time, which matters on a small
 machine at 60 frames a second. The desktop scenarios keep checking B0 (`LJOS_PAINTER=gl`)
 unless one lets the shell choose.
+
+### hello on a GPU: GL, wgpu and the processor (2026-12-28, #2005)
+
+SHM1 above had no GPU: its GL was llvmpipe. This is `bench/hello` on one, bundled at the `small` profile
+three ways: with GL alone (the default on Linux since #2005), with GL and wgpu (as before), and with
+neither.
+
+**Method.** An AMD Ryzen AI MAX+ 395 with its Radeon 8060S, Linux 7.3.6, Mesa 26.3.1. The window opens in the
+sandbox's headless sway (`LJOS_CUA_GPU=/dev/dri/renderD128`), with
+`VK_DRIVER_FILES` naming RADV alone. `ljos bench --profile desktop --warm-up --repeat 2 --settle 2
+--idle 1 --load 1`, 8 rounds, the programs in four orders so that the load falls on all of them alike:
+16 starts each. The driver was read from what it says of itself (`AMD_DEBUG=info`,
+`RADV_DEBUG=startup,info`), the process's threads and the devices it has open. The machine was busy, at a
+load of 95–175 on 32 threads.
+
+| Program | Drawn by | Driver | Private | PSS | RSS | Peak | CPU time to the first frame | First frame (range) |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| GL alone | GL | radeonsi | 27.0 | 66.9 | 107.0 | 31.4 | 217 ms | 196 ms (130–310) |
+| GL and wgpu | GL | radeonsi | 27.1 | 68.0 | 107.9 | 31.6 | 209 ms | 177 ms (142–308) |
+| GL and wgpu | wgpu (`LJOS_PAINTER=wgpu`) | RADV, radeonsi opened | 22.2 | 64.4 | 95.9 | 26.0 | 226 ms | 186 ms (121–467) |
+| neither | the processor | none | 11.3 | 34.2 | 41.0 | 14.6 | 154 ms | 137 ms (110–177) |
+
+Memory in MiB, medians: private is anonymous PSS, 2 s after the first frame; peak is the cgroup's. Nothing was swapped. The private
+memory is the same within 1 MiB in every start, whatever the load.
+
+- **The processor is the smallest and the first,** by 15.7 MiB of private memory and in CPU time. It loads no
+  graphics driver and opens no device.
+- **First frames by GL and by wgpu cannot be told apart** in this run. Neither can GL's with and without wgpu in
+  the program: the 19 ms between them is well inside either's range.
+- **wgpu opens two drivers.** The shell offers it Vulkan and GL, and it starts both before it chooses. A second
+  run, on the same day at a load of 59–88, 6 starts each, held it to one (`WGPU_BACKEND`):
+
+| wgpu offered | Private | PSS | RSS | Peak | First frame (range) |
+|---|---:|---:|---:|---:|---:|
+| Vulkan and GL, as the shell does | 22.2 | 64.2 | 95.8 | 25.9 | 198 ms (130–363) |
+| Vulkan alone (RADV) | 17.5 | 53.5 | 72.7 | 20.4 | 156 ms (136–192) |
+| GL alone (radeonsi) | 28.5 | 70.9 | 110.9 | 33.0 | 179 ms (149–310) |
+
+Not measured: NVIDIA and Intel, and a frame's cost while the window moves.
 
 ### Analysis by class and kept runs for one-line plain text (2026-10-26)
 
