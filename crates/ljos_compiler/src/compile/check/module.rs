@@ -789,6 +789,12 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         let fresh = std::mem::take(&mut self.fresh);
         let nested = std::mem::take(&mut self.nested);
         let indexed = self.indexed.take();
+        // Named by place or for the type being read, which the module's own
+        // would be mistaken for.
+        let apart = std::mem::take(&mut self.apart);
+        let let_by = self.let_by.take();
+        let keeps_returned = self.keeps_returned.take();
+        let returned_fresh = std::mem::take(&mut self.returned_fresh);
         let code = if module.broken {
             Code::Syntax
         } else {
@@ -826,6 +832,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         self.fresh = fresh;
         self.nested = nested;
         self.indexed = indexed;
+        self.apart = apart;
+        self.let_by = let_by;
+        self.keeps_returned = keeps_returned;
+        self.returned_fresh = returned_fresh;
         self.read[index] = Read::Done(exports);
     }
 

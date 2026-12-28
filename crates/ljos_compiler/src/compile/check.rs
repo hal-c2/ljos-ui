@@ -485,7 +485,7 @@ struct FnCtx {
     /// What a generator yields, each `yield` and `yield*`; `None` for a
     /// function that is no generator.
     yields: Option<Vec<Ty>>,
-    /// The literals a generator's yields and returns write, which widen
+    /// The literals its returns and a generator's yields write, which widen
     /// where one alone is what it yields or returns (tsc's fresh unit
     /// types): `yield 2` yields `number`, `yield 1; yield 2` yields `1 | 2`.
     fresh: Vec<Ty>,
@@ -816,8 +816,11 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     const_literal: bool,
     /// Where the parameters start of the function whose returned literals
     /// are kept as they are written, for the call it is given to to widen
-    /// or not (`group_by`).
+    /// or not (`group_by`, `iterator_map`).
     keeps_returned: Option<u32>,
+    /// The literals that function writes in what it returns, which that
+    /// call takes: those of a type it was given never widen.
+    returned_fresh: Vec<Ty>,
     /// How many arrays `satisfies` was given were read as tsc's tuples
     /// (`array_as_object`), which keep their own array type: `satisfies`
     /// reads its value again for its check where one was
@@ -929,6 +932,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             let_by: None,
             const_literal: false,
             keeps_returned: None,
+            returned_fresh: Vec::new(),
             tuples_read: 0,
             tuples_as_objects: false,
             taken: RefCell::default(),
