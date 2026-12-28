@@ -24,6 +24,7 @@ use crate::atom::Atom;
 use crate::engine::Engine;
 use crate::error::EngineError;
 use crate::ids::ObjectId;
+use crate::log::LogLevel;
 use crate::meta::MetaRef;
 use crate::value::Value;
 
@@ -1952,8 +1953,10 @@ impl Engine {
     }
 
     /// Warns of a library that cannot be loaded, once for each type: a
-    /// binding may read the type at every change. Any other error is the
-    /// reader's to answer for, as it was.
+    /// binding may read the type at every change. It is said at once, not
+    /// held with what the binding says while a creation runs: a later run
+    /// would replace what is held, and not say this again. Any other error
+    /// is the reader's to answer for, as it was.
     pub(crate) fn say_library_missing(&self, why: &EngineError) {
         if !matches!(why, EngineError::LibraryNotLoaded { .. }) {
             return;
@@ -1961,7 +1964,7 @@ impl Engine {
         let why = why.to_string();
         let said = self.extension::<SaidMissing>();
         if said.0.borrow_mut().insert(why.clone()) {
-            self.warn(why);
+            self.log(LogLevel::Warning, "qml", why);
         }
     }
 

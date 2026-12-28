@@ -221,6 +221,25 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the log says "read: undefined"
       And the log says "type \"JsonListModel\" is not in module \"Ljos.Models\": module \"jsonmodel\" is not installed: its library lib/ljos/libljos_jsonmodel.so is missing"
 
+    # What a binding says is held while the file is made, and its next run
+    # replaces it.
+    Scenario: A binding that reads the type and runs again before the file is made still says which library is missing
+      Given a program built with "--dylib"
+      And the file "lib/ljos/libljos_jsonmodel.so" is removed
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Models
+        Item {
+          property int tick: 0
+          property string read: tick + typeof JsonListModel
+          Component.onCompleted: { tick = 1; console.log("read: " + read) }
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "read: 1undefined"
+      And the log says "type \"JsonListModel\" is not in module \"Ljos.Models\": module \"jsonmodel\" is not installed: its library lib/ljos/libljos_jsonmodel.so is missing"
+
     Scenario: A script that imports a module whose library is missing says which library that is
       Given a program built with "--dylib"
       And the file "lib/ljos/libljos_localstorage.so" is removed

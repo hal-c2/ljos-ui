@@ -720,6 +720,9 @@ impl Engine {
                 why,
             });
         }
+        // Loading says so in the log, and what listens there may have read
+        // the singleton: that one's entry is this one's.
+        let found = found.or_else(|| all.index.borrow().get(ty).copied());
         // A module written in QML names its singleton by its file, and a
         // file importing the module by the module: both are one object.
         let found = found.or_else(|| {
