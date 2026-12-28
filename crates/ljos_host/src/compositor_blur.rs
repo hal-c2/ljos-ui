@@ -203,7 +203,8 @@ mod wayland {
         }
     }
 
-    /// The watch, and whether the compositor draws windows' frames.
+    /// The watch, and whether the compositor offers to draw windows' frames
+    /// (for which window it does, winit hears once there is one).
     pub(super) fn watch(drawn: &Arc<AtomicBool>, wake: Wake) -> Option<(Watch, bool)> {
         let conn = Connection::connect_to_env().ok()?;
         let mut queue = conn.new_event_queue();

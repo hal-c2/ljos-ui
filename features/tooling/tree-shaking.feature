@@ -748,7 +748,7 @@ Feature: A program built from a directory carries only what its files reach
 
     Scenario: A picture chosen by a match keeps the readers its arms name
       Given the file "Picked.ljos":
-        """qml
+        """ljos
         import Ljos.Core
         import Ljos.Ui
         Image {

@@ -1671,10 +1671,78 @@ machine_says "a build.target is the machine built for" "aarch64-linux-android" '
 machine_says "a build.target in an inline table, beside a target-dir, is read" "aarch64-linux-android" 'build = { target-dir = "x", target = "aarch64-linux-android" }'
 machine_says "an array of one machine is that machine" "aarch64-linux-android" '[build]' 'target = [ "aarch64-linux-android", ] # the phone'
 machine_says "two machines cannot be told apart" "none can be told" '[build]' 'target = ["aarch64-linux-android", "x86_64-linux-android"]'
-machine_says "an array over lines is not guessed at" "none can be told" '[build]' 'target = [' '  "aarch64-linux-android",' ']'
 machine_says "host-tuple is this machine" "$(host_triple)" '[build]' 'target = "host-tuple"'
-out="$(CARGO_BUILD_TARGET=x86_64-pc-windows-gnu cargo_build_target "$real/wt")"
-if [ "$out" = x86_64-pc-windows-gnu ]; then ok "CARGO_BUILD_TARGET wins over the settings' build.target"; else bad "cargo_build_target gave '$out' with CARGO_BUILD_TARGET=x86_64-pc-windows-gnu"; fi
+# machine_of <what> <want> <dir> [variable=value]…: the machine cargo builds for
+# in <dir>, with those variables, is <want>. named <file> <TOML value>: the
+# settings file, with that build.target and no other setting.
+machine_of() {
+  local what="$1" want="$2" dir="$3" got
+  shift 3
+  got="$(unset CARGO_BUILD_TARGET; ljos_settings_exported="" CARGO_HOME="$real/cargo-home"
+    for given in "$@"; do export "${given?}"; done
+    cargo_build_target "$dir" 2>/dev/null)" || got="none can be told"
+  if [ "$got" = "$want" ]; then ok "$what"; else bad "$what: cargo_build_target gave '$got', not '$want'"; fi
+}
+named() { mkdir -p "${1%/*}" && printf '[build]\ntarget = %s\n' "$2" >"$1"; }
+phone=aarch64-linux-android tablet=x86_64-linux-android
+named "$repo/.cargo/config.toml" "\"$phone\""
+machine_of "CARGO_BUILD_TARGET wins over the settings' build.target" x86_64-pc-windows-gnu "$real/wt" CARGO_BUILD_TARGET=x86_64-pc-windows-gnu
+# "sidewt" is in a directory with settings of its own, "side", which the
+# worktree reads as cargo finds them and its main checkout does not.
+quiet_git -C "$repo" worktree add "$real/side/sidewt"
+above="$real/side/.cargo/config.toml" own="$real/side/sidewt/.cargo/config.toml" home="$real/cargo-home/config.toml"
+home_was="$(cat "$home" 2>/dev/null)" || home_was=""
+if python3 -I -c 'import tomllib' 2>/dev/null || python3 -I -c 'import tomli' 2>/dev/null; then
+  named "$above" "\"$tablet\""
+  machine_of "the settings above a worktree win over its main checkout's build.target" "$tablet" "$real/side/sidewt"
+  named "$own" '"x86_64-pc-windows-gnu"'
+  machine_of "a worktree's own build.target wins over those above it and its main checkout's" x86_64-pc-windows-gnu "$real/side/sidewt"
+  : >"$own"
+  : >"$above"
+  named "$home" "\"$tablet\""
+  machine_of "the main checkout's build.target wins over the one in cargo's home, as cargo is given it" "$phone" "$real/side/sidewt"
+  machine_of "the main checkout's own build.target wins over the one in cargo's home" "$phone" "$repo"
+  printf '%s\n' "$home_was" >"$home"
+  # What env.sh itself exports of the main checkout's settings is a setting:
+  # the worktree's own wins over it.
+  named "$own" "\"$tablet\""
+  out="$( (unset CARGO_BUILD_TARGET; CARGO_HOME="$real/cargo-home"; ljos_settings_exported="CARGO_BUILD_TARGET"; export CARGO_BUILD_TARGET="$phone"; cargo_build_target "$real/side/sidewt") 2>&1)" || true
+  if [ "$out" = "$tablet" ]; then ok "a CARGO_BUILD_TARGET env.sh exported is not the developer's"; else bad "with env.sh's own CARGO_BUILD_TARGET, cargo_build_target gave '$out', not '$tablet'"; fi
+  named "$own" "\"$tablet\""
+  named "$repo/.cargo/config.toml" "[\"$phone\"]"
+  machine_of "a worktree's own build.target wins over its main checkout's array" "$tablet" "$real/side/sidewt"
+  named "$repo/.cargo/config.toml" "[
+  \"$phone\",
+]"
+  : >"$own"
+  machine_of "an array over lines is read" "$phone" "$real/side/sidewt"
+else
+  echo "note  this python3 has no tomllib: which build.target wins over another is left out"
+fi
+named "$repo/.cargo/config.toml" "[\"$phone\"]"
+named "$own" "[\"$phone\"]"
+machine_of "the same machine in two arrays is one machine" "$phone" "$real/side/sidewt"
+named "$own" "[\"$tablet\"]"
+machine_of "the arrays of a worktree and of its main checkout are joined: two machines, none told" "none can be told" "$real/side/sidewt"
+: >"$own"
+named "$above" "[\"$tablet\"]"
+machine_of "so are the array above a worktree and its main checkout's" "none can be told" "$real/side/sidewt"
+: >"$above"
+machine_of "CARGO_BUILD_TARGET is joined to an array, not put in its place" "none can be told" "$real/side/sidewt" CARGO_BUILD_TARGET="$tablet"
+machine_of "CARGO_BUILD_TARGET that names an array's one machine is that machine" "$phone" "$real/side/sidewt" CARGO_BUILD_TARGET="$phone"
+said="$( (unset CARGO_BUILD_TARGET; ljos_settings_exported=""; CARGO_HOME="$real/cargo-home" CARGO_BUILD_TARGET="$tablet" cargo_build_target "$real/side/sidewt") 2>&1 >/dev/null)" || true
+case "$said" in
+  *"$tablet"*"$phone"* | *"$phone"*"$tablet"*) ok "two machines are named in what stops the task" ;;
+  *) bad "cargo_build_target with two machines said: $said" ;;
+esac
+# Without tomllib one setting is read, and two that differ are not guessed at.
+named "$repo/.cargo/config.toml" "\"$phone\""
+machine_of "without tomllib, the main checkout's build.target is read" "$phone" "$real/side/sidewt" PATH="$nopy:$PATH"
+named "$above" "\"$tablet\""
+machine_of "without tomllib, two settings that differ are not guessed at" "none can be told" "$real/side/sidewt" PATH="$nopy:$PATH"
+: >"$above"
+printf '[build]\ntarget = [\n  "%s",\n]\n' "$phone" >"$repo/.cargo/config.toml"
+machine_of "without tomllib, an array over lines is not guessed at" "none can be told" "$real/side/sidewt" PATH="$nopy:$PATH"
 printf '[build]\njobs = 2\n' >"$repo/.cargo/config.toml"
 
 mkdir "$real/wt/.cargo"
@@ -2997,6 +3065,21 @@ case "$program" in
   *" --target $board"*) ok "bundle --dylib with CARGO_BUILD_TARGET builds the set for that machine" ;;
   *) bad "bundle --dylib with CARGO_BUILD_TARGET builds the set for another machine" "$program" "$crossed_said" ;;
 esac
+# Settings that name two machines: which one is the author's to say, and the
+# ljos that reads the QML is still this machine's.
+mkdir -p "$crossed/.cargo"
+printf '[build]\ntarget = ["%s", "aarch64-linux-android"]\n' "$board" >"$crossed/.cargo/config.toml"
+crossing CROSSED= -- bundle "$crossed/app" --out "$crossed/out"
+case "$(cat "$crossed/builds")/$crossed_said" in
+  /*"name it with --target"*) ok "bundle with two machines in the settings builds nothing and asks for --target" ;;
+  *) bad "bundle with two machines in the settings went on" "$(cat "$crossed/builds")" "$crossed_said" ;;
+esac
+crossing CROSSED= -- bundle "$crossed/app" --target "$board" --out "$crossed/out"
+case "$(build_given 1)" in
+  *"-p ljos_cli --bin ljos --target $host"*) ok "bundle --target, with two machines in the settings, builds the ljos that runs here for this one" ;;
+  *) bad "bundle --target, with two machines in the settings, builds ljos otherwise" "$(cat "$crossed/builds")" "$crossed_said" ;;
+esac
+rm "$crossed/.cargo/config.toml"
 # What the task has no layout or reader for is refused before any build.
 for how in --dylib --report; do
   crossing CARGO_BUILD_TARGET=aarch64-apple-darwin -- bundle "$crossed/app" --out "$crossed/set" "$how" --js
