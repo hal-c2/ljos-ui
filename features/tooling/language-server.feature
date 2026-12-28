@@ -83,6 +83,28 @@ Feature: An editor reads Ljós through `ljos lsp`
       1:1: hint: nothing reaches this file from Main [unreached-file]
       """
 
+  Scenario: An application's Main is found in a directory beside its manifest
+    Given the file "lamp/Cargo.toml":
+      """toml
+      [package]
+      name = "lamp"
+      """
+    And the file "lamp/qml/Main.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    And the file "lamp/qml/parts/Old.qml":
+      """qml
+      import QtQuick
+      Item { }
+      """
+    When the language server opens "lamp/qml/parts/Old.qml"
+    Then the language server publishes for "lamp/qml/parts/Old.qml":
+      """
+      1:1: hint: nothing reaches this file from Main [unreached-file]
+      """
+
   Scenario Outline: <what> is not told that nothing reaches it from Main
     Given the file "Main.qml":
       """qml

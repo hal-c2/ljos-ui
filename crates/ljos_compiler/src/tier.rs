@@ -17,6 +17,8 @@ use ljos_ir::{
     BindingKind, CompIdx, CompiledFile, Import, ImportSource, Literal, Members, ObjIdx, ObjRef,
     ObjectDef, ObjectValue, Resolved, SourceSpan, TypeRef,
 };
+use ljos_syntax::ast::LjosImportSource;
+use oxc_allocator::Allocator;
 use qt_types::sets::{Set, Type};
 
 use crate::{
@@ -186,31 +188,29 @@ pub enum Imported<'a> {
 }
 
 /// The line and column, from 1, of the import of `what` in `source`. An
-/// import keeps no place of its own in the IR; 1:1 if none is found.
+/// import keeps no place of its own in the IR, so the text is read for it;
+/// 1:1 if none is found.
 pub fn import_at(source: &str, what: Imported<'_>) -> (usize, usize) {
-    source
-        .lines()
-        .enumerate()
-        .find_map(|(i, line)| {
-            let text = line.trim_start();
-            let rest = text.strip_prefix("import")?;
-            // `important: true` is no import, `import{ a }` is one.
-            if rest.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '$') {
-                return None;
-            }
-            let is_it = match what {
-                Imported::Module(uri) => {
-                    rest.split(|c: char| c.is_whitespace() || c == ';')
-                        .find(|word| !word.is_empty())
-                        == Some(uri)
-                }
-                Imported::Path(path) => ['"', '\'']
-                    .iter()
-                    .any(|quote| rest.contains(&format!("{quote}{path}{quote}"))),
-            };
-            is_it.then(|| (i + 1, line.chars().count() - text.chars().count() + 1))
-        })
-        .unwrap_or((1, 1))
+    let allocator = Allocator::default();
+    // What the scripts are read as says nothing of the imports.
+    let document = ljos_syntax::parse_as(&allocator, source, ljos_syntax::Scripts::Typed).document;
+    let named = document.imports.iter().filter(|import| match what {
+        Imported::Module(uri) => {
+            matches!(&import.source, LjosImportSource::Module(name) if name.to_string() == uri)
+        }
+        Imported::Path(path) => {
+            matches!(&import.source, LjosImportSource::Path(of) if *of == path)
+        }
+    });
+    let of_names = document
+        .module_imports
+        .iter()
+        .filter(|import| matches!(what, Imported::Path(path) if import.specifier == path));
+    named
+        .map(|import| import.span.start)
+        .chain(of_names.map(|import| import.span.start))
+        .min()
+        .map_or((1, 1), |start| ljos_syntax::position(source, start))
 }
 
 /// A type both sets have, as each has it.
@@ -902,16 +902,34 @@ mod tests {
 
     #[test]
     fn an_import_is_found_by_what_it_is_of_and_not_by_its_name() {
-        let source = "import QtQuick as Widgets\nimportant: true\n\
+        let source = "import QtQuick as Widgets\n\
                       import { Kit, Widgets } from \"./my kit.lts\"\n  import Widgets;\n\
-                      import \"Widgets\" as W\nimport{ a } from './a.ts'\n";
+                      import \"Widgets\" as W\nimport{ a } from './a.ts'\n\
+                      Item {\n    important: true\n}\n";
         for (what, at) in [
             (Imported::Module("QtQuick"), (1, 1)),
-            (Imported::Module("Widgets"), (4, 3)),
-            (Imported::Path("./my kit.lts"), (3, 1)),
-            (Imported::Path("Widgets"), (5, 1)),
-            (Imported::Path("./a.ts"), (6, 1)),
+            (Imported::Module("Widgets"), (3, 3)),
+            (Imported::Path("./my kit.lts"), (2, 1)),
+            (Imported::Path("Widgets"), (4, 1)),
+            (Imported::Path("./a.ts"), (5, 1)),
             (Imported::Module("Nowhere"), (1, 1)),
+        ] {
+            assert_eq!(import_at(source, what), at, "{what:?}");
+        }
+    }
+
+    #[test]
+    fn an_import_is_found_where_it_starts_however_it_is_laid_out() {
+        let source = "// import Kit\n/*\nimport Kit\n*/\nimport\n    QtQuick.Controls\n\
+                      import /* the parts */ Kit\nimport {\n    a,\n    b,\n} from \"./b.lts\"\n\
+                      /* first */ import { c } from \"./c.lts\"\n\
+                      Item {\n    property string path: \"./d.lts\"\n}\n";
+        for (what, at) in [
+            (Imported::Module("QtQuick.Controls"), (5, 1)),
+            (Imported::Module("Kit"), (7, 1)),
+            (Imported::Path("./b.lts"), (8, 1)),
+            (Imported::Path("./c.lts"), (12, 13)),
+            (Imported::Path("./d.lts"), (1, 1)),
         ] {
             assert_eq!(import_at(source, what), at, "{what:?}");
         }

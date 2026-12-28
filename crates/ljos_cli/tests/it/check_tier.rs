@@ -168,6 +168,39 @@ fn a_component_of_the_import_path_is_what_it_is_made_of() {
     assert!(said.contains("Main.ljos:6:16: error: "), "{said}");
 }
 
+/// What a component of the import path declares is told of its `parent`
+/// only where the program has the component.
+#[test]
+fn a_component_of_the_import_path_counts_where_the_program_has_it() {
+    let dir = tempfile::tempdir().expect("a temporary directory");
+    write(
+        dir.path(),
+        "lib/Bricks/qmldir",
+        "module Bricks\nBrick 1.0 Brick.ljos\n",
+    );
+    write(
+        dir.path(),
+        "lib/Bricks/Brick.ljos",
+        "import Ljos.Ui\nItem { property string state: \"\" }\n",
+    );
+    write(
+        dir.path(),
+        "app/Glow.ljos",
+        "import Ljos.Ui\nItem { visible: parent.state === \"on\" }\n",
+    );
+    let main = |bricks: &str| {
+        format!("import Ljos.Ui\nimport Bricks\nItem {{\n    Glow {{}}\n{bricks}}}\n")
+    };
+    let args = ["--tier", "device", "--no-lint", "-I", "lib", "app"];
+    write(dir.path(), "app/Main.ljos", &main("    Brick {}\n"));
+    let (status, said) = check(dir.path(), &args);
+    assert_eq!(status, 0, "{said}");
+    write(dir.path(), "app/Main.ljos", &main(""));
+    let (status, said) = check(dir.path(), &args);
+    assert_eq!(status, 1, "{said}");
+    assert!(said.contains("Glow.ljos:2:17: error: "), "{said}");
+}
+
 /// A file `Main` does not reach is no part of the program.
 #[test]
 fn a_file_nothing_reaches_is_not_held_to_the_tier() {

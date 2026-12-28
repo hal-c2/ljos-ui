@@ -761,7 +761,8 @@ impl Checked {
     /// made of.
     ///
     /// DECISION: a file `Main` does not reach is not looked at, as it is no
-    /// part of the program: it has its finding as unreached already.
+    /// part of the program: it has its finding as unreached already. Of the
+    /// import path's those that nothing is known to use are left out too.
     fn outside_tier(
         &mut self,
         label: &str,
@@ -774,20 +775,33 @@ impl Checked {
         let is_reached = |file: &ljos_compiler::FileResult| {
             reached.is_none_or(|reached| reached.contains(&file.name()))
         };
+        let texts: Vec<Option<String>> = imported
+            .iter()
+            .map(|file| std::fs::read_to_string(file.path.as_deref()?).ok())
+            .collect();
         let own = results
             .iter()
-            .zip(sources.iter().map(Option::as_deref))
+            .zip(sources)
             .filter(|(file, _)| is_reached(file));
-        let files: Vec<reach::ReachFile> = own
-            .chain(imported.iter().map(|file| (file, None)))
+        let mut files: Vec<reach::ReachFile> = own
+            .chain(imported.iter().zip(&texts))
             .filter_map(|(file, source)| {
                 Some(reach::ReachFile {
                     key: &file.key,
                     compiled: &file.result.as_ref().ok()?.file,
-                    source,
+                    source: source.as_deref(),
                 })
             })
             .collect();
+        // An edge from a file with errors may be missing.
+        let is_whole = results
+            .iter()
+            .chain(imported)
+            .all(|file| file.result.as_ref().is_ok_and(|file| !file.has_errors()));
+        if reached.is_some() && !imported.is_empty() && is_whole {
+            let program = reach::analyse(&files, Some("Main"), &ljos_front::QtTypeOracle).reach;
+            files.retain(|file| !program.unreached.contains(&file.name()));
+        }
         let checker = Checker::new(self.tier, &files);
         for file in results {
             let Ok(compiled) = &file.result else {
