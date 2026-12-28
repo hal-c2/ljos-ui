@@ -705,7 +705,7 @@ impl Checked {
         if self.lint {
             // After the compiler's own: a file that does not parse has no
             // lints.
-            let linted = lint::project(&front, dir, label, &keys, self.lint_warn)?;
+            let linted = lint::project(&front, dir, label, &keys, self.tier, self.lint_warn)?;
             self.errors += linted.errors;
             self.warnings += linted.warnings;
             self.diagnostics.extend(linted.lines);

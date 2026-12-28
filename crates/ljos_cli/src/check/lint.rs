@@ -22,6 +22,7 @@
 
 use std::path::Path;
 
+use ljos_compiler::tier::Tier;
 use ljos_mcp_author::{LjosFrontEnd, Severity, lint};
 
 /// Whether `ljos check` reports the rule with this code (hints are
@@ -29,6 +30,13 @@ use ljos_mcp_author::{LjosFrontEnd, Severity, lint};
 /// authoring server's, where `qml_lint` and `ljos://lints` read it too.
 fn reported(code: &str) -> bool {
     lint(code).is_some_and(|lint| lint.in_check)
+}
+
+/// Whether the rule can be followed in the tier. A screen with no window
+/// system has no colour scheme and its types no `palette`, so a surface's
+/// colour there is right as it is written.
+fn applies(code: &str, tier: Tier) -> bool {
+    tier.has_window() || code != "color-scheme-ignored"
 }
 
 /// What the lints found in one project.
@@ -42,12 +50,14 @@ pub struct Linted {
 
 /// Lints the files of the project `front` reads, in `dir`. `keys` are its
 /// files as the compiler names them, with their extensions (the path below
-/// `dir`), and `label` what their names are put under in a report.
+/// `dir`), `label` what their names are put under in a report, and `tier`
+/// what the project is checked for.
 pub fn project(
     front: &LjosFrontEnd,
     dir: &Path,
     label: &str,
     keys: &[String],
+    tier: Tier,
     errors_as_warnings: bool,
 ) -> anyhow::Result<Linted> {
     let (files, names) = super::project_files(dir, label, keys);
@@ -55,7 +65,7 @@ pub fn project(
     let found = front.front_findings(&files, true);
     let mut linted = Linted::default();
     for d in found {
-        if !reported(&d.code) {
+        if !reported(&d.code) || !applies(&d.code, tier) {
             continue;
         }
         let name = names.get(&d.file).map_or(d.file.as_str(), String::as_str);

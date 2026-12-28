@@ -143,6 +143,8 @@ Rectangle {
 
 Better: `color: palette.base`.
 
+`ljos check` leaves this out for the `device` and `panel` tiers: with no window system there is no colour scheme and no palette.
+
 Sources: https://doc.qt.io/qt-6/qstylehints.html#colorScheme-prop , https://developer.apple.com/design/human-interface-guidelines/dark-mode
 
 <a id="color-translucent-surface"></a>

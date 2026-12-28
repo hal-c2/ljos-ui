@@ -56,6 +56,25 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 1
       And the command's output mentions "the "compact" tier has no JavaScript engine"
 
+    Scenario Outline: A colour scheme is asked for only where there can be one
+      A device and a panel have no system that sets one, and no palette.
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          width: 40; height: 20; fill: "#101418"
+        }
+        """
+      When the author runs "ljos check --tier <tier> ."
+      Then the command exits with status 0
+      And the command's output mentions "0 errors, <warnings> warnings"
+
+      Examples:
+        | tier   | warnings |
+        | device | 0        |
+        | panel  | 0        |
+        | app    | 1        |
+
     Scenario Outline: A file of the smallest tier is right in every tier
       Given the file "Main.ljos":
         """ljos
