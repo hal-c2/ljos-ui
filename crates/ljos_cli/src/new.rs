@@ -1,7 +1,9 @@
 //! `ljos new`: a directory with an application that runs, passes its test
 //! and builds into a program as it is (docs/research/17-size-tiers.md §6).
-//! Its QML and its test are the files beside this one, `new/Main.ljos` and
-//! `new/Main.test.ts`, named after the directory as they are written.
+//! Its QML and its test are the files beside this one: `new/Main.ljos` and
+//! `new/Main.test.ts`, whose window is named after the directory as they
+//! are written, and `new/Panel.ljos` and `new/Panel.test.ts` for a screen
+//! with no window system.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -16,6 +18,8 @@ use crate::stdout::outln;
 
 const MAIN: &str = include_str!("new/Main.ljos");
 const TEST: &str = include_str!("new/Main.test.ts");
+const PANEL: &str = include_str!("new/Panel.ljos");
+const PANEL_TEST: &str = include_str!("new/Panel.test.ts");
 /// The title in [`MAIN`], which the directory's name takes the place of.
 const TITLE: &str = "\"counter\"";
 
@@ -25,17 +29,17 @@ pub struct New {
     /// there already must be empty (`.` is this one).
     dir: PathBuf,
     /// The machine the application is for, by size: `app` is a program
-    /// with a window. The others (device, panel, compact, full) cannot be
-    /// started here yet.
+    /// with a window, `panel` one for a Linux screen with no window system.
+    /// The others (device, compact, full) cannot be started here yet.
     #[arg(long, value_name = "NAME", default_value = "app", value_parser = crate::tier::parser())]
     tier: Tier,
 }
 
 impl New {
     pub fn run(self) -> anyhow::Result<()> {
-        if self.tier != Tier::App {
+        if !matches!(self.tier, Tier::App | Tier::Panel) {
             bail!(
-                "`ljos new` does not start tier {} yet: it starts tier app",
+                "`ljos new` does not start tier {} yet: it starts app and panel",
                 self.tier
             );
         }
@@ -58,9 +62,12 @@ impl New {
         if self.dir != Path::new(".") {
             outln!("cd {}", quote(&self.dir.to_string_lossy()));
         }
-        outln!("ljos run --watch    # opens it; every save shows at once");
-        outln!("ljos test           # runs Main.test.ts");
-        outln!("ljos bundle         # builds one program in target/bundle/ (needs Rust)");
+        outln!("ljos run --watch         # opens it; every save shows at once");
+        if self.tier == Tier::Panel {
+            outln!("ljos run --tier panel    # shows it as the panel draws it");
+        }
+        outln!("ljos test                # runs Main.test.ts");
+        outln!("ljos bundle              # builds one program in target/bundle/ (needs Rust)");
         Ok(())
     }
 }
@@ -101,7 +108,12 @@ fn name_of(dir: &Path) -> anyhow::Result<String> {
 
 /// What a new application named `name` is made of.
 fn files(name: &str, tier: Tier) -> [(&'static str, String); 4] {
-    let title = serde_json::Value::from(name).to_string();
+    let (main, test) = if tier == Tier::Panel {
+        (PANEL.to_owned(), PANEL_TEST)
+    } else {
+        let title = serde_json::Value::from(name).to_string();
+        (MAIN.replacen(TITLE, &title, 1), TEST)
+    };
     let manifest = format!(
         "\
 # What `ljos` reads about the application. `ljos bundle` builds it: there is
@@ -119,8 +131,8 @@ tier = \"{tier}\"
         tier = tier.name(),
     );
     [
-        ("Main.ljos", MAIN.replacen(TITLE, &title, 1)),
-        ("Main.test.ts", TEST.to_owned()),
+        ("Main.ljos", main),
+        ("Main.test.ts", test.to_owned()),
         ("Cargo.toml", manifest),
         (".gitignore", "/target\n".to_owned()),
     ]
@@ -183,14 +195,13 @@ mod tests {
 
     #[test]
     fn the_bundle_reads_the_tier_the_application_was_started_for() {
-        let dir = tempfile::tempdir().unwrap();
-        for (file, text) in files("a", Tier::App) {
-            fs::write(dir.path().join(file), text).unwrap();
+        for tier in [Tier::App, Tier::Panel] {
+            let dir = tempfile::tempdir().unwrap();
+            for (file, text) in files("a", tier) {
+                fs::write(dir.path().join(file), text).unwrap();
+            }
+            assert_eq!(ljos::build::tier::of_project(dir.path()).unwrap(), tier);
         }
-        assert_eq!(
-            ljos::build::tier::of_project(dir.path()).unwrap(),
-            Tier::App
-        );
     }
 
     #[test]
