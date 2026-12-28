@@ -66,7 +66,7 @@ pub struct Item {
     pub rotation: f64,
     #[ljos(notify)]
     pub scale: f64,
-    #[ljos(notify)]
+    #[ljos(notify, enumeration = "TransformOrigin")]
     pub transform_origin: i32,
     #[ljos(notify, change = parent_written)]
     pub parent: Option<ObjectId>,

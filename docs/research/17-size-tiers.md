@@ -406,7 +406,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 |---|---|---|---|
 | G1 | **Done.** Weigh hello and the smartwatch again on main | — | #1998 |
 | G2 | The size report by module, and who keeps it | G1 | #1999 |
-| G3 | The small set's type table | PR #1988 | #2000 |
+| G3 | **Done.** The small set's type table (`crates/qt_types/src/ljos_device.txt`) | PR #1988 | #2000 |
 | G4 | The `tier` setting, and `ljos check --tier` | G3 | #2001 |
 | G5 | `ljos bundle`, outside the repository | — | #2002 |
 | G6 | `ljos new` | G5 | #2003 |

@@ -146,6 +146,10 @@ ljos_syntax = { path = "../ljos_syntax" }
 # `tests/it/own_types.rs` describes `Ljos.WebRtc` with the rest, so QML that
 # uses it is checked whether or not this build has the `webrtc` feature.
 ljos_webrtc = { path = "../ljos_webrtc" }
+# `tests/it/device_types.rs` writes the table of the small set from the
+# device's own types. The host's critical section is std's.
+ljos_bare_ui = { path = "../ljos_bare_ui" }
+critical-section = { workspace = true, features = ["std"] }
 
 [lints]
 workspace = true

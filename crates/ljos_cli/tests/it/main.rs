@@ -8,6 +8,7 @@ mod check;
 mod check_lint;
 mod check_members;
 mod design;
+mod device_types;
 mod docs_site;
 mod fmt;
 mod i18n;
