@@ -100,6 +100,32 @@ Feature: A program shares one runtime and loads a module when a file imports it
         | QtQml.XmlListModel   |
         | QtQuick.LocalStorage |
         | QtQuick.Pdf          |
+        | QtMultimedia         |
+
+    Scenario: A video plays through the library that decodes it
+      Given a program built with "--dylib"
+      And the media file "clip.mp4"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtMultimedia
+        Item {
+            MediaPlayer {
+                source: "clip.mp4"
+                videoOutput: output
+                Component.onCompleted: play()
+                onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia) console.log("played to the end")
+            }
+            VideoOutput {
+                id: output
+                onSourceRectChanged: if (sourceRect.width > 0) console.log("a picture " + sourceRect.width + " by " + sourceRect.height)
+            }
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "a picture 64 by 48"
+      And the log says "played to the end"
+      And the program's loaded modules are "QtMultimedia"
 
     # What a picture is shows in its bytes, so a file that imports nothing
     # of PDF can still come to need it.
