@@ -569,7 +569,7 @@ impl Engine {
 
     #[cfg(feature = "js")]
     /// The property whose list `r` is: held itself, or by its face.
-    fn face_of(&self, r: &JsRef) -> Option<(ObjectId, PropIndex)> {
+    pub(crate) fn face_of(&self, r: &JsRef) -> Option<(ObjectId, PropIndex)> {
         if let Some((obj, prop)) = r.as_list() {
             return Some((u64_to_obj(obj), PropIndex(prop)));
         }
@@ -632,19 +632,50 @@ impl Engine {
     /// What a `var` is given of the list the property `prop` of `obj` holds,
     /// as [`Engine::for_slot`] has it of a script's: that list when it is one
     /// of objects, and else a copy that knows its entries' type
-    /// ([`Engine::face_copy`]). `None` for a list of no type.
+    /// ([`Engine::face_copy`]). `None` for a list QML does not declare.
     pub(crate) fn kept_list_value(&self, obj: ObjectId, prop: PropIndex) -> Option<Value> {
         if let Some(held) = self.held_list_value(obj, prop) {
             return Some(held);
         }
         let (obj, prop) = self.redirect(obj, prop);
         let elem = self.list_entries(obj, prop)?;
-        if matches!(entry_kind(&elem).0, Entry::Any | Entry::Object) {
-            return None;
-        }
         // Read again: the run has its numbers as doubles.
         let items = self.live_list(obj_to_u64(obj), prop.0)?;
-        Some(self.typed_copy(&elem, &items))
+        Some(self.typed_copy(obj, &elem, &items))
+    }
+
+    #[cfg(feature = "js")]
+    /// [`Engine::kept_list_value`] for the entries the property had when a
+    /// run read them or a signal took them along. They are made the list's
+    /// type again, as a run has its numbers as doubles. `None` as well for
+    /// a list of objects, which is held itself.
+    pub(crate) fn sent_list_value(
+        &self,
+        obj: ObjectId,
+        prop: PropIndex,
+        items: &[Value],
+    ) -> Option<Value> {
+        let (obj, prop) = self.redirect(obj, prop);
+        let elem = self.list_entries(obj, prop)?;
+        let (kind, ty) = self.list_kind(obj, &elem);
+        if kind == Entry::Object {
+            return None;
+        }
+        let items: Vec<Value> = (items.iter())
+            .map(|i| entry(self, kind, &ty, Origin::Array, i))
+            .collect();
+        Some(self.typed_copy(obj, &elem, &items))
+    }
+
+    #[cfg(feature = "js")]
+    /// What a script is given for `v` by what calls it, compiled code or a
+    /// signal: a list of values either read from a property is a copy of
+    /// that `list<>`, and no array.
+    pub(crate) fn arg_to_js(&self, v: &Value) -> JsValue {
+        match (self.inner.aot.lists_noted()).and_then(|l| l.handed_to_script(self, v)) {
+            Some(copy) => self.to_js(&copy),
+            None => self.to_js(v),
+        }
     }
 
     #[cfg(not(feature = "js"))]
@@ -657,6 +688,17 @@ impl Engine {
     #[cfg(not(feature = "js"))]
     /// See [`Engine::held_list_value`].
     pub(crate) fn kept_list_value(&self, _obj: ObjectId, _prop: PropIndex) -> Option<Value> {
+        None
+    }
+
+    #[cfg(not(feature = "js"))]
+    /// See [`Engine::held_list_value`].
+    pub(crate) fn sent_list_value(
+        &self,
+        _obj: ObjectId,
+        _prop: PropIndex,
+        _items: &[Value],
+    ) -> Option<Value> {
         None
     }
 
@@ -680,15 +722,18 @@ impl Engine {
     pub(crate) fn face_copy(&self, r: &JsRef, items: &[Value]) -> Option<Value> {
         let (obj, prop) = self.face_of(r)?;
         let elem = self.list_entries(obj, prop)?;
-        Some(self.typed_copy(&elem, items))
+        Some(self.typed_copy(obj, &elem, items))
     }
 
     #[cfg(feature = "js")]
-    /// A script's array of `items`, which came out of a `list<elem>`.
-    fn typed_copy(&self, elem: &Atom, items: &[Value]) -> Value {
+    /// A script's array of `items`, which came out of the `list<elem>` that
+    /// is a property of `obj`.
+    fn typed_copy(&self, obj: ObjectId, elem: &Atom, items: &[Value]) -> Value {
         let items = items.iter().map(|i| self.to_js(i)).collect();
-        Value::Js(crate::value::JsHandle(match entry_kind(elem).0 {
-            Entry::Any | Entry::Object => JsRef::array(items),
+        Value::Js(crate::value::JsHandle(match self.list_kind(obj, elem).0 {
+            Entry::Object => JsRef::array(items),
+            // Any value is an entry of it as it comes.
+            Entry::Any => JsRef::array_of_kind(items, "var"),
             _ => JsRef::array_of_kind(items, elem),
         }))
     }
@@ -1024,6 +1069,8 @@ pub(crate) const LISTS: &str = r##"
     return zeros.get(elem);
   };
   g.__ljos_arrayMade = function (t, elem) {
+    // Nothing is converted for a list<var>: the array itself will do.
+    if (elem === "var") return t;
     const of = (items) => convert(elem, items);
     const fillHoles = () => {
       for (let i = 0; i < t.length; i++) if (!(i in t)) t[i] = zero(elem);
