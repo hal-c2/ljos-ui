@@ -667,9 +667,11 @@ the runtime takes far longer than a scenario's deadline), or named by `LJOS_DYLI
 builds the runtime and module libraries the scenarios' own programs link, so each scenario only
 relinks its program. A program the scenario builds (`Given a program built with`) is
 laid out from the scenario's own files, with every module library the bundle makes for an import
-(`MODULE_LIBRARIES` in `crates/ljos_bdd/src/author/set.rs`). A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that
-builds them and sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files.
-Linux only, as the layout is.
+and every picture format (`MODULE_LIBRARIES` and `PICTURES` in `crates/ljos_bdd/src/author/set.rs`),
+so that the programs of one set of flags share one build of the runtime whatever their QML reaches.
+A runner with no Rust copies it from `LJOS_DYLIB_PROGRAMS` instead, where a run that builds them and
+sets `LJOS_DYLIB_PROGRAMS_OUT` kept each program, named by its flags and files; a program whose
+runtime is not the one kept for its flags fails there. Linux only, as the layout is.
 
 CI keeps what the feature files it runs need, whichever files those are: before the ledger,
 `scripts/ci-features-build.sh` runs the scenarios that build or bundle a program (in the job

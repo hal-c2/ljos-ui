@@ -354,7 +354,7 @@ class Build(unittest.TestCase):
     def test_the_set_is_laid_out_for_a_file_that_reads_it(self):
         reads = self.feature("reads.feature", "Scenario: a", '  Given a set laid out by the bundle with "--dylib"')
         self.assertEqual(
-            self.build("kept", reads), ["bundle examples/packed-app/qml --dylib --out kept/set/packed-app"]
+            self.build("kept", reads), ["bundle examples/packed-app/qml --dylib --with gif,jpeg,svg,tiff,webp --out kept/set/packed-app"]
         )
 
     def test_the_lint_runs_before_the_set_and_the_scenarios(self):

@@ -10,10 +10,13 @@ publish.workspace = true
 
 [dependencies]
 # The engine directly, as ljos_platform is written: the derive and
-# `ljos_impl` name their paths through `::ljos_engine`.
-ljos_engine = { path = "../ljos_engine" }
+# `ljos_impl` name their paths through `::ljos_engine`. Without the default
+# feature, which no other crate of a program turns on: with it, a program that
+# has this module and one that has not were two builds of everything on the
+# engine, though the code was the same.
+ljos_engine = { path = "../ljos_engine", default-features = false, features = ["js"] }
 # Where the application's own data lives, and the names it goes by.
-ljos_platform = { path = "../ljos_platform" }
+ljos_platform = { path = "../ljos_platform", default-features = false, features = ["js"] }
 rusqlite.workspace = true
 
 [dev-dependencies]

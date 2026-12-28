@@ -428,6 +428,13 @@ fn paths(list: &str) -> Vec<String> {
 /// them with the same list (mise-tasks/features/run).
 const MODULE_LIBRARIES: &str =
     "lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning";
+/// The picture formats every such set reads, whichever its QML may show. The
+/// bundle turns what the QML reaches into features of the runtime, and a
+/// `LottieAnimation` may decode any picture, so without them a program with one
+/// and a program without were two builds of the runtime. With them the programs
+/// of one set of flags share the runtime features:run built (it names the same
+/// list), and each scenario only links its program.
+const PICTURES: &str = "gif,jpeg,svg,tiff,webp";
 /// Where a set keeps its module libraries, from the set.
 const MODULES_DIR: &str = "lib/ljos";
 /// What a module's header starts with: its magic, then header version 1
@@ -1029,7 +1036,11 @@ pub(super) const KEPT_BY: &str = "in CI the job `features-build` keeps it (on a 
 /// programs, else built, and kept in [`PROGRAMS_OUT_VAR`] when that is
 /// set.
 fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(), String> {
-    let flags_key = key(&[flags.join(" ").as_bytes(), MODULE_LIBRARIES.as_bytes()]);
+    let flags_key = key(&[
+        flags.join(" ").as_bytes(),
+        MODULE_LIBRARIES.as_bytes(),
+        PICTURES.as_bytes(),
+    ]);
     let mut files = Vec::new();
     files_below(project, "", &mut files)?;
     files.sort();
@@ -1064,7 +1075,9 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         let built = PathBuf::from(out).join(&flags_key);
         // The libraries are the same build for every program with these
         // flags: the first keeps them.
-        if !built.join("lib").exists() && set.join("lib").exists() {
+        if built.join("lib").exists() {
+            one_runtime(flags, &built, set)?;
+        } else if set.join("lib").exists() {
             copy_tree(&set.join("lib"), &built.join("lib"))?;
         }
         fs::create_dir_all(built.join("bin")).map_err(|e| format!("cannot make bin/: {e}"))?;
@@ -1074,6 +1087,27 @@ fn provide(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
         )?;
     }
     Ok(())
+}
+
+/// Whether `set`, built with `flags`, has the runtime `built` keeps for
+/// those flags, by the set id each manifest names. A program kept beside
+/// another build's runtime would fail where it is copied to, on a runner
+/// that has no way to say why.
+fn one_runtime(flags: &[String], built: &Path, set: &Path) -> Result<(), String> {
+    let manifest = |of: &Path| {
+        let path = of.join(MODULES_DIR).join("modules.json");
+        fs::read(&path).map_err(|e| format!("cannot read {}: {e}", path.display()))
+    };
+    if manifest(built)? == manifest(set)? {
+        return Ok(());
+    }
+    Err(format!(
+        "the program built with {flags:?} from these files has another runtime than the one kept \
+         for those flags ({}): its QML reaches a part of the toolkit the others' does not, which \
+         every such program is to be built with (PICTURES in crates/ljos_bdd/src/author/set.rs, \
+         and the list in mise-tasks/features/run)",
+        built.display()
+    ))
 }
 
 /// Why the program built with `flags`, which would be `program`, is not
@@ -1165,7 +1199,7 @@ fn is_dylib(flags: &[String]) -> bool {
 const STATIC_PROFILE: &str = "dev";
 
 /// Lays a set out from `project` with the bundle: the program built with
-/// `flags`, and every module library of [`MODULE_LIBRARIES`]; a static
+/// `flags`, every module library of [`MODULE_LIBRARIES`] and [`PICTURES`]; a static
 /// program, in [`STATIC_PROFILE`] unless the flags name one, goes alone
 /// into the set's `bin/`, under the name a set's program has.
 ///
@@ -1176,7 +1210,10 @@ fn lay_out(project: &Path, root: &str, flags: &[String], set: &Path) -> Result<(
     let workspace = crate::checkout::root();
     let mut args: Vec<String> = flags.to_vec();
     if is_dylib(flags) {
-        args.extend(["--with".to_owned(), MODULE_LIBRARIES.to_owned()]);
+        args.extend([
+            "--with".to_owned(),
+            format!("{MODULE_LIBRARIES},{PICTURES}"),
+        ]);
     } else if !flags
         .iter()
         .any(|f| f == "--profile" || f.starts_with("--profile="))
@@ -1596,7 +1633,7 @@ impl Thread {
 mod tests {
     use super::{
         Dynamic, MODULE_HEADER, RUNTIME, STD, Set, Thread, Threads, are_those, is_library, key,
-        laid_out, loaded_in_log, not_kept, of_another_build, pattern_of, provide,
+        laid_out, loaded_in_log, not_kept, of_another_build, one_runtime, pattern_of, provide,
     };
     use crate::backend::testrun;
 
@@ -1737,6 +1774,25 @@ Dynamic Section:
         // The same bytes split another way are other files.
         assert_ne!(one, key(&[b"Main", b"Main.qmlItem", b" {}"]));
         assert_eq!(one.len(), 16);
+    }
+
+    #[test]
+    fn a_program_is_kept_only_beside_its_own_runtime() {
+        let set_of = |id: &str| {
+            let set = tempfile::tempdir().unwrap();
+            let modules = set.path().join("lib/ljos");
+            std::fs::create_dir_all(&modules).unwrap();
+            std::fs::write(modules.join("modules.json"), id).unwrap();
+            set
+        };
+        let (kept, same, other) = (set_of("a"), set_of("a"), set_of("b"));
+        let flags = ["--dylib".to_owned()];
+        assert_eq!(one_runtime(&flags, kept.path(), same.path()), Ok(()));
+        let err = one_runtime(&flags, kept.path(), other.path()).unwrap_err();
+        assert!(
+            err.contains("another runtime") && err.contains("PICTURES"),
+            "{err}"
+        );
     }
 
     #[test]
