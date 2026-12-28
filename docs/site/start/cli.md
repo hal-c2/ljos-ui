@@ -62,7 +62,7 @@ It says which modules and dependencies the program reaches, and which place need
 ### Important options
 
 - `--root <NAME>`: The root component, a file of the directory without `.ljos` or `.qml` (default: `Main`).
-- `--dry`: Say what the QML reaches and what would be built, and build nothing.
+- `--dry`: Say what the QML reaches and what would be built, and build nothing. The commands it prints are for bash.
 - `--report`: Say what the program weighs: its stripped size, its size under `gzip -9`, its sections and its symbols by crate, also written as `<out>.size.json`. Needs `python3`, `nm` and `strip`; Linux and Android programs only.
 - `--out <FILE>`: Where the program goes.
 - `--keep <PATTERN>`: A file (`pages/*.qml`) or type (`QtQuick.Canvas`) to keep whatever reaches it. Repeatable.

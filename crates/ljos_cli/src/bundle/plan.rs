@@ -143,8 +143,9 @@ pub fn line(words: &[String]) -> String {
     words.join(" ")
 }
 
-/// `text` as a shell reads it back, for a line that is to be read and
-/// copied. A comma is only the shell's between braces, which are quoted.
+/// `text` as bash reads it back, for a line that is to be read and
+/// copied: a plain `sh` may not read the `$'…'` of a control character. A
+/// comma is only the shell's between braces, which are quoted.
 pub fn quote(text: &str) -> String {
     if text.is_empty() {
         return "''".to_owned();

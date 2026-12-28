@@ -1,6 +1,7 @@
 //! `ljos bundle` with a Rust that builds nothing: what it asks cargo for,
 //! where, and with which variables, which no dry run shows. The last test
-//! has cargo fetch a toolkit and build a program with it.
+//! has cargo fetch a toolkit and build a program with it, and reads the
+//! revision from what cargo checked out.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -549,6 +550,17 @@ fn a_machine_without_rust_is_told_where_to_get_it() {
     );
 }
 
+/// The trees cargo has checked out: `<repository>-<hash>/<revision>`.
+fn checkouts(dir: &Path) -> Vec<PathBuf> {
+    let under = |dir: &Path| {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect::<Vec<_>>()
+    };
+    under(dir).iter().flat_map(|dir| under(dir)).collect()
+}
+
 /// The whole way of an author with nothing but `ljos`: cargo fetches the
 /// revision and builds the program in it, by its own lock file. The
 /// repository here holds a toolkit of two small crates.
@@ -640,6 +652,20 @@ fn a_toolkit_is_fetched_by_its_revision_and_kept() {
     let newer = git(&["rev-parse", "HEAD"]);
     bundle(&newer);
     assert_eq!(ran(&program), "newer Main\n");
+
+    // An installed `ljos` is built in such a checkout, and its build script
+    // reads the revision there.
+    let mut read: Vec<_> = checkouts(&bench.at("home/git/checkouts"))
+        .iter()
+        .map(|tree| {
+            assert!(tree.join(".cargo-ok").is_file(), "{}", tree.display());
+            crate::commit::commit_of(&tree.join(".git"))
+        })
+        .collect();
+    read.sort();
+    let mut fetched = [Some(revision.clone()), Some(newer)];
+    fetched.sort();
+    assert_eq!(read, fetched);
 
     // The second time nothing is fetched: the repository may be gone.
     std::fs::remove_dir_all(&repository).unwrap();

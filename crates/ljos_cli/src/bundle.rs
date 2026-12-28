@@ -198,7 +198,7 @@ pub struct Bundle {
     #[arg(long, value_name = "DIR|REVISION")]
     toolkit: Option<String>,
     /// Say what the QML reaches and what would be built, and build
-    /// nothing.
+    /// nothing. The commands it prints are for bash.
     #[arg(long)]
     dry: bool,
 }
@@ -839,10 +839,14 @@ impl<'a> Program<'a> {
         // Cargo's settings, and in a checkout its workspace, are those of
         // the directory it runs in.
         outln!("cd {}", quote(&rust.dir().to_string_lossy()));
-        outln!(
-            "{line}cargo {} --message-format=json-render-diagnostics",
+        line += &format!(
+            "cargo {} --message-format=json-render-diagnostics",
             plan::line(&rust.words(&words))
         );
+        outln!("{line}");
+        if line.contains("$'") {
+            outln!("(that line is for bash: a plain sh does not read its $'…')");
+        }
         let out = self.out.display();
         if self.asked.dylib {
             let name = self.file_name();
