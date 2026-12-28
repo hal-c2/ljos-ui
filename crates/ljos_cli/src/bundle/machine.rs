@@ -101,7 +101,8 @@ fn need_standard_library(rust: &Rust<'_>, triple: &str) -> anyhow::Result<()> {
 /// Rust's spelling of the target, which zig does not read, so it is
 /// dropped for zig's own. rustc also asks the linker for an erratum fix
 /// zig's lld does not take (and needs not: it is for a core the program is
-/// not tuned for).
+/// not tuned for), and for a musl target it names the start files Rust
+/// ships, which zig's own would then be a second copy of.
 fn write_zig(wrap: &Path, triple: &str) -> anyhow::Result<()> {
     std::fs::create_dir_all(wrap)?;
     for (tool, call) in [
@@ -111,7 +112,7 @@ fn write_zig(wrap: &Path, triple: &str) -> anyhow::Result<()> {
         let script = format!(
             "#!/usr/bin/env bash\n\
              args=()\n\
-             for a in \"$@\"; do case \"$a\" in --target=*|-target=*|-Wl,--fix-cortex-a53-843419) ;; *) args+=(\"$a\") ;; esac; done\n\
+             for a in \"$@\"; do case \"$a\" in --target=*|-target=*|-Wl,--fix-cortex-a53-843419|*/self-contained/*.o) ;; *) args+=(\"$a\") ;; esac; done\n\
              exec {call} ${{args[@]+\"${{args[@]}}\"}}\n"
         );
         let file = wrap.join(tool);

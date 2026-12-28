@@ -368,6 +368,32 @@ fn a_linker_the_author_named_is_the_one_that_links() {
     assert_eq!(linker(BOARD), "");
 }
 
+/// rustc names the start files it ships for a musl target, and zig brings
+/// its own: with both the program has two `_start`s.
+#[test]
+fn zig_is_handed_none_of_the_start_files_rust_ships() {
+    let bench = Bench::new();
+    let triple = "aarch64-unknown-linux-musl";
+    bench.write(&format!("std/{triple}/libstd.rlib"), "");
+    bench.tool("zig", "#!/bin/sh\necho \"$*\"\n");
+    let words = ["--tier", "panel", "--target", triple];
+    passed(&bench.bundle(&words, &[]));
+    let path = std::env::var("PATH").unwrap_or_default();
+    let linked = Command::new(bench.at(&format!("app/target/bundle/.zig/{triple}/cc")))
+        .args([
+            "--target=aarch64-unknown-linux-musl",
+            "/std/self-contained/crt1.o",
+        ])
+        .args(["app.o", "-L", "/std/self-contained", "-lc", "-o", "app"])
+        .env("PATH", format!("{}:{path}", bench.at("bin").display()))
+        .output()
+        .unwrap();
+    assert_eq!(
+        passed(&linked).trim(),
+        "cc -target aarch64-linux-musl app.o -L /std/self-contained -lc -o app"
+    );
+}
+
 #[test]
 fn a_machine_rust_has_no_library_for_is_said_before_any_build() {
     let bench = Bench::new();
