@@ -25,6 +25,8 @@ Rectangle {
         height: 64
         radius: 32
         fill: tap.pressed ? "#2b6cb0" : "#1f4e82"
+        border.color: "#ffffff"
+        border.width: button.activeFocus ? 2 : 0
         activeFocusOnTab: true
 
         Accessible.role: Accessible.Button

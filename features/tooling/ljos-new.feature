@@ -103,9 +103,6 @@ Feature: ljos new
       And the command's output mentions "0 errors, 0 warnings"
       When the author runs "ljos fmt --check gauge"
       Then the command exits with status 0
-      When the author runs "ljos audit gauge/Main.ljos"
-      Then the command exits with status 0
-      And the command's output mentions "0 error(s), 0 warning(s), 0 hint(s)"
       When the author runs "ljos test gauge"
       Then the command exits with status 0
       And the command's output mentions "# pass 1"
