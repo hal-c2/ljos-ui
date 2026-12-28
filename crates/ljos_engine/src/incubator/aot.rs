@@ -85,6 +85,7 @@ use crate::incubator::tier1::{
 };
 use crate::loader::LoadedFile;
 use crate::meta::{MemberIndex, MetaObject, MetaRef, PropertyFlags};
+use crate::rarely::Rarely;
 use crate::types::TypeTag;
 use crate::value::Value;
 
@@ -173,6 +174,8 @@ pub(crate) struct State {
     reading: Cell<Option<Reader>>,
     /// Runs of compiled code under way, one inside another's call.
     calls: Cell<u32>,
+    /// The lists of properties those runs read ([`State::lists`]).
+    lists: Rarely<ListsRead>,
 }
 
 /// One run of compiled code under way, for as long as it is.
@@ -209,11 +212,23 @@ impl Default for State {
             field_reads: RefCell::default(),
             reading: Cell::new(None),
             calls: Cell::new(0),
+            lists: Rarely::default(),
         }
     }
 }
 
 impl State {
+    /// Where the runs under way note the lists they read, made by the first
+    /// one: what only asks takes [`State::lists_noted`].
+    pub(crate) fn lists(&self) -> &ListsRead {
+        self.lists.made()
+    }
+
+    /// [`State::lists`], `None` where nothing has run yet.
+    pub(crate) fn lists_noted(&self) -> Option<&ListsRead> {
+        self.lists.get()
+    }
+
     fn update_active(&self) {
         self.active
             .set(self.enabled.get() && !self.table.borrow().is_empty());
@@ -330,8 +345,8 @@ pub struct Frame<'a> {
     /// The copies of declared lists handed to the script function running
     /// now ([`Frame::hand`]).
     handed: RefCell<Vec<Value>>,
-    /// The lists of properties read to be handed on.
-    lists: ListsRead,
+    /// The lists of properties read to be handed on ([`State::lists`]).
+    lists: &'a ListsRead,
     /// A run with its effects held: the cross-check's dry run, or the run
     /// ahead of a real one ([`Engine::aot_eval`]).
     held: Option<RefCell<Held>>,
@@ -648,7 +663,10 @@ impl Frame<'_> {
             true => self.doubles.known(),
             false => Whole::Ask,
         };
-        to.take(v, whole).ok_or_else(|| self.stop())
+        let from = self.lists.from(&v);
+        let v = to.take(v, whole).ok_or_else(|| self.stop())?;
+        self.lists.follow(&v, from);
+        Ok(v)
     }
 
     /// `v` on its way to a `ty`, where an object is the value its members
@@ -689,7 +707,7 @@ impl Frame<'_> {
             },
             v => v,
         };
-        let v = self.e.held_for(&self.lists, o.id, p.0, v);
+        let v = self.e.held_for(self.lists, o.id, p.0, v);
         if let Some(held) = &self.held {
             held.borrow_mut().effects.push(Effect::Write(o.id, p.0, v));
             self.made();
@@ -734,7 +752,9 @@ impl Frame<'_> {
         }
         self.e.aot_spy_emit(o.id, s.0, args);
         let nested = self.e.aot_nested();
+        let sending = script.then(|| self.lists.sending(args));
         let done = self.e.emit(o.id, s.0, args);
+        drop(sending);
         drop(nested);
         // The handlers may have run, and that is an effect, also when
         // one of them failed.
@@ -1289,6 +1309,8 @@ impl Engine {
             return Some(None);
         }
         let _calls = Calls::enter(&st.calls);
+        let lists = st.lists();
+        let scope = lists.scope();
         let new_frame = |held: bool| Frame {
             e: self,
             inst,
@@ -1299,7 +1321,7 @@ impl Engine {
             effects: Cell::new(false),
             writes: Cell::new(0),
             handed: RefCell::default(),
-            lists: ListsRead::default(),
+            lists,
             held: held.then(RefCell::default),
             checking: check,
             doubles: Doubles::default(),
@@ -1307,19 +1329,31 @@ impl Engine {
             since: Cell::new(None),
         };
         let keeps = kept && matches!(hint, TypeTag::Var);
+        // The run that called a function goes on with the list as its own
+        // code reads one, and is told where it is from.
+        let gives_back = b.kind == BindingKind::Function && scope.called() && !check;
         let code = |frame: &Frame<'_>| {
             let v = code(frame)?;
             let v = match handler {
                 true => v,
                 false => frame.made_of_object(v, hint)?,
             };
-            Ok(if keeps { frame.lists.kept(self, v) } else { v })
+            Ok(match keeps {
+                true if gives_back => frame.lists.held(self, v),
+                true => frame.lists.kept(self, v),
+                false => v,
+            })
         };
         // What a script would hand on of the number compiled code has
         // (tier1.rs, `Sink`); a handler gives nothing.
         let given = |v: Value, whole: Whole| match handler {
             true => Some(v),
-            false => Sink::of(hint).take(v, whole),
+            false => {
+                let from = lists.from(&v);
+                let v = Sink::of(hint).take(v, whole)?;
+                lists.follow(&v, from);
+                Some(v)
+            }
         };
         // Always held first: what stops ahead has done nothing.
         let mut frame = new_frame(true);
@@ -1357,6 +1391,9 @@ impl Engine {
             return match done {
                 Ok(v) => {
                     st.count(|s| s.runs += 1);
+                    if gives_back {
+                        scope.give_back(&v);
+                    }
                     Some(Some(if handler { Value::Undefined } else { v }))
                 }
                 Err(Stop::Fallback | Stop::Inconclusive | Stop::Unknown) => {

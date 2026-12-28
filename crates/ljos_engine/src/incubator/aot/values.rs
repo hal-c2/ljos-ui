@@ -24,7 +24,6 @@ use crate::aot::Stop;
 use crate::atom::Atom;
 use crate::error::EngineError;
 use crate::ids::{MethodIndex, ObjectId, PropIndex};
-use crate::incubator::lists_read::ListsRead;
 use crate::incubator::tier1::{
     Member, binary, builtin, builtin_takes, element, equals, field, member_named, record_field,
     resolve_arg, signed_zero, unary, writable_of,
@@ -69,6 +68,7 @@ impl Own<'_, '_> {
         {
             self.f.handed.borrow_mut().push(got.clone());
         }
+        self.f.note_read(v, name, self.by, &got);
         Ok(got)
     }
 
@@ -269,7 +269,25 @@ impl<'f> Frame<'f> {
     pub fn argv(&self, i: usize) -> Value {
         self.args
             .get(i)
-            .map_or(Value::Undefined, |v| self.taken_in(v.clone()))
+            .map_or(Value::Undefined, |v| self.received(v.clone()))
+    }
+
+    /// [`Frame::taken_in`] for what another run gave this one, which may be
+    /// a list that one read from a property.
+    fn received(&self, v: Value) -> Value {
+        let from = self.lists.from(&v);
+        let v = self.taken_in(v);
+        self.lists.follow(&v, from);
+        v
+    }
+
+    /// Notes `got`, read as `v.name`, when it is a property's list.
+    fn note_read(&self, v: &Value, name: &str, by: By, got: &Value) {
+        if let (Value::Object(id), Value::List(_)) = (v, got)
+            && let Some(p) = self.member_property(Obj { id: *id, by }, name)
+        {
+            self.lists.note(got, *id, p);
+        }
     }
 
     /// `v.name`.
@@ -357,11 +375,8 @@ impl<'f> Frame<'f> {
             Value::Object(id) => {
                 let o = Obj { id: *id, by };
                 let got = self.taken_in(self.member(o, name, peek)?);
-                if !peek
-                    && matches!(got, Value::List(_))
-                    && let Some(p) = self.member_property(o, name)
-                {
-                    self.lists.note(&got, *id, p);
+                if !peek {
+                    self.note_read(v, name, by, &got);
                 }
                 Ok(got)
             }
@@ -726,7 +741,7 @@ impl<'f> Frame<'f> {
     }
 
     /// The arguments of a call of the native `m` of `o`, those it takes as
-    /// they are passed as [`ListsRead::as_passed`] has them.
+    /// they are passed as [`as_passed`](crate::incubator::lists_read::ListsRead::as_passed) has them.
     #[cfg(feature = "js")]
     fn passed_to(&self, o: ObjectId, m: MethodIndex, args: &[Value]) -> Vec<Value> {
         let meta = self.e.meta_of(o);
@@ -776,7 +791,7 @@ impl<'f> Frame<'f> {
             self.made();
         }
         match done {
-            Ok(v) if !thrown => Ok(self.taken_in(v)),
+            Ok(v) if !thrown => Ok(self.received(v)),
             _ => Err(Stop::Thrown),
         }
     }
@@ -800,6 +815,7 @@ impl<'f> Frame<'f> {
             .held
             .as_ref()
             .map(|h| core::mem::take(&mut *h.borrow_mut()));
+        let scope = self.lists.scope();
         let inner = Frame {
             e: self.e,
             inst: &inst,
@@ -810,7 +826,7 @@ impl<'f> Frame<'f> {
             effects: Cell::new(self.effects.get()),
             writes: Cell::new(self.writes.get()),
             handed: RefCell::default(),
-            lists: ListsRead::default(),
+            lists: self.lists,
             held: held.map(RefCell::new),
             checking: self.checking,
             // What it is given and gives back is this run's numbers.
@@ -829,7 +845,11 @@ impl<'f> Frame<'f> {
         self.effects.set(inner.effects.get());
         self.writes.set(inner.writes.get());
         match done {
-            Ok(v) => Ok(inner.lists.held(self.e, v)),
+            Ok(v) => {
+                let v = self.lists.held(self.e, v);
+                scope.give_back(&v);
+                Ok(v)
+            }
             // It did nothing more than this run had.
             Err(Stop::Fallback) => Err(self.stop()),
             Err(stop) => Err(stop),

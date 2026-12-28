@@ -31,6 +31,7 @@ use crate::atom::Atom;
 use crate::engine::{Engine, Free, Inner, Onto};
 use crate::error::EngineError;
 use crate::ids::{ConnectionId, MethodIndex, ObjectId, PropIndex, SignalIndex};
+use crate::incubator::lists_read::ListsRead;
 use crate::js_common::PARENT_ID;
 pub(crate) use crate::js_common::{
     NEEDS_JS, QT_ENUM_KEYS, forwarded_prop, group_class, holds_js, obj_to_u64, qt_attached_class,
@@ -1457,6 +1458,7 @@ impl HostObjects for EngineHost {
         } else {
             None
         };
+        let _lists = (engine.inner.aot.lists_noted()).map(ListsRead::scope);
         let out = engine.invoke(id, MethodIndex(method), &vals);
         drop(nested);
         faults.propagate.set(false);
@@ -1466,7 +1468,7 @@ impl HostObjects for EngineHost {
                 None => HostError::Js(rquickjs::Error::Exception),
             });
         }
-        Ok(engine.to_js(&out.map_err(host_err)?))
+        Ok(engine.arg_to_js(&out.map_err(host_err)?))
     }
 
     fn threw_out(&self, obj: u64) {
@@ -1511,6 +1513,7 @@ impl HostObjects for EngineHost {
         if args.len() < params.len() {
             return Err(HostError::msg("Insufficient arguments"));
         }
+        let mut sending = None;
         let vals: Vec<Value> = args
             .iter()
             .enumerate()
@@ -1525,7 +1528,11 @@ impl HostObjects for EngineHost {
                     // entries it had (list_faces.rs).
                     match a {
                         JsValue::Handle(r) if engine.is_face(r) => {
-                            engine.js_to_value_held(scope, a.clone(), &TypeTag::Var)
+                            let v = engine.js_to_value_held(scope, a.clone(), &TypeTag::Var);
+                            sending
+                                .get_or_insert_with(|| engine.inner.aot.lists().scope())
+                                .sent(&v, engine.face_of(r));
+                            v
                         }
                         _ => engine.js_to_value_kept(scope, a.clone(), &TypeTag::Var),
                     }
@@ -1557,7 +1564,7 @@ impl HostObjects for EngineHost {
         let receiver = scope.object_of(&this).map(u64_to_obj);
         let f = func.clone();
         let handler = move |e: &Engine, args: &[Value]| {
-            let args: Vec<JsValue> = args.iter().map(|a| e.to_js(a)).collect();
+            let args: Vec<JsValue> = args.iter().map(|a| e.arg_to_js(a)).collect();
             // A fault in it is one of the object it was connected for.
             let _origin = e.origin(receiver.or(Some(sender)));
             e.run_js("signal handler", |s| s.call_ref(&f, &this, &args));

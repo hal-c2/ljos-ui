@@ -118,7 +118,17 @@ impl Run<'_> {
                                     // The caller noted what it read.
                                     passed(self.e, v.clone())
                                 } else {
-                                    self.doubles.taken_in(self.e, v.clone())
+                                    // A handler is told of a list that was
+                                    // read to be sent (`ListsRead::sending`).
+                                    let from = match self.b.kind {
+                                        BindingKind::Handler => {
+                                            (self.e.inner.aot.lists_noted()).and_then(|l| l.from(v))
+                                        }
+                                        _ => None,
+                                    };
+                                    let v = self.doubles.taken_in(self.e, v.clone());
+                                    self.lists.follow(&v, from);
+                                    v
                                 }
                             });
                 }

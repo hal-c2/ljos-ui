@@ -3306,7 +3306,7 @@ impl Engine {
                     None => self.arg_js_at(s, inst, &p.arg, planned.get(k)),
                 });
             }
-            a.extend(args.iter().map(|v| self.to_js(v)));
+            a.extend(args.iter().map(|v| self.arg_to_js(v)));
             let out = match s.call_with_this(f, &this, &a) {
                 Ok(out) => out,
                 Err(ljos_js::rquickjs::Error::Exception) => {

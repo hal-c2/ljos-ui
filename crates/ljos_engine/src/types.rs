@@ -995,7 +995,7 @@ fn convert_error(v: &Value, to: &str) -> ConvertError {
 impl<T: LjosValue> LjosValue for Vec<T> {
     fn type_tag() -> TypeTag {
         match T::type_tag() {
-            TypeTag::Var => TypeTag::List(None),
+            TypeTag::Var | TypeTag::AsPassed => TypeTag::List(None),
             _ => TypeTag::Data,
         }
     }
@@ -1050,7 +1050,7 @@ impl LjosValue for Strings {
 impl<T: LjosValue> LjosValue for Option<T> {
     fn type_tag() -> TypeTag {
         match T::type_tag() {
-            t @ (TypeTag::Object(_) | TypeTag::Var) => t,
+            t @ (TypeTag::Object(_) | TypeTag::Var | TypeTag::AsPassed) => t,
             _ => TypeTag::Data,
         }
     }
