@@ -182,7 +182,7 @@ Ljós should use the same 27-example manifest and the same stand-ins (the stand-
 - `build` (+ `build:compiler`, `build:web`), `dev`,
 - `test` (+ `test:compiler` = `cargo test`, `test:runtime`, `test:web`, `test:gallery` = selftest),
 - `gallery` (+ `gallery:serve`),
-- `corpus` (`git submodule update --init --depth 1 corpus/qtdoc`; then `corpus/report.sh`), `reference` (`node corpus/reference.mjs`), `assets` (`node corpus/assets.mjs`), `types` (`cargo run -p qmltypes`).
+- `corpus` (`git submodule update --init --checkout --depth 1 corpus/qtdoc`; then `corpus/report.sh`), `reference` (`node corpus/reference.mjs`), `assets` (`node corpus/assets.mjs`), `types` (`cargo run -p qmltypes`).
 - Any task needing the corpus first runs the shallow submodule update.
 
 Cargo conventions: workspace `resolver = "3"`, `edition = "2024"`, MIT, `[profile.dev] debug = "line-tables-only"` (faster builds), `exclude = ["vendor"]`. All of these are good defaults for Ljós. Ljós needs a Rust that can run edition 2024, and the vendored parser needs ≥ 1.95.0.
