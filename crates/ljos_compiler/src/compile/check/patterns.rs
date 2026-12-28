@@ -8,7 +8,7 @@ use ljos_front::TypeOracle;
 use ljos_syntax::{
     JsText as _, Span,
     js::{
-        ArrayExpressionElement, AssignmentPattern, Expression, ObjectExpression,
+        ArrayExpressionElement, AssignmentPattern, BindingPattern, Expression, ObjectExpression,
         ObjectPropertyKind, PropertyKey,
     },
 };
@@ -16,7 +16,7 @@ use ljos_syntax::{
 use super::ty::{Field, Indexed, Kind, Ty, is_number_name, number_key};
 use super::{Binding, Checker};
 use crate::Code;
-use crate::members::Member;
+use crate::members::{Member, members};
 
 /// Where the value a pattern takes apart comes from.
 #[derive(Clone, Default)]
@@ -179,6 +179,50 @@ fn written_names(object: &ObjectExpression<'_>) -> Option<Vec<String>> {
         .iter()
         .map(|property| written_name(Member::of(property)?.key))
         .collect()
+}
+
+/// Adds where each array starts that is written in `e` in place and that
+/// `pattern` takes apart by an array's pattern. The right of a `??` or a
+/// `||` is none: TypeScript reads it as what the left gives.
+fn find_apart(pattern: &BindingPattern<'_>, e: &Expression<'_>, found: &mut Vec<u32>) {
+    match (pattern, e.without_parentheses()) {
+        (BindingPattern::BindingIdentifier(_), _) => {}
+        (BindingPattern::AssignmentPattern(assignment), e) => {
+            find_apart(&assignment.left, e, found);
+        }
+        (_, Expression::ConditionalExpression(c)) => {
+            find_apart(pattern, &c.consequent, found);
+            find_apart(pattern, &c.alternate, found);
+        }
+        (BindingPattern::ArrayPattern(taken), Expression::ArrayExpression(array)) => {
+            found.push(array.span.start);
+            // A spread leaves the places past it unknown.
+            let places = array
+                .elements
+                .iter()
+                .take_while(|e| !matches!(e, ArrayExpressionElement::SpreadElement(_)));
+            for (place, part) in places.zip(&taken.elements) {
+                if let (Some(e), Some(part)) = (place.as_expression(), part.as_binding_pattern()) {
+                    find_apart(part, e, found);
+                }
+            }
+        }
+        (BindingPattern::ObjectPattern(taken), Expression::ObjectExpression(object)) => {
+            for part in &taken.properties {
+                let Some(name) = written_name(&part.key) else {
+                    continue;
+                };
+                for member in members(object) {
+                    if let Some(value) = member.given.value()
+                        && written_name(member.key).as_deref() == Some(name.as_str())
+                    {
+                        find_apart(&part.value, value, found);
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The key of a pattern's name, as the value is read by it.
@@ -386,6 +430,23 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
         self.arena.union(rests)
     }
 
+    /// What `read` gives of `e`, the value `pattern` takes apart: each array
+    /// written in it where the pattern has an array's is read as a tuple, as
+    /// TypeScript reads it, so that `const [x, s] = [1, "a"]` has a number
+    /// and a string.
+    pub(super) fn taken_apart<T>(
+        &mut self,
+        pattern: &BindingPattern<'a>,
+        e: &Expression<'a>,
+        read: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let before = self.apart.len();
+        find_apart(pattern, e, &mut self.apart);
+        let value = read(self);
+        self.apart.truncate(before);
+        value
+    }
+
     /// The type of the name `assignment` binds, of a part of type `ty` or
     /// its default.
     pub(super) fn part_or_default(
@@ -396,7 +457,9 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
     ) -> Ty {
         let inner = self.arena.without_undefined(ty);
         let wanted = (inner != Ty::NEVER).then_some(inner);
-        let fallback = self.default_value(&assignment.right, ty, wanted);
+        let fallback = self.taken_apart(&assignment.left, &assignment.right, |this| {
+            this.default_value(&assignment.right, ty, wanted)
+        });
         if ty == Ty::ERROR {
             return self.arena.widen(fallback);
         }

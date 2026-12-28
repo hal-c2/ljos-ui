@@ -10,7 +10,8 @@
 //! whatever the array it is made from. `String.prototype.arg` is Qt's, and
 //! takes a string, a number or a boolean.
 
-use super::ty::{Arena, Global, Kind, Method, Param, Sig, Ty, Web};
+use super::expr::TO_STRING_TAG;
+use super::ty::{Arena, Field, Global, Indexed, Kind, Method, Param, Sig, Ty, Web};
 
 /// The globals a script may name, by name.
 pub(super) fn global(name: &str) -> Option<Global> {
@@ -61,6 +62,7 @@ const OBJECT_STATICS: &[&str] = &[
     "entries",
     "freeze",
     "getOwnPropertyNames",
+    "groupBy",
     "hasOwn",
     "is",
     "isExtensible",
@@ -71,8 +73,7 @@ const OBJECT_STATICS: &[&str] = &[
 ];
 /// The rest of them. DECISION: those that reach an object's prototype or
 /// describe its properties take and give `any` in TypeScript's library,
-/// and what `fromEntries` and `groupBy` make is not typed here yet: they
-/// are let by.
+/// and what `fromEntries` makes is not typed here yet: they are let by.
 const OBJECT_STATICS_UNTYPED: &[&str] = &[
     "create",
     "defineProperties",
@@ -82,7 +83,6 @@ const OBJECT_STATICS_UNTYPED: &[&str] = &[
     "getOwnPropertyDescriptors",
     "getOwnPropertySymbols",
     "getPrototypeOf",
-    "groupBy",
     "preventExtensions",
     "seal",
     "setPrototypeOf",
@@ -118,7 +118,7 @@ pub(super) fn global_member(arena: &mut Arena, global: Global, name: &str) -> Op
         {
             Some(Ty::ERROR)
         }
-        Global::Map if name == "groupBy" => Some(Ty::ERROR),
+        Global::Map if name == "groupBy" => Some(method(arena, "groupBy")),
         Global::Object if OBJECT_STATICS_UNTYPED.contains(&name) => Some(Ty::ERROR),
         Global::Math if MATH_CONSTANTS.contains(&name) => Some(Ty::NUMBER),
         Global::Math => {
@@ -628,12 +628,289 @@ pub(super) fn library_member_value(arena: &mut Arena, receiver: Ty, name: &str) 
 /// A generator's members, none of which the checker gives a type.
 pub(super) const GENERATOR_UNTYPED: &[&str] = &["next", "return", "throw"];
 
-/// What TypeScript's library gives every iterator beside those three, which
-/// the checker has no type for.
-pub(super) const ITERATOR_UNTYPED: &[&str] = &[
+/// What TypeScript's library gives an `IteratorObject` beside those three.
+pub(super) const ITERATOR_HELPERS: &[&str] = &[
     "drop", "every", "filter", "find", "flatMap", "forEach", "map", "reduce", "some", "take",
     "toArray",
 ];
+
+/// The member `name` of a generator or an iterator. The helpers are
+/// `IteratorObject`'s, which what an array's, a string's or a `Map`'s own
+/// method gives is, and a generator: not the interfaces `Iterator` and
+/// `IterableIterator`, nor one that is asynchronous.
+///
+/// DECISION: what `next`, `return` and `throw` give is lib's
+/// `IteratorResult`, which is not typed here yet: let by.
+pub(super) fn iterator_member(arena: &mut Arena, receiver: Ty, name: &str) -> Option<Ty> {
+    if GENERATOR_UNTYPED.contains(&name) {
+        return Some(Ty::ERROR);
+    }
+    let found = ITERATOR_HELPERS.iter().find(|known| **known == name)?;
+    is_iterator_object(arena, receiver)
+        .then(|| arena.intern(Kind::Method(receiver, Method::Iterator(found))))
+}
+
+/// Whether `ty` is lib's `IteratorObject`, or one that extends it.
+fn is_iterator_object(arena: &Arena, ty: Ty) -> bool {
+    match arena.kind(ty) {
+        Kind::Generator { asynchronous, .. } => !asynchronous,
+        Kind::Iterator {
+            asynchronous,
+            class,
+            ..
+        } => !asynchronous && class.is_some_and(|class| class != "IterableIterator"),
+        _ => false,
+    }
+}
+
+/// What TypeScript's library writes the `[Symbol.toStringTag]` of a value
+/// of its type `ty` as: a text where the type is told by it, `string` where
+/// it is not.
+pub(super) fn string_tag(arena: &mut Arena, ty: Ty) -> Option<Ty> {
+    match arena.kind(ty) {
+        Kind::Web(Web::Uint8Array) => Some(arena.str("Uint8Array")),
+        Kind::Web(Web::ArrayBuffer) => Some(arena.str("ArrayBuffer")),
+        Kind::Web(Web::DisposableStack | Web::AsyncDisposableStack)
+        | Kind::Map { .. }
+        | Kind::Promise(_)
+        | Kind::Symbol => Some(Ty::STRING),
+        _ => is_iterator_object(arena, ty).then_some(Ty::STRING),
+    }
+}
+
+/// What TypeScript's library writes `name` as of a `Response` or a
+/// `Request`, where a script may not read it here: what an intersection
+/// with one is `never` by (`Response & { type: "a" }`).
+pub(super) fn web_beside(arena: &mut Arena, ty: Ty, name: &str) -> Option<Ty> {
+    let Kind::Web(class) = *arena.kind(ty) else {
+        return None;
+    };
+    let texts: &[&str] = match (class, name) {
+        (Web::Response, "type") => &[
+            "basic",
+            "cors",
+            "default",
+            "error",
+            "opaque",
+            "opaqueredirect",
+        ],
+        (Web::Request, "cache") => &[
+            "default",
+            "force-cache",
+            "no-cache",
+            "no-store",
+            "only-if-cached",
+            "reload",
+        ],
+        (Web::Request, "credentials") => &["include", "omit", "same-origin"],
+        (Web::Request, "destination") => &[
+            "",
+            "audio",
+            "audioworklet",
+            "document",
+            "embed",
+            "font",
+            "frame",
+            "iframe",
+            "image",
+            "manifest",
+            "object",
+            "paintworklet",
+            "report",
+            "script",
+            "sharedworker",
+            "style",
+            "track",
+            "video",
+            "worker",
+            "xslt",
+        ],
+        (Web::Request, "mode") => &["cors", "navigate", "no-cors", "same-origin"],
+        (Web::Request, "redirect") => &["error", "follow", "manual"],
+        (Web::Request, "referrerPolicy") => &[
+            "",
+            "no-referrer",
+            "no-referrer-when-downgrade",
+            "origin",
+            "origin-when-cross-origin",
+            "same-origin",
+            "strict-origin",
+            "strict-origin-when-cross-origin",
+            "unsafe-url",
+        ],
+        (Web::Request, "integrity" | "referrer") => return Some(Ty::STRING),
+        (Web::Request, "bodyUsed" | "keepalive") => return Some(Ty::BOOLEAN),
+        _ => return None,
+    };
+    let texts: Vec<Ty> = texts.iter().map(|text| arena.str(text)).collect();
+    Some(arena.union(texts))
+}
+
+/// The types of TypeScript's library the checker has none for, and lets by,
+/// that an intersection may still be `never` by.
+const LET_BY: &[&str] = &[
+    "AggregateError",
+    "BigInt64Array",
+    "BigUint64Array",
+    "DataView",
+    "Date",
+    "Error",
+    "EvalError",
+    "FinalizationRegistry",
+    "Float32Array",
+    "Float64Array",
+    "Int16Array",
+    "Int32Array",
+    "Int8Array",
+    "RangeError",
+    "ReadonlyMap",
+    "ReadonlySet",
+    "ReferenceError",
+    "RegExp",
+    "Set",
+    "SharedArrayBuffer",
+    "SuppressedError",
+    "SyntaxError",
+    "TypeError",
+    "URIError",
+    "Uint16Array",
+    "Uint32Array",
+    "Uint8ClampedArray",
+    "WeakMap",
+    "WeakRef",
+    "WeakSet",
+];
+
+/// `name` where it is one of [`LET_BY`].
+pub(super) fn let_by(name: &str) -> Option<&'static str> {
+    LET_BY.iter().find(|known| **known == name).copied()
+}
+
+/// The object type of the members of the library's type `name`, one of
+/// [`LET_BY`], that a literal type may tell it by: those that are no
+/// methods, and neither objects nor `any`.
+pub(super) fn let_by_told(arena: &mut Arena, name: &'static str) -> Ty {
+    let texts: &[&str] = match name {
+        "RegExp" => &["flags", "source"],
+        "DataView"
+        | "Date"
+        | "FinalizationRegistry"
+        | "ReadonlyMap"
+        | "ReadonlySet"
+        | "Set"
+        | "SharedArrayBuffer"
+        | "WeakMap"
+        | "WeakRef"
+        | "WeakSet" => &[],
+        _ if name.ends_with("Array") => &[],
+        _ => &["message", "name"],
+    };
+    let numbers: &[&str] = match name {
+        "ReadonlyMap" | "ReadonlySet" | "Set" => &["size"],
+        "RegExp" => &["lastIndex"],
+        "SharedArrayBuffer" => &["byteLength"],
+        "DataView" => &["byteLength", "byteOffset"],
+        _ if name.ends_with("Array") => {
+            &["BYTES_PER_ELEMENT", "byteLength", "byteOffset", "length"]
+        }
+        _ => &[],
+    };
+    let flags: &[&str] = match name {
+        "RegExp" => &[
+            "dotAll",
+            "global",
+            "hasIndices",
+            "ignoreCase",
+            "multiline",
+            "sticky",
+            "unicode",
+            "unicodeSets",
+        ],
+        _ => &[],
+    };
+    let tag = match name {
+        "DataView" | "Set" | "WeakMap" | "WeakSet" => Some(Ty::STRING),
+        "FinalizationRegistry" | "SharedArrayBuffer" | "WeakRef" => Some(arena.str(name)),
+        _ if name.ends_with("Array") => Some(arena.str(name)),
+        _ => None,
+    };
+    let field = |name: &str, ty: Ty| Field {
+        name: name.into(),
+        ty,
+        optional: name == "stack",
+        readonly: false,
+        symbol: name == TO_STRING_TAG,
+        numeric: false,
+    };
+    let mut fields: Vec<Field> = Vec::new();
+    fields.extend(texts.iter().map(|name| field(name, Ty::STRING)));
+    if texts.contains(&"message") {
+        fields.push(field("stack", Ty::STRING));
+    }
+    fields.extend(numbers.iter().map(|name| field(name, Ty::NUMBER)));
+    fields.extend(flags.iter().map(|name| field(name, Ty::BOOLEAN)));
+    fields.extend(tag.map(|tag| field(TO_STRING_TAG, tag)));
+    if fields.is_empty() {
+        return Ty::NON_NULLISH;
+    }
+    arena.object(Indexed {
+        fields: fields.into_boxed_slice(),
+        ..Indexed::default()
+    })
+}
+
+/// What a generator or an iterator gives one by one.
+pub(super) fn yielded(arena: &Arena, receiver: Ty) -> Option<Ty> {
+    match *arena.kind(receiver) {
+        Kind::Generator { yields, .. } | Kind::Iterator { yields, .. } => Some(yields),
+        _ => None,
+    }
+}
+
+/// lib's `IteratorObject<T>` of what `yields` is.
+pub(super) fn iterator_object(arena: &mut Arena, yields: Ty) -> Ty {
+    arena.iterator("IteratorObject", yields)
+}
+
+/// `JSON.stringify`'s signature, where the values its replacer is given are
+/// `value`.
+pub(super) fn stringify(arena: &mut Arena, value: Ty) -> Sig {
+    let replace = arena.function(sig(
+        vec![param("key", Ty::STRING), param("value", value)],
+        None,
+        Ty::ERROR,
+    ));
+    let key = arena.or(Ty::STRING, Ty::NUMBER);
+    let keys = arena.array(key, false);
+    let replacer = arena.union([replace, keys, Ty::NULL]);
+    sig(
+        vec![
+            param("value", Ty::UNKNOWN),
+            optional("replacer", replacer),
+            optional("space", key),
+        ],
+        None,
+        Ty::STRING,
+    )
+}
+
+/// A string's `replace` and `replaceAll`, where what their replacer is
+/// given after the text found, any value of any number, is `args` as far as
+/// that goes.
+pub(super) fn text_replace(arena: &mut Arena, args: &[Ty]) -> Sig {
+    let mut params = vec![param("substring", Ty::STRING)];
+    params.extend(args.iter().map(|arg| param("args", *arg)));
+    let replacer = arena.function(sig(params, Some(Ty::ERROR), Ty::STRING));
+    let replacement = arena.or(Ty::STRING, replacer);
+    sig(
+        vec![
+            param("search", Ty::STRING),
+            param("replacement", replacement),
+        ],
+        None,
+        Ty::STRING,
+    )
+}
 
 const MAP_METHODS: &[&str] = &[
     "clear", "delete", "entries", "forEach", "get", "has", "keys", "set", "values",
@@ -661,7 +938,14 @@ pub(super) fn typed_at_call(method: Method) -> bool {
         Method::Array("map" | "flatMap" | "reduce" | "reduceRight" | "filter" | "flat")
             | Method::Promise(_)
             | Method::Static(Global::Array, "from" | "of")
-            | Method::Static(Global::Object, "values" | "entries" | "freeze" | "assign")
+            | Method::Static(
+                Global::Object,
+                "values" | "entries" | "freeze" | "assign" | "groupBy"
+            )
+            | Method::Static(Global::Map, "groupBy")
+            | Method::Static(Global::Json, "stringify")
+            | Method::Primitive("replace" | "replaceAll")
+            | Method::Iterator("map" | "flatMap" | "reduce" | "filter" | "find")
             | Method::Static(Global::Promise, _)
             | Method::Web(
                 Web::DisposableStack | Web::AsyncDisposableStack,
@@ -758,6 +1042,63 @@ pub(super) fn value_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opti
                 _ => return None,
             }
         }
+        Method::Iterator(name) => {
+            let elem = yielded(arena, receiver)?;
+            let u = arena.param("U", 0, any);
+            let index = param("index", Ty::NUMBER);
+            let each = |arena: &mut Arena, ret: Ty| {
+                let params = vec![param("value", elem), index.clone()];
+                param("callback", arena.function(sig(params, None, ret)))
+            };
+            match name {
+                // `map<U>(callbackfn: (value: T, index: number) => U): IteratorObject<U>`
+                "map" => {
+                    let callback = each(arena, u);
+                    let made = iterator_object(arena, u);
+                    generic(vec![u], vec![callback], None, made)
+                }
+                // `flatMap<U>(callback: (…) => Iterator<U> | Iterable<U>): …`
+                "flatMap" => {
+                    let callback = each(arena, any);
+                    let made = iterator_object(arena, any);
+                    sig(vec![callback], None, made)
+                }
+                // `reduce<U>(callbackfn: (previousValue: U, currentValue: T,
+                // currentIndex: number) => U, initialValue: U): U`
+                "reduce" => {
+                    let callback = arena.function(sig(
+                        vec![
+                            param("previousValue", u),
+                            param("currentValue", elem),
+                            param("currentIndex", Ty::NUMBER),
+                        ],
+                        None,
+                        u,
+                    ));
+                    generic(
+                        vec![u],
+                        vec![param("callbackfn", callback), optional("initialValue", u)],
+                        None,
+                        u,
+                    )
+                }
+                _ => return method_sig(arena, receiver, method),
+            }
+        }
+        // `groupBy<K, T>(items: Iterable<T>, keySelector: (item: T, index:
+        // number) => K)`, of `Object` and of `Map`.
+        Method::Static(Global::Object | Global::Map, "groupBy") => {
+            let items = super::web::iterable(arena, any);
+            let by = vec![param("item", any), param("index", Ty::NUMBER)];
+            let by = arena.function(sig(by, None, any));
+            sig(
+                vec![param("items", items), param("keySelector", by)],
+                None,
+                any,
+            )
+        }
+        Method::Static(Global::Json, "stringify") => stringify(arena, any),
+        Method::Primitive("replace" | "replaceAll") => text_replace(arena, &[]),
         // What `Checker::array_from` takes is whatever is gone over.
         Method::Static(Global::Array, "from") => {
             let iterable = super::web::iterable(arena, any);
@@ -929,9 +1270,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
         Method::Static(Global::Json, "parse") => {
             sig(vec![param("text", Ty::STRING)], None, Ty::UNKNOWN)
         }
-        // DECISION: the value alone: a replacer and an indent take `null`
-        // and functions of `any`, which the subset does not write.
-        Method::Static(Global::Json, _) => sig(vec![param("value", Ty::UNKNOWN)], None, Ty::STRING),
+        Method::Static(Global::Json, _) => stringify(arena, Ty::ERROR),
         // `keys(o: {}): string[]` and `is(a: any, b: any): boolean`, as
         // TypeScript's lib types them. What `values`, `entries`, `freeze`
         // and `assign` give hangs on their argument: the checker's.
@@ -1029,11 +1368,7 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     Ty::STRING,
                 ),
                 "repeat" => sig(vec![number("count")], None, Ty::STRING),
-                "replace" | "replaceAll" => sig(
-                    vec![string("search"), string("replacement")],
-                    None,
-                    Ty::STRING,
-                ),
+                "replace" | "replaceAll" => text_replace(arena, &[]),
                 "slice" | "substring" => sig(vec![maybe("start"), maybe("end")], None, Ty::STRING),
                 // A new array, `string[]` as lib types it, as `slice`'s is.
                 "split" => {
@@ -1147,6 +1482,29 @@ pub(super) fn method_sig(arena: &mut Arena, receiver: Ty, method: Method) -> Opt
                     None,
                     receiver,
                 ),
+                _ => return None,
+            }
+        }
+        // What a guard given to `filter` or `find` says is the checker's
+        // (`Checker::iterator_told`).
+        Method::Iterator(name) => {
+            let elem = yielded(arena, receiver)?;
+            let same = iterator_object(arena, elem);
+            let each = |arena: &mut Arena, name: &str, ret: Ty| {
+                let params = vec![param("value", elem), param("index", Ty::NUMBER)];
+                vec![param(name, arena.function(sig(params, None, ret)))]
+            };
+            match name {
+                "take" => sig(vec![param("limit", Ty::NUMBER)], None, same),
+                "drop" => sig(vec![param("count", Ty::NUMBER)], None, same),
+                "toArray" => sig(vec![], None, arena.array(elem, false)),
+                "forEach" => sig(each(arena, "callbackfn", Ty::VOID), None, Ty::VOID),
+                "some" | "every" => sig(each(arena, "predicate", Ty::UNKNOWN), None, Ty::BOOLEAN),
+                "find" => {
+                    let found = arena.or(elem, Ty::UNDEFINED);
+                    sig(each(arena, "predicate", Ty::UNKNOWN), None, found)
+                }
+                "filter" => sig(each(arena, "predicate", Ty::UNKNOWN), None, same),
                 _ => return None,
             }
         }

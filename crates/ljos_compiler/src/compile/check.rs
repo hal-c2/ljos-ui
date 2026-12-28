@@ -805,9 +805,19 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     /// `expr_of` takes it, so nothing further down sees it. A literal a
     /// generic call reads its type parameters from is read so too.
     own_literal: Keep,
+    /// Where each array starts that is written in the value a pattern takes
+    /// apart, and that an array's pattern does (`taken_apart`).
+    apart: Vec<u32>,
+    /// The type of lib's a type name just read is, where the checker has no
+    /// type for it and lets it by (`builtins::LET_BY`).
+    let_by: Option<&'static str>,
     /// The literal read next is one `as const` keeps as it is written: a
     /// template there is of the strings it can make.
     const_literal: bool,
+    /// Where the parameters start of the function whose returned literals
+    /// are kept as they are written, for the call it is given to to widen
+    /// or not (`group_by`).
+    keeps_returned: Option<u32>,
     /// How many arrays `satisfies` was given were read as tsc's tuples
     /// (`array_as_object`), which keep their own array type: `satisfies`
     /// reads its value again for its check where one was
@@ -915,7 +925,10 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             kept: HashMap::new(),
             met: HashMap::new(),
             own_literal: Keep::No,
+            apart: Vec::new(),
+            let_by: None,
             const_literal: false,
+            keeps_returned: None,
             tuples_read: 0,
             tuples_as_objects: false,
             taken: RefCell::default(),
@@ -3558,7 +3571,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
             Kind::Promise(_) => matches!(name, "then" | "catch" | "finally"),
             Kind::Generator { .. } | Kind::Iterator { .. } => {
                 builtins::GENERATOR_UNTYPED.contains(&name)
-                    || builtins::ITERATOR_UNTYPED.contains(&name)
+                    || builtins::ITERATOR_HELPERS.contains(&name)
             }
             _ => false,
         };
