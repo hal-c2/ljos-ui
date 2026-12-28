@@ -751,26 +751,36 @@ impl Program {
         }
     }
 
-    /// Whether the modules the program's log says it loaded are `wanted`
-    /// (a library with two names for its module, `Qt.labs.lottieqt` and
-    /// `Ljos.Lottie`, is wanted by either), and the libraries it maps
-    /// under `lib/ljos` are those it loaded them from, no fewer and no
-    /// more: a library the program let go would be unmapped, one it opened
-    /// without saying so would be mapped.
+    /// Whether the libraries the program's log says it loaded are those of
+    /// `wanted` (see [`libraries_named`]), and those it maps under
+    /// `lib/ljos` are the same, no fewer and no more: a library the program
+    /// let go would be unmapped, one it opened without saying so would be
+    /// mapped.
     ///
     /// # Errors
-    /// The program ended, or loaded others, or maps others.
+    /// The program ended, or loaded others, or maps others, or `wanted` has
+    /// a name that is no one library's.
     pub fn loaded_modules_are(&self, wanted: &[String]) -> Result<(), String> {
         let running = self.still_running()?;
         let said = self.said()?;
         let logged = loaded_in_log(&said);
-        if !are_those(&logged, wanted) {
-            let uris: Vec<&Vec<String>> = logged.iter().map(|(uris, _)| uris).collect();
+        let from: BTreeSet<String> = logged.iter().map(|(_, file)| file.clone()).collect();
+        let named = if wanted.is_empty() {
+            BTreeSet::new()
+        } else {
+            let manifest = running.set.join(MODULES_DIR).join("modules.json");
+            let text = fs::read_to_string(&manifest)
+                .map_err(|e| format!("cannot read {}: {e}", manifest.display()))?;
+            let manifest: Value = serde_json::from_str(&text)
+                .map_err(|e| format!("{} is not JSON: {e}", manifest.display()))?;
+            libraries_named(&manifest, wanted)?
+        };
+        // A library said to be loaded twice is one too many as well.
+        if from != named || logged.len() != from.len() {
             return Err(format!(
-                "the program's log says it loaded {uris:?}, not {wanted:?}:\n{said}"
+                "the program's log says it loaded {logged:?}, not {wanted:?} from {named:?}:\n{said}"
             ));
         }
-        let from: BTreeSet<String> = logged.into_iter().map(|(_, file)| file).collect();
         let mapped = mapped_under(running.child.id(), &running.set, MODULES_DIR)?;
         if mapped != from {
             return Err(format!(
@@ -1456,19 +1466,41 @@ fn loaded_in_log(said: &str) -> Vec<(Vec<String>, String)> {
         .collect()
 }
 
-/// Whether the libraries `logged` are those of the modules `wanted`, one for
-/// each: each module is one of a library's, and each library has one of the
-/// modules. They are counted because several libraries add their types to
-/// one module: `Ljos.Models` is a name of the JSON model's library, the XML
-/// list's and the folder list's, and a file that uses one loads that one.
-fn are_those(logged: &[(Vec<String>, String)], wanted: &[String]) -> bool {
-    logged.len() == wanted.iter().collect::<BTreeSet<_>>().len()
-        && wanted
-            .iter()
-            .all(|uri| logged.iter().any(|(uris, _)| uris.contains(uri)))
-        && logged
-            .iter()
-            .all(|(uris, _)| uris.iter().any(|uri| wanted.contains(uri)))
+/// The files, by their path from the set, of the libraries `wanted` names in
+/// `manifest`, the set's `modules.json`. A library is named by a module that
+/// is its own (`Qt.labs.lottieqt` or `Ljos.Lottie`, or both) or by the name
+/// the bundle gives it (`jsonmodel`, `compiler`). A module of the runtime's
+/// that libraries only add types to names none of them: `Ljos.Models` would
+/// be the JSON model's as much as the XML list's.
+///
+/// # Errors
+/// A name is no library's, or that of several.
+fn libraries_named(manifest: &Value, wanted: &[String]) -> Result<BTreeSet<String>, String> {
+    let libraries = manifest["modules"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    wanted
+        .iter()
+        .map(|name| {
+            let is_its = |library: &&Value| {
+                library["name"] == name.as_str()
+                    || library["uris"]
+                        .as_array()
+                        .is_some_and(|uris| uris.iter().any(|uri| uri == name.as_str()))
+            };
+            let files: Vec<&str> = libraries
+                .iter()
+                .filter(is_its)
+                .filter_map(|library| library["file"].as_str())
+                .collect();
+            match files[..] {
+                [file] => Ok(format!("{MODULES_DIR}/{file}")),
+                _ => Err(format!(
+                    "{name:?} names {files:?} in the set's modules.json, not one library:\n{manifest:#}"
+                )),
+            }
+        })
+        .collect()
 }
 
 /// The files under `dir` of the set at `set` that process `pid` maps, by
@@ -1717,11 +1749,13 @@ impl Thread {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{collections::BTreeSet, fs};
+
+    use serde_json::json;
 
     use super::{
-        Dynamic, MODULE_HEADER, MODULES_DIR, RUNTIME, STD, Set, Thread, Threads, are_those,
-        is_library, keep_libraries, key, laid_out, loaded_in_log, not_kept, of_another_build,
+        Dynamic, MODULE_HEADER, MODULES_DIR, RUNTIME, STD, Set, Thread, Threads, is_library,
+        keep_libraries, key, laid_out, libraries_named, loaded_in_log, not_kept, of_another_build,
         one_runtime, pattern_of, provide, set_parts,
     };
     use crate::backend::testrun;
@@ -1908,45 +1942,34 @@ info: module loaded from nowhere
     }
 
     #[test]
-    fn a_library_is_wanted_by_any_name_of_its_module_and_no_other_may_be_loaded() {
-        let names = |uris: &[&str]| uris.iter().map(|u| (*u).to_owned()).collect::<Vec<_>>();
-        let lottie = (
-            names(&["Qt.labs.lottieqt", "Ljos.Lottie"]),
-            "l.so".to_owned(),
-        );
-        let xml = (names(&["QtQml.XmlListModel"]), "x.so".to_owned());
-        let both = [lottie.clone(), xml];
-        assert!(are_those(&both[..1], &names(&["Ljos.Lottie"])));
-        assert!(are_those(
-            &both,
-            &names(&["QtQml.XmlListModel", "Ljos.Lottie"])
-        ));
-        assert!(!are_those(&both, &names(&["Ljos.Lottie"])));
-        assert!(!are_those(
-            &[lottie],
-            &names(&["Ljos.Lottie", "Ljos.Timeline"])
-        ));
-        assert!(are_those(&[], &[]));
-        assert!(!are_those(&[], &names(&["Ljos.Lottie"])));
-    }
-
-    #[test]
-    fn a_library_is_not_wanted_for_adding_its_types_to_the_module_of_another() {
-        let library = |file: &str, uris: &[&str]| {
-            let uris: Vec<String> = uris.iter().map(|u| (*u).to_owned()).collect();
-            (uris, file.to_owned())
+    fn a_library_is_named_by_a_module_of_its_own_or_by_its_name() {
+        let manifest = json!({ "modules": [
+            { "name": "lottie", "file": "l.so", "uris": ["Qt.labs.lottieqt", "Ljos.Lottie"] },
+            { "name": "jsonmodel", "file": "j.so", "uris": [],
+              "types": ["Ljos.Models.JsonListModel"] },
+            { "name": "xml", "file": "x.so", "uris": ["QtQml.XmlListModel"],
+              "types": ["Ljos.Models.XmlListModel"] },
+        ] });
+        let named = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+            libraries_named(&manifest, &names)
         };
-        let json = library("j.so", &["Ljos.Models"]);
-        let xml = library("x.so", &["QtQml.XmlListModel", "Ljos.Models"]);
-        let folder = library("f.so", &["Qt.labs.folderlistmodel", "Ljos.Models"]);
-        let models = ["Ljos.Models".to_owned()];
-        assert!(are_those(std::slice::from_ref(&json), &models));
-        assert!(!are_those(&[json.clone(), xml.clone()], &models));
-        assert!(!are_those(&[json.clone(), xml.clone(), folder], &models));
-        assert!(are_those(
-            &[json, xml],
-            &["Ljos.Models".to_owned(), "QtQml.XmlListModel".to_owned()]
-        ));
+        let files = |files: &[&str]| -> Result<BTreeSet<String>, String> {
+            Ok(files.iter().map(|f| format!("lib/ljos/{f}")).collect())
+        };
+        assert_eq!(named(&["Ljos.Lottie"]), files(&["l.so"]));
+        assert_eq!(
+            named(&["Qt.labs.lottieqt", "Ljos.Lottie"]),
+            files(&["l.so"])
+        );
+        assert_eq!(
+            named(&["jsonmodel", "QtQml.XmlListModel"]),
+            files(&["j.so", "x.so"])
+        );
+        assert_eq!(named(&[]), files(&[]));
+        // Both add a type to it, so it says neither.
+        assert!(named(&["Ljos.Models"]).is_err());
+        assert!(named(&["Ljos.Timeline"]).is_err());
     }
 
     #[test]

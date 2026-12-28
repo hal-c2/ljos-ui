@@ -129,7 +129,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
         """
       When the program loads "Main.qml"
       Then the log says "module \"Ljos.Models\" loaded from lib/ljos/libljos_jsonmodel.so"
-      And the program's loaded modules are "Ljos.Models"
+      And the program's loaded modules are "jsonmodel"
 
     Scenario: A file that uses only the runtime's own types of such a module loads no library
       Given a program built with "--dylib"
@@ -155,7 +155,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
       When the program loads "Main.qml"
       Then the log says "by name: true"
       And the log says "module \"Ljos.Models\" loaded from lib/ljos/libljos_jsonmodel.so"
-      And the program's loaded modules are "Ljos.Models"
+      And the program's loaded modules are "jsonmodel"
 
     Scenario: A name no module has loads nothing
       Given a program built with "--dylib"
