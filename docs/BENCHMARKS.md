@@ -1936,11 +1936,11 @@ without it. Release (lto thin) `ljos` on 8c0e5e1 with and without it:
 | Max RSS of `ljos render` of a Label and a Button (MiB, median of 6) | 42.5 | 41.2 |
 | Settled anonymous PSS of the same, windowed (MiB, `ljos bench`) | 50.4 | 50.0 |
 
-- **PDF is a feature.** `pdf` on `ljos_quick` and on the `ljos` facade is off by default; the
-  `ljos` runner and the feature runner turn it on. Without it a PDF source is Error, with
+- **PDF is a feature.** `pdf` on the `ljos` facade is off by default; the `ljos` runner and the
+  feature runner have it (since 2026-12 as the crate `ljos_pdf`). Without it a PDF source is Error, with
   "Error decoding: <url>: Unsupported image format". Qt 6.11.2 gives that when run (qml6,
   offscreen) with a plugin directory that lacks `libqpdf.so`. A test in
-  `ljos_quick/src/image/decode.rs` covers each build; `features/items/image-pdf.feature` covers
+  `ljos_quick/src/image/decode.rs` covers it; `features/items/image-pdf.feature` covers
   the runner.
 
 **DECISIONs.**
