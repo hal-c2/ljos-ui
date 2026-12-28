@@ -242,6 +242,14 @@ class Modules(unittest.TestCase):
                 built = f'path = "{module["path"]}/' in workspace
                 self.assertEqual(module.get("update"), None if built else "none")
 
+    def test_every_command_given_for_the_corpus_fetches_it(self):
+        # Without `--checkout` git leaves out a submodule with `update = none`, and says nothing.
+        told = subprocess.run(
+            ["git", "grep", "-hE", "submodule update [-].*corpus/qtdoc"],
+            cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True,
+        ).stdout.splitlines()
+        self.assertEqual([line for line in told if "--checkout" not in line], [])
+
 
 class Workflows(unittest.TestCase):
     def test_ci_fetches_every_submodule_through_the_script(self):

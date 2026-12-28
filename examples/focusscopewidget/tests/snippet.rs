@@ -22,7 +22,7 @@ fn corpus_present(test: &str) -> bool {
     use std::io::Write as _;
     let _ = writeln!(
         std::io::stderr(),
-        "SKIPPED {test}: no corpus at {} (`git submodule update --init corpus/qtdoc`)",
+        "SKIPPED {test}: no corpus at {} (`git submodule update --init --checkout corpus/qtdoc`)",
         dir.display()
     );
     false
