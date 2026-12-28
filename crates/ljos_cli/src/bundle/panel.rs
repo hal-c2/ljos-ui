@@ -1,6 +1,6 @@
 //! `ljos bundle --tier panel`: a program for a Linux screen with no window
 //! system, built from `examples/packed-panel` (docs/research/17-size-tiers.md
-//! §4). It is the program a microcontroller runs, so it has no window, no
+//! §2.1). It is the program a microcontroller runs, so it has no window, no
 //! JS engine, no compiler and no module to load, and what `ljos bundle`
 //! asks of those for the `app` tier is refused by name.
 

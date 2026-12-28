@@ -310,7 +310,12 @@ impl Bundle {
                 .with_context(|| format!("cannot tell where {} is", dir.display()))?,
             None => app.join("target").join("bundle"),
         };
-        if self.tier == Some(Tier::Panel) {
+        let tier = match self.tier {
+            Some(tier) => tier,
+            None => ljos::build::tier::of_project(&app)?,
+        };
+        // Before an update is packed, which such a program does not take.
+        if tier == Tier::Panel {
             panel::refuse(&self)?;
         }
         if let Some(program) = &self.update_for {
@@ -329,17 +334,11 @@ impl Bundle {
                 root = self.root
             );
         }
-        let tier = match self.tier {
-            Some(tier) => tier,
-            None => ljos::build::tier::of_project(&app)?,
-        };
-        match tier {
-            Tier::App => {}
-            Tier::Panel => panel::refuse(&self)?,
-            _ => bail!(
+        if !matches!(tier, Tier::App | Tier::Panel) {
+            bail!(
                 "{} is an application of tier {tier}, which `ljos bundle` does not build yet: it builds app and panel",
                 app.display(),
-            ),
+            );
         }
         let toolkit = Toolkit::find(self.toolkit.as_deref())?;
         let cargo_runs_in = toolkit.built_in(&app);

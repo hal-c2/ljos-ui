@@ -1,5 +1,5 @@
 //! A program for a device or a panel (docs/research/16-small-devices.md §9,
-//! 17-size-tiers.md §4): its files and what they run as Rust, and the
+//! 17-size-tiers.md §2.1): its files and what they run as Rust, and the
 //! glyphs it draws baked.
 
 use std::path::{Path, PathBuf};

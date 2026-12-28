@@ -363,6 +363,19 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 1
       And the command's output mentions "Main.ljos:3:3: error: ListView is not in the "panel" tier"
 
+    Scenario Outline: What the preview would leave out is refused: <option>
+      When the author runs "ljos run Main.ljos --tier <tier> --headless <option>"
+      Then the command exits with status 1
+      And the command's output mentions "<said> does not go with --tier <tier>"
+
+      Examples:
+        | tier   | option               | said                 |
+        | panel  | --watch              | --watch              |
+        | panel  | --compat lower       | --compat lower       |
+        | device | --compat lower       | --compat lower       |
+        | panel  | --fake-media-devices | --fake-media-devices |
+        | panel  | -- one               | What follows --      |
+
     Scenario: A tier with nothing to show it on yet is refused
       When the author runs "ljos run Main.ljos --tier compact --headless"
       Then the command exits with status 1
