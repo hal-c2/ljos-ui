@@ -37,6 +37,9 @@ pub enum PanelError {
         #[source]
         error: DeviceError,
     },
+    /// The display has no pixel to show a program on.
+    #[error("the display has no pixels: it is {width} by {height}")]
+    NoPixels { width: u16, height: u16 },
     /// The input devices cannot be waited for.
     #[error("the input devices of {} cannot be watched: {error}", path.display())]
     Input {
@@ -107,8 +110,13 @@ impl Panel {
     /// that has no driver in the kernel, or memory to measure with.
     ///
     /// # Errors
-    /// The process has a panel already, or is out of descriptors.
+    /// The display has no pixels, or the process has a panel already or is
+    /// out of descriptors.
     pub fn over(display: Box<dyn Display>) -> Result<Self, PanelError> {
+        let (width, height) = display.size();
+        if width == 0 || height == 0 {
+            return Err(PanelError::NoPixels { width, height });
+        }
         let seat = Seat::take()
             .map_err(PanelError::Wait)?
             .ok_or(PanelError::Second)?;
@@ -199,7 +207,7 @@ impl Panel {
             buttons: Some(&mut buttons),
         };
         let mut host = Host::new(seams, &MAILBOX, &mut buffer)
-            .expect("a buffer of whole lines of the display holds one");
+            .expect("a display with pixels has a line the buffer holds");
         host.run_while(program, keep);
         host.stats()
     }
@@ -349,6 +357,30 @@ mod tests {
         assert!(matches!(second, Err(PanelError::Second)));
         drop(panel);
         assert!(Panel::over(Box::new(Memory::default())).is_ok());
+    }
+
+    #[test]
+    fn a_display_with_no_pixels_is_refused() {
+        #[derive(Debug)]
+        struct Flat(u16, u16);
+
+        impl Display for Flat {
+            fn size(&self) -> (u16, u16) {
+                (self.0, self.1)
+            }
+
+            fn flush(&mut self, _: Band, _: &[u16]) {}
+        }
+
+        let _alone = alone();
+        for (width, height) in [(0, 70), (4, 0)] {
+            let told = Panel::over(Box::new(Flat(width, height))).unwrap_err();
+            assert_eq!(
+                told.to_string(),
+                format!("the display has no pixels: it is {width} by {height}")
+            );
+        }
+        assert!(Panel::over(Box::new(Flat(4, 1))).is_ok());
     }
 
     #[test]
