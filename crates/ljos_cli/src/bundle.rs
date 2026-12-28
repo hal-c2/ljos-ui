@@ -735,8 +735,10 @@ fn files_key(app: &Path) -> anyhow::Result<String> {
 }
 
 /// This run's turn at `dir`, which every application built with the same
-/// Ljós shares, and an end to those of an Ljós no longer used.
-fn take_turn(dir: &Path) -> kept::Turn {
+/// Ljós shares. In the user's cache it also ends those of an Ljós no longer
+/// used; a target directory of the author's own is theirs to clean, and may
+/// be where there are no locks.
+fn take_turn(dir: &Path) -> anyhow::Result<Option<kept::Turn>> {
     if !dir.exists() {
         eprintln!(
             "ljos: compiling Ljós into {}, once for every application built with it",
@@ -746,13 +748,17 @@ fn take_turn(dir: &Path) -> kept::Turn {
     let turn = kept::Turn::at(dir, || {
         eprintln!("ljos: waiting for another application's build with the same Ljós");
     });
+    if !kept::shared(dir) {
+        return Ok(turn.ok());
+    }
+    let turn = turn.with_context(|| format!("cannot lock {}", dir.display()))?;
     for gone in dir.parent().map(kept::sweep).unwrap_or_default() {
         eprintln!(
             "ljos: removed {}, which no build used for 30 days",
             gone.display()
         );
     }
-    turn
+    Ok(Some(turn))
 }
 
 /// The directories an earlier run was stopped before it could remove. One
@@ -924,7 +930,7 @@ impl<'a> Program<'a> {
         let target = self.named_target(&rust)?;
         let (words, with_js) = self.words(target.as_deref());
         let build_dir = rust.build_dir()?;
-        let _turn = tree.cached.then(|| take_turn(&build_dir));
+        let _turn = tree.cached.then(|| take_turn(&build_dir)).transpose()?;
         let built = rust.build(&words, &self.variables, &build_dir, run.path())?;
         make_parent(self.out)?;
 
