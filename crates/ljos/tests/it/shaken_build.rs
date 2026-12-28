@@ -715,6 +715,22 @@ fn a_binding_no_rust_is_written_for_needs_the_js_engine_though_it_has_a_program(
 }
 
 #[test]
+fn a_file_only_the_toolkit_s_rust_makes_is_judged_as_one_the_qml_names() {
+    let dir = tempfile::tempdir().unwrap();
+    // `Colors` is what the palette asks whether it is dark.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Ljos.Design\nItem {\n  width: Motion.enterSmall\n}\n",
+    );
+    let line = says_of_js(&no_js(), dir.path());
+    assert!(
+        line.starts_with("needs the JS engine: Ljos/Design/Colors.qml:"),
+        "{line}"
+    );
+}
+
+#[test]
 fn a_component_left_out_is_no_reason_for_the_js_engine() {
     let dir = tempfile::tempdir().unwrap();
     let old = "  component Old: Item {\n    visible: /^a+$/.test(\"aaa\")\n  }\n";

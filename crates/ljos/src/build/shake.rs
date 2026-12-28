@@ -1304,6 +1304,26 @@ mod tests {
             assert!(carried(&[], Shake::None, &[]).links.is_empty());
         }
 
+        /// The toolkit's Rust makes them by name: whatever they need, a
+        /// program with any part of the module needs.
+        #[test]
+        fn one_name_of_the_design_module_brings_every_singleton_of_it() {
+            let shaken = carried(&[("Ljos.Design", "Motion")], Shake::Types, &[]);
+            for singleton in [
+                "Colors",
+                "Corners",
+                "Materials",
+                "Motion",
+                "Spacing",
+                "Typography",
+            ] {
+                let key = format!("Ljos/Design/{singleton}");
+                assert!(carries(&shaken, &key), "{key}: {:?}", shaken.files);
+            }
+            assert!(!carries(&shaken, "Ljos/Design/EnterTransition"));
+            assert!(!has(&shaken.registration, CONTROLS));
+        }
+
         #[test]
         fn a_button_in_basic_carries_basic_s_files_it_reaches_and_no_other_style() {
             let shaken = carried(

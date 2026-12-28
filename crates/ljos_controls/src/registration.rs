@@ -30,7 +30,19 @@ pub static PLATFORM_MENUS: Part =
 /// Ljós's design module (`Ljos.Design`), with `Appearance`: a part of its
 /// own, so a build whose QML reaches none of it neither registers nor
 /// carries its files.
-pub static DESIGN: Part = Part::new("controls::DESIGN", crate::appearance::register_design);
+///
+/// Its Rust makes the module's singletons by name, whichever of them the
+/// QML names: `Colors` for `Appearance` and for whether the palette is the
+/// dark one, and each one a theme sets.
+pub static DESIGN: Part =
+    Part::new("controls::DESIGN", crate::appearance::register_design).loads(&[
+        "Ljos/Design/Colors",
+        "Ljos/Design/Corners",
+        "Ljos/Design/Materials",
+        "Ljos/Design/Motion",
+        "Ljos/Design/Spacing",
+        "Ljos/Design/Typography",
+    ]);
 
 /// Design Studio's modules (`QtQuick.Studio.*`), as [`DESIGN`].
 pub static STUDIO: Part = Part::new("controls::STUDIO", ljos_studio::register);
