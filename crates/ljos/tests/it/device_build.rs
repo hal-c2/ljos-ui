@@ -89,6 +89,25 @@ fn the_design_module_is_kept_as_far_as_it_is_used() {
     );
 }
 
+/// The module's own files are not held to the tier; one the application
+/// has in the place of one is.
+#[test]
+fn a_file_of_the_application_in_the_design_modules_place_is_held_to_the_tier() {
+    let dir = app(
+        DEVICE,
+        "import Ljos.Ui\nimport Ljos.Design\nItem {\n  PressBehavior {}\n}\n",
+        &[(
+            "Ljos/Design/PressBehavior.qml",
+            "import QtQuick\nItem {\n  ListView { model: 3 }\n}\n",
+        )],
+    );
+    let said = refused(&dir);
+    assert!(
+        said.contains("PressBehavior.qml:3:3: error: ListView is not in"),
+        "{said}"
+    );
+}
+
 /// What the device lacks and what the bake cannot know are one list, each
 /// at its place: an author does not fix one to be told of the next.
 #[test]
