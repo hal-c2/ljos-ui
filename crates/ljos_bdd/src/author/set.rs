@@ -1468,10 +1468,10 @@ fn loaded_in_log(said: &str) -> Vec<(Vec<String>, String)> {
 
 /// The files, by their path from the set, of the libraries `wanted` names in
 /// `manifest`, the set's `modules.json`. A library is named by a module that
-/// is its own (`Qt.labs.lottieqt` or `Ljos.Lottie`, or both) or by the name
-/// the bundle gives it (`jsonmodel`, `compiler`). A module of the runtime's
-/// that libraries only add types to names none of them: `Ljos.Models` would
-/// be the JSON model's as much as the XML list's.
+/// is its own (`Qt.labs.lottieqt` or `Ljos.Lottie`, or both), by what it
+/// provides (`compiler`) or by the name the bundle gives it (`jsonmodel`). A
+/// module of the runtime's that libraries only add types to names none of
+/// them: `Ljos.Models` would be the JSON model's as much as the XML list's.
 ///
 /// # Errors
 /// A name is no library's, or that of several.
@@ -1483,10 +1483,12 @@ fn libraries_named(manifest: &Value, wanted: &[String]) -> Result<BTreeSet<Strin
         .iter()
         .map(|name| {
             let is_its = |library: &&Value| {
-                library["name"] == name.as_str()
-                    || library["uris"]
+                let lists = |key: &str| {
+                    library[key]
                         .as_array()
-                        .is_some_and(|uris| uris.iter().any(|uri| uri == name.as_str()))
+                        .is_some_and(|names| names.iter().any(|n| n == name.as_str()))
+                };
+                library["name"] == name.as_str() || lists("uris") || lists("provides")
             };
             let files: Vec<&str> = libraries
                 .iter()
@@ -1942,13 +1944,14 @@ info: module loaded from nowhere
     }
 
     #[test]
-    fn a_library_is_named_by_a_module_of_its_own_or_by_its_name() {
+    fn a_library_is_named_by_a_module_of_its_own_by_what_it_provides_or_by_its_name() {
         let manifest = json!({ "modules": [
             { "name": "lottie", "file": "l.so", "uris": ["Qt.labs.lottieqt", "Ljos.Lottie"] },
             { "name": "jsonmodel", "file": "j.so", "uris": [],
               "types": ["Ljos.Models.JsonListModel"] },
             { "name": "xml", "file": "x.so", "uris": ["QtQml.XmlListModel"],
               "types": ["Ljos.Models.XmlListModel"] },
+            { "name": "user-qml", "file": "c.so", "uris": [], "provides": ["compiler"] },
         ] });
         let named = |names: &[&str]| {
             let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
@@ -1966,6 +1969,7 @@ info: module loaded from nowhere
             named(&["jsonmodel", "QtQml.XmlListModel"]),
             files(&["j.so", "x.so"])
         );
+        assert_eq!(named(&["compiler"]), files(&["c.so"]));
         assert_eq!(named(&[]), files(&[]));
         // Both add a type to it, so it says neither.
         assert!(named(&["Ljos.Models"]).is_err());

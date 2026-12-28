@@ -151,6 +151,9 @@ class Plans(unittest.TestCase):
         for path in ("crates/ljos_bdd/src/author/set.rs", "crates/ljos_engine/src/module_loader/mapped.rs"):
             self.assertEqual(files(path), set(features), path)
         self.assertEqual(files("Cargo.lock", "mise-tasks/bundle"), set(features))
+        # The parts a set is built with, which run everything too.
+        for quick in (True, False):
+            self.assertEqual(files("scripts/set-parts.txt", quick=quick), set(features), quick)
 
     def test_a_module_library_runs_the_set_programs(self):
         # Nothing links a module library: the program opens it. So its dependents select no

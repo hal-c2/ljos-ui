@@ -211,6 +211,7 @@ SET_RUNTIME = (
     "crates/ljos_xml_module/",
     "examples/packed-app/",
     "mise-tasks/bundle",
+    "scripts/set-parts.txt",
 )
 
 # Crates the features runner links whose behaviour only a QML module they serve shows:
