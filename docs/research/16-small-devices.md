@@ -389,8 +389,9 @@ it is flashed, which this step does not do.
 ## E10: the whole smartwatch on the chip
 
 `examples/smartwatch/device` builds `examples/smartwatch` (the watch on ljos.dev) for a device: its
-build compiles every file ahead of time, TypeScript included, bakes its glyphs, and links no parser,
-no font engine and no QuickJS. `tests/picture.rs` draws it on the host through the same
+build script is a call to `ljos::build::Device`, which compiles every file the watch reaches ahead of
+time, TypeScript included, and bakes its glyphs; the program links no parser, no font engine and no
+QuickJS. `tests/picture.rs` draws it on the host through the same
 `ljos_bare_ui` path the chip takes and holds it to the desktop's picture
 (`features/tooling/small-devices/smartwatch-0941.png`); `small-devices.feature`'s face scenario is
 that test. `mise run esp32:qemu --program smartwatch` boots it on the emulated ESP32-S3 at 454×454,
@@ -488,6 +489,12 @@ flash, so the QEMU image is made for 8 MB, where it takes 49.70 % of the partiti
 with 213,844 B of internal SRAM statics and 127,912 B left for the stack. The constants stay out of
 that SRAM: QEMU's image keeps 168 B more in it than it did with the pack. The baked glyphs are some
 700 KB of the flash (below).
+
+`ljos::build::Device` (2026-12-28, #2010) keeps of `Ljos.Design` only the files the watch reaches,
+where the build script before it kept them all: QEMU's app image is 4,226,960 B, from 4,411,056 B
+the same day (the runtime had grown since the 22nd), and the heap's high-water is 4,970,725 B, from
+4,975,261 B. The board's image is 4,212,045 B (.text 2,664,201, .rodata 1,498,312, 49,532 copied to
+RAM), with 216,324 B of SRAM statics and 125,432 B left for the stack.
 
 **Heap** (E11, 2026-12-22, QEMU, release). Without std the runtime's tables no longer double: the
 engine's objects, contexts and node keys, its signal connections and their by-object index, the

@@ -14,6 +14,7 @@ mod common;
 mod data_arguments;
 mod destroyed;
 mod dev_compile;
+mod device_build;
 mod directory_url_import;
 mod extends_item;
 mod facade_only;

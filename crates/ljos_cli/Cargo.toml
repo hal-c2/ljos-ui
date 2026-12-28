@@ -102,8 +102,6 @@ dhat = { workspace = true, optional = true }
 anyhow.workspace = true
 clap.workspace = true
 serde_json = { workspace = true, features = ["std"] }
-# The `tier` of an application's manifest.
-toml.workspace = true
 # `signal` and `macros`: `ljos android run --watch` takes its reverse away
 # on SIGINT and SIGTERM, and `ljos migrate --write` undoes what it did.
 tokio = { workspace = true, features = ["net", "rt", "signal", "macros"] }

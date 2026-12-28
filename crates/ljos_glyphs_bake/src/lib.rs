@@ -247,7 +247,8 @@ impl Request {
                 message: if more.is_empty() {
                     "a font computed while the program runs: the glyph bake cannot know \
                      its size, weight or family. Write each value out (`big ? 20 : 14`), \
-                     or name the styles to bake (`--style 20:700`)"
+                     or name the styles to bake (`--style 20:700`, or `Device::with_style` \
+                     in a build script)"
                         .into()
                 } else {
                     "a font computed while the program runs: baked only as the styles \

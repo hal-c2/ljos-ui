@@ -161,6 +161,81 @@ Feature: One app, built for a microcontroller, a window or everything
       And the command's output mentions "apps/broken: error: checked for the "app" tier, as its own is not known"
       And the command's output mentions "apps/clock/Main.ljos:3"
 
+  Rule: A build for a device takes what the device tier has
+
+    Background:
+      Given the text file "Cargo.toml":
+        """
+        [package]
+        name = "lamp"
+
+        [package.metadata.ljos]
+        tier = "device"
+        """
+      And the file "Glow.ljos":
+        """ljos
+        import Ljos.Ui
+        Rectangle {
+          Text { text: "on" }
+        }
+        """
+
+    Scenario: The program has the files it reaches
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Glow { width: parent.width / 2 }
+        }
+        """
+      And the file "Unused.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the program is built for a device
+      Then the device's program has the files:
+        | file      |
+        | Glow.ljos |
+        | Main.ljos |
+
+    Scenario: What a device does not have fails the build where it is written
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          Glow {}
+          ListView { model: 3 }
+        }
+        """
+      When the program is built for a device
+      Then the build for a device fails with "Main.ljos:4:3: error: ListView is not in the "device" tier"
+
+    Scenario: A script fails the build, as a device has no script engine
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+          width: "a-b".split("-").reduce((sum, part) => sum + part.length, 0)
+        }
+        """
+      When the program is built for a device
+      Then the build for a device fails with "the "device" tier has no JavaScript engine"
+
+    Scenario: An application of another tier is not built for a device
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Glow {}
+        """
+      And the text file "Cargo.toml":
+        """
+        [package]
+        name = "lamp"
+        """
+      When the program is built for a device
+      Then the build for a device fails with "write `tier = "device"` under `[package.metadata.ljos]`"
+
   @backlog
   Rule: An author starts and builds an app with ljos alone
 

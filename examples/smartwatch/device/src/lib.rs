@@ -24,8 +24,9 @@ use thiserror::Error;
 pub static GLYPHS: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/glyphs.bake"));
 
 /// The files the engine reads, as `static`s the flash holds (build.rs):
-/// `MAIN`, every file `Main.ljos` reaches, and `DESIGN`, `Ljos.Design`'s,
-/// which it reads as a library when a type of it is first looked up.
+/// `MAIN`, every file `Main.ljos` reaches, and `DESIGN`, those it uses of
+/// `Ljos.Design`, which it reads as a library when a type of it is first
+/// looked up.
 #[allow(clippy::all, clippy::pedantic)]
 mod files {
     include!(concat!(env!("OUT_DIR"), "/files.rs"));

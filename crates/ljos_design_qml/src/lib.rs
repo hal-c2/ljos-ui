@@ -22,6 +22,11 @@ pub mod theme;
 /// behind a little-endian `u32` length.
 static PACK: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/design.bin"));
 
+/// The directory of the module's own files, for a build that compiles them
+/// into its program (`ljos::build::Device`): there where the crate is built
+/// from, so a build script's to read and not a program's.
+pub const SOURCES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/qml");
+
 /// Where the files say they are, in messages.
 const URL_PREFIX: &str = "ljos-design:/";
 

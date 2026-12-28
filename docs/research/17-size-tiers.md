@@ -7,7 +7,7 @@ that is not built yet is `@backlog`.
 
 The same `.ljos` files run today on a microcontroller with no operating system
 ([16](16-small-devices.md)) and on a desktop ([14](14-tree-shaking.md),
-[15](15-runtime-modules.md)). `examples/smartwatch` is a 4.1 MB image on the first and a 33.5 MB
+[15](15-runtime-modules.md)). `examples/smartwatch` is a 4.2 MB image on the first and a 33.5 MB
 program on the second, and there is nothing between them. This note asks what belongs between,
 what keeps it from existing, and how an author picks a point without knowing any of this.
 
@@ -17,7 +17,7 @@ what keeps it from existing, and how an author picks a point without knowing any
 
 | Tier | Runs on | Draws with | Types | Script engine | Linking | Size today | Size expected |
 |---|---|---|---|---|---|---|---|
-| `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,110,325 B (smartwatch, board image), measured | smaller with less app |
+| `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,212,045 B (smartwatch, board image), measured | smaller with less app |
 | `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | does not exist | about 5 MB, estimated |
 | `compact` | a desktop window | R, on the processor | the small set, and text input, lists and focus | none | static | does not exist | 10–12 MB, estimated |
 | `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 28,943,104 B (hello), measured 2026-12-28 | about 27 MB, estimated |
@@ -57,7 +57,7 @@ MB is 10⁶ bytes, MiB is 2²⁰.
 | Point | Program | Size | Memory | Source |
 |---|---|---:|---:|---|
 | ESP32-S3, core only | `esp32s3-qemu`, four colour bands | 157,120 B | heap 17,376 B | cited, note 16, 2026-12-19 |
-| ESP32-S3, the whole app | `examples/smartwatch`, board image | 4,110,325 B | statics 213,844 B, heap 5,032,785 B | cited, note 16, 2026-12-22 |
+| ESP32-S3, the whole app | `examples/smartwatch`, board image | 4,212,045 B | statics 216,324 B, heap 4,970,725 B | cited, note 16, 2026-12-28 |
 | **nothing between** | | | | |
 | Desktop, shaken | `bench/hello` | 33,175,304 B (14.4 MB gzipped); aarch64 29,602,048 B (13.3) | — | measured, `dc3b40ccd` |
 | the same | `examples/smartwatch` | 33,527,448 B (14.5 MB gzipped); aarch64 29,948,560 B (13.4) | — | measured, `dc3b40ccd` |
@@ -154,12 +154,12 @@ What `compact` would weigh is estimated from the board image and hello's symbols
 
 | Part | Bytes |
 |---|---:|
-| the smartwatch's board image: engine, types, compiled QML, glyphs | 4,110,325 |
+| the smartwatch's board image: engine, types, compiled QML, glyphs | 4,212,045 |
 | R: `vello_cpu`, `vello_common`, `fearless_simd` | 1,383,897 |
 | text and fonts | 2,058,163 |
 | window and accessibility: winit, the Wayland crates, AccessKit, D-Bus and its codecs | 2,416,065 |
 | the standard library | 724,348 |
-| **sum** | **10,692,798** |
+| **sum** | **10,794,518** |
 
 With unwinding tables on top and the baked glyphs off, **10–12 MB, estimated**. The board image is
 Xtensa code, so its share is the least certain. The first build of #2015 replaces this table.
@@ -359,7 +359,7 @@ plugin sandbox.
 | start an app | copies an example. There is no `ljos new` |
 | run it | `ljos run Main.ljos` |
 | build a program | clones ljos-ui, sets it up, and runs `mise run bundle <dir>` in it; or copies `examples/packed-app` and points it at a git checkout, since no crate is published. `ljos --help` lists no command that builds a desktop program |
-| build for a device | writes a cargo workspace, and a build script like `examples/smartwatch/device/build.rs`, about 170 lines, none of them about a watch |
+| build for a device | writes a cargo workspace whose build script calls `ljos::build::Device` (`examples/smartwatch/device`), and the firmware around it |
 | see what it costs | reads `ljos check --reaches` (what is kept, no bytes) and `bundle --report` (bytes by Rust crate, no QML). Nothing joins them |
 
 ### Designed
@@ -382,7 +382,8 @@ ljos bundle --tier compact  # the same files, smaller
   parts, and the report says how the program differs from its tier.
 - **`ljos bundle` replaces the task for people outside this repository** (#2002). It writes the crate
   that `examples/packed-app` is, against the Ljós that `ljos` was built from. `mise run bundle` calls
-  the same code. A device's build script becomes a call into `ljos::build` (#2010).
+  the same code. A device's build script is a call into `ljos::build` (`Device`, #2010), which
+  `ljos bundle --tier device` makes too.
 - **DECISION: a program on the shared runtime needs no Rust compiler** (#2024). The runtime is the same
   file for every program of a release, and an app is a pack of compiled QML. So Ljós can ship the
   runtime, its modules and a small runner, and `ljos bundle --dylib` lays the pack beside them. This
@@ -467,7 +468,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G10 | The toolkit's controls need no script engine | G9 | #2007 |
 | G11 | The drawn title bar and X11 are features | G1 | #2008 |
 | G12 | The bold face by reach | G1 | #2009 |
-| G13 | `ljos::build` builds a device program | — | #2010 |
+| G13 | **Done.** `ljos::build` builds a device program (`build::Device`) | — | #2010 |
 | G14 | `panel`: the device path on a Linux framebuffer | G13 | #2011 |
 | G15 | Panics by tier, and D11's measurement | G14 | #2012 |
 | G16 | One declaration for both sets of types | G3 | #2013 |

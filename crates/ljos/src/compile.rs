@@ -325,8 +325,8 @@ pub(crate) fn compile_styled<O: TypeOracle>(
     checked_source(dirs, compiled, on_error)
 }
 
-fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
-    let mut source = MapSource::new();
+/// What the compiler found in `files`, as a program is told it.
+pub(crate) fn diagnostics_of(files: &[ljos_compiler::FileResult]) -> Vec<Diagnostic> {
     let mut found = Vec::new();
     // A module many files reach is said once.
     let mut modules: Vec<String> = Vec::new();
@@ -343,7 +343,7 @@ fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
         },
         message: d.message.clone(),
     };
-    for r in &files {
+    for r in files {
         let path = r.path.clone().unwrap_or_else(|| PathBuf::from(&r.key));
         match &r.result {
             Ok(c) => {
@@ -367,6 +367,12 @@ fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
             Err(ds) => found.extend(ds.iter().map(|d| diagnostic(&path, &r.key, d))),
         }
     }
+    found
+}
+
+fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
+    let mut source = MapSource::new();
+    let found = diagnostics_of(&files);
     // The key of a file another is read in the place of is that other's.
     for r in files.into_iter().filter(|r| !r.replaced) {
         if let Some(path) = &r.path {

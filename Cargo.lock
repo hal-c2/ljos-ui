@@ -4414,10 +4414,12 @@ dependencies = [
  "ljos_blocks",
  "ljos_compiler",
  "ljos_controls",
+ "ljos_design_qml",
  "ljos_dev",
  "ljos_drive",
  "ljos_engine",
  "ljos_front",
+ "ljos_glyphs_bake",
  "ljos_i18n",
  "ljos_ir",
  "ljos_js",
@@ -4440,6 +4442,7 @@ dependencies = [
  "skrifa 0.44.0",
  "tempfile",
  "thiserror 2.0.21",
+ "toml",
  "x11rb",
 ]
 
@@ -4742,7 +4745,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "toml",
  "tracing",
  "tracing-subscriber",
  "url",
