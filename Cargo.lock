@@ -5523,6 +5523,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_panel"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+ "ljos_bare",
+ "ljos_runtime",
+ "rustix 1.1.5",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ljos_pdf"
 version = "0.0.0"
 dependencies = [
