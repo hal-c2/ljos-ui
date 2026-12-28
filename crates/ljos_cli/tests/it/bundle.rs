@@ -19,7 +19,7 @@ esac
 {
   echo "cargo $*"
   echo "in $(pwd -P)"
-  env | grep -E '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|LJOS_APP_)' | sort
+  env | grep -aE '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|LJOS_APP_)' | sort
 } >>"$BENCH/notes"
 target="${CARGO_BUILD_TARGET:-$SETTINGS_TARGET}" into='' was=''
 for word in "$@"; do
@@ -201,6 +201,27 @@ fn a_program_goes_below_the_applications_target_directory() {
     assert!(notes.contains("\nLJOS_APP_FILES="), "{notes}");
 }
 
+/// A directory's name is bytes, which need not be text.
+#[test]
+fn the_applications_directory_is_named_as_it_is() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let bench = Bench::new();
+    let named = bench.root().join(std::ffi::OsStr::from_bytes(b"app-\xff"));
+    std::fs::rename(bench.at("app"), &named).unwrap();
+    std::os::unix::fs::symlink(&named, bench.at("app")).unwrap();
+    let out = bench.at("out");
+    passed(&bench.bundle(&[], &[("LJOS_BUNDLE_DIR", out.to_str().unwrap())]));
+    let notes = std::fs::read(bench.at("notes")).unwrap();
+    let line = [b"LJOS_APP_DIR=", named.as_os_str().as_bytes()].concat();
+    assert!(
+        notes
+            .split(|&byte| byte == b'\n')
+            .any(|noted| noted == line),
+        "{}",
+        String::from_utf8_lossy(&notes)
+    );
+}
+
 /// A tree cargo keeps is shared by everything that names its revision:
 /// nothing is built in it, and its lock file is not written.
 #[test]
@@ -323,6 +344,27 @@ fn a_set_is_built_for_the_machine_cargo_build_target_names() {
         assert!(said.contains(&format!(" --target {triple} ")), "{said}");
         assert_eq!(bench.notes(), "");
     }
+}
+
+/// The line a dry run prints is one to copy into a shell.
+#[test]
+fn a_shell_reads_back_the_flags_a_dry_run_prints() {
+    let bench = Bench::new();
+    let flags = "-C link-arg=-Wl,-rpath,'$ORIGIN'";
+    let said = passed(&bench.bundle(&["--dylib", "--dry"], &[("RUSTFLAGS", flags)]));
+    let line = said
+        .lines()
+        .find(|line| line.starts_with("RUSTFLAGS="))
+        .unwrap_or_else(|| panic!("no flags: {said}"));
+    let (set, _) = line.split_once(" LJOS_APP_DIR=").unwrap();
+    let read = Command::new("sh")
+        .args(["-c", &format!("{set}; printf %s \"$RUSTFLAGS\"")])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(read.stdout).unwrap(),
+        format!("{flags} -C prefer-dynamic")
+    );
 }
 
 /// Those of the directory cargo runs in: a developer's checkout, or the

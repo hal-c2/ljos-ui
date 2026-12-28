@@ -12,6 +12,7 @@
 //! settings may name, [`configured`]), and what it built copied, weighed
 //! ([`report`]) or laid out as a set ([`set`]).
 
+use std::ffi::OsString;
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -264,7 +265,7 @@ struct Program<'a> {
     without_js: bool,
     painters: Painters,
     /// The variables packed-app's build script reads.
-    variables: Vec<(&'static str, String)>,
+    variables: Vec<(&'static str, OsString)>,
     settings: Settings,
 }
 
@@ -506,21 +507,21 @@ impl Bundle {
         };
 
         let mut variables = vec![
-            ("LJOS_APP_DIR", app.to_string_lossy().into_owned()),
-            ("LJOS_APP_ROOT", self.root.clone()),
+            ("LJOS_APP_DIR", app.as_os_str().to_owned()),
+            ("LJOS_APP_ROOT", self.root.clone().into()),
             (
                 "LJOS_APP_TITLE",
-                self.title.clone().unwrap_or_else(|| self.root.clone()),
+                self.title.as_ref().unwrap_or(&self.root).into(),
             ),
-            ("LJOS_APP_SHAKE", shake.to_owned()),
-            ("LJOS_APP_KEEP", self.keep.join("\n")),
-            ("LJOS_APP_KEEP_STYLE", self.keep_style.join("\n")),
-            ("LJOS_APP_DOCS", docs.to_owned()),
-            ("LJOS_APP_LOCALES", self.locale.join("\n")),
-            ("LJOS_APP_SUBSET_FONTS", self.subset_font.join("\n")),
+            ("LJOS_APP_SHAKE", shake.into()),
+            ("LJOS_APP_KEEP", self.keep.join("\n").into()),
+            ("LJOS_APP_KEEP_STYLE", self.keep_style.join("\n").into()),
+            ("LJOS_APP_DOCS", docs.into()),
+            ("LJOS_APP_LOCALES", self.locale.join("\n").into()),
+            ("LJOS_APP_SUBSET_FONTS", self.subset_font.join("\n").into()),
         ];
         // Said even when there is none, as the author's shell may name one.
-        variables.push(("LJOS_APP_UPDATE_KEY", update_key.unwrap_or_default()));
+        variables.push(("LJOS_APP_UPDATE_KEY", update_key.unwrap_or_default().into()));
 
         let profile = self
             .profile
@@ -803,7 +804,7 @@ impl<'a> Program<'a> {
             let flags = self.settings.get(variable).unwrap_or_default();
             let flags = flags.to_string_lossy();
             line += &if variable == "RUSTFLAGS" {
-                format!("RUSTFLAGS='{flags}' ")
+                format!("RUSTFLAGS='{}' ", flags.replace('\'', r"'\''"))
             } else {
                 format!("{variable}={} ", quote(&flags))
             };
@@ -812,11 +813,12 @@ impl<'a> Program<'a> {
             line += &format!("{}=false ", plan::strip_variable(self.profile));
         }
         for (name, value) in &self.variables {
+            let value = value.to_string_lossy();
             // These two are one of a few words, or nothing.
             let value = match *name {
                 "LJOS_APP_UPDATE_KEY" if value.is_empty() => continue,
-                "LJOS_APP_SHAKE" | "LJOS_APP_DOCS" => value.clone(),
-                _ => quote(value),
+                "LJOS_APP_SHAKE" | "LJOS_APP_DOCS" => value.into_owned(),
+                _ => quote(&value),
             };
             line += &format!("{name}={value} ");
         }
@@ -871,7 +873,7 @@ impl<'a> Program<'a> {
             machine::prepare(&mut rust, triple, &host, self.work)?;
         }
         let files = files_key(self.app)?;
-        self.variables.push(("LJOS_APP_FILES", files));
+        self.variables.push(("LJOS_APP_FILES", files.into()));
         std::fs::create_dir_all(self.work)
             .with_context(|| format!("cannot make {}", self.work.display()))?;
         sweep(self.work);

@@ -165,7 +165,7 @@ impl Rust<'_> {
     pub fn build(
         &self,
         words: &[String],
-        app: &[(&str, String)],
+        app: &[(&str, OsString)],
         build_dir: &Path,
         into: &Path,
     ) -> anyhow::Result<Built> {
