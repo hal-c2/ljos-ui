@@ -308,7 +308,7 @@ ljos-ui/
   - the runtime never names a module crate, and reaches a module only through what the module registers;
   - the parser lives in the `compiler` module alone, so the rule above has a run-time meaning, and a program that does not let its users change it does not ship that file.
 
-  The shell's features that name a module crate today (`quick3d`, `media`, `webengine`, `user-qml`) move behind registered hooks, one step of note 15's plan at a time.
+  The shell's features that name a module crate today (`quick3d`, `webengine`) move behind registered hooks, one step of note 15's plan at a time. `media`, `pdf` and `user-qml` have moved: a static build turns them on, and a set's runtime leaves them to their libraries.
 - **Start small and split later.** M0 creates the crates on its own critical path. The rest begin as modules and get their own crate when the boundary has proven itself. The tree above is the target.
 
 **Sharing with qml-solid.** ljos-ui is the home repo for `ljos_syntax`, `ljos_front`, `qt_types`, `qmltypes` and `qml_compare`. qml-solid depends on them by git `rev` and keeps only its Solid/web lowering. There is never a second copy of the oxc fork. The fork is rebased every 4–8 oxc releases, and `mise run oxc:check` shows drift (06 §3.4). This is decision D7.

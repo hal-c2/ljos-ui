@@ -13,6 +13,16 @@ The rest is in `git log`.
   was. A host that depended on `ljos_quick` and `ljos_controls` with their
   `pdf` feature depends on `ljos_pdf` instead and calls
   `ljos_pdf::register(&engine)`. `ljos_quick::pdf` is gone.
+- `ljos bundle` builds media in for a program whose QML imports
+  `QtMultimedia` or `Ljos.Media`, sound and the system's cameras included,
+  without `--with media`. In a set (`--dylib`) media is a library of its own,
+  `lib/ljos/libljos_media.so`, which the program loads at that import.
+  `ljos_dylib` has no `pdf`, `media`, `media-audio` or `media-camera` feature
+  any more: a program that turned one on there turns on the feature of `ljos`
+  alone.
+- A `MediaPlayer` without an `AudioOutput` no longer opens the sound device,
+  which on PipeWire woke the program about a hundred times a second for as long
+  as it ran.
 - A `javascript:` address given to `WebEngineView`'s `url` runs in the page
   shown and no longer goes through `navigationRequested`, as on Qt. A handler
   that refused such an address there is not asked any more: check an address
