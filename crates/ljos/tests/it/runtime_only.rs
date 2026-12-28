@@ -4,8 +4,9 @@
 //! `standard` and a shaken build that reaches a `WorkerScript` turn on,
 //! and naga with `shader-compile`, which `standard` leaves off, as the
 //! `.ljsh` a build packs beside each shader is read without it. This asks
-//! cargo, as `no_mcp.rs` does. The shell links naga through wgpu as well,
-//! so the shader compiler's absence is asked of a build without it.
+//! cargo, as `no_mcp.rs` does. Nor does the shell of such a program, on a
+//! platform with EGL, link wgpu unless it is asked for: the shell's own
+//! shaders are in GLSL by then, so naga is gone with it.
 
 use std::process::Command;
 
@@ -90,5 +91,42 @@ fn each_feature_is_what_brings_its_crate_in() {
     let defaults = linked(true, &[]);
     for name in ["ljos_worker", "naga"] {
         assert!(links(&defaults, name), "the defaults leave {name} out");
+    }
+}
+
+/// Where the shell has a painter on EGL. Elsewhere wgpu is all there is,
+/// and every shell links it.
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+mod painters {
+    use super::{linked, links};
+
+    #[test]
+    fn a_shell_that_draws_with_gl_links_no_wgpu_and_no_shader_compiler() {
+        let crates = linked(false, &["shell", "standard", "js", "gl"]);
+        assert!(links(&crates, "egui_glow"), "`gl` brings no GL: {crates:?}");
+        for name in ["egui-wgpu", "wgpu", "wgpu-core", "wgpu-hal", "naga"] {
+            assert!(!links(&crates, name), "a shell drawn with GL links {name}");
+        }
+    }
+
+    #[test]
+    fn a_shell_the_processor_draws_links_no_gpu_painter() {
+        let crates = linked(false, &["shell", "standard", "js"]);
+        assert!(links(&crates, "vello_cpu"), "{crates:?}");
+        for name in ["egui_glow", "glow", "glutin", "egui-wgpu", "wgpu", "naga"] {
+            assert!(!links(&crates, name), "the processor's shell links {name}");
+        }
+    }
+
+    #[test]
+    fn wgpu_and_3d_views_bring_wgpu() {
+        for feature in ["wgpu", "quick3d"] {
+            let crates = linked(false, &["shell", feature]);
+            assert!(links(&crates, "egui-wgpu"), "`{feature}` brings no wgpu");
+        }
+        let defaults = linked(true, &[]);
+        for name in ["egui_glow", "egui-wgpu"] {
+            assert!(links(&defaults, name), "the defaults leave {name} out");
+        }
     }
 }

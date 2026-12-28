@@ -12,6 +12,7 @@
 //! (ARCHITECTURE.md goal 1): an edit on the device may reach any of it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::fmt;
 
 use ljos_front::TypeOracle;
 use ljos_ir::{
@@ -98,6 +99,19 @@ pub fn type_needs(reach: &Reach) -> BTreeSet<Need> {
         .collect()
 }
 
+/// The runtime's types that only a GPU draws, once for each module that
+/// registers one: a `ShaderEffect` runs the author's own program on it, as
+/// does Ljós's `ShaderItem`, which a shader file imported as a type is, and
+/// a 3D view renders with one. The processor, which draws everything
+/// else, leaves each out, so a program built to be drawn by it alone is
+/// refused where one of these is placed ([`Reach::gpu`]).
+pub const GPU_TYPES: &[(&str, &str)] = &[
+    ("QtQuick", "ShaderEffect"),
+    ("Ljos.Ui", "ShaderItem"),
+    ("QtQuick3D", "View3D"),
+    ("Ljos.Scene3D", "View3D"),
+];
+
 /// What a script calls to send a request over the network.
 const NETWORK_GLOBALS: &[&str] = &["XMLHttpRequest", "fetch"];
 
@@ -183,6 +197,12 @@ pub struct Reach {
     /// were recorded reads as needing none, as `reach.json` of a build
     /// that shakes nothing is not read for them.
     pub needs: BTreeSet<Need>,
+    /// Each place in the files reached that only a GPU draws
+    /// ([`GPU_TYPES`]). Beside `needs` and not among them, as it is no
+    /// dependency a program links by name: what draws is chosen for a
+    /// program whole. Written only where there is one.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub gpu: BTreeSet<GpuPlace>,
     /// The translatable texts reached, by their context: the id where a
     /// text has one, else the source text.
     pub strings: BTreeMap<String, BTreeSet<String>>,
@@ -283,6 +303,30 @@ pub enum ReachError {
     /// A reach another version wrote, which may mean other things.
     #[error("{FILE_NAME} version {found} where {VERSION} is read; build it again")]
     Version { found: u32 },
+}
+
+/// Where a file makes an object only a GPU draws.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct GpuPlace {
+    /// The file it is written in, with its extension.
+    pub file: String,
+    pub line: u32,
+    pub column: u32,
+    /// The type made there: `ShaderEffect`, or the shader file a `.ljos`
+    /// file imports as one (`tint.frag`).
+    #[serde(rename = "type")]
+    pub type_name: String,
+}
+
+impl fmt::Display for GpuPlace {
+    /// `Main.qml:4:5: ShaderEffect`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{}:{}:{}: {}",
+            self.file, self.line, self.column, self.type_name
+        )
+    }
 }
 
 /// An inline component of a file reached.
@@ -454,8 +498,8 @@ impl Need {
     }
 }
 
-impl std::fmt::Display for Need {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for Need {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.feature())
     }
 }
@@ -641,6 +685,24 @@ impl Walk {
         self.reach.needs.insert(need);
     }
 
+    /// An object of the type `name` of `module` made at `span` of `file`:
+    /// noted when only a GPU draws it.
+    fn made(&mut self, file: &str, span: SourceSpan, module: &str, name: &str) {
+        if GPU_TYPES.contains(&(module, name)) {
+            self.only_gpu(file, span, name);
+        }
+    }
+
+    /// What only a GPU draws, a `type_name`, made at `span` of `file`.
+    fn only_gpu(&mut self, file: &str, span: SourceSpan, type_name: &str) {
+        self.reach.gpu.insert(GpuPlace {
+            file: file.to_owned(),
+            line: span.line,
+            column: span.column,
+            type_name: type_name.to_owned(),
+        });
+    }
+
     /// A picture of a format not known before the program runs, at `span`
     /// of `file`: every picture reader, and where it is and why
     /// (`kind`), so the build can say which part of the QML made it read
@@ -754,6 +816,14 @@ struct Walked {
     findings: Vec<Finding>,
     /// Each file and inline component the walk went through.
     units: HashSet<Unit>,
+}
+
+/// The shader file, without its directory, whose type the file `key` is
+/// ([`crate::shader`]).
+fn shader_of(key: &str) -> Option<&str> {
+    let (shader, ty) = key.rsplit_once('/')?;
+    let is = ty == crate::shader::TYPE && ljos_ir::is_shader_path(shader);
+    is.then(|| shader.rsplit('/').next().unwrap_or(shader))
 }
 
 /// The file a part of the walk is in.
@@ -1495,6 +1565,19 @@ impl<'r, O: TypeOracle> Project<'r, O> {
         w: &mut Walk,
     ) {
         self.type_edge(here, &object.ty, w);
+        match &object.ty {
+            TypeRef::Native { module, name } if shader_of(here.file.key).is_none() => {
+                w.made(&here.name, object.span, module, name);
+            }
+            // The type of a shader file is written by the compiler, so the
+            // place is where the author puts it.
+            TypeRef::Component { file, .. } => {
+                if let Some(shader) = shader_of(file) {
+                    w.only_gpu(&here.name, object.span, shader);
+                }
+            }
+            _ => {}
+        }
         if let TypeRef::Native { module, name } = &object.ty
             && TYPE_NEEDS.iter().any(|&(m, n, needs)| {
                 module.as_str() == m && name.as_str() == n && needs == Need::PICTURES
@@ -2658,7 +2741,11 @@ impl<'r, O: TypeOracle> Project<'r, O> {
                         match (joined(module), joined(ty)) {
                             (Value::Written(module), Value::Written(name)) => {
                                 match self.oracle.module_type(&module, &name) {
-                                    Some(found) => self.native(&module, found, w),
+                                    Some(found) => {
+                                        let span = place(here, binding, *at);
+                                        w.made(&here.name, span, &module, &name);
+                                        self.native(&module, found, w);
+                                    }
                                     None => w.unresolved(here, &format!("{module}.{name}")),
                                 }
                             }

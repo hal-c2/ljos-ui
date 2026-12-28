@@ -115,7 +115,7 @@ ljos = { path = ".", features = ["dev-qml", "build", "render", "testing"] }
 x11rb.workspace = true
 
 [features]
-default = ["shell", "standard", "shader-compile", "media", "media-audio", "media-camera", "collation", "woff", "monospace", "js"]
+default = ["shell", "standard", "shader-compile", "media", "media-audio", "media-camera", "collation", "woff", "monospace", "js", "gl", "wgpu"]
 # The JS engine (QuickJS) for what the compiler could not lower; off, a
 # fully typed app links none (ljos_engine's `js`).
 js = ["ljos_controls/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js", "ljos_quick/js", "ljos_shell?/js", "ljos_styles/js"]
@@ -123,6 +123,19 @@ js = ["ljos_controls/js", "ljos_engine/js", "ljos_media?/js", "ljos_platform/js"
 # generate the face `ljos-web faces` builds. Nothing on any other target.
 web = ["dep:ljos_web"]
 shell = ["dep:ljos_shell"]
+# What `shell` draws its windows with, beside the processor, which every
+# build has. Both are on by default, and a program that sets
+# `default-features = false` names those it wants.
+#
+# `gl`: GL through EGL, on Linux. macOS, iOS, Windows and Android have no
+# EGL painter and draw with wgpu whatever these say. Without `gl` and
+# `wgpu` the processor draws alone: all but a ShaderEffect's own program
+# and 3D views (`build::Options::without_gpu` refuses QML with either).
+gl = ["ljos_shell?/gl"]
+# `wgpu`: on Linux, what draws where GL cannot be had, about 2 MB. Without
+# it the processor does, and a log line says so. `quick3d` brings it, as
+# 3D views are drawn by wgpu.
+wgpu = ["ljos_shell?/wgpu"]
 # With `shell`: the standard modules (QtQml, QtQuick, QtQuick.Controls and
 # its styles) registered on the Engine the shell makes. On by default. A
 # program built shaken (`ljos::build`, docs/research/14-tree-shaking.md)

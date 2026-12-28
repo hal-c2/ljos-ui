@@ -10,8 +10,9 @@ publish.workspace = true
 
 [dependencies]
 # What ships: no `dev`, `dev-qml` or `mcp`. The compiler `user-qml`
-# links runs only once the user has a file.
-ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "user-qml"] }
+# links runs only once the user has a file, which may ask for anything the
+# GPU draws: hence `wgpu` beside `gl`.
+ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "gl", "wgpu", "user-qml"] }
 
 [build-dependencies]
 # `user-qml` here packs the sources a user's file is compiled against.

@@ -15,10 +15,16 @@ path = "src/main.rs"
 [features]
 # `js`: the JS engine, for QML the compiler could not lower. A program
 # whose QML is fully typed can be built without it (`--no-default-features`).
-default = ["js"]
+# `gl`: the window drawn with GL (Linux; elsewhere wgpu draws whatever the
+# features say). `mise run bundle` names each it keeps of the two.
+default = ["js", "gl"]
 js = ["ljos/js", "ljos_dylib?/js"]
+gl = ["ljos/gl", "ljos_dylib?/gl"]
+# The window drawn with wgpu where GL cannot be had, rather than on the
+# processor: for a program its users change, or one that asks for it.
+wgpu = ["ljos/wgpu", "ljos_dylib?/wgpu"]
 # QtQuick3D (View3D, Model, RuntimeLoader and their kin) and glTF files,
-# drawn on the painter's device through wgpu.
+# drawn on the painter's device through wgpu, which it brings.
 quick3d = ["ljos/quick3d", "dep:ljos_quick3d", "ljos_dylib?/quick3d"]
 # The read-only MCP inspector `ljos observe` attaches to (LJOS_MCP and its
 # kin turn it on as the program starts). Links the compiler and an HTTP

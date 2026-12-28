@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 
 # `user-qml`: the scenario's files go over the window built in.
 [dependencies]
-ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "user-qml"] }
+ljos = { path = "../../crates/ljos", default-features = false, features = ["shell", "gl", "user-qml"] }
 
 # The store the scenarios keep their secrets in (`ScenarioSecrets`).
 ljos_secrets = { path = "../../crates/ljos_secrets" }

@@ -7,15 +7,20 @@
 //! it was given, so a window that is hidden and shown again draws at
 //! once.
 
+#[cfg(wgpu_painter)]
 use std::cell::Cell;
 use std::num::NonZeroU32;
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
+#[cfg(any(gl_painter, wgpu_painter))]
+use std::sync::mpsc;
 
 use crate::PainterError;
 use crate::color_space::ColorSpace;
 use crate::cpu::CpuPainter;
 use crate::present::{Change, Frame, Steps};
+#[cfg(wgpu_painter)]
 use egui::ViewportId;
+#[cfg(wgpu_painter)]
 use egui_wgpu::{
     RendererOptions, SurfaceConfig, WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew,
     WgpuSetupExisting, wgpu,
@@ -32,46 +37,87 @@ use crate::gl::{Gl, GlPainter};
 /// of a scrolled clip that are moved rather than drawn again would keep the
 /// noise of where they were and differ from a clip drawn there by one or
 /// two levels; Qt Quick does not dither either.
+#[cfg(any(gl_painter, wgpu_painter))]
 pub(crate) const DITHER: bool = false;
 
 /// What the windows are drawn with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Choice {
-    /// GL through EGL, and wgpu where that cannot be had.
+    /// GL through EGL, and where that cannot be had wgpu, or the processor
+    /// in a program built without wgpu ([`Built::where_gl_fails`]).
     Gl,
     Wgpu,
     /// The processor, into shared memory ([`crate::cpu`]).
     Cpu,
 }
 
+/// The painters this program was built with, beside the processor's, which
+/// every program has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Built {
+    gl: bool,
+    wgpu: bool,
+}
+
+impl Built {
+    pub(crate) const HERE: Built = Built {
+        gl: cfg!(gl_painter),
+        wgpu: cfg!(wgpu_painter),
+    };
+
+    /// What draws a window GL was asked for and could not be had for.
+    fn where_gl_fails(self) -> Choice {
+        if self.wgpu { Choice::Wgpu } else { Choice::Cpu }
+    }
+}
+
 impl Chosen {
     /// From `LJOS_PAINTER` (`gl`, `wgpu` or `cpu`), else the processor
-    /// where the application asked for it (`on_processor`), else GL where
-    /// the platform has EGL. Where EGL would offer only a software
-    /// rasteriser (`only_software`, asked only then), the processor
-    /// instead, chosen by the shell: [`Chosen::automatic`].
+    /// where the application asked for it (`on_processor`), else the first
+    /// of GL, wgpu and the processor that `built` has. Where EGL would
+    /// offer only a software rasteriser (`only_software`, asked only
+    /// then), the processor instead of GL, chosen by the shell:
+    /// [`Chosen::automatic`]. A painter asked for and not built is
+    /// [`Chosen::not_built`], and the choice is as if none was asked for.
     pub(crate) fn from_env(
         value: Option<&str>,
         on_processor: bool,
+        built: Built,
         only_software: impl FnOnce() -> bool,
     ) -> Self {
-        let choice = match value.map(str::trim) {
-            Some(v) if v.eq_ignore_ascii_case("wgpu") => Choice::Wgpu,
-            Some(v) if v.eq_ignore_ascii_case("gl") => Choice::Gl,
-            Some(v) if v.eq_ignore_ascii_case("cpu") => Choice::Cpu,
-            _ if on_processor => Choice::Cpu,
-            _ if cfg!(gl_painter) && only_software() => {
-                return Chosen {
-                    choice: Choice::Cpu,
-                    automatic: true,
-                };
+        let by_the_user = |choice| Chosen {
+            choice,
+            automatic: false,
+            not_built: None,
+        };
+        let not_built = match value.map(str::trim) {
+            Some(v) if v.eq_ignore_ascii_case("cpu") => return by_the_user(Choice::Cpu),
+            Some(v) if v.eq_ignore_ascii_case("gl") => {
+                if built.gl {
+                    return by_the_user(Choice::Gl);
+                }
+                Some(Choice::Gl)
             }
-            _ if cfg!(gl_painter) => Choice::Gl,
-            _ => Choice::Wgpu,
+            Some(v) if v.eq_ignore_ascii_case("wgpu") => {
+                if built.wgpu {
+                    return by_the_user(Choice::Wgpu);
+                }
+                Some(Choice::Wgpu)
+            }
+            _ => None,
+        };
+        let automatic = !on_processor && built.gl && only_software();
+        let choice = if on_processor || automatic {
+            Choice::Cpu
+        } else if built.gl {
+            Choice::Gl
+        } else {
+            built.where_gl_fails()
         };
         Chosen {
             choice,
-            automatic: false,
+            automatic,
+            not_built,
         }
     }
 }
@@ -85,12 +131,37 @@ pub(crate) struct Chosen {
     /// `ShaderEffect`'s program, what egui draws, a window that can be
     /// seen through). Chosen by the user, the processor stays.
     pub(crate) automatic: bool,
+    /// The painter `LJOS_PAINTER` asks for, where this program has none
+    /// ([`Built`]).
+    pub(crate) not_built: Option<Choice>,
+}
+
+impl Chosen {
+    /// What the log says of a painter asked for and not built.
+    pub(crate) fn not_built_said(&self) -> Option<String> {
+        let name = |choice| match choice {
+            Choice::Gl => "gl",
+            Choice::Wgpu => "wgpu",
+            Choice::Cpu => "cpu",
+        };
+        let asked = name(self.not_built?);
+        Some(format!(
+            "LJOS_PAINTER={asked}: this program is built without that painter \
+             (the shell's `{asked}` feature, for a platform that has it); {} draws",
+            match self.choice {
+                Choice::Gl => "GL",
+                Choice::Wgpu => "wgpu",
+                Choice::Cpu => "the processor",
+            }
+        ))
+    }
 }
 
 /// The device the first window was given. Every later window draws with
 /// the same one: a second device would be a second set of everything.
 #[derive(Clone)]
 pub(crate) enum Gpu {
+    #[cfg(wgpu_painter)]
     Wgpu {
         instance: wgpu::Instance,
         adapter: wgpu::Adapter,
@@ -110,8 +181,10 @@ impl std::fmt::Debug for Gpu {
 impl Gpu {
     /// The device of a painter that has drawn into a window; `None`
     /// before its first window.
+    #[cfg(any(gl_painter, wgpu_painter))]
     fn of(painter: &Painter) -> Option<Gpu> {
         match painter {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => {
                 let state = painter.render_state()?;
                 Some(Gpu::Wgpu {
@@ -132,6 +205,7 @@ impl Gpu {
 // One per context, made once: its size does not matter.
 #[allow(clippy::large_enum_variant)]
 pub(crate) enum Painter {
+    #[cfg(wgpu_painter)]
     Wgpu(egui_wgpu::winit::Painter),
     #[cfg(gl_painter)]
     Gl(GlPainter),
@@ -139,12 +213,13 @@ pub(crate) enum Painter {
 }
 
 impl Painter {
-    async fn set_window(&mut self, window: &Arc<Window>) -> Result<(), PainterError> {
+    fn set_window(&mut self, window: &Arc<Window>) -> Result<(), PainterError> {
         match self {
-            Painter::Wgpu(painter) => painter
-                .set_window(ViewportId::ROOT, Some(Arc::clone(window)))
-                .await
-                .map_err(|e| PainterError::Gpu(e.to_string())),
+            #[cfg(wgpu_painter)]
+            Painter::Wgpu(painter) => {
+                pollster::block_on(painter.set_window(ViewportId::ROOT, Some(Arc::clone(window))))
+                    .map_err(|e| PainterError::Gpu(e.to_string()))
+            }
             #[cfg(gl_painter)]
             Painter::Gl(painter) => painter.set_window(window).map_err(PainterError::Gpu),
             Painter::Cpu(painter) => painter.set_window(window).map_err(PainterError::Cpu),
@@ -153,6 +228,7 @@ impl Painter {
 
     pub(crate) fn max_texture_side(&self) -> Option<usize> {
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => painter.max_texture_side(),
             #[cfg(gl_painter)]
             Painter::Gl(painter) => Some(painter.max_texture_side()),
@@ -165,6 +241,7 @@ impl Painter {
     /// The window is going: what draws into it goes first.
     pub(crate) fn forget_window(&mut self) {
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => painter.gc_viewports(&egui::ViewportIdSet::default()),
             #[cfg(gl_painter)]
             Painter::Gl(painter) => painter.forget_window(),
@@ -174,6 +251,7 @@ impl Painter {
 
     fn resized(&mut self, w: NonZeroU32, h: NonZeroU32) {
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => painter.on_window_resized(ViewportId::ROOT, w, h),
             #[cfg(gl_painter)]
             Painter::Gl(painter) => painter.resized(w, h),
@@ -185,6 +263,7 @@ impl Painter {
     #[cfg(feature = "mcp")]
     pub(crate) fn describe(&self) -> Option<ljos_dev::mcp::PainterInfo> {
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => {
                 let info = painter.render_state()?.adapter.get_info();
                 let driver = [info.driver.as_str(), info.driver_info.as_str()]
@@ -215,7 +294,9 @@ impl Painter {
     /// (`LjosView::set_solid_rects`).
     pub(crate) fn fills_rects(&self) -> bool {
         match self {
-            Painter::Wgpu(_) | Painter::Cpu(_) => false,
+            #[cfg(wgpu_painter)]
+            Painter::Wgpu(_) => false,
+            Painter::Cpu(_) => false,
             #[cfg(gl_painter)]
             Painter::Gl(_) => true,
         }
@@ -227,6 +308,7 @@ impl Painter {
     /// draws nothing in their place.
     pub(crate) fn draws_shaders(&self) -> bool {
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(_) => true,
             Painter::Cpu(_) => false,
             #[cfg(gl_painter)]
@@ -240,6 +322,7 @@ impl Painter {
     /// picture drawn off-screen and read back.
     pub(crate) fn draws_3d(&self) -> bool {
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(_) => cfg!(feature = "quick3d"),
             Painter::Cpu(_) => false,
             #[cfg(gl_painter)]
@@ -258,6 +341,7 @@ impl Painter {
             // DECISION: on. `crate::backdrop_wgpu` draws the frame up to
             // each backdrop into a canvas before egui-wgpu's window pass,
             // on every target this painter serves (desktop and iOS).
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(_) => true,
             Painter::Cpu(_) => false,
             // DECISION: on wherever GL runs the passes (GL 3.3, GLES 3.0),
@@ -275,6 +359,7 @@ impl Painter {
         match self {
             // DECISION: on. `crate::backdrop_wgpu` draws each group into a
             // layer and composites it, on every target this painter serves.
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(_) => true,
             // The processor's window draws the scene itself with R, which
             // blends without a callback.
@@ -334,7 +419,7 @@ impl Painter {
             // Shader callbacks are swapped after the upload
             // (`ljos_egui::shader_wgpu::paint_shaders`); 3D views never
             // reach it without `quick3d` (`draws_3d`).
-            #[cfg(not(feature = "quick3d"))]
+            #[cfg(all(wgpu_painter, not(feature = "quick3d")))]
             Painter::Wgpu(_) => {
                 let _ = pixels_per_point;
                 shapes.to_vec()
@@ -358,7 +443,9 @@ impl Painter {
     /// Readies, while the window is idle, what drawing it may soon need.
     pub(crate) fn warm(&mut self) {
         match self {
-            Painter::Wgpu(_) | Painter::Cpu(_) => {}
+            #[cfg(wgpu_painter)]
+            Painter::Wgpu(_) => {}
+            Painter::Cpu(_) => {}
             #[cfg(gl_painter)]
             Painter::Gl(painter) => painter.warm(),
         }
@@ -369,7 +456,9 @@ impl Painter {
     /// frame whole.
     pub(crate) fn wants_areas(&self) -> bool {
         match self {
-            Painter::Wgpu(_) | Painter::Cpu(_) => false,
+            #[cfg(wgpu_painter)]
+            Painter::Wgpu(_) => false,
+            Painter::Cpu(_) => false,
             #[cfg(gl_painter)]
             Painter::Gl(painter) => painter.wants_areas(),
         }
@@ -384,12 +473,12 @@ impl Painter {
         pixels_per_point: f32,
     ) -> Vec<egui::Rect> {
         match self {
-            Painter::Wgpu(_) | Painter::Cpu(_) => {
+            #[cfg(gl_painter)]
+            Painter::Gl(painter) => painter.resampled(shapes, pending, pixels_per_point),
+            _ => {
                 let _ = (shapes, pending, pixels_per_point);
                 Vec::new()
             }
-            #[cfg(gl_painter)]
-            Painter::Gl(painter) => painter.resampled(shapes, pending, pixels_per_point),
         }
     }
 
@@ -404,7 +493,9 @@ impl Painter {
         #[cfg(not(gl_painter))]
         let _ = pixels_per_point;
         match self {
-            Painter::Wgpu(_) | Painter::Cpu(_) => wgpu_frame(change, pending),
+            #[cfg(wgpu_painter)]
+            Painter::Wgpu(_) => whole_frame(change, pending),
+            Painter::Cpu(_) => whole_frame(change, pending),
             #[cfg(gl_painter)]
             Painter::Gl(painter) => painter.frame(change, pixels_per_point),
         }
@@ -429,6 +520,7 @@ impl Painter {
         #[cfg(not(target_os = "macos"))]
         let _ = color_space;
         match self {
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => {
                 if !wgpu_presents(frame) {
                     return Steps::default();
@@ -511,9 +603,10 @@ impl Painter {
     }
 }
 
-/// What egui-wgpu draws of a picture that makes `change`: every frame
-/// whole, or nothing when neither the picture nor its pictures changed.
-fn wgpu_frame(change: Change, pending: &egui::TexturesDelta) -> Frame {
+/// What a painter that draws every frame whole (egui-wgpu) draws of a
+/// picture that makes `change`: nothing when neither the picture nor its
+/// pictures changed.
+fn whole_frame(change: Change, pending: &egui::TexturesDelta) -> Frame {
     if change == Change::None && pending.is_empty() {
         Frame::Nothing
     } else {
@@ -525,7 +618,8 @@ fn wgpu_frame(change: Change, pending: &egui::TexturesDelta) -> Frame {
 /// is handed, even no shapes at all, so a frame of nothing must not reach
 /// it: the window would show only its clear colour until the next change,
 /// and flicker on every input that changes nothing. Nothing is pending
-/// then ([`wgpu_frame`]), so no picture waits for an upload.
+/// then ([`whole_frame`]), so no picture waits for an upload.
+#[cfg(wgpu_painter)]
 fn wgpu_presents(frame: &Frame) -> bool {
     *frame != Frame::Nothing
 }
@@ -547,6 +641,7 @@ pub(crate) struct Starting {
 }
 
 enum Started {
+    #[cfg(wgpu_painter)]
     Wgpu {
         instance: mpsc::Receiver<wgpu::Instance>,
         setup: Box<WgpuSetupCreateNew>,
@@ -569,6 +664,7 @@ impl std::fmt::Debug for Starting {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut f = f.debug_struct("Starting");
         match &self.started {
+            #[cfg(wgpu_painter)]
             Started::Wgpu { setup, .. } => f.field("backends", &setup.instance_descriptor.backends),
             #[cfg(gl_painter)]
             Started::Gl(_) => f.field("backends", &"EGL"),
@@ -581,46 +677,45 @@ impl std::fmt::Debug for Starting {
 impl Starting {
     /// Starts the drivers `chosen` draws with.
     pub(crate) fn start(display: OwnedDisplayHandle, chosen: Chosen) -> Self {
-        let choice = chosen.choice;
-        let spawn = |run: Box<dyn FnOnce() + Send>| {
-            std::thread::Builder::new()
-                .name("ljos-gpu".into())
-                .spawn(run)
-                .ok()
-        };
-        if choice == Choice::Cpu {
-            return Self {
-                chosen,
-                started: Started::Nothing,
-                thread: None,
-            };
-        }
-        // Without the thread the first window's painter starts them.
-        #[cfg(gl_painter)]
-        if choice == Choice::Gl {
-            let (tx, display_rx) = mpsc::sync_channel(1);
-            let thread = spawn(Box::new(move || {
-                let _ = tx.send(crate::gl::Display::start(&display));
-            }));
-            return Self {
-                chosen,
-                started: Started::Gl(display_rx),
-                thread,
-            };
-        }
-        let setup = create_new(display);
-        let (tx, instance) = mpsc::sync_channel(1);
-        let new = WgpuSetup::CreateNew(setup.clone());
-        let thread = spawn(Box::new(move || {
-            let _ = tx.send(pollster::block_on(new.new_instance()));
-        }));
-        Self {
-            chosen,
-            started: Started::Wgpu {
-                instance,
-                setup: Box::new(setup),
-            },
-            thread,
+        match chosen.choice {
+            // Without the thread the first window's painter starts them.
+            #[cfg(gl_painter)]
+            Choice::Gl => {
+                let (tx, started) = mpsc::sync_channel(1);
+                let thread = spawn(move || {
+                    let _ = tx.send(crate::gl::Display::start(&display));
+                });
+                Self {
+                    chosen,
+                    started: Started::Gl(started),
+                    thread,
+                }
+            }
+            #[cfg(wgpu_painter)]
+            Choice::Wgpu => {
+                let setup = create_new(display);
+                let (tx, instance) = mpsc::sync_channel(1);
+                let new = WgpuSetup::CreateNew(setup.clone());
+                let thread = spawn(move || {
+                    let _ = tx.send(pollster::block_on(new.new_instance()));
+                });
+                Self {
+                    chosen,
+                    started: Started::Wgpu {
+                        instance,
+                        setup: Box::new(setup),
+                    },
+                    thread,
+                }
+            }
+            _ => {
+                drop(display);
+                Self {
+                    chosen,
+                    started: Started::Nothing,
+                    thread: None,
+                }
+            }
         }
     }
 
@@ -635,12 +730,16 @@ impl Starting {
     /// why.
     pub(crate) fn device_for(self, window: &Arc<Window>) -> Option<Gpu> {
         match &self.started {
-            Started::Nothing => None,
+            Started::Nothing => {
+                let _ = window;
+                None
+            }
             #[cfg(gl_painter)]
             Started::Gl(display) => {
                 let display = display.recv().ok()?.ok()?;
                 Gl::with_display(display, window).ok().map(Gpu::Gl)
             }
+            #[cfg(wgpu_painter)]
             Started::Wgpu { instance, setup } => {
                 let instance = instance.recv().ok()?;
                 let surface = instance.create_surface(Arc::clone(window)).ok()?;
@@ -668,8 +767,18 @@ impl Starting {
     }
 }
 
+/// Runs `start` on the thread the graphics drivers are started on.
+#[cfg(any(gl_painter, wgpu_painter))]
+fn spawn(start: impl FnOnce() + Send + 'static) -> Option<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name("ljos-gpu".into())
+        .spawn(start)
+        .ok()
+}
+
 /// How a wgpu device is asked for: every backend wgpu was built with (or
 /// those `WGPU_BACKEND` names), on the window system's display.
+#[cfg(wgpu_painter)]
 fn create_new(display: OwnedDisplayHandle) -> WgpuSetupCreateNew {
     let mut new = WgpuSetupCreateNew::from_display_handle(display);
     // A debug build turns wgpu's validation on, and on GL that hands
@@ -701,7 +810,8 @@ fn create_new(display: OwnedDisplayHandle) -> WgpuSetupCreateNew {
 
 /// Gives `painter` the window `window`, making the painter (and with the
 /// first, the device) if there is none yet. `Ok(Some(why))`: GL was asked
-/// for and could not be had, and wgpu draws.
+/// for and could not be had, and what draws instead is
+/// [`Built::where_gl_fails`]'s.
 pub(crate) fn attach(
     painter: &mut Option<Painter>,
     ctx: &egui::Context,
@@ -711,18 +821,14 @@ pub(crate) fn attach(
     choice: Choice,
 ) -> Result<Option<String>, PainterError> {
     if let Some(painter) = painter {
-        return pollster::block_on(painter.set_window(window)).map(|()| None);
+        return painter.set_window(window).map(|()| None);
     }
-    if choice == Choice::Cpu {
-        let mut made = Painter::Cpu(Box::new(CpuPainter::new(display)));
-        pollster::block_on(made.set_window(window))?;
-        *painter = Some(made);
-        return Ok(None);
-    }
+    #[cfg_attr(not(gl_painter), allow(unused_mut))]
     let mut why = None;
     #[cfg(gl_painter)]
     {
         let gl = match gpu {
+            _ if choice == Choice::Cpu => None,
             Some(Gpu::Gl(gl)) => Some(Ok(std::rc::Rc::clone(gl))),
             None if choice == Choice::Gl => Some(Gl::new(&display, window)),
             _ => None,
@@ -743,24 +849,31 @@ pub(crate) fn attach(
                     return Ok(None);
                 }
                 // Only the first window picks; a later one that cannot
-                // have GL is drawn by wgpu on its own device.
+                // have GL is drawn by wgpu on its own device, or by the
+                // processor.
                 Err(e) => why = Some(e),
             }
         }
     }
-    #[cfg(not(gl_painter))]
-    if choice == Choice::Gl {
-        why = Some("this platform has no EGL".to_owned());
+    #[cfg(wgpu_painter)]
+    if choice != Choice::Cpu {
+        let mut made = Painter::Wgpu(wgpu_painter(ctx, gpu.as_ref(), display));
+        made.set_window(window)?;
+        if gpu.is_none() {
+            *gpu = Gpu::of(&made);
+        }
+        *painter = Some(made);
+        return Ok(why);
     }
-    let mut made = Painter::Wgpu(wgpu_painter(ctx, gpu.as_ref(), display));
-    pollster::block_on(made.set_window(window))?;
-    if gpu.is_none() {
-        *gpu = Gpu::of(&made);
-    }
+    // Only a GPU's painter is made for a context, on a shared device.
+    let _ = (ctx, gpu, choice);
+    let mut made = Painter::Cpu(Box::new(CpuPainter::new(display)));
+    made.set_window(window)?;
     *painter = Some(made);
     Ok(why)
 }
 
+#[cfg(wgpu_painter)]
 thread_local! {
     /// Whether egui-wgpu's last paint on this thread got no surface
     /// texture, and so presented nothing. Windows are painted on the UI
@@ -770,6 +883,7 @@ thread_local! {
 
 /// A wgpu painter for the windows of `ctx`. The first one (`gpu` is
 /// `None`) picks the device when it is given its window.
+#[cfg(wgpu_painter)]
 fn wgpu_painter(
     ctx: &egui::Context,
     gpu: Option<&Gpu>,
@@ -950,6 +1064,7 @@ pub(crate) fn forget_freed(pending: &mut egui::TexturesDelta) {
 /// egui-wgpu's paint would do, so that it is timed apart from the
 /// drawing; the paint then finds nothing left to upload. A frame with no
 /// new picture costs nothing here.
+#[cfg(wgpu_painter)]
 fn wgpu_upload(
     painter: &egui_wgpu::winit::Painter,
     pending: &mut egui::TexturesDelta,
@@ -976,6 +1091,7 @@ pub(crate) fn free_now(painter: Option<&mut Painter>, pending: &mut egui::Textur
         return;
     }
     match painter {
+        #[cfg(wgpu_painter)]
         Some(Painter::Wgpu(painter)) => {
             let Some(state) = painter.render_state() else {
                 return;
@@ -999,57 +1115,114 @@ mod tests {
 
     use super::*;
 
-    fn choice(value: Option<&str>, on_processor: bool) -> Choice {
-        Chosen::from_env(value, on_processor, || false).choice
+    const BOTH: Built = Built {
+        gl: true,
+        wgpu: true,
+    };
+    /// As an ordinary program on Linux is built.
+    const GL: Built = Built {
+        gl: true,
+        wgpu: false,
+    };
+    /// As every program is built where there is no EGL.
+    const WGPU: Built = Built {
+        gl: false,
+        wgpu: true,
+    };
+    const NEITHER: Built = Built {
+        gl: false,
+        wgpu: false,
+    };
+
+    fn choice(value: Option<&str>, on_processor: bool, built: Built) -> Choice {
+        Chosen::from_env(value, on_processor, built, || false).choice
     }
 
     #[test]
-    fn the_painter_is_gl_where_there_is_egl_unless_asked_otherwise() {
-        let default = if cfg!(gl_painter) {
-            Choice::Gl
-        } else {
-            Choice::Wgpu
-        };
-        assert_eq!(choice(None, false), default);
-        assert_eq!(choice(Some(""), false), default);
-        assert_eq!(choice(Some("vulkan"), false), default);
-        assert_eq!(choice(Some("wgpu"), false), Choice::Wgpu);
-        assert_eq!(choice(Some(" WGPU "), false), Choice::Wgpu);
-        assert_eq!(choice(Some("gl"), false), Choice::Gl);
-        assert_eq!(choice(Some("cpu"), false), Choice::Cpu);
+    fn a_program_draws_with_the_first_painter_it_was_built_with() {
+        for (built, default) in [
+            (BOTH, Choice::Gl),
+            (GL, Choice::Gl),
+            (WGPU, Choice::Wgpu),
+            (NEITHER, Choice::Cpu),
+        ] {
+            assert_eq!(choice(None, false, built), default, "{built:?}");
+            assert_eq!(choice(Some(""), false, built), default, "{built:?}");
+            assert_eq!(choice(Some("vulkan"), false, built), default, "{built:?}");
+            assert_eq!(choice(Some("cpu"), false, built), Choice::Cpu, "{built:?}");
+        }
+        assert_eq!(choice(Some("wgpu"), false, BOTH), Choice::Wgpu);
+        assert_eq!(choice(Some(" WGPU "), false, BOTH), Choice::Wgpu);
+        assert_eq!(choice(Some("gl"), false, BOTH), Choice::Gl);
+    }
+
+    #[test]
+    fn a_painter_asked_for_and_not_built_is_said_and_the_default_draws() {
+        for (value, on_processor, built, draws, said) in [
+            (
+                "wgpu",
+                false,
+                GL,
+                Choice::Gl,
+                "LJOS_PAINTER=wgpu: this program is built without that painter \
+                 (the shell's `wgpu` feature, for a platform that has it); GL draws",
+            ),
+            (
+                "gl",
+                false,
+                WGPU,
+                Choice::Wgpu,
+                "LJOS_PAINTER=gl: this program is built without that painter \
+                 (the shell's `gl` feature, for a platform that has it); wgpu draws",
+            ),
+            (
+                "wgpu",
+                true,
+                GL,
+                Choice::Cpu,
+                "LJOS_PAINTER=wgpu: this program is built without that painter \
+                 (the shell's `wgpu` feature, for a platform that has it); the processor draws",
+            ),
+        ] {
+            let chosen = Chosen::from_env(Some(value), on_processor, built, || false);
+            assert_eq!(chosen.choice, draws, "{value}, {built:?}");
+            assert_eq!(chosen.not_built_said().as_deref(), Some(said));
+        }
+        for value in [None, Some("vulkan"), Some("cpu"), Some("gl")] {
+            let chosen = Chosen::from_env(value, false, GL, || false);
+            assert_eq!(chosen.not_built_said(), None, "{value:?}");
+        }
+    }
+
+    #[test]
+    fn where_gl_cannot_be_had_the_processor_draws_a_program_without_wgpu() {
+        assert_eq!(BOTH.where_gl_fails(), Choice::Wgpu);
+        assert_eq!(GL.where_gl_fails(), Choice::Cpu);
     }
 
     #[test]
     fn an_application_drawn_on_the_processor_can_be_drawn_otherwise() {
-        assert_eq!(choice(None, true), Choice::Cpu);
-        assert_eq!(choice(Some("vulkan"), true), Choice::Cpu);
-        assert_eq!(choice(Some("gl"), true), Choice::Gl);
-        assert_eq!(choice(Some("wgpu"), true), Choice::Wgpu);
+        assert_eq!(choice(None, true, BOTH), Choice::Cpu);
+        assert_eq!(choice(Some("vulkan"), true, BOTH), Choice::Cpu);
+        assert_eq!(choice(Some("gl"), true, BOTH), Choice::Gl);
+        assert_eq!(choice(Some("wgpu"), true, BOTH), Choice::Wgpu);
     }
 
     #[test]
     fn where_egl_draws_in_software_the_shell_chooses_the_processor() {
-        let software = |value, on_processor| {
+        let software = |value, on_processor, built| {
             let mut asked = false;
-            let chosen = Chosen::from_env(value, on_processor, || {
+            let chosen = Chosen::from_env(value, on_processor, built, || {
                 asked = true;
                 true
             });
-            (chosen, asked)
+            (chosen.choice, chosen.automatic, asked)
         };
-        let (chosen, asked) = software(None, false);
-        if cfg!(gl_painter) {
-            assert_eq!(
-                chosen,
-                Chosen {
-                    choice: Choice::Cpu,
-                    automatic: true
-                }
-            );
-        } else {
-            assert_eq!(chosen.choice, Choice::Wgpu);
-        }
-        assert_eq!(asked, cfg!(gl_painter));
+        assert_eq!(software(None, false, BOTH), (Choice::Cpu, true, true));
+        assert_eq!(software(None, false, GL), (Choice::Cpu, true, true));
+        // Without GL there is no EGL to ask.
+        assert_eq!(software(None, false, WGPU), (Choice::Wgpu, false, false));
+        assert_eq!(software(None, false, NEITHER), (Choice::Cpu, false, false));
         // The user's choice wins, and the system is not asked.
         for (value, on_processor, want) in [
             (Some("gl"), false, Choice::Gl),
@@ -1057,11 +1230,7 @@ mod tests {
             (Some("cpu"), false, Choice::Cpu),
             (None, true, Choice::Cpu),
         ] {
-            let (chosen, asked) = software(value, on_processor);
-            assert_eq!(
-                (chosen.choice, chosen.automatic, asked),
-                (want, false, false)
-            );
+            assert_eq!(software(value, on_processor, BOTH), (want, false, false));
         }
     }
 
@@ -1103,10 +1272,11 @@ mod tests {
         pending.clear();
     }
 
+    #[cfg(wgpu_painter)]
     #[test]
     fn a_wgpu_window_whose_picture_did_not_change_is_not_presented_again() {
         let mut pending = egui::TexturesDelta::default();
-        let frame = wgpu_frame(Change::None, &pending);
+        let frame = whole_frame(Change::None, &pending);
         assert_eq!(frame, Frame::Nothing);
         assert!(
             !wgpu_presents(&frame),
@@ -1114,7 +1284,7 @@ mod tests {
         );
 
         pending.push(TextureId::Managed(1), picture());
-        let frame = wgpu_frame(Change::None, &pending);
+        let frame = whole_frame(Change::None, &pending);
         assert!(wgpu_presents(&frame), "a picture waits to be uploaded");
         pending.clear();
     }

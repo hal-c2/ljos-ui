@@ -8,6 +8,8 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+# No `gl` or `wgpu` either, so building this crate alone (`-p`) also builds
+# the shell with the processor's drawing only.
 [dependencies]
 ljos = { path = "../ljos", default-features = false, features = ["shell", "dev-qml", "dev"] }
 
