@@ -83,6 +83,9 @@ const FOREIGN: &[(&str, bool)] = &[
     ("QCalendarPermission::AccessMode", false),
     ("QContactsPermission::AccessMode", false),
     ("QBluetoothPermission::CommunicationModes", true),
+    // QtSensors: the enums are on the C++ readings, which the QML ones wrap.
+    ("QAmbientLightReading::LightLevel", false),
+    ("QOrientationReading::Orientation", false),
     ("QInputDevice::DeviceTypes", true),
     ("QPointingDevice::PointerTypes", true),
 ];
