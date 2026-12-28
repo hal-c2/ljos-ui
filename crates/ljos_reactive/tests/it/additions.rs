@@ -491,6 +491,35 @@ fn a_quiet_replacement_is_read_later_and_runs_nothing() {
 }
 
 #[test]
+fn what_the_host_shows_quietly_is_read_at_once_and_told_later() {
+    let g: Graph<i64> = Graph::new();
+    let r = g.root();
+    let pressed = g.property(r, 0).unwrap();
+    let active = g.binding(r, 0, move |g| g.get(pressed)).unwrap();
+    let told = Rc::new(RefCell::new(Vec::new()));
+    let t = told.clone();
+    g.effect(r, move |g| t.borrow_mut().push(g.get(active)))
+        .unwrap();
+
+    assert_eq!(g.show_quietly(active, 7), Ok(true));
+    assert_eq!((g.get(active), told.borrow().clone()), (7, vec![0]));
+    g.write(active, 7, WriteKind::Host).unwrap();
+    g.notify(active).unwrap();
+    assert_eq!(*told.borrow(), [0, 7]);
+    // Over what the host wrote before, too, and the binding is there yet.
+    assert_eq!(g.show_quietly(active, 8), Ok(true));
+    assert_eq!((g.get(active), told.borrow().clone()), (8, vec![0, 7]));
+    g.set(pressed, 1);
+    assert_eq!((g.get(active), told.borrow().clone()), (1, vec![0, 7, 1]));
+
+    // Not over an animation, which gives the next value itself.
+    g.write(active, 2, WriteKind::Animation).unwrap();
+    assert_eq!(g.show_quietly(active, 3), Ok(false));
+    assert_eq!(g.get(active), 2);
+    g.check_invariants().unwrap();
+}
+
+#[test]
 fn a_layout_write_leaves_the_binding_and_is_an_assignment_without_one() {
     let g: Graph<i64> = Graph::new();
     let r = g.root();
