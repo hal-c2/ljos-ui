@@ -39,5 +39,5 @@ pub use damage::{Bands, LineDamage};
 pub use host::{Host, HostError, HostStats, Program, Seams, Turn};
 pub use mailbox::{Full, Mailbox, Message, Source, Waker};
 pub use seams::{
-    Band, ButtonEvent, Buttons, Display, Input, Phase, Timer, Touch, TouchEvent, Wait,
+    Band, ButtonEvent, Buttons, Display, Input, Phase, Timer, Touch, TouchEvent, Wait, rgb888,
 };

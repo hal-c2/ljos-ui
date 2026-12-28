@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use ljos_bare::testing::{Bench, Cause, Wake};
 use ljos_bare::{
-    Band, ButtonEvent, Full, Host, HostError, Input, LineDamage, Mailbox, Message, Phase, Program,
-    Seams, Source, TouchEvent, Wait,
+    Band, ButtonEvent, Display, Full, Host, HostError, Input, LineDamage, Mailbox, Message, Phase,
+    Program, Seams, Source, TouchEvent, Wait,
 };
 use ljos_runtime::Time;
 
@@ -427,6 +427,89 @@ fn damage_below_the_panel_sends_nothing_and_is_no_frame() {
     assert!(!turn.framed, "{turn:?}");
     assert_eq!(bench.take_flushed(), []);
     assert_eq!(host.stats().frames, 0, "{:?}", host.stats());
+}
+
+/// A display that counts the lines it is given and the frames it is told
+/// are whole.
+#[derive(Debug, Default)]
+struct Whole {
+    lines: u16,
+    /// The lines there were at each frame's end.
+    shown: Vec<u16>,
+}
+
+impl Display for Whole {
+    fn size(&self) -> (u16, u16) {
+        (WIDTH, HEIGHT)
+    }
+
+    fn flush(&mut self, band: Band, _pixels: &[u16]) {
+        self.lines += band.rows;
+    }
+
+    fn shown(&mut self) {
+        self.shown.push(self.lines);
+    }
+}
+
+#[test]
+fn a_display_is_told_when_a_frame_is_whole_and_only_then() {
+    let bench = Bench::new(WIDTH, HEIGHT, ms(1_000));
+    let mailbox = Mailbox::<1>::new();
+    let mut display = Whole::default();
+    let mut timer = bench.timer();
+    let mut wait = bench.wait(&mailbox);
+    let mut buffer = vec![0u16; usize::from(WIDTH) * 8];
+    let mut host = Host::new(
+        Seams {
+            display: &mut display,
+            timer: &mut timer,
+            wait: &mut wait,
+            touch: None,
+            buttons: None,
+        },
+        &mailbox,
+        &mut buffer,
+    )
+    .expect("a host");
+    let mut toy = Toy::with_timers(&[500]);
+    // The whole panel, in three bands; a turn with nothing to send; a line.
+    assert!(host.turn(&mut toy).framed);
+    assert!(!host.turn(&mut toy).framed);
+    toy.pending.add(3, 1);
+    assert!(host.turn(&mut toy).framed);
+    assert_eq!(display.shown, [HEIGHT, HEIGHT + 1]);
+}
+
+/// The loop is asked before it sleeps: a caller that has what it wanted is
+/// not left waiting for an input that never comes.
+#[test]
+fn a_loop_that_ends_does_not_sleep_first() {
+    let bench = Bench::new(WIDTH, HEIGHT, ms(1_000));
+    let mailbox = Mailbox::<1>::new();
+    let mut display = bench.display();
+    let mut timer = bench.timer();
+    let mut wait = bench.wait(&mailbox);
+    let mut buffer = vec![0u16; usize::from(WIDTH) * 8];
+    let mut host = Host::new(
+        Seams {
+            display: &mut display,
+            timer: &mut timer,
+            wait: &mut wait,
+            touch: None,
+            buttons: None,
+        },
+        &mailbox,
+        &mut buffer,
+    )
+    .expect("a host");
+    let mut toy = Toy::with_timers(&[500]);
+    host.run_while(&mut toy, |stats| stats.frames < 1);
+    assert_eq!((host.stats().frames, host.stats().wakes), (1, 0));
+    // The timer's frame is the second, one wake later.
+    host.run_while(&mut toy, |stats| stats.frames < 2);
+    assert_eq!((host.stats().frames, host.stats().wakes), (2, 1));
+    assert_eq!(toy.ticks, 1);
 }
 
 #[test]
