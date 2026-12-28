@@ -149,7 +149,7 @@ mod module_loader;
 mod module_loader;
 #[cfg(feature = "std")]
 pub use module_loader::{
-    LOG_CATEGORY as MODULES_LOG_CATEGORY, LoadedModule, MappedSize, RuntimeLibrary,
+    LOG_CATEGORY as MODULES_LOG_CATEGORY, LoadableModule, LoadedModule, MappedSize, RuntimeLibrary,
 };
 mod number;
 mod number_slot;

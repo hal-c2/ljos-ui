@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use ljos_engine::{Engine, LoadedModule, MappedSize, RuntimeLibrary};
+use ljos_engine::{Engine, LoadableModule, LoadedModule, MappedSize, RuntimeLibrary};
 use ljos_mcp_core::ToolReply;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -15,8 +15,9 @@ use serde_json::{Value, json};
 
 pub const MODULES: &str = "\
 The module libraries the program has loaded, first loaded first: name, URIs, path from the set's \
-root, set id, load time in ms and the memory each maps (Rss, Pss; Linux only). Also the shared \
-runtime (null when linked statically) and the URIs not loaded yet that it could load.";
+root, set id, load time in ms and mapped memory (Rss, Pss; Linux only). Also the shared runtime \
+(null when linked statically) and the libraries it could still load, by URIs, types and \
+capabilities.";
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -25,11 +26,7 @@ pub struct ModulesArgs {}
 pub(crate) fn modules(engine: &Engine) -> ToolReply {
     let runtime = engine.runtime_library();
     let loaded = engine.loaded_modules();
-    let loadable: Vec<String> = engine
-        .loadable_modules()
-        .into_iter()
-        .filter(|uri| !loaded.iter().any(|m| m.uris.contains(uri)))
-        .collect();
+    let loadable = engine.loadable_libraries();
     // smaps is read once for every library, so the text and the JSON tell
     // the same figures and a process with many mappings is read once.
     let paths: Vec<&std::path::Path> = runtime
@@ -66,12 +63,13 @@ pub(crate) fn modules(engine: &Engine) -> ToolReply {
         ));
     }
     if !loadable.is_empty() {
-        lines.push(format!("can load: {}", loadable.join(", ")));
+        let each: Vec<String> = loadable.iter().map(loadable_text).collect();
+        lines.push(format!("can load: {}", each.join(", ")));
     }
     let value = json!({
         "runtime": runtime.as_ref().map(|(r, mapped)| runtime_json(r, *mapped)),
         "modules": loaded.iter().map(|(m, mapped)| module_json(m, *mapped)).collect::<Vec<_>>(),
-        "loadable": loadable,
+        "loadable": loadable.iter().map(loadable_json).collect::<Vec<_>>(),
     });
     ToolReply::from(value).with_text(lines.join("\n"))
 }
@@ -98,6 +96,33 @@ fn module_json(m: &LoadedModule, mapped: Option<MappedSize>) -> Value {
     })
 }
 
+fn loadable_json(m: &LoadableModule) -> Value {
+    json!({
+        "name": m.name,
+        "uris": m.uris,
+        "types": m.types,
+        "provides": m.provides,
+        "path": m.shown_path(),
+    })
+}
+
+/// A library that could be loaded, by what loads it: the modules it
+/// registers, the types it adds to others, and what it provides by name,
+/// which is left out when it is the library's own.
+fn loadable_text(m: &LoadableModule) -> String {
+    let of: Vec<&str> = [&m.uris, &m.types, &m.provides]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+        .filter(|name| *name != m.name)
+        .collect();
+    if of.is_empty() {
+        m.name.clone()
+    } else {
+        format!("{} ({})", m.name, of.join(", "))
+    }
+}
+
 /// Milliseconds to the microsecond: a load is a few milliseconds, and a
 /// nanosecond's digits would only be noise.
 fn ms(d: Duration) -> f64 {
@@ -121,7 +146,33 @@ fn mapped_text(size: Option<MappedSize>) -> String {
 mod tests {
     use std::time::Duration;
 
-    use super::ms;
+    use ljos_engine::LoadableModule;
+
+    use super::{loadable_text, ms};
+
+    #[test]
+    fn a_library_to_load_is_told_with_what_loads_it() {
+        let names = |of: &[&str]| of.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+        let library = |name: &str, uris: &[&str], types: &[&str], provides: &[&str]| {
+            loadable_text(&LoadableModule {
+                name: name.to_owned(),
+                uris: names(uris),
+                types: names(types),
+                provides: names(provides),
+                path: std::path::PathBuf::new(),
+            })
+        };
+        assert_eq!(
+            library(
+                "xml",
+                &["QtQml.XmlListModel"],
+                &["Ljos.Models.XmlListModel"],
+                &[]
+            ),
+            "xml (QtQml.XmlListModel, Ljos.Models.XmlListModel)"
+        );
+        assert_eq!(library("compiler", &[], &[], &["compiler"]), "compiler");
+    }
 
     #[test]
     fn a_load_time_is_told_to_the_microsecond() {

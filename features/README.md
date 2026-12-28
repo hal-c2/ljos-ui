@@ -707,6 +707,8 @@ building everything else the ledger runs.
 | `Then the program used no CPU time while idle` | the scheduler ran none of its threads while it was left alone; a failure names each thread that ran, how often and for how long, and what the program logged |
 | `When an agent calls the inspector tool "tool"` | the program, built with `--inspector`, runs with `LJOS_MCP=inspect` and `LJOS_MCP_DIR` its own directory; once its token is there the tool is called with no arguments through `ljos attach` (`LJOS_BIN`), and the answer kept |
 | `Then the answer lists "uri" with its library path, its runtime build and how long it took to load` | the answer's `modules` has one whose `uris` hold the URI, with a `path` under `lib/ljos/`, the runtime's `set_id` and a `load_ms` |
+| `Then the answer says the program could still load "name" for "type"` | the answer's `loadable` has a library of that name whose `types` hold the type, with a `path` under `lib/ljos/` |
+| `Then the answer does not say the program could still load "name"` | the answer has `loadable`, and none of its libraries has that name |
 | `Then the answer lists the runtime itself with its build` | the answer's `runtime` has a `path` under `lib/` naming `libljos_dylib` and a hex `set_id` |
 
 ### Packages (`packages/`; all `@ljos-only`)

@@ -99,6 +99,31 @@ impl LoadedModule {
     }
 }
 
+/// A module library this engine could load and has not
+/// ([`Engine::loadable_libraries`]), as its set's manifest has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LoadableModule {
+    /// The manifest's name for it (`lottie`).
+    pub name: String,
+    /// The module URIs it registers.
+    pub uris: Vec<String>,
+    /// The types it adds to modules it does not register whole
+    /// (`Ljos.Models.JsonListModel`).
+    pub types: Vec<String>,
+    /// The capabilities it provides (`compiler`).
+    pub provides: Vec<String>,
+    /// Where the manifest says the library is; nothing opened it.
+    pub path: PathBuf,
+}
+
+impl LoadableModule {
+    /// The library's path from the set's root, as a loaded one's is shown.
+    #[must_use]
+    pub fn shown_path(&self) -> String {
+        runtime().map_or_else(|| self.path.display().to_string(), |r| r.shown(&self.path))
+    }
+}
+
 /// The shared runtime this program runs on ([`Engine::runtime_library`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuntimeLibrary {
@@ -195,6 +220,24 @@ struct Manifests {
 }
 
 impl Manifests {
+    /// Its libraries but those whose name `is_loaded`. A name two manifests
+    /// have is the first's library, which is the one a load takes.
+    fn without(&self, is_loaded: impl Fn(&str) -> bool) -> Vec<LoadableModule> {
+        let mut seen = std::collections::HashSet::new();
+        self.found
+            .iter()
+            .flat_map(|f| f.manifest.modules.iter().map(move |e| (f, e)))
+            .filter(|(_, e)| seen.insert(e.name.as_str()) && !is_loaded(&e.name))
+            .map(|(f, e)| LoadableModule {
+                name: e.name.clone(),
+                uris: e.uris.clone(),
+                types: e.types.clone(),
+                provides: e.provides.clone(),
+                path: f.dir.join(&e.file),
+            })
+            .collect()
+    }
+
     /// The first library `wanted` holds of, in the search order.
     fn entry(&self, wanted: impl Fn(&Entry) -> bool) -> Option<(&Found, &Entry)> {
         self.found.iter().find_map(|found| {
@@ -294,6 +337,21 @@ impl Engine {
         uris.sort_unstable();
         uris.dedup();
         uris
+    }
+
+    /// The libraries of the program's set it has not loaded, in the order
+    /// the manifests have them. Of libraries that add types to one module
+    /// each is listed until it is loaded itself, which
+    /// [`Engine::loadable_modules`], by URI, cannot tell.
+    #[must_use]
+    pub fn loadable_libraries(&self) -> Vec<LoadableModule> {
+        let Some(runtime) = runtime() else {
+            return Vec::new();
+        };
+        let loader = self.extension::<ModuleLoader>();
+        let manifests = loader.manifests(runtime);
+        let loaded = loader.loaded.borrow();
+        manifests.without(|name| loaded.iter().any(|m| m.name == name))
     }
 
     /// Loads the module library that registers `uri`, for the file at
@@ -845,6 +903,16 @@ mod tests {
         assert_eq!(
             modules,
             ["QtQml.XmlListModel", "Ljos.Models", "Ljos.Models"]
+        );
+        // One loaded library leaves the other to load, though both add to
+        // the same module.
+        let left = manifests.without(|name| name == "xml");
+        let names: Vec<&str> = left.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["jsonmodel"]);
+        assert_eq!(left[0].types, ["Ljos.Models.JsonListModel"]);
+        assert_eq!(
+            left[0].path,
+            PathBuf::from("/set/lib/ljos/libljos_jsonmodel.so")
         );
     }
 

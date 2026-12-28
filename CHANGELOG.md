@@ -853,6 +853,13 @@ The rest is in `git log`.
   names the types a library adds to a module of the runtime's (`"types":
   ["Ljos.Models.JsonListModel"]`): that library loads when the first object
   of the type is made. Lottie's is found as `Ljos.Lottie` too.
+  A script that reads such a type by a name it works out
+  (`this["Json" + "ListModel"]`) loads it too, and one that needs a library
+  the set lacks says which in the log.
+- The inspector tool `app_modules` lists in `loadable` the libraries the
+  program could still load, each with its name, modules, types, capabilities
+  and file. It listed module names, which does not tell several libraries of
+  one module apart.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

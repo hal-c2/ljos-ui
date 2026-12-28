@@ -259,6 +259,14 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the answer lists "Qt.labs.lottieqt" with its library path, its runtime build and how long it took to load
       And the answer lists the runtime itself with its build
 
+    # The XML list, the JSON model and the folder list are types of one
+    # module, Ljos.Models, and libraries of their own.
+    Scenario: The inspector lists each library the program could still load
+      Given a program built with "--dylib --inspector" that has loaded "QtQml.XmlListModel"
+      When an agent calls the inspector tool "app_modules"
+      Then the answer says the program could still load "jsonmodel" for "Ljos.Models.JsonListModel"
+      And the answer does not say the program could still load "xml"
+
   # The program is given a directory of its user's files (packed-app's
   # --user-dir), empty when it starts. The program and the runtime link no
   # parser: the set's compiler module (lib/ljos/libljos_compiler.so) is

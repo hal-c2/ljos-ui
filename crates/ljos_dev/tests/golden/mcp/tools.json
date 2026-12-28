@@ -1047,7 +1047,7 @@
     "read_only": true
   },
   {
-    "description": "The module libraries the program has loaded, first loaded first: name, URIs, path from the set's root, set id, load time in ms and the memory each maps (Rss, Pss; Linux only). Also the shared runtime (null when linked statically) and the URIs not loaded yet that it could load.",
+    "description": "The module libraries the program has loaded, first loaded first: name, URIs, path from the set's root, set id, load time in ms and mapped memory (Rss, Pss; Linux only). Also the shared runtime (null when linked statically) and the libraries it could still load, by URIs, types and capabilities.",
     "input_schema": {
       "additionalProperties": false,
       "title": "ModulesArgs",

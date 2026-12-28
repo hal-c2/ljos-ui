@@ -939,6 +939,60 @@ impl Program {
         }
     }
 
+    /// The libraries the last answer says the program could still load.
+    fn answered_loadable(&self) -> Result<&Vec<Value>, String> {
+        let answer = self.answer()?;
+        answer["loadable"]
+            .as_array()
+            .ok_or_else(|| format!("the answer has no list of what could be loaded:\n{answer:#}"))
+    }
+
+    /// Whether the last answer says the program could still load the
+    /// library `name`, from a file under `lib/ljos/`, for the type `of` it
+    /// adds to a module.
+    ///
+    /// # Errors
+    /// It does not, or no tool was called.
+    pub fn answer_can_load(&self, name: &str, of: &str) -> Result<(), String> {
+        let loadable = self.answered_loadable()?;
+        let has_type = |library: &Value| {
+            library["types"]
+                .as_array()
+                .is_some_and(|types| types.iter().any(|t| t == of))
+        };
+        let in_set = |library: &Value| {
+            library["path"]
+                .as_str()
+                .is_some_and(|path| path.starts_with(&format!("{MODULES_DIR}/")))
+        };
+        if loadable
+            .iter()
+            .any(|l| l["name"] == name && has_type(l) && in_set(l))
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "no library {name:?} with {of:?} under {MODULES_DIR}/ is said to be left to load:\n{:#}",
+            json!(loadable)
+        ))
+    }
+
+    /// Whether the last answer leaves the library `name` out of those the
+    /// program could still load.
+    ///
+    /// # Errors
+    /// It has it, or no tool was called.
+    pub fn answer_cannot_load(&self, name: &str) -> Result<(), String> {
+        let loadable = self.answered_loadable()?;
+        if loadable.iter().any(|l| l["name"] == name) {
+            return Err(format!(
+                "{name:?} is said to be left to load:\n{:#}",
+                json!(loadable)
+            ));
+        }
+        Ok(())
+    }
+
     /// Whether the last answer lists the runtime the program loaded, with
     /// its library under `lib/` and the id of its build.
     ///

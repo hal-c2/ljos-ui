@@ -667,8 +667,11 @@ does no work while idle (below).
   is. It answers `runtime` (path from the set's root, set id and mapped
   size, or `null` when linked statically), `modules` (name, URIs, path,
   set id, `load_ms` with `open_ms`, `check_ms` and `register_ms` beside
-  it, mapped size) and `loadable`, the URIs the manifests name that are
-  not loaded yet. The mapped size is `{rss_kib, pss_kib}`, the sums of
+  it, mapped size) and `loadable`, the libraries the manifests name that are
+  not loaded yet (`Engine::loadable_libraries()`: name, URIs, types added
+  to other modules, capabilities, path). They were URIs until D5, when
+  several libraries came to add types to `Ljos.Models`: with one of them
+  loaded the URI is there, and says nothing of the others. The mapped size is `{rss_kib, pss_kib}`, the sums of
   `Rss` and `Pss` over the library's mappings, read from
   `/proc/self/smaps` only when the tool is called; elsewhere it is `null`
   until D9. The Observer's Modules page sits before Audit, which stays

@@ -404,9 +404,9 @@ pub use ljos_engine::{ComponentSource, Engine, MapSource, NodeId, ObjectId, Relo
 #[cfg(not(target_arch = "wasm32"))]
 pub mod modules {
     pub use ljos_engine::{
-        HEADER_VERSION, LoadedModule, MODULE_MAGIC, MODULE_SYMBOL, MODULES_LOG_CATEGORY,
-        ModuleHeader, ModuleStr, RUNTIME_MAGIC, RUNTIME_SYMBOL, RuntimeHeader, RuntimeLibrary,
-        SetId, UriList, set_id_hex,
+        HEADER_VERSION, LoadableModule, LoadedModule, MODULE_MAGIC, MODULE_SYMBOL,
+        MODULES_LOG_CATEGORY, ModuleHeader, ModuleStr, RUNTIME_MAGIC, RUNTIME_SYMBOL,
+        RuntimeHeader, RuntimeLibrary, SetId, UriList, set_id_hex,
     };
 }
 /// Waits until every line [`log_to_stderr`] queued so far is written, at
