@@ -172,17 +172,17 @@ submodule() {
   state="$(git submodule status -- "$path" 2>/dev/null | cut -c1 || true)"
   if ! [ -f "$path/.git" ] && ! [ -d "$path/.git" ]; then
     if [ "$check" = true ]; then
-      lack "submodule $path ($what): mise run setup fetches it (git submodule update --init --depth 1 $path)"
+      lack "submodule $path ($what): mise run setup fetches it (git submodule update --init --checkout --depth 1 $path)"
     else
-      echo "setup: git submodule update --init --depth 1 $path" >&2
-      git submodule update --init --depth 1 -- "$path"
+      echo "setup: git submodule update --init --checkout --depth 1 $path" >&2
+      git submodule update --init --checkout --depth 1 -- "$path"
       did "submodule $path ($what)"
     fi
   elif [ "$state" = "+" ] && [ "$check" = true ]; then
     note "submodule $path is at another commit than this checkout records (git submodule status): mise run setup checks out the recorded one, unless that would overwrite changes in it"
   elif [ "$state" = "+" ]; then
-    echo "setup: git submodule update --depth 1 $path (it is at another commit than this checkout records)" >&2
-    if git submodule update --depth 1 -- "$path"; then
+    echo "setup: git submodule update --checkout --depth 1 $path (it is at another commit than this checkout records)" >&2
+    if git submodule update --checkout --depth 1 -- "$path"; then
       did "submodule $path moved to the commit this checkout records ($what)"
     else
       lack "submodule $path is at another commit than this checkout records, and git could not move it (see above; changes in it are kept): commit or set them aside, then run mise run setup again"

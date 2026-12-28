@@ -18,7 +18,7 @@ here=$(cd "$(dirname "$0")/../../.." && pwd)
 work=${3:-$(mktemp -d "${TMPDIR:?set TMPDIR}/dialect-spike.XXXXXX")}
 source=$here/corpus/qtdoc/examples/demos/hangman/qml/SimpleButton.qml
 [ -f "$source" ] || {
-	echo "SKIPPED: no corpus at $source (git submodule update --init corpus/qtdoc)"
+	echo "SKIPPED: no corpus at $source (git submodule update --init --checkout corpus/qtdoc)"
 	exit 0
 }
 

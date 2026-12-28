@@ -101,7 +101,7 @@ build() {
       [ -e "$root/$sub/.git" ] || continue
       git -C "$src" submodule init --quiet -- "$sub"
       git -C "$src" config "submodule.$sub.url" "$root/$sub"
-      git -C "$src" -c protocol.file.allow=always submodule update --quiet --force -- "$sub" ||
+      git -C "$src" -c protocol.file.allow=always submodule update --checkout --quiet --force -- "$sub" ||
         die "bench:history: $rev pins $sub at a commit $root/$sub has not fetched"
     done < <(git -C "$src" ls-tree -r "$commit" | awk '$2 == "commit" { print $4 }')
     echo "bench:history: building $rev ($commit)"

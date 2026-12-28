@@ -1,5 +1,6 @@
 """Tests for ci-submodule.sh against a stand-in git that is refused (mise run ci:test)."""
 
+import configparser
 import os
 import re
 import shutil
@@ -36,7 +37,7 @@ exec "$REAL_GIT" "$@"
 """
 
 PATH = "third_party/dep"
-UPDATE = f"submodule update --init --depth 1 -- {PATH}"
+UPDATE = f"submodule update --init --checkout --depth 1 -- {PATH}"
 
 
 class CiSubmodule(unittest.TestCase):
@@ -225,6 +226,21 @@ class CiSubmodule(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn(says, result.stderr)
         self.assertEqual(self.calls(), [])
+
+
+class Modules(unittest.TestCase):
+    def test_cargo_fetches_only_the_submodules_it_builds_from(self):
+        # Who installs `ljos` from the repository's address, or bundles with it, has cargo fetch
+        # every submodule but those with `update = none`.
+        modules = configparser.ConfigParser()
+        modules.read_string("\n".join(map(str.strip, (ROOT / ".gitmodules").read_text().splitlines())))
+        workspace = (ROOT / "Cargo.toml").read_text()
+        self.assertGreater(len(modules.sections()), 1)
+        for name in modules.sections():
+            module = modules[name]
+            with self.subTest(path=module["path"]):
+                built = f'path = "{module["path"]}/' in workspace
+                self.assertEqual(module.get("update"), None if built else "none")
 
 
 class Workflows(unittest.TestCase):

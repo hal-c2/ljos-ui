@@ -19,8 +19,8 @@ fi
 if [ -z "$dir" ] || [ "$dir" = "$corpus" ]; then
   dir="$corpus"
   if [ ! -e "$dir" ]; then
-    echo "compile: git submodule update --init --depth 1 corpus/qtdoc" >&2
-    git submodule update --init --depth 1 corpus/qtdoc
+    echo "compile: git submodule update --init --checkout --depth 1 corpus/qtdoc" >&2
+    git submodule update --init --checkout --depth 1 corpus/qtdoc
   fi
 else
   [ -d "$dir" ] || die "compile: no directory $dir"

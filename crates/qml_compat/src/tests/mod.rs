@@ -600,7 +600,7 @@ fn corpus_file(path: &str) -> Option<String> {
     let text = std::fs::read_to_string(&at).ok();
     if text.is_none() {
         eprintln!(
-            "SKIPPED: no corpus at {} (`git submodule update --init corpus/qtdoc`)",
+            "SKIPPED: no corpus at {} (`git submodule update --init --checkout corpus/qtdoc`)",
             at.display()
         );
     }

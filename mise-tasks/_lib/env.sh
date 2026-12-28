@@ -1759,7 +1759,7 @@ need_curl() {
 
 need_corpus() {
   [ -d "$ljos_root/corpus/qtdoc/examples" ] ||
-    die "$(task_name) needs the qtdoc corpus, which is not checked out: git submodule update --init --depth 1 corpus/qtdoc (or mise run setup)"
+    die "$(task_name) needs the qtdoc corpus, which is not checked out: git submodule update --init --checkout --depth 1 corpus/qtdoc (or mise run setup)"
 }
 
 # Qt 6's qmltestrunner: QMLTESTRUNNER, else the one in the bin directory Qt's

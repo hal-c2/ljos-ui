@@ -1584,7 +1584,7 @@ mod tests {
         // prints.
         let _ = writeln!(
             std::io::stderr(),
-            "SKIPPED {test}: no corpus at {} (`git submodule update --init corpus/qtdoc`)",
+            "SKIPPED {test}: no corpus at {} (`git submodule update --init --checkout corpus/qtdoc`)",
             root.display()
         );
         None

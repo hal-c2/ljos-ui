@@ -152,7 +152,7 @@ if [ ${#verdict[@]} -eq 0 ] && [ -z "$app" ]; then
     # a list, a dialog, a text field, a tumbler and switches.
     apps+=("$ljos_root/corpus/qtdoc/examples/demos/calqlatr" "$ljos_root/corpus/qtdoc/examples/tutorials/alarms")
   else
-    echo "the qtdoc corpus is not checked out, so bench/hello is weighed alone (git submodule update --init --depth 1 corpus/qtdoc)"
+    echo "the qtdoc corpus is not checked out, so bench/hello is weighed alone (git submodule update --init --checkout --depth 1 corpus/qtdoc)"
   fi
 fi
 out="$(checkout_dir bench-size)"

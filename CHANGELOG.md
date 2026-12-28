@@ -5,6 +5,10 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- `cargo install --git` of `ljos_cli`, and the first `ljos bundle` on a
+  machine, no longer fetch the qtdoc corpus, which only the tests read. In a
+  checkout, `mise run setup` fetches it as before; by hand it is
+  `git submodule update --init --checkout --depth 1 corpus/qtdoc`.
 - A `javascript:` address given to `WebEngineView`'s `url` runs in the page
   shown and no longer goes through `navigationRequested`, as on Qt. A handler
   that refused such an address there is not asked any more: check an address

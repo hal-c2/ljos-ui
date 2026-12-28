@@ -8,8 +8,8 @@ set -euo pipefail
 cd "$ljos_root"
 if [ "$#" -eq 0 ]; then
   if [ ! -e corpus/qtdoc/examples ]; then
-    echo "parse: git submodule update --init --depth 1 corpus/qtdoc" >&2
-    git submodule update --init --depth 1 corpus/qtdoc
+    echo "parse: git submodule update --init --checkout --depth 1 corpus/qtdoc" >&2
+    git submodule update --init --checkout --depth 1 corpus/qtdoc
   fi
   set -- "$ljos_root/corpus/qtdoc/examples"
 else
