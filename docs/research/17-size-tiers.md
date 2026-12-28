@@ -145,8 +145,13 @@ A window asks for more than the seams have:
 The fourth row is why the device path cannot be shipped in a window as it is. So:
 
 - **DECISION: `panel` has no window.** It is the device path on a framebuffer, with T, the small set
-  and baked glyphs. `ljos run --tier device` and `--tier panel` may show it in a window as a preview
+  and baked glyphs. `ljos run --tier device` and `--tier panel` show it in a window as a preview
   for the author, and `ljos bundle` does not ship that.
+- **As built (#2011):** `ljos_panel` is the screen (DRM, or fbdev where there is no DRM), the input
+  devices (evdev) and the one wait behind `ljos_bare`'s traits. `ljos bundle --tier panel` builds
+  `examples/packed-panel` with the application's files in it, so a directory with no Rust of its own is
+  enough. A font computed while the program runs has to be named in a build script
+  (`build::Device::with_style`), which such a directory does not have: its build stops and says so.
 - **DECISION: `compact` is the device path with a real window.** It publishes its accessibility tree
   from the first version. It shapes text as `app` does (`ljos_text`), so it takes any language. It
   draws with R, which is quicker on whole frames; T's reason was the 256 KB of a microcontroller,
@@ -269,7 +274,7 @@ What it leaves, by family, and what could still go:
 D-Bus, AccessKit and their codecs are about 1.3 MB of hello's symbols (`zbus`, `zvariant`,
 `accesskit_unix`, `accesskit_consumer`). The report shows that number with its reason, so an author
 who wants a smaller program sees why it is there. `device` and `panel` have no one to publish to: no
-screen reader reads a framebuffer. The report of a `panel` program says that too.
+screen reader reads a framebuffer. `ljos bundle --tier panel` says so of each program it makes.
 
 **The unwinding trade, spelled out.** The supervisor catches a panic, replaces the part that failed
 and keeps the rest running; that needs the tables. With no operating system there is no unwinder, and
@@ -394,17 +399,18 @@ ljos bundle --tier compact  # the same files, smaller
 ```
 
 - **DECISION: the setting is `tier` under `[package.metadata.ljos]` in the app's `Cargo.toml`,** where
-  the Android settings already are. `--tier` on `ljos check`, `run` and `bundle` overrides it (on `check`
-  today; the others get it with the steps that build for a tier). With
-  neither it is `app`. A directory of QML with no `Cargo.toml` is an `app` and still bundles.
+  the Android settings already are. `--tier` on `ljos check`, `run` and `bundle` overrides it. With
+  neither it is `app`. `ljos run` alone does not read the manifest: the preview of a tier has no hot
+  reload, and the inspector sees one picture in it, so it is shown when it is asked for. A directory
+  of QML with no `Cargo.toml` is an `app` and still bundles.
   The manifest is the nearest one from the file's directory up, so in an editor each application of a
   workspace is checked for its own tier.
   Firmware that is a package of its own below a window's application (`examples/smartwatch/device`)
   sets the tier of its build alone: `ljos check --tier device` checks the application's files for it.
-- **DECISION: `ljos new --tier` starts only what `ljos bundle` builds** (#2003, built), so today only
-  `app`. The files of a tier with no program yet could not be run as that tier, nor its size said. It
-  refuses the others before it writes, and each tier's own starting files come with the step that
-  builds it.
+- **DECISION: `ljos new --tier` starts only what `ljos bundle` builds** (#2003, built), so today
+  `app` and `panel`. The files of a tier with no program yet could not be run as that tier, nor its
+  size said. It refuses the others before it writes, and each tier's own starting files come with the
+  step that builds it.
 - **DECISION: a tier is a starting point, not a lock.** `--with` and `--without` still add and remove
   parts, and the report says how the program differs from its tier.
 - **`ljos bundle` replaces the task for people outside this repository** (#2002, built). It builds
@@ -504,7 +510,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G11 | **Done.** The drawn title bar and X11 are features | G1 | #2008 |
 | G12 | The bold face by reach | G1 | #2009 |
 | G13 | **Done.** `ljos::build` builds a device program (`build::Device`) | — | #2010 |
-| G14 | `panel`: the device path on a Linux framebuffer | G13 | #2011 |
+| G14 | **Done.** `panel`: the device path on a Linux framebuffer (`ljos_panel`) | G13 | #2011 |
 | G15 | Panics by tier, and D11's measurement | G14 | #2012 |
 | G16 | One declaration for both sets of types | G3 | #2013 |
 | G17 | The seams grow: colour, keyboard, scale, size | G14 | #2014 |

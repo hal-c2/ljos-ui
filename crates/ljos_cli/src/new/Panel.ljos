@@ -1,0 +1,45 @@
+import Ljos.Ui
+import Ljos.Core
+
+// The root has no size of its own, so it takes the screen's.
+Rectangle {
+    id: page
+    fill: "#101418"
+
+    property int count: 0
+
+    Text {
+        objectName: "count"
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: button.top
+        anchors.bottomMargin: 24
+        color: "#e6e9ec"
+        font.size: 28
+        text: t`Clicks: ${page.count}`
+    }
+
+    Rectangle {
+        id: button
+        anchors.centerIn: parent
+        width: 160
+        height: 64
+        radius: 32
+        fill: tap.pressed ? "#2b6cb0" : "#1f4e82"
+        activeFocusOnTab: true
+
+        Accessible.role: Accessible.Button
+        Accessible.name: t`Click`
+        Accessible.onPressAction: page.count += 1
+
+        Text {
+            anchors.centerIn: parent
+            color: "#ffffff"
+            font.size: 22
+            text: t`Click`
+        }
+        Tap {
+            id: tap
+            onTapped: page.count += 1
+        }
+    }
+}

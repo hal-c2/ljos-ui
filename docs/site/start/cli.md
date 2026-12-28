@@ -32,7 +32,7 @@ The last part of `<DIR>` names the application. The directory is made with those
 
 ### Important options
 
-- `--tier <NAME>`: The machine the application is for, by size (default: `app`, a program with a window). `ljos new` does not start the others (`device`, `panel`, `compact` and `full`) yet, and refuses them.
+- `--tier <NAME>`: The machine the application is for, by size (default: `app`, a program with a window). `panel` starts one for [a screen with no window system](#a-screen-with-no-window-system). `ljos new` does not start the others (`device`, `compact` and `full`) yet, and refuses them.
 
 ### Example
 
@@ -120,11 +120,13 @@ ljos bundle --report .
 ### A screen with no window system
 
 ```sh
-ljos run --tier panel Main.ljos
-ljos bundle --tier panel --target aarch64-unknown-linux-musl .
+ljos new gauge --tier panel
+cd gauge
+ljos run --tier panel
+ljos bundle --target aarch64-unknown-linux-musl
 ```
 
-A program of the `panel` tier has the whole screen of a Linux machine that runs no desktop: it draws to DRM, or to a framebuffer where there is no DRM, and hears touch screens, keys and knobs. It carries its files compiled to Rust, with no JavaScript engine and no window. The first command shows it in a window on your own machine; the second builds the program, and `--target` needs no sysroot for it.
+A program of the `panel` tier has the whole screen of a Linux machine that runs no desktop: it draws to DRM, or to a framebuffer where there is no DRM, and hears touch screens, keys and knobs. It carries its files compiled to Rust, with no JavaScript engine and no window. `ljos new` writes the tier in `Cargo.toml`, where `ljos check` and `ljos bundle` read it. `ljos run --tier panel` shows the program in a window on your own machine, as the panel draws it; without `--tier` it opens as any application does, and `--watch` works. `ljos bundle` needs no sysroot for a `--target`.
 
 - It takes what a microcontroller takes: `Ljos.Ui`, and files that need no JavaScript engine. A line it cannot carry is refused by its place before anything is built.
 - Its text is drawn from glyphs baked into it, of the styles and characters its files name. A font computed while the program runs (`font.pixelSize: base * 2`) is not among them, and the build stops there. For that, build with `ljos::build::Device` in a build script of your own and name the font with `Device::with_style`; `examples/smartwatch` in the repository does.

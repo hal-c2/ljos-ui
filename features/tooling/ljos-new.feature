@@ -93,6 +93,26 @@ Feature: ljos new
       Then the command exits with status 0
       And the file "counter/Cargo.toml" mentions "tier = "app""
 
+    Scenario: One for a panel checks, passes its test and can be built
+      When the author runs "ljos new gauge --tier panel"
+      Then the command exits with status 0
+      And the command's output mentions "ljos run --tier panel"
+      And the file "gauge/Cargo.toml" mentions "tier = "panel""
+      When the author runs "ljos check gauge"
+      Then the command exits with status 0
+      And the command's output mentions "0 errors, 0 warnings"
+      When the author runs "ljos fmt --check gauge"
+      Then the command exits with status 0
+      When the author runs "ljos audit gauge/Main.ljos"
+      Then the command exits with status 0
+      And the command's output mentions "0 error(s), 0 warning(s), 0 hint(s)"
+      When the author runs "ljos test gauge"
+      Then the command exits with status 0
+      And the command's output mentions "# pass 1"
+      When the author runs "ljos bundle gauge --dry"
+      Then the command exits with status 0
+      And the command's output mentions "ljos_example_packed_panel"
+
     Scenario: A tier there is no program for yet is refused before anything is written
       When the author runs "ljos new counter --tier device"
       Then the command exits with status 1
