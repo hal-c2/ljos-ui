@@ -125,6 +125,9 @@ impl CpuPainter {
         let context = softbuffer::Context::new(self.display.clone()).map_err(|e| e.to_string())?;
         let mut surface =
             softbuffer::Surface::new(&context, Arc::clone(window)).map_err(|e| e.to_string())?;
+        // The window's own size: a painter that takes a window over from
+        // another is told of no resize, as the window is as large as it was.
+        self.size = crate::surface::sides(window.inner_size());
         if let Some((w, h)) = self.size {
             surface.resize(w, h).map_err(|e| e.to_string())?;
         }

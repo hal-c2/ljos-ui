@@ -1004,14 +1004,10 @@ impl<M: Send + 'static> Desktop<M> {
             self.painter_choice,
         );
         let painter = match (attached, slot.painter.as_ref()) {
-            (Ok(why), Some(painter)) => {
-                if let Some(why) = why {
-                    log_gl_refused(engine, painter, &why);
-                    // The processor needs no device, so nothing else tells
-                    // the next window that GL was tried.
-                    if self.gpu.is_none() && painter.draws_scene() {
-                        self.painter_choice = surface::Choice::Cpu;
-                    }
+            (Ok(refused), Some(painter)) => {
+                if let Some(refused) = refused {
+                    log_gl_refused(engine, painter, &refused.why);
+                    self.painter_choice = surface::Built::HERE.after(&refused, self.painter_choice);
                 }
                 painter
             }
@@ -1123,12 +1119,11 @@ impl<M: Send + 'static> Desktop<M> {
                 &window,
                 self.painter_choice,
             ) {
-                Ok(why) => {
-                    if let (Some(why), Some(painter)) = (why, &slot.painter) {
-                        log_gl_refused(&engine, painter, &why);
-                        if painter.draws_scene() {
-                            self.painter_choice = surface::Choice::Cpu;
-                        }
+                Ok(refused) => {
+                    if let (Some(refused), Some(painter)) = (refused, &slot.painter) {
+                        log_gl_refused(&engine, painter, &refused.why);
+                        self.painter_choice =
+                            surface::Built::HERE.after(&refused, self.painter_choice);
                     }
                 }
                 Err(e) => {

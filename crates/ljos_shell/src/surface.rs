@@ -25,12 +25,13 @@ use egui_wgpu::{
     RendererOptions, SurfaceConfig, WgpuConfiguration, WgpuSetup, WgpuSetupCreateNew,
     WgpuSetupExisting, wgpu,
 };
+use egui_winit::winit::dpi::PhysicalSize;
 use egui_winit::winit::event_loop::OwnedDisplayHandle;
 use egui_winit::winit::window::Window;
 use ljos_host::{WindowId, WindowState};
 
 #[cfg(gl_painter)]
-use crate::gl::{Gl, GlPainter};
+use crate::gl::{self, Gl, GlPainter};
 
 /// Whether the painters add egui's noise to colours as they cut them to
 /// eight bits. They do not: the noise is by place on screen, so the pixels
@@ -69,6 +70,53 @@ impl Built {
     fn where_gl_fails(self) -> Choice {
         if self.wgpu { Choice::Wgpu } else { Choice::Cpu }
     }
+
+    /// What the windows made after one GL was `refused` for ask for, those
+    /// before it having asked for `choice`. The processor needs no device
+    /// that would tell them GL was tried, so where no window can have GL
+    /// they ask for the processor at once. A window that alone was refused
+    /// changes nothing for the others.
+    pub(crate) fn after(self, refused: &GlRefused, choice: Choice) -> Choice {
+        if refused.everywhere && self.where_gl_fails() == Choice::Cpu {
+            Choice::Cpu
+        } else {
+            choice
+        }
+    }
+}
+
+/// GL was asked for, for a window, and could not be had.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(gl_painter), allow(dead_code, reason = "nothing asks for GL"))]
+pub(crate) struct GlRefused {
+    pub(crate) why: String,
+    /// EGL does not start on the display, so no window can have GL.
+    /// Otherwise it was refused for the window it was asked for, whose
+    /// format or surface GL would not take.
+    everywhere: bool,
+}
+
+#[cfg(gl_painter)]
+impl GlRefused {
+    fn everywhere(why: String) -> Self {
+        Self {
+            why,
+            everywhere: true,
+        }
+    }
+
+    fn here(why: String) -> Self {
+        Self {
+            why,
+            everywhere: false,
+        }
+    }
+}
+
+/// The two sides of a window of `size`, for a painter's surface. `None`
+/// while the window has no area (minimized on some platforms).
+pub(crate) fn sides(size: PhysicalSize<u32>) -> Option<(NonZeroU32, NonZeroU32)> {
+    Some((NonZeroU32::new(size.width)?, NonZeroU32::new(size.height)?))
 }
 
 impl Chosen {
@@ -809,9 +857,10 @@ fn create_new(display: OwnedDisplayHandle) -> WgpuSetupCreateNew {
 }
 
 /// Gives `painter` the window `window`, making the painter (and with the
-/// first, the device) if there is none yet. `Ok(Some(why))`: GL was asked
-/// for and could not be had, and what draws instead is
-/// [`Built::where_gl_fails`]'s.
+/// first, the device) if there is none yet. `Ok(Some(refused))`: GL was
+/// asked for and could not be had, what draws this window instead is
+/// [`Built::where_gl_fails`]'s, and what the next ones ask for is
+/// [`Built::after`]'s.
 pub(crate) fn attach(
     painter: &mut Option<Painter>,
     ctx: &egui::Context,
@@ -819,24 +868,28 @@ pub(crate) fn attach(
     display: OwnedDisplayHandle,
     window: &Arc<Window>,
     choice: Choice,
-) -> Result<Option<String>, PainterError> {
+) -> Result<Option<GlRefused>, PainterError> {
     if let Some(painter) = painter {
         return painter.set_window(window).map(|()| None);
     }
     #[cfg_attr(not(gl_painter), allow(unused_mut))]
-    let mut why = None;
+    let mut refused = None;
     #[cfg(gl_painter)]
     {
         let gl = match gpu {
             _ if choice == Choice::Cpu => None,
             Some(Gpu::Gl(gl)) => Some(Ok(std::rc::Rc::clone(gl))),
-            None if choice == Choice::Gl => Some(Gl::new(&display, window)),
+            None if choice == Choice::Gl => Some(
+                gl::Display::start(&display)
+                    .map_err(GlRefused::everywhere)
+                    .and_then(|display| Gl::with_display(display, window).map_err(GlRefused::here)),
+            ),
             _ => None,
         };
         if let Some(gl) = gl {
             let made = gl.and_then(|gl| {
-                let mut painter = GlPainter::new(gl)?;
-                painter.set_window(window)?;
+                let mut painter = GlPainter::new(gl).map_err(GlRefused::here)?;
+                painter.set_window(window).map_err(GlRefused::here)?;
                 Ok(painter)
             });
             match made {
@@ -848,10 +901,9 @@ pub(crate) fn attach(
                     *painter = Some(made);
                     return Ok(None);
                 }
-                // Only the first window picks; a later one that cannot
-                // have GL is drawn by wgpu on its own device, or by the
-                // processor.
-                Err(e) => why = Some(e),
+                // Drawn by wgpu, on a device of its own where the other
+                // windows have GL's, or by the processor.
+                Err(e) => refused = Some(e),
             }
         }
     }
@@ -863,14 +915,14 @@ pub(crate) fn attach(
             *gpu = Gpu::of(&made);
         }
         *painter = Some(made);
-        return Ok(why);
+        return Ok(refused);
     }
     // Only a GPU's painter is made for a context, on a shared device.
     let _ = (ctx, gpu, choice);
     let mut made = Painter::Cpu(Box::new(CpuPainter::new(display)));
     made.set_window(window)?;
     *painter = Some(made);
-    Ok(why)
+    Ok(refused)
 }
 
 #[cfg(wgpu_painter)]
@@ -992,7 +1044,7 @@ impl Surface {
         painter: &mut Painter,
     ) -> Option<([f64; 2], bool)> {
         let px = self.window.inner_size();
-        let (w, h) = (NonZeroU32::new(px.width)?, NonZeroU32::new(px.height)?);
+        let (w, h) = sides(px)?;
         let resized = self.px != Some([px.width, px.height]);
         if resized {
             self.px = Some([px.width, px.height]);
@@ -1198,6 +1250,34 @@ mod tests {
     fn where_gl_cannot_be_had_the_processor_draws_a_program_without_wgpu() {
         assert_eq!(BOTH.where_gl_fails(), Choice::Wgpu);
         assert_eq!(GL.where_gl_fails(), Choice::Cpu);
+    }
+
+    /// Each window that asked for GL and was refused it, in turn: what the
+    /// next one asks for.
+    #[test]
+    fn a_window_refused_gl_leaves_the_others_theirs() {
+        let refused = |everywhere| GlRefused {
+            why: "EGL has no config for the window".into(),
+            everywhere,
+        };
+        assert_eq!(GL.after(&refused(false), Choice::Gl), Choice::Gl);
+        // EGL that does not start is not started again for every window.
+        assert_eq!(GL.after(&refused(true), Choice::Gl), Choice::Cpu);
+        // With wgpu the first window's device tells the next ones.
+        for everywhere in [false, true] {
+            assert_eq!(BOTH.after(&refused(everywhere), Choice::Gl), Choice::Gl);
+        }
+    }
+
+    #[test]
+    fn a_window_without_an_area_has_no_surface_to_draw_on() {
+        let side = |s| NonZeroU32::new(s).unwrap();
+        assert_eq!(
+            sides(PhysicalSize::new(640, 480)),
+            Some((side(640), side(480)))
+        );
+        assert_eq!(sides(PhysicalSize::new(0, 480)), None);
+        assert_eq!(sides(PhysicalSize::new(640, 0)), None);
     }
 
     #[test]
