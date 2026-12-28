@@ -2421,7 +2421,8 @@ impl ViewDelegates {
     /// Whether any row has a complete delegate.
     pub fn has_any(&self) -> bool {
         let live = &self.shared.state.borrow().live;
-        live.iter().any(|h| h.index.is_some() && h.object.is_some())
+        live.iter()
+            .any(|h| h.index().is_some() && h.object.is_some())
     }
 
     /// The rows whose delegate is being made.
@@ -2698,7 +2699,7 @@ impl ViewDelegates {
         let st = self.shared.state.borrow();
         let held = st.live.iter().find(|h| h.object == Some(object));
         let shown = |h: &Held| {
-            let row = h.index?;
+            let row = h.index()?;
             st.model.as_ref()?.row_object(row)
         };
         held.is_some_and(|h| st.can_pool(engine, h) && shown(h).is_none())
