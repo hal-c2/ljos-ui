@@ -101,16 +101,23 @@ impl Sources<'_> {
             }
         }
         found.sort();
-        for (_, file) in found.iter().rev() {
-            if needed_by(file)?.iter().any(|lib| lib == runtime)
-                && set_id(file, MODULE).is_ok_and(|its| its == id)
-            {
-                return Ok(file.clone());
-            }
-        }
         let mut seen = String::new();
-        for (_, file) in &found {
+        for (_, file) in found.iter().rev() {
             let _ = write!(seen, "\n  {}", file.display());
+            match needed_by(file) {
+                Ok(needs) => {
+                    if needs.iter().any(|lib| lib == runtime)
+                        && set_id(file, MODULE).is_ok_and(|its| its == id)
+                    {
+                        return Ok(file.clone());
+                    }
+                }
+                // One a stopped build left half written: the one this
+                // build made may be beside it.
+                Err(why) => {
+                    let _ = write!(seen, " ({why:#})");
+                }
+            }
         }
         bail!(
             "cargo left no lib{}<hash>.so for {} in {} that needs {runtime} and was built for its set ({id}); found:{}",
@@ -393,8 +400,33 @@ mod tests {
             assert_eq!(read["modules"].as_array().unwrap().len(), parts.len());
             if !parts.is_empty() {
                 assert_eq!(read["modules"][0]["uris"][0], "Qt.labs.lottieqt");
+                assert_eq!(read["modules"][0]["uris"][1], "Ljos.Lottie");
                 assert_eq!(read["modules"][1]["provides"][0], "compiler");
             }
+        }
+    }
+
+    #[test]
+    fn a_library_nothing_can_read_does_not_end_the_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = ["libljos_lottie_module-1.so", "libljos_lottie_module-2.so"];
+        for file in files {
+            std::fs::write(dir.path().join(file), "half a library").unwrap();
+        }
+        let modules = plan::modules(&["lottie".to_owned()]);
+        let sources = Sources {
+            built: dir.path(),
+            program: "app",
+            deps: dir.path().to_owned(),
+            std: dir.path().to_owned(),
+            modules: &modules,
+        };
+        let refused = sources
+            .module(modules[0], "libljos_dylib.so", "ab")
+            .unwrap_err()
+            .to_string();
+        for file in files {
+            assert!(refused.contains(&format!("{file} (")), "{refused}");
         }
     }
 

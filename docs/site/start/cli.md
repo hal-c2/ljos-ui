@@ -49,13 +49,13 @@ ljos run --watch --mcp=inspect,input,mutate Main.ljos -- -style Basic
 
 ## `ljos bundle`
 
-Builds a directory of `.ljos` and `.qml` files into one program that needs neither `ljos` nor the files. The program carries the QML compiled, no parser, only the parts of the toolkit its QML reaches, and no JavaScript engine when every file it carries is lowered.
+Builds a directory of `.ljos` and `.qml` files into one program that needs neither `ljos` nor the files. The program carries the QML compiled, only the parts of the toolkit its QML reaches, no parser, and no JavaScript engine when every file it carries is lowered. One that can be changed while it runs (`--with user-qml`, `--inspector`) has the parser and the engine, and `--js` and `--dylib` keep the engine.
 
 ```sh
 ljos bundle [OPTIONS] [DIR]
 ```
 
-It needs Rust (from [rustup](https://rustup.rs)) and no checkout of Ljós: the program is built with the Ljós that `ljos` itself was built from, which cargo fetches where it is not there yet. The first build compiles the toolkit; later ones compile what changed. The program goes to `target/bundle/<the directory's name>`, and what it is built from stays in `target/ljos/` (or where your cargo settings say), in a directory for each revision of Ljós, so the first build after an update of `ljos` compiles the toolkit again.
+It needs Rust (from [rustup](https://rustup.rs)) and no checkout of Ljós: the program is built with the Ljós that `ljos` itself was built from, which cargo fetches where it is not there yet. The first build compiles the toolkit; later ones compile what changed. The program goes to `target/bundle/<the directory's name>` (with `--dylib`, to `bin/` of a directory of its own, `target/bundle/sets/<the directory's name>`), and what it is built from stays in `target/ljos/` (or where your cargo settings say), in a directory for each revision of Ljós, so the first build after an update of `ljos` compiles the toolkit again.
 
 It says which modules and dependencies the program reaches, and which place needs the JavaScript engine, if any does. A part that an address or a type name computed while the program runs needs cannot be seen: name it with `--keep` or `--with`.
 
@@ -71,7 +71,7 @@ It says which modules and dependencies the program reaches, and which place need
 - `--no-x11`: Leave out X11 (Linux): the windows open on Wayland alone, and on a desktop with X11 alone the program says why it does not start.
 - `--no-title-bar`: Leave out the title bar the program draws itself where the Wayland compositor draws none, as GNOME's does not (Linux). A window has a plain frame there, which moves, resizes and closes it and shows no title.
 - `--shake <types|modules|none>`: How much of the toolkit is kept: the parts that register the types reached (the default), every type of each module reached, or everything.
-- `--target <TRIPLE>`: Build for another machine, such as `aarch64-unknown-linux-gnu`. Needs Rust's standard library for it, a linker (`zig` on `PATH` will do) and, on Linux, a sysroot with fontconfig (`PKG_CONFIG_SYSROOT_DIR`). Without it the program is for the machine cargo builds for: `CARGO_BUILD_TARGET`, or `build.target` in its settings, or this one.
+- `--target <TRIPLE>`: Build for another machine, such as `aarch64-unknown-linux-gnu`. Needs Rust's standard library for it, a linker (the one cargo's settings name for it, or `zig` on `PATH`) and, on Linux, a sysroot with fontconfig (`PKG_CONFIG_SYSROOT_DIR`). Without it the program is for the machine cargo builds for: `CARGO_BUILD_TARGET`, or `build.target` in its settings, or this one.
 - `--dylib`: Lay out a program and the shared runtime it loads, so that several programs share one toolkit. Linux only.
 - `--profile <NAME>`: Cargo's profile (default: `small`, for size; `release` builds quicker and larger).
 - `--update-for <PROGRAM>`: Make an update of the directory's QML for an installed program instead of a program. Exits with `2` when the program would refuse it. See [Production bundles](./hot-reload.md#production-bundles).

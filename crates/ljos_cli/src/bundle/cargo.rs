@@ -114,11 +114,17 @@ pub struct Built {
 }
 
 impl Rust<'_> {
-    fn placed(&self, mut command: Command) -> Command {
-        command.current_dir(match self.tree {
+    /// Where cargo and rustc run, whose settings are then the ones that
+    /// count.
+    pub fn dir(&self) -> &Path {
+        match self.tree {
             Some(tree) if !tree.cached => &tree.root,
             _ => self.app,
-        });
+        }
+    }
+
+    fn placed(&self, mut command: Command) -> Command {
+        command.current_dir(self.dir());
         self.settings.apply(&mut command);
         command
     }

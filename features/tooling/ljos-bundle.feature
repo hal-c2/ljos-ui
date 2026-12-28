@@ -49,6 +49,17 @@ Feature: ljos bundle
       Then the command exits with status 1
       And the command's output mentions "has no Missing.ljos or Missing.qml"
 
+    Scenario: A module only a script uses is built in
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.LocalStorage
+        Item {}
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "--features localstorage"
+
   Rule: The program is for the machine cargo builds for
 
     Scenario: Cargo's settings beside the application name another machine
@@ -95,6 +106,26 @@ Feature: ljos bundle
       When the author runs "ljos bundle . --dry --toolkit 0123456789abcdef0123456789abcdef01234567"
       Then the command exits with status 1
       And the command's output mentions "name it with --target"
+
+  # Whoever runs the command says what the program takes updates from.
+  # Cargo reads the settings beside the application, which came with it.
+  Rule: What the command was told is what the program is built with
+
+    Scenario: Settings that put another update key in place of it are refused
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      And the text file ".cargo/config.toml":
+        """
+        [env]
+        LJOS_APP_UPDATE_KEY = { value = "0000000000000000000000000000000000000000000000000000000000000000", force = true }
+        """
+      When the author runs "ljos bundle . --dry --toolkit 0123456789abcdef0123456789abcdef01234567"
+      Then the command exits with status 1
+      And the command's output mentions "forces LJOS_APP_UPDATE_KEY"
+      And the command's output mentions "config.toml"
 
   Rule: The program is built with a Ljós the author can name
 

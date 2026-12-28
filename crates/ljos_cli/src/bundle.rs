@@ -8,8 +8,8 @@
 //! [`toolkit`]); what the QML reaches, asked of `ljos check --reaches` in
 //! this process ([`reach`]); the features and cargo's words for it
 //! ([`plan`]), and what draws the program ([`painters`]); then cargo
-//! ([`cargo`], and [`machine`] for another machine, which cargo's own
-//! settings may name, [`configured`]), and what it built copied, weighed
+//! ([`cargo`], and [`machine`] for another machine; what cargo's own
+//! settings say of it, [`configured`]), and what it built copied, weighed
 //! ([`report`]) or laid out as a set ([`set`]).
 
 use std::ffi::OsString;
@@ -286,7 +286,9 @@ impl Bundle {
             .file_name()
             .map_or_else(|| "app".into(), |name| name.to_string_lossy().into_owned());
         let work = match std::env::var_os("LJOS_BUNDLE_DIR").filter(|dir| !dir.is_empty()) {
-            Some(dir) => PathBuf::from(dir),
+            // Whole, as cargo and the linker read it from elsewhere.
+            Some(dir) => std::path::absolute(&dir)
+                .with_context(|| format!("cannot tell where {} is", dir.display()))?,
             None => app.join("target").join("bundle"),
         };
         if let Some(program) = &self.update_for {
@@ -314,6 +316,7 @@ impl Bundle {
         }
         let toolkit = Toolkit::find(self.toolkit.as_deref())?;
         let cargo_runs_in = toolkit.built_in(&app);
+        configured::refuse_forced(cargo_runs_in)?;
         if self.target.as_deref() == Some(configured::HOST) {
             self.target = Some(configured::host(cargo_runs_in)?);
         }
@@ -712,6 +715,14 @@ fn files_key(app: &Path) -> anyhow::Result<String> {
     let mut files = Vec::new();
     ljos_compiler::files_below(app, |_| true, &mut files)
         .with_context(|| format!("cannot read the files under {}", app.display()))?;
+    // A build may keep a file of a directory that is not looked in
+    // (`.assets/data.csv`), and the program then carries it.
+    let kept = ljos_compiler::root_files(&[app]).map_err(|(path, why)| {
+        anyhow::Error::new(why).context(format!("cannot read {}", path.display()))
+    })?;
+    files.extend(kept.into_iter().flat_map(|root| root.kept));
+    files.sort();
+    files.dedup();
     let mut hasher = DefaultHasher::new();
     for file in &files {
         file.strip_prefix(app).unwrap_or(file).hash(&mut hasher);
@@ -825,9 +836,12 @@ impl<'a> Program<'a> {
         let rust = self.rust(tree);
         let target = self.named_target(&rust)?;
         let (words, with_js) = self.words(target.as_deref());
+        // Cargo's settings, and in a checkout its workspace, are those of
+        // the directory it runs in.
+        outln!("cd {}", quote(&rust.dir().to_string_lossy()));
         outln!(
             "{line}cargo {} --message-format=json-render-diagnostics",
-            rust.words(&words).join(" ")
+            plan::line(&rust.words(&words))
         );
         let out = self.out.display();
         if self.asked.dylib {
@@ -857,7 +871,7 @@ impl<'a> Program<'a> {
         if self.weighs_js() {
             outln!(
                 "would also build it with the JS engine (cargo {}) and report that into {out}.with-js.size.json, to say what leaving the engine out saves",
-                rust.words(&with_js).join(" ")
+                plan::line(&rust.words(&with_js))
             );
         }
         Ok(())

@@ -42,7 +42,8 @@ impl Weigher<'_> {
             .arg(stripped)
             .arg("--json")
             .arg(json)
-            .args(["--name", name])
+            // One word, as an application's name may begin with a dash.
+            .arg(format!("--name={name}"))
             .args(["--profile", self.profile])
             .args(["--target", self.triple]);
         if self.cross {
@@ -60,7 +61,7 @@ impl Weigher<'_> {
             .args(reports)
             .arg("--json")
             .arg(json)
-            .args(["--name", name]);
+            .arg(format!("--name={name}"));
         run(&mut script).context("the set's total failed")
     }
 }

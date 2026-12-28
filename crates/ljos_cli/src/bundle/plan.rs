@@ -22,6 +22,7 @@ pub struct Module {
     pub krate: &'static str,
     /// Its file in the set's `lib/ljos/`.
     pub file: &'static str,
+    /// Every name a file may import it by.
     pub uris: &'static [&'static str],
     pub provides: &'static [&'static str],
 }
@@ -31,7 +32,7 @@ const MODULES: &[Module] = &[
         part: "lottie",
         krate: "ljos_lottie_module",
         file: "libljos_lottie.so",
-        uris: &["Qt.labs.lottieqt"],
+        uris: &["Qt.labs.lottieqt", "Ljos.Lottie"],
         provides: &[],
     },
     Module {
@@ -48,15 +49,15 @@ const MODULES: &[Module] = &[
 /// too: a program that reaches it builds the crate in.
 fn feature_of(module: &str) -> Option<&'static str> {
     Some(match module {
-        "QtQuick3D" => "quick3d",
-        _ if module.starts_with("QtQuick3D.") => "quick3d",
+        "QtQuick3D" | "Ljos.Scene3D" => "quick3d",
+        _ if module.starts_with("QtQuick3D.") || module.starts_with("Ljos.Scene3D.") => "quick3d",
         "Qt.labs.folderlistmodel" => "folderlistmodel",
-        "QtQuick.LocalStorage" => "localstorage",
+        "QtQuick.LocalStorage" | "Ljos.LocalStorage" => "localstorage",
         "QtQml.XmlListModel" => "xml",
         "Ljos.Models" => "jsonmodel",
-        "Qt.labs.lottieqt" => "lottie",
-        "QtQuick.Timeline" => "timeline",
-        "QtPositioning" => "positioning",
+        "Qt.labs.lottieqt" | "Ljos.Lottie" => "lottie",
+        "QtQuick.Timeline" | "Ljos.Timeline" => "timeline",
+        "QtPositioning" | "Ljos.Positioning" => "positioning",
         _ => return None,
     })
 }
@@ -136,8 +137,14 @@ pub fn strip_variable(profile: &str) -> String {
     )
 }
 
+/// `words` as a shell reads them back.
+pub fn line(words: &[String]) -> String {
+    let words: Vec<String> = words.iter().map(|word| quote(word)).collect();
+    words.join(" ")
+}
+
 /// `text` as a shell reads it back, for a line that is to be read and
-/// copied.
+/// copied. A comma is only the shell's between braces, which are quoted.
 pub fn quote(text: &str) -> String {
     if text.is_empty() {
         return "''".to_owned();
@@ -160,7 +167,7 @@ pub fn quote(text: &str) -> String {
     }
     let mut quoted = String::new();
     for (at, c) in text.char_indices() {
-        if " !\"$&'()*,;<>?[\\]^`{|}".contains(c) || at == 0 && "#~".contains(c) {
+        if " !\"$&'()*;<>?[\\]^`{|}".contains(c) || at == 0 && "#~".contains(c) {
             quoted.push('\\');
         }
         quoted.push(c);
@@ -189,6 +196,24 @@ mod tests {
             features(&[], &Report::read("reaches\nneeds nothing\n")),
             [""; 0]
         );
+    }
+
+    /// A module only a script uses is reached by its import alone, under
+    /// the name the file gives it.
+    #[test]
+    fn a_module_is_built_in_by_either_of_its_names() {
+        for (module, feature) in [
+            ("Ljos.Scene3D", "quick3d"),
+            ("Ljos.Scene3D.Helpers", "quick3d"),
+            ("Ljos.LocalStorage", "localstorage"),
+            ("Ljos.Models", "jsonmodel"),
+            ("Ljos.Lottie", "lottie"),
+            ("Ljos.Timeline", "timeline"),
+            ("Ljos.Positioning", "positioning"),
+        ] {
+            let report = Report::read(&format!("reaches {module}\nneeds nothing\n"));
+            assert_eq!(features(&[], &report), [feature], "{module}");
+        }
     }
 
     #[test]
@@ -230,8 +255,13 @@ mod tests {
             ("it's", "it\\'s"),
             ("~a#b", "\\~a#b"),
             ("Ljós", "Ljós"),
+            ("xml,woff", "xml,woff"),
         ] {
             assert_eq!(quote(text), quoted);
         }
+        assert_eq!(
+            line(&owned(&["build", "--manifest-path", "/my home/Cargo.toml"])),
+            "build --manifest-path /my\\ home/Cargo.toml"
+        );
     }
 }

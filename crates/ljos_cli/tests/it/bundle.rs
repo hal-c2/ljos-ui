@@ -19,7 +19,7 @@ esac
 {
   echo "cargo $*"
   echo "in $(pwd -P)"
-  env | grep -aE '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|LJOS_APP_)' | sort
+  env | grep -aE '^((HOST_|TARGET_)?PKG_CONFIG|RUSTFLAGS=|CARGO_BUILD_BUILD_DIR=|CARGO_TARGET_|LJOS_APP_)' | sort
 } >>"$BENCH/notes"
 target="${CARGO_BUILD_TARGET:-$SETTINGS_TARGET}" into='' was=''
 for word in "$@"; do
@@ -27,6 +27,8 @@ for word in "$@"; do
   [ "$was" != --target-dir ] || into="$word"
   was="$word"
 done
+# The line a dry run prints leaves the place to cargo.
+[ -n "$into" ] || exit 0
 made="$into/${target:+$target/}small"
 mkdir -p "$made"
 printf built >"$made/packed-app"
@@ -35,9 +37,8 @@ echo '{"reason":"compiler-artifact","target":{"name":"packed-app"},"executable":
 
 const RUSTC: &str = "#!/bin/sh\n\
     [ \"$1\" != -vV ] || echo 'host: x86_64-unknown-linux-gnu'\n\
-    [ \"$1\" != --version ] || echo 'rustc 1.0.0'\n";
-
-const RUSTUP: &str = "#!/bin/sh\necho x86_64-unknown-linux-gnu\necho aarch64-unknown-linux-gnu\n";
+    [ \"$1\" != --version ] || echo 'rustc 1.0.0'\n\
+    [ \"$2\" != target-libdir ] || echo \"$BENCH/std/$4\"\n";
 
 /// Stands for `scripts/size_report.py`, which strips the program.
 const PYTHON: &str = r#"#!/bin/sh
@@ -61,7 +62,6 @@ impl Bench {
         for (tool, script) in [
             ("cargo", CARGO),
             ("rustc", RUSTC),
-            ("rustup", RUSTUP),
             ("python3", PYTHON),
             ("board-cc", "#!/bin/sh\n"),
         ] {
@@ -69,6 +69,9 @@ impl Bench {
         }
         bench.write("toolkit/examples/packed-app/Cargo.toml", "");
         bench.write("sysroot/pc/fontconfig.pc", "");
+        for triple in [HOST, BOARD] {
+            bench.write(&format!("std/{triple}/libstd.rlib"), "");
+        }
         bench.write("app/Main.ljos", "import Ljos.Ui\n\nItem {}\n");
         bench
     }
@@ -222,6 +225,39 @@ fn the_applications_directory_is_named_as_it_is() {
     );
 }
 
+/// Cargo runs elsewhere, and would read a relative path from there.
+#[test]
+fn where_the_work_goes_may_be_named_from_here() {
+    let bench = Bench::new();
+    passed(&bench.bundle(&[], &[("LJOS_BUNDLE_DIR", "out")]));
+    let program = bench.at("app/out/app");
+    assert_eq!(std::fs::read_to_string(program).unwrap(), "built");
+}
+
+/// A CMakeLists names files to keep, and a program built from it carries
+/// them: also one of a directory that is not looked in.
+#[test]
+fn a_program_is_built_again_when_a_file_it_was_told_to_keep_changes() {
+    let bench = Bench::new();
+    bench.write(
+        "app/CMakeLists.txt",
+        "qt_add_executable(app main.cpp)\n\
+         qt_add_resources(app data PREFIX /data FILES .assets/data.csv)\n",
+    );
+    let key = |data: &str| {
+        bench.write("app/.assets/data.csv", data);
+        passed(&bench.bundle(&[], &[]));
+        let notes = bench.notes();
+        let line = notes
+            .lines()
+            .find(|line| line.starts_with("LJOS_APP_FILES="));
+        line.unwrap_or_else(|| panic!("no key: {notes}")).to_owned()
+    };
+    let one = key("1");
+    assert_ne!(one, key("2"));
+    assert_eq!(one, key("1"));
+}
+
 /// A tree cargo keeps is shared by everything that names its revision:
 /// nothing is built in it, and its lock file is not written.
 #[test]
@@ -283,6 +319,52 @@ fn a_boards_libraries_are_given_under_the_boards_name() {
     }
 }
 
+/// zig links where nobody named a linker, and not for this machine, whose
+/// libraries it does not find.
+#[test]
+fn a_linker_the_author_named_is_the_one_that_links() {
+    let bench = Bench::new();
+    bench.tool("zig", "#!/bin/sh\n");
+    let sysroot = bench.at("sysroot");
+    let variables = [
+        ("PKG_CONFIG_SYSROOT_DIR", sysroot.to_str().unwrap()),
+        ("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER", ""),
+        ("CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER", ""),
+    ];
+    let linker = |triple: &str| {
+        passed(&bench.bundle(&["--target", triple], &variables));
+        let name = triple.replace('-', "_").to_uppercase();
+        let notes = bench.notes();
+        let set = notes
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("CARGO_TARGET_{name}_LINKER=")));
+        set.unwrap_or_default().to_owned()
+    };
+    assert_eq!(linker(HOST), "");
+    let zig = bench.at(&format!("app/target/bundle/.zig/{BOARD}/cc"));
+    assert_eq!(linker(BOARD), zig.to_str().unwrap());
+    // What cargo takes from its settings nobody sets over them.
+    bench.write(
+        "toolkit/.cargo/config.toml",
+        &format!("[target.{BOARD}]\nlinker = \"board-cc\"\n"),
+    );
+    assert_eq!(linker(BOARD), "");
+}
+
+#[test]
+fn a_machine_rust_has_no_library_for_is_said_before_any_build() {
+    let bench = Bench::new();
+    std::fs::remove_dir_all(bench.at("std").join(BOARD)).unwrap();
+    let refused = bench.bundle(&["--target", BOARD], &[]);
+    let said = said(&refused);
+    assert_eq!(refused.status.code(), Some(1), "{said}");
+    assert!(
+        said.contains(&format!("rustup target add {BOARD}")),
+        "{said}"
+    );
+    assert_eq!(bench.notes(), "");
+}
+
 /// However cargo was told of the machine: a budget of one machine's
 /// program is not held to another's, and another's tools read its files.
 #[test]
@@ -335,6 +417,17 @@ fn a_report_of_a_program_without_the_js_engine_weighs_it_with_it_too() {
     assert!(said.contains("leaving it out saves 0 bytes"), "{said}");
 }
 
+/// The report's own flags begin as such a name does.
+#[test]
+fn a_report_takes_a_name_that_begins_with_dashes() {
+    let bench = Bench::new();
+    std::fs::rename(bench.at("app"), bench.at("--app")).unwrap();
+    std::os::unix::fs::symlink(bench.at("--app"), bench.at("app")).unwrap();
+    passed(&bench.bundle(&["--report", "--js"], &[]));
+    let notes = bench.notes();
+    assert!(notes.contains(" --name=--app "), "{notes}");
+}
+
 /// `--target` sets `CARGO_BUILD_TARGET` aside, and a set names its machine.
 #[test]
 fn a_set_is_built_for_the_machine_cargo_build_target_names() {
@@ -365,6 +458,33 @@ fn a_shell_reads_back_the_flags_a_dry_run_prints() {
         String::from_utf8(read.stdout).unwrap(),
         format!("{flags} -C prefer-dynamic")
     );
+}
+
+/// A checkout is a workspace, and cargo finds it from where it runs.
+#[test]
+fn what_a_dry_run_prints_builds_from_anywhere() {
+    let bench = Bench::new();
+    std::fs::rename(bench.at("toolkit"), bench.at("tool kit")).unwrap();
+    std::os::unix::fs::symlink(bench.at("tool kit"), bench.at("toolkit")).unwrap();
+    let said = passed(&bench.bundle(&["--dry"], &[]));
+    let lines: Vec<_> = said
+        .lines()
+        .skip_while(|line| !line.starts_with("cd "))
+        .take(2)
+        .collect();
+    let path = std::env::var("PATH").unwrap_or_default();
+    let ran = Command::new("sh")
+        .args(["-ec", &lines.join("\n")])
+        .current_dir(bench.root())
+        .env("PATH", format!("{}:{path}", bench.at("bin").display()))
+        .env("BENCH", bench.root())
+        .output()
+        .unwrap();
+    passed(&ran);
+    let notes = bench.notes();
+    let place = format!("in {}", bench.at("tool kit").display());
+    assert!(notes.lines().any(|line| line == place), "{notes}\n{said}");
+    assert!(notes.contains("\nLJOS_APP_ROOT=Main"), "{notes}\n{said}");
 }
 
 /// Those of the directory cargo runs in: a developer's checkout, or the
@@ -457,7 +577,8 @@ fn a_toolkit_is_fetched_by_its_revision_and_kept() {
             "examples/packed-app/Cargo.toml",
             "[package]\nname = \"ljos_example_packed_app\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
              [[bin]]\nname = \"packed-app\"\npath = \"src/main.rs\"\n\
-             [features]\ndefault = [\"js\", \"gl\"]\njs = []\ngl = []\n",
+             [features]\ndefault = [\"js\", \"gl\", \"x11\", \"title-bar\"]\n\
+             js = []\ngl = []\nx11 = []\ntitle-bar = []\n",
         ),
         (
             "examples/packed-app/src/main.rs",

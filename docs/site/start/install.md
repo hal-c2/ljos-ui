@@ -25,6 +25,12 @@ No release is published yet, so cargo builds `ljos` from the repository:
 cargo install --locked --git https://github.com/hal-c2/ljos-ui ljos_cli
 ```
 
+On Linux the build also needs a C compiler, `pkg-config` and the development files of fontconfig and ALSA. `ljos bundle` needs them too (ALSA's only for an application that plays sound). On Debian and Ubuntu:
+
+```sh
+sudo apt install build-essential pkg-config libfontconfig1-dev libasound2-dev
+```
+
 It is all you need to write, run, check, test and build an application. The rest of this page is for working on Ljós itself, or in Rust.
 
 ## Set up the toolchain from the repository

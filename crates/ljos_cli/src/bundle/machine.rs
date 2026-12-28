@@ -2,11 +2,11 @@
 //! libraries, and Rust's standard library for it.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
 
 use anyhow::bail;
 
-use super::cargo::{Rust, Settings};
+use super::cargo::{self, Rust, Settings};
+use super::configured::{self, Linker};
 
 /// `triple` as a part of a variable's name.
 fn suffix(triple: &str) -> String {
@@ -40,22 +40,29 @@ pub fn name_pkg_config(settings: &mut Settings, triple: &str) {
 /// What `--target` sets up, where the author has not.
 pub fn prepare(rust: &mut Rust<'_>, triple: &str, host: &str, work: &Path) -> anyhow::Result<()> {
     need_standard_library(rust, triple)?;
+    // This machine's own linker is the one that finds its libraries.
+    if triple == host {
+        return Ok(());
+    }
     let suffix = suffix(triple);
     let linker = format!("CARGO_TARGET_{}_LINKER", suffix.to_uppercase());
-    if cfg!(unix)
-        && rust.settings.get(&linker).is_none()
-        && crate::android::on_path("zig").is_some()
-    {
+    let named = if rust.settings.get(&linker).is_some() {
+        Linker::Named
+    } else {
+        configured::linker(rust.dir(), triple)?
+    };
+    if cfg!(unix) && named != Linker::Named && crate::android::on_path("zig").is_some() {
         let wrap = work.join(".zig").join(triple);
         write_zig(&wrap, triple)?;
         rust.settings.set(linker.as_str(), wrap.join("cc"));
         rust.settings.set(format!("CC_{suffix}"), wrap.join("cc"));
         rust.settings.set(format!("AR_{suffix}"), wrap.join("ar"));
+    } else if named == Linker::Unnamed {
+        bail!(
+            "no linker for {triple}: put zig on PATH, or set {linker} (or target.{triple}.linker in cargo's settings)"
+        );
     }
-    if rust.settings.get(&linker).is_none() {
-        bail!("no linker for {triple}: put zig on PATH, or set {linker}");
-    }
-    if triple.contains("-linux-") && triple != host {
+    if triple.contains("-linux-") {
         let sysroot = rust
             .settings
             .get(&format!("PKG_CONFIG_SYSROOT_DIR_{suffix}"));
@@ -70,20 +77,15 @@ pub fn prepare(rust: &mut Rust<'_>, triple: &str, host: &str, work: &Path) -> an
     Ok(())
 }
 
-/// Said before anything is compiled. A Rust that rustup did not install
-/// has no list to ask, and says so itself if it lacks one.
+/// Said before anything is compiled, and asked of the compiler that will
+/// be used: rustup knows only the ones it installed. rustc names the
+/// directory for every machine it can build for, and it is there only
+/// with the library in it.
 fn need_standard_library(rust: &Rust<'_>, triple: &str) -> anyhow::Result<()> {
-    let mut rustup = Command::new("rustup");
-    rustup
-        .current_dir(rust.rustc().get_current_dir().unwrap_or(rust.app))
-        .args(["target", "list", "--installed"])
-        .stdin(Stdio::null())
-        .stderr(Stdio::null());
-    let Ok(output) = rustup.output() else {
-        return Ok(());
-    };
-    let installed = String::from_utf8_lossy(&output.stdout);
-    if output.status.success() && !installed.lines().any(|line| line == triple) {
+    let mut rustc = rust.rustc();
+    rustc.args(["--print", "target-libdir", "--target", triple]);
+    let dir = cargo::read(&mut rustc)?;
+    if !Path::new(dir.trim()).is_dir() {
         bail!("Rust has no {triple} target here: run rustup target add {triple}");
     }
     Ok(())

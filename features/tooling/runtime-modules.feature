@@ -61,6 +61,17 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the log says "module \"Qt.labs.lottieqt\" loaded from lib/ljos/libljos_lottie.so"
       And the program's loaded modules are "Qt.labs.lottieqt"
 
+    Scenario: The library answers to both of the module's names
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import Ljos.Lottie
+        Item { LottieAnimation { source: "spin.json" } }
+        """
+      When the program loads "Main.qml"
+      Then the log says "module \"Qt.labs.lottieqt\" loaded from lib/ljos/libljos_lottie.so"
+
     Scenario: A program that never imports a module never loads it
       Given a program built with "--dylib"
       And the file "Main.qml":
