@@ -5,7 +5,7 @@
 # A program's size tier is Ljós's own: Qt has nothing to compare it with. The sizes themselves are
 # measured by `mise run bench:size`, never by a scenario.
 
-@ljos-only @headless @backlog
+@ljos-only @headless
 Feature: One app, built for a microcontroller, a window or everything
   An application's files stay the same whatever it is built for. Its
   author picks one of five tiers by name: `device` (no operating
@@ -118,6 +118,7 @@ Feature: One app, built for a microcontroller, a window or everything
       When the author runs "ljos check --tier app ."
       Then the command exits with status 0
 
+  @backlog
   Rule: An author starts and builds an app with ljos alone
 
     Scenario: A new application checks as it is written
@@ -158,6 +159,7 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output does not mention "cargo"
 
+  @backlog
   Rule: A report says what each part costs and what brought it in
 
     Scenario: A part of the program is named with the line that needs it
@@ -196,6 +198,7 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output mentions "accessibility"
 
+  @backlog
   Rule: The toolkit's own controls run without the script engine
 
     Scenario: A program with a button needs no script engine
@@ -211,6 +214,7 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the command exits with status 0
       And the command's output mentions "runs without the JS engine"
 
+  @backlog
   Rule: A full program loads each heavy part when a file imports it
 
     Scenario Outline: A file that imports a part loads its module and no other

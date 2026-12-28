@@ -1,8 +1,9 @@
 # 17. Size tiers: one app, from a microcontroller to everything
 
 Design note, 2026-12-26, read at main `5835c7ff9`. The sizes were measured again the same day
-at main `dc3b40ccd` (step G1, #1998). Section 2.2 is built (step G8, #2005).
-Nothing else here is. The steps are issues, in order, in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`, all `@backlog`.
+at main `dc3b40ccd` (step G1, #1998). What is built since says **Done** in section 9 (section 2.2 is step G8, #2005).
+The steps are issues, in order, in #2031. The behaviour it promises is in `features/tooling/size-tiers.feature`; a rule
+that is not built yet is `@backlog`.
 
 The same `.ljos` files run today on a microcontroller with no operating system
 ([16](16-small-devices.md)) and on a desktop ([14](14-tree-shaking.md),
@@ -372,7 +373,8 @@ ljos bundle --tier compact  # the same files, smaller
 ```
 
 - **DECISION: the setting is `tier` under `[package.metadata.ljos]` in the app's `Cargo.toml`,** where
-  the Android settings already are. `--tier` on `ljos check`, `run` and `bundle` overrides it. With
+  the Android settings already are. `--tier` on `ljos check`, `run` and `bundle` overrides it (on `check`
+  today; the others get it with the steps that build for a tier). With
   neither it is `app`. A directory of QML with no `Cargo.toml` is an `app` and still bundles.
 - **DECISION: a tier is a starting point, not a lock.** `--with` and `--without` still add and remove
   parts, and the report says how the program differs from its tier.
@@ -454,7 +456,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G1 | **Done.** Weigh hello and the smartwatch again on main | — | #1998 |
 | G2 | The size report by module, and who keeps it | G1 | #1999 |
 | G3 | **Done.** The small set's type table (`crates/qt_types/src/ljos_device.txt`) | PR #1988 | #2000 |
-| G4 | The `tier` setting, and `ljos check --tier` | G3 | #2001 |
+| G4 | **Done.** The `tier` setting, and `ljos check --tier` | G3 | #2001 |
 | G5 | `ljos bundle`, outside the repository | — | #2002 |
 | G6 | `ljos new` | G5 | #2003 |
 | G7 | What an import costs: `ljos check --costs` | G2, G5 | #2004 |

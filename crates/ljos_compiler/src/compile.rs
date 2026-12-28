@@ -642,6 +642,8 @@ struct Compiler<'t, 'a, 'p, O: TypeOracle> {
     /// lists them under, by the way to each from the file, and where the
     /// first read is.
     listed: Vec<(String, Span)>,
+    /// [`Compiled::reads`].
+    reads: Vec<crate::NameRead>,
 }
 
 impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
@@ -719,6 +721,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             modules: Vec::new(),
             stood_in: Vec::new(),
             listed: Vec::new(),
+            reads: Vec::new(),
         }
     }
 
@@ -3492,6 +3495,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
             file,
             diagnostics: self.diagnostics,
             modules: self.modules,
+            reads: self.reads,
         }
     }
 }

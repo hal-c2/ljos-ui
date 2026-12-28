@@ -24,6 +24,7 @@ mod reload;
 mod singletons;
 mod stand_in_spans;
 mod text;
+mod tier;
 mod tier1;
 mod translation_rules;
 mod translator;

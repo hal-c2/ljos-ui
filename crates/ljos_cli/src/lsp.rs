@@ -7,7 +7,9 @@
 //! offered the rename to `.lts`, with the files that import it, and a
 //! `.qml` file in Ljós's API the rename to `.ljos`, with what names it by
 //! its file name (docs/DIALECT.md §4.23). Saving an
-//! `.lts` module writes the project's `.ljos/` again.
+//! `.lts` module writes the project's `.ljos/` again. What a file uses that
+//! the project's size tier lacks is published too; the tier is the
+//! manifest's (`crate::tier`), read when the project is.
 //!
 //! Between messages the server waits on its input and looks at nothing
 //! (CLAUDE.md rule 6). It handles together the messages that have come
@@ -41,6 +43,7 @@ use std::{
 use ljos_compiler::{
     Project, Severity, check_modules, compile_file, reach,
     rename::{Importer, LjosPlan, LtsPlan, Unreadable, ljos_syntax, plan_ljos_with, plan_lts_with},
+    tier::{Checker, Tier},
 };
 use ljos_front::QtTypeOracle;
 use serde_json::{Value, json};
@@ -125,6 +128,12 @@ struct Server<W> {
     /// they were worked out from: every file is compiled for it, so it is
     /// done once a read, not on every change.
     unreached: Option<(usize, BTreeSet<String>)>,
+    /// The size tier the manifest of the project last read sets, or why it
+    /// cannot be told: the files are then checked as an `app`'s.
+    tier: Result<Tier, String>,
+    /// The last such reason that was said: it is not said again on every
+    /// read of the project.
+    told_tier: Option<String>,
     out: W,
     /// `shutdown` was asked.
     shut: bool,
@@ -151,6 +160,8 @@ impl<W: Write> Server<W> {
             unread: HashSet::new(),
             project: None,
             unreached: None,
+            tier: Ok(Tier::default()),
+            told_tier: None,
             out,
             shut: false,
             loads: 0,
@@ -362,6 +373,7 @@ impl<W: Write> Server<W> {
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
             project.set_only_checked(true);
             self.loads += 1;
+            self.tier = crate::tier::of_project(&self.root).map_err(|e| format!("{e:#}"));
             for (uri, document) in &self.open {
                 if let Some(key) = path_of(uri).and_then(|path| key_below(&self.root, &path)) {
                     overlay(&mut project, &key, &document.text);
@@ -381,11 +393,18 @@ impl<W: Write> Server<W> {
             (Some(key), true) => {
                 let text = self.open[uri].text.clone();
                 self.checks += 1;
-                match self.project() {
-                    Ok(project) => {
-                        let mut found = check(project, &key, &text);
+                match self.project().map(|_| ()) {
+                    Ok(()) => {
                         self.told = false;
-                        if ljos_ir::files::split(&key).is_some() && self.unreached(&key) {
+                        let tier = self.tier()?;
+                        // No part of the program: `ljos check` does not
+                        // look at what its tier lacks either.
+                        let unreached =
+                            ljos_ir::files::split(&key).is_some() && self.unreached(&key);
+                        let tier = if unreached { Tier::default() } else { tier };
+                        let project = self.project.as_ref().expect("the project was just read");
+                        let mut found = check(project, &key, &text, tier);
+                        if unreached {
                             found.push(unreached_hint());
                         }
                         found
@@ -412,6 +431,25 @@ impl<W: Write> Server<W> {
             "textDocument/publishDiagnostics",
             json!({"uri": uri, "diagnostics": diagnostics}),
         )
+    }
+
+    /// The size tier to check for, as the project last read says it. That
+    /// the manifest cannot be understood is said once.
+    fn tier(&mut self) -> io::Result<Tier> {
+        let why = match &self.tier {
+            Ok(tier) => {
+                let tier = *tier;
+                self.told_tier = None;
+                return Ok(tier);
+            }
+            Err(why) => why.clone(),
+        };
+        if self.told_tier.as_ref() != Some(&why) {
+            let message = format!("ljos: checked for the \"{}\" tier: {why}", Tier::default());
+            self.told_tier = Some(why);
+            self.notify("window/showMessage", json!({"type": 1, "message": message}))?;
+        }
+        Ok(Tier::default())
     }
 
     /// Whether nothing reaches the file `key` (its name, with its
@@ -603,11 +641,13 @@ impl<W: Write> Server<W> {
 /// findings for a QML file, the module's for a `.ts` or `.lts` module.
 ///
 /// DECISION: the server publishes the compiler's findings, which are what
-/// `ljos check` reports of one file without `--lint`; the project-wide
-/// passes (members, lints, `--tsc`) stay with `ljos check`.
-fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
+/// `ljos check` reports of one file without `--lint`, and what the file
+/// uses that the size tier `tier` lacks; the project-wide passes (members,
+/// lints, `--tsc`) stay with `ljos check`.
+fn check(project: &Project<QtTypeOracle>, key: &str, text: &str, tier: Tier) -> Vec<Value> {
     let key = key.to_owned();
     let mut cut = false;
+    let mut note = None;
     let (failed, found) = if let Some((file, _)) = ljos_ir::files::split(&key) {
         match compile_file(project, file) {
             Ok(compiled) => {
@@ -637,6 +677,14 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
                         .filter(|finding| finding.file == name)
                         .map(|finding| finding.diagnostic),
                 );
+                let scripts = if tier.has_scripts() {
+                    Vec::new()
+                } else {
+                    let generated = crate::tier::generate(&compiled.file);
+                    crate::tier::needs_engine(&compiled.file, &generated)
+                };
+                found.extend(Checker::new(tier, &files).file(file, &compiled.reads, &scripts));
+                note = tier.note();
                 (false, found)
             }
             Err(diagnostics) => (true, diagnostics),
@@ -675,6 +723,7 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
             })
         })
         .chain(cut.then(components_cut_note))
+        .chain(note.map(|note| information("outside-tier", &note)))
         .collect()
 }
 
@@ -687,17 +736,26 @@ fn check(project: &Project<QtTypeOracle>, key: &str, text: &str) -> Vec<Value> {
 /// has no log channel, and the note is where the missing warning would
 /// have been looked for.
 fn components_cut_note() -> Value {
+    information(
+        "dynamic-reach",
+        &format!(
+            "only the first {USED_COMPONENTS} component files this file is built on were read; \
+             a computed url set in one of the rest is not warned of"
+        ),
+    )
+}
+
+/// What the check says about itself, at the file's start: the protocol has
+/// no finding without a place.
+fn information(code: &str, message: &str) -> Value {
     let start = json!({"line": 0, "character": 0});
     json!({
         "range": {"start": start, "end": start},
         // The protocol's Information.
         "severity": 3,
-        "code": "dynamic-reach",
+        "code": code,
         "source": "ljos",
-        "message": format!(
-            "only the first {USED_COMPONENTS} component files this file is built on were read; \
-             a computed url set in one of the rest is not warned of"
-        ),
+        "message": message,
     })
 }
 
@@ -1115,6 +1173,88 @@ mod tests {
             let answer = messages.iter().find(|m| m["id"] == id).unwrap();
             assert_eq!(answer["result"], json!([]), "{answer}");
         }
+    }
+
+    /// The last diagnostics published for `Main.ljos`, whose text is
+    /// `main`, in a project of the size tier `tier`; and what the editor
+    /// was told in a message.
+    fn published_for(tier: &str, main: &str) -> (Vec<Value>, Vec<String>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("Cargo.toml"),
+            format!("[package.metadata.ljos]\ntier = \"{tier}\"\n"),
+        )
+        .unwrap();
+        std::fs::write(dir.path().join("Main.ljos"), main).unwrap();
+        let spare = "import Ljos.Ui\nListView {}\n";
+        std::fs::write(dir.path().join("Spare.ljos"), spare).unwrap();
+        let mut server = super::Server::new(dir.path().to_owned(), Vec::new());
+        // The file nothing reaches first: `Main.ljos` is the last published.
+        for (name, text) in [("Spare.ljos", spare), ("Main.ljos", main)] {
+            let uri = url(&dir.path().join(name));
+            server
+                .handle(&json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {"textDocument": {"uri": uri, "languageId": "qml", "version": 1, "text": text}}}))
+                .unwrap();
+        }
+        let mut heard = &server.out[..];
+        let (mut published, mut told) = (Vec::new(), Vec::new());
+        while let Some(message) = read(&mut heard).unwrap() {
+            let params = &message["params"];
+            match message["method"].as_str() {
+                Some("textDocument/publishDiagnostics") => {
+                    published.push(params["diagnostics"].as_array().unwrap().clone());
+                }
+                Some("window/showMessage") => {
+                    told.push(params["message"].as_str().unwrap().to_owned());
+                }
+                _ => {}
+            }
+        }
+        assert_eq!(published.len(), 2, "{published:?}");
+        assert!(
+            published[0].iter().all(|d| d["code"] == "unreached-file"),
+            "a file nothing reaches is no part of the program: {published:?}"
+        );
+        (published.pop().unwrap(), told)
+    }
+
+    /// The editor is told what `ljos check` says of the size tier the
+    /// project's manifest sets, at the same place.
+    #[test]
+    fn what_the_projects_size_tier_lacks_is_published() {
+        let main = "import Ljos.Ui\nItem {\n    ListView {}\n}\n";
+        let (found, told) = published_for("device", main);
+        assert_eq!(told, Vec::<String>::new());
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0]["code"], "outside-tier");
+        assert_eq!(found[0]["severity"], 1);
+        assert_eq!(
+            found[0]["range"]["start"],
+            json!({"line": 2, "character": 4})
+        );
+        let message = found[0]["message"].as_str().unwrap();
+        assert!(
+            message.contains("ListView is not in the \"device\" tier"),
+            "{message}"
+        );
+        assert_eq!(published_for("app", main).0, Vec::<Value>::new());
+        // The tier is not built yet, and the editor says so.
+        let (found, _) = published_for("panel", "import Ljos.Ui\nItem {}\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(found[0]["severity"], 3, "{found:?}");
+    }
+
+    /// A tier there is none of is said once, not for every file, and the
+    /// files are checked as an application's.
+    #[test]
+    fn a_tier_there_is_none_of_is_said_once() {
+        let (found, told) = published_for("tiny", "import Ljos.Ui\nItem {\n    ListView {}\n}\n");
+        assert_eq!(found, Vec::<Value>::new());
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(
+            told[0].contains("Cargo.toml") && told[0].contains("\"tiny\" is no size tier"),
+            "{told:?}"
+        );
     }
 
     /// What is published for `Main.qml`, which places `before` components

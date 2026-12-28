@@ -171,10 +171,12 @@
 //! has only them (`LJOS_OWN_TYPES=write cargo test -p ljos_cli --test it --
 //! device_types::`), fails when it is stale, and holds every name in it to
 //! the whole set's. It is no part of the table above: a file is read against
-//! the whole set, whatever it is built for.
+//! the whole set, whatever it is built for. [`sets`] reads both, for the
+//! tool that tells what a size tier has.
 
 mod brought;
 pub mod ljos_enums;
+pub mod sets;
 
 #[cfg(test)]
 mod tests;

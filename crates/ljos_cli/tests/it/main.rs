@@ -7,6 +7,7 @@ mod broken_pipe;
 mod check;
 mod check_lint;
 mod check_members;
+mod check_tier;
 mod design;
 mod device_types;
 mod docs_site;

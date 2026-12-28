@@ -21,6 +21,10 @@
 //! `--types` names, else each project's `ljostypes.json`, found where
 //! `ljos run` looks for it ([`crate::run::types_file`]).
 //!
+//! What the project's size tier lacks is an error (`ljos_compiler::tier`):
+//! a type, a member, or an expression that needs the JavaScript engine.
+//! The tier is the manifest's, or `--tier`'s ([`crate::tier`]).
+//!
 //! `--reaches` checks nothing: it prints the modules a build of the
 //! directory reaches from its root (`reaches`) and the dependencies of the
 //! runtime they need (`needs`), for the bundle to build in, then the style
@@ -37,6 +41,7 @@ use clap::Args;
 use ljos::dev::EngineOracle;
 use ljos_compiler::{
     Severity, baseline, compile_project, compile_project_with, compile_roots_with, reach,
+    tier::{Checker, NeedsEngine, Tier, import_at, kind_name},
     tier1::{Counts, Coverage, Fell, Tally},
 };
 use ljos_mcp_author::LjosFrontEnd;
@@ -98,6 +103,17 @@ pub struct Check {
     /// named or found and cannot be read stops the check.
     #[arg(long, value_name = "FILE", conflicts_with = "reaches")]
     types: Option<PathBuf>,
+    /// The size tier to check for: what it lacks is an error. Without it,
+    /// each project's own: `tier` under `[package.metadata.ljos]` in the
+    /// nearest `Cargo.toml` from its directory up, else `app`, which has
+    /// everything.
+    #[arg(
+        long,
+        value_name = "TIER",
+        value_parser = crate::tier::parser(),
+        conflicts_with_all = ["reaches", "port"]
+    )]
+    tier: Option<Tier>,
     /// A directory of the program's import path, as the program is run
     /// with: the modules and files below it are the ones its files import,
     /// compiled with them, and not reported on themselves. Given again for
@@ -236,6 +252,10 @@ pub struct Checked {
     pub lint_warn: bool,
     /// Whether each file's code ahead of time is generated, for `--stats`.
     pub ahead: bool,
+    /// The size tier the next project is checked for.
+    pub tier: Tier,
+    /// The tiers projects were checked for that are not built yet.
+    pub not_built: std::collections::BTreeSet<Tier>,
     /// Expressions compiled ahead of time, of all.
     pub compiled_ahead: usize,
     pub expressions: usize,
@@ -276,6 +296,7 @@ impl Check {
                 for project in baseline::project_dirs(dir) {
                     let label = project.strip_prefix(dir).unwrap_or(&project);
                     let types = project_types(named.as_ref(), &project)?;
+                    checked.set_tier(self.tier, &project)?;
                     checked.project(
                         &project,
                         &label.to_string_lossy(),
@@ -285,6 +306,7 @@ impl Check {
                 }
             } else {
                 let types = project_types(named.as_ref(), dir)?;
+                checked.set_tier(self.tier, dir)?;
                 checked.project(dir, "", types, &self.import_path)?;
             }
         }
@@ -309,6 +331,11 @@ impl Check {
             if !self.quiet || line.contains(": error: ") {
                 eprintln!("{line}");
             }
+        }
+        // DECISION: said once a run, whatever is quiet: a check that finds
+        // nothing must not read as a program that runs there.
+        for note in checked.not_built.iter().filter_map(|tier| tier.note()) {
+            eprintln!("note: {note}");
         }
         if self.tsc {
             checked.errors += self.typescript()?;
@@ -440,6 +467,19 @@ fn project_files(
 }
 
 impl Checked {
+    /// Checks the project in `dir`, which is next, for the tier `named`, or
+    /// else for its own.
+    fn set_tier(&mut self, named: Option<Tier>, dir: &Path) -> anyhow::Result<()> {
+        self.tier = match named {
+            Some(tier) => tier,
+            None => crate::tier::of_project(dir)?,
+        };
+        if !self.tier.is_built() {
+            self.not_built.insert(self.tier);
+        }
+        Ok(())
+    }
+
     /// Compiles the project in `dir`, against the program's own `types`
     /// where it has any, and adds it in. Its files are named under `label`.
     pub fn project(
@@ -486,7 +526,7 @@ impl Checked {
         let mut sources: Vec<Option<String>> = vec![None; results.len()];
         // What would need the JavaScript engine, by the file it is in, until
         // the reach pass says which files a run loads.
-        let mut needs_js: Vec<(String, String)> = Vec::new();
+        let mut needs_js: Vec<(String, String, Vec<NeedsEngine>)> = Vec::new();
         for (file, kept) in results.iter().zip(&mut sources) {
             // A module's Controller is the module's, which is checked as
             // one of the project's files.
@@ -511,10 +551,9 @@ impl Checked {
                     // A row is the type, as it was before `.ljos`.
                     self.coverage
                         .add(&shown_name(label, &file.key), &compiled.file);
-                    if self.ahead {
-                        for line in self.compiled_ahead(&name, &compiled.file) {
-                            needs_js.push((file.name(), line));
-                        }
+                    if self.ahead || !self.tier.has_scripts() {
+                        let needs = self.compiled_ahead(&name, &compiled.file);
+                        needs_js.push((file.name(), name.clone(), needs));
                     }
                     let source = std::fs::read_to_string(dir.join(file.name()));
                     for (uri, stood_in) in stood_in(&compiled.file.imports) {
@@ -602,11 +641,12 @@ impl Checked {
             }
         }
         let reached = self.reach(label, &results, &sources);
+        needs_js.retain(|(file, ..)| reached.as_ref().is_none_or(|r| r.contains(file)));
+        self.outside_tier(label, &results, &sources, reached.as_ref(), &needs_js);
         self.needs_js.extend(
             needs_js
-                .into_iter()
-                .filter(|(file, _)| reached.as_ref().is_none_or(|r| r.contains(file)))
-                .map(|(_, line)| line),
+                .iter()
+                .flat_map(|(_, name, needs)| needs.iter().map(|need| needs_line(name, need))),
         );
         // What the compiler does not say and the run would: a name that is
         // no member of the type it is written on. Where the compiler said
@@ -701,66 +741,69 @@ impl Checked {
             .then_some(analysis.reach.files)
     }
 
-    /// Counts what of `file` is compiled ahead of time, and gives a line
-    /// for each of its expressions and scripts a run without the
-    /// JavaScript engine refuses, by the rule it refuses them by
-    /// (`Engine::refuse_scripts`): neither tier 0, tier 1 nor AOT code runs
-    /// the expression, and an imported script needs the engine.
-    fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) -> Vec<String> {
-        let generated =
-            ljos_compiler::aot::generate(file, &ljos_front::QtTypeOracle, "::ljos::aot");
-        self.expressions += generated.outcomes.len();
-        self.compiled_ahead += generated.compiled();
-        let lowered = ljos_engine::lowered(file);
-        let tiers = ljos_compiler::tier1::analyze(file);
-        let mut needs_js = Vec::new();
-        for (i, (outcome, expr)) in generated.outcomes.iter().zip(&file.exprs).enumerate() {
-            let ljos_aot::Outcome::Refused(why) = outcome else {
+    /// What the files a run loads use that the project's tier lacks.
+    /// `needs_js` is what of them needs the JavaScript engine, by the file.
+    ///
+    /// DECISION: a file `Main` does not reach is not looked at, as it is no
+    /// part of the program: it has its finding as unreached already.
+    fn outside_tier(
+        &mut self,
+        label: &str,
+        results: &[ljos_compiler::FileResult],
+        sources: &[Option<String>],
+        reached: Option<&std::collections::BTreeSet<String>>,
+        needs_js: &[(String, String, Vec<NeedsEngine>)],
+    ) {
+        let files: Vec<reach::ReachFile> = results
+            .iter()
+            .zip(sources)
+            .filter_map(|(file, source)| {
+                Some(reach::ReachFile {
+                    key: &file.key,
+                    compiled: &file.result.as_ref().ok()?.file,
+                    source: source.as_deref(),
+                })
+            })
+            .collect();
+        let checker = Checker::new(self.tier, &files);
+        for file in results {
+            let Ok(compiled) = &file.result else {
                 continue;
             };
-            let at = expr.span;
-            self.dynamic.push(format!(
-                "{name}:{}:{}: runs dynamically: {why}",
-                at.line, at.column
-            ));
-            if lowered.get(i).copied().unwrap_or(false) {
+            let name = file.name();
+            if ljos_compiler::is_generated(&file.key)
+                || reached.is_some_and(|reached| !reached.contains(&name))
+            {
                 continue;
             }
-            let kind = match expr.kind {
-                ljos_ir::BindingKind::Property => "binding",
-                ljos_ir::BindingKind::Handler => "signal handler",
-                ljos_ir::BindingKind::Function => "function",
-            };
-            // A program tier 1 has that a load still cannot run says so.
-            let tier1 = match tiers.get(i) {
-                Some(ljos_compiler::tier1::Outcome::Tier2(reason)) => reason.to_string(),
-                _ => "its program does not run".to_owned(),
-            };
-            needs_js.push(format!(
-                "{name}:{}:{}: needs the JavaScript engine: {kind}: tier 1: {tier1}; \
-                 ahead of time: {why}",
-                at.line, at.column
-            ));
+            let scripts = needs_js
+                .iter()
+                .find(|(of, ..)| *of == name)
+                .map_or(&[][..], |(_, _, needs)| needs);
+            let shown = shown_name(label, &name);
+            for diagnostic in checker.file(&file.key, &compiled.reads, scripts) {
+                self.errors += 1;
+                self.diagnostics
+                    .push(format!("{shown}:{diagnostic} [{}]", diagnostic.code));
+            }
         }
-        // A script compiled whole runs as the file's code calls it. One
-        // imported two ways is listed once a spelling, and is one script.
-        let mut named_once = std::collections::HashSet::new();
-        for script in file
-            .scripts
-            .iter()
-            .filter(|s| !generated.scripts.contains(&s.key))
-            .filter(|s| named_once.insert(s.key.as_str()))
-        {
-            let named = if script.path.is_empty() {
-                &script.key
-            } else {
-                &script.path
-            };
-            needs_js.push(format!(
-                "{name}: needs the JavaScript engine: script \"{named}\""
-            ));
+    }
+
+    /// Counts what of `file` is compiled ahead of time, and gives what of
+    /// it a run without the JavaScript engine refuses.
+    fn compiled_ahead(&mut self, name: &str, file: &ljos_ir::CompiledFile) -> Vec<NeedsEngine> {
+        let generated = crate::tier::generate(file);
+        self.expressions += generated.outcomes.len();
+        self.compiled_ahead += generated.compiled();
+        for (outcome, expr) in generated.outcomes.iter().zip(&file.exprs) {
+            if let ljos_aot::Outcome::Refused(why) = outcome {
+                self.dynamic.push(format!(
+                    "{name}:{}:{}: runs dynamically: {why}",
+                    expr.span.line, expr.span.column
+                ));
+            }
         }
-        needs_js
+        crate::tier::needs_engine(file, &generated)
     }
 
     /// The coverage report.
@@ -886,6 +929,28 @@ impl Checked {
     }
 }
 
+/// How `--stats` says that something of the file `name` needs the
+/// JavaScript engine.
+fn needs_line(name: &str, need: &NeedsEngine) -> String {
+    match need {
+        NeedsEngine::Expression {
+            kind,
+            span,
+            tier1,
+            ahead,
+        } => format!(
+            "{name}:{}:{}: needs the JavaScript engine: {}: tier 1: {tier1}; ahead of time: \
+             {ahead}",
+            span.line,
+            span.column,
+            kind_name(*kind)
+        ),
+        NeedsEngine::Script { path } => {
+            format!("{name}: needs the JavaScript engine: script \"{path}\"")
+        }
+    }
+}
+
 /// Whether the compiler's `line` and the finding `finding` are about one
 /// name that is not there: both say so of one place, where a file writes one
 /// path. Each has words of its own, so those are not compared.
@@ -916,24 +981,4 @@ fn stood_in(
             ljos_ir::ImportSource::Module(uri) => Some((uri.as_str(), import.stood_in.as_deref())),
             ljos_ir::ImportSource::Path(_) => None,
         })
-}
-
-/// The line and column, from 1, of the import of `uri` in `source`. An
-/// import keeps no place of its own in the IR; 1:1 if none is found.
-fn import_at(source: &str, uri: &str) -> (usize, usize) {
-    source
-        .lines()
-        .enumerate()
-        .find_map(|(i, line)| {
-            let text = line.trim_start();
-            let rest = text
-                .strip_prefix("import")?
-                .trim_start()
-                .strip_prefix(uri)?;
-            rest.chars()
-                .next()
-                .is_none_or(|c| c.is_whitespace() || c == ';')
-                .then(|| (i + 1, line.chars().count() - text.chars().count() + 1))
-        })
-        .unwrap_or((1, 1))
 }

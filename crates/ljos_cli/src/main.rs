@@ -44,6 +44,7 @@ mod signals;
 use ljos_runtime::stderr;
 mod stdout;
 mod test;
+mod tier;
 mod types;
 mod update;
 mod walk;

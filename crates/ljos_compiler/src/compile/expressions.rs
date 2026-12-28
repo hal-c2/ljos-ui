@@ -325,6 +325,17 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
                 name: free.name.clone(),
                 resolved: plan.resolved.clone(),
             };
+            // `typeof name` asks whether there is such a name: a file that
+            // asks does without it.
+            if !own && !free.asked {
+                self.reads.push(crate::NameRead {
+                    name: free.name.clone(),
+                    chain: free.chain.clone(),
+                    resolved: plan.resolved.clone(),
+                    scope: self.place[scope],
+                    span: self.span(Span::new(offset, offset + free.name.len() as u32)),
+                });
+            }
             if free.name == "qsTr" && matches!(r.resolved, Resolved::Global { .. }) {
                 self.translates = true;
             }

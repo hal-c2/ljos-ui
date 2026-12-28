@@ -40,6 +40,7 @@ mod shader;
 pub mod sources;
 pub mod staged;
 mod style;
+pub mod tier;
 pub mod tier1;
 pub mod ts;
 
@@ -71,6 +72,24 @@ pub struct Compiled {
     /// The TypeScript modules the file reaches, each checked as Ljós code
     /// with its findings at its own lines.
     pub modules: Vec<CheckedModule>,
+    /// The names the file's expressions read from outside themselves, in
+    /// the order they are compiled, for a check of what the file uses
+    /// ([`tier`]).
+    pub reads: Vec<NameRead>,
+}
+
+/// A name an expression reads, at its place, with the members read off it.
+/// [`ljos_ir::Ref`] has each name once an expression, and no place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NameRead {
+    pub name: String,
+    /// The members read off the name, up to two: `["bold"]` of `font.bold`.
+    pub chain: Vec<String>,
+    pub resolved: ljos_ir::Resolved,
+    /// The object the expression is written in.
+    pub scope: ljos_ir::ObjRef,
+    /// Where the name is.
+    pub span: SourceSpan,
 }
 
 impl Compiled {
@@ -349,6 +368,10 @@ pub enum Code {
     /// `fetch` and the page's classes, `@ljos/core`'s values, and a
     /// JavaScript file imported.
     WorkerScope,
+    // What a program for a size tier has ([`tier`]).
+    /// A type, a member or a script the size tier the program is for does
+    /// not have (docs/research/17-size-tiers.md §4).
+    OutsideTier,
 }
 
 impl Code {
@@ -425,6 +448,7 @@ impl Code {
             Code::WorkerMessage => "worker-message",
             Code::WorkerModule => "worker-module",
             Code::WorkerScope => "worker-scope",
+            Code::OutsideTier => "outside-tier",
         }
     }
 }
