@@ -65,6 +65,8 @@ const CRATES: &[Crate] = &[
     JSON_MODEL,
     #[cfg(all(feature = "lottie", not(feature = "dylib")))]
     LOTTIE,
+    #[cfg(all(feature = "pdf", not(feature = "dylib")))]
+    PDF,
     #[cfg(all(feature = "timeline", not(feature = "dylib")))]
     TIMELINE,
     #[cfg(all(feature = "positioning", not(feature = "dylib")))]
@@ -86,6 +88,8 @@ const LOADED: &[Crate] = &[
     JSON_MODEL,
     #[cfg(all(feature = "lottie", feature = "dylib"))]
     LOTTIE,
+    #[cfg(all(feature = "pdf", feature = "dylib"))]
+    PDF,
     #[cfg(all(feature = "timeline", feature = "dylib"))]
     TIMELINE,
     #[cfg(all(feature = "positioning", feature = "dylib"))]
@@ -120,6 +124,12 @@ const JSON_MODEL: Crate = Crate {
 const LOTTIE: Crate = Crate {
     path: "ljos_lottie::register",
     register: ljos_lottie::register,
+};
+
+#[cfg(feature = "pdf")]
+const PDF: Crate = Crate {
+    path: "ljos_pdf::register",
+    register: ljos_pdf::register,
 };
 
 #[cfg(feature = "timeline")]

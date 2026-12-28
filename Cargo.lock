@@ -5536,6 +5536,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_pdf_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_pdf",
+]
+
+[[package]]
 name = "ljos_physics"
 version = "0.0.0"
 dependencies = [

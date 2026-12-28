@@ -86,7 +86,7 @@ FAMILIES = [
      r"(ljos_3d|ljos_quick3d\w*|rapier\w*|parry\w*|nalgebra\w*|ljos_physics|simba|gltf\w*|ljos_shader|naga\w*)"),
     ("video/audio codecs",
      r"(filmcraft\w*|symphonia\w*|ljos_media|cpal\w*|alsa\w*|pipewire\w*|rubato|\[ffmpeg\])"),
-    ("pdf", r"(hayro\w*|pdf\w*)"),
+    ("pdf", r"(hayro\w*|pdf\w*|ljos_pdf)"),
     ("lottie / svg / vector",
      r"(ljos_lottie|resvg|usvg|tiny_skia\w*|vello\w*|kurbo|peniko|fearless_simd)"),
     ("images",

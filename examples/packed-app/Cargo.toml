@@ -41,8 +41,6 @@ woff = ["ljos/woff", "ljos_dylib?/woff"]
 monospace = ["ljos/monospace", "ljos_dylib?/monospace"]
 # QtMultimedia, with sound through the system's output device.
 media = ["ljos/media", "ljos/media-audio", "ljos_dylib?/media", "ljos_dylib?/media-audio"]
-# PDF documents in an Image, and QtQuick.Pdf.
-pdf = ["ljos/pdf", "ljos_dylib?/pdf"]
 # A program its users change (`App::user_qml`, `--user-dir`): its pack
 # carries the QML's sources, and the program reads the user's directory.
 # With the compiler linked in (`user-qml`), or, in a set (`bundle --dylib
@@ -81,6 +79,9 @@ jsonmodel = ["dep:ljos_jsonmodel"]
 # Expressions too, as the shared runtime's Lottie module has them: the
 # program links QuickJS already.
 lottie = ["dep:ljos_lottie", "ljos_lottie/expressions"]
+# PDF documents in an Image too, which no import says: a program that only
+# shows one asks for it.
+pdf = ["dep:ljos_pdf"]
 timeline = ["dep:ljos_timeline"]
 positioning = ["dep:ljos_positioning"]
 
@@ -103,6 +104,8 @@ ljos_xml = { path = "../../crates/ljos_xml", optional = true }
 ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
 # Qt.labs.lottieqt: Lottie animations.
 ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
+# QtQuick.Pdf, and PDF documents in an Image.
+ljos_pdf = { path = "../../crates/ljos_pdf", optional = true }
 # QtQuick.Timeline: keyframed animations.
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 # QtPositioning.
@@ -117,6 +120,7 @@ ljos_localstorage = { path = "../../crates/ljos_localstorage", optional = true }
 ljos_xml = { path = "../../crates/ljos_xml", optional = true }
 ljos_jsonmodel = { path = "../../crates/ljos_jsonmodel", optional = true }
 ljos_lottie = { path = "../../crates/ljos_lottie", optional = true }
+ljos_pdf = { path = "../../crates/ljos_pdf", optional = true }
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
 
