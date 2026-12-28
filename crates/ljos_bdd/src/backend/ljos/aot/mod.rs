@@ -302,6 +302,19 @@ mod k296af07ec52387fe461aa802;
     clippy::all,
     clippy::pedantic
 )]
+mod k29e129e12ca9e87edf80a15d;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k2de9a666461502c0cfdc7976;
 #[allow(
     unused_mut,
@@ -809,6 +822,19 @@ mod k805a49abd2f5fea55c33ffb7;
     clippy::all,
     clippy::pedantic
 )]
+mod k84c768b6a8c20212d3ef278b;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k869919585250aa5a6bb30d2f;
 #[allow(
     unused_mut,
@@ -835,6 +861,19 @@ mod k86ae766c0e6faffe73424994;
     clippy::all,
     clippy::pedantic
 )]
+mod k9003f6de59b8e4915c03c9ab;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k9134a15cb370054e3823ff79;
 #[allow(
     unused_mut,
@@ -849,6 +888,19 @@ mod k9134a15cb370054e3823ff79;
     clippy::pedantic
 )]
 mod k9361d13ac30de7ee68b9231d;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k94600a8103675d176aa46907;
 #[allow(
     unused_mut,
     unused_variables,
@@ -1419,6 +1471,7 @@ pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k28a3872890e1feec39b09b01::FILE,
     &k28bbc3e838d3fd3ac80a9cf6::FILE,
     &k296af07ec52387fe461aa802::FILE,
+    &k29e129e12ca9e87edf80a15d::FILE,
     &k2de9a666461502c0cfdc7976::FILE,
     &k2fbec71b69aecdd6ed9aa475::FILE,
     &k353d4eaa915e3b6e64e5a89e::FILE,
@@ -1458,10 +1511,13 @@ pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k7c50c952ff419f82ae1eae65::FILE,
     &k7fc4e091c6f2b7908c772e5a::FILE,
     &k805a49abd2f5fea55c33ffb7::FILE,
+    &k84c768b6a8c20212d3ef278b::FILE,
     &k869919585250aa5a6bb30d2f::FILE,
     &k86ae766c0e6faffe73424994::FILE,
+    &k9003f6de59b8e4915c03c9ab::FILE,
     &k9134a15cb370054e3823ff79::FILE,
     &k9361d13ac30de7ee68b9231d::FILE,
+    &k94600a8103675d176aa46907::FILE,
     &k95bb04f358bdf8926b13a0b1::FILE,
     &k96db2f6fbb2afde9587b0583::FILE,
     &k9b47ca3c2622417b2609d453::FILE,
