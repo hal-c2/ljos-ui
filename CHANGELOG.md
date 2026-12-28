@@ -676,8 +676,9 @@ The rest is in `git log`.
   A Linux program `mise run bundle` builds no longer carries wgpu, unless it
   has 3D views, its users change it, or it asks for it (`--with wgpu`): where
   GL cannot be had the processor draws its windows, and the log says so.
-  `bundle --no-gpu` leaves GL out too, and refuses a program that needs a GPU
-  at the line that does.
+  `bundle --no-gpu` leaves GL out too, refuses a program that needs a GPU
+  at the line that does, and warns of a window that can be seen through,
+  which the processor draws over black.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

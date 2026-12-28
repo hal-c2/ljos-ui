@@ -169,7 +169,7 @@ use ljos_front::project::ControlsStyle;
 
 pub use self::catalogs::Catalogues;
 pub use self::fonts::Fonts;
-pub use self::gpu::Gpu;
+pub use self::gpu::{Gpu, SeeThrough};
 pub use self::js_engine::JsEngine;
 pub use self::shake::{Crate, Link, Registration, Shake};
 pub use self::styles::{Carried, STYLE_PACK, STYLES_PACK, Style};
@@ -776,7 +776,8 @@ impl Options {
     /// and `wgpu` features off, on a platform where that leaves the
     /// processor alone): QML that reaches a `ShaderEffect` or a 3D view is
     /// refused, its line named ([`BuildError::NeedsGpu`]), whether the
-    /// build shakes or not. As with [`linking`](Self::linking), the build
+    /// build shakes or not. A window written to be seen through is drawn
+    /// over black, and Cargo warns of its line. As with [`linking`](Self::linking), the build
     /// script says it of the program.
     ///
     /// DECISION: an update of such a program is not refused for one. The
@@ -1596,6 +1597,13 @@ impl Options {
         if !self.gpu && !gpu.places().is_empty() {
             return Err(BuildError::NeedsGpu(gpu));
         }
+        if !self.gpu
+            && let Some(windows) = SeeThrough::of(&reach)
+        {
+            println!(
+                "cargo:warning={windows}, which this build has no GPU painter for: the processor draws it over black"
+            );
+        }
         let shake = self.shake();
         let (pack, dead) = if shake == Shake::None {
             // Not an error: a small build that does not shake may leave them
@@ -2277,6 +2285,7 @@ fn merge(into: &mut Reach, from: Reach) {
     into.named.extend(from.named);
     into.needs.extend(from.needs);
     into.gpu.extend(from.gpu);
+    into.see_through.extend(from.see_through);
     for (context, texts) in from.strings {
         into.strings.entry(context).or_default().extend(texts);
     }

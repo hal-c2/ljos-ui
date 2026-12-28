@@ -218,15 +218,22 @@ change what a window drawn by GL takes (27.1 MiB before, 27.0 after).
   Windows and Android keep wgpu.
 - **DECISION: where GL does not start, what the processor cannot draw is left out and logged:** a
   `ShaderEffect`'s own program (or a shader file's a `.ljos` file imports as a type), and what is
-  behind a window that can be seen through. The bundler names the first line that makes one and counts
-  the rest, so the author can keep wgpu with `--with wgpu`. Nothing else in a Linux
+  behind a window that can be seen through. The bundler names the first line that makes a `ShaderEffect`
+  or a shader file's type and counts the rest, so the author can keep wgpu with `--with wgpu`. GL that
+  is refused for one window leaves the others drawn with it; only where EGL does not start does the
+  processor draw them all. Nothing else in a Linux
   program used wgpu: screenshots and grabs draw on the processor, and the list of drivers left out
   (`drivers.rs`) only sets the environment.
 - **DECISION: a program its users change keeps wgpu,** as does `full` and the `ljos` command. What a
   file written later will need is not known when the program is built.
 - **DECISION: `--no-gpu` is refused at the line** of the first `ShaderEffect`, shader file or `View3D`
-  the program makes. A type kept by name (`--keep`) and a later update's files are not counted: the running
+  the program makes, one a script makes by its name (`Qt.createComponent("QtQuick", "ShaderEffect")`)
+  included. A type kept by name (`--keep`) and a later update's files are not counted: the running
   program logs what it leaves out.
+- **DECISION: a window that can be seen through is a warning with `--no-gpu`, not a refusal.** The
+  processor draws it over black, and the program still works. The bundler knows it beforehand where the
+  window's colour is written out (`"transparent"`, `"#80ffffff"`, `Qt.rgba(0, 0, 0, 0.5)`), and names
+  the window's line. A colour worked out while the program runs is told of by its log.
 
 ## 3. Have we exhausted tree shaking?
 

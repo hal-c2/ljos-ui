@@ -5,7 +5,7 @@
 #USAGE flag "--title <title>" help="The window's title for a root that does not set one (default: the root's name)"
 #USAGE flag "--target <triple>" help="Build for another machine (aarch64-unknown-linux-gnu, say): needs Rust's standard library for it, a linker (zig on PATH will do) and, on Linux, a sysroot with fontconfig's development files (PKG_CONFIG_SYSROOT_DIR); only this flag sets up zig, allows pkg-config to cross and checks the sysroot: a build CARGO_BUILD_TARGET sends to another machine brings its own linker and PKG_CONFIG_ALLOW_CROSS, as with bench:size --cli"
 #USAGE flag "--3d" help="With QtQuick3D's views, which wgpu draws"
-#USAGE flag "--no-gpu" help="Leave out GL as well as wgpu: the processor alone draws the program (Linux), which needs less memory and draws large animated areas more slowly. QML that only a GPU draws (a ShaderEffect, a 3D view) is refused, its line named. Without it a program for Linux draws with GL, and where GL cannot be had with the processor (with wgpu when its QML has 3D views, when its users change it, or with --with wgpu)"
+#USAGE flag "--no-gpu" help="Leave out GL as well as wgpu: the processor alone draws the program (Linux), which needs less memory and draws large animated areas more slowly. QML that only a GPU draws (a ShaderEffect, a 3D view) is refused, its line named, and a window that can be seen through is warned of: it is drawn over black. Without it a program for Linux draws with GL, and where GL cannot be had with the processor (with wgpu when its QML has 3D views, when its users change it, or with --with wgpu)"
 #USAGE flag "--no-js" help="Leave out the JavaScript engine (QuickJS) whatever the QML needs: a file that needs it is refused when it loads, and the message names the `js` feature. Without --no-js or --js, a static program is built without it when every file it carries is lowered (each binding, handler and function runs on tier 0 or tier 1, and no file imports a script), and with it otherwise, the first place that needs it named"
 #USAGE flag "--js" help="Keep the JavaScript engine even when every file the program carries is lowered: for a program that will be given QML it does not carry yet (an update with a script)"
 #USAGE flag "--inspector" help="With the MCP inspector `ljos observe` attaches to (LJOS_MCP=inspect turns it on); links the compiler"
@@ -284,7 +284,9 @@ for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset
 # Its lines: the modules reached, the dependencies of the runtime they
 # need (`needs network, regex`, `needs nothing`; every one for a build that
 # does not shake), the first place only a GPU draws where there is one
-# (`needs the GPU: Main.qml:4:5: ShaderEffect`), the style the QML is compiled for (`style: Basic`, or
+# (`needs the GPU: Main.qml:4:5: ShaderEffect`), the first window written to
+# be seen through where there is one (`can be seen through: Main.qml:3:1:
+# Window`), the style the QML is compiled for (`style: Basic`, or
 # `carries every style`), for a build that shakes the style files it
 # carries, each part of the toolkit it links and what asked for it (`links
 # controls::DESIGN for Ljos.Design.Motion`; a large part linked for one
@@ -302,7 +304,7 @@ for pattern in ${subset_fonts[@]+"${subset_fonts[@]}"}; do reach_args+=(--subset
 # has colour glyphs)`). Read by what each begins with, as the style files'
 # line is not always there.
 reach_out="$("$ljos" "${reach_args[@]}" "$dir")" || die "$(task_name): cannot tell what $dir reaches"
-reaches="" needs="" style="" carries="" files="" computed=() code="" catalogues="" fonts="" js_line="" gpu_line=""
+reaches="" needs="" style="" carries="" files="" computed=() code="" catalogues="" fonts="" js_line="" gpu_line="" see_through_line=""
 links=()
 while IFS= read -r line; do
   case "$line" in
@@ -311,6 +313,7 @@ while IFS= read -r line; do
     "reaches "*) reaches="${line#reaches }" ;;
     # Before `needs `, which these begin with too.
     "needs the GPU: "*) gpu_line="$line" ;;
+    "can be seen through: "*) see_through_line="$line" ;;
     "runs without the JS engine" | "needs the JS engine"*) js_line="$line" ;;
     "needs "*) needs="$line" ;;
     "style: "* | "carries every style") [ -n "$style" ] || style="$line" ;;
@@ -329,6 +332,11 @@ if [ -n "$gpu_line" ]; then
   [ "$no_gpu" = false ] ||
     die "$(task_name): $gpu_line"$'\n'"--no-gpu draws on the processor alone, which cannot draw it: build without --no-gpu, or leave it out of the QML"
   echo "$gpu_line"
+fi
+# The processor draws such a window all the same, so the program is built.
+# GL draws it as it is written, and nothing need be said.
+if [ -n "$see_through_line" ] && [ "$no_gpu" = true ]; then
+  echo "WARNING: $see_through_line: --no-gpu draws on the processor alone, which draws the window over black"
 fi
 [ -z "$style" ] || echo "$style"
 if [ "$list_styles" = true ] && [ -n "$carries" ]; then echo "$carries"; fi

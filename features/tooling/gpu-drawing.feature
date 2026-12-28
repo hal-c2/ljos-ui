@@ -20,7 +20,9 @@ Feature: A program carries only what it draws with
   `--no-gpu` leaves GL out too: the program is drawn on the processor
   alone, for a machine that has no GPU. What only a GPU can draw, a
   ShaderEffect's own program or a 3D view, is then refused at the line
-  it is written on, before anything is built.
+  it is written on, before anything is built. A window that can be seen
+  through is drawn over black there. The program works all the same, so
+  it is built, and its author warned.
 
   Background:
     # The author runs the task without mise, from the scenario's directory;
@@ -183,6 +185,65 @@ Feature: A program carries only what it draws with
       And the command's output mentions "needs the GPU: Main.ljos:4:3: tint.frag"
       And the command's output mentions "--no-gpu draws on the processor alone, which cannot draw it"
 
+    Scenario Outline: What a script makes by its name is refused in the script: <script>
+      Given the file "<script>":
+        """
+        <declared> {
+          return Qt.createComponent("QtQuick", "ShaderEffect")
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "<script>" as Glow
+        Item {
+          Component.onCompleted: Glow.glow()
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --target x86_64-unknown-linux-gnu --no-gpu"
+      Then the command exits with status 1
+      And the command's output mentions "needs the GPU: <script>:2: ShaderEffect"
+      And the command's output mentions "--no-gpu draws on the processor alone, which cannot draw it"
+
+      Examples:
+        | script   | declared                        |
+        | glow.js  | function glow()                 |
+        | glow.mjs | export function glow()          |
+        | glow.ts  | export function glow()          |
+        | glow.lts | export function glow(): unknown |
+
+    Scenario Outline: A window that can be seen through is built, with a warning: <colour>
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Window {
+          color: <colour>
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --target x86_64-unknown-linux-gnu --no-gpu"
+      Then the command exits with status 0
+      And the command's output mentions "WARNING: can be seen through: Main.qml:2:1: Window: --no-gpu draws on the processor alone, which draws the window over black"
+      And the command's output mentions "draws on the processor alone (--no-gpu)"
+
+      Examples:
+        | colour                |
+        | "transparent"         |
+        | "#80ffffff"           |
+        | Qt.rgba(0, 0, 0, 0.5) |
+
+    Scenario: A window that hides what is behind it is not warned of
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Window {
+          color: "white"
+          Rectangle { color: "transparent" }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry --target x86_64-unknown-linux-gnu --no-gpu"
+      Then the command exits with status 0
+      And the command's output does not mention "WARNING"
+
     Scenario Outline: The GPU is left out and asked for at once by <option>
       Given the file "Main.qml":
         """qml
@@ -242,3 +303,21 @@ Feature: A program carries only what it draws with
       When the author runs "ljos check . --reaches"
       Then the command exits with status 0
       And the command's output mentions "needs the GPU: Glow.qml:2:1: ShaderEffect"
+
+    Scenario: A window that can be seen through is named where it is made
+      Given the file "Glass.qml":
+        """qml
+        import QtQuick
+        Window { color: "transparent" }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          Glass { }
+        }
+        """
+      When the author runs "ljos check . --reaches"
+      Then the command exits with status 0
+      And the command's output mentions "can be seen through: Glass.qml:2:1: Window"
+      And the command's output does not mention "needs the GPU"

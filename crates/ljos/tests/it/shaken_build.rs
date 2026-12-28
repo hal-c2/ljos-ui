@@ -179,15 +179,20 @@ fn a_build_the_processor_draws_alone_stops_at_what_needs_a_gpu() {
         "import QtQuick\nItem {\n  Rectangle { }\n}\n",
     );
     // What nothing reaches is not drawn.
-    built(
+    let without_gpu = || {
         Options::new()
             .without_sources()
             .with_shake(Shake::Types)
-            .without_gpu(),
+            .without_gpu()
+    };
+    built(without_gpu(), dir.path(), out.path()).unwrap();
+    // The processor draws a window that can be seen through, over black.
+    write(
         dir.path(),
-        out.path(),
-    )
-    .unwrap();
+        "Main.qml",
+        "import QtQuick\nWindow { color: \"transparent\" }\n",
+    );
+    built(without_gpu(), dir.path(), out.path()).unwrap();
 }
 
 /// A program's own type named as one of the runtime's that needs a
