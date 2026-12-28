@@ -391,6 +391,8 @@ ljos bundle --tier compact  # the same files, smaller
   neither it is `app`. A directory of QML with no `Cargo.toml` is an `app` and still bundles.
   The manifest is the nearest one from the file's directory up, so in an editor each application of a
   workspace is checked for its own tier.
+  Firmware that is a package of its own below a window's application (`examples/smartwatch/device`)
+  sets the tier of its build alone: `ljos check --tier device` checks the application's files for it.
 - **DECISION: a tier is a starting point, not a lock.** `--with` and `--without` still add and remove
   parts, and the report says how the program differs from its tier.
 - **`ljos bundle` replaces the task for people outside this repository** (#2002). It writes the crate

@@ -24,6 +24,11 @@ const RUNTIME: &str = "::ljos_engine::aot";
 /// the application's manifest sets
 /// (`tier = "device"` under `[package.metadata.ljos]`).
 ///
+/// `ljos check` and the editor read the manifest nearest the files they
+/// look at. Where the firmware is a package of its own, beside or below an
+/// application that is a window's too, that is the application's: check
+/// its files for the device with `ljos check --tier device`.
+///
 /// ```no_run
 /// // build.rs
 /// # let out = std::path::Path::new("out");
@@ -123,9 +128,11 @@ impl Device {
     /// when a file it read changes.
     ///
     /// The package may be in one of `dirs`, as firmware kept beside the
-    /// application's files is: its own files do not run the script again.
-    /// A file added beside such a package is noticed with the next change
-    /// of another, as one that names it is.
+    /// application's files is. Give such a package a target directory that
+    /// is not in it: cargo can watch a directory only with all that is
+    /// below, so where a build's output is, the files there now are watched
+    /// each by itself, and one added beside them is noticed with the next
+    /// change of another.
     ///
     /// # Errors
     /// As [`compile`](Self::compile), or a file cannot be written.
@@ -225,8 +232,13 @@ impl Device {
             let (generated, stripped) =
                 ljos_compiler::aot::generate_stripped(&compiled.file, &QtTypeOracle, RUNTIME);
             // `Ljos.Design` is one module for every tier, and says in its
-            // own files what it does without on a device.
-            if !file.key.starts_with(DESIGN) && !ljos_compiler::is_generated(&file.key) {
+            // own files what it does without on a device. A file the
+            // application has in the place of one is the application's.
+            let bundled = file
+                .path
+                .as_deref()
+                .is_some_and(|path| path.starts_with(ljos_design_qml::SOURCES));
+            if !bundled && !ljos_compiler::is_generated(&file.key) {
                 let scripts = tier::needs_engine(&compiled.file, &generated);
                 errors.extend(
                     checker
@@ -402,9 +414,9 @@ impl Device {
         let mut paths = Vec::new();
         paths.extend(tier::manifest_of(&self.package));
         for dir in dirs {
-            watched(dir, self.package_below(dir).as_deref(), &mut paths);
+            watched(dir, &mut paths);
         }
-        watched(Path::new(ljos_design_qml::SOURCES), None, &mut paths);
+        watched(Path::new(ljos_design_qml::SOURCES), &mut paths);
         paths
     }
 }
@@ -419,20 +431,20 @@ fn is_font(path: &Path) -> bool {
     path.to_str().is_some_and(reach::is_font_file)
 }
 
-/// Adds `dir` to `paths`, or, where something below it is no part of the
-/// application (`package`, a build's output), each file and directory of it
-/// that is: cargo looks through the whole of a directory it is told of, and
-/// one with a target directory in it would never be unchanged.
-fn watched(dir: &Path, package: Option<&Path>, paths: &mut Vec<PathBuf>) {
-    if let Some(parts) = parts_of(dir, package) {
+/// Adds `dir` to `paths`, or, where there is a build's output below it, each
+/// file and directory of it that is none: cargo looks through the whole of a
+/// directory it is told of, and one with a target directory in it would
+/// never be unchanged.
+fn watched(dir: &Path, paths: &mut Vec<PathBuf>) {
+    if let Some(parts) = parts_beside_output(dir) {
         paths.extend(parts);
     } else {
         paths.push(dir.to_owned());
     }
 }
 
-/// What of `dir` is the application's, or none where all of it is.
-fn parts_of(dir: &Path, package: Option<&Path>) -> Option<Vec<PathBuf>> {
+/// What of `dir` no build writes, or none where that is all of it.
+fn parts_beside_output(dir: &Path) -> Option<Vec<PathBuf>> {
     // One that cannot be read is the compile's to refuse.
     let mut entries: Vec<_> = std::fs::read_dir(dir).ok()?.flatten().collect();
     entries.sort_by_key(std::fs::DirEntry::file_name);
@@ -447,11 +459,9 @@ fn parts_of(dir: &Path, package: Option<&Path>) -> Option<Vec<PathBuf>> {
             } else {
                 parts.push(path);
             }
-        } else if ljos_compiler::skipped_dir(&entry.file_name().to_string_lossy())
-            || package.is_some_and(|package| path.canonicalize().is_ok_and(|p| p == package))
-        {
+        } else if is_output(&path, &entry.file_name().to_string_lossy()) {
             whole = false;
-        } else if let Some(more) = parts_of(&path, package) {
+        } else if let Some(more) = parts_beside_output(&path) {
             whole = false;
             parts.extend(more);
         } else {
@@ -459,6 +469,15 @@ fn parts_of(dir: &Path, package: Option<&Path>) -> Option<Vec<PathBuf>> {
         }
     }
     (!whole).then_some(parts)
+}
+
+/// Whether the directory `path`, whose name is `name`, is a build's output:
+/// one the compile's walk skips by its name, or a target directory of
+/// another name, which cargo tags. What a tool keeps under a name with a dot
+/// changes seldom, and is no reason to miss a file added beside it.
+fn is_output(path: &Path, name: &str) -> bool {
+    (ljos_compiler::skipped_dir(name) && !name.starts_with('.'))
+        || path.join("CACHEDIR.TAG").is_file()
 }
 
 #[cfg(test)]
@@ -492,7 +511,7 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_with_firmware_in_it_is_watched_without_the_firmware() {
+    fn a_directory_with_a_builds_output_in_it_is_watched_without_the_output() {
         let (_dir, app) = directory();
         for name in [
             "Main.ljos",
@@ -500,13 +519,35 @@ mod tests {
             "logic/target/debug/out",
             "logic/time.ts",
             "device/Cargo.toml",
-            "device/src/lib.rs",
+            "device/Gauge.ljos",
+            "device/out/CACHEDIR.TAG",
         ] {
             write(&app, name);
         }
         assert_eq!(
             watched(&app.join("device"), &app),
-            ["device/Cargo.toml", "Main.ljos", "logic/time.ts", "parts"]
+            [
+                "device/Cargo.toml",
+                "Main.ljos",
+                "device/Cargo.toml",
+                "device/Gauge.ljos",
+                "logic/time.ts",
+                "parts"
+            ]
+        );
+    }
+
+    /// A file added to a directory that is watched whole runs the script
+    /// again, and the compile reads what is in the firmware's too.
+    #[test]
+    fn a_directory_with_firmware_in_it_is_watched_whole() {
+        let (_dir, app) = directory();
+        for name in ["Main.ljos", ".git/index", "device/Cargo.toml"] {
+            write(&app, name);
+        }
+        assert_eq!(
+            watched(&app.join("device"), &app),
+            ["device/Cargo.toml", ""]
         );
     }
 
