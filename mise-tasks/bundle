@@ -227,14 +227,16 @@ else
   ljos_pins="$(checkout_dir bundle)/ljos"
   # RUSTFLAGS given with a target are the target's, as cargo takes them, and
   # CARGO_BUILD_TARGET or build.target would make a ljos of that machine.
+  # --target is what sets an array of them aside: a variable is joined to it.
   ljos_built="$(
     cd "$ljos_root" || exit 1
     [ -z "$built_for" ] || unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS
+    here=()
     if [ -n "$(cargo_build_target 2>&1)" ]; then
-      CARGO_BUILD_TARGET="$(host_triple)"
-      export CARGO_BUILD_TARGET
+      here=(--target "$(host_triple)")
+      unset CARGO_BUILD_TARGET
     fi
-    pin_programs "$ljos_pins" build --quiet -p ljos_cli --bin ljos
+    pin_programs "$ljos_pins" build --quiet -p ljos_cli --bin ljos ${here[@]+"${here[@]}"}
   )" ||
     die "$(task_name): ljos, which reads what the QML reaches, did not build"
   ljos="$(pinned_program ljos "$ljos_built")"

@@ -689,27 +689,99 @@ EOF_SETTINGS
   printf '%s\n' "$target"
 }
 
-# cargo_build_target [dir]: the machine cargo builds for at <dir> (this
+# settings_apart <dir>: the settings files a build at <dir> reads, each kind
+# the nearest first: settings_own, those only <dir> reads; settings_main,
+# those only its main checkout reads, which `cargo` gives a linked worktree;
+# settings_both, those both read. They bind in that order.
+settings_apart() {
+  local main here mains file nl=$'\n'
+  main="$(main_checkout "$1")"
+  here="$(settings_files "$1")"
+  if [ "$main" = "$1" ]; then mains="$here"; else mains="$(settings_files "$main")"; fi
+  settings_own=() settings_main=() settings_both=()
+  while IFS= read -r file; do
+    if [ -z "$file" ]; then continue; fi
+    case "$nl$mains$nl" in
+      *"$nl$file$nl"*) settings_both+=("$file") ;;
+      *) settings_own+=("$file") ;;
+    esac
+  done <<EOF_HERE
+$here
+EOF_HERE
+  while IFS= read -r file; do
+    if [ -z "$file" ]; then continue; fi
+    case "$nl$here$nl" in
+      *"$nl$file$nl"*) ;;
+      *) settings_main+=("$file") ;;
+    esac
+  done <<EOF_MAIN
+$mains
+EOF_MAIN
+}
+
+# cargo_build_target [dir]: the machine `cargo` builds for at <dir> (this
 # checkout by default) where no --target is given, or nothing when that is
-# this one: CARGO_BUILD_TARGET, then the first build.target in the settings,
-# in the order target_dir reads them. It fails where the settings name more
-# machines than one.
+# this one: build.target of the settings, merged as cargo_config's are, and
+# CARGO_BUILD_TARGET, which wins over a string and is joined to an array, as
+# in cargo 1.98.1. It fails where more machines than one are named. Without
+# tomllib, a string that wins over another is not told from arrays that are
+# joined, so every setting must name the same machine.
 cargo_build_target() {
-  local dir="${1:-$ljos_root}" target="${CARGO_BUILD_TARGET:-}" main file
-  if [ -z "$target" ]; then
-    main="$(main_checkout "$dir")"
-    while IFS= read -r file; do
-      target="$(settings_value "$file" own_build_setting target)" || return 1
-      if [ -n "$target" ]; then break; fi
-    done <<EOF_SETTINGS
-$(settings_file "$dir")
-$(settings_files "$main")
-$(settings_files "$dir")
+  local dir file out line status=0 merged=() asked="${CARGO_BUILD_TARGET:-}" set="" one="" named="" n=0 tab=$'\t'
+  # The main checkout's, which export_settings put there: read below.
+  case " ${ljos_settings_exported-} " in *" CARGO_BUILD_TARGET "*) asked="" ;; esac
+  dir="$(physical "${1:-$ljos_root}")"
+  settings_apart "$dir"
+  for file in ${settings_own[@]+"${settings_own[@]}"} ${settings_main[@]+"${settings_main[@]}"} ${settings_both[@]+"${settings_both[@]}"}; do
+    merged=("$file" ${merged[@]+"${merged[@]}"})
+  done
+  if [ ${#merged[@]} -gt 0 ]; then
+    if command -v python3 >/dev/null 2>&1; then
+      out="$(cargo_settings 0 "${merged[@]}")" || status=$?
+    else
+      status=127
+    fi
+    case "$status" in
+      0)
+        while IFS= read -r line; do
+          line="${line#*"$tab"}"
+          case "$line" in
+            "build.target = ["*"$tab"*) set="${line##*"$tab"}" ;;
+            "build.target = []") ;;
+            "build.target = ["*)
+              printf '%s: cargo'\''s settings name a machine to build for that has a space in it: %s\n' "$(task_name)" "$line" >&2
+              return 1
+              ;;
+            "build.target = "*) one="${line##*"$tab"}" ;;
+          esac
+        done <<EOF_SETTINGS
+$out
 EOF_SETTINGS
+        ;;
+      3 | 127)
+        for file in "${merged[@]}"; do
+          set="$set $(settings_value "$file" own_build_setting target)" || return 1
+        done
+        ;;
+      *)
+        printf '%s: %s\n' "$(task_name)" "${out:-python3 stopped with status $status reading the settings of cargo (above)}" >&2
+        return 1
+        ;;
+    esac
   fi
-  # Cargo's name for the machine it runs on.
-  if [ "$target" = host-tuple ]; then target="$(host_triple)"; fi
-  [ -z "$target" ] || printf '%s\n' "$target"
+  for file in ${asked:-$one} $set; do
+    # Cargo's name for the machine it runs on.
+    if [ "$file" = host-tuple ]; then file="$(host_triple)"; fi
+    case " $named " in
+      *" $file "*) ;;
+      *) named="${named:+$named }$file" n=$((n + 1)) ;;
+    esac
+  done
+  if [ "$n" -gt 1 ]; then
+    printf '%s: more machines than one are named to build for (CARGO_BUILD_TARGET, and build.target in cargo'\''s settings): %s\n' "$(task_name)" "$named" >&2
+    return 1
+  fi
+  [ -z "$named" ] || printf '%s\n' "$named"
 }
 
 # cargo_config [dir]: the main checkout's cargo settings that <dir> builds
@@ -743,26 +815,15 @@ EOF_SETTINGS
 # and what that costs. Nothing for a main checkout, whose settings cargo
 # finds itself.
 cargo_config() {
-  local dir main here mains file out why n=0 status=0 given=() own=() i
+  local dir file out why n status=0 given=() own i
   dir="$(physical "${1:-$ljos_root}")"
-  main="$(main_checkout "$dir")"
-  [ "$main" != "$dir" ] || return 0
-  here="$(settings_files "$dir")"
-  mains="$(settings_files "$main")"
-  while IFS= read -r file; do
-    if [ -z "$file" ] || grep -qxF "$file" <<<"$here"; then continue; fi
+  settings_apart "$dir"
+  for file in ${settings_main[@]+"${settings_main[@]}"}; do
     given=("$file" ${given[@]+"${given[@]}"})
-  done <<EOF_MAIN
-$mains
-EOF_MAIN
+  done
   [ ${#given[@]} -gt 0 ] || return 0
-  while IFS= read -r file; do
-    if [ -z "$file" ] || grep -qxF "$file" <<<"$mains"; then continue; fi
-    own+=("$file")
-    n=$((n + 1))
-  done <<EOF_HERE
-$here
-EOF_HERE
+  own=(${settings_own[@]+"${settings_own[@]}"})
+  n=${#own[@]}
   if command -v python3 >/dev/null 2>&1; then
     out="$(cargo_settings "$n" ${own[@]+"${own[@]}"} "${given[@]}")" || status=$?
   else

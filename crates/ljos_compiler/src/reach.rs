@@ -4408,7 +4408,8 @@ fn evaluate_at(expression: &Expression<'_>, depth: usize) -> Vec<Parts> {
 
 /// The values a function called where it is written returns, one for each
 /// `return`: what a `match` is once it is written away. None of any other
-/// call.
+/// call, nor of a function that may end without a `return` and so give
+/// undefined.
 fn arms<'b, 'a>(call: &'b CallExpression<'a>) -> Option<Vec<&'b Expression<'a>>> {
     let Expression::ArrowFunctionExpression(arrow) = call.callee.without_parentheses() else {
         return None;
@@ -4420,15 +4421,31 @@ fn arms<'b, 'a>(call: &'b CallExpression<'a>) -> Option<Vec<&'b Expression<'a>>>
         return None;
     };
     let mut out = Vec::new();
-    for statement in &body.statements {
-        returns(statement, &mut out)?;
-    }
-    Some(out)
+    returns_of(&body.statements, &mut out)?.then_some(out)
 }
 
-/// Adds what `statement` may return to `out`. None where it is of a kind a
-/// `match` is not written as, which may return more.
-fn returns<'b, 'a>(statement: &'b Statement<'a>, out: &mut Vec<&'b Expression<'a>>) -> Option<()> {
+/// Adds what `statements`, run in their order, may return to `out`, up to
+/// the first that always returns: whether one does. None as of
+/// [`returns`].
+fn returns_of<'b, 'a>(
+    statements: &'b [Statement<'a>],
+    out: &mut Vec<&'b Expression<'a>>,
+) -> Option<bool> {
+    for statement in statements {
+        if returns(statement, out)? {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// Adds what `statement` may return to `out`: whether nothing after it
+/// runs, as every way through it returns or throws. None where it is of a
+/// kind a `match` is not written as, which may return more.
+fn returns<'b, 'a>(
+    statement: &'b Statement<'a>,
+    out: &mut Vec<&'b Expression<'a>>,
+) -> Option<bool> {
     match statement {
         Statement::ReturnStatement(statement) => {
             let value = statement.argument.as_ref()?;
@@ -4438,20 +4455,18 @@ fn returns<'b, 'a>(statement: &'b Statement<'a>, out: &mut Vec<&'b Expression<'a
             if !throws {
                 out.push(value);
             }
-            Some(())
+            Some(true)
         }
         Statement::IfStatement(statement) => {
-            returns(&statement.consequent, out)?;
-            statement
-                .alternate
-                .as_ref()
-                .map_or(Some(()), |alternate| returns(alternate, out))
+            let consequent = returns(&statement.consequent, out)?;
+            let alternate = match &statement.alternate {
+                Some(alternate) => returns(alternate, out)?,
+                None => false,
+            };
+            Some(consequent && alternate)
         }
-        Statement::BlockStatement(block) => block
-            .body
-            .iter()
-            .try_for_each(|statement| returns(statement, out)),
-        Statement::VariableDeclaration(_) | Statement::ExpressionStatement(_) => Some(()),
+        Statement::BlockStatement(block) => returns_of(&block.body, out),
+        Statement::VariableDeclaration(_) | Statement::ExpressionStatement(_) => Some(false),
         _ => None,
     }
 }
@@ -5316,13 +5331,21 @@ mod tests {
     fn a_function_called_where_it_is_written_may_return_anything_a_loop_does() {
         let value = |text| scan(text, &HashMap::new()).unwrap().value.unwrap();
         assert_eq!(value("(() => { return 'a.svg'; })()").len(), 1);
+        let chosen = "(() => { if (dark) return 'a.svg'; else { return 'b.svg'; } })()";
+        assert_eq!(value(chosen).len(), 2);
         for text in [
             "(() => { for (;;) { return name; } })()",
             "(async () => { return 'a.svg'; })()",
             "((name) => { return name; })('a.svg')",
+            // Where it ends without a `return` it is undefined.
+            "(() => { if (chosen) return 'a.svg'; })()",
+            "(() => { if (chosen) { return 'a.svg'; } else { log(); } })()",
+            "(() => { if (chosen) {} else return 'a.svg'; })()",
         ] {
             assert_eq!(joined(&value(text)[0]).text(), "*", "{text}");
         }
+        let picture = "'images/' + (() => { if (chosen) return 'known'; })() + '.webp'";
+        assert_eq!(joined(&value(picture)[0]).text(), "images/*.webp");
     }
 
     #[test]

@@ -1284,7 +1284,10 @@ mod platform {
 
     /// What a program without X11 (`built`) says on a desktop with X11
     /// alone.
-    #[cfg_attr(not(all(unix, not(target_vendor = "apple"))), allow(dead_code))]
+    #[cfg_attr(
+        not(all(unix, not(target_vendor = "apple"), not(target_os = "android"))),
+        allow(dead_code)
+    )]
     pub(crate) fn without_x11(built: bool, wayland: bool, x11: bool) -> Option<&'static str> {
         (!built && !wayland && x11).then_some(
             "this desktop has X11 and no Wayland, and the program is built without X11: \
