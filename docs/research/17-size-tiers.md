@@ -19,7 +19,7 @@ what keeps it from existing, and how an author picks a point without knowing any
 | Tier | Runs on | Draws with | Types | Script engine | Linking | Size today | Size expected |
 |---|---|---|---|---|---|---|---|
 | `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,212,045 B (smartwatch, board image), measured | smaller with less app |
-| `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | does not exist | about 5 MB, estimated |
+| `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | 6,033,688 B (the smartwatch, x86-64), 5,308,240 B (aarch64, static), measured 2026-12-28 | as measured |
 | `compact` | a desktop window | R, on the processor | the small set, and text input, lists and focus | none | static | does not exist | 10–12 MB, estimated |
 | `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 23,791,016 B (hello), measured 2026-12-29 | about 23.4 MB, estimated |
 | `full` | the same, changed by the person using it | the same | everything | yes | the shared runtime and its modules | 114.96 MB, a set with the compiler, measured | the same, with 3D, media and the web engine as files of their own |
@@ -130,6 +130,27 @@ A board is five traits in `crates/ljos_bare/src/seams.rs`: `Display`, `Touch`, `
 and `Wait`. So **a Linux framebuffer needs one implementation of those five** and nothing else
 changed: a DRM buffer, evdev, a timer, and one blocking wait on all of them. Nothing blocks it. About
 5 MB is the smartwatch's board image and the standard library (4.8 MB), estimated.
+
+**Measured** (#2011, 2026-12-28): `examples/smartwatch/panel`, the `small` profile, panics that abort.
+Its picture is 454×454 in 16-bit colour. The times are those of
+`examples/smartwatch/panel/examples/measure.rs`, on x86-64 with other builds running on the machine, and
+drawn into memory, as no real panel was at hand:
+
+| What | Measured |
+|---|---:|
+| file, x86-64, glibc | 6,033,688 B |
+| file, x86-64, musl, static | 6,115,824 B |
+| file, aarch64, musl, static | 5,308,240 B |
+| private memory, of which its screen is 402 kB | 13,152 kB |
+| loaded, first frame, after the start | 25.6 ms, 44.5 ms |
+| a whole frame, 454 lines | 20.0 ms |
+| a damaged frame, 145 lines | 7.4 ms |
+| an idle minute asleep: CPU time, wakes, frames | 7.0 ms, 7, 1 |
+
+The minute is not 0: the watch changes its minute in it, which is the one frame, and all 7 wakes are
+timers of the watch's own. Nothing woke it for nothing. On aarch64 only the file was measured: the
+program ran there under an emulator, whose times and memory are not a board's. A Rectangle, a Text and a
+Tap bundled by `ljos bundle --tier panel` are 3,864,160 B on x86-64 and 3,430,280 B on aarch64.
 
 A window asks for more than the seams have:
 
@@ -280,8 +301,10 @@ screen reader reads a framebuffer. `ljos bundle --tier panel` says so of each pr
 and keeps the rest running; that needs the tables. With no operating system there is no unwinder, and
 a panic already aborts (`crates/ljos_engine/src/unwind.rs`). `panel` does the same and leaves
 restarting to the system that started it. `compact`, `app` and `full` unwind. D11 in ARCHITECTURE.md
-asked for the cost to be measured. The tables are now measured; what a program without them weighs is
-not. It will be less than the whole 3.9 MB, since the standard library comes with its own.
+asked for the cost to be measured. The tables are measured, and so is the smartwatch for a panel both
+ways (2026-12-28): with panics that abort it is 652,784 B smaller on x86-64 (9.8 %) and 621,424 B on
+aarch64 (10.5 %). hello without them is not measured (#2012). It will save less than the whole 3.9 MB,
+since the standard library comes with its own.
 
 **Why the script engine stays, and how it goes.** The compiler has two answers for an expression it
 does not run through the engine: the interpreter's bytecode, and Rust generated ahead of time. A
@@ -479,7 +502,8 @@ counter, tier app, x86_64 Linux                                     (sizes are m
 | Tier | Program | Budget | Now |
 |---|---|---|---|
 | `device` | `examples/smartwatch`, board image | the last measurement + 2 % | no size budget. The heap has one (`bench/baseline/esp32-heap.json`) |
-| `panel`, `compact` | `examples/smartwatch` | set by the first build | no program |
+| `panel` | `examples/smartwatch/panel` | the last measurement + 2 % (#2017) | 6,033,688 B, x86-64, 2026-12-28; no check runs it yet |
+| `compact` | `examples/smartwatch` | set by the first build | no program |
 | `app` | `bench/hello` | the last measurement + 2 % | 33,175,304 B, hello at `dc3b40ccd` |
 | `app`, with no control | `examples/smartwatch` | the same | 32,015,032 B, 2026-12-26 |
 | `full` | the runtime, and each module | the same | no budget |
@@ -504,9 +528,9 @@ Each of these belongs to the step named:
 | hello and the smartwatch with and without QuickJS, and the generated Rust's size | **measured,** 2026-12-29: 4.86 MB and 4.83 MB less without it, section 3 | #2006, #2007 |
 | which modules of `ljos_quick`, `ljos_engine` and `ljos_controls` hello keeps, and who names them | 8.22 MB, the largest family, never explained, and 1.1 MB of it is ten days old | #1999 |
 | memory and first frame on a machine with a GPU: R, GL, wgpu | **measured,** 2026-12-28, on AMD only: section 2.2 | #2005 |
-| the smartwatch on a framebuffer: file, memory, a whole frame, a damaged one, idle CPU | `panel` is an estimate | #2011 |
+| the smartwatch on a framebuffer: file, memory, a whole frame, a damaged one, idle CPU | **measured,** 2026-12-28, drawn into memory, and on aarch64 the file alone: section 2.1. A real screen and a real board are to do | #2011 |
 | the first `compact` window: the same, and a screen reader reading it | the 10–12 MB is an estimate | #2015 |
-| hello and the smartwatch with panics that abort | D11 asked, and the tables are not the whole answer | #2012 |
+| hello and the smartwatch with panics that abort | D11 asked, and the tables are not the whole answer. The smartwatch for a panel is **measured:** section 3 | #2012 |
 | the runtime and its export surface after D1b | a lone program costs 10.9–15.1 MiB more than static | #2022 |
 
 ## 9. Steps

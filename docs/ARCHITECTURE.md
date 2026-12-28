@@ -2314,7 +2314,7 @@ All decided by the user on 2026-10-10, except D17 (2026-12-06) and D18, which is
 | D8 | Clean-room Controls styles | **Basic first, then Material.** The native looks (iOS, macOS, Material, Windows, FluentWinUI3) follow in the opt-in `ljos_styles` crate, one feature each. |
 | D9 | egui version policy | **Track the latest egui release** (this changes the recommendation). Upgrade on each release; the churn stays inside the three crates that touch egui. Parley follows its own releases. A temporary duplicate font stack (skrifa/harfrust) is acceptable but tracked in CI with `cargo tree -d` and fixed by the next joint bump. |
 | D10 | JS debugger | **None in v1;** revisit with a quickjs-ng hook. |
-| D11 | `panic` in mobile release builds | **`unwind`,** so the supervisor can recover. Measure the size cost. |
+| D11 | `panic` in mobile release builds | **`unwind`,** so the supervisor can recover. The size cost: the tables are 3.56 MB of hello (11.8 %), and the smartwatch as a `panel` program is 9.8 % smaller when a panic aborts it (docs/research/17-size-tiers.md, section 3). |
 | D12 | *(Consumer)* HAL-C2 tests used as P0 validation | **S1 bricks** (`tst_Sidebar`, `tst_Timeline`, `tst_Composer`), **then the phone feature files.** |
 | D13 | Minimum Android GPU tier | **Vulkan 1.1 on API 29+,** with GLES as best effort. |
 | D14 | `@qt-parity` default for `language/` and `bindings/` | **Yes;** any divergence must be tagged `@qt-diverges` and explained. |
