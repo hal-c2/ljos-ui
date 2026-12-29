@@ -794,6 +794,7 @@ fn check(
                     Vec::new()
                 } else {
                     let generated = tier::generate(&compiled.file);
+                    let generated = tier::without_engine(&compiled.file, generated);
                     tier::needs_engine(&compiled.file, &generated)
                 };
                 // The file as it is now, and what it is built on, stand for

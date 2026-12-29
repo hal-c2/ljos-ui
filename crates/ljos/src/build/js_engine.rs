@@ -52,7 +52,7 @@ pub(crate) fn rust_for(file: &CompiledFile, oracle: &super::AnyOracle) -> Option
     if file.scripts.is_empty() && !lowered.contains(&false) {
         return None;
     }
-    let generated = ljos_compiler::aot::generate_without(file, oracle, super::RUNTIME, &lowered);
+    let generated = ljos_compiler::aot::generate_alone(file, oracle, super::RUNTIME, &lowered);
     (generated.compiled() > 0 || !generated.scripts.is_empty()).then_some(generated)
 }
 

@@ -858,7 +858,7 @@ impl Checked {
                 ));
             }
         }
-        tier::needs_engine(file, &generated)
+        tier::needs_engine(file, &tier::without_engine(file, generated))
     }
 
     /// The coverage report.

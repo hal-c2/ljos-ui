@@ -9,6 +9,8 @@
 //! arrow, a class, `try`) is refused here, with the construct named; the
 //! generator refuses what it cannot compile.
 
+use std::collections::HashSet;
+
 use ljos_front::{AnyOracle, TypeOracle};
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, ScriptModule, Stmt, UnaryOp};
 use ljos_ir::{CompiledFile, Script};
@@ -16,12 +18,14 @@ use ljos_syntax::JSStr;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
-    BindingPattern, ChainElement, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
-    Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement, TemplateLiteral,
-    VariableDeclaration, VariableDeclarationKind,
+    BindingIdentifier, BindingPattern, ChainElement, Expression, ForStatementInit,
+    ForStatementLeft, FormalParameters, Function, ObjectPropertyKind, Program, PropertyKey,
+    SimpleAssignmentTarget, Statement, TemplateLiteral, VariableDeclaration,
+    VariableDeclarationKind,
 };
 use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_semantic::SemanticBuilder;
+use oxc_span::{GetSpan as _, SourceType, Span};
 use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
@@ -53,8 +57,22 @@ impl From<Reason> for Refused {
     }
 }
 
+/// Whether the program the Rust is for has the JS engine too, which runs
+/// the scripts themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// It may have it. What has no Rust runs there, on the engine's own copy
+    /// of a script, whose variables it may write: Rust that has them as
+    /// constants would read what they were.
+    Beside,
+    /// It has none: the Rust is all there is of a script, so a variable
+    /// that no code writes is a constant.
+    Without,
+}
+
 /// Every expression of the file as a tree, in [`ljos_ir::ExprId`] order.
-pub fn lower(file: &CompiledFile) -> Module {
+pub fn lower(file: &CompiledFile, engine: Engine) -> Module {
+    let scripts = || file.scripts.iter().map(|s| script(s, engine)).collect();
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &file.js.source, SourceType::mjs()).parse();
     if let Some(error) = parsed.diagnostics.first() {
@@ -62,7 +80,7 @@ pub fn lower(file: &CompiledFile) -> Module {
         return Module {
             functions: vec![Err(why); file.exprs.len()],
             context: None,
-            scripts: file.scripts.iter().map(script).collect(),
+            scripts: scripts(),
         };
     }
     let module = tier1::Module::of(&parsed.program);
@@ -97,7 +115,7 @@ pub fn lower(file: &CompiledFile) -> Module {
     Module {
         functions,
         context: module.context,
-        scripts: file.scripts.iter().map(script).collect(),
+        scripts: scripts(),
     }
 }
 
@@ -105,7 +123,12 @@ pub fn lower(file: &CompiledFile) -> Module {
 /// (`(function (__ljos_url, __ljos_imports) { …; return { get name() {
 /// return name; }, … }; })`, its TypeScript types blanked out): what is
 /// inside is the script's own top.
-pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
+///
+/// A script with no `export`, Qt's own kind, gives a setter with each
+/// getter, for whoever imports it may write its variables. With no engine
+/// beside the Rust such a write has nothing to run it and is refused where
+/// it is ([`Engine::Without`]), so the setters say nothing about the script.
+pub fn script(script: &Script, engine: Engine) -> Result<ScriptModule, Refused> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &script.source, SourceType::script()).parse();
     if let Some(error) = parsed.diagnostics.first() {
@@ -122,6 +145,9 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
         return Err(wrapper());
     };
     let body = function.body.as_ref().ok_or_else(wrapper)?;
+    if engine == Engine::Without {
+        constant(&parsed.program, &body.statements)?;
+    }
     let mut out = ScriptModule {
         key: script.key.clone(),
         functions: Vec::new(),
@@ -153,7 +179,7 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                 out.functions.push((name, lowered));
             }
             Statement::VariableDeclaration(it) => {
-                if it.kind != VariableDeclarationKind::Const {
+                if it.kind != VariableDeclarationKind::Const && engine == Engine::Beside {
                     // A variable of the script is state every caller shares.
                     return Err(refused("script statement", "a variable"));
                 }
@@ -161,7 +187,9 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                     let BindingPattern::BindingIdentifier(id) = &d.id else {
                         return Err(refused("destructuring", ""));
                     };
-                    let init = d.init.as_ref().ok_or_else(wrapper)?;
+                    let Some(init) = &d.init else {
+                        return Err(refused("script statement", "a variable with no value"));
+                    };
                     out.consts.push((local(&id.name)?, expr(init)));
                 }
             }
@@ -172,13 +200,17 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                     return Err(wrapper());
                 };
                 for p in &object.properties {
-                    let Some(Member {
-                        key,
-                        given: Given::Getter(getter),
-                        ..
-                    }) = Member::of(p)
-                    else {
-                        return Err(wrapper());
+                    let (key, getter) = match Member::of(p) {
+                        Some(Member {
+                            key,
+                            given: Given::Getter(getter),
+                            ..
+                        }) => (key, getter),
+                        Some(Member {
+                            given: Given::Setter(_),
+                            ..
+                        }) if engine == Engine::Without => continue,
+                        _ => return Err(wrapper()),
                     };
                     let name = ljos_syntax::key_name(key).ok_or_else(wrapper)?;
                     // `export { a as b }` is `get b() { return a; }`: a name
@@ -203,6 +235,76 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
         return Err(refused("script export", name.clone()));
     }
     Ok(out)
+}
+
+/// Refuses a script one of whose names is not one value from its load on:
+/// one its own code writes, one declared twice, and a variable a top-level
+/// value reads before it has its own (`var a = b; var b = 1`, where `a` is
+/// `undefined`). `top` is what the script's wrapping holds, whose last
+/// statement gives the script's names and is the compiler's.
+fn constant(program: &Program<'_>, top: &[Statement<'_>]) -> Result<(), Refused> {
+    // The references are found by where they are written.
+    let semantic = SemanticBuilder::new()
+        .with_build_nodes(true)
+        .build(program)
+        .semantic;
+    let scoping = semantic.scoping();
+    let own = top
+        .iter()
+        .find(|s| matches!(s, Statement::ReturnStatement(_)))
+        .map_or(u32::MAX, |s| s.span().start);
+    let mut values: Vec<Span> = Vec::new();
+    // Each name with where its value is there, for a variable.
+    let mut names: Vec<(&BindingIdentifier<'_>, Option<u32>)> = Vec::new();
+    for s in top {
+        match s {
+            Statement::FunctionDeclaration(f) => names.extend(f.id.iter().map(|id| (id, None))),
+            Statement::VariableDeclaration(it) => {
+                values.extend(
+                    it.declarations
+                        .iter()
+                        .filter_map(|d| Some(d.init.as_ref()?.span())),
+                );
+                // A `const` read too early throws, with Rust or without.
+                let is_variable = it.kind != VariableDeclarationKind::Const;
+                names.extend(it.declarations.iter().filter_map(|d| match &d.id {
+                    BindingPattern::BindingIdentifier(id) => {
+                        Some((&**id, is_variable.then_some(d.span.end)))
+                    }
+                    _ => None,
+                }));
+            }
+            _ => {}
+        }
+    }
+    let mut seen: HashSet<&str> = HashSet::new();
+    for (id, there) in names {
+        let name = id.name.as_str();
+        if !seen.insert(name) {
+            return Err(refused(
+                "script statement",
+                format!("`{name}` declared twice"),
+            ));
+        }
+        let Some(symbol) = id.symbol_id.get() else {
+            continue;
+        };
+        for reference in scoping.get_resolved_references(symbol) {
+            let at = semantic.nodes().get_node(reference.node_id()).span().start;
+            if reference.is_write() && at < own {
+                return Err(refused("script statement", format!("`{name}`, a variable")));
+            }
+            if there.is_some_and(|there| at < there)
+                && values.iter().any(|v| v.start <= at && at < v.end)
+            {
+                return Err(refused(
+                    "script statement",
+                    format!("`{name}` read before its value"),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The name a getter returns, when its body is `return name;` alone.
@@ -791,7 +893,7 @@ pub fn generate_stripped(
 ) -> (ljos_aot::Generated, CompiledFile) {
     let mut stripped = file.clone();
     stripped.strip_script_text();
-    let module = lower(file);
+    let module = lower(file, Engine::Without);
     let generated = ljos_aot::generate_without(
         file,
         &module,
@@ -812,12 +914,33 @@ pub fn generate_without(
     rt: &str,
     left_out: &[bool],
 ) -> ljos_aot::Generated {
-    let module = lower(file);
+    generate_for(file, &oracle.into(), rt, left_out, Engine::Beside)
+}
+
+/// [`generate_without`] for a program built without the JS engine
+/// ([`Engine::Without`]), whose file is shipped whole.
+pub fn generate_alone(
+    file: &CompiledFile,
+    oracle: impl Into<AnyOracle>,
+    rt: &str,
+    left_out: &[bool],
+) -> ljos_aot::Generated {
+    generate_for(file, &oracle.into(), rt, left_out, Engine::Without)
+}
+
+fn generate_for(
+    file: &CompiledFile,
+    oracle: &AnyOracle,
+    rt: &str,
+    left_out: &[bool],
+    engine: Engine,
+) -> ljos_aot::Generated {
+    let module = lower(file, engine);
     ljos_aot::generate_without(
         file,
         &module,
         ljos_ir::aot::content_key(file),
-        &OracleTypes(&oracle.into()),
+        &OracleTypes(oracle),
         rt,
         left_out,
     )

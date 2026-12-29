@@ -149,6 +149,22 @@ pub fn generate(file: &ljos_ir::CompiledFile) -> ljos_aot::Generated {
     ljos_compiler::aot::generate(file, ljos_front::QtTypeOracle, super::RUNTIME)
 }
 
+/// [`generate`] as the build of a program without the JavaScript engine
+/// does it, which writes Rust for scripts that need the engine beside one
+/// that is there. `generated` is what [`generate`] gave: it is that, unless
+/// it is short of a script.
+#[must_use]
+pub fn without_engine(
+    file: &ljos_ir::CompiledFile,
+    generated: ljos_aot::Generated,
+) -> ljos_aot::Generated {
+    if (file.scripts.iter()).all(|script| generated.scripts.contains(&script.key)) {
+        return generated;
+    }
+    let oracle = ljos_front::QtTypeOracle;
+    ljos_compiler::aot::generate_alone(file, oracle, super::RUNTIME, &[])
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Tier, of_manifest, of_project};

@@ -1,14 +1,17 @@
 import QtQuick
 import QtQuick as Quick
 import "logic.js" as Logic
+import "classic.js" as Classic
 
-// `Logic` runs as Rust. Nothing makes `Unmade`, whose binding has none and
+// `Logic` and `Classic` run as Rust. Nothing makes `Unmade`, whose binding has none and
 // needs the JavaScript engine.
 Item {
     id: root
 
     property int pressed: 1
     readonly property int wide: Logic.twice(pressed)
+
+    readonly property int stepped: Classic.next(pressed) + Classic.step
 
     // A path like `root.pressed`, but for what it starts at.
     readonly property var names: Logic.names

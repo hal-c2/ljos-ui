@@ -42,6 +42,20 @@ fn a_script_runs_as_the_rust_the_program_registers() {
 }
 
 #[test]
+fn a_script_with_no_export_runs_as_the_rust_the_program_registers() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+
+    let stepped = engine.read_by_name(root, "stepped");
+
+    let warnings = engine.take_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(stepped.to_number(), 7.0);
+    assert_ran_as_rust(&engine, 1);
+}
+
+#[test]
 fn a_constant_of_a_script_read_alone_runs_as_rust() {
     let engine = Engine::new();
     modules::register(&engine);

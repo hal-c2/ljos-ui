@@ -325,10 +325,15 @@ The generated Rust has a weight of its own, so #2006 may cost more than the 0.82
 measures both, and if it loses, the bundle picks whichever is smaller for the program.
 
 **Built, #2006:** a shaken build for a program without the engine writes Rust for the modules its files
-import (a script with no `export` keeps the engine) and for the expressions neither tier runs, and only for those. It is in the build's `modules.rs`,
+import and for the expressions neither tier runs, and only for those. It is in the build's `modules.rs`,
 which the program compiles and registers already. An update carries a pack and no Rust, so the files of
 an update, and those of a program that takes signed updates (`--update-key`), are counted by the two
-tiers alone.
+tiers alone. A script with no `export` (Qt's own kind, whose variables its importer may write) has Rust
+too (#2255), as has a `let` of a module: with no engine in the program, all the code that can write a
+variable is what the build reads, so one that nothing writes is a constant. A script that writes a
+variable or a member of a record of its own keeps the engine, and so does the file that writes one of
+the script's. A program with the engine has no Rust for such a script: a write there reaches the
+engine's copy, which the Rust would not read.
 
 **Built, #2007:** the build writes Rust for `Qt.alpha`, `Qt.tint`, a string's `split`, what a type
 attaches to an object (`control.Accessible.name`), several names in one declaration, `void`, and a

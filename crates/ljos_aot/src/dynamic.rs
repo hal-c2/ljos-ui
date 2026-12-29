@@ -312,6 +312,22 @@ enum Tables<'p> {
 struct Local {
     rust: String,
     constant: bool,
+    made: Made,
+}
+
+/// What is known of a value where the code is generated: one the code made
+/// itself has no member a write reaches. In JavaScript the write changes
+/// the array or the record; compiled code has a copy, so the runtime stops
+/// at the write each time ([`Dyn::assign`] refuses it instead).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Made {
+    /// It may be an object.
+    Elsewhere,
+    /// An array or a record written out, whose members may be objects.
+    Here,
+    /// What a script's constant holds, however deep: a constant is made of
+    /// what is written out alone.
+    Whole,
 }
 
 enum Ret {
@@ -446,7 +462,7 @@ impl<'p> Dyn<'p> {
                 "let mut {rust} = {};",
                 read.replace("{k}", &k.to_string())
             );
-            self.declare(name, rust, false);
+            self.declare(name, rust, false, Made::Elsewhere);
         }
         Ok(())
     }
@@ -461,9 +477,78 @@ impl<'p> Dyn<'p> {
         format!("'{what}{}", self.n)
     }
 
-    fn declare(&mut self, name: &str, rust: String, constant: bool) {
+    fn declare(&mut self, name: &str, rust: String, constant: bool, made: Made) {
         if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name.to_string(), Local { rust, constant });
+            let local = Local {
+                rust,
+                constant,
+                made,
+            };
+            scope.insert(name.to_string(), local);
+        }
+    }
+
+    /// What is known of the value of `e`.
+    fn made(&self, e: &Expr) -> Made {
+        match e {
+            Expr::Array(_) | Expr::Object(_) => Made::Here,
+            Expr::Name(name) => match self.lookup(name) {
+                Some(local) => local.made,
+                None if self.a_constant(name) => Made::Whole,
+                None => Made::Elsewhere,
+            },
+            Expr::Member(base, _) => self.made_member(base),
+            Expr::Index(base, _) => self.made_in(base),
+            Expr::Chain(e) | Expr::Optional(e) => self.made(e),
+            // What the compiler writes a value type's member through, which
+            // it does wherever it does not know what a variable holds
+            // (`value_at`).
+            Expr::Call { callee, args } => match (&**callee, &args[..]) {
+                (Expr::Name(f), [now, _]) if f == "__ljos_vl" && self.global(f) => self.made(now),
+                (Expr::Name(f), [object, Expr::String(_), ..])
+                    if f == "__ljos_vt" && self.global(f) =>
+                {
+                    self.made_member(object)
+                }
+                _ => Made::Elsewhere,
+            },
+            _ => Made::Elsewhere,
+        }
+    }
+
+    /// What is known of a member of `base`, which may be a script's name.
+    fn made_member(&self, base: &Expr) -> Made {
+        if self.names_a_script(base) {
+            Made::Whole
+        } else {
+            self.made_in(base)
+        }
+    }
+
+    /// What is known of an element or a member of the value of `e`.
+    fn made_in(&self, e: &Expr) -> Made {
+        match self.made(e) {
+            Made::Whole => Made::Whole,
+            Made::Here | Made::Elsewhere => Made::Elsewhere,
+        }
+    }
+
+    /// Whether `name`, which no local has, is a constant of the script the
+    /// code is in.
+    fn a_constant(&self, name: &str) -> bool {
+        matches!(&self.tables, Tables::Script(t) if t.consts.contains_key(name))
+    }
+
+    fn names_a_script(&self, base: &Expr) -> bool {
+        matches!(base, Expr::Name(name) if self.namespace(name).is_some())
+    }
+
+    /// Refuses a write to the member `name` of `base` where `base` is a
+    /// value the code made.
+    fn writable(&self, base: &Expr, name: &str) -> Result<(), Refused> {
+        match self.made(base) {
+            Made::Elsewhere => Ok(()),
+            Made::Here | Made::Whole => Err(no("write to a member of a value", name)),
         }
     }
 
@@ -592,13 +677,14 @@ impl<'p> Dyn<'p> {
                 if self.visible(name) {
                     return Err(no("statement", "a variable that shadows a name"));
                 }
+                let made = init.as_ref().map_or(Made::Elsewhere, |e| self.made(e));
                 let init = match init {
                     Some(e) => self.expr(e, true)?,
                     None => "rt::Value::Undefined".into(),
                 };
                 let rust = self.local();
                 let _ = writeln!(out, "let mut {rust} = {init};");
-                self.declare(name, rust, *constant);
+                self.declare(name, rust, *constant, made);
             }
             Stmt::Using { .. } => return Err(no("statement", "using")),
             Stmt::If {
@@ -676,6 +762,7 @@ impl<'p> Dyn<'p> {
                 if self.visible(name) {
                     return Err(no("statement", "a variable that shadows a name"));
                 }
+                let made = self.made_in(iter);
                 let Looked {
                     lets,
                     value: iter,
@@ -696,7 +783,7 @@ impl<'p> Dyn<'p> {
                     "{l}: for {item} in f.items(&{iter})? {{\nf.tick()?;\n{check}let mut {rust} = {item};"
                 );
                 self.scopes.push(HashMap::new());
-                self.declare(name, rust, false);
+                self.declare(name, rust, false, made);
                 self.jumps.push(Jump::Loop {
                     out: l.clone(),
                     next: b.clone(),
@@ -1461,6 +1548,7 @@ impl<'p> Dyn<'p> {
         if body.formals.len() > 2 {
             return Err(no("closure", format!("{method} with the array itself")));
         }
+        let made = self.made_in(base);
         let Looked {
             lets: look,
             value: r,
@@ -1480,13 +1568,13 @@ impl<'p> Dyn<'p> {
                 break;
             }
             let rust = self.local();
-            let init = if n == 0 {
-                format!("{item}.clone()")
+            let (init, made) = if n == 0 {
+                (format!("{item}.clone()"), made)
             } else {
-                format!("rt::Value::Real({k} as f64)")
+                (format!("rt::Value::Real({k} as f64)"), Made::Elsewhere)
             };
             let _ = writeln!(code, "let mut {rust} = {init};");
-            self.declare(name, rust, false);
+            self.declare(name, rust, false, made);
         }
         let got = done.and_then(|()| self.arrow_body(body, &a));
         self.scopes.pop();
@@ -1555,7 +1643,8 @@ impl<'p> Dyn<'p> {
                 .cloned()
                 .unwrap_or_else(|| "rt::Value::Undefined".into());
             let _ = writeln!(code, "let mut {rust} = {init};");
-            self.declare(name, rust, false);
+            let made = args.get(n).map_or(Made::Elsewhere, |a| self.made(a));
+            self.declare(name, rust, false, made);
         }
         let got = done.and_then(|()| self.arrow_body(body, &a));
         self.scopes.pop();
@@ -1581,6 +1670,10 @@ impl<'p> Dyn<'p> {
                 }
                 let r = &local.rust;
                 let value = self.expr(value, true)?;
+                // It may be something else from here on.
+                if let Some(local) = self.scopes.iter_mut().rev().find_map(|s| s.get_mut(name)) {
+                    local.made = Made::Elsewhere;
+                }
                 let (x, y) = (self.local(), self.local());
                 Ok(match op {
                     None => format!("{{ let {x} = {value}; {r} = {x}.clone(); {x} }}"),
@@ -1590,6 +1683,7 @@ impl<'p> Dyn<'p> {
                 })
             }
             Expr::Member(base, name) => {
+                self.writable(base, name)?;
                 let object = match self.value_at(base)? {
                     Some(o) => o,
                     None => self.object(base)?,
@@ -1634,6 +1728,7 @@ impl<'p> Dyn<'p> {
                 ))
             }
             Expr::Member(base, name) => {
+                self.writable(base, name)?;
                 let object = self.object(base)?;
                 let f = self.through(base);
                 self.effects = true;

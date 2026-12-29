@@ -104,7 +104,7 @@ Item {
     write(
         dir.path(),
         "twice.js",
-        "function twice(x) { return x * 2 }\n",
+        "var asked = 0\nfunction twice(x) { asked++; return x * 2 }\n",
     );
     // Reached from nothing: a run of `Main` never loads it.
     write(
@@ -121,7 +121,8 @@ Item {
         .filter(|line| line.contains("needs the JavaScript engine: "))
         .collect();
     // Each at its place, with why neither tier 1 nor AOT code runs it; the
-    // script by its name. `a * 2` runs in tier 1, `Card` needs nothing.
+    // script by its name, as it writes a variable of its own. `a * 2` runs in
+    // tier 1, `Card` needs nothing.
     assert_eq!(lines.len(), 3, "{text}");
     assert!(
         lines[0].starts_with("Main.qml:6:")
@@ -195,7 +196,7 @@ Item {
     write(
         dir.path(),
         "twice.js",
-        "function twice(x) { return x * 2 }\n",
+        "var asked = 0\nfunction twice(x) { asked++; return x * 2 }\n",
     );
     let out = ljos(&["check", "--stats", dir.path().to_str().unwrap()]);
     let err = String::from_utf8_lossy(&out.stderr);
