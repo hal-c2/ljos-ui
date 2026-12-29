@@ -37,6 +37,8 @@ pub struct Module {
     /// object of one of these loads the library.
     pub types: &'static [&'static str],
     pub provides: &'static [&'static str],
+    /// The parts whose libraries it links: the runtime loads them first.
+    pub needs: &'static [&'static str],
 }
 
 const MODULES: &[Module] = &[
@@ -47,6 +49,7 @@ const MODULES: &[Module] = &[
         uris: &["Qt.labs.folderlistmodel"],
         types: &["Ljos.Models.FolderListModel"],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "jsonmodel",
@@ -55,6 +58,7 @@ const MODULES: &[Module] = &[
         uris: &[],
         types: &["Ljos.Models.JsonListModel"],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "localstorage",
@@ -63,6 +67,7 @@ const MODULES: &[Module] = &[
         uris: &["QtQuick.LocalStorage", "Ljos.LocalStorage"],
         types: &[],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "lottie",
@@ -71,6 +76,7 @@ const MODULES: &[Module] = &[
         uris: &["Qt.labs.lottieqt", "Ljos.Lottie"],
         types: &[],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "media",
@@ -79,6 +85,7 @@ const MODULES: &[Module] = &[
         uris: &["QtMultimedia", "Ljos.Media"],
         types: &[],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "pdf",
@@ -88,6 +95,7 @@ const MODULES: &[Module] = &[
         types: &[],
         // What a picture that is a document asks for, which no import says.
         provides: &["pdf"],
+        needs: &[],
     },
     Module {
         part: "positioning",
@@ -96,6 +104,7 @@ const MODULES: &[Module] = &[
         uris: &["QtPositioning", "Ljos.Positioning"],
         types: &[],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "timeline",
@@ -104,6 +113,26 @@ const MODULES: &[Module] = &[
         uris: &["QtQuick.Timeline", "Ljos.Timeline"],
         types: &[],
         provides: &[],
+        needs: &[],
+    },
+    Module {
+        part: "webengine",
+        krate: "ljos_webengine_module",
+        file: "libljos_webengine.so",
+        uris: &["QtWebEngine"],
+        types: &[],
+        provides: &[],
+        needs: &[],
+    },
+    Module {
+        part: "webrtc",
+        krate: "ljos_webrtc_module",
+        file: "libljos_webrtc.so",
+        uris: &["Ljos.WebRtc"],
+        types: &[],
+        provides: &[],
+        // A track's camera and output are the media library's objects.
+        needs: &["media"],
     },
     Module {
         part: "xml",
@@ -112,6 +141,7 @@ const MODULES: &[Module] = &[
         uris: &["QtQml.XmlListModel"],
         types: &["Ljos.Models.XmlListModel", "Ljos.Models.XmlListModelRole"],
         provides: &[],
+        needs: &[],
     },
     Module {
         part: "user-qml",
@@ -120,6 +150,7 @@ const MODULES: &[Module] = &[
         uris: &[],
         types: &[],
         provides: &["compiler"],
+        needs: &[],
     },
 ];
 
@@ -139,6 +170,8 @@ fn feature_of(module: &str) -> Option<&'static str> {
         "QtQuick.Pdf" | "Ljos.Pdf" => "pdf",
         "QtQuick.Timeline" | "Ljos.Timeline" => "timeline",
         "QtPositioning" | "Ljos.Positioning" => "positioning",
+        "QtWebEngine" => "webengine",
+        "Ljos.WebRtc" => "webrtc",
         _ => return None,
     })
 }
@@ -187,6 +220,20 @@ pub fn features(asked: &[String], report: &Report, malleable: bool) -> Vec<Strin
     features
 }
 
+/// Adds to a set's `features` the parts that its parts need.
+pub fn add_needed(features: &mut Vec<String>) {
+    let mut at = 0;
+    while let Some(feature) = features.get(at) {
+        let part = MODULES.iter().find(|module| module.part == feature);
+        for need in part.map_or(&[][..], |module| module.needs) {
+            if !features.iter().any(|named| named == need) {
+                features.push((*need).to_owned());
+            }
+        }
+        at += 1;
+    }
+}
+
 /// The modules a set with `features` carries.
 pub fn modules(features: &[String]) -> Vec<&'static Module> {
     features
@@ -224,6 +271,8 @@ pub fn cargo_words(
                 // The program and the runtime read a user's directory
                 // with no compiler of their own: the module brings it.
                 "user-qml" => format!("{PROGRAM}/user-qml-module"),
+                // Chromium is the library's; the program has the types.
+                "webengine" => format!("{PROGRAM}/webengine,ljos_webengine_module/cef"),
                 feature => format!("{PROGRAM}/{feature}"),
             })
             .collect();
@@ -335,6 +384,8 @@ mod tests {
             ("Ljos.Pdf", "pdf"),
             ("Ljos.Timeline", "timeline"),
             ("Ljos.Positioning", "positioning"),
+            ("Ljos.WebRtc", "webrtc"),
+            ("QtWebEngine", "webengine"),
         ] {
             let report = Report::read(&format!("reaches {module}\nneeds nothing\n"));
             assert_eq!(features(&[], &report, false), [feature], "{module}");
@@ -364,6 +415,33 @@ mod tests {
                 assert_eq!(feature_of(uri), Some(module.part), "{uri}");
             }
         }
+    }
+
+    #[test]
+    fn a_set_has_what_its_parts_need_once() {
+        let cases: [(&[&str], &[&str]); 3] = [
+            (&["webrtc", "xml"], &["webrtc", "xml", "media"]),
+            (&["media", "webrtc"], &["media", "webrtc"]),
+            (&["dylib", "lottie"], &["dylib", "lottie"]),
+        ];
+        for (asked, all) in cases {
+            let mut features = owned(asked);
+            add_needed(&mut features);
+            assert_eq!(features, all);
+        }
+        for need in MODULES.iter().flat_map(|module| module.needs) {
+            assert!(MODULES.iter().any(|module| module.part == *need), "{need}");
+        }
+    }
+
+    #[test]
+    fn only_the_library_of_a_set_brings_chromium() {
+        let features = owned(&["dylib", "webengine"]);
+        let words = cargo_words("dylib", &features, true, &modules(&features), None).join(" ");
+        assert_eq!(
+            words,
+            "build -p ljos_example_packed_app -p ljos_webengine_module --profile dylib --features ljos_example_packed_app/dylib,ljos_example_packed_app/webengine,ljos_webengine_module/cef"
+        );
     }
 
     #[test]

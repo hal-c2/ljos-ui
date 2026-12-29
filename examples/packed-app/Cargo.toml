@@ -84,6 +84,11 @@ media = ["dep:ljos_media", "ljos_media/audio", "ljos_media/v4l2"]
 pdf = ["dep:ljos_pdf"]
 timeline = ["dep:ljos_timeline"]
 positioning = ["dep:ljos_positioning"]
+# Ljos.WebRtc: peer connections, data channels and calls.
+webrtc = ["dep:ljos_webrtc"]
+# QtWebEngine's types, which the QML is compiled against. Chromium itself is
+# many files, so only a set has it, with its library (ljos_webengine_module).
+webengine = ["dep:ljos_webengine"]
 
 [dependencies]
 # Without collation, WOFF or the bundled monospace face: what a
@@ -112,6 +117,10 @@ ljos_pdf = { path = "../../crates/ljos_pdf", optional = true, default-features =
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 # QtPositioning.
 ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
+# Ljos.WebRtc.
+ljos_webrtc = { path = "../../crates/ljos_webrtc", optional = true }
+# QtWebEngine.
+ljos_webengine = { path = "../../crates/ljos_webengine", optional = true }
 
 [build-dependencies]
 ljos = { path = "../../crates/ljos", default-features = false, features = ["build"] }
@@ -126,6 +135,8 @@ ljos_media = { path = "../../crates/ljos_media", optional = true, default-featur
 ljos_pdf = { path = "../../crates/ljos_pdf", optional = true, default-features = false }
 ljos_timeline = { path = "../../crates/ljos_timeline", optional = true }
 ljos_positioning = { path = "../../crates/ljos_positioning", optional = true }
+ljos_webrtc = { path = "../../crates/ljos_webrtc", optional = true }
+ljos_webengine = { path = "../../crates/ljos_webengine", optional = true }
 
 [lints]
 workspace = true

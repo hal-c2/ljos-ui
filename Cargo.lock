@@ -5084,6 +5084,8 @@ dependencies = [
  "ljos_positioning",
  "ljos_quick3d",
  "ljos_timeline",
+ "ljos_webengine",
+ "ljos_webrtc",
  "ljos_xml",
 ]
 
@@ -5849,8 +5851,6 @@ dependencies = [
  "ljos_runtime",
  "ljos_shell",
  "ljos_styles",
- "ljos_webengine",
- "ljos_webrtc",
  "ljos_xml",
  "log",
  "naga",
@@ -6036,6 +6036,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_webengine_module"
+version = "0.0.0"
+dependencies = [
+ "cef",
+ "ljos_dylib",
+ "ljos_webengine",
+]
+
+[[package]]
 name = "ljos_webrtc"
 version = "0.0.0"
 dependencies = [
@@ -6052,6 +6061,15 @@ dependencies = [
  "opus",
  "rtc",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ljos_webrtc_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_media_module",
+ "ljos_webrtc",
 ]
 
 [[package]]

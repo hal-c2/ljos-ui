@@ -1,0 +1,26 @@
+[package]
+name = "ljos_webrtc_module"
+description = "Ljos.WebRtc as a module library of a set (lib/ljos/libljos_webrtc.so): peer connections, their TLS and the encoders, which the runtime loads the first time a file imports the module (docs/research/15-runtime-modules.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib against the shared runtime, as ljos_lottie_module is, whose
+# Cargo.toml says why.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+ljos_dylib = { path = "../ljos_dylib", default-features = false }
+# A track's camera and output are the media library's objects, so its code
+# is that library's too: a second copy would not know them as its own.
+ljos_media_module = { path = "../ljos_media_module" }
+ljos_webrtc = { path = "../ljos_webrtc" }
+
+[lints]
+workspace = true
