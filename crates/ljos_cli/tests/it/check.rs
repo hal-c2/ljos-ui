@@ -150,25 +150,31 @@ Item {
 
 #[test]
 fn the_toolkits_own_controls_need_no_javascript_engine() {
-    let controls = concat!(env!("CARGO_MANIFEST_DIR"), "/../ljos_controls/qml");
-    let out = ljos(&["check", "--stats", controls]);
-    let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("tier 2, by construct"), "{text}");
-    let left: Vec<&str> = text
-        .lines()
-        .filter(|line| line.contains("needs the JavaScript engine: "))
-        .collect();
+    let needs = |qml: &str| -> Vec<String> {
+        let dir = format!("{}/../{qml}", env!("CARGO_MANIFEST_DIR"));
+        let out = ljos(&["check", "--stats", &dir]);
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("tier 2, by construct"), "{qml}: {text}");
+        text.lines()
+            .filter(|line| line.contains("needs the JavaScript engine: "))
+            .map(str::to_owned)
+            .collect()
+    };
+    let controls = needs("ljos_controls/qml");
+    assert!(controls.is_empty(), "{controls:#?}");
     // A link of a PDF page opens in the browser, which only a script can
     // ask for (`Qt.openUrlExternally`).
-    let may = |line: &&&str| {
-        ["PdfMultiPageView", "PdfPageView", "PdfScrollablePageView"]
-            .iter()
-            .any(|page| line.contains(&format!("QtQuick/Pdf/{page}.qml:")))
-            && line.contains(": signal handler: ")
-    };
-    let more: Vec<_> = left.iter().filter(|line| !may(line)).collect();
-    assert!(more.is_empty(), "{more:#?}");
-    assert_eq!(left.len(), 3, "{left:#?}");
+    let pages = needs("ljos_pdf/qml");
+    assert_eq!(pages.len(), 3, "{pages:#?}");
+    for page in ["PdfMultiPageView", "PdfPageView", "PdfScrollablePageView"] {
+        let of_page = format!("QtQuick/Pdf/{page}.qml:");
+        assert!(
+            pages
+                .iter()
+                .any(|line| line.contains(&of_page) && line.contains(": signal handler: ")),
+            "{page}: {pages:#?}"
+        );
+    }
 }
 
 #[test]
