@@ -84,6 +84,9 @@ Feature: Members given through a property that holds no object
         | Inner { }          | Inner.qml:2:15 | sub  |
         | Item { Inner { } } | Inner.qml:2:15 | sub  |
 
+    # A build that has only Ljós's own table of types makes the object to find this out, as that
+    # table may lack a name Qt has; with Qt's table the file is refused as it is read (below).
+    @no-qt-table
     Scenario: A member through a Label's contentItem names no property
       A Label has no contentItem, which is another error than a contentItem
       that is null.
@@ -105,6 +108,29 @@ Feature: Members given through a property that holds no object
       When the method "make" of "root" is called
       Then the property "made" of "root" is false
       And the log has a warning matching "Cannot assign to non-existent property .contentItem.$"
+
+    # The compiler says it in its own words, with the whole path; Qt's are `Cannot assign to
+    # non-existent property "contentItem"`.
+    @qt-table @qt-diverges
+    Scenario: A member through a Label's contentItem names no property to Qt's table
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          objectName: "root"
+          property bool made: false
+          function make() {
+            try {
+              Qt.createQmlObject("import QtQuick.Controls.Basic\nLabel { contentItem.z: 2 }", this)
+              made = true
+            } catch (e) { console.warn(e.qmlErrors[0].message) }
+          }
+        }
+        """
+      When the method "make" of "root" is called
+      Then the property "made" of "root" is false
+      And the log has a warning matching "`contentItem.z`: `Label` has no property `contentItem`$"
 
   Rule: Whoever asked for the object is told
 
