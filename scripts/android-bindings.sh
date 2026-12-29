@@ -46,7 +46,7 @@ ndk="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
   echo "android-bindings: set ANDROID_NDK_HOME (or ANDROID_NDK_ROOT) to an Android NDK" >&2
   exit 1
 }
-prebuilt=$(find "$ndk/toolchains/llvm/prebuilt" -mindepth 1 -maxdepth 1 -type d | head -1)
+prebuilt=$(find "$ndk/toolchains/llvm/prebuilt" -mindepth 1 -maxdepth 1 -type d -print -quit)
 [ -n "$prebuilt" ] || { echo "android-bindings: no LLVM toolchain under $ndk/toolchains/llvm/prebuilt" >&2; exit 1; }
 bin="$prebuilt/bin"
 sysroot="$prebuilt/sysroot"

@@ -216,7 +216,7 @@ seat_has_keyboard() {
   local wayland sock seats caps
   sockets
   seats=$(swaymsg -s "$sock" -t get_seats -r) || return 2
-  caps=$(sed -n 's/.*"capabilities": *\([0-9]*\).*/\1/p' <<< "$seats" | head -n 1)
+  caps=$(sed -n '/"capabilities": *[0-9]/{s/.*"capabilities": *\([0-9]*\).*/\1/p;q;}' <<< "$seats")
   [[ $caps =~ ^[0-9]+$ ]] || return 2
   (((caps & 2) != 0))
 }
@@ -293,13 +293,14 @@ start_registry() {
 
 # Whether the registry owns its name on the accessibility bus.
 registry_up() {
-  local bus
+  local bus owned
   pid_of registry > /dev/null || die "the AT-SPI registry ended: $(< "$home/registry.log")"
   bus=$("${sandbox_env[@]}" dbus-send --session --print-reply=literal --dest=org.a11y.Bus \
     /org/a11y/bus org.a11y.Bus.GetAddress 2> /dev/null) || return 1
-  "${sandbox_env[@]}" dbus-send --bus="${bus//[[:space:]]/}" --print-reply=literal \
+  owned=$("${sandbox_env[@]}" dbus-send --bus="${bus//[[:space:]]/}" --print-reply=literal \
     --dest=org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus.NameHasOwner \
-    string:org.a11y.atspi.Registry 2> /dev/null | grep -q 'boolean true'
+    string:org.a11y.atspi.Registry 2> /dev/null) || return 1
+  [[ $owned == *'boolean true'* ]]
 }
 
 # A login session starts its settings portal (systemd's xdg-desktop-portal.service) before any
@@ -341,11 +342,11 @@ up() {
 }
 
 app_window() {
-  local pid
+  local pid windows
   pid=$(pid_of app) || die "the app quit; see $home/app.log"
   pid_of cua > /dev/null || return 0
-  "${sandbox_env[@]}" cua-driver call --socket "$run/cua.sock" list_windows "{\"session\":\"$session\"}" 2> /dev/null |
-    grep -qE "\"pid\": *${pid}[^0-9]"
+  windows=$("${sandbox_env[@]}" cua-driver call --socket "$run/cua.sock" list_windows "{\"session\":\"$session\"}" 2> /dev/null) || return 1
+  grep -qE "\"pid\": *${pid}[^0-9]" <<< "$windows"
 }
 start() {
   (($#)) || die "usage: mise run desktop:cua <file.qml> [<ljos run args>]"
@@ -547,7 +548,7 @@ stop_activated() {
     pid=${pid%/environ}
     [[ $pid == "$$" || $pid == "$PPID" ]] && continue
     [[ -O $env ]] || continue
-    tr '\0' '\n' 2> /dev/null < "$env" | grep -qxF "XDG_RUNTIME_DIR=$run" && kill "$pid" 2> /dev/null
+    grep -qxF "XDG_RUNTIME_DIR=$run" <<< "$(tr '\0' '\n' 2> /dev/null < "$env")" && kill "$pid" 2> /dev/null
   done
   while read -r _ mount _; do
     [[ $mount == "$run"/* ]] || continue

@@ -383,7 +383,7 @@ if got_high * 100 < high * (100 - grow):
     print(f"the heap\x27s high-water, {got_high} B, is {off(got_high, high):.2f} % under the budget for {program}, {high} B: lower the budget to it ({path})")
 if got_live * 100 < live * (100 - grow):
     print(f"{got_live} allocations are live after load, {off(got_live, live):.2f} % under the budget for {program}, {live}: lower the budget to it ({path})")
-' "$heap_budget" "$program" "$(printf '%s\n' "$transcript" | grep -F 'esp32s3-qemu: heap high-water ' | head -n 1)" 2>&1)" ||
+' "$heap_budget" "$program" "$(grep -m 1 -F 'esp32s3-qemu: heap high-water ' <<<"$transcript")" 2>&1)" ||
     fail "$held"
   [ -z "$held" ] || printf '%s\n' "$held" | while IFS= read -r said; do
     printf '%s: %s\n' "$(task_name)" "$said"

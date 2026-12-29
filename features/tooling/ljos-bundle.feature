@@ -76,6 +76,26 @@ Feature: ljos bundle
       Then the command exits with status 0
       And the command's output mentions "--features jsonmodel,folderlistmodel,xml"
 
+    # What is written once the program runs is not there to be read when it
+    # is built: the import says only that any of the module's types may come.
+    Scenario Outline: A program given QML while it runs (<option>) has every part of a module it imports
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.Models
+        Item {
+            ListModel {}
+        }
+        """
+      When the author runs "ljos bundle . <option> --dry"
+      Then the command exits with status 0
+      And the command's output mentions "--features <built with>"
+
+      Examples:
+        | option          | built with                                |
+        | --with user-qml | user-qml,jsonmodel,folderlistmodel,xml    |
+        | --inspector     | inspector,jsonmodel,folderlistmodel,xml   |
+
   Rule: The program is for the machine cargo builds for
 
     Scenario: Cargo's settings beside the application name another machine

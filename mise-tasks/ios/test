@@ -10,7 +10,7 @@ need_pinned_rust
 [ "$(uname -s)" = Darwin ] || die "$(task_name) needs a Mac with Xcode: the simulator runs nowhere else (mise run check:ios checks iOS from any machine)"
 triple=aarch64-apple-ios-sim
 need_rust_target "$triple"
-if [ -z "${LJOS_IOS_SIMULATOR:-}" ] && ! xcrun simctl list devices booted | grep -q '(Booted)'; then
+if [ -z "${LJOS_IOS_SIMULATOR:-}" ] && ! grep -q '(Booted)' <<<"$(xcrun simctl list devices booted)"; then
   die "$(task_name) needs a booted simulator (xcrun simctl boot <device>; xcrun simctl list devices available lists them), or LJOS_IOS_SIMULATOR naming one"
 fi
 [ $# -gt 0 ] || set -- -p ljos_platform

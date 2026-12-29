@@ -37,7 +37,7 @@ while IFS= read -r manifest; do
 done <<<"$manifests"
 failed=0
 for dir in ${others[@]+"${others[@]}"}; do
-  edition="$(sed -n 's/^edition *= *"\([0-9]*\)".*/\1/p' "$dir/Cargo.toml" | head -n 1)"
+  edition="$(sed -n '/^edition *= *"[0-9]*"/{s/^edition *= *"\([0-9]*\)".*/\1/p;q;}' "$dir/Cargo.toml")"
   [ -n "$edition" ] || die "$(task_name): $dir/Cargo.toml names no edition, so its files cannot be formatted as its build reads them"
   listed="$(git ls-files -- "$dir/*.rs")" ||
     die "$(task_name): git could not list the files of $dir"
