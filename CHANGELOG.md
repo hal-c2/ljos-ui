@@ -914,6 +914,18 @@ The rest is in `git log`.
   `--js` to a program that will be sent one. With `--update-key` it keeps the
   engine for its own scripts. A program with a build script of its own gets
   the Rust in its `modules.rs` when it calls `Options::without_js` and shakes.
+- The `panel` tier is built: the program a microcontroller runs, on a Linux
+  machine with a screen and no window system. `ljos_panel::Panel` shows it on
+  DRM or a framebuffer and hears touch screens, keys and knobs
+  (`examples/smartwatch/panel`). `ljos bundle --tier panel` makes one from a
+  directory (`ljos new --tier panel` starts one), and
+  `ljos::build::Device` from a build script, with
+  `tier = "panel"` in the manifest. A panic aborts a bundled one.
+- `ljos run --tier device` and `--tier panel` show such a program in a window,
+  for its author, drawn as the device draws it.
+- `ljos_bare`: `Display::shown` tells a display that a frame is whole, and
+  `Host::run_while` runs the loop until its caller has had enough. A display
+  written before needs no change.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds
@@ -927,15 +939,3 @@ The rest is in `git log`.
   script that calls the compiler and the glyph baker itself
   (`examples/smartwatch/device`). Its manifest sets the tier:
   `tier = "device"` under `[package.metadata.ljos]`.
-- The `panel` tier is built: the program a microcontroller runs, on a Linux
-  machine with a screen and no window system. `ljos_panel::Panel` shows it on
-  DRM or a framebuffer and hears touch screens, keys and knobs
-  (`examples/smartwatch/panel`). `ljos bundle --tier panel` makes one from a
-  directory (`ljos new --tier panel` starts one), and
-  `ljos::build::Device` from a build script, with
-  `tier = "panel"` in the manifest. A panic aborts a bundled one.
-- `ljos run --tier device` and `--tier panel` show such a program in a window,
-  for its author, drawn as the device draws it.
-- `ljos_bare`: `Display::shown` tells a display that a frame is whole, and
-  `Host::run_while` runs the loop until its caller has had enough. A display
-  written before needs no change.
