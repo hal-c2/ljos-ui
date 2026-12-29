@@ -50,11 +50,10 @@ use ljos::build::{Crate, Options, Shake};
 /// whole: the QML is compiled against their types and the program runs it
 /// with them.
 const CRATES: &[Crate] = &[
-    #[cfg(feature = "quick3d")]
-    Crate {
-        path: "ljos_quick3d::register",
-        register: ljos_quick3d::register,
-    },
+    #[cfg(all(feature = "quick3d-module", not(feature = "dylib")))]
+    QUICK3D,
+    #[cfg(all(feature = "physics-module", not(feature = "dylib")))]
+    PHYSICS,
     #[cfg(all(feature = "folderlistmodel", not(feature = "dylib")))]
     FOLDER_LIST_MODEL,
     #[cfg(all(feature = "localstorage", not(feature = "dylib")))]
@@ -84,6 +83,10 @@ const CRATES: &[Crate] = &[
 /// them out of its registration, and the runtime loads one the first time
 /// a file uses it; a static program registers them with the rest.
 const LOADED: &[Crate] = &[
+    #[cfg(all(feature = "quick3d-module", feature = "dylib"))]
+    QUICK3D,
+    #[cfg(all(feature = "physics-module", feature = "dylib"))]
+    PHYSICS,
     #[cfg(all(feature = "folderlistmodel", feature = "dylib"))]
     FOLDER_LIST_MODEL,
     #[cfg(all(feature = "localstorage", feature = "dylib"))]
@@ -107,6 +110,18 @@ const LOADED: &[Crate] = &[
     #[cfg(all(feature = "webengine", feature = "dylib"))]
     WEB_ENGINE,
 ];
+
+#[cfg(feature = "quick3d-module")]
+const QUICK3D: Crate = Crate {
+    path: "ljos_quick3d::register",
+    register: ljos_quick3d::register,
+};
+
+#[cfg(feature = "physics-module")]
+const PHYSICS: Crate = Crate {
+    path: "ljos_quick3d_physics::register",
+    register: ljos_quick3d_physics::register,
+};
 
 #[cfg(feature = "folderlistmodel")]
 const FOLDER_LIST_MODEL: Crate = Crate {

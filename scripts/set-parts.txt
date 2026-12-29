@@ -10,5 +10,5 @@
 #   modules   the module libraries, one file each; the files a program imports say which it loads
 #   pictures  the picture formats: a LottieAnimation may decode any, so a program with one and a
 #             program without would otherwise be two builds
-modules   lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning,pdf,media,webrtc
+modules   lottie,xml,jsonmodel,localstorage,folderlistmodel,timeline,positioning,pdf,media,webrtc,quick3d,physics
 pictures  gif,jpeg,svg,tiff,webp

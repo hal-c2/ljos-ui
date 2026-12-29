@@ -209,6 +209,8 @@ SET_RUNTIME = (
     "crates/ljos_media_module/",
     "crates/ljos_pdf_module/",
     "crates/ljos_positioning_module/",
+    "crates/ljos_quick3d_module/",
+    "crates/ljos_quick3d_physics_module/",
     "crates/ljos_timeline_module/",
     "crates/ljos_webengine_module/",
     "crates/ljos_webrtc_module/",

@@ -1,0 +1,23 @@
+[package]
+name = "ljos_quick3d_module"
+description = "QtQuick3D as a module library of a set (lib/ljos/libljos_quick3d.so): the scene, its renderer and, where the runtime draws without it, wgpu, which the runtime loads the first time a file imports the module (docs/research/15-runtime-modules.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib against the shared runtime, as ljos_lottie_module is, whose
+# Cargo.toml says why.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+[dependencies]
+ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_quick3d = { path = "../ljos_quick3d" }
+
+[lints]
+workspace = true
