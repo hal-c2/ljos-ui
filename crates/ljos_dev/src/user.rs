@@ -52,7 +52,7 @@ use ljos_engine::{
     MapSource, ObjectId, OnDisk, ReloadError, ReloadFault, SourceSlot, UserLayer, UserLayers,
     UserQmlParts, UserRun, UserStart, WeakEngine,
 };
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 use ljos_ir::{CompiledFile, ReloadPatch};
 use ljos_js::Bytecode;
 use ljos_platform::{Laid, LaidFile, Platform};
@@ -63,7 +63,7 @@ use notify::{RecursiveMode, Watcher as _};
 use crate::{
     host::{Host, Report, THEME_FILE, apply, fault_of, parse_theme, prepare, set_theme},
     reloader::Reloader,
-    watch::{DevMsg, WatchError, Watcher, lock},
+    watch::{DevMsg, Sink, WatchError, Watcher, lock},
 };
 
 /// What a fault is told to.
@@ -195,13 +195,7 @@ trait Layers {
     ) -> Result<CompiledFile, Vec<ComponentTextError>>;
 }
 
-type Sink = Box<dyn FnMut(DevMsg) -> bool + Send>;
-
-impl<O> Layers for Arc<Mutex<Reloader<O>>>
-where
-    O: TypeOracle + Clone + Send + 'static,
-    Reloader<O>: Send,
-{
+impl Layers for Arc<Mutex<Reloader>> {
     fn provide(&self, key: &str) -> Option<Result<Arc<CompiledFile>, String>> {
         lock(self).provide(key)
     }
@@ -270,17 +264,17 @@ type Make = Box<dyn FnOnce(Making) -> Built + Send>;
 type Later = Box<dyn FnOnce(&Engine) -> Make>;
 
 /// Reads the program's oracle from the engine.
-type ReadOracle<O> = Box<dyn FnOnce(&Engine) -> O>;
+type ReadOracle = Box<dyn FnOnce(&Engine) -> AnyOracle>;
 
 /// The program's oracle, read from the engine once, by the first that
 /// needs it: the user's first file, or the first text a script makes.
-struct Oracle<O> {
-    make: Cell<Option<ReadOracle<O>>>,
-    made: std::cell::OnceCell<O>,
+struct Oracle {
+    make: Cell<Option<ReadOracle>>,
+    made: std::cell::OnceCell<AnyOracle>,
 }
 
-impl<O: Clone> Oracle<O> {
-    fn get(&self, engine: &Engine) -> O {
+impl Oracle {
+    fn get(&self, engine: &Engine) -> AnyOracle {
         self.made
             .get_or_init(|| (self.make.take().expect("read once"))(engine))
             .clone()
@@ -288,11 +282,7 @@ impl<O: Clone> Oracle<O> {
 }
 
 /// The compiler over an oracle, made only when the user has a file.
-fn maker<O>(oracle: O) -> Make
-where
-    O: TypeOracle + Clone + Send + 'static,
-    Reloader<O>: Send,
-{
+fn maker(oracle: AnyOracle) -> Make {
     Box::new(move |making: Making| {
         let Making {
             dir,
@@ -360,15 +350,12 @@ type BaseCompile =
 /// application loads from: the user's files over the application's once
 /// they run, the application's sources until then. Nothing is read before
 /// the first.
-fn compiler<O>(
+fn compiler(
     engine: WeakEngine,
     pack: Rc<MapSource>,
     shared: Rc<Shared>,
-    oracle: Rc<Oracle<O>>,
-) -> Compile
-where
-    O: TypeOracle + Clone + Send + 'static,
-{
+    oracle: Rc<Oracle>,
+) -> Compile {
     Rc::new(
         move |text: ComponentText<'_>, beside: &[(String, String)]| {
             shared.texts.set(true);
@@ -420,14 +407,11 @@ fn texts_compiler(
 }
 
 /// The texts' compiler over the application's sources alone.
-fn base_compiler<O>(
+fn base_compiler(
     engine: &WeakEngine,
     pack: &MapSource,
-    oracle: &Oracle<O>,
-) -> Result<BaseCompile, Vec<ComponentTextError>>
-where
-    O: TypeOracle + Clone + Send + 'static,
-{
+    oracle: &Oracle,
+) -> Result<BaseCompile, Vec<ComponentTextError>> {
     let unloaded = |message: String| {
         vec![ComponentTextError {
             line: 0,
@@ -1097,17 +1081,14 @@ impl UserSession {
     /// does not compile, a pack built without its sources, a directory
     /// that cannot be watched) is told as a fault, and the application
     /// runs what it was built with.
-    pub fn start<O>(
+    pub fn start<O: Into<AnyOracle>>(
         engine: &Engine,
         pack: MapSource,
         config: UserQml,
         oracle: impl FnOnce(&Engine) -> O + 'static,
         wake: WakeHook,
-    ) -> Self
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Self {
+        let oracle: ReadOracle = Box::new(move |engine: &Engine| oracle(engine).into());
         Self::begin(engine, pack, config, oracle, wake, None)
     }
 
@@ -1119,33 +1100,26 @@ impl UserSession {
     /// its user's first file came. The host turned reload tracking on
     /// ([`prepare`]) before its root was made, if the files are read
     /// while the application runs.
-    pub fn start_late<O>(
+    pub fn start_late<O: Into<AnyOracle>>(
         engine: &Engine,
         pack: MapSource,
         config: UserQml,
         oracle: impl FnOnce(&Engine) -> O + 'static,
         wake: WakeHook,
         slot: Rc<SourceSlot>,
-    ) -> Self
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Self {
+        let oracle: ReadOracle = Box::new(move |engine: &Engine| oracle(engine).into());
         Self::begin(engine, pack, config, oracle, wake, Some(slot))
     }
 
-    fn begin<O>(
+    fn begin(
         engine: &Engine,
         pack: MapSource,
         config: UserQml,
-        oracle: impl FnOnce(&Engine) -> O + 'static,
+        oracle: ReadOracle,
         wake: WakeHook,
         late: Option<Rc<SourceSlot>>,
-    ) -> Self
-    where
-        O: TypeOracle + Clone + Send + 'static,
-        Reloader<O>: Send,
-    {
+    ) -> Self {
         let UserQmlParts {
             dir,
             on_fault,
@@ -1222,7 +1196,7 @@ impl UserSession {
             prepare(engine);
         }
         let oracle = Rc::new(Oracle {
-            make: Cell::new(Some(Box::new(oracle) as ReadOracle<O>)),
+            make: Cell::new(Some(oracle)),
             made: std::cell::OnceCell::new(),
         });
         // From the root, as the address of a file in one is.
@@ -2092,18 +2066,14 @@ impl UserRun for LayerRun {
 }
 
 /// Reads the program's oracle from the engine, once for each session.
-type ReadsOracle<O> = Rc<dyn Fn(&Engine) -> O>;
+type ReadsOracle = Rc<dyn Fn(&Engine) -> AnyOracle>;
 
 /// The compiler's side of the runtime's seam: starts a [`UserSession`].
-struct SessionLayer<O> {
-    oracle: ReadsOracle<O>,
+struct SessionLayer {
+    oracle: ReadsOracle,
 }
 
-impl<O> UserLayer for SessionLayer<O>
-where
-    O: TypeOracle + Clone + Send + 'static,
-    Reloader<O>: Send,
-{
+impl UserLayer for SessionLayer {
     fn start(&self, engine: &Engine, start: UserStart) -> Box<dyn UserRun> {
         let UserStart {
             pack,
@@ -2116,7 +2086,7 @@ where
             engine,
             pack,
             config,
-            move |engine: &Engine| oracle(engine),
+            Box::new(move |engine: &Engine| oracle(engine)),
             wake,
             late,
         );
@@ -2134,13 +2104,9 @@ where
 /// compiler calls this before its root is made; the library that provides
 /// the compiler to a program of a set calls it when that is loaded
 /// (docs/research/15-runtime-modules.md, step D4).
-pub fn install_layer<O>(engine: &Engine, oracle: impl Fn(&Engine) -> O + 'static)
-where
-    O: TypeOracle + Clone + Send + 'static,
-    Reloader<O>: Send,
-{
+pub fn install_layer<O: Into<AnyOracle>>(engine: &Engine, oracle: impl Fn(&Engine) -> O + 'static) {
     UserLayers::of(engine).install(Rc::new(SessionLayer {
-        oracle: Rc::new(oracle),
+        oracle: Rc::new(move |engine| oracle(engine).into()),
     }));
 }
 

@@ -6,7 +6,7 @@ use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use ljos_front::{TypeOracle, names::Target};
+use ljos_front::names::Target;
 use ljos_syntax::{
     GetSpan, JsText as _, Span,
     js::{
@@ -173,7 +173,7 @@ pub(super) struct Alias<'a> {
     member: Cow<'a, str>,
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     // What is known.
 
     /// What is known of the path `key` here, beside its declared type.

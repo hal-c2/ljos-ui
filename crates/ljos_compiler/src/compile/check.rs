@@ -55,7 +55,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
 use ljos_front::{
-    Special, TypeOracle,
+    AnyOracle, AnyType, Special, TypeOracle,
     names::Target,
     project::Key,
     scope::{CHANGES, alias_target, handled, is_group},
@@ -96,8 +96,8 @@ pub(crate) fn scripts_are_javascript(document: &LjosDocument<'_>) -> bool {
 
 /// Holds the scripts of a dialect file, and the modules it reaches, to
 /// the checker's rules.
-pub(super) fn document<'a, O: TypeOracle>(
-    compiler: &mut Compiler<'_, 'a, '_, O>,
+pub(super) fn document<'a>(
+    compiler: &mut Compiler<'_, 'a, '_>,
     document: &LjosDocument<'a>,
     modules: &[Module<'a>],
 ) {
@@ -189,8 +189,8 @@ fn is_style(code: Code) -> bool {
 /// of `document` runs: its module is checked as it is from a file in the
 /// dialect, and the file is told what its Workers name wrongly, as the
 /// rest of the file, Qt's JavaScript, is not.
-pub(super) fn modules_only<'a, O: TypeOracle>(
-    compiler: &mut Compiler<'_, 'a, '_, O>,
+pub(super) fn modules_only<'a>(
+    compiler: &mut Compiler<'_, 'a, '_>,
     document: Option<&LjosDocument<'a>>,
     modules: &[Module<'a>],
 ) {
@@ -212,8 +212,8 @@ pub(super) fn modules_only<'a, O: TypeOracle>(
 /// What the checker finds in `modules`: each finding as it is made, at the
 /// offsets of the text it read, before [`checked_modules`] says one a place.
 #[cfg(test)]
-pub(super) fn module_findings<'a, O: TypeOracle>(
-    compiler: &mut Compiler<'_, 'a, '_, O>,
+pub(super) fn module_findings<'a>(
+    compiler: &mut Compiler<'_, 'a, '_>,
     modules: &[Module<'a>],
 ) -> Vec<(usize, Code, String, Span)> {
     let mut checker = Checker::new(compiler, modules);
@@ -629,8 +629,8 @@ struct Alias<'a> {
 /// finds, and the types wanted and given it was asked for.
 type Inferring = (usize, HashSet<(Ty, Ty)>);
 
-pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
-    c: &'c Compiler<'t, 'a, 'p, O>,
+pub(super) struct Checker<'c, 't, 'a, 'p> {
+    c: &'c Compiler<'t, 'a, 'p>,
     /// The text of what is walked: the file's, or a module's.
     source: &'a str,
     /// `source`'s offsets to the text as written, which `match` and `is`
@@ -644,7 +644,7 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     read: Vec<module::Read<'a>>,
     module: Option<usize>,
     arena: Arena,
-    objs: Vec<Obj<O::Type>>,
+    objs: Vec<Obj<AnyType>>,
     found: Vec<(Code, String, Span)>,
     /// What was found in the modules, by module.
     module_found: Vec<(usize, Code, String, Span)>,
@@ -856,8 +856,8 @@ pub(super) struct Checker<'c, 't, 'a, 'p, O: TypeOracle> {
     ended: Option<Ended>,
 }
 
-impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
-    fn new(c: &'c Compiler<'t, 'a, 'p, O>, modules: &'c [Module<'a>]) -> Self {
+impl<'c, 't, 'a, 'p> Checker<'c, 't, 'a, 'p> {
+    fn new(c: &'c Compiler<'t, 'a, 'p>, modules: &'c [Module<'a>]) -> Self {
         Self {
             c,
             source: c.source,
@@ -987,7 +987,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     // Objects.
 
-    fn obj(&mut self, obj: Obj<O::Type>) -> u32 {
+    fn obj(&mut self, obj: Obj<AnyType>) -> u32 {
         if let Some(at) = self.objs.iter().position(|known| *known == obj) {
             return at as u32;
         }
@@ -995,14 +995,14 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         (self.objs.len() - 1) as u32
     }
 
-    fn of_kind(&mut self, kind: &QKind<O::Type>) -> u32 {
+    fn of_kind(&mut self, kind: &QKind<AnyType>) -> u32 {
         match kind {
             QKind::Builtin(ty) => self.obj(Obj::Native(*ty)),
             QKind::Component(key) => self.obj(Obj::Component(key.clone())),
         }
     }
 
-    fn object_ty(&mut self, kind: &QKind<O::Type>) -> Ty {
+    fn object_ty(&mut self, kind: &QKind<AnyType>) -> Ty {
         let o = self.of_kind(kind);
         self.arena.intern(Kind::Object(o))
     }
@@ -1043,7 +1043,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// file may make stays itself: `f: Flow` is the item, though it has an
     /// enum `Flow`. The enum is the type's own name, however the file wrote
     /// it (`Ui.ColorScheme` under `import Ljos.Ui as Ui`).
-    fn own_enum(&mut self, kind: &QKind<O::Type>) -> Option<Ty> {
+    fn own_enum(&mut self, kind: &QKind<AnyType>) -> Option<Ty> {
         let QKind::Builtin(ty) = kind else {
             return None;
         };
@@ -1075,7 +1075,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// The type of the object `o` is, as the front end names it.
-    fn kind_of(&self, o: u32) -> Option<QKind<O::Type>> {
+    fn kind_of(&self, o: u32) -> Option<QKind<AnyType>> {
         match &self.objs[o as usize] {
             Obj::Native(ty) => Some(QKind::Builtin(*ty)),
             Obj::Component(key) => Some(QKind::Component(key.clone())),
@@ -1132,7 +1132,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// built on, and so on to the end of its prototypes. The root of a
     /// component is one of the component too, so `MyMenu.qml` can hand its
     /// root to a `property MyMenu` (a submenu's parent, a tree's node).
-    fn chain(&self, o: u32) -> Vec<Obj<O::Type>> {
+    fn chain(&self, o: u32) -> Vec<Obj<AnyType>> {
         let mut chain = vec![self.objs[o as usize].clone()];
         if let Obj::Instance(index) = &self.objs[o as usize]
             && let Some(key) = self.roots.get(index)
@@ -1174,7 +1174,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
 
     /// The type of a QML type written as text (`real`, `list<Item>`,
     /// `QtQml.real`, `Button`), as the file `types` reads names.
-    fn written(&mut self, written: &str, is_list: bool, types: &Types<'_, O>) -> Ty {
+    fn written(&mut self, written: &str, is_list: bool, types: &Types<'_, AnyOracle>) -> Ty {
         if let Some(inner) = written
             .strip_prefix("list<")
             .and_then(|rest| rest.strip_suffix('>'))
@@ -1190,7 +1190,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
-    fn written_one(&mut self, written: &str, types: &Types<'_, O>) -> Ty {
+    fn written_one(&mut self, written: &str, types: &Types<'_, AnyOracle>) -> Ty {
         if let Some(ty) = primitive(plain(written)) {
             return ty;
         }
@@ -1221,7 +1221,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// `nextItemInFocusChain` give one. A name no such module has is a class
     /// of the table (`QtQuick.TextLine`, Qt's `QQuickDragEvent`), else it is
     /// looked up as the file would.
-    fn native_written(&mut self, written: &str, from: O::Type, types: &Types<'_, O>) -> Ty {
+    fn native_written(&mut self, written: &str, from: AnyType, types: &Types<'_, AnyOracle>) -> Ty {
         if let Some(inner) = written
             .strip_prefix("list<")
             .and_then(|rest| rest.strip_suffix('>'))
@@ -1269,7 +1269,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// file may write. A type the file is only handed, a signal's argument,
     /// is not the file's to name, and goes through [`written`](Self::written)
     /// alone.
-    fn check_written(&mut self, written: &str, types: &Types<'_, O>, span: Span) {
+    fn check_written(&mut self, written: &str, types: &Types<'_, AnyOracle>, span: Span) {
         let one = written
             .strip_prefix("list<")
             .and_then(|rest| rest.strip_suffix('>'))
@@ -1442,7 +1442,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// What `name` is on an object of the type `kind`.
-    fn kind_member(&mut self, kind: &QKind<O::Type>, name: &str) -> Option<Own> {
+    fn kind_member(&mut self, kind: &QKind<AnyType>, name: &str) -> Option<Own> {
         let mut kind = kind.clone();
         for _ in 0..64 {
             match kind {
@@ -1595,7 +1595,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     fn component_function(
         &mut self,
         function: &ljos_front::project::FunctionShape,
-        types: &Types<'_, O>,
+        types: &Types<'_, AnyOracle>,
     ) -> Ty {
         let index = |at: usize| u32::try_from(at).unwrap_or(u32::MAX);
         let standing: Vec<(&str, Ty)> = function
@@ -1663,7 +1663,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         written: &ljos_front::project::Written,
         missing: Ty,
         generics: &[(&str, Ty)],
-        types: &Types<'_, O>,
+        types: &Types<'_, AnyOracle>,
     ) -> Ty {
         use ljos_front::project::Written;
         match written {
@@ -1673,7 +1673,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         }
     }
 
-    fn named(&mut self, name: &str, generics: &[(&str, Ty)], types: &Types<'_, O>) -> Ty {
+    fn named(&mut self, name: &str, generics: &[(&str, Ty)], types: &Types<'_, AnyOracle>) -> Ty {
         if let Some(elem) = name.strip_suffix("[]") {
             let elem = self.named(elem, generics, types);
             return self.arena.array(elem, false);
@@ -1712,7 +1712,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// parent, an Item.
     ///
     /// DECISION: an Item's `parent` is an Item, as Qt documents it.
-    fn item_parent(&self, ty: O::Type, name: &str) -> Option<O::Type> {
+    fn item_parent(&self, ty: AnyType, name: &str) -> Option<AnyType> {
         if name != "parent" {
             return None;
         }
@@ -1730,7 +1730,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// Whether `value` is `Locale` or a type it is built on.
-    fn is_locale(&self, value: O::Type) -> bool {
+    fn is_locale(&self, value: AnyType) -> bool {
         let oracle = self.c.types.oracle;
         let mut at = oracle.module_type("QtQml", "Locale");
         for _ in 0..64 {
@@ -1749,7 +1749,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// whole-number twins (`QSize`, `QPoint`, `QRect`) apart from `size`,
     /// `point` and `rect`, but QML has one of each and converts between
     /// them, so a GridMesh's `resolution` takes `size(4, 2)`.
-    fn qml_value(&self, value: O::Type) -> O::Type {
+    fn qml_value(&self, value: AnyType) -> AnyType {
         let oracle = self.c.types.oracle;
         let name = match oracle.class_name(value) {
             Some("QSize") => "size",
@@ -1760,7 +1760,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
         oracle.module_type("QtQml", name).unwrap_or(value)
     }
 
-    fn native_member(&mut self, ty: O::Type, name: &str) -> Option<Own> {
+    fn native_member(&mut self, ty: AnyType, name: &str) -> Option<Own> {
         let oracle = self.c.types.oracle;
         if let Some(property) = oracle.property(ty, name) {
             let written = oracle.property_type(ty, name);
@@ -1862,7 +1862,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// The type of the signal `name` of a native type.
-    fn native_signal(&mut self, ty: O::Type, name: &str) -> Option<Ty> {
+    fn native_signal(&mut self, ty: AnyType, name: &str) -> Option<Ty> {
         let oracle = self.c.types.oracle;
         let names = oracle.signal(ty, name)?;
         let types = oracle.signal_types(ty, name);
@@ -1879,7 +1879,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     }
 
     /// The enum a property of `owner` declared as `written` holds.
-    fn enum_of(&mut self, owner: O::Type, written: &str) -> Option<Ty> {
+    fn enum_of(&mut self, owner: AnyType, written: &str) -> Option<Ty> {
         let oracle = self.c.types.oracle;
         if let Some((scope, name)) = written.split_once("::") {
             // A class other than `Qt` that names the enum may be one the
@@ -2600,7 +2600,7 @@ impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
     /// The native type of what `group`, written on the object `owner`, is:
     /// what the type it names attaches (`Keys`), or what the property it
     /// names holds (`area`).
-    fn group_type(&mut self, owner: usize, group: &[&str]) -> Option<O::Type> {
+    fn group_type(&mut self, owner: usize, group: &[&str]) -> Option<AnyType> {
         let types = self.c.types;
         if let Some((of, [])) = types.attached_path(group) {
             return types.oracle.attached(types.base(&types.find(of)?.kind)?);

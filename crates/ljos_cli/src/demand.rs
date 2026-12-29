@@ -30,7 +30,7 @@ use ljos_compiler::{
     Aliases, Compiled, Diagnostic, Project, Severity, compile_file, failure_reason,
 };
 use ljos_engine::{ComponentSource, MapSource};
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 use ljos_ir::{CompiledFile, TypeRef};
 
 /// What a file the program reached has to say: one line per warning.
@@ -38,9 +38,9 @@ pub(crate) type Say = Box<dyn Fn(&str) + Send>;
 
 /// A [`ComponentSource`] over a project's files that compiles each when the
 /// engine first asks for it, and tells `say` its warnings then.
-pub(crate) struct OnDemand<O> {
+pub(crate) struct OnDemand {
     /// What was reached of the tree, read as it is.
-    project: RefCell<Project<O>>,
+    project: RefCell<Project>,
     /// What was compiled, or why it did not compile, with the URLs.
     done: RefCell<MapSource>,
     /// The key prefix of each aliased directory outside the project, with
@@ -54,7 +54,7 @@ pub(crate) struct OnDemand<O> {
     say: Say,
 }
 
-impl<O: TypeOracle> OnDemand<O> {
+impl OnDemand {
     /// The project under `dir` with its entry `entry` compiled: an entry
     /// that is not there or does not compile stops the run before a window
     /// opens, as anything else stops only what makes an object of it.
@@ -65,7 +65,7 @@ impl<O: TypeOracle> OnDemand<O> {
         dir: &Path,
         entry: &str,
         aliases: &Aliases,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
         lower: bool,
         say: Say,
     ) -> anyhow::Result<Self> {
@@ -226,7 +226,7 @@ fn uses(file: &CompiledFile) -> impl Iterator<Item = String> + '_ {
         })
 }
 
-impl<O: TypeOracle> OnDemand<O> {
+impl OnDemand {
     /// The files the project's builds keep inside the program
     /// ([`Project::resources`]).
     pub(crate) fn resources(&self) -> Vec<(String, std::path::PathBuf)> {
@@ -241,7 +241,7 @@ impl<O: TypeOracle> OnDemand<O> {
 }
 
 #[cfg(test)]
-impl<O: TypeOracle> OnDemand<O> {
+impl OnDemand {
     /// The files read so far.
     pub(crate) fn read(&self) -> Vec<String> {
         self.project.borrow().files().map(str::to_owned).collect()
@@ -255,7 +255,7 @@ impl<O: TypeOracle> OnDemand<O> {
     }
 }
 
-impl<O> std::fmt::Debug for OnDemand<O> {
+impl std::fmt::Debug for OnDemand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OnDemand")
             .field("done", &self.done)
@@ -263,7 +263,7 @@ impl<O> std::fmt::Debug for OnDemand<O> {
     }
 }
 
-impl<O: TypeOracle> ComponentSource for OnDemand<O> {
+impl ComponentSource for OnDemand {
     fn load(&self, key: &str) -> Option<Arc<CompiledFile>> {
         let _ = self.reach(key);
         self.done.borrow().load(key)

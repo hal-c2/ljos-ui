@@ -345,7 +345,7 @@ impl Device {
                 dirs: dirs.iter().map(|dir| dir.to_path_buf()).collect(),
             });
         }
-        let found = reach::analyse(&read, Some(&self.root), &QtTypeOracle);
+        let found = reach::analyse(&read, Some(&self.root), QtTypeOracle);
 
         // Every error of the program's own files is told at once.
         let mut errors = Vec::new();
@@ -358,7 +358,7 @@ impl Device {
             // The engine has no JS: the scripts' text and the list of
             // catalogues would take flash and never be read.
             let (generated, stripped) =
-                ljos_compiler::aot::generate_stripped(&compiled.file, &QtTypeOracle, RUNTIME);
+                ljos_compiler::aot::generate_stripped(&compiled.file, QtTypeOracle, RUNTIME);
             // `Ljos.Design` is one module for every tier, and says in its
             // own files what it does without on a device. A file the
             // application has in the place of one is the application's.

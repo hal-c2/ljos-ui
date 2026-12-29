@@ -14,7 +14,7 @@ use std::rc::Rc;
 
 use ljos_compiler::reach::{self, Reach, ReachFile};
 use ljos_engine::{Engine, MetaRef, Part};
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 
 use super::styles::Packs;
 
@@ -261,14 +261,14 @@ pub(crate) struct Closure {
 /// The files a control's code makes in its style, which no QML names
 /// ([`MADE_IN_STYLE`](crate::registration::controls::MADE_IN_STYLE)),
 /// are followed in each style the build carries files of, and Basic's.
-pub(crate) fn closure<O: TypeOracle>(
+pub(crate) fn closure(
     engine: &Engine,
     reach: &Reach,
     shake: Shake,
     keep: &[String],
     follows: &[(&str, &str)],
     keys: &[String],
-    oracle: &O,
+    oracle: &AnyOracle,
 ) -> Closure {
     let parts = engine.registered_parts();
     if shake == Shake::None {
@@ -796,7 +796,7 @@ mod tests {
         let keep: Vec<String> = keep.iter().map(|k| (*k).to_owned()).collect();
         let follows = [("test::NEEDS", "test::FOLLOWER")];
         let oracle = EngineOracle::from_engine(engine);
-        closure(engine, reach, shake, &keep, &follows, &[], &oracle).registration
+        closure(engine, reach, shake, &keep, &follows, &[], &oracle.into()).registration
     }
 
     // Every test type is a `QtObject`: what reaches one keeps `BASE`.
@@ -849,11 +849,19 @@ mod tests {
         let keep: Vec<String> = keep.iter().map(|k| (*k).to_owned()).collect();
         let follows = [("test::NEEDS", "test::FOLLOWER")];
         let oracle = EngineOracle::from_engine(engine);
-        closure(engine, reach, Shake::Types, &keep, &follows, &[], &oracle)
-            .links
-            .iter()
-            .map(Link::to_string)
-            .collect()
+        closure(
+            engine,
+            reach,
+            Shake::Types,
+            &keep,
+            &follows,
+            &[],
+            &oracle.into(),
+        )
+        .links
+        .iter()
+        .map(Link::to_string)
+        .collect()
     }
 
     #[test]
@@ -1100,7 +1108,7 @@ mod tests {
                 &keep,
                 crate::registration::FOLLOWS,
                 &crate::build::styles::keys(),
-                &oracle,
+                &AnyOracle::from(&oracle),
             )
         }
 
@@ -1235,7 +1243,7 @@ mod tests {
                     &[],
                     crate::registration::FOLLOWS,
                     &keys,
-                    &oracle,
+                    &AnyOracle::from(&oracle),
                 );
                 if has(&closure.registration, CONTROLS) {
                     brought.insert(format!("{}.{}", ty.module, ty.name));

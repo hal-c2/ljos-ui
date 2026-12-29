@@ -63,7 +63,7 @@ use ljos_compiler::{
     roots::{absolute, file_key},
     staged::writable,
 };
-use ljos_front::{TypeOracle, project::ControlsStyle};
+use ljos_front::project::ControlsStyle;
 use qml_compat::Outcome;
 
 use crate::render::oracle_for_modules;
@@ -790,9 +790,9 @@ fn kept_json(file: &Path, text: &str, at: usize, why: &str) -> serde_json::Value
 /// it, so a file is checked against the files and rows it will be read with.
 /// A finding is told from another by its severity, code and message, not
 /// where it is, as the pragma's line moves the lines below it.
-fn findings_typed<O: TypeOracle>(
+fn findings_typed(
     lowering: &qml_compat::Lowering,
-    around: &mut Roots<O>,
+    around: &mut Roots,
     keys: impl Iterator<Item = impl AsRef<str>>,
 ) -> BTreeMap<String, usize> {
     let lowered: Vec<(String, &str, &qml_compat::Lowered)> = keys
@@ -974,9 +974,9 @@ impl Migrate {
 /// with what its imports of Qt's modules leave to do before it can be a
 /// `.ljos` file. Such a file imports no Qt module Ljós's API takes the place
 /// of (`ljos-qt-import`), so the rename never leaves an error behind.
-fn in_ljos_api<'a, O: TypeOracle>(
+fn in_ljos_api<'a>(
     lowering: &qml_compat::Lowering,
-    around: &Roots<O>,
+    around: &Roots,
     keys: impl Iterator<Item = &'a String>,
 ) -> BTreeMap<String, QtImports> {
     keys.filter_map(|key| {

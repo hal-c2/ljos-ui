@@ -9,7 +9,7 @@ use std::{
 };
 
 use ljos_front::{
-    TypeOracle,
+    AnyOracle,
     discover::{self, Module},
     listed::keyed,
     project::{self, ControlsStyle, is_script, is_shader, join},
@@ -80,7 +80,7 @@ pub(crate) enum Held {
 /// or a type of a module the project describes), so a file is compiled
 /// against every file of its project.
 #[derive(Debug)]
-pub struct Project<O> {
+pub struct Project {
     pub(crate) front: project::Project,
     sources: BTreeMap<String, String>,
     /// The files in `+selector` directories, by key ([`plain_of`]). None is
@@ -116,7 +116,7 @@ pub struct Project<O> {
     /// The shader files (`ripple.wgsl`, `glow.frag`), by their path from
     /// the root: each is a type ([`crate::shader`]).
     shaders: BTreeMap<String, String>,
-    pub(crate) oracle: O,
+    pub(crate) oracle: AnyOracle,
     /// The modules told to the front end that are built with C++, with its
     /// files: where a name nothing here has may have been meant to come from.
     native: BTreeMap<String, Vec<String>>,
@@ -210,8 +210,8 @@ pub fn why_unread(e: &std::io::Error) -> String {
     }
 }
 
-impl<O: TypeOracle> Project<O> {
-    pub fn new(oracle: O) -> Self {
+impl Project {
+    pub fn new(oracle: impl Into<AnyOracle>) -> Self {
         Self {
             front: project::Project::new(),
             sources: BTreeMap::new(),
@@ -227,7 +227,7 @@ impl<O: TypeOracle> Project<O> {
             scripts: BTreeMap::new(),
             declarations: BTreeMap::new(),
             shaders: BTreeMap::new(),
-            oracle,
+            oracle: oracle.into(),
             native: BTreeMap::new(),
             described: BTreeSet::new(),
             module_dirs: BTreeSet::new(),
@@ -597,7 +597,7 @@ impl<O: TypeOracle> Project<O> {
     /// The project as the compat pass reads it: a file's types are the
     /// files beside it, and those of the project's modules and directories
     /// it imports, as the front end finds them ([`crate::Roots`] too).
-    pub(crate) fn around(&self) -> Around<'_, O> {
+    pub(crate) fn around(&self) -> Around<'_> {
         Around {
             front: &self.front,
             sources: &self.sources,
@@ -614,7 +614,7 @@ impl<O: TypeOracle> Project<O> {
 
     /// The lowering, with the project as the compat pass reads it: what the
     /// lowering does not hold.
-    fn compat_parts(&mut self) -> Option<(&mut qml_compat::Lowering, Around<'_, O>)> {
+    fn compat_parts(&mut self) -> Option<(&mut qml_compat::Lowering, Around<'_>)> {
         let Self {
             compat,
             front,
@@ -1056,7 +1056,7 @@ impl<O: TypeOracle> Project<O> {
 
     /// Every `.qml` file under `root`, and the modules its `qmldir` and
     /// `CMakeLists.txt` files describe.
-    pub fn load(root: &Path, oracle: O) -> Result<Self, Error> {
+    pub fn load(root: &Path, oracle: impl Into<AnyOracle>) -> Result<Self, Error> {
         Self::load_roots(&[root], oracle)
     }
 
@@ -1066,7 +1066,7 @@ impl<O: TypeOracle> Project<O> {
     /// may import a module another root's `qmldir` describes. Where two
     /// roots have a file of the same key the earlier root's is kept, as
     /// the first import path that has a module is the one used.
-    pub fn load_roots(roots: &[&Path], oracle: O) -> Result<Self, Error> {
+    pub fn load_roots(roots: &[&Path], oracle: impl Into<AnyOracle>) -> Result<Self, Error> {
         Self::load_roots_aliased(roots, &Aliases::new(), &[], oracle)
     }
 
@@ -1078,7 +1078,7 @@ impl<O: TypeOracle> Project<O> {
         roots: &[&Path],
         aliases: &Aliases,
         mounts: &[Mount],
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
     ) -> Result<Self, Error> {
         // A program chooses its style as it starts, as Qt's does; a
         // scenario or a tool that adds files itself chooses one or none.
@@ -1086,7 +1086,7 @@ impl<O: TypeOracle> Project<O> {
             |name| std::env::var(name).ok(),
             |path| std::fs::read_to_string(path).ok(),
         );
-        Self::load_roots_with(roots, aliases, mounts, style, oracle)
+        Self::load_roots_with(roots, aliases, mounts, style, oracle.into())
     }
 
     /// As [`load_roots`](Self::load_roots), with `style` behind
@@ -1096,9 +1096,9 @@ impl<O: TypeOracle> Project<O> {
     pub fn load_roots_styled(
         roots: &[&Path],
         style: Option<ControlsStyle>,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
     ) -> Result<Self, Error> {
-        Self::load_roots_with(roots, &Aliases::new(), &[], style, oracle)
+        Self::load_roots_with(roots, &Aliases::new(), &[], style, oracle.into())
     }
 
     fn load_roots_with(
@@ -1106,7 +1106,7 @@ impl<O: TypeOracle> Project<O> {
         aliases: &Aliases,
         mounts: &[Mount],
         style: Option<ControlsStyle>,
-        oracle: O,
+        oracle: AnyOracle,
     ) -> Result<Self, Error> {
         let mut project = Self::new(oracle);
         let mut found = Vec::new();
@@ -1143,7 +1143,15 @@ impl<O: TypeOracle> Project<O> {
     pub fn load_texts(
         texts: &BTreeMap<String, String>,
         style: Option<ControlsStyle>,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
+    ) -> Self {
+        Self::load_texts_with(texts, style, oracle.into())
+    }
+
+    fn load_texts_with(
+        texts: &BTreeMap<String, String>,
+        style: Option<ControlsStyle>,
+        oracle: AnyOracle,
     ) -> Self {
         let mut project = Self::new(oracle);
         project.add_disk_root();
@@ -1395,7 +1403,7 @@ impl<O: TypeOracle> Project<O> {
     /// `CMakeLists.txt` files describe is known from the start, as Qt
     /// knows the modules on its import path, and so are the JavaScript
     /// files, as a script may import one from anywhere.
-    pub fn open(root: &Path, oracle: O) -> Result<Self, Error> {
+    pub fn open(root: &Path, oracle: impl Into<AnyOracle>) -> Result<Self, Error> {
         Self::open_aliased(root, &Aliases::new(), &[], oracle)
     }
 
@@ -1407,7 +1415,16 @@ impl<O: TypeOracle> Project<O> {
         root: &Path,
         aliases: &Aliases,
         mounts: &[Mount],
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<Self, Error> {
+        Self::open_with(root, aliases, mounts, oracle.into())
+    }
+
+    fn open_with(
+        root: &Path,
+        aliases: &Aliases,
+        mounts: &[Mount],
+        oracle: AnyOracle,
     ) -> Result<Self, Error> {
         let mounts: Vec<Mount> = active(mounts, aliases).cloned().collect();
         let mut project = Self::new(oracle);
@@ -1775,7 +1792,7 @@ impl<O: TypeOracle> Project<O> {
         self.sources.get(key).map(String::as_str)
     }
 
-    pub fn oracle(&self) -> &O {
+    pub fn oracle(&self) -> &AnyOracle {
         &self.oracle
     }
 
@@ -2016,7 +2033,8 @@ fn active<'a>(mounts: &'a [Mount], aliases: &'a Aliases) -> impl Iterator<Item =
 
 /// What the compat pass reads of a project: all of it but the lowering,
 /// so that the lowering settles against it.
-pub(crate) struct Around<'p, O> {
+#[derive(Clone, Copy)]
+pub(crate) struct Around<'p> {
     front: &'p project::Project,
     sources: &'p BTreeMap<String, String>,
     ljos: &'p BTreeSet<String>,
@@ -2026,23 +2044,15 @@ pub(crate) struct Around<'p, O> {
     native: &'p BTreeMap<String, Vec<String>>,
     module_dirs: &'p BTreeSet<String>,
     scripts: &'p BTreeMap<String, String>,
-    oracle: &'p O,
+    oracle: &'p AnyOracle,
 }
 
-impl<O> Clone for Around<'_, O> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<O> Copy for Around<'_, O> {}
-
-impl<'p, O: TypeOracle> Around<'p, O> {
+impl<'p> Around<'p> {
     pub(crate) fn locals_of(
         self,
         key: &'p str,
         held: Box<dyn qml_compat::Held + 'p>,
-    ) -> Locals<'p, O> {
+    ) -> Locals<'p> {
         Locals {
             around: self,
             key,
@@ -2141,7 +2151,7 @@ impl<'p, O: TypeOracle> Around<'p, O> {
     }
 }
 
-impl<O: TypeOracle> qml_compat::Project for Around<'_, O> {
+impl qml_compat::Project for Around<'_> {
     fn locals<'a>(
         &'a self,
         key: &'a str,
@@ -2173,14 +2183,14 @@ impl<O: TypeOracle> qml_compat::Project for Around<'_, O> {
 }
 
 /// What the compat pass is told of the project around the file `key`.
-pub(crate) struct Locals<'p, O: TypeOracle> {
-    around: Around<'p, O>,
+pub(crate) struct Locals<'p> {
+    around: Around<'p>,
     key: &'p str,
     held: Box<dyn qml_compat::Held + 'p>,
-    natives: crate::OracleNatives<'p, O>,
+    natives: crate::OracleNatives<'p>,
 }
 
-impl<O: TypeOracle> qml_compat::Locals for Locals<'_, O> {
+impl qml_compat::Locals for Locals<'_> {
     fn natives(&self) -> Option<&dyn qml_compat::Natives> {
         Some(&self.natives)
     }

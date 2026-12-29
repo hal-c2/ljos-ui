@@ -890,7 +890,7 @@ fn project_of(
     files: &BTreeMap<String, String>,
     style: Option<&ControlsStyle>,
     lowered: bool,
-) -> Project<ljos::dev::EngineOracle> {
+) -> Project {
     let mut project = Project::new(oracle());
     // A scenario's files have the URLs of files at the root of the disk
     // (`file:///Main.qml`), so that is where a `file:` URL leads.

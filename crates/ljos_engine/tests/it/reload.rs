@@ -17,7 +17,7 @@ use support::{Harness, engine};
 
 struct Rig {
     h: Harness,
-    session: ReloadSession<QtTypeOracle>,
+    session: ReloadSession,
     root: ObjectId,
 }
 

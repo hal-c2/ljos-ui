@@ -18,7 +18,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ljos_front::TypeOracle;
 use ljos_syntax::{
     GetSpan, JsText as _, Span,
     js::{Expression, ObjectExpression, ObjectPropertyKind, PropertyKey, TSType},
@@ -174,7 +173,7 @@ fn excluded(form: u8, late: bool) -> u8 {
     }
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Says each member `object` writes twice (`say_twice`), where nothing
     /// else reads its members.
     pub(super) fn duplicates(&mut self, object: &ObjectExpression<'a>) {

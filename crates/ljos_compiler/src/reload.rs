@@ -8,7 +8,7 @@ use std::{
     sync::Arc,
 };
 
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 use ljos_front::project::{is_script, is_shader};
 use ljos_ir::{CompiledFile, ReloadPatch};
 
@@ -120,8 +120,8 @@ struct Pending {
 /// missing. Such a file stops no later build until it is saved; a save that
 /// does not compile is refused, as any other is.
 #[derive(Debug)]
-pub struct ReloadSession<O> {
-    oracle: O,
+pub struct ReloadSession {
+    oracle: AnyOracle,
     /// The import path the files are found on, earlier first: one
     /// directory, or the several an application's QML is spread over.
     roots: Vec<PathBuf>,
@@ -131,7 +131,7 @@ pub struct ReloadSession<O> {
     /// session started with. Fixed, so a watcher watches them all.
     mounts: Vec<Mount>,
     sources: BTreeMap<String, String>,
-    project: Project<O>,
+    project: Project,
     /// What the application runs.
     live: FileSet,
     /// The files the application runs without, because they did not
@@ -280,9 +280,10 @@ struct Layer {
     refused: Vec<Refusal>,
 }
 
-impl<O: TypeOracle + Clone> ReloadSession<O> {
+impl ReloadSession {
     /// A session over files given by [`set_file`](Self::set_file).
-    pub fn in_memory(oracle: O) -> Self {
+    pub fn in_memory(oracle: impl Into<AnyOracle>) -> Self {
+        let oracle = oracle.into();
         Self {
             project: Project::new(oracle.clone()),
             oracle,
@@ -326,19 +327,23 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// Every file starts dirty; [`seed`](Self::seed) the ones the
     /// application was built with, and [`start_seeded`](Self::start_seeded)
     /// compiles only what the user's files change.
-    pub fn layered(dir: UserDir, base: Arc<PackSources>, oracle: O) -> Self {
-        Self::layered_with(dir, base, oracle, true)
+    pub fn layered(dir: UserDir, base: Arc<PackSources>, oracle: impl Into<AnyOracle>) -> Self {
+        Self::layered_with(dir, base, oracle.into(), true)
     }
 
     /// As [`layered`](Self::layered) with none of the user's files read
     /// yet, for a program whose user's first file comes while it runs:
     /// the next [`rescan`](Self::rescan) reads them, and the build after
     /// it is what they change.
-    pub fn layered_base(dir: UserDir, base: Arc<PackSources>, oracle: O) -> Self {
-        Self::layered_with(dir, base, oracle, false)
+    pub fn layered_base(
+        dir: UserDir,
+        base: Arc<PackSources>,
+        oracle: impl Into<AnyOracle>,
+    ) -> Self {
+        Self::layered_with(dir, base, oracle.into(), false)
     }
 
-    fn layered_with(dir: UserDir, base: Arc<PackSources>, oracle: O, users: bool) -> Self {
+    fn layered_with(dir: UserDir, base: Arc<PackSources>, oracle: AnyOracle, users: bool) -> Self {
         let mut session = Self::in_memory(oracle);
         session.roots = vec![dir.root().to_owned()];
         session.layer = Some(Layer {
@@ -735,7 +740,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     /// The files were read again where `ran` was read before, and `found`
     /// cannot be: the ones `ran` does not say it of are a save's.
-    fn note_unread(&mut self, ran: &Project<O>, found: Vec<String>) {
+    fn note_unread(&mut self, ran: &Project, found: Vec<String>) {
         let project = &self.project;
         self.unread.retain(|key| project.unread_file(key).is_some());
         let new = found
@@ -983,7 +988,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
 
     /// A session over every QML file under `root`, as [`Project::load`]
     /// finds them.
-    pub fn open(root: &Path, oracle: O) -> Result<Self, Error> {
+    pub fn open(root: &Path, oracle: impl Into<AnyOracle>) -> Result<Self, Error> {
         let mut session = Self::in_memory(oracle);
         session.roots = vec![root.to_owned()];
         session.rescan()?;
@@ -994,7 +999,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// [`Project::load_roots`] finds them: a file of one root may import
     /// a module of another, and where two have a file of one key the
     /// earlier root's is the one compiled.
-    pub fn open_roots(roots: &[&Path], oracle: O) -> Result<Self, Error> {
+    pub fn open_roots(roots: &[&Path], oracle: impl Into<AnyOracle>) -> Result<Self, Error> {
         Self::open_roots_aliased(roots, Aliases::new(), oracle)
     }
 
@@ -1002,7 +1007,11 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// imported from its directory ([`set_aliases`](Self::set_aliases)).
     /// An aliased directory under none of the roots is read under a key of
     /// its own, and is one a later alias may name.
-    pub fn open_roots_aliased(roots: &[&Path], aliases: Aliases, oracle: O) -> Result<Self, Error> {
+    pub fn open_roots_aliased(
+        roots: &[&Path],
+        aliases: Aliases,
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<Self, Error> {
         let mut session = Self::in_memory(oracle);
         session.roots = roots.iter().map(|r| (*r).to_owned()).collect();
         session.mounts = alias::mounts(&session.roots, &aliases);
@@ -1016,7 +1025,11 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
     /// nothing reaches is not read, compiled or told of. A save that
     /// imports more reads more, and so does a file the program makes an
     /// object of when it runs ([`provide`](Self::provide)).
-    pub fn open_reaching(root: &Path, entry: &str, oracle: O) -> Result<Self, Error> {
+    pub fn open_reaching(
+        root: &Path,
+        entry: &str,
+        oracle: impl Into<AnyOracle>,
+    ) -> Result<Self, Error> {
         Self::open_reaching_aliased(root, entry, Aliases::new(), oracle)
     }
 
@@ -1027,7 +1040,7 @@ impl<O: TypeOracle + Clone> ReloadSession<O> {
         root: &Path,
         entry: &str,
         aliases: Aliases,
-        oracle: O,
+        oracle: impl Into<AnyOracle>,
     ) -> Result<Self, Error> {
         let mut session = Self::in_memory(oracle);
         session.roots = vec![root.to_owned()];

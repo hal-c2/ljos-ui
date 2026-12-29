@@ -463,7 +463,7 @@ fn compiled(result: Result<Compiled, Vec<Diagnostic>>) -> Result<CompiledFile, B
 
 /// Compiles the text of `Qt.createQmlObject` and `createTemporaryQmlObject`
 /// against the files of the tests.
-fn text_compiler(project: Rc<RefCell<Project<QtTypeOracle>>>) -> ComponentTextCompiler {
+fn text_compiler(project: Rc<RefCell<Project>>) -> ComponentTextCompiler {
     Rc::new(move |text: ComponentText<'_>| {
         let errors = |diagnostics: Vec<(Option<&str>, &Diagnostic)>| -> Vec<ComponentTextError> {
             diagnostics
@@ -493,7 +493,7 @@ fn text_compiler(project: Rc<RefCell<Project<QtTypeOracle>>>) -> ComponentTextCo
 /// (`<dir>/Some/Module/qmldir` is `Some.Module`), as Qt finds modules: a
 /// `qmldir` that merely lies among the tests names none. So a test that
 /// forgets its import path fails here as it fails on Qt.
-fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project<QtTypeOracle>> {
+fn project(root: &Path, imports: &[PathBuf]) -> anyhow::Result<Project> {
     // The loader knows which directories are not sources (build output,
     // hidden ones); it also takes every `qmldir` for a module, which is
     // why its files are put in a project of our own.
@@ -546,12 +546,7 @@ type LeftOut = BTreeMap<PathBuf, (String, String)>;
 /// Adds the component files `paths`, all of one directory, that the project
 /// does not have, by the rule its loader reads by: `.ljos` before the `.qml`
 /// beside it, and a file that cannot be read keeps its name.
-fn add_components(
-    project: &mut Project<QtTypeOracle>,
-    root: &Path,
-    paths: Vec<PathBuf>,
-    left_out: &mut LeftOut,
-) {
+fn add_components(project: &mut Project, root: &Path, paths: Vec<PathBuf>, left_out: &mut LeftOut) {
     let mut files: Vec<(usize, ljos_ir::Dialect, PathBuf)> = paths
         .into_iter()
         .filter_map(|path| {
@@ -600,7 +595,7 @@ fn add_components(
 /// directory, or by a path that leads out of the root. A relative import is
 /// the importing file's own (Qt's "Importing a JavaScript Resource from a
 /// QML Document"), wherever that file is.
-fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
+fn add_scripts_outside(project: &mut Project, root: &Path) {
     let mut read = std::collections::HashSet::new();
     loop {
         let (scripts, declarations) = project.unread_scripts();
@@ -629,7 +624,7 @@ fn add_scripts_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
 /// Reads the shaders the files import that the walk over the root did not
 /// come to, as [`add_scripts_outside`] reads scripts. A shader imports
 /// nothing, so one pass reads them all.
-fn add_shaders_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
+fn add_shaders_outside(project: &mut Project, root: &Path) {
     for key in project.unread_shaders() {
         match ljos_compiler::read_source(&dir_of(root, &key)) {
             Ok(text) => project.add_shader(&key, text),
@@ -645,7 +640,7 @@ fn add_shaders_outside(project: &mut Project<QtTypeOracle>, root: &Path) {
 /// finds them, and then the ones those import, until no new one turns up.
 /// The files of such a directory are its types; its `qmldir`, if it has
 /// one, says which.
-fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path, left_out: &mut LeftOut) {
+fn add_directories_above(project: &mut Project, root: &Path, left_out: &mut LeftOut) {
     let mut read = std::collections::HashSet::new();
     loop {
         let above: Vec<String> = project
@@ -684,12 +679,7 @@ fn add_directories_above(project: &mut Project<QtTypeOracle>, root: &Path, left_
 /// Adds the modules of an import directory, and its files where they are
 /// not below the tests. The key of such a file leads out of the root
 /// (`../imports/Things/Thing`), which is where it is.
-fn add_import(
-    project: &mut Project<QtTypeOracle>,
-    root: &Path,
-    import: &Path,
-    left_out: &mut LeftOut,
-) {
+fn add_import(project: &mut Project, root: &Path, import: &Path, left_out: &mut LeftOut) {
     let mut qmldirs = Vec::new();
     let mut stack = vec![import.to_owned()];
     let mut seen = 0;

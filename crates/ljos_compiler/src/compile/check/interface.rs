@@ -2,7 +2,6 @@
 //! TS2430), and the type parameters a generic interface or type alias
 //! declares.
 
-use ljos_front::TypeOracle;
 use ljos_syntax::js::{TSInterfaceDeclaration, TSType, TSTypeParameterDeclaration};
 
 use super::module::listed;
@@ -14,7 +13,7 @@ use crate::Code;
 /// The type parameters a declaration has, and the default of each.
 pub(super) type Generics = (Vec<Ty>, Vec<Option<Ty>>);
 
-impl<'c, 't, 'a, 'p, O: TypeOracle> Checker<'c, 't, 'a, 'p, O> {
+impl<'c, 't, 'a, 'p> Checker<'c, 't, 'a, 'p> {
     /// Binds each type parameter `generics` declares, as `bind_generics`
     /// does, and reads the default written for each: the parameters, and
     /// their defaults, in their order. The caller unbinds them once it has

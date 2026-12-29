@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 
 use ljos_front::names::Names;
 use ljos_front::{
-    QtType, TypeOracle,
+    QtType, QtTypeOracle, TypeOracle,
     imports::{self, Resolved},
     names::Target,
     scope::{Tree, handled, is_group},
@@ -217,7 +217,7 @@ impl Back {
 /// (paths relative to the module). None when the file is not in Ljós's API
 /// or does not parse: the checker says why.
 pub fn extract(
-    project: &Project<ljos_front::QtTypeOracle>,
+    project: &Project,
     api: &Api,
     key: &str,
     declarations: &str,
@@ -239,7 +239,7 @@ pub fn extract(
     {
         return None;
     }
-    let types = Types::new(&project.front, &project.oracle, key);
+    let types = Types::new(&project.front, &QtTypeOracle, key);
     let mut tree = Tree::analyze(&parsed.document, types, &mut Vec::new());
     if !tree.named_templates.is_empty() {
         // Read as the compiler reads it: `component: Page` is a template.
@@ -436,7 +436,7 @@ struct Writer<'w, 'a, 'p> {
     source: &'a str,
     starts: Vec<u32>,
     tree: &'w Tree<'a, QtType>,
-    names: Names<'w, 'a, 'p, ljos_front::QtTypeOracle>,
+    names: Names<'w, 'a, 'p, QtTypeOracle>,
     /// The project's components the file reaches.
     components: Components<'w>,
     out: Extracted,

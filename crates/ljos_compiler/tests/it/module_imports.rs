@@ -9,11 +9,11 @@ use ljos_compiler::{Code, Compiled, Diagnostic, Project, Severity, compile_file}
 use ljos_ir::{Arg, ImportSource};
 use oracle::Runtime;
 
-fn compiled(project: &Project<Runtime>, key: &str) -> Compiled {
+fn compiled(project: &Project, key: &str) -> Compiled {
     compile_file(project, key).unwrap_or_else(|diagnostics| panic!("{diagnostics:#?}"))
 }
 
-fn diagnostics(project: &Project<Runtime>, key: &str) -> Vec<Diagnostic> {
+fn diagnostics(project: &Project, key: &str) -> Vec<Diagnostic> {
     match compile_file(project, key) {
         Ok(compiled) => compiled.diagnostics,
         Err(diagnostics) => diagnostics,
@@ -495,7 +495,7 @@ fn a_script_written_two_ways_is_compiled_ahead_of_time_once() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     // Listed once a spelling, it is one script: its code is made once,
     // both spellings call that, and the file names it whole once.
     assert_eq!(generated.scripts, ["logic.ts"], "{}", generated.rust);
@@ -518,10 +518,13 @@ fn code_made_for_an_engine_without_js_is_matched_to_the_file_without_its_scripts
     );
     let compiled = compiled(&project, "Main");
     assert!(!compiled.file.translations.is_empty());
-    let oracle = ljos_front::QtTypeOracle;
-    let whole = ljos_compiler::aot::generate(&compiled.file, &oracle, "::ljos::aot");
-    let (generated, stripped) =
-        ljos_compiler::aot::generate_stripped(&compiled.file, &oracle, "::ljos::aot");
+    let whole =
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
+    let (generated, stripped) = ljos_compiler::aot::generate_stripped(
+        &compiled.file,
+        ljos_front::QtTypeOracle,
+        "::ljos::aot",
+    );
     assert!(stripped.scripts.iter().all(|s| s.source.is_empty()));
     assert!(stripped.translations.is_empty());
     // The module's text stays: the engine reads it when the file loads.
@@ -559,7 +562,7 @@ fn stripped_files_of_two_script_bodies_have_two_content_keys() {
         let compiled = compiled(&project, "Main");
         ljos_compiler::aot::generate_stripped(
             &compiled.file,
-            &ljos_front::QtTypeOracle,
+            ljos_front::QtTypeOracle,
             "::ljos::aot",
         )
     };
@@ -592,7 +595,7 @@ fn a_method_compiled_code_does_not_run_is_refused_ahead_of_time() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     let refused: Vec<String> = generated
         .outcomes
         .iter()
@@ -625,7 +628,7 @@ fn every_loop_compiled_code_runs_takes_a_turn() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     assert_eq!(
         generated.compiled(),
         generated.outcomes.len(),
@@ -654,7 +657,7 @@ fn a_member_handed_to_a_script_function_is_checked_when_the_call_is_done() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     let rust = &generated.rust;
     assert_eq!(
         generated.compiled(),
@@ -684,7 +687,7 @@ fn a_declared_list_looked_into_while_code_runs_is_checked_where_the_script_reads
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     assert_eq!(
         generated.compiled(),
         generated.outcomes.len(),
@@ -709,7 +712,7 @@ fn an_array_its_own_key_pushes_to_is_left_to_the_script() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     let refused: Vec<String> = generated
         .outcomes
         .iter()
@@ -822,7 +825,7 @@ fn a_name_exported_as_another_is_refused_ahead_of_time() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     assert!(generated.scripts.is_empty(), "{}", generated.rust);
     assert_eq!(generated.compiled(), 0, "{:?}", refusals(&generated));
 }
@@ -840,7 +843,7 @@ fn a_name_that_hides_undefined_nan_or_infinity_is_refused_ahead_of_time() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     let refused = refusals(&generated);
     assert_eq!(refused.len(), 2, "{refused:?}");
     assert!(
@@ -869,7 +872,7 @@ fn an_array_a_script_holds_is_read_by_the_script_where_javascript_runs() {
     );
     let compiled = compiled(&project, "Main");
     let generated =
-        ljos_compiler::aot::generate(&compiled.file, &ljos_front::QtTypeOracle, "::ljos::aot");
+        ljos_compiler::aot::generate(&compiled.file, ljos_front::QtTypeOracle, "::ljos::aot");
     assert_eq!(generated.scripts, ["logic.ts"], "{}", generated.rust);
     let body = |name: &str| {
         let rust = &generated.rust;

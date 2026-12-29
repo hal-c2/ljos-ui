@@ -3,7 +3,7 @@
 //! operators and templates. A key written as a template names a member only
 //! by them (`` { a: 1, [`${key}`]: 2 } ``), whatever its holes' types are.
 
-use ljos_front::{TypeOracle, names::Target, project::Source};
+use ljos_front::{AnyType, names::Target, project::Source};
 use ljos_syntax::JsText as _;
 use ljos_syntax::js::{BinaryOperator, Expression, UnaryOperator};
 
@@ -39,7 +39,7 @@ pub(super) struct Constant {
     pub(super) literal: bool,
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Keeps what the `const` of the local `id` is worth, given `init`.
     pub(super) fn keep_constant(&mut self, id: u32, constant: Option<Constant>) {
         if let Some(constant) = constant {
@@ -97,7 +97,7 @@ impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
 
     /// What `name` is in the file whose script is walked. A module's script
     /// sees none of a file's names.
-    fn imported(&self, name: &str, at: u32) -> Option<Target<O::Type>> {
+    fn imported(&self, name: &str, at: u32) -> Option<Target<AnyType>> {
         if self.module.is_some() {
             return None;
         }

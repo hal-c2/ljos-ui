@@ -482,7 +482,7 @@ fn compile(
     aliases: &Aliases,
     compat: Compat,
     say: Say,
-) -> anyhow::Result<OnDemand<EngineOracle>> {
+) -> anyhow::Result<OnDemand> {
     let oracle = match (example, types) {
         (Some(id), _) => crate::render::oracle_for_example(id),
         (None, Some(types)) => oracle_for_types(types)?,
@@ -492,9 +492,7 @@ fn compile(
 }
 
 /// What the compile thread made; its panic goes on here.
-fn compiled(
-    thread: std::thread::JoinHandle<anyhow::Result<OnDemand<EngineOracle>>>,
-) -> anyhow::Result<OnDemand<EngineOracle>> {
+fn compiled(thread: std::thread::JoinHandle<anyhow::Result<OnDemand>>) -> anyhow::Result<OnDemand> {
     thread
         .join()
         .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
@@ -1558,7 +1556,7 @@ mod tests {
     }
 
     /// The source as the engine has it, still in the test's hands.
-    struct Shared(std::rc::Rc<OnDemand<EngineOracle>>);
+    struct Shared(std::rc::Rc<OnDemand>);
 
     impl ljos_engine::ComponentSource for Shared {
         fn load(&self, key: &str) -> Option<std::sync::Arc<ljos_ir::CompiledFile>> {

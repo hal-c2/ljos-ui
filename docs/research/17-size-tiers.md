@@ -511,8 +511,8 @@ counter, tier app, x86_64 Linux                                     (sizes are m
 | `app`, with no control | `examples/smartwatch` | the same | 32,015,032 B, 2026-12-26 |
 | `full` | the runtime, and each module | the same | no budget |
 
-**The nightly check runs the two of `app`** (`size-budgets` in `ci.yml`, since #2063), and nothing runs
-the others yet. `bench:size` needs a fat-LTO build, and the few runners are shared by everything.
+**The nightly check runs the two of `app`** (`size-budgets` in `ci.yml`, since #2063) and the `ljos`
+command's own (`cli-size.json`), and nothing runs the others yet. `bench:size` needs a fat-LTO build, and the few runners are shared by everything.
 
 - **DECISION: the budgets run in the nightly check, in one job,** and never on a pull request. A break
   opens the `main-check` issue as any other does. #2017 adds the other tiers to that job, measures what

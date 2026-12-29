@@ -8,7 +8,6 @@
 //! `part ?? { a: 1 }` has `part`'s `b`. A variable's value, or a literal
 //! with a member the other type does not name, keeps its own type.
 
-use ljos_front::TypeOracle;
 use ljos_syntax::{
     GetSpan, Span,
     js::{ArrayExpressionElement, AssignmentOperator, Expression, LogicalOperator},
@@ -83,7 +82,7 @@ pub(super) fn is_typed_by_place(e: &Expression<'_>) -> bool {
     }
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Keeps what the literal `e` was read as, for `literals`.
     pub(super) fn note_literal(&mut self, e: &Expression<'a>, ty: Ty) {
         let literal = match e {

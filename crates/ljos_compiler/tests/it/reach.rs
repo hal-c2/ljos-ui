@@ -43,7 +43,7 @@ fn analyse_results(dir: &Path, results: &[ljos_compiler::FileResult]) -> Analysi
             }
         })
         .collect();
-    reach::analyse(&files, Some("Main"), &QtTypeOracle)
+    reach::analyse(&files, Some("Main"), QtTypeOracle)
 }
 
 fn set(names: &[&str]) -> BTreeSet<String> {
@@ -1517,7 +1517,7 @@ fn a_text_edited_after_its_file_compiled_is_not_read() {
             source: (result.key == "Main").then_some(edited),
         })
         .collect();
-    let analysis = reach::analyse(&files, Some("Main"), &QtTypeOracle);
+    let analysis = reach::analyse(&files, Some("Main"), QtTypeOracle);
     // Without the text it compiled from, any name of the module may be
     // read; never the edit's `other` alone.
     let scripts = &analysis.reach.scripts;

@@ -68,7 +68,7 @@ fn load(e: &Engine) -> ObjectId {
     create(e, &project)
 }
 
-fn create(e: &Engine, project: &ljos_compiler::Project<ljos_front::QtTypeOracle>) -> ObjectId {
+fn create(e: &Engine, project: &ljos_compiler::Project) -> ObjectId {
     use ljos_compiler::compile_file;
     let c = compile_file(project, "Main").unwrap_or_else(|d| panic!("{d:?}"));
     assert!(!c.has_errors(), "{:?}", c.diagnostics);

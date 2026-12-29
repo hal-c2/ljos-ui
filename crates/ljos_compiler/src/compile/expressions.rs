@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ljos_front::{
-    TypeOracle,
+    AnyType, TypeOracle,
     names::{Global, Resolution, Target},
     project::Source,
     types::{Found, Kind, Origin},
@@ -23,7 +23,7 @@ use crate::{
     js::{self, Form},
 };
 
-impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
+impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
     /// Compiles a script to a function of the module. `args` are the
     /// signal's parameters; None when the signal is not known.
     pub(super) fn expr(
@@ -877,7 +877,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     fn target(
         &self,
         name: &str,
-        target: &Target<O::Type>,
+        target: &Target<AnyType>,
         chain: &[String],
         scope: usize,
         context: usize,
@@ -1129,7 +1129,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
 
     /// The type `found` is, behind the import name `alias`, as a script
     /// has it that comes to it by `name`.
-    fn named_type(&self, name: String, found: &Found<O::Type>, alias: Option<&str>) -> NamedType {
+    fn named_type(&self, name: String, found: &Found<AnyType>, alias: Option<&str>) -> NamedType {
         let attaches = || {
             let base = self.types.base(&found.kind)?;
             self.types.oracle.attached(base)
@@ -1240,7 +1240,7 @@ impl<'t, 'a, 'p, O: TypeOracle> Compiler<'t, 'a, 'p, O> {
     fn type_plan(
         &self,
         name: &str,
-        found: &Found<O::Type>,
+        found: &Found<AnyType>,
         qualifier: Option<&str>,
         chain: &[String],
         scope: usize,
@@ -1374,7 +1374,7 @@ struct Read<'n> {
     is_written: bool,
 }
 
-impl<O: TypeOracle> Compiler<'_, '_, '_, O> {
+impl Compiler<'_, '_, '_> {
     /// Writes each call of a message macro of `Ljos.Core`'s as the call of
     /// the runtime's that gives its text, or says why it cannot be.
     fn lower_messages(

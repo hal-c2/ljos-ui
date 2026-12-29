@@ -746,10 +746,11 @@ jobs:
 
   size-budgets:
     # What a bundled program weighs against its budget (bench/baseline/size.json and
-    # smartwatch-size.json): two fat-LTO builds, too long for a pull request's run.
+    # smartwatch-size.json), and the ljos command against its own (cli-size.json): two fat-LTO
+    # builds and a thin one, too long for a pull request's run.
     if: github.event.schedule == '17 3 * * *' || (github.event_name == 'workflow_dispatch' && inputs.base == '' && inputs.only == '')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v5
         with:
@@ -762,6 +763,9 @@ jobs:
       # What the bundled program links: fontconfig and ALSA, as in the other jobs.
       - run: scripts/ci-apt-install.sh libfontconfig1-dev libasound2-dev pkg-config
       - run: mise run bench:size --check
+      # Weighed though an application is over its budget: the two are not one finding.
+      - run: mise run bench:size --cli --check
+        if: ${{ !cancelled() }}
       - run: df -h /
         if: always()
 

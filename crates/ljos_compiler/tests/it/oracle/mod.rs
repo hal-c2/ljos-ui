@@ -1,7 +1,7 @@
 //! A small, hand-written runtime for the tests: enough types to compile the
 //! files they write, the same with or without a local Qt.
 
-use ljos_front::{Property, Special, TypeOracle};
+use ljos_front::{AnyOracle, AnyType, Property, Special, TypeOracle};
 
 #[derive(Default)]
 struct Ty {
@@ -422,14 +422,33 @@ impl Runtime {
     }
 }
 
+impl From<Runtime> for AnyOracle {
+    fn from(runtime: Runtime) -> Self {
+        AnyOracle::new(runtime)
+    }
+}
+
+/// The type at `index` of the runtime's, as the compiler holds one.
+fn native(index: usize) -> AnyType {
+    AnyType::Native(u32::try_from(index).expect("the runtime has a few types"))
+}
+
+/// Where in the runtime's types `ty` is.
+fn at(ty: AnyType) -> usize {
+    match ty {
+        AnyType::Native(index) => index as usize,
+        AnyType::Qt(ty) => panic!("{ty:?} is a type of the table's"),
+    }
+}
+
 impl TypeOracle for Runtime {
-    type Type = usize;
+    type Type = AnyType;
 
     fn has_module(&self, uri: &str) -> bool {
         self.types.iter().any(|ty| ty.module == uri)
     }
 
-    fn module_type(&self, uri: &str, name: &str) -> Option<usize> {
+    fn module_type(&self, uri: &str, name: &str) -> Option<AnyType> {
         // QtQuick comes with QtQml, as Qt's does.
         let modules: &[&str] = match uri {
             "QtQuick" => &["QtQuick", "QtQml"],
@@ -439,6 +458,7 @@ impl TypeOracle for Runtime {
         self.types
             .iter()
             .position(|ty| ty.name == name && !ty.module.is_empty() && modules.contains(&ty.module))
+            .map(native)
     }
 
     fn type_names(&self, uri: &str) -> Vec<String> {
@@ -453,106 +473,109 @@ impl TypeOracle for Runtime {
         uri == "QtQuick"
             && self
                 .module_type(uri, name)
-                .is_some_and(|ty| self.types[ty].module == "QtQml")
+                .is_some_and(|ty| self.types[at(ty)].module == "QtQml")
     }
 
-    fn name(&self, ty: usize) -> &str {
-        self.types[ty].name
+    fn name(&self, ty: AnyType) -> &str {
+        self.types[at(ty)].name
     }
 
-    fn special(&self, ty: usize) -> Option<Special> {
-        self.chain(ty).find_map(|ty| ty.special)
+    fn special(&self, ty: AnyType) -> Option<Special> {
+        self.chain(at(ty)).find_map(|ty| ty.special)
     }
 
-    fn is_singleton(&self, ty: usize) -> bool {
-        self.types[ty].singleton
+    fn is_singleton(&self, ty: AnyType) -> bool {
+        self.types[at(ty)].singleton
     }
 
-    fn members_known(&self, ty: usize) -> bool {
-        !self.chain(ty).any(|ty| ty.loose)
+    fn members_known(&self, ty: AnyType) -> bool {
+        !self.chain(at(ty)).any(|ty| ty.loose)
     }
 
     // As Ljós's own table has it: a value's members are all there are, and
     // a file that is only checked is warned of another.
-    fn members_checked(&self, _: usize) -> bool {
+    fn members_checked(&self, _: AnyType) -> bool {
         false
     }
 
-    fn members_complete(&self, ty: usize) -> bool {
-        self.types[ty].value
+    fn members_complete(&self, ty: AnyType) -> bool {
+        self.types[at(ty)].value
     }
 
-    fn members_warned(&self, ty: usize) -> bool {
-        self.types[ty].value
+    fn members_warned(&self, ty: AnyType) -> bool {
+        self.types[at(ty)].value
     }
 
-    fn is_value(&self, ty: usize) -> bool {
-        self.types[ty].value
+    fn is_value(&self, ty: AnyType) -> bool {
+        self.types[at(ty)].value
     }
 
-    fn property(&self, ty: usize, name: &str) -> Option<Property<usize>> {
-        let (_, type_name, value) = self.find_property(ty, name)?;
+    fn property(&self, ty: AnyType, name: &str) -> Option<Property<AnyType>> {
+        let (_, type_name, value) = self.find_property(at(ty), name)?;
         Some(Property {
             is_component: *type_name == "QQmlComponent*",
             is_url: false,
             is_text: *type_name == "QString",
             is_script: false,
             takes_key: false,
-            is_list: self.chain(ty).any(|ty| ty.lists.contains(&name)),
-            is_readonly: self.chain(ty).any(|ty| ty.readonly.contains(&name)),
+            is_list: self.chain(at(ty)).any(|ty| ty.lists.contains(&name)),
+            is_readonly: self.chain(at(ty)).any(|ty| ty.readonly.contains(&name)),
             is_final: false,
             has_reset: false,
-            value: value.and_then(|value| self.named(value)),
+            value: value.and_then(|value| self.named(value)).map(native),
         })
     }
 
-    fn signal(&self, ty: usize, name: &str) -> Option<Vec<String>> {
+    fn signal(&self, ty: AnyType, name: &str) -> Option<Vec<String>> {
         let (_, parameters) = self
-            .chain(ty)
+            .chain(at(ty))
             .find_map(|ty| ty.signals.iter().find(|signal| signal.0 == name))?;
         Some(parameters.iter().map(|name| name.to_string()).collect())
     }
 
-    fn has_method(&self, ty: usize, name: &str) -> bool {
-        self.chain(ty).any(|ty| ty.methods.contains(&name))
+    fn has_method(&self, ty: AnyType, name: &str) -> bool {
+        self.chain(at(ty)).any(|ty| ty.methods.contains(&name))
     }
 
-    fn method_returns(&self, ty: usize, name: &str) -> Option<String> {
+    fn method_returns(&self, ty: AnyType, name: &str) -> Option<String> {
         // From the nearest type that has the method, as Ljós's table is read.
-        self.chain(ty)
+        self.chain(at(ty))
             .find(|ty| ty.methods.contains(&name))
             .and_then(|ty| ty.returns.iter().find(|(m, _)| *m == name))
             .map(|(_, returns)| returns.to_string())
     }
 
-    fn default_property(&self, ty: usize) -> Option<&str> {
-        self.chain(ty).find_map(|ty| ty.default)
+    fn default_property(&self, ty: AnyType) -> Option<&str> {
+        self.chain(at(ty)).find_map(|ty| ty.default)
     }
 
-    fn attached(&self, ty: usize) -> Option<usize> {
+    fn attached(&self, ty: AnyType) -> Option<AnyType> {
         // No type of the runtime's attaches for one built on it.
-        self.types[ty].attached.and_then(|name| self.named(name))
+        self.types[at(ty)]
+            .attached
+            .and_then(|name| self.named(name))
+            .map(native)
     }
 
-    fn attaches_nothing(&self, ty: usize) -> bool {
-        self.types[ty].attached.is_none()
+    fn attaches_nothing(&self, ty: AnyType) -> bool {
+        self.types[at(ty)].attached.is_none()
     }
 
-    fn has_enum_key(&self, ty: usize, scope: Option<&str>, key: &str) -> bool {
+    fn has_enum_key(&self, ty: AnyType, scope: Option<&str>, key: &str) -> bool {
         self.enum_value(ty, scope, key).is_some()
     }
 
-    fn enum_is_flags(&self, _ty: usize, name: &str) -> bool {
+    fn enum_is_flags(&self, _ty: AnyType, name: &str) -> bool {
         // The one enum of this runtime that holds several keys.
         name == "MouseButtons"
     }
 
-    fn has_enum(&self, ty: usize, name: &str) -> bool {
-        self.chain(ty)
+    fn has_enum(&self, ty: AnyType, name: &str) -> bool {
+        self.chain(at(ty))
             .any(|ty| ty.enums.iter().any(|(known, _)| *known == name))
     }
 
-    fn required(&self, _ty: usize) -> Vec<String> {
+    fn required(&self, _ty: AnyType) -> Vec<String> {
         Vec::new()
     }
 
@@ -562,12 +585,12 @@ impl TypeOracle for Runtime {
             .any(|ty| ty.properties.iter().any(|property| property.0 == name))
     }
 
-    fn property_type(&self, ty: usize, name: &str) -> Option<String> {
-        self.find_property(ty, name).map(|p| p.1.to_string())
+    fn property_type(&self, ty: AnyType, name: &str) -> Option<String> {
+        self.find_property(at(ty), name).map(|p| p.1.to_string())
     }
 
-    fn enum_value(&self, ty: usize, scope: Option<&str>, key: &str) -> Option<i64> {
-        self.chain(ty).find_map(|ty| {
+    fn enum_value(&self, ty: AnyType, scope: Option<&str>, key: &str) -> Option<i64> {
+        self.chain(at(ty)).find_map(|ty| {
             ty.enums
                 .iter()
                 .filter(|(name, _)| scope.is_none_or(|scope| scope == *name))
@@ -575,22 +598,23 @@ impl TypeOracle for Runtime {
         })
     }
 
-    fn adds_member(&self, ty: usize, name: &str) -> bool {
+    fn adds_member(&self, ty: AnyType, name: &str) -> bool {
         self.additions(ty).into_iter().any(|added| {
-            let added = &self.types[added];
+            let added = &self.types[at(added)];
             added.properties.iter().any(|p| p.0 == name) || added.methods.contains(&name)
         })
     }
 
-    fn additions(&self, ty: usize) -> Vec<usize> {
-        self.chain(ty)
+    fn additions(&self, ty: AnyType) -> Vec<AnyType> {
+        self.chain(at(ty))
             .filter_map(|ty| ty.added)
             .filter_map(|name| self.named(name))
+            .map(native)
             .collect()
     }
 
-    fn module(&self, ty: usize) -> Option<String> {
-        let module = self.types[ty].module;
+    fn module(&self, ty: AnyType) -> Option<String> {
+        let module = self.types[at(ty)].module;
         (!module.is_empty()).then(|| module.to_string())
     }
 }

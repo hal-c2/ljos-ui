@@ -16,7 +16,7 @@ use crate::Code;
 use crate::controller::{KEYS, MAKER};
 use crate::members::{Given, Member};
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Whether `call` is `controller(…)` as every module has it.
     pub(super) fn is_controller(&self, call: &CallExpression<'a>) -> bool {
         self.module.is_some()

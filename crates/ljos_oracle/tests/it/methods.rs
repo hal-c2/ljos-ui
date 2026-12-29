@@ -1,8 +1,8 @@
 use std::sync::OnceLock;
 
 use ljos_engine::{Engine, MetaBuilder, MetaRef, TypeTag, Version};
-use ljos_front::TypeOracle;
-use ljos_oracle::{EngineOracle, EngineType};
+use ljos_front::{AnyType, TypeOracle};
+use ljos_oracle::EngineOracle;
 
 /// A native method gives the type its description records; one that
 /// gives nothing tells the checker nothing, and the call is `unknown`.
@@ -18,7 +18,7 @@ fn a_native_method_gives_what_its_description_says() {
     let ty = oracle
         .module_type("Example", "Counter")
         .expect("the native type");
-    assert!(matches!(ty, EngineType::Native(_)), "{ty:?}");
+    assert!(matches!(ty, AnyType::Native(_)), "{ty:?}");
     assert!(oracle.has_method(ty, "total"));
     assert!(!oracle.has_method(ty, "nothing"));
     assert_eq!(oracle.method_returns(ty, "total").as_deref(), Some("int"));

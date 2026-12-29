@@ -31,7 +31,7 @@ use crate::{Diagnostic, Severity, lint};
 /// The project as the program reads it: the files under its root, and those
 /// under each root of its import path. A root that cannot be read has no
 /// module to give, and the front end says so of the files that import one.
-fn load(front: &LjosFrontEnd) -> Option<Project<QtTypeOracle>> {
+fn load(front: &LjosFrontEnd) -> Option<Project> {
     let import_path = front
         .import_path
         .iter()
@@ -47,7 +47,7 @@ fn load(front: &LjosFrontEnd) -> Option<Project<QtTypeOracle>> {
 
 /// The files and scripts of `project`, by key, of which the compiler can
 /// say nothing for certain.
-fn unverifiable(front: &LjosFrontEnd, project: &Project<QtTypeOracle>) -> HashSet<String> {
+fn unverifiable(front: &LjosFrontEnd, project: &Project) -> HashSet<String> {
     named::reached(
         &load::named_types(&front.types, &front.import_path),
         project,

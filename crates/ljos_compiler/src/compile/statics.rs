@@ -2,7 +2,7 @@
 //! homes for what was `Qt`'s (docs/DIALECT.md §4.3.1). The checker types
 //! them, and a script reads them off the type, not off what it attaches.
 
-use ljos_front::{TypeOracle, types::Kind};
+use ljos_front::{AnyOracle, AnyType, TypeOracle, types::Kind};
 
 /// Each type by module and name, with the members it has of its own.
 const STATICS: &[(&str, &str, &[&str])] = &[
@@ -14,7 +14,7 @@ const STATICS: &[(&str, &str, &[&str])] = &[
 ];
 
 /// Whether `member` is one the type `kind` has of its own.
-pub(crate) fn has_static<O: TypeOracle>(oracle: &O, kind: &Kind<O::Type>, member: &str) -> bool {
+pub(crate) fn has_static(oracle: &AnyOracle, kind: &Kind<AnyType>, member: &str) -> bool {
     let Kind::Builtin(ty) = kind else {
         return false;
     };

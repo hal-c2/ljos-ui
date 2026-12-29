@@ -127,7 +127,7 @@ impl Glyphs {
         let source = options
             .compile_source(&[dir])
             .with_context(|| format!("{} does not compile", dir.display()))?;
-        let analysis = options.analyse(&source, &[dir], &ljos_front::QtTypeOracle);
+        let analysis = options.analyse(&source, &[dir], ljos_front::QtTypeOracle);
         // Only what is said of sizes is the bake's: the rest `ljos check`
         // says.
         for finding in &analysis.findings {

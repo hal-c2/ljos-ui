@@ -228,7 +228,7 @@ mod dev_sources;
 #[cfg(feature = "dev")]
 #[cfg(not(target_arch = "wasm32"))]
 pub mod reload {
-    pub use ljos_dev::{QtTypeOracle, TypeOracle};
+    pub use ljos_dev::{AnyOracle, QtTypeOracle, TypeOracle};
     pub use ljos_shell::{Overlay, ReloadStats, Report};
 }
 /// Video a program makes or receives itself, shown by a `VideoOutput`,

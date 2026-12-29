@@ -3,7 +3,7 @@
 //! translated text joined to another value with `+` is two messages
 //! (`i18n-concat`).
 
-use ljos_front::{TypeOracle, names::Target};
+use ljos_front::names::Target;
 use ljos_syntax::{
     GetSpan, JsText as _, Span,
     js::{BinaryExpression, BinaryOperator, Expression},
@@ -28,7 +28,7 @@ fn instead(name: &str) -> Option<&'static str> {
 /// The `Ljos.Core` functions whose value is a translated text.
 const TRANSLATED: &[&str] = &["t", "plural", "select", "selectOrdinal"];
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// `name`, read where no local has it, is one of Qt's translation
     /// functions: reported, and whether it is.
     pub(super) fn qt_tr(&mut self, name: &str, span: Span) -> bool {

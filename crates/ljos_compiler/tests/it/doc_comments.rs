@@ -7,7 +7,7 @@ use oracle::Runtime;
 
 use crate::oracle;
 
-fn compiled(project: &Project<Runtime>, key: &str) -> Compiled {
+fn compiled(project: &Project, key: &str) -> Compiled {
     compile_file(project, key).unwrap_or_else(|diagnostics| panic!("{diagnostics:#?}"))
 }
 

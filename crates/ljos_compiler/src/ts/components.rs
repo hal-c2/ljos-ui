@@ -39,7 +39,7 @@ enum Step<'s> {
 
 /// The components one file reaches, each written once.
 pub(super) struct Components<'p> {
-    project: &'p Project<QtTypeOracle>,
+    project: &'p Project,
     api: &'p Api,
     /// The path the project's modules are under.
     modules: &'p str,
@@ -55,13 +55,13 @@ pub(super) fn is_script(key: &str) -> bool {
 
 /// Whether the types of the script at `key` are TypeScript's to read: a
 /// module's are, and a JavaScript file's through the declarations beside it.
-pub(super) fn is_typed(project: &Project<QtTypeOracle>, key: &str) -> bool {
+pub(super) fn is_typed(project: &Project, key: &str) -> bool {
     module::is_module(key)
         || module::declarations_of(key).is_some_and(|d| project.declaration(&d).is_some())
 }
 
 impl<'p> Components<'p> {
-    pub(super) fn new(project: &'p Project<QtTypeOracle>, api: &'p Api, modules: &'p str) -> Self {
+    pub(super) fn new(project: &'p Project, api: &'p Api, modules: &'p str) -> Self {
         Self {
             project,
             api,
@@ -89,7 +89,7 @@ impl<'p> Components<'p> {
                 Kind::Component(key) => key,
             };
             let shape = self.project.front.shape(&key)?;
-            let types = Types::new(&self.project.front, &self.project.oracle, &key.file);
+            let types = Types::new(&self.project.front, &QtTypeOracle, &key.file);
             if let Some(found) = look(Step::File(&key, shape, &types)) {
                 return Some(found);
             }
@@ -436,7 +436,7 @@ impl<'p> Components<'p> {
     /// those of what it is built on, and the object itself of a singleton.
     fn said_as(&self, number: usize, key: &Key) -> String {
         let front = &self.project.front;
-        let types = Types::new(front, &self.project.oracle, &key.file);
+        let types = Types::new(front, &QtTypeOracle, &key.file);
         let empty = Shape::default();
         let shape = front.shape(key).unwrap_or(&empty);
         let mut enums: Vec<_> = shape.enums.iter().collect();
@@ -481,7 +481,7 @@ impl<'p> Components<'p> {
 
     fn interface(&self, number: usize, key: &Key, lines: &mut Vec<String>) {
         let front = &self.project.front;
-        let types = Types::new(front, &self.project.oracle, &key.file);
+        let types = Types::new(front, &QtTypeOracle, &key.file);
         let empty = Shape::default();
         let shape = front.shape(key).unwrap_or(&empty);
         let base = found(&types, &shape.root).filter(|base| !self.comes_back(key, base));

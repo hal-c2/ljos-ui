@@ -9,11 +9,12 @@ use std::path::{Component, Path, PathBuf};
 use ljos_engine::MapSource;
 #[cfg(feature = "dev-qml")]
 use ljos_engine::{ComponentTextCompiler, Engine};
+use ljos_front::AnyOracle;
 #[cfg(feature = "dev-qml")]
 use ljos_front::QtTypeOracle;
-use ljos_front::TypeOracle;
 
-pub use crate::oracle::{EngineOracle, EngineType, NativeTypeError};
+pub use crate::oracle::{EngineOracle, NativeTypeError};
+pub use ljos_front::AnyType;
 
 /// Why a compile of QML directories gave no component source.
 #[derive(Debug, thiserror::Error)]
@@ -198,8 +199,10 @@ pub fn compile_dirs(
     on_error: OnError,
 ) -> Result<MapSource, CompileError> {
     match engine {
-        Some(engine) => compile_with_oracle(dirs, EngineOracle::from_engine(engine), on_error),
-        None => compile_with_oracle(dirs, QtTypeOracle, on_error),
+        Some(engine) => {
+            compile_with_oracle(dirs, EngineOracle::from_engine(engine).into(), on_error)
+        }
+        None => compile_with_oracle(dirs, QtTypeOracle.into(), on_error),
     }
 }
 
@@ -212,8 +215,8 @@ pub fn compile_dirs(
 #[cfg(feature = "dev-qml")]
 pub fn compile_quiet(dirs: &[&Path], engine: Option<&Engine>) -> Result<Compiled, CompileError> {
     match engine {
-        Some(engine) => compile_quiet_with_oracle(dirs, EngineOracle::from_engine(engine)),
-        None => compile_quiet_with_oracle(dirs, QtTypeOracle),
+        Some(engine) => compile_quiet_with_oracle(dirs, EngineOracle::from_engine(engine).into()),
+        None => compile_quiet_with_oracle(dirs, QtTypeOracle.into()),
     }
 }
 
@@ -248,15 +251,15 @@ pub fn install_text_compiler(engine: &Engine, dirs: &[&Path]) {
 #[must_use]
 pub fn text_compiler(dirs: &[&Path], engine: Option<&Engine>) -> ComponentTextCompiler {
     match engine {
-        Some(engine) => text_compiler_with_oracle(dirs, EngineOracle::from_engine(engine)),
-        None => text_compiler_with_oracle(dirs, QtTypeOracle),
+        Some(engine) => text_compiler_with_oracle(dirs, EngineOracle::from_engine(engine).into()),
+        None => text_compiler_with_oracle(dirs, QtTypeOracle.into()),
     }
 }
 
 #[cfg(feature = "dev-qml")]
-pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
+pub(crate) fn text_compiler_with_oracle(
     dirs: &[&Path],
-    oracle: O,
+    oracle: AnyOracle,
 ) -> ComponentTextCompiler {
     use std::cell::RefCell;
 
@@ -266,7 +269,7 @@ pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
     use crate::texts::{compile_component_text, plain};
 
     let dirs: Vec<PathBuf> = dirs.iter().map(|d| d.to_path_buf()).collect();
-    let project: RefCell<Option<Project<O>>> = RefCell::new(None);
+    let project: RefCell<Option<Project>> = RefCell::new(None);
     std::rc::Rc::new(move |text: ComponentText<'_>| {
         let mut project = project.borrow_mut();
         let project = match &mut *project {
@@ -283,9 +286,9 @@ pub(crate) fn text_compiler_with_oracle<O: TypeOracle + Clone + 'static>(
 }
 
 #[cfg(feature = "dev-qml")]
-pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
+pub(crate) fn compile_quiet_with_oracle(
     dirs: &[&Path],
-    oracle: O,
+    oracle: AnyOracle,
 ) -> Result<Compiled, CompileError> {
     Ok(compiled_of(ljos_compiler::compile_roots_to_run(
         dirs, oracle,
@@ -296,9 +299,9 @@ pub(crate) fn compile_quiet_with_oracle<O: TypeOracle>(
 /// in place of the one the program would choose as it starts: a build's
 /// ([`crate::build::Options::controls_style`]).
 #[cfg(feature = "build")]
-pub(crate) fn compile_styled_with_oracle<O: TypeOracle>(
+pub(crate) fn compile_styled_with_oracle(
     dirs: &[&Path],
-    oracle: O,
+    oracle: AnyOracle,
     style: Option<ljos_front::project::ControlsStyle>,
     on_error: OnError,
 ) -> Result<MapSource, CompileError> {
@@ -309,9 +312,9 @@ pub(crate) fn compile_styled_with_oracle<O: TypeOracle>(
 /// `say`: a second compile of files whose diagnostics were printed once
 /// does not print them again.
 #[cfg(feature = "build")]
-pub(crate) fn compile_styled<O: TypeOracle>(
+pub(crate) fn compile_styled(
     dirs: &[&Path],
-    oracle: O,
+    oracle: AnyOracle,
     style: Option<ljos_front::project::ControlsStyle>,
     on_error: OnError,
     say: bool,
@@ -396,9 +399,9 @@ fn compiled_of(files: Vec<ljos_compiler::FileResult>) -> Compiled {
 /// [`compile_quiet_with_oracle`], printing each diagnostic, and with
 /// [`OnError::Fail`] failing on any error.
 #[cfg(feature = "dev-qml")]
-pub(crate) fn compile_with_oracle<O: TypeOracle>(
+pub(crate) fn compile_with_oracle(
     dirs: &[&Path],
-    oracle: O,
+    oracle: AnyOracle,
     on_error: OnError,
 ) -> Result<MapSource, CompileError> {
     let compiled = compile_quiet_with_oracle(dirs, oracle)?;

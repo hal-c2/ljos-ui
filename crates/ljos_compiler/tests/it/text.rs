@@ -6,7 +6,7 @@ use crate::oracle;
 use ljos_compiler::{Project, Severity, compile_file, compile_text, compile_text_beside};
 use oracle::Runtime;
 
-fn project() -> Project<Runtime> {
+fn project() -> Project {
     let mut project = Project::new(Runtime::new());
     project.add("Panel", "import QtQuick\nItem { property int n: 1 }\n");
     project.add("sub/Panel", "import QtQuick\nItem { property int n: 2 }\n");
@@ -14,7 +14,7 @@ fn project() -> Project<Runtime> {
     project
 }
 
-fn keys(project: &Project<Runtime>) -> Vec<String> {
+fn keys(project: &Project) -> Vec<String> {
     project.files().map(|k| k.to_string()).collect()
 }
 

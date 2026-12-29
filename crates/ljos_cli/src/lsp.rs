@@ -126,7 +126,7 @@ struct Server<W> {
     unread: HashSet<PathBuf>,
     /// The project as last read from disk, with the open documents' texts
     /// put over their files'; read when first needed.
-    project: Option<Project<QtTypeOracle>>,
+    project: Option<Project>,
     /// Every file of the project, compiled, with the read of the project it
     /// was done from: done once a read, not on every change.
     whole: Option<(usize, Whole)>,
@@ -437,7 +437,7 @@ impl<W: Write> Server<W> {
 
     /// The project, read from disk with the open documents put over it
     /// when it has not been read since it was last let go.
-    fn project(&mut self) -> io::Result<&Project<QtTypeOracle>> {
+    fn project(&mut self) -> io::Result<&Project> {
         if self.project.is_none() {
             let mut project = Project::load(&self.root, QtTypeOracle)
                 .map_err(|e| io::Error::other(format!("{e:#}")))?;
@@ -568,7 +568,7 @@ impl<W: Write> Server<W> {
 
     /// The project, which was read, and every file of it compiled, with what
     /// the `Main` of `app` reaches of them.
-    fn whole(&mut self, app: &App) -> (&Project<QtTypeOracle>, &Whole) {
+    fn whole(&mut self, app: &App) -> (&Project, &Whole) {
         let project = self.project.as_ref().expect("the project was read");
         if self.whole.as_ref().is_none_or(|(at, _)| *at != self.loads) {
             self.whole = Some((self.loads, Whole::of(project)));
@@ -752,7 +752,7 @@ impl<W: Write> Server<W> {
 /// `program`; the project-wide passes (members, lints, `--tsc`) stay with
 /// `ljos check`.
 fn check(
-    project: &Project<QtTypeOracle>,
+    project: &Project,
     key: &str,
     text: &str,
     tier: Tier,
@@ -891,7 +891,7 @@ const USED_COMPONENTS: usize = 64;
 /// built on, and theirs, compiled; and whether there were more than
 /// [`USED_COMPONENTS`] of them, so some were left out.
 fn used_components(
-    project: &Project<QtTypeOracle>,
+    project: &Project,
     key: &str,
     file: &ljos_ir::CompiledFile,
 ) -> (Vec<(String, ljos_compiler::Compiled)>, bool) {
@@ -926,7 +926,7 @@ fn used_components(
 }
 
 impl Whole {
-    fn of(project: &Project<QtTypeOracle>) -> Self {
+    fn of(project: &Project) -> Self {
         let mut whole = Self {
             files: BTreeMap::new(),
             broken: Vec::new(),
@@ -945,7 +945,7 @@ impl Whole {
     }
 
     /// Works out what the `Main` of `app` reaches, once.
-    fn reach(&mut self, project: &Project<QtTypeOracle>, app: &App) {
+    fn reach(&mut self, project: &Project, app: &App) {
         let main = &app.main;
         if !self.files.contains_key(main) || self.reached.contains_key(main) {
             return;
@@ -1012,7 +1012,7 @@ fn unreached_hint() -> Value {
 }
 
 /// Puts `text` over the file `key` of `project`, as the editor has it.
-fn overlay(project: &mut Project<QtTypeOracle>, key: &str, text: &str) {
+fn overlay(project: &mut Project, key: &str, text: &str) {
     if let Some((file, dialect)) = ljos_ir::files::split(key) {
         if project.source(file) != Some(text) {
             project.add_as(file, dialect, text);

@@ -27,7 +27,7 @@ pub(super) struct TaskSig {
 const TASK: &str = "Task";
 const MODULE: &str = "Ljos.Core";
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Gives each Task of the file the members its `run` types, and each
     /// `McpTool` the schemas its `call` types (`mcp.rs`). Before
     /// `functions`, which checks their bodies: a function that reads a

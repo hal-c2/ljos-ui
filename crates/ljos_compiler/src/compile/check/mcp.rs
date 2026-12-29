@@ -29,7 +29,7 @@ pub(in crate::compile) struct Written {
     pub(in crate::compile) span: Span,
 }
 
-impl<'a, O: TypeOracle> Checker<'_, '_, 'a, '_, O> {
+impl<'a> Checker<'_, '_, 'a, '_> {
     /// Whether the object `index` of the file is an `McpTool`.
     pub(super) fn is_mcp_tool(&self, index: usize) -> bool {
         let types = self.c.types;

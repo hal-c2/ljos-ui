@@ -45,7 +45,7 @@ fn run_baseline(root: &Path) -> anyhow::Result<()> {
             root.display()
         );
     }
-    let measured = baseline::measure(root, || QtTypeOracle);
+    let measured = baseline::measure(root, QtTypeOracle);
     print!("{measured}");
     if std::env::var_os("LJOS_COMPILE_ERRORS").is_some() {
         for (file, error) in &measured.errors {
@@ -84,7 +84,7 @@ fn run_aot(dir: &Path, file: &Path) -> anyhow::Result<()> {
     let key = ljos_ir::files::stem(&key);
     let compiled = compile_file(&project, key)
         .map_err(|_| anyhow::anyhow!("{} did not compile", file.display()))?;
-    let generated = ljos_compiler::aot::generate(&compiled.file, &QtTypeOracle, "::ljos::aot");
+    let generated = ljos_compiler::aot::generate(&compiled.file, QtTypeOracle, "::ljos::aot");
     print!("{}", generated.rust);
     for (index, outcome) in generated.outcomes.iter().enumerate() {
         match outcome {
@@ -115,7 +115,7 @@ fn run_aot_coverage(root: &Path) -> anyhow::Result<()> {
             };
             files += 1;
             let outcome =
-                ljos_compiler::aot::generate(&compiled.file, &QtTypeOracle, "ljos_engine::aot");
+                ljos_compiler::aot::generate(&compiled.file, QtTypeOracle, "ljos_engine::aot");
             coverage.add(&outcome.outcomes);
             // One line per file, to count a subset of the corpus (the files
             // another compiler could resolve, say) the same way.

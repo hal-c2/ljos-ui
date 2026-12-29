@@ -11,7 +11,7 @@ use super::{Checker, Own};
 const SHADER_ITEM: &str = "ShaderItem";
 const MODULE: &str = "Ljos.Ui";
 
-impl<O: TypeOracle> Checker<'_, '_, '_, '_, O> {
+impl Checker<'_, '_, '_, '_> {
     /// Whether the object `index` of the file is a `ShaderItem`, a shader
     /// file's type among them.
     pub(super) fn is_shader_item(&self, index: usize) -> bool {

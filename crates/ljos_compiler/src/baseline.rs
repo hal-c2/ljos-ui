@@ -12,7 +12,7 @@ use std::{
 
 use ljos_ir::Resolved;
 
-use ljos_front::TypeOracle;
+use ljos_front::AnyOracle;
 
 use crate::{Project, Severity, compile_file};
 
@@ -59,7 +59,7 @@ impl Baseline {
     }
 
     /// Compiles one project and adds it in.
-    pub fn add<O: TypeOracle>(&mut self, project: &Project<O>, label: &str) {
+    pub fn add(&mut self, project: &Project, label: &str) {
         self.projects += 1;
         for key in project.files() {
             self.files += 1;
@@ -198,11 +198,12 @@ pub fn project_dirs(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Compiles every project under `root` against the types `oracle` makes.
-pub fn measure<O: TypeOracle>(root: &Path, oracle: impl Fn() -> O) -> Baseline {
+/// Compiles every project under `root` against the types `oracle` knows.
+pub fn measure(root: &Path, oracle: impl Into<AnyOracle>) -> Baseline {
+    let oracle = oracle.into();
     let mut baseline = Baseline::default();
     for dir in project_dirs(root) {
-        let Ok(project) = Project::load(&dir, oracle()) else {
+        let Ok(project) = Project::load(&dir, &oracle) else {
             continue;
         };
         if project.files().next().is_none() {

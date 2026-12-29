@@ -11,7 +11,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use ljos_front::{QtTypeOracle, TypeOracle};
+use ljos_front::{AnyOracle, QtTypeOracle};
 use ljos_ir::{CompiledFile, SourceSpan};
 
 pub mod alias;
@@ -609,8 +609,8 @@ impl FileResult {
 /// sees the types a file of that key sees. For QML a running program holds
 /// as text (`Qt.createQmlObject`), which only a development host can make
 /// an object of. The project is left as it was.
-pub fn compile_text<O: TypeOracle>(
-    project: &mut Project<O>,
+pub fn compile_text(
+    project: &mut Project,
     key: &str,
     text: &str,
 ) -> Result<Compiled, Vec<Diagnostic>> {
@@ -631,8 +631,8 @@ pub fn compile_text<O: TypeOracle>(
 /// placed at. Of a `.qml` and a `.ljos` file of one name beside it, the
 /// `.ljos` one is seen, as a directory read from the disk has it
 /// (`file-clash`). The project is left as it was.
-pub fn compile_text_beside<O: TypeOracle>(
-    project: &mut Project<O>,
+pub fn compile_text_beside(
+    project: &mut Project,
     key: &str,
     text: &str,
     beside: &[(String, String)],
@@ -783,9 +783,9 @@ pub fn compile_project(dir: &Path) -> Result<Vec<FileResult>, Error> {
 }
 
 /// Compiles every QML file under `dir` against the types `oracle` knows.
-pub fn compile_project_with<O: TypeOracle>(
+pub fn compile_project_with(
     dir: &Path,
-    oracle: O,
+    oracle: impl Into<AnyOracle>,
 ) -> Result<Vec<FileResult>, Error> {
     compile_roots_with(&[dir], oracle)
 }
@@ -796,9 +796,9 @@ pub fn compile_project_with<O: TypeOracle>(
 /// This and the two above are a check ([`Project::set_only_checked`]):
 /// `Name.qml` beside `Name.ljos` is an error in both files. A run reads the
 /// one and says it left the other out: [`compile_roots_to_run`].
-pub fn compile_roots_with<O: TypeOracle>(
+pub fn compile_roots_with(
     roots: &[&Path],
-    oracle: O,
+    oracle: impl Into<AnyOracle>,
 ) -> Result<Vec<FileResult>, Error> {
     let mut project = Project::load_roots(roots, oracle)?;
     project.set_only_checked(true);
@@ -809,9 +809,9 @@ pub fn compile_roots_with<O: TypeOracle>(
 /// `Name.qml` and `Name.ljos` in one directory the `.ljos` file is
 /// compiled as if it were alone, and the `.qml` one is a
 /// [`replaced`](FileResult::replaced) result with a warning.
-pub fn compile_roots_to_run<O: TypeOracle>(
+pub fn compile_roots_to_run(
     roots: &[&Path],
-    oracle: O,
+    oracle: impl Into<AnyOracle>,
 ) -> Result<Vec<FileResult>, Error> {
     compile_roots_compat(roots, oracle, false)
 }
@@ -819,9 +819,9 @@ pub fn compile_roots_to_run<O: TypeOracle>(
 /// [`compile_roots_to_run`], with each file in Qt's QML lowered to Ljós's
 /// API first when `lower` is true ([`Project::set_compat`]): what
 /// `--compat=lower` compiles.
-pub fn compile_roots_compat<O: TypeOracle>(
+pub fn compile_roots_compat(
     roots: &[&Path],
-    oracle: O,
+    oracle: impl Into<AnyOracle>,
     lower: bool,
 ) -> Result<Vec<FileResult>, Error> {
     let project = Project::load_roots(roots, oracle)?;
@@ -831,9 +831,9 @@ pub fn compile_roots_compat<O: TypeOracle>(
 /// [`compile_roots_to_run`], with `style` behind `import QtQuick.Controls`
 /// ([`Project::load_roots_styled`]): what a build compiles, whose style
 /// is its own ([`built_controls_style`]).
-pub fn compile_roots_styled<O: TypeOracle>(
+pub fn compile_roots_styled(
     roots: &[&Path],
-    oracle: O,
+    oracle: impl Into<AnyOracle>,
     style: Option<ljos_front::project::ControlsStyle>,
 ) -> Result<Vec<FileResult>, Error> {
     let project = Project::load_roots_styled(roots, style, oracle)?;
@@ -849,8 +849,8 @@ enum Clash {
     LeftOut,
 }
 
-fn compile_project_files<O: TypeOracle>(
-    mut project: Project<O>,
+fn compile_project_files(
+    mut project: Project,
     lower: bool,
     clash: Clash,
 ) -> Result<Vec<FileResult>, Error> {

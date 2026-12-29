@@ -44,7 +44,7 @@ fn main() {
         let compiled = compile_file(&project, key).unwrap_or_else(|d| panic!("{key}: {d:?}"));
         assert!(!compiled.has_errors(), "{key}: {:?}", compiled.diagnostics);
         let generated =
-            ljos_compiler::aot::generate(&compiled.file, &QtTypeOracle, "ljos_engine::aot");
+            ljos_compiler::aot::generate(&compiled.file, QtTypeOracle, "ljos_engine::aot");
         // The generated code is a build's, not ours to lint.
         let _ = writeln!(
             rust,

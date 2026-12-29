@@ -122,7 +122,7 @@ pub fn check_dir(dir: &Path, checker: Option<Checker>) -> Result<Outcome, TsErro
 /// say `pragma Prelude: none`, its prelude's. Without the prelude's, a type
 /// of `Ljos.Core` a file writes (`property Timer held`) is one the checker
 /// finds and TypeScript would have no declaration of.
-fn modules_seen(project: &Project<QtTypeOracle>, key: &str) -> Vec<&'static str> {
+fn modules_seen(project: &Project, key: &str) -> Vec<&'static str> {
     let Some(summary) = project.front().summary(key) else {
         return Vec::new();
     };
@@ -146,7 +146,7 @@ fn modules_seen(project: &Project<QtTypeOracle>, key: &str) -> Vec<&'static str>
 /// name of its own or not: a file reaches the types of one it does not
 /// import itself through a component of the project's that is built on them
 /// (`Gauge.ljos`, a `Slider`) and through the name it imports one as.
-fn modules_reached(project: &Project<QtTypeOracle>) -> Vec<&'static str> {
+fn modules_reached(project: &Project) -> Vec<&'static str> {
     let mut reached = Vec::new();
     for summary in project
         .files()
@@ -165,7 +165,7 @@ fn modules_reached(project: &Project<QtTypeOracle>) -> Vec<&'static str> {
 /// Adds the modules of the type table that `import uri` names to `modules`:
 /// none for a module of the project's own, whose types are files, and the
 /// chosen style's before `QtQuick.Controls`.
-fn table_modules(project: &Project<QtTypeOracle>, uri: &str, modules: &mut Vec<&'static str>) {
+fn table_modules(project: &Project, uri: &str, modules: &mut Vec<&'static str>) {
     let front = project.front();
     if front.has_module(uri) {
         return;
@@ -188,7 +188,7 @@ fn table_modules(project: &Project<QtTypeOracle>, uri: &str, modules: &mut Vec<&
 }
 
 /// Whether the file `key` has `Ljos.Ui`, under a name of its own or not.
-fn has_api(project: &Project<QtTypeOracle>, key: &str) -> bool {
+fn has_api(project: &Project, key: &str) -> bool {
     project.front().summary(key).is_some_and(|summary| {
         summary.prelude()
             || summary
@@ -198,10 +198,7 @@ fn has_api(project: &Project<QtTypeOracle>, key: &str) -> bool {
     })
 }
 
-pub fn check_project(
-    project: &Project<QtTypeOracle>,
-    checker: Option<Checker>,
-) -> Result<Outcome, TsError> {
+pub fn check_project(project: &Project, checker: Option<Checker>) -> Result<Outcome, TsError> {
     let Some(checker) = checker.or_else(Checker::find) else {
         return Ok(Outcome::Skipped);
     };
