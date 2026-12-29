@@ -51,21 +51,36 @@ struct Watch {
     /// The name on the way to the directory that is missing in the one
     /// that is watched. None when that is the directory.
     missing: Option<OsString>,
+    /// Whether it could not be set where it belongs: what it would tell of
+    /// may be missed, so it is tried again whenever anything is read.
+    unset: bool,
 }
 
 impl Watch {
     fn over(dir: &Path) -> io::Result<Self> {
         let file = inotify::init(CreateFlags::CLOEXEC | CreateFlags::NONBLOCK)?;
         let (id, missing) = nearest(&file, dir)?;
-        Ok(Self { file, id, missing })
+        Ok(Self {
+            file,
+            id,
+            missing,
+            unset: false,
+        })
     }
 
     /// Sets the watch again, after something on the way came or went.
     fn again(&mut self, dir: &Path) -> io::Result<()> {
-        // Refused where the directory that was watched is gone: its watch
-        // went with it.
-        let _ = inotify::remove_watch(&self.file, self.id);
+        let before = self.id;
+        self.unset = true;
+        // The one there is stays until there is another. A directory that is
+        // watched already keeps its watch.
         (self.id, self.missing) = nearest(&self.file, dir)?;
+        self.unset = false;
+        if self.id != before {
+            // Refused where the directory that was watched is gone: its
+            // watch went with it.
+            let _ = inotify::remove_watch(&self.file, before);
+        }
         Ok(())
     }
 }
@@ -83,14 +98,15 @@ fn nearest(file: &OwnedFd, dir: &Path) -> io::Result<(i32, Option<OsString>)> {
                         return Ok((id, None));
                     };
                     // Made between the two calls, which nothing tells of.
-                    if missing.exists() {
+                    if missing.is_dir() {
                         inotify::remove_watch(file, id)?;
                         continue 'way;
                     }
                     let name = missing.file_name().unwrap_or_default();
                     return Ok((id, Some(name.to_owned())));
                 }
-                Err(Errno::NOENT) => missing = Some(at),
+                // A file may be where a directory will be.
+                Err(Errno::NOENT | Errno::NOTDIR) => missing = Some(at),
                 Err(errno) => return Err(errno.into()),
             }
         }
@@ -231,7 +247,7 @@ impl Inputs {
         }
         // After the devices: one that went and came back has its old
         // self's fingers lifted first.
-        if woken.watch {
+        if woken.watch || self.watch.as_ref().is_some_and(|watch| watch.unset) {
             self.changed();
         }
     }
@@ -242,7 +258,7 @@ impl Inputs {
             return;
         };
         // Whether the directory is another than it was, or none.
-        let mut moved = false;
+        let mut moved = watch.unset;
         let mut space = [MaybeUninit::uninit(); 4096];
         let mut reader = inotify::Reader::new(&watch.file, &mut space);
         // Until there is no more, or no more can be read.
@@ -350,7 +366,7 @@ mod tests {
     use ljos_bare::{Input, Phase, TouchEvent};
     use rustix::event::{EventfdFlags, Timespec, eventfd};
 
-    use super::{Inputs, Said};
+    use super::{Inputs, Said, Woken};
     use crate::evdev::Device;
     use crate::evdev::tests::two_buttons;
 
@@ -411,6 +427,51 @@ mod tests {
         std::fs::create_dir(&input).unwrap();
         std::fs::write(input.join("event2"), "").unwrap();
         wait_for(&mut inputs, "event2");
+    }
+
+    #[test]
+    fn a_file_in_the_way_of_the_directory_is_waited_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let way = dir.path().join("dev");
+        let input = way.join("input");
+        std::fs::write(&way, "").unwrap();
+        let mut inputs = Inputs::of(&input, (10, 10)).unwrap();
+        assert!(inputs.refused().is_empty());
+
+        std::fs::remove_file(&way).unwrap();
+        std::fs::create_dir_all(&input).unwrap();
+        std::fs::write(input.join("event0"), "").unwrap();
+        wait_for(&mut inputs, "event0");
+    }
+
+    /// Nothing tells of the directory then, so it is looked for again when
+    /// anything else is read.
+    #[test]
+    fn a_watch_that_cannot_be_set_is_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let way = dir.path().join("dev");
+        let input = way.join("input");
+        std::fs::create_dir_all(&input).unwrap();
+        let mut inputs = Inputs::of(&input, (10, 10)).unwrap();
+
+        std::fs::remove_dir_all(&way).unwrap();
+        // A link to itself leads nowhere, which is no missing directory.
+        std::os::unix::fs::symlink(&way, &way).unwrap();
+        inputs.changed();
+        assert_eq!(names(&inputs), ["input"]);
+
+        std::fs::remove_file(&way).unwrap();
+        std::fs::create_dir_all(&input).unwrap();
+        std::fs::write(input.join("event0"), "").unwrap();
+        inputs.read(&Woken {
+            other: true,
+            ..Woken::default()
+        });
+        assert_eq!(names(&inputs), ["event0"]);
+
+        std::fs::remove_file(input.join("event0")).unwrap();
+        std::fs::write(input.join("event1"), "").unwrap();
+        wait_for(&mut inputs, "event1");
     }
 
     #[test]
