@@ -112,6 +112,7 @@ fn an_object_held_in_a_variable_is_written_to_without_javascript() {
     assert_eq!(engine.read_by_name(root, "keptWidth").to_number(), 40.0);
     let warnings = engine.take_warnings();
     assert!(warnings.is_empty(), "{warnings:?}");
+    assert_ran_as_rust(&engine, 1);
 }
 
 #[test]

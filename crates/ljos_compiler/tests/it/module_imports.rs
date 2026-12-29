@@ -1017,6 +1017,13 @@ fn a_write_to_a_member_is_compiled_for_an_object_and_not_for_a_record_made_here(
         "const t = c ? it : { width: 0 }; t.width = 1",
         "let t = it; while (c) { t.width = 1; t = { width: 0 } }",
         "let t = it; for (const n of [1, 2]) { t.width = n; t = { width: 0 } }",
+        // The record comes to the name by way of others.
+        "let t = it; while (c) { t.width = 1; let u = { width: 0 }; t = u }",
+        "let t = it; while (c) { t.width = 1; let u; u = { width: 0 }; const v = u; t = v }",
+        "let t = it; let u = it; while (c) { t.width = 1; t = u; u = { width: 0 } }",
+        "let t = it; [1, 2].forEach(n => { t.width = n; const u = { width: 0 }; t = u })",
+        "let t = it; while (c) { t.width = 1; ((u) => { t = u })({ width: 0 }) }",
+        "const t = (c, { width: 0 }); t.width = 1",
         // Its value gives a name what it then reads from it.
         "let t = it; const s = (t = { width: 0 }).none ?? t; s.width = 1",
         "((a, b) => { b.width = 1 })(it, { width: 0 })",
@@ -1028,6 +1035,10 @@ fn a_write_to_a_member_is_compiled_for_an_object_and_not_for_a_record_made_here(
         "let t = { width: 0 }; t = c ? it : c; t.width = 1",
         "let t = it; if (c) t = c; t.width = 1",
         "let t = it; while (c) { t.width = 1; t = c }",
+        "let t = it; while (c) { t.width = 1; const u = c; t = u }",
+        // Another one each time.
+        "for (let t of [it, c]) { t.width = 1; t = { width: 0 } }",
+        "[it, c].forEach(t => { t.width = 1; t = { width: 0 } })",
         "while (c) { let t = { width: 0 }; t = it; t.width = 1 }",
         // The name has the record only after the write, or the call's
         // argument was read before it.

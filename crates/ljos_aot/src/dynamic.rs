@@ -513,6 +513,7 @@ impl<'p> Dyn<'p> {
             Expr::Assign {
                 op: None, value, ..
             } => self.made(value),
+            Expr::Sequence(items) => items.last().map_or(Made::Elsewhere, |e| self.made(e)),
             // What the compiler writes a value type's member through, which
             // it does wherever it does not know what a variable holds
             // (`value_at`).
@@ -548,27 +549,62 @@ impl<'p> Dyn<'p> {
         }
     }
 
-    /// The local `name` may hold a value that is `made` as well.
-    fn may_hold(&mut self, name: &str, made: Made) {
-        if let Some(local) = self.scopes.iter_mut().rev().find_map(|s| s.get_mut(name)) {
-            local.made = local.made.max(made);
+    /// The local `name` may hold a value that is `made` as well. Whether that
+    /// says more of it than was known.
+    fn may_hold(&mut self, name: &str, made: Made) -> bool {
+        match self.scopes.iter_mut().rev().find_map(|s| s.get_mut(name)) {
+            Some(local) if local.made < made => {
+                local.made = made;
+                true
+            }
+            _ => false,
         }
     }
 
     /// What code that runs again and again gives a local is there from the
     /// second time on, above the line that gives it too. Called before the
     /// code of `exprs` and `body` is generated.
+    ///
+    /// A value may come by way of other names, some of them the code's own.
+    /// The order of the lines is not followed: a name may hold all that any
+    /// line gives it.
     fn runs_again<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>, body: &'e [Stmt]) {
-        let mut given = Vec::new();
-        let mut look = |e: &Expr| {
-            if let Some((name, value)) = given_to_a_name(e) {
-                given.push((name.to_string(), self.made(value)));
+        let mut givings = Vec::new();
+        let mut look = |part| givings_of(part, &mut givings);
+        exprs.into_iter().for_each(|e| parts_in_expr(e, &mut look));
+        body.iter().for_each(|s| parts_in_stmt(s, &mut look));
+        self.scopes.push(HashMap::new());
+        for giving in &givings {
+            if giving.declares && self.lookup(giving.name).is_none() {
+                self.declare(giving.name, String::new(), false, Made::Elsewhere);
             }
-        };
-        exprs.into_iter().for_each(|e| exprs_in_expr(e, &mut look));
-        body.iter().for_each(|s| exprs_in_stmt(s, &mut look));
-        for (name, made) in given {
-            self.may_hold(&name, made);
+        }
+        // Ends: each turn but the last says more of a name, and there are
+        // two steps to `Whole`.
+        loop {
+            let mut more = false;
+            for giving in &givings {
+                let made = match giving.given {
+                    Given::Nothing => Made::Elsewhere,
+                    Given::Value(e) => self.made(e),
+                    Given::ElementOf(e) => self.made_in(e),
+                };
+                more |= self.may_hold(giving.name, made);
+            }
+            if !more {
+                break;
+            }
+        }
+        self.scopes.pop();
+    }
+
+    /// [`Self::runs_again`] of code whose own names, the innermost scope's,
+    /// are given their values anew each time.
+    fn runs_for_each<'e>(&mut self, exprs: impl IntoIterator<Item = &'e Expr>, body: &'e [Stmt]) {
+        let own = self.scopes.last().cloned();
+        self.runs_again(exprs, body);
+        if let (Some(scope), Some(own)) = (self.scopes.last_mut(), own) {
+            *scope = own;
         }
     }
 
@@ -831,7 +867,7 @@ impl<'p> Dyn<'p> {
                 );
                 self.scopes.push(HashMap::new());
                 self.declare(name, rust, false, made);
-                self.runs_again(None, body);
+                self.runs_for_each(None, body);
                 self.jumps.push(Jump::Loop {
                     out: l.clone(),
                     next: b.clone(),
@@ -1612,10 +1648,6 @@ impl<'p> Dyn<'p> {
         let jumps = core::mem::take(&mut self.jumps);
         let chains = core::mem::take(&mut self.chains);
         self.scopes.push(HashMap::new());
-        match &body.code {
-            Code::Statements(list) => self.runs_again(None, list),
-            Code::Expression(e) => self.runs_again([e], &[]),
-        }
         let mut code = String::new();
         let mut done = Ok(());
         for (n, name) in body.formals.iter().enumerate() {
@@ -1631,6 +1663,10 @@ impl<'p> Dyn<'p> {
             };
             let _ = writeln!(code, "let mut {rust} = {init};");
             self.declare(name, rust, false, made);
+        }
+        match &body.code {
+            Code::Statements(list) => self.runs_for_each(None, list),
+            Code::Expression(e) => self.runs_for_each([e], &[]),
         }
         let got = done.and_then(|()| self.arrow_body(body, &a));
         self.scopes.pop();
@@ -2006,16 +2042,16 @@ fn makes_object(e: &Expr) -> bool {
 // ---- what a body names ------------------------------------------------------
 
 fn names_in_body(body: &Body, f: &mut impl FnMut(&str)) {
-    exprs_in_body(body, &mut |e| {
-        if let Expr::Name(n) = e {
+    parts_in_body(body, &mut |part| {
+        if let Part::Expr(Expr::Name(n)) = part {
             f(n);
         }
     });
 }
 
 fn names_in_expr(e: &Expr, f: &mut impl FnMut(&str)) {
-    exprs_in_expr(e, &mut |e| {
-        if let Expr::Name(n) = e {
+    parts_in_expr(e, &mut |part| {
+        if let Part::Expr(Expr::Name(n)) = part {
             f(n);
         }
     });
@@ -2036,37 +2072,107 @@ fn given_to_a_name(e: &Expr) -> Option<(&str, &Expr)> {
     }
 }
 
-fn exprs_in_body(body: &Body, f: &mut impl FnMut(&Expr)) {
-    match &body.code {
-        Code::Statements(list) => list.iter().for_each(|s| exprs_in_stmt(s, f)),
-        Code::Expression(e) => exprs_in_expr(e, f),
+/// A place in the code that gives a name a value.
+struct Giving<'e> {
+    name: &'e str,
+    /// The name is declared there.
+    declares: bool,
+    given: Given<'e>,
+}
+
+enum Given<'e> {
+    /// Nothing the code made.
+    Nothing,
+    Value(&'e Expr),
+    /// Each element of the list, in turn.
+    ElementOf(&'e Expr),
+}
+
+/// Adds what `part` itself gives to names, and nothing of the parts in it.
+fn givings_of<'e>(part: Part<'e>, out: &mut Vec<Giving<'e>>) {
+    let mut declared = |name: &'e str, given| {
+        out.push(Giving {
+            name,
+            declares: true,
+            given,
+        });
+    };
+    match part {
+        Part::Stmt(Stmt::Let { name, init, .. }) => {
+            declared(name, init.as_ref().map_or(Given::Nothing, Given::Value));
+        }
+        Part::Stmt(Stmt::ForOf { name, iter, .. }) => declared(name, Given::ElementOf(iter)),
+        Part::Stmt(_) => {}
+        Part::Expr(Expr::Call { callee, args }) => match (&**callee, &args[..]) {
+            (Expr::Arrow(body), _) => {
+                for (n, name) in body.formals.iter().enumerate() {
+                    declared(name, args.get(n).map_or(Given::Nothing, Given::Value));
+                }
+            }
+            // `list.forEach((it, at) => …)`, and the others of its kind.
+            (Expr::Member(list, _), [Expr::Arrow(body), ..]) => {
+                for (n, name) in body.formals.iter().enumerate() {
+                    let given = match n {
+                        0 => Given::ElementOf(list),
+                        _ => Given::Nothing,
+                    };
+                    declared(name, given);
+                }
+            }
+            _ => {}
+        },
+        Part::Expr(e) => {
+            if let Some((name, value)) = given_to_a_name(e) {
+                out.push(Giving {
+                    name,
+                    declares: false,
+                    given: Given::Value(value),
+                });
+            }
+        }
     }
 }
 
-fn exprs_in_stmt(s: &Stmt, f: &mut impl FnMut(&Expr)) {
+/// What the walkers below come to.
+#[derive(Clone, Copy)]
+enum Part<'e> {
+    Stmt(&'e Stmt),
+    Expr(&'e Expr),
+}
+
+fn parts_in_body<'e>(body: &'e Body, f: &mut impl FnMut(Part<'e>)) {
+    match &body.code {
+        Code::Statements(list) => list.iter().for_each(|s| parts_in_stmt(s, f)),
+        Code::Expression(e) => parts_in_expr(e, f),
+    }
+}
+
+/// `s` and every part of it, the outer one first.
+fn parts_in_stmt<'e>(s: &'e Stmt, f: &mut impl FnMut(Part<'e>)) {
+    f(Part::Stmt(s));
     match s {
-        Stmt::Expr(e) | Stmt::Using { init: e, .. } => exprs_in_expr(e, f),
-        Stmt::Let { init, .. } => init.iter().for_each(|e| exprs_in_expr(e, f)),
+        Stmt::Expr(e) | Stmt::Using { init: e, .. } => parts_in_expr(e, f),
+        Stmt::Let { init, .. } => init.iter().for_each(|e| parts_in_expr(e, f)),
         Stmt::If {
             test,
             then,
             otherwise,
         } => {
-            exprs_in_expr(test, f);
+            parts_in_expr(test, f);
             then.iter()
                 .chain(otherwise)
-                .for_each(|s| exprs_in_stmt(s, f));
+                .for_each(|s| parts_in_stmt(s, f));
         }
-        Stmt::Return(e) => e.iter().for_each(|e| exprs_in_expr(e, f)),
+        Stmt::Return(e) => e.iter().for_each(|e| parts_in_expr(e, f)),
         Stmt::Switch { on, cases } => {
-            exprs_in_expr(on, f);
+            parts_in_expr(on, f);
             for (test, body) in cases {
-                test.iter().for_each(|e| exprs_in_expr(e, f));
-                body.iter().for_each(|s| exprs_in_stmt(s, f));
+                test.iter().for_each(|e| parts_in_expr(e, f));
+                body.iter().for_each(|s| parts_in_stmt(s, f));
             }
         }
         Stmt::Break | Stmt::Continue => {}
-        Stmt::Block(list) => list.iter().for_each(|s| exprs_in_stmt(s, f)),
+        Stmt::Block(list) => list.iter().for_each(|s| parts_in_stmt(s, f)),
         Stmt::Loop {
             init,
             test,
@@ -2074,19 +2180,19 @@ fn exprs_in_stmt(s: &Stmt, f: &mut impl FnMut(&Expr)) {
             body,
             ..
         } => {
-            init.iter().chain(body).for_each(|s| exprs_in_stmt(s, f));
-            test.iter().chain(update).for_each(|e| exprs_in_expr(e, f));
+            init.iter().chain(body).for_each(|s| parts_in_stmt(s, f));
+            test.iter().chain(update).for_each(|e| parts_in_expr(e, f));
         }
         Stmt::ForOf { iter, body, .. } => {
-            exprs_in_expr(iter, f);
-            body.iter().for_each(|s| exprs_in_stmt(s, f));
+            parts_in_expr(iter, f);
+            body.iter().for_each(|s| parts_in_stmt(s, f));
         }
     }
 }
 
-/// `e` and every expression in it, an arrow's body too, the outer one first.
-fn exprs_in_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
-    f(e);
+/// `e` and every part of it, an arrow's body too, the outer one first.
+fn parts_in_expr<'e>(e: &'e Expr, f: &mut impl FnMut(Part<'e>)) {
+    f(Part::Expr(e));
     match e {
         Expr::Number(_)
         | Expr::String(_)
@@ -2095,39 +2201,39 @@ fn exprs_in_expr(e: &Expr, f: &mut impl FnMut(&Expr)) {
         | Expr::Undefined
         | Expr::Name(_) => {}
         Expr::Member(b, _) | Expr::Unary(_, b) | Expr::Chain(b) | Expr::Optional(b) => {
-            exprs_in_expr(b, f);
+            parts_in_expr(b, f);
         }
         Expr::Binary(_, a, b)
         | Expr::Index(a, b)
         | Expr::Nullish(a, b)
         | Expr::In(a, b)
         | Expr::Logical { a, b, .. } => {
-            exprs_in_expr(a, f);
-            exprs_in_expr(b, f);
+            parts_in_expr(a, f);
+            parts_in_expr(b, f);
         }
         Expr::Conditional {
             test,
             then,
             otherwise,
         } => {
-            exprs_in_expr(test, f);
-            exprs_in_expr(then, f);
-            exprs_in_expr(otherwise, f);
+            parts_in_expr(test, f);
+            parts_in_expr(then, f);
+            parts_in_expr(otherwise, f);
         }
         Expr::Array(items) | Expr::Sequence(items) => {
-            items.iter().for_each(|e| exprs_in_expr(e, f))
+            items.iter().for_each(|e| parts_in_expr(e, f))
         }
-        Expr::Object(fields) => fields.iter().for_each(|(_, e)| exprs_in_expr(e, f)),
+        Expr::Object(fields) => fields.iter().for_each(|(_, e)| parts_in_expr(e, f)),
         Expr::Call { callee, args } => {
-            exprs_in_expr(callee, f);
-            args.iter().for_each(|e| exprs_in_expr(e, f));
+            parts_in_expr(callee, f);
+            args.iter().for_each(|e| parts_in_expr(e, f));
         }
         Expr::Assign { target, value, .. } => {
-            exprs_in_expr(target, f);
-            exprs_in_expr(value, f);
+            parts_in_expr(target, f);
+            parts_in_expr(value, f);
         }
-        Expr::Update { target, .. } => exprs_in_expr(target, f),
-        Expr::Arrow(body) => exprs_in_body(body, f),
+        Expr::Update { target, .. } => parts_in_expr(target, f),
+        Expr::Arrow(body) => parts_in_body(body, f),
     }
 }
 
