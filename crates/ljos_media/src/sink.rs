@@ -5,7 +5,8 @@
 //! device plays (ARCHITECTURE.md §7.6).
 //!
 //! The stream runs only while a voice is in it: the last voice to go
-//! pauses it, so a silent application leaves the device alone.
+//! pauses it, or closes it where it cannot be paused, so a silent
+//! application leaves the device alone.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, VecDeque};
@@ -290,14 +291,22 @@ impl Default for Audio {
     }
 }
 
-/// Opens the default output, mixing what `Mixer` holds, on the audio
-/// thread: its format, and what plays and pauses it there.
-pub(crate) type Opener = fn(Arc<Mixer>) -> Option<(Format, Box<dyn Playback>)>;
+/// Finds the default output, for what `Mixer` holds, on the audio thread:
+/// its format, and what opens a stream to it there.
+pub(crate) type Opener = fn(Arc<Mixer>) -> Option<(Format, Box<dyn Speaker>)>;
+
+/// An output the audio thread opens streams to.
+pub(crate) trait Speaker {
+    /// A stream that has not started; `None` when the device refuses.
+    fn open(&self) -> Option<Box<dyn Playback>>;
+}
 
 /// A stream the audio thread owns.
 pub(crate) trait Playback {
     fn play(&self);
-    fn pause(&self);
+    /// Whether the stream is paused now. One that says no may go on
+    /// asking for sound for as long as it is open.
+    fn pause(&self) -> bool;
 }
 
 #[derive(Default)]
@@ -493,6 +502,11 @@ impl Audio {
 
 /// Starts the audio thread: it opens the device, says its format, and
 /// then plays and pauses it as told until the engine lets it go.
+///
+/// A stream that cannot be paused is closed, and opened again for the next
+/// sound: the sound server would wake the program for each of its buffers,
+/// silent ones too. ALSA pauses no stream that has yet to start, so there
+/// the one opened first only shows that the device takes one.
 fn spawn_output(opener: Opener) -> Option<Output> {
     let told = Soon::default();
     let mixer = Arc::new(Mixer::default());
@@ -501,15 +515,26 @@ fn spawn_output(opener: Opener) -> Option<Output> {
     std::thread::Builder::new()
         .name("ljos-audio".to_owned())
         .spawn(move || {
-            let opened = opener(feed);
-            tell.tell(opened.as_ref().map(|(format, _)| *format));
-            let Some((_, stream)) = opened else {
+            let opened = opener(feed).and_then(|(format, speaker)| {
+                let stream = speaker.open()?;
+                Some((format, speaker, stream))
+            });
+            tell.tell(opened.as_ref().map(|(format, ..)| *format));
+            let Some((_, speaker, stream)) = opened else {
                 return;
             };
+            // Built streams may start on their own; this one waits for a
+            // voice.
+            let mut stream = Some(stream).filter(|s| s.pause());
             while let Ok(command) = heard.recv() {
                 match command {
-                    Command::Play => stream.play(),
-                    Command::Pause => stream.pause(),
+                    Command::Play => {
+                        stream = stream.or_else(|| speaker.open());
+                        if let Some(stream) = &stream {
+                            stream.play();
+                        }
+                    }
+                    Command::Pause => stream = stream.filter(|s| s.pause()),
                 }
             }
         })
@@ -528,15 +553,38 @@ mod cpal_device {
 
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
-    use super::{Description, Format, Mixer, Playback};
+    use super::{Description, Format, Mixer, Playback, Speaker};
 
     impl Playback for cpal::Stream {
         fn play(&self) {
             let _ = StreamTrait::play(self);
         }
 
-        fn pause(&self) {
-            let _ = StreamTrait::pause(self);
+        fn pause(&self) -> bool {
+            StreamTrait::pause(self).is_ok()
+        }
+    }
+
+    struct Output {
+        device: cpal::Device,
+        config: cpal::StreamConfig,
+        mixer: Arc<Mixer>,
+    }
+
+    impl Speaker for Output {
+        fn open(&self) -> Option<Box<dyn Playback>> {
+            let channels = usize::from(self.config.channels.max(1));
+            let mixer = Arc::clone(&self.mixer);
+            let stream = self
+                .device
+                .build_output_stream::<f32, _, _>(
+                    self.config,
+                    move |out: &mut [f32], _| mixer.fill(out, channels),
+                    |_err| {},
+                    None,
+                )
+                .ok()?;
+            Some(Box::new(stream))
         }
     }
 
@@ -553,29 +601,21 @@ mod cpal_device {
         Some(Description { id, description })
     }
 
-    /// The default device, with a stream built and paused; `None` when
-    /// there is none or it refuses.
-    pub(super) fn default_output(mixer: Arc<Mixer>) -> Option<(Format, Box<dyn Playback>)> {
+    /// The default device and the format it plays; `None` when there is
+    /// none.
+    pub(super) fn default_output(mixer: Arc<Mixer>) -> Option<(Format, Box<dyn Speaker>)> {
         let device = cpal::default_host().default_output_device()?;
-        let supported = device.default_output_config().ok()?;
-        let config = supported.config();
+        let config = device.default_output_config().ok()?.config();
         let format = Format {
             rate: config.sample_rate,
             channels: config.channels.max(1),
         };
-        let channels = usize::from(format.channels);
-        let stream = device
-            .build_output_stream::<f32, _, _>(
-                config,
-                move |out: &mut [f32], _| mixer.fill(out, channels),
-                |_err| {},
-                None,
-            )
-            .ok()?;
-        // Built streams may start on their own; this one waits for a
-        // voice.
-        let _ = StreamTrait::pause(&stream);
-        Some((format, Box::new(stream)))
+        let output = Output {
+            device,
+            config,
+            mixer,
+        };
+        Some((format, Box::new(output)))
     }
 }
 
@@ -609,17 +649,24 @@ mod tests {
 
     struct Counted;
 
+    impl Speaker for Counted {
+        fn open(&self) -> Option<Box<dyn Playback>> {
+            Some(Box::new(Counted))
+        }
+    }
+
     impl Playback for Counted {
         fn play(&self) {
             PLAYS.fetch_add(1, Ordering::SeqCst);
         }
 
-        fn pause(&self) {
+        fn pause(&self) -> bool {
             PAUSES.fetch_add(1, Ordering::SeqCst);
+            true
         }
     }
 
-    fn slow_device(_: Arc<Mixer>) -> Option<(Format, Box<dyn Playback>)> {
+    fn slow_device(_: Arc<Mixer>) -> Option<(Format, Box<dyn Speaker>)> {
         let (open, shut) = &GATE;
         let mut open = open.lock().unwrap();
         while !*open {
@@ -663,11 +710,80 @@ mod tests {
         audio.remove(&voice);
         drop(audio);
         let waited = std::time::Instant::now();
-        while PAUSES.load(Ordering::SeqCst) == 0 && waited.elapsed().as_secs() < 10 {
+        // Paused as it was opened, and when the voice went.
+        while PAUSES.load(Ordering::SeqCst) < 2 && waited.elapsed().as_secs() < 10 {
             std::thread::yield_now();
         }
         assert_eq!(PLAYS.load(Ordering::SeqCst), 1);
-        assert_eq!(PAUSES.load(Ordering::SeqCst), 1);
+        assert_eq!(PAUSES.load(Ordering::SeqCst), 2);
+    }
+
+    /// What was done with a device whose streams pause only while they
+    /// run, as ALSA's do.
+    static DONE: Mutex<Vec<&str>> = Mutex::new(Vec::new());
+
+    struct PausesOnceStarted;
+
+    struct Started(Cell<bool>);
+
+    impl Speaker for PausesOnceStarted {
+        fn open(&self) -> Option<Box<dyn Playback>> {
+            lock(&DONE).push("open");
+            Some(Box::new(Started(Cell::new(false))))
+        }
+    }
+
+    impl Playback for Started {
+        fn play(&self) {
+            lock(&DONE).push("play");
+            self.0.set(true);
+        }
+
+        fn pause(&self) -> bool {
+            lock(&DONE).push("pause");
+            self.0.get()
+        }
+    }
+
+    impl Drop for Started {
+        fn drop(&mut self) {
+            lock(&DONE).push("close");
+        }
+    }
+
+    #[test]
+    fn a_stream_that_cannot_be_paused_is_closed_until_a_sound_plays() {
+        let audio = Audio {
+            null: Cell::new(false),
+            fake: RefCell::default(),
+            opener: Some(|_| {
+                let format = Format {
+                    rate: 48_000,
+                    channels: 2,
+                };
+                Some((format, Box::new(PausesOnceStarted)))
+            }),
+            device: RefCell::default(),
+            clips: RefCell::default(),
+        };
+        let until = |count: usize| {
+            let waited = std::time::Instant::now();
+            while lock(&DONE).len() < count && waited.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+            lock(&DONE).clone()
+        };
+        assert!(audio.format().is_some());
+        // Loaded, and nothing has played: no stream is left open.
+        assert_eq!(until(3), ["open", "pause", "close"]);
+        // The first sound opens one, which pauses and is kept for the next.
+        for _ in 0..2 {
+            let voice = Voice::clip(Arc::new(vec![0.0; 4]), 0, 1.0);
+            audio.play(&voice);
+            audio.remove(&voice);
+        }
+        let played = ["open", "play", "pause", "play", "pause"];
+        assert_eq!(until(8)[3..], played);
     }
 
     #[test]
