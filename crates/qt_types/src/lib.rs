@@ -731,6 +731,21 @@ impl Type {
         Some(self.narrowed(table, found).unwrap_or(found))
     }
 
+    /// What Ljós's own table says of the property `name` of the type, also
+    /// where Qt's describes both. The two differ in more than names: Qt's
+    /// has a value in `easing` and in a button's `icon`, where the runtime
+    /// has an object, and has `currentItem`, which may hold none, as final.
+    /// None for a property Ljós's own table does not have.
+    pub fn built_property(&'static self, name: &str) -> Option<&'static Property> {
+        if !has_qt_table() {
+            return self.property(name);
+        }
+        std::iter::successors(Some(self), |ty| ty.prototype())
+            .filter(|ty| ty.is_own)
+            .chain(self.additions())
+            .find_map(|ty| ty.properties.iter().find(|property| property.name == name))
+    }
+
     /// Where Qt's table declares an object property once on a base and
     /// Ljós's own description of a type between this one and that base
     /// says it again with a class built on Qt's (every sensor's `reading`

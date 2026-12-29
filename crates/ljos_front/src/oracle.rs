@@ -298,6 +298,13 @@ pub trait TypeOracle {
         false
     }
 
+    /// Whether the property `name` of the type holds something in every
+    /// object of it: a value with members, or an object the runtime makes
+    /// with the one it is of (`anchors`, `layer`).
+    fn always_holds(&self, ty: Self::Type, name: &str) -> bool {
+        always_holds_as_described(self, ty, name)
+    }
+
     /// The class Qt's messages name the type by (`QQuickItem` for `Item`),
     /// where the oracle knows it.
     fn class_name(&self, _ty: Self::Type) -> Option<&str> {
@@ -338,6 +345,21 @@ pub trait TypeOracle {
     fn is_value(&self, _ty: Self::Type) -> bool {
         false
     }
+}
+
+/// [`TypeOracle::always_holds`] as the oracle's description of the property
+/// has it: what the runtime makes with an object is read-only and final.
+pub fn always_holds_as_described<O: TypeOracle + ?Sized>(
+    oracle: &O,
+    ty: O::Type,
+    name: &str,
+) -> bool {
+    oracle.property(ty, name).is_some_and(|property| {
+        let is_value =
+            |value| oracle.is_value(value) && !crate::paths::is_plain(oracle.name(value));
+        property.is_readonly && property.is_final
+            || !property.is_list && property.value.is_some_and(is_value)
+    })
 }
 
 /// The message for `name`, which is written as a type and is none of
@@ -746,6 +768,24 @@ impl TypeOracle for QtTypeOracle {
             .is_some_and(|property| property.is_pointer && !property.is_list)
     }
 
+    fn always_holds(&self, ty: QtType, name: &str) -> bool {
+        // What a file gives members through is in its IR, so Ljós's own
+        // description says it with either table, and the key its compiled
+        // code is matched by is the same whichever the build reads. It is
+        // the runtime's word too: Qt's table has a final `currentItem`,
+        // which may hold none.
+        let holds_value = |property: &'static qt_types::Property| {
+            let is_value = |ty: &qt_types::Type| ty.is_value && !crate::paths::is_plain(ty.name);
+            !property.is_list && !property.is_pointer && property.value_type().is_some_and(is_value)
+        };
+        match ty.0.built_property(name) {
+            Some(own) => own.is_readonly && own.is_final || holds_value(own),
+            // Of a type the two build otherwise (`Window`, a `Rectangle` in
+            // Ljós), the own table may have the member on another base.
+            None => ty.0.property(name).is_some_and(holds_value),
+        }
+    }
+
     fn class_name(&self, ty: QtType) -> Option<&str> {
         // Ljós's own table names a class by its module and QML name, and a
         // type that is a QML file is named by a counter Qt makes up.
@@ -954,6 +994,7 @@ impl TypeOracle for AnyOracle {
         fn stands_in_as_item[](name: &str) -> bool;
         fn is_built[ty]() -> bool;
         fn holds_object[ty](name: &str) -> bool;
+        fn always_holds[ty](name: &str) -> bool;
         fn class_name[ty]() -> Option<&str>;
         fn prototype[ty]() -> Option<AnyType> => any;
         fn template[ty]() -> Option<AnyType> => any;

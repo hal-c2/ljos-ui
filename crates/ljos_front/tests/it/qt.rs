@@ -83,6 +83,41 @@ fn a_key_has_its_number_with_either_table() {
     assert_eq!(number("QtQml", "Qt", "Key_Escape"), Some(16_777_216));
 }
 
+/// What a file gives members through is in its IR where it may hold no
+/// object, so Ljós's own description says which do with either table. Qt's
+/// has values in `easing` and `icon` and a final `currentItem`.
+#[test]
+fn a_property_always_holds_something_or_not_with_either_table() {
+    let qt = QtTypeOracle;
+    let always = |uri: &str, name: &str, property: &str| {
+        let ty = qt.module_type(uri, name).expect(name);
+        qt.always_holds(ty, property)
+    };
+    for (uri, name, property) in [
+        ("QtQuick", "Rectangle", "anchors"),
+        ("QtQuick", "Rectangle", "layer"),
+        ("QtQuick", "Text", "font"),
+        // Of a type that is built otherwise in Ljós.
+        ("QtQuick", "Window", "color"),
+        ("QtQuick.Controls", "Button", "font"),
+    ] {
+        assert!(always(uri, name, property), "{name}.{property}");
+    }
+    for (uri, name, property) in [
+        ("QtQuick", "NumberAnimation", "easing"),
+        ("QtQuick", "Rectangle", "border"),
+        ("QtQuick", "ListView", "currentItem"),
+        ("QtQuick.Controls", "Button", "icon"),
+        ("QtQuick.Controls", "Button", "contentItem"),
+        ("QtQuick.Controls", "Popup", "anchors"),
+        // A value, which has no members, and what is not there.
+        ("QtQuick", "Rectangle", "width"),
+        ("QtQuick", "Rectangle", "nothing"),
+    ] {
+        assert!(!always(uri, name, property), "{name}.{property}");
+    }
+}
+
 /// Qt's `TextEdit` declares an `HAlignment` that justifies and Qt's
 /// `TextInput` one that does not. Ljós's editors share a base whose
 /// `HAlignment` does not, which `TextEdit` declares again: the enum is

@@ -34,7 +34,8 @@ pub mod types;
 
 pub use ljos_syntax::Span;
 pub use oracle::{
-    AnyOracle, AnyType, Property, QtType, QtTypeOracle, Special, TypeOracle, unknown_type,
+    AnyOracle, AnyType, Property, QtType, QtTypeOracle, Special, TypeOracle,
+    always_holds_as_described, unknown_type,
 };
 
 /// What kind of problem an [`Error`] is, for a caller that acts on the kind
