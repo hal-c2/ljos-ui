@@ -112,6 +112,25 @@ fn a_handler_only_quickjs_can_run_is_refused_and_named() {
     assert_eq!(h.engine.object_count(), 0);
 }
 
+/// `Qt.Nonesuch` is `undefined` to a script. The compiler has a program for
+/// the read, which stops there.
+#[test]
+fn a_binding_whose_program_only_ever_stops_is_refused() {
+    let h = without_js();
+    h.files(&[(
+        "Main",
+        "import QtQuick\nItem {\n    visible: Qt.Nonesuch === undefined\n}\n",
+    )]);
+    let err = h
+        .engine
+        .create_from_url("Main", None, Vec::new())
+        .expect_err("nothing runs a key `Qt` does not have");
+    let text = err.to_string();
+    assert!(text.contains(NEEDS_JS), "{text}");
+    assert!(text.contains(":3:"), "{text}");
+    assert_eq!(h.engine.object_count(), 0);
+}
+
 /// A file that imports a script file by path needs QuickJS to run it,
 /// whatever its bindings lower to.
 #[cfg(not(feature = "js"))]

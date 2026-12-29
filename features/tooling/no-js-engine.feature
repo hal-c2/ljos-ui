@@ -4,30 +4,32 @@
 # `mise run bundle` and a build without the JS engine are Ljós's own: Qt always carries its JS engine.
 
 @ljos-only @headless
-Feature: A program whose QML is fully typed carries no JS engine
+Feature: A program that does not need the JS engine carries none
   The compiler lowers a typed binding, handler or function to code that
-  runs without a JS engine. A program all of whose QML is lowered that
-  way can be built without one, and is then smaller, which matters most
-  on a small device. Such a build never drops what it cannot run: a file
-  with a binding only the JS engine can run is refused when it loads,
-  and the refusal names the file, the line and the reason.
+  runs without a JS engine. What it does not lower, and the modules a file
+  imports (`.ts`, or `.js` with an export), the program's build can write as
+  Rust, compiled into the program. A program all of whose QML runs in one of these ways can be
+  built without the engine, and is then smaller, which matters most on a
+  small device. Such a build never drops what it cannot run: a file with a
+  binding only the JS engine can run is refused when it loads, and the
+  refusal names the file, the line and the reason.
 
-  `mise run bundle` reads whether every file a program carries is lowered:
-  its own QML as the pack carries it, and the toolkit's files it carries
-  with it (a control's style is QML too). When every one is, it builds
-  the program without the JS engine, and its report weighs the program
-  with the engine too, so that what leaving it out saves is seen. When one
-  is not, the first place that needs the engine is named. `--js` keeps
-  the engine, and `--no-js` leaves it out whatever the QML needs. An
-  update made for a program built without the engine is refused when a
-  file of it needs the engine.
+  `mise run bundle` reads whether anything a program carries needs the
+  engine: its own QML as the pack carries it, and the toolkit's files it
+  carries with it (a control's style is QML too). When nothing does, it
+  builds the program without the JS engine, and its report weighs the
+  program with the engine too, so that what leaving it out saves is seen.
+  When something does, the first place is named. `--js` keeps the engine,
+  and `--no-js` leaves it out whatever the QML needs. An update brings no
+  Rust, so one made for a program built without the engine is refused when
+  the compiler did not lower all of its own files.
 
   Background:
     # The author runs the task without mise, from the scenario's directory;
     # the `mise run` this suite runs under must not say they were elsewhere.
     Given the author's environment has no "MISE_ORIGINAL_CWD"
 
-  Rule: The bundler leaves the JS engine out when every file is lowered
+  Rule: The bundler leaves the JS engine out when nothing needs it
 
     Scenario: A fully typed program is bundled without the JS engine
       Given the file "Main.qml":
@@ -40,7 +42,7 @@ Feature: A program whose QML is fully typed carries no JS engine
         """
       When the author runs "mise-tasks/bundle . --dry"
       Then the command exits with status 0
-      And the command's output mentions "builds without the JS engine: every file it carries is lowered (--js keeps it)"
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
       And the command's output mentions "--no-default-features"
 
     Scenario: A program with a binding only the JS engine can run keeps it, and is told where
@@ -58,7 +60,42 @@ Feature: A program whose QML is fully typed carries no JS engine
       And the command's output does not mention "without the JS engine"
       And the command's output does not mention "--no-default-features"
 
-    Scenario: A program that imports a script keeps the JS engine, and is told which
+    Scenario: A program whose script is written as Rust is bundled without the JS engine
+      Given the file "logic.js":
+        """js
+        export function twice(x) { return x * 2 }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.js" as Logic
+        Item {
+          width: Logic.twice(5)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
+      And the command's output mentions "--no-default-features"
+
+    Scenario: A program that asks Qt for a key it does not have keeps the JS engine
+      # A script reads it as undefined. The compiler lowers the read, but no
+      # number stands for the key, so only the engine gets past it.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          visible: Qt.Nonesuch === undefined
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:3:"
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program whose script is no module keeps the JS engine
+      # Without an export the file is a script as Qt has them, whose every
+      # name whoever imports it may write.
       Given the file "logic.js":
         """js
         function twice(x) { return x * 2 }
@@ -68,7 +105,46 @@ Feature: A program whose QML is fully typed carries no JS engine
         import QtQuick
         import "logic.js" as Logic
         Item {
-          width: 10
+          width: Logic.twice(5)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml: script \"logic.js\""
+
+    Scenario: A program that takes signed updates keeps the JS engine for a script
+      # An update brings no Rust: one with this very script would be refused.
+      Given the file "logic.js":
+        """js
+        export function twice(x) { return x * 2 }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.js" as Logic
+        Item {
+          width: Logic.twice(5)
+        }
+        """
+      When the author runs "ljos update --new-key app.key"
+      And the author runs "mise-tasks/bundle . --dry --update-key app.key.pub"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml: script \"logic.js\""
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program whose script keeps a variable keeps the JS engine, and is told which
+      # The variable is one every caller shares, which no Rust is written for.
+      Given the file "logic.js":
+        """js
+        let calls = 0
+        export function next() { calls += 1; return calls }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.js" as Logic
+        Item {
+          width: Logic.next()
         }
         """
       When the author runs "mise-tasks/bundle . --dry"
@@ -132,12 +208,13 @@ Feature: A program whose QML is fully typed carries no JS engine
     built without the engine says up front, and writes nothing, when a
     file of it needs the engine: `ljos update --for` and `mise run bundle
     --update-for` refuse it with exit status 2, naming the first place as
-    `ljos check --reaches` does. The program refuses such an update too,
-    and runs the pack it has: it knows itself whether it links the
-    engine, whatever its build script said. `ljos check --kept` records
-    the program as the bundle builds it: without the engine when every
-    file it carries is lowered, unless `--with js` keeps it, as the
-    bundle's `--js` does.
+    `ljos check --reaches` does. An update carries no Rust, so a script it
+    imports needs the engine, though a program built with that script may
+    not. The program refuses such an update too, and runs the pack it has:
+    it knows itself whether it links the engine, whatever its build script
+    said. `ljos check --kept` records the program as the bundle builds it:
+    without the engine when nothing it carries needs it, unless `--with js`
+    keeps it, as the bundle's `--js` does.
 
     Background:
       Given the file "Main.qml":
@@ -174,6 +251,26 @@ Feature: A program whose QML is fully typed carries no JS engine
       And the command's output mentions "(--js)"
       And the command's output does not mention "the dependency js"
       And the command's output does not mention "wrote regex.pack"
+
+    Scenario: An update that imports a script is refused by a program that runs its own as Rust
+      Given the file "scripted/logic.js":
+        """js
+        export function twice(x) { return x * 2 }
+        """
+      And the file "scripted/Main.qml":
+        """qml
+        import QtQuick
+        import "logic.js" as Logic
+        Item {
+          width: Logic.twice(5)
+        }
+        """
+      When the author runs "ljos check scripted --reaches --shake types --kept app.kept.json"
+      Then the command's output mentions "runs without the JS engine"
+      When the author runs "ljos update scripted --for app.kept.json --out scripted.pack"
+      Then the command exits with status 2
+      And the command's output mentions "the JS engine (Main.qml: script \"logic.js\""
+      And the command's output does not mention "wrote scripted.pack"
 
     Scenario: The bundle refuses an update that needs the JS engine for a program built without it
       When the author runs "ljos check . --reaches --shake types --kept app.kept.json"

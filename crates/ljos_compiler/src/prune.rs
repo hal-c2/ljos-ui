@@ -6,7 +6,7 @@
 //! their index, in the IR and in the code compiled ahead of time for it,
 //! so nothing is renumbered. A component left out keeps its place, name
 //! and kind with nothing in it; an expression of it keeps its place with
-//! nothing to look up. What goes is what they held: the objects, the
+//! nothing to look up and nothing to run. What goes is what they held: the objects, the
 //! functions only they call, and their descriptions.
 //!
 //! Only a build that links no compiler does this: nothing it runs can name
@@ -16,7 +16,7 @@
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 
-use ljos_ir::{CompIdx, CompiledFile, ComponentKind, ObjIdx, ObjectDef, Script};
+use ljos_ir::{CompIdx, CompiledFile, ComponentKind, ObjIdx, ObjectDef, Script, Tier1};
 use ljos_syntax::key_name;
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -40,8 +40,8 @@ pub const SKIPPED_MODULE: &str =
 /// templates written in them (a delegate of one, a `Component { }` in one).
 /// Each keeps its place, name, kind and signature, and of its objects its
 /// root's type alone; its ids go. Its expressions keep their place with
-/// nothing to look up and no tier-1 program, the functions only they call
-/// are cut from the file's module, and its descriptions go. The inline
+/// nothing to look up and an empty tier-1 program, the functions only they
+/// call are cut from the file's module, and its descriptions go. The inline
 /// components it left out come back, in the file's order.
 pub fn hollow_components(file: &mut CompiledFile, names: &BTreeSet<String>) -> Vec<String> {
     let dropped = written_in(file, names);
@@ -86,7 +86,10 @@ pub fn hollow_components(file: &mut CompiledFile, names: &BTreeSet<String>) -> V
         binding.params.clear();
         binding.args.clear();
         binding.refs.clear();
-        binding.tier1 = None;
+        // Nothing makes the component, so nothing runs this. A program that
+        // does nothing says so to a load without the JS engine, which
+        // refuses a file with an expression that has none.
+        binding.tier1 = Some(Tier1::default());
     }
     let cut: HashSet<&str> = hollow_fns
         .difference(&kept_fns)

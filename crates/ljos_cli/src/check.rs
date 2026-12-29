@@ -213,7 +213,7 @@ pub struct Check {
     /// recorded as linked, so an update that needs one fits; `js` keeps
     /// the JS engine, as the bundle's `--js`, and so does `user-qml`
     /// (without either, or `--sources`, the program is recorded without
-    /// the engine when every file it carries is lowered, as the bundle
+    /// the engine when nothing it carries needs it, as the bundle
     /// builds it, and refuses an update that needs it); the rest (opt-in
     /// modules) change nothing here.
     #[arg(long, requires = "kept", value_delimiter = ',', value_name = "PARTS")]
@@ -224,10 +224,13 @@ pub struct Check {
     /// carries its sources too.
     #[arg(long, requires = "kept")]
     sources: bool,
-    /// With `--kept`: the program takes only updates signed with this key
-    /// (`mise run bundle --update-key`): the `.pub` file `ljos update
-    /// --new-key` wrote, or its 64 hex digits.
-    #[arg(long, requires = "kept", value_name = "KEY")]
+    /// The program takes only updates signed with this key (`mise run
+    /// bundle --update-key`): the `.pub` file `ljos update --new-key`
+    /// wrote, or its 64 hex digits. `--kept` records it. The JS engine is
+    /// then left out only when the compiler lowered every file of the
+    /// directory's own, as an update can bring no Rust. What the program
+    /// has of the toolkit keeps its Rust.
+    #[arg(long, requires = "reaches", value_name = "KEY")]
     update_key: Option<String>,
 }
 

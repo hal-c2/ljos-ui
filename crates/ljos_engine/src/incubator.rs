@@ -465,10 +465,7 @@ impl Engine {
             )));
         }
         for (i, b) in file.ir.exprs.iter().enumerate() {
-            // Tier 0 runs what is read with no arguments: a binding.
-            let tier0 =
-                b.kind == ljos_ir::BindingKind::Property && file.tier0.get(b.js_fn).is_some();
-            if tier0 || self.tier1_covers(file, i) || self.aot_covers(file, i) {
+            if file.tier0.runs(b) || self.tier1_covers(file, i) || self.aot_covers(file, i) {
                 continue;
             }
             let label = kind_label(b.kind);
@@ -484,6 +481,29 @@ impl Engine {
             )));
         }
         Ok(())
+    }
+}
+
+/// Whether [`Engine::arg_value`] gives `arg` a value: the rest is what a
+/// script is handed as JavaScript. What the running program supplies counts,
+/// though it may turn out to have nothing of the name.
+pub(crate) fn has_value(arg: &Arg) -> bool {
+    match arg {
+        Arg::Object(_)
+        | Arg::Property { .. }
+        | Arg::Attached { .. }
+        | Arg::Singleton(_)
+        | Arg::Context { .. }
+        | Arg::MadeIn { writes: None, .. } => true,
+        Arg::MadeIn {
+            writes: Some(_), ..
+        }
+        | Arg::Type(_)
+        | Arg::Namespace { .. }
+        | Arg::Types { .. }
+        | Arg::Holder { .. }
+        | Arg::Dynamic(_)
+        | Arg::Core(_) => false,
     }
 }
 

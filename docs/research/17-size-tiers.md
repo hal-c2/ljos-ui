@@ -280,11 +280,11 @@ not. It will be less than the whole 3.9 MB, since the standard library comes wit
 
 **Why the script engine stays, and how it goes.** The compiler has two answers for an expression it
 does not run through the engine: the interpreter's bytecode, and Rust generated ahead of time. A
-device's build uses both. A packed desktop program registers none of the generated Rust, so
-`crates/ljos/src/build/js_engine.rs` counts only the first. `ljos check --stats` (2026-12-26, the same
+device's build uses both. When this was written a packed desktop program registered none of the
+generated Rust, so `crates/ljos/src/build/js_engine.rs` counted only the first. `ljos check --stats` (2026-12-26, the same
 debug `ljos`) gives the difference:
 
-| Files | Need the engine as bundled today | Need it when generated Rust counts |
+| Files | Need the engine as bundled then | Need it when generated Rust counts |
 |---|---:|---:|
 | `examples/smartwatch` | 148 places | 0 |
 | the toolkit's controls | 28 places, for a program with one Button | 20, over all the controls |
@@ -292,6 +292,12 @@ debug `ljos`) gives the difference:
 So two steps: register the generated Rust (#2006), then rewrite or lower the 20 places (#2007).
 The generated Rust has a weight of its own, so #2006 may cost more than the 0.82 MB it saves. It
 measures both, and if it loses, the bundle picks whichever is smaller for the program.
+
+**Built, #2006:** a shaken build for a program without the engine writes Rust for the modules its files
+import (a script with no `export` keeps the engine) and for the expressions neither tier runs, and only for those. It is in the build's `modules.rs`,
+which the program compiles and registers already. An update carries a pack and no Rust, so the files of
+an update, and those of a program that takes signed updates (`--update-key`), are counted by the two
+tiers alone.
 
 #2005 and #2008 are done, and hello is 28.9 MB as `bundle` builds it: #2008 takes 1.26 MB only from a
 program whose author asks for it. The script engine (#2006, #2007) and the bold face (#2009) are 1.2 MB
@@ -493,7 +499,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G6 | **Done.** `ljos new` | G5 | #2003 |
 | G7 | What an import costs: `ljos check --costs` | G2, G5 | #2004 |
 | G8 | **Done.** Linux programs without wgpu and naga | G1 | #2005 |
-| G9 | Packed programs run the Rust compiled ahead of time | G1 | #2006 |
+| G9 | **Done.** Packed programs run the Rust compiled ahead of time | G1 | #2006 |
 | G10 | The toolkit's controls need no script engine | G9 | #2007 |
 | G11 | **Done.** The drawn title bar and X11 are features | G1 | #2008 |
 | G12 | The bold face by reach | G1 | #2009 |

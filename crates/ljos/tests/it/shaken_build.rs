@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ljos::build::{BuildError, Crate, Need, Options, Reach, Shake};
+use ljos::build::{BuildError, Crate, EngineOracle, Need, Options, Reach, Shake};
 use ljos::prelude::*;
 
 fn write(root: &Path, name: &str, text: &str) {
@@ -608,6 +608,171 @@ fn without_the_js_engine(dir: &Path, update: &Path, out: &Path) -> ljos::build::
         .without_js();
     built(options, dir, out).unwrap();
     kept_beside(out)
+}
+
+/// `Main.qml` of `dir`, `body` in its root, beside a module whose one
+/// function the build can write as Rust.
+fn scripted(dir: &Path, body: &str) {
+    write(
+        dir,
+        "logic.js",
+        "export function twice(x) {\n  return x * 2\n}\n",
+    );
+    write(
+        dir,
+        "Main.qml",
+        &format!("import QtQuick\nimport \"logic.js\" as Logic\nItem {{\n{body}}}\n"),
+    );
+}
+
+/// A build of `dir`'s for a program without the JS engine, which links
+/// no dependency.
+fn no_js() -> Options {
+    Options::new()
+        .without_sources()
+        .with_shake(Shake::Types)
+        .linking(Vec::<Need>::new())
+        .without_js()
+}
+
+#[test]
+fn a_program_without_the_js_engine_registers_the_rust_of_its_scripts() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    scripted(dir.path(), "  width: Logic.twice(5)\n  height: width + 1\n");
+
+    let (_, modules) = built(no_js(), dir.path(), out.path()).unwrap();
+    assert!(
+        modules.contains(".register_compiled(compiled::COMPILED)"),
+        "{modules}"
+    );
+    assert!(modules.contains("scripts: &[\"logic.js\"]"), "{modules}");
+
+    // With the engine the program runs the script on it, and is no larger.
+    let with_js = Options::new().without_sources().with_shake(Shake::Types);
+    let (_, modules) = built(with_js, dir.path(), out.path()).unwrap();
+    assert!(!modules.contains("mod compiled"), "{modules}");
+}
+
+#[test]
+fn a_program_the_compiler_lowered_whole_has_no_rust_to_register() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem {\n  width: 10\n  height: width * 2\n}\n",
+    );
+
+    let (_, modules) = built(no_js(), dir.path(), out.path()).unwrap();
+
+    assert!(!modules.contains("mod compiled"), "{modules}");
+}
+
+/// Whether the program of `dir` needs the JS engine, as `options` builds
+/// it: what `ljos check --reaches` prints.
+fn says_of_js(options: &Options, dir: &Path) -> String {
+    let engine = ljos::engine();
+    let dirs = [dir];
+    let source = options
+        .compile_against_quietly(&dirs, &engine)
+        .expect("it compiles");
+    let oracle = EngineOracle::from_engine(&engine);
+    let reach = options.reach(&source, &dirs, &oracle);
+    options.js_engine(&source, &engine, &reach, &oracle).line()
+}
+
+#[test]
+fn a_script_needs_the_js_engine_only_where_no_rust_comes_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    scripted(dir.path(), "  width: Logic.twice(5)\n");
+    assert_eq!(
+        says_of_js(&no_js(), dir.path()),
+        "runs without the JS engine"
+    );
+
+    // Its updates bring none.
+    let signed = no_js().with_update_key(&"ab".repeat(32)).unwrap();
+    let line = says_of_js(&signed, dir.path());
+    assert!(
+        line.starts_with("needs the JS engine: Main.qml: script \"logic.js\""),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_binding_no_rust_is_written_for_needs_the_js_engine_though_it_has_a_program() {
+    let dir = tempfile::tempdir().unwrap();
+    // `Qt` has no such key: the program the compiler made only ever stops.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nItem {\n  visible: Qt.Nonesuch === undefined\n}\n",
+    );
+    let line = says_of_js(&no_js(), dir.path());
+    assert!(
+        line.starts_with("needs the JS engine: Main.qml:3:"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_file_only_the_toolkit_s_rust_makes_is_judged_as_one_the_qml_names() {
+    let dir = tempfile::tempdir().unwrap();
+    // `Colors` is what the palette asks whether it is dark.
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport Ljos.Design\nItem {\n  width: Motion.enterSmall\n}\n",
+    );
+    let line = says_of_js(&no_js(), dir.path());
+    assert!(
+        line.starts_with("needs the JS engine: Ljos/Design/Colors.qml:"),
+        "{line}"
+    );
+}
+
+#[test]
+fn a_component_left_out_is_no_reason_for_the_js_engine() {
+    let dir = tempfile::tempdir().unwrap();
+    let old = "  component Old: Item {\n    visible: /^a+$/.test(\"aaa\")\n  }\n";
+    write(
+        dir.path(),
+        "Main.qml",
+        &format!("import QtQuick\nItem {{\n{old}}}\n"),
+    );
+    assert_eq!(
+        says_of_js(&no_js(), dir.path()),
+        "runs without the JS engine"
+    );
+
+    write(
+        dir.path(),
+        "Main.qml",
+        &format!("import QtQuick\nItem {{\n{old}  Old {{ }}\n}}\n"),
+    );
+    let line = says_of_js(&no_js(), dir.path());
+    assert!(
+        line.starts_with("needs the JS engine: Main.qml:4:"),
+        "{line}"
+    );
+}
+
+#[test]
+fn an_update_of_a_program_without_the_js_engine_brings_no_script() {
+    let (dir, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    scripted(dir.path(), "  width: Logic.twice(5)\n");
+    built(no_js(), dir.path(), out.path()).unwrap();
+    let kept = kept_beside(out.path());
+    let pack = out.path().join("update.pack");
+
+    // Not even the program's own: its Rust is matched to the file it was
+    // written from, and the update may change that.
+    let refused = Options::for_installed(&kept).write_update(&[dir.path()], |_| {}, &kept, &pack);
+
+    let Err(BuildError::Refused(missing)) = refused else {
+        panic!("an update with a script was made for a program without the engine: {refused:?}");
+    };
+    assert_eq!(missing.js_places[0], "Main.qml: script \"logic.js\"");
+    assert!(!pack.exists());
 }
 
 #[test]
