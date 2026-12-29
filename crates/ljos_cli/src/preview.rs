@@ -194,6 +194,8 @@ fn register(engine: &Engine) {
         PointerItem {
             press,
             moved,
+            // Any button's: the scene ends an item's press with it, as Qt
+            // does, so the left one's own release would not come here.
             release: |e, me, _, _| lift(e, me),
             cancel: lift,
             // A finger is nowhere until it touches.

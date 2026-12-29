@@ -52,6 +52,26 @@ pub fn open(path: &Path) -> Result<Screen, DeviceError> {
     card.show(output)
 }
 
+/// Whether another program has the displays of the DRM device at `path`.
+///
+/// # Errors
+/// The device cannot be opened.
+pub fn is_held(path: &Path) -> io::Result<bool> {
+    // The kernel gives a device no program holds to the one that opens it,
+    // until it is closed: here, at the end of this.
+    let card = File::options().read(true).write(true).open(path)?;
+    // SAFETY: the call's own structure, which names no memory.
+    let answer = unsafe { sys::call(&card, drm::AUTH_MAGIC, &mut drm::Auth::default()) };
+    Ok(refuses_all_but_the_holder(answer.err()))
+}
+
+/// What a call only the holder may make says of who asks. To the holder it
+/// says that there is no program of the number 0 to let in, which there
+/// never is.
+fn refuses_all_but_the_holder(answer: Option<Errno>) -> bool {
+    answer == Some(Errno::ACCESS)
+}
+
 struct Card {
     file: File,
 }
@@ -424,8 +444,9 @@ fn add_clip(clips: &mut Vec<drm::ClipRect>, width: u16, band: Band) {
 #[cfg(test)]
 mod tests {
     use ljos_bare::Band;
+    use rustix::io::Errno;
 
-    use super::{add_clip, crtc_among, mode_of};
+    use super::{add_clip, crtc_among, mode_of, refuses_all_but_the_holder};
     use crate::sys::drm::{ClipRect, MAX_CLIPS, MODE_PREFERRED, ModeInfo};
 
     fn mode(hdisplay: u16, kind: u32) -> ModeInfo {
@@ -433,6 +454,14 @@ mod tests {
             hdisplay,
             kind,
             ..ModeInfo::default()
+        }
+    }
+
+    #[test]
+    fn a_device_is_held_when_the_holders_call_is_not_allowed() {
+        assert!(refuses_all_but_the_holder(Some(Errno::ACCESS)));
+        for answer in [None, Some(Errno::INVAL), Some(Errno::NOTTY)] {
+            assert!(!refuses_all_but_the_holder(answer), "{answer:?}");
         }
     }
 

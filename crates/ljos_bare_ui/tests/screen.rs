@@ -60,3 +60,17 @@ fn a_root_with_a_place_of_its_own_has_the_panels_all_the_same() {
         [0.0, 0.0, 320.0, 240.0]
     );
 }
+
+/// A place that is bound does not follow what it is bound to once the root
+/// has its own.
+#[test]
+fn a_root_whose_place_is_bound_has_the_panels_all_the_same() {
+    assert_eq!(
+        placed("Item { width: 100; x: height }", (100, 100)),
+        [0.0, 0.0, 100.0, 100.0]
+    );
+    assert_eq!(
+        placed("Item { x: y; height: 40 }", (320, 240)),
+        [0.0, 100.0, 320.0, 40.0]
+    );
+}

@@ -102,7 +102,7 @@ impl<'a> Program<'a> {
     ) -> anyhow::Result<Self> {
         let files = Device::of_package(app)
             .with_root(&asked.root)
-            .preview(&[app], Tier::Panel)?;
+            .plan(&[app], Tier::Panel)?;
         for d in &files.diagnostics {
             outln!("{d}");
         }

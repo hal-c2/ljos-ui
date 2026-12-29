@@ -82,6 +82,12 @@ pub mod drm {
 
     #[repr(C)]
     #[derive(Clone, Copy, Debug, Default)]
+    pub struct Auth {
+        pub magic: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Clone, Copy, Debug, Default)]
     pub struct GetCap {
         pub capability: u64,
         pub value: u64,
@@ -235,6 +241,7 @@ pub mod drm {
         )* };
     }
     plain!(
+        Auth,
         GetCap,
         CardRes,
         GetConnector,
@@ -248,6 +255,8 @@ pub mod drm {
     );
 
     pub const GET_CAP: Opcode = opcode::read_write::<GetCap>(b'd', 0x0c);
+    /// Only the program that holds the device may make it.
+    pub const AUTH_MAGIC: Opcode = opcode::write::<Auth>(b'd', 0x11);
     pub const GET_RESOURCES: Opcode = opcode::read_write::<CardRes>(b'd', 0xa0);
     pub const SET_CRTC: Opcode = opcode::read_write::<Crtc>(b'd', 0xa2);
     pub const GET_ENCODER: Opcode = opcode::read_write::<GetEncoder>(b'd', 0xa6);
@@ -332,7 +341,6 @@ pub mod fb {
 
     pub const PACKED_PIXELS: u32 = 0;
     pub const TRUECOLOR: u32 = 2;
-    pub const DIRECTCOLOR: u32 = 4;
 }
 
 /// `linux/input.h`.
@@ -416,6 +424,7 @@ mod tests {
     /// number: a structure of another size is another call.
     #[test]
     fn structures_are_as_large_as_the_kernels() {
+        assert_eq!(size_of::<drm::Auth>(), 4);
         assert_eq!(size_of::<drm::GetCap>(), 16);
         assert_eq!(size_of::<drm::CardRes>(), 64);
         assert_eq!(size_of::<drm::ModeInfo>(), 68);
@@ -458,6 +467,7 @@ mod tests {
     fn calls_have_the_kernels_numbers() {
         for (ours, kernels) in [
             (drm::GET_CAP, 0xc010_640c_u32),
+            (drm::AUTH_MAGIC, 0x4004_6411),
             (drm::GET_RESOURCES, 0xc040_64a0),
             (drm::SET_CRTC, 0xc068_64a2),
             (drm::GET_ENCODER, 0xc014_64a6),

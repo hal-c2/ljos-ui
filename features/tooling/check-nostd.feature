@@ -32,7 +32,9 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine, the 
   `mise run check:nostd` builds them, without their default `std` feature,
   for a bare-metal target, which has `core` and `alloc` and no `std`, and
   lints them there. Anything that asks for the standard library again, in
-  them or in what they depend on, fails the task.
+  them or in what they depend on, fails the task. It then lints, for
+  this machine, the program `ljos bundle --tier panel` builds from the
+  same parts, which no build of everything at once has.
 
   Background:
     Given the file "bin/cargo":
@@ -85,6 +87,7 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine, the 
       """
       cargo build -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_glyphs -p ljos_bare -p ljos_bare_ui --no-default-features --target riscv32imac-unknown-none-elf
       cargo clippy -p ljos_ir -p ljos_reactive -p ljos_runtime -p ljos_i18n -p ljos_engine -p ljos_render -p ljos_glyphs -p ljos_bare -p ljos_bare_ui --no-default-features --target riscv32imac-unknown-none-elf -- -D warnings
+      cargo clippy -p ljos_example_packed_panel --features in-place -- -D warnings
       """
 
   Scenario: Anything that asks for the standard library again fails the task

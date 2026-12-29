@@ -20,6 +20,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use ljos::build::tier::Tier;
 use ljos_child::Reaped;
 use serde_json::{Value, json};
 
@@ -461,8 +462,9 @@ struct Rig {
     /// How the project was last packed: a packed application that runs
     /// after `When the project is packed shaken` runs that pack.
     packing: Option<packed::Packing>,
-    /// What the last build for a device made, or why it made nothing.
-    device: Option<Result<ljos::build::DeviceProgram, String>>,
+    /// The tier of the last build for a device or a panel, and what it
+    /// made, or why it made nothing.
+    device: Option<(Tier, Result<ljos::build::DeviceProgram, String>)>,
     /// What a shaken program built for a style logged of the style it was
     /// started with, a line each.
     shaken_errors: Option<String>,
@@ -1851,36 +1853,47 @@ impl Slot {
         self.rig(files)?.pack(packing).map(drop)
     }
 
-    /// Builds the project for a device, as its firmware's build script
-    /// would: what it makes, or why it makes nothing, is
+    /// Builds the project for `tier`, `device` or `panel`, as its build
+    /// script would: what it makes, or why it makes nothing, is
     /// [`device`](Self::device).
     ///
     /// # Errors
-    /// The project cannot be made.
-    pub fn build_for_device(&mut self, files: &Files) -> Result<(), String> {
+    /// The project cannot be made, or its manifest sets the other of the
+    /// two tiers, which is what would be built.
+    pub fn build_for_device(&mut self, files: &Files, tier: Tier) -> Result<(), String> {
         let rig = self.rig(files)?;
         let dir = rig.dir.path();
-        rig.device = Some(
-            ljos::build::Device::of_package(dir)
-                .compile(&[dir])
-                .map_err(|e| e.to_string()),
-        );
+        // Any other tier is the build's own to refuse.
+        if let Ok(set @ (Tier::Device | Tier::Panel)) = ljos::build::tier::of_project(dir)
+            && set != tier
+        {
+            return Err(format!(
+                "the project's Cargo.toml sets the tier {set}, so it is not built for a {tier}"
+            ));
+        }
+        let made = ljos::build::Device::of_package(dir)
+            .compile(&[dir])
+            .map_err(|e| e.to_string());
+        rig.device = Some((tier, made));
         Ok(())
     }
 
-    /// What [`build_for_device`](Self::build_for_device) made, or why it
-    /// made nothing.
+    /// What [`build_for_device`](Self::build_for_device) made for `tier`,
+    /// or why it made nothing.
     ///
     /// # Errors
-    /// The project has not been built for a device.
-    pub fn device(&self) -> Result<&Result<ljos::build::DeviceProgram, String>, String> {
-        self.rig
-            .as_ref()
-            .and_then(|rig| rig.device.as_ref())
-            .ok_or_else(|| {
-                "nothing was built for a device; use `When the program is built for a device`"
-                    .to_owned()
-            })
+    /// The project was last built for another tier, or for none.
+    pub fn device(
+        &self,
+        tier: Tier,
+    ) -> Result<&Result<ljos::build::DeviceProgram, String>, String> {
+        match self.rig.as_ref().and_then(|rig| rig.device.as_ref()) {
+            Some((built, made)) if *built == tier => Ok(made),
+            Some((built, _)) => Err(format!("the last build was for a {built}, not a {tier}")),
+            None => Err(format!(
+                "nothing was built for a {tier}; use `When the program is built for a {tier}`"
+            )),
+        }
     }
 
     /// The pack [`pack`](Self::pack) wrote, as a program reads it.
@@ -2735,6 +2748,24 @@ mod tests {
             "{err}"
         );
         assert!(rig.ran.is_none(), "the bundle did not run");
+    }
+
+    #[test]
+    fn a_build_for_a_tier_is_of_the_tier_its_step_names() {
+        let mut files = Files::default();
+        let manifest = "[package]\nname = \"lamp\"\n[package.metadata.ljos]\ntier = \"panel\"\n";
+        files.insert("Cargo.toml".to_owned(), manifest.to_owned());
+        files.insert(
+            "Main.ljos".to_owned(),
+            "import Ljos.Ui\nItem {}\n".to_owned(),
+        );
+        let mut author = Slot::default();
+        let err = author.build_for_device(&files, Tier::Device);
+        assert!(err.unwrap_err().contains("sets the tier panel"));
+        author.build_for_device(&files, Tier::Panel).unwrap();
+        assert!(author.device(Tier::Panel).unwrap().is_ok());
+        let err = author.device(Tier::Device).unwrap_err();
+        assert_eq!(err, "the last build was for a panel, not a device");
     }
 
     #[test]

@@ -255,8 +255,30 @@ impl Device {
     /// A directory cannot be read; the files do not compile, or use what
     /// `tier` does not have; or their glyphs cannot be baked.
     pub fn preview(&self, dirs: &[&Path], tier: Tier) -> Result<DevicePreview, BuildError> {
+        self.shown(dirs, tier, true)
+    }
+
+    /// What [`compile`](Self::compile) would carry for `tier`, before
+    /// anything of it is built (`ljos bundle --dry`): as
+    /// [`preview`](Self::preview), and a font computed while the program
+    /// runs is refused as a build refuses it, unless
+    /// [`with_style`](Self::with_style) names its styles.
+    ///
+    /// # Errors
+    /// As [`compile`](Self::compile), but for the manifest, which need not
+    /// set the tier.
+    pub fn plan(&self, dirs: &[&Path], tier: Tier) -> Result<DevicePreview, BuildError> {
+        self.shown(dirs, tier, false)
+    }
+
+    fn shown(
+        &self,
+        dirs: &[&Path],
+        tier: Tier,
+        lenient: bool,
+    ) -> Result<DevicePreview, BuildError> {
         let results = compiled(dirs)?;
-        let reached = self.reached(&results, dirs, tier, true)?;
+        let reached = self.reached(&results, dirs, tier, lenient)?;
         let (design, main) = reached
             .kept
             .iter()

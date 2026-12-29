@@ -292,6 +292,21 @@ Feature: ljos bundle
       And the command's output mentions "Main.ljos:3"
       And the command's output mentions "ListView is not in the "panel" tier"
 
+    Scenario: A font the build could not draw is refused before it, in a dry bundle too
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {
+            width: 60
+            Text { text: "a"; font.pixelSize: parent.width / 3 }
+        }
+        """
+      When the author runs "ljos bundle . --tier panel --dry"
+      Then the command exits with status 1
+      And the command's output mentions "Main.ljos:4"
+      And the command's output mentions "a font computed"
+      And the command's output does not mention "ljos_example_packed_panel"
+
     Scenario Outline: <option> is for a program with a window
       Given the file "Main.ljos":
         """ljos
