@@ -1006,3 +1006,83 @@ fn a_write_to_a_member_is_compiled_for_an_object_and_not_for_a_record_made_here(
     let listed = refused("    function f(a, b) { for (const it of [a, b]) it.width = 1 }");
     assert!(listed.is_empty(), "{listed:?}");
 }
+
+#[test]
+fn where_no_javascript_runs_only_what_is_known_to_be_an_object_has_its_members_written() {
+    let refused = |body: &str| {
+        let mut project = Project::new(Runtime::new());
+        project.add(
+            "Main",
+            format!(
+                "import QtQuick\nItem {{\n    id: root\n    property var rec: ({{ a: 1 }})\n    \
+                 property rect spot\n    property Item held\n    \
+                 signal picked(Item it, var other)\n    Rectangle {{ id: area }}\n    \
+                 {body}\n}}\n"
+            ),
+        );
+        let compiled = compiled(&project, "Main");
+        let oracle = &ljos_front::QtTypeOracle;
+        let alone = ljos_compiler::aot::generate_alone(&compiled.file, oracle, "::ljos::aot", &[]);
+        let writes = ljos_compiler::aot::value_writes(&compiled.file);
+        let kept = writes.iter().flatten().count();
+        let refusals = refusals(&alone);
+        let of_writes = refusals
+            .iter()
+            .filter(|why| why.contains("write to a member of a value"))
+            .count();
+        assert_eq!(kept, of_writes, "{body}: {refusals:?}");
+        kept
+    };
+    // A record and a `rect` are copies, and the write goes back to where
+    // they were read from. What a `var` or a parameter holds may be either.
+    for body in [
+        "function f() { rec.a = 2 }",
+        "function f() { rec.a++ }",
+        "function f() { spot.x = 1 }",
+        "function f() { [rec.a] = [1] }",
+        "function f() { ({ a: rec.a } = { a: 1 }) }",
+        "function f() { rec[0] = 1 }",
+        "function f(it) { it.width = 1 }",
+        "function f(it: rect) { it.width = 1 }",
+        "function f() { const it = rec; it.a = 1 }",
+        "function f() { const it = area.border; it.width = 1 }",
+        "onPicked: (it, other) => { other.width = 1 }",
+        "ListView { delegate: Item { onWidthChanged: rec.a = 1 } }",
+        "ListView { delegate: Item { onWidthChanged: { const it = root; it.width = 1 } } }",
+        // It is one of the two, and which only the running program knows.
+        "function f(it: Item | rect) { it.width = 1 }",
+        // One such write is enough.
+        "function f() { area.width = 1; rec.a = 2 }",
+    ] {
+        assert_eq!(refused(body), 1, "{body}");
+    }
+    for body in [
+        "function f() { width = 1 }",
+        "function f() { area.width = 1; area.border.width = 2 }",
+        "function f() { held.width = 1; held.anchors.fill = area }",
+        "function f(it: Item) { it.width = 1 }",
+        "function f(it: Item | null) { it.width = 1 }",
+        "function f() { const it: Item = rec; it.width = 1 }",
+        "function f() { const it = held; it.width = 1 }",
+        // A role of the model's could have the name of the id.
+        "ListView { delegate: Item { onWidthChanged: root.width = 1 } }",
+        "ListView { delegate: Item { onWidthChanged: area.border.width = 1 } }",
+        "onPicked: (it, other) => { it.width = 1 }",
+        // It reads a record, and writes none.
+        "function f() { width = rec.a }",
+    ] {
+        assert_eq!(refused(body), 0, "{body}");
+    }
+}
+
+#[test]
+fn a_script_that_writes_a_member_of_its_parameter_has_rust_only_beside_the_engine() {
+    let body = "function bump(s) { s.n++; return s.n }\n";
+    let module = format!("export {body}");
+    for script in [body, module.as_str()] {
+        let (_, alone, _) = written_for(("logic.js", script), "    width: Logic.bump(area)");
+        assert!(alone.is_empty(), "{script}: {alone:?}");
+    }
+    let (beside, _, _) = written_for(("logic.js", &module), "    width: Logic.bump(area)");
+    assert_eq!(beside, ["logic.js"]);
+}

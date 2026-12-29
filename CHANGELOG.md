@@ -936,6 +936,11 @@ The rest is in `git log`.
 - Code that writes to an object through a constant (`const it = held;
   it.width = 3`) runs without the JavaScript engine when `held` is an id or a
   property declared to hold an object.
+- A program that writes to a member of a record or of a value (`state.count = 3`
+  on a `var`, `area.x = 1` on a `rect`) is no longer built without the
+  JavaScript engine, where the write was lost. A member of an untyped parameter
+  may be either, so it keeps the engine too: `function widen(it: Item)` does
+  not.
 - The `panel` tier is built: the program a microcontroller runs, on a Linux
   machine with a screen and no window system. `ljos_panel::Panel` shows it on
   DRM or a framebuffer and hears touch screens, keys and knobs

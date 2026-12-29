@@ -16,12 +16,13 @@ use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, AssignmentTargetPropertyIdentifier, AssignmentTargetPropertyProperty,
     BinaryExpression, BindingPattern, BindingProperty, CallExpression, ChainElement,
-    ChainExpression, ComputedMemberExpression, Expression, IdentifierReference, NewExpression,
-    ObjectMethodProperty, ObjectProperty, Program, PropertyKey, SimpleAssignmentTarget, Statement,
-    StaticMemberExpression, StringLiteral, TSAsExpression, TSNonNullExpression,
-    TSSatisfiesExpression, TSType, TSTypeAnnotation, TSTypeAssertion, TSTypeName,
-    TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
+    ChainExpression, ComputedMemberExpression, Expression, FormalParameter, FormalParameters,
+    IdentifierReference, NewExpression, ObjectMethodProperty, ObjectProperty, Program, PropertyKey,
+    SimpleAssignmentTarget, Statement, StaticMemberExpression, StringLiteral, TSAsExpression,
+    TSNonNullExpression, TSSatisfiesExpression, TSType, TSTypeAnnotation, TSTypeAssertion,
+    TSTypeName, TSTypeParameterDeclaration, TSTypeParameterInstantiation, TaggedTemplateExpression,
     TemplateElement, UnaryExpression, VariableDeclaration, VariableDeclarationKind,
+    VariableDeclarator,
 };
 use oxc_ast_visit::{Visit, walk};
 
@@ -197,6 +198,50 @@ pub(crate) struct Suspend {
     pub yields: bool,
 }
 
+/// What the compiler knows a member to be written on, where it knows that
+/// it is no value the write has to be taken back from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum On {
+    /// An object: `menu` of `menu.title = "a"`.
+    Object,
+    /// A group of an object's (`border`, `anchors`). Its members are written
+    /// where they are, but only the JavaScript engine reads one on its own,
+    /// so a variable that holds one keeps its place there.
+    Group,
+}
+
+impl On {
+    /// The last argument of the call [`ValueSource::edits`] makes, for the
+    /// Rust of a program without the JavaScript engine: it writes back no
+    /// value, so it takes only a write that is marked (`aot::value_writes`).
+    /// The engine's own function does not read it.
+    pub fn mark(on: Option<Self>) -> &'static str {
+        match on {
+            None => "",
+            Some(On::Object) => ", 1",
+            Some(On::Group) => ", 2",
+        }
+    }
+}
+
+/// A variable or a parameter the script says holds an object, or may.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Typed {
+    /// Which one, for [`ValueSource::Local`].
+    pub symbol: u32,
+    pub by: TypedBy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TypedBy {
+    /// The one type it is written with, `null` and `undefined` aside:
+    /// `Item` of `item: Item | null`.
+    Name(String),
+    /// It is the signal's argument of that place, and never given another
+    /// value.
+    Argument(usize),
+}
+
 /// What a member is written on: `a.b` of `a.b.x = 1`. Where that is a value
 /// type (a `rect`, a `color`), the write has to go back to where the value
 /// was read from, so the compiler needs to know where that is.
@@ -232,8 +277,9 @@ pub(crate) enum ValueSource {
 impl ValueSource {
     /// The edits that make `object.name` and `object[key]` the call that has
     /// a change of the value written back there. A name's need to know what
-    /// the name is, so the caller makes those.
-    pub fn edits(&self, text: &str) -> Vec<Edit> {
+    /// the name is, so the caller makes those. `on` is what `object.name` is
+    /// known to be.
+    pub fn edits(&self, text: &str, on: Option<On>) -> Vec<Edit> {
         let (object, key, end) = match self {
             Self::Member { object, name, end } => (object, Err(name), *end),
             Self::Element { object, key, end } => (object, Ok(key), *end),
@@ -256,7 +302,11 @@ impl ValueSource {
             ]),
             Err(name) => edits.push(Edit {
                 span: Span::new(object.end, end),
-                text: format!(", {name:?}{})", breaks(text, object.end, end)),
+                text: format!(
+                    ", {name:?}{}{})",
+                    On::mark(on),
+                    breaks(text, object.end, end)
+                ),
             }),
         }
         edits
@@ -516,6 +566,8 @@ pub(crate) struct Analysis {
     pub member_writes: Vec<ValueSource>,
     /// The variables in `member_writes` whose value was read from a place.
     pub places: Vec<Place>,
+    /// In order of appearance.
+    pub typed: Vec<Typed>,
     pub spelled: Spelled,
 }
 
@@ -646,6 +698,7 @@ fn analyze_as(
     reader.hold_written_locals();
     let mut analysis = reader.analysis;
     analysis.is_function_value = form == Form::Expression && is_function_value(program);
+    analysis.typed.extend(arguments(program, form, scoping));
     if form == Form::Function
         && let Some(Statement::FunctionDeclaration(function)) = program.body.first()
     {
@@ -743,23 +796,65 @@ fn wrapper_scope(program: &Program<'_>, form: Form) -> Option<ScopeId> {
 
 /// Whether the wrapped expression is a function itself.
 fn is_function_value(program: &Program<'_>) -> bool {
+    value_params(program).is_some()
+}
+
+/// The parameters of the function the wrapped expression is.
+fn value_params<'p, 'a>(program: &'p Program<'a>) -> Option<&'p FormalParameters<'a>> {
     let Some(Statement::FunctionDeclaration(function)) = program.body.first() else {
-        return false;
+        return None;
     };
-    let Some(body) = &function.body else {
-        return false;
+    let Some(Statement::ReturnStatement(ret)) = function.body.as_ref()?.statements.first() else {
+        return None;
     };
-    let Some(Statement::ReturnStatement(ret)) = body.statements.first() else {
-        return false;
-    };
-    let mut expression = ret.argument.as_ref();
-    while let Some(Expression::ParenthesizedExpression(inner)) = expression {
-        expression = Some(&inner.expression);
+    match ret.argument.as_ref()?.without_parentheses() {
+        Expression::FunctionExpression(it) => Some(&it.params),
+        Expression::ArrowFunctionExpression(it) => Some(&it.params),
+        _ => None,
     }
-    matches!(
-        expression,
-        Some(Expression::FunctionExpression(_) | Expression::ArrowFunctionExpression(_))
-    )
+}
+
+/// The names the script has a signal's arguments under: the parameters of
+/// the function it is, or those of the function it was put in.
+fn arguments(program: &Program<'_>, form: Form, scoping: &Scoping) -> Vec<Typed> {
+    let own = value_params(program).filter(|_| form == Form::Expression);
+    let params = own.or_else(|| match program.body.first()? {
+        Statement::FunctionDeclaration(wrapper) => Some(&*wrapper.params),
+        _ => None,
+    });
+    let items = params.into_iter().flat_map(|params| &params.items);
+    items
+        .enumerate()
+        .filter_map(|(at, item)| {
+            let BindingPattern::BindingIdentifier(id) = &item.pattern else {
+                return None;
+            };
+            let symbol = id.symbol_id.get()?;
+            let given_again = scoping
+                .get_resolved_references(symbol)
+                .any(|reference| reference.is_write());
+            (!given_again).then(|| Typed {
+                symbol: symbol.index() as u32,
+                by: TypedBy::Argument(at),
+            })
+        })
+        .collect()
+}
+
+/// The one type an annotation names, `null` and `undefined` aside.
+fn named_type<'t>(source: &'t str, written: &TSTypeAnnotation<'_>) -> Option<&'t str> {
+    let span = written.type_annotation.span();
+    let mut names = source[span.start as usize..span.end as usize]
+        .split('|')
+        .map(str::trim)
+        .filter(|name| !matches!(*name, "" | "null" | "undefined"));
+    let name = names.next().filter(|_| names.next().is_none())?;
+    name.split('.')
+        .all(|part| {
+            part.starts_with(|c: char| c.is_alphabetic() || c == '_')
+                && part.chars().all(|c| c.is_alphanumeric() || c == '_')
+        })
+        .then_some(name)
 }
 
 /// The literal values of a call's arguments.
@@ -1467,6 +1562,19 @@ impl Reader<'_, '_> {
         true
     }
 
+    /// Notes the one type a variable or a parameter is written with.
+    fn note_typed(&mut self, pattern: &BindingPattern<'_>, written: Option<&TSTypeAnnotation<'_>>) {
+        if let BindingPattern::BindingIdentifier(id) = pattern
+            && let Some(symbol) = id.symbol_id.get()
+            && let Some(name) = written.and_then(|written| named_type(self.source, written))
+        {
+            self.analysis.typed.push(Typed {
+                symbol: symbol.index() as u32,
+                by: TypedBy::Name(name.to_owned()),
+            });
+        }
+    }
+
     /// After the visit: a `const` whose members are written becomes `let`,
     /// and a variable declared once with a value read from a place, and
     /// never assigned again, keeps that place.
@@ -1794,6 +1902,16 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
             });
             at += len as usize;
         }
+    }
+
+    fn visit_formal_parameter(&mut self, it: &FormalParameter<'a>) {
+        self.note_typed(&it.pattern, it.type_annotation.as_deref());
+        walk::walk_formal_parameter(self, it);
+    }
+
+    fn visit_variable_declarator(&mut self, it: &VariableDeclarator<'a>) {
+        self.note_typed(&it.id, it.type_annotation.as_deref());
+        walk::walk_variable_declarator(self, it);
     }
 
     fn visit_variable_declaration(&mut self, it: &VariableDeclaration<'a>) {
@@ -2969,7 +3087,75 @@ mod tests {
                 panic!("{write}: {:?}", analysis.member_writes);
             };
             let made = made.replace("__ljos_at", VALUE_AT);
-            assert_eq!(apply(write, &source.edits(write)), made, "{write}");
+            assert_eq!(apply(write, &source.edits(write, None)), made, "{write}");
+        }
+    }
+
+    #[test]
+    fn a_write_on_what_is_known_to_be_an_object_says_so() {
+        let write = "a\n.b.x = 5";
+        let analysis = analyze_with(write, Form::Statement, &[], &[], As::Cast).unwrap();
+        for (on, made) in [
+            (On::Object, "__ljos_at(a, \"b\", 1\n).x = 5"),
+            (On::Group, "__ljos_at(a, \"b\", 2\n).x = 5"),
+        ] {
+            let edits = analysis.member_writes[0].edits(write, Some(on));
+            let made = made.replace("__ljos_at", VALUE_AT);
+            assert_eq!(apply(write, &edits), made);
+        }
+    }
+
+    #[test]
+    fn a_variable_is_of_the_one_type_it_is_written_with() {
+        let typed = |text: &str, form, args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
+            let analysis = analyze_with(text, form, &args, &[], As::Cast).unwrap();
+            let by = analysis.typed.into_iter().map(|typed| match typed.by {
+                TypedBy::Name(name) => name,
+                TypedBy::Argument(at) => at.to_string(),
+            });
+            by.collect::<Vec<_>>()
+        };
+        for (text, names) in [
+            ("function f(it: Item) {}", vec!["Item", "0"]),
+            (
+                "function f(it: Q.Item | null, n) {}",
+                vec!["Q.Item", "0", "1"],
+            ),
+            ("function f(it: Item | Text) {}", vec!["0"]),
+            ("function f(it: Item[]) { it = [] }", vec![]),
+            ("function f() { let it: Item = g(); }", vec!["Item"]),
+            ("function f() { let it: { x: number } = g(); }", vec![]),
+        ] {
+            assert_eq!(typed(text, Form::Function, &[]), names, "{text}");
+        }
+        for (text, form, args, names) in [
+            (
+                "it.x = 1",
+                Form::Expression,
+                vec!["n", "it"],
+                vec!["0", "1"],
+            ),
+            (
+                "{ it = n; it.x = 1 }",
+                Form::Statement,
+                vec!["n", "it"],
+                vec!["0"],
+            ),
+            (
+                "(n, it) => { it.x = 1 }",
+                Form::Expression,
+                vec![],
+                vec!["0", "1"],
+            ),
+            (
+                "function (it) { it.x = 1 }",
+                Form::Expression,
+                vec![],
+                vec!["0"],
+            ),
+        ] {
+            assert_eq!(typed(text, form, &args), names, "{text}");
         }
     }
 

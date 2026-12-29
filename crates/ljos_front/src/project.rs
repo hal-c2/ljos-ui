@@ -358,12 +358,35 @@ pub struct GenericShape {
     pub constraint: Written,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParamShape {
     pub name: String,
     pub written: Written,
     /// `n?: int`, or `n = 0`: a call may leave it out.
     pub optional: bool,
+}
+
+impl ParamShape {
+    /// The parameters of a signal the file declares.
+    pub(crate) fn of(signal: &LjosSignalDeclaration<'_>) -> Vec<Self> {
+        let params = signal.params.iter();
+        params
+            .map(|param| Self {
+                name: param.name.name.to_string(),
+                written: param.type_name.as_ref().map_or(Written::Missing, |ty| {
+                    let name = ty.name.to_string();
+                    // A script may not write to a list it is handed, as it
+                    // may to a function's `T[]`.
+                    Written::Name(if ty.is_list {
+                        format!("list<{name}>")
+                    } else {
+                        name
+                    })
+                }),
+                optional: false,
+            })
+            .collect()
+    }
 }
 
 impl FunctionShape {
@@ -384,7 +407,7 @@ impl FunctionShape {
 
 /// A type written on a function or for a signal's parameter, as a name the
 /// file it is in resolves.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Written {
     /// Nothing is written.
     #[default]
@@ -1131,27 +1154,9 @@ fn shape(summary: &mut Summary, inline: Option<&str>, root: &LjosObject<'_>) {
                 shape.properties.extend(Declaration::of(property));
             }
             LjosMember::Signal(signal) => {
-                shape.signals.insert(
-                    signal.name.name.to_string(),
-                    signal
-                        .params
-                        .iter()
-                        .map(|param| ParamShape {
-                            name: param.name.name.to_string(),
-                            written: param.type_name.as_ref().map_or(Written::Missing, |ty| {
-                                let name = ty.name.to_string();
-                                // A script may not write to a list it is
-                                // handed, as it may to a function's `T[]`.
-                                Written::Name(if ty.is_list {
-                                    format!("list<{name}>")
-                                } else {
-                                    name
-                                })
-                            }),
-                            optional: false,
-                        })
-                        .collect(),
-                );
+                shape
+                    .signals
+                    .insert(signal.name.name.to_string(), ParamShape::of(signal));
             }
             LjosMember::Function(function) => {
                 if let Some(id) = &function.id {

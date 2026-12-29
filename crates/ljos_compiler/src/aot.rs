@@ -14,22 +14,27 @@ use std::collections::HashSet;
 use ljos_front::{AnyOracle, TypeOracle};
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, ScriptModule, Stmt, UnaryOp};
 use ljos_ir::{CompiledFile, Script};
-use ljos_syntax::JSStr;
+use ljos_syntax::{JSStr, JsText as _};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
     BindingIdentifier, BindingPattern, ChainElement, Expression, ForStatementInit,
-    ForStatementLeft, FormalParameters, Function, ObjectPropertyKind, Program, PropertyKey,
-    SimpleAssignmentTarget, Statement, TemplateLiteral, VariableDeclaration,
+    ForStatementLeft, FormalParameters, Function, MemberExpression, ObjectPropertyKind, Program,
+    PropertyKey, SimpleAssignmentTarget, Statement, TemplateLiteral, VariableDeclaration,
     VariableDeclarationKind,
 };
+use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_semantic::SemanticBuilder;
 use oxc_span::{GetSpan as _, SourceType, Span};
 use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
+use oxc_syntax::scope::ScopeFlags;
 
+use crate::compile::{ATTACHED, SINGLETON, VALUE_AT, VALUE_IN};
+#[cfg(doc)]
+use crate::js;
 use crate::members::{Given, Member};
 use crate::tier1::{self, Reason};
 
@@ -94,6 +99,9 @@ pub fn lower(file: &CompiledFile, engine: Engine) -> Module {
                 .get(binding.js_fn.index())
                 .and_then(|f| module.functions.get(f.export.as_str()))
                 .ok_or_else(|| refused("function shape", "not in the module"))?;
+            if engine == Engine::Without {
+                no_value_write(function, Names::Settled)?;
+            }
             let shape = tier1::shape(function, binding)?;
             if shape.own.is_some() {
                 return Err(refused("function value", "its own name"));
@@ -116,6 +124,94 @@ pub fn lower(file: &CompiledFile, engine: Engine) -> Module {
         functions,
         context: module.context,
         scripts: scripts(),
+    }
+}
+
+/// Why each expression of the file needs the JavaScript engine for what it
+/// writes, in [`ljos_ir::ExprId`] order: it writes a member of what is not
+/// known to be an object. Tier 1 runs such a write, and it reaches an object;
+/// a record or a `rect` the engine writes back to where it was read from,
+/// which nothing does without it.
+#[must_use]
+pub fn value_writes(file: &CompiledFile) -> Vec<Option<Refused>> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &file.js.source, SourceType::mjs()).parse();
+    let module = tier1::Module::of(&parsed.program);
+    file.exprs
+        .iter()
+        .map(|binding| {
+            let function = file.js.functions.get(binding.js_fn.index())?;
+            let function = module.functions.get(function.export.as_str())?;
+            no_value_write(function, Names::Settled).err()
+        })
+        .collect()
+}
+
+/// Refuses a function that writes a member of what is not known to be an
+/// object ([`value_writes`]).
+fn no_value_write(function: &Function<'_>, names: Names) -> Result<(), Refused> {
+    let mut found = ValueWrites { first: None, names };
+    found.visit_function(function, ScopeFlags::Function);
+    match found.first {
+        None => Ok(()),
+        Some(name) => Err(refused(
+            "write to a member of a value",
+            format!("`{name}`, on what is not known to be an object"),
+        )),
+    }
+}
+
+/// What a name that a member is written on says of what it holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// An object: the compiler writes any other through `__ljos_vl`.
+    Settled,
+    /// Nothing. The compiler knows no type of a script's names, and leaves
+    /// a module's text as it is (`script::lower_module`).
+    Unknown,
+}
+
+/// Finds the members written on what may be a value.
+struct ValueWrites {
+    /// The first of them, by its name.
+    first: Option<String>,
+    names: Names,
+}
+
+impl ValueWrites {
+    fn written(&mut self, member: &MemberExpression<'_>) {
+        if self.first.is_none() && !self.is_object(member.object()) {
+            let name = member.static_property_name();
+            self.first =
+                Some(name.map_or_else(|| "[]".to_string(), |name| name.text().into_owned()));
+        }
+    }
+
+    /// Whether the compiler has settled that what a member is written on is
+    /// no value: what is an object is marked so ([`js::On`]).
+    fn is_object(&self, written_on: &Expression<'_>) -> bool {
+        match written_on.without_parentheses() {
+            Expression::Identifier(_) => self.names == Names::Settled,
+            Expression::CallExpression(call) => match &call.callee {
+                Expression::Identifier(id) if id.name == VALUE_AT || id.name == VALUE_IN => {
+                    call.arguments.len() == 3
+                }
+                Expression::Identifier(id) => id.name == SINGLETON || id.name == ATTACHED,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+impl<'a> Visit<'a> for ValueWrites {
+    // Every target of a write is one of these: of an assignment, `++`, a
+    // pattern and a loop's head.
+    fn visit_simple_assignment_target(&mut self, it: &SimpleAssignmentTarget<'a>) {
+        if let Some(member) = it.as_member_expression() {
+            self.written(member);
+        }
+        walk::walk_simple_assignment_target(self, it);
     }
 }
 
@@ -163,8 +259,14 @@ pub fn script(script: &Script, engine: Engine) -> Result<ScriptModule, Refused> 
             Statement::EmptyStatement(_) => {}
             Statement::FunctionDeclaration(f) => {
                 let name = local(&f.id.as_ref().ok_or_else(wrapper)?.name)?;
+                let written = match engine {
+                    Engine::Beside => Ok(()),
+                    Engine::Without => no_value_write(f, Names::Unknown),
+                };
                 let lowered = if f.r#async || f.generator {
                     Err(refused("function", "async or a generator"))
+                } else if let Err(why) = written {
+                    Err(why)
                 } else {
                     match &f.body {
                         Some(b) => formals(&f.params).and_then(|formals| {

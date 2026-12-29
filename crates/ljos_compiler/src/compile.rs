@@ -1938,7 +1938,8 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                     _ => unreachable!("matched above"),
                 };
                 let args = self.signal_args(owner, &slot, &signal).map(unnamed_placed);
-                let expr = self.expr(BindingKind::Handler, form, span, args, &target);
+                let objects = self.signal_objects(owner, &slot, &signal);
+                let expr = self.expr(BindingKind::Handler, form, span, args, &objects, &target);
                 self.members_mut(at, &slot).handlers.push(Handler {
                     signal,
                     expr,
@@ -2013,6 +2014,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                         Form::Expression,
                         expression.span(),
                         Some(Vec::new()),
+                        &[],
                         &target,
                     );
                     self.members_mut(at, &slot).bindings.push(PropertyBinding {
@@ -2028,6 +2030,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                     Form::Statement,
                     statement.span(),
                     Some(Vec::new()),
+                    &[],
                     &target,
                 );
                 self.members_mut(at, &slot).bindings.push(PropertyBinding {
@@ -2072,11 +2075,13 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         let signal = handled(&name).filter(|_| self.special(owner) == Some(Special::Connections));
         if let Some(signal) = signal {
             let target = format!("{}.{name}", self.tree.objects[owner].name);
+            let objects = self.signal_objects(owner, &Slot::Own, &signal);
             let expr = self.expr(
                 BindingKind::Handler,
                 Form::Function,
                 function.span,
                 Some(Vec::new()),
+                &objects,
                 &target,
             );
             let name_span = self.span(function.span);
@@ -2096,6 +2101,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
             Form::Function,
             function.span,
             Some(Vec::new()),
+            &[],
             &target,
         );
         self.def_mut(self.place[owner])
@@ -3680,9 +3686,13 @@ pub(crate) const HELD: &str = "$ljos";
 
 /// A variable, for a write to one of its members. It has to start with a
 /// name: QML is mostly written without semicolons, and a line that starts
-/// with a parenthesis would be read as a call of the line before.
-fn value_in(name: &str) -> String {
-    format!("{VALUE_IN}({name}, ($v) => {name} = $v)")
+/// with a parenthesis would be read as a call of the line before. `on` is
+/// what it is known to hold.
+fn value_in(name: &str, on: Option<js::On>) -> String {
+    format!(
+        "{VALUE_IN}({name}, ($v) => {name} = $v{})",
+        js::On::mark(on)
+    )
 }
 
 /// The global that gives back what a name is, or throws a ReferenceError

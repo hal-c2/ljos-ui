@@ -24,6 +24,7 @@ use crate::{
     Code, Error,
     oracle::{Property, Special, TypeOracle},
     paths::{End, Missing, ReadOnly, Walk},
+    project::ParamShape,
     types::{ALIASES, Kind, Lookup, Member as TypeMember, Origin, Types},
 };
 
@@ -106,7 +107,7 @@ pub enum Declared<T> {
         type_name: String,
         member: Member,
     },
-    Signal(Vec<String>),
+    Signal(Vec<ParamShape>),
     Function,
 }
 
@@ -331,7 +332,10 @@ impl<'a, T: Copy + Eq> Tree<'a, T> {
     ) -> Lookup<Vec<String>> {
         let object = &self.objects[index];
         match object.declared.get(name) {
-            Some(Declared::Signal(parameters)) => return Lookup::Found(parameters.clone()),
+            Some(Declared::Signal(parameters)) => {
+                let names = parameters.iter().map(|parameter| parameter.name.clone());
+                return Lookup::Found(names.collect());
+            }
             Some(_) => return Lookup::Missing,
             None => {}
         }
@@ -615,13 +619,7 @@ impl<'a, O: TypeOracle> Analysis<'a, '_, '_, O> {
                 LjosMember::Signal(signal) => {
                     declared.insert(
                         signal.name.name.as_str(),
-                        Declared::Signal(
-                            signal
-                                .params
-                                .iter()
-                                .map(|param| param.name.name.to_string())
-                                .collect(),
-                        ),
+                        Declared::Signal(ParamShape::of(signal)),
                     );
                 }
                 LjosMember::Function(function) => {

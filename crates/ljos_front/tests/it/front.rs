@@ -733,7 +733,7 @@ Item {
             assert_eq!(member(inner, "k"), Member::Binding);
             assert_eq!(member(0, "k"), Member::Binding);
             assert!(
-                matches!(tree.objects[0].declared["picked"], Declared::Signal(ref names) if names == &["index"])
+                matches!(&tree.objects[0].declared["picked"], Declared::Signal(params) if params.len() == 1 && params[0].name == "index")
             );
             let messages: Vec<&str> = errors.iter().map(|error| error.message.as_str()).collect();
             assert_eq!(messages, ["`nobody` is not an id in this component"]);

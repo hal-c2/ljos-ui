@@ -96,7 +96,8 @@ fn of_manifest(text: &str) -> Result<Tier, ManifestError> {
 /// What of `file` a run without the JavaScript engine refuses, by the rule
 /// it refuses it by (`Engine::refuse_scripts`): neither tier 0, tier 1 nor
 /// the code of `generated` runs the expression, and an imported script
-/// needs the engine.
+/// needs the engine. An expression that writes a member of what may be a
+/// value needs it whatever runs it (`ljos_compiler::aot::value_writes`).
 #[must_use]
 pub fn needs_engine(
     file: &ljos_ir::CompiledFile,
@@ -104,8 +105,18 @@ pub fn needs_engine(
 ) -> Vec<NeedsEngine> {
     let lowered = ljos_engine::lowered(file);
     let tiers = ljos_compiler::tier1::analyze(file);
+    let writes = ljos_compiler::aot::value_writes(file);
     let mut needs = Vec::new();
     for (i, (outcome, expr)) in generated.outcomes.iter().zip(&file.exprs).enumerate() {
+        if let Some(Some(why)) = writes.get(i) {
+            needs.push(NeedsEngine::Expression {
+                kind: expr.kind,
+                span: expr.span,
+                tier1: why.to_string(),
+                ahead: why.to_string(),
+            });
+            continue;
+        }
         let ljos_aot::Outcome::Refused(why) = outcome else {
             continue;
         };

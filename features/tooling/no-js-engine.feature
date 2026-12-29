@@ -8,12 +8,13 @@ Feature: A program that does not need the JS engine carries none
   The compiler lowers a typed binding, handler or function to code that
   runs without a JS engine. What it does not lower, and the scripts a file
   imports, the program's build can write as Rust, compiled into the program,
-  as long as nothing writes to what a script holds. A program all of whose
-  QML runs in one of these ways can be
-  built without the engine, and is then smaller, which matters most on a
-  small device. Such a build never drops what it cannot run: a file with a
-  binding only the JS engine can run is refused when it loads, and the
-  refusal names the file, the line and the reason.
+  as long as nothing writes to what a script holds. A write to a member of
+  what may be a value (a record, a `rect`) needs the engine too. A program
+  all of whose QML runs in one of these ways can be built without the
+  engine, and is then smaller, which matters most on a small device. Such a
+  build never drops what it cannot run: a file with a binding only the JS
+  engine can run is refused when it loads, and the refusal names the file,
+  the line and the reason.
 
   `mise run bundle` reads whether anything a program carries needs the
   engine: its own QML as the pack carries it, and the toolkit's files it
@@ -95,6 +96,76 @@ Feature: A program that does not need the JS engine carries none
       Then the command exits with status 0
       And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
       And the command's output mentions "--no-default-features"
+
+    Scenario: A program that writes to a member of an object it names is bundled without the JS engine
+      # An id, also from a delegate, a property and a parameter declared to
+      # hold an object, a group, and the argument of a signal.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          property Item held: child
+          property int seen: 0
+          signal picked(Item it)
+          onPicked: it => { it.width = 20 }
+          Repeater { model: 2; delegate: Item { Component.onCompleted: root.seen = 1 } }
+          Rectangle { id: child; focus: true
+            Keys.onPressed: event => { event.accepted = true }
+          }
+          function widen(it: Item) { it.width = 40 }
+          Component.onCompleted: { held.width = 30; child.border.width = 2; widen(child) }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
+      And the command's output mentions "--no-default-features"
+
+    Scenario: A program that writes to a member of a record keeps the JS engine, and is told where
+      # What reads `state` gets a copy, so the write has to go back to it.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property var state: ({ count: 0 })
+          Component.onCompleted: state.count = 3
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:4:"
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program that writes to a member of a rect keeps the JS engine, and is told where
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property rect area
+          Component.onCompleted: area.width = 3
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:4:"
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program that writes to a member of a parameter with no type keeps the JS engine
+      # It may be given a record. With `it: Item` it is an object.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          function widen(it) { it.width = 40 }
+          Component.onCompleted: widen(root)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:4:"
+      And the command's output does not mention "--no-default-features"
 
     Scenario: A program that asks Qt for a key it does not have keeps the JS engine
       # A script reads it as undefined. The compiler lowers the read, but no

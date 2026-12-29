@@ -136,7 +136,7 @@ impl Runtime {
                 methods: vec!["forceActiveFocus"],
                 default: Some("data"),
                 enums: vec![("TransformOrigin", vec![("TopLeft", 0), ("Center", 4)])],
-                readonly: vec!["childrenRect"],
+                readonly: vec!["anchors", "childrenRect"],
                 ..Ty::default()
             },
             Ty {
@@ -148,6 +148,7 @@ impl Runtime {
                     g("border", "QQuickPen*", "Pen"),
                     p("radius", "double"),
                 ],
+                readonly: vec!["border"],
                 ..Ty::default()
             },
             Ty {
@@ -524,6 +525,12 @@ impl TypeOracle for Runtime {
             has_reset: false,
             value: value.and_then(|value| self.named(value)).map(native),
         })
+    }
+
+    fn holds_object(&self, ty: AnyType, name: &str) -> bool {
+        self.find_property(at(ty), name)
+            .is_some_and(|(_, type_name, _)| type_name.ends_with('*'))
+            && !self.chain(at(ty)).any(|ty| ty.lists.contains(&name))
     }
 
     fn signal(&self, ty: AnyType, name: &str) -> Option<Vec<String>> {

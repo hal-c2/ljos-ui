@@ -504,7 +504,9 @@ impl<'p> Dyn<'p> {
             // it does wherever it does not know what a variable holds
             // (`value_at`).
             Expr::Call { callee, args } => match (&**callee, &args[..]) {
-                (Expr::Name(f), [now, _]) if f == "__ljos_vl" && self.global(f) => self.made(now),
+                (Expr::Name(f), [now, _, ..]) if f == "__ljos_vl" && self.global(f) => {
+                    self.made(now)
+                }
                 (Expr::Name(f), [object, Expr::String(_), ..])
                     if f == "__ljos_vt" && self.global(f) =>
                 {
@@ -1199,7 +1201,8 @@ impl<'p> Dyn<'p> {
 
     /// `__ljos_vt(object, "name")` and `__ljos_vl(now, put)`, what the
     /// compiler makes of a value type's member written through: the value
-    /// they stand in for, read.
+    /// they stand in for, read. The first has a number more where the
+    /// compiler knows that it is an object.
     fn value_at(&mut self, e: &'p Expr) -> Result<Option<String>, Refused> {
         let Expr::Call { callee, args } = e else {
             return Ok(None);
@@ -1211,7 +1214,10 @@ impl<'p> Dyn<'p> {
             return Ok(None);
         }
         match (f.as_str(), &args[..]) {
-            ("__ljos_vt", [object, Expr::String(name)]) => {
+            (
+                "__ljos_vt",
+                [object, Expr::String(name)] | [object, Expr::String(name), Expr::Number(_)],
+            ) => {
                 let f = self.through(object);
                 let o = self.object(object)?;
                 let x = self.local();
@@ -1219,7 +1225,7 @@ impl<'p> Dyn<'p> {
                     "{{ let {x} = {o}; {f}.get(&{x}, {name:?})? }}"
                 )))
             }
-            ("__ljos_vl", [now, _]) => Ok(Some(self.expr(now, true)?)),
+            ("__ljos_vl", [now, _] | [now, _, Expr::Number(_)]) => Ok(Some(self.expr(now, true)?)),
             _ => Ok(None),
         }
     }

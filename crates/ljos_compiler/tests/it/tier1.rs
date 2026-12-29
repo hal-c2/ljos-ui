@@ -350,6 +350,16 @@ fn the_reasons_say_which_kind_of_expression_they_are_for() {
 }
 
 #[test]
+fn a_write_marked_as_one_on_an_object_runs_on_tier_1() {
+    let declared = "Rectangle { id: box }\n";
+    for body in ["box.width = 9", "box.border.width = 9"] {
+        let file = compile(&format!("{declared}function f() {{ {body} }}"));
+        let outcome = outcome(&file, BindingKind::Function, 1);
+        assert!(matches!(outcome, Outcome::Tier1(_)), "{body}: {outcome:?}");
+    }
+}
+
+#[test]
 fn a_member_of_an_object_held_in_a_variable_is_written_on_the_object() {
     let declared = "property Item held\nproperty point spot\nproperty var any\n\
                     Item { id: child; property Item inner }\nRectangle { id: box }\n";

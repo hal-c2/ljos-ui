@@ -339,6 +339,16 @@ A constant given an object (`const it = held; it.width = 3`) is that object, so 
 place to write it back to and the tiers run the code (#2256). It takes a property declared to hold an
 object, or an id. A `property var` may hold a point, which is a copy, so a write to it needs the engine.
 
+A write to a member (`it.width = 3`) reaches what it is written on only if that is an object. A record and
+a value type are copies, and the write has to go back to where the copy was read from, which only the engine
+does. So the build takes such a write without the engine only where the compiler knows of an object (#2287):
+an id, a property declared to hold one, a group, what a type attaches, a singleton, a signal's argument, and
+a parameter or variable written with an object's type, which is taken at its word. Any other write needs the
+engine: on a `var`, on a `rect`, on a parameter with no type, and on any parameter of a script. Before this
+the build left the engine out and the write was lost. In a delegate a model's role comes before an id of
+the same name, and the build takes `root.current = 3` as a write to the id: without the engine, a write to
+a member of a value such a role holds is lost.
+
 **Built, #2007:** the build writes Rust for `Qt.alpha`, `Qt.tint`, a string's `split`, what a type
 attaches to an object (`control.Accessible.name`), several names in one declaration, `void`, and a
 member the object lacks. Five of the controls' files are written another way. Three handlers of the PDF
