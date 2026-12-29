@@ -942,13 +942,22 @@ The rest is in `git log`.
   `ljos/bundle/` of your cache directory, and no longer in each one's
   `target/ljos/`, which you can delete. A target directory your cargo
   settings name is used as before.
-- `ljos bundle` builds a program that imports modules (`.ts`, or `.js` with an
-  export) without the JavaScript engine when the build can write them as Rust,
-  with the bindings the compiler does not lower. An update carries no Rust: a
-  program built this way refuses one whose own files import a script, so give
-  `--js` to a program that will be sent one. With `--update-key` it keeps the
-  engine for its own scripts. A program with a build script of its own gets
-  the Rust in its `modules.rs` when it calls `Options::without_js` and shakes.
+- `ljos bundle` builds a program that imports scripts without the JavaScript
+  engine when the build can write them as Rust, with the bindings the compiler
+  does not lower. A program that changes a variable or a record of a script
+  keeps the engine. An update carries no Rust: a program built this way
+  refuses one whose own files import a script, so give `--js` to a program
+  that will be sent one. With `--update-key` it keeps the engine for its own
+  scripts. A program with a build script of its own gets the Rust in its
+  `modules.rs` when it calls `Options::without_js` and shakes.
+- Code that writes to an object through a constant (`const it = held;
+  it.width = 3`) runs without the JavaScript engine when `held` is an id or a
+  property declared to hold an object.
+- A program that writes to a member of a record or of a value (`state.count = 3`
+  on a `var`, `area.x = 1` on a `rect`) is no longer built without the
+  JavaScript engine, where the write was lost. A member of an untyped parameter
+  may be either, so it keeps the engine too: `function widen(it: Item)` does
+  not.
 - The `panel` tier is built: the program a microcontroller runs, on a Linux
   machine with a screen and no window system. `ljos_panel::Panel` shows it on
   DRM or a framebuffer and hears touch screens, keys and knobs

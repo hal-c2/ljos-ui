@@ -249,7 +249,8 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
     for write in &analysis.member_writes {
         match write {
             ValueSource::Member { .. } | ValueSource::Element { .. } => {
-                edits.extend(write.edits(text));
+                // A script's names say nothing of what they are.
+                edits.extend(write.edits(text, None));
             }
             ValueSource::Local { span, name, symbol } => edits.push(Edit {
                 span: *span,

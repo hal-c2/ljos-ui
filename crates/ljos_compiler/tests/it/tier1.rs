@@ -348,3 +348,46 @@ fn the_reasons_say_which_kind_of_expression_they_are_for() {
     assert_eq!(fell.all(), 4);
     assert_eq!(coverage.details_by_kind()[0].1, fell);
 }
+
+#[test]
+fn a_write_marked_as_one_on_an_object_runs_on_tier_1() {
+    let declared = "Rectangle { id: box }\n";
+    for body in ["box.width = 9", "box.border.width = 9"] {
+        let file = compile(&format!("{declared}function f() {{ {body} }}"));
+        let outcome = outcome(&file, BindingKind::Function, 1);
+        assert!(matches!(outcome, Outcome::Tier1(_)), "{body}: {outcome:?}");
+    }
+}
+
+#[test]
+fn a_member_of_an_object_held_in_a_variable_is_written_on_the_object() {
+    let declared = "property Item held\nproperty point spot\nproperty var any\n\
+                    Item { id: child; property Item inner }\nRectangle { id: box }\n";
+    let writes = |body: &str| compile(&format!("{declared}function f() {{ {body} }}"));
+    // `twice` of the file is the first function.
+    for body in [
+        "const it = held; it.width = 3",
+        "const it = child; it.width = 3",
+        "const it = child.inner; it.width = 3",
+        "const it = held, same = it; same.width = 3",
+    ] {
+        let file = writes(body);
+        let outcome = outcome(&file, BindingKind::Function, 1);
+        assert!(matches!(outcome, Outcome::Tier1(_)), "{body}: {outcome:?}");
+    }
+    // A point is copied into the variable, and what `any` holds only the
+    // running program knows: the change may have to go back. A group is no
+    // object of its own to hold.
+    for body in [
+        "const p = spot; p.x = 3",
+        "const p = any; p.x = 3",
+        "let it = held; it = spot; it.x = 3",
+        "const b = box.border; b.width = 3",
+    ] {
+        let why = reason(&writes(body), BindingKind::Function, 1);
+        assert!(
+            why.contains("write to a member of a value"),
+            "{body}: {why}"
+        );
+    }
+}

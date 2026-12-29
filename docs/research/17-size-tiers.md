@@ -325,10 +325,29 @@ The generated Rust has a weight of its own, so #2006 may cost more than the 0.82
 measures both, and if it loses, the bundle picks whichever is smaller for the program.
 
 **Built, #2006:** a shaken build for a program without the engine writes Rust for the modules its files
-import (a script with no `export` keeps the engine) and for the expressions neither tier runs, and only for those. It is in the build's `modules.rs`,
+import and for the expressions neither tier runs, and only for those. It is in the build's `modules.rs`,
 which the program compiles and registers already. An update carries a pack and no Rust, so the files of
 an update, and those of a program that takes signed updates (`--update-key`), are counted by the two
-tiers alone.
+tiers alone. A script with no `export` (Qt's own kind, whose variables its importer may write) has Rust
+too (#2255), as has a `let` of a module: with no engine in the program, all the code that can write a
+variable is what the build reads, so one that nothing writes is a constant. A script that writes a
+variable or a member of a record of its own keeps the engine, and so does the file that writes one of
+the script's. A program with the engine has no Rust for such a script: a write there reaches the
+engine's copy, which the Rust would not read.
+
+A constant given an object (`const it = held; it.width = 3`) is that object, so the compiler keeps no
+place to write it back to and the tiers run the code (#2256). It takes a property declared to hold an
+object, or an id. A `property var` may hold a point, which is a copy, so a write to it needs the engine.
+
+A write to a member (`it.width = 3`) reaches what it is written on only if that is an object. A record and
+a value type are copies, and the write has to go back to where the copy was read from, which only the engine
+does. So the build takes such a write without the engine only where the compiler knows of an object (#2287):
+an id, a property declared to hold one, a group, what a type attaches, a singleton, a signal's argument, and
+a parameter or variable written with an object's type, which is taken at its word. Any other write needs the
+engine: on a `var`, on a `rect`, on a parameter with no type, and on any parameter of a script. Before this
+the build left the engine out and the write was lost. In a delegate a model's role comes before an id of
+the same name, and the build takes `root.current = 3` as a write to the id: without the engine, a write to
+a member of a value such a role holds is lost.
 
 **Built, #2007:** the build writes Rust for `Qt.alpha`, `Qt.tint`, a string's `split`, what a type
 attaches to an object (`control.Accessible.name`), several names in one declaration, `void`, and a

@@ -4,16 +4,17 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ljos_front::{
-    AnyType, TypeOracle,
+    AnyOracle, AnyType, Special, TypeOracle,
     names::{Global, Resolution, Target},
-    project::Source,
-    types::{Found, Kind, Origin},
+    project::{ParamShape, Source, Written},
+    scope::Declared,
+    types::{Found, Kind, Origin, Types},
 };
 use ljos_ir::*;
 use ljos_syntax::Span;
 
 use super::{
-    Compiler, HELD, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
+    Compiler, HELD, Plan, SINGLETON, Slot, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
     VALUE_TYPES_ASSERTED, block, held, import_source, is_key_name, is_script_source, or_throw,
     read_or_throw, scripts_given, the_type, type_name, value_in,
 };
@@ -23,15 +24,45 @@ use crate::{
     js::{self, Form},
 };
 
+/// How many aliases, and components built on one another, are followed
+/// before a file that goes in a circle is given up on.
+const ALIASES: usize = 8;
+const COMPONENTS: usize = 64;
+
+/// The type `written` in the file of `types`, where a value of it is an
+/// object: none of `var`, `int`, `list<Item>` and `font`.
+fn object_type(types: &Types<'_, AnyOracle>, written: &str) -> Option<Kind<AnyType>> {
+    let parts: Vec<&str> = written.split('.').collect();
+    if !parts.last()?.starts_with(char::is_uppercase) {
+        return None;
+    }
+    match types.find(&parts)?.kind {
+        Kind::Builtin(ty) if types.oracle.is_value(ty) => None,
+        kind => Some(kind),
+    }
+}
+
+/// Which of a signal's parameters, in the file of `types`, are written with
+/// an object's type.
+fn objects_among(types: &Types<'_, AnyOracle>, params: &[ParamShape]) -> Vec<bool> {
+    let given = params.iter().map(|param| match &param.written {
+        Written::Name(name) => object_type(types, name).is_some(),
+        Written::Missing | Written::Other => false,
+    });
+    given.collect()
+}
+
 impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
     /// Compiles a script to a function of the module. `args` are the
-    /// signal's parameters; None when the signal is not known.
+    /// signal's parameters; None when the signal is not known. `objects`
+    /// says which of them are objects.
     pub(super) fn expr(
         &mut self,
         kind: BindingKind,
         form: Form,
         span: Span,
         args: Option<Vec<String>>,
+        objects: &[bool],
         target: &str,
     ) -> ExprId {
         let id = ExprId(self.exprs.len() as u32);
@@ -72,6 +103,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                 kind,
                 scope_index,
                 &args,
+                objects,
                 analysis,
             ),
             Err(message) => {
@@ -188,6 +220,253 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                 .any(|module| qt_types::has_value_type(module, name) && self.types.imports(module))
     }
 
+    /// What a member is known to be written on: `area.border` of
+    /// `area.border.width = 1`. None where it may be a value, a record of a
+    /// `var` or a `rect`'s member among them, and where what it is shows only
+    /// as the program runs. `free` are the script's names, which starts at
+    /// `starts` in the file, and `given` the signal's parameters.
+    ///
+    /// In a delegate a model's role of the name comes before an id of the
+    /// file's. For the write itself (`writes`) the id is taken all the same:
+    /// a delegate that writes `root.current` is common, and a role named
+    /// like an id, with a value whose member is written, is not. The engine
+    /// still asks the model first. A variable given the id keeps its place.
+    fn written_on(
+        &self,
+        source: &js::ValueSource,
+        free: &[js::Free],
+        given: &[String],
+        starts: u32,
+        writes: bool,
+    ) -> Option<js::On> {
+        let (object, member) = match source {
+            js::ValueSource::Free(start) => (Span::new(*start, *start), None),
+            js::ValueSource::Member { object, name, .. } => (*object, Some(name.as_str())),
+            js::ValueSource::Element { .. } | js::ValueSource::Local { .. } => return None,
+        };
+        let base = free.iter().find(|free| free.span.start == object.start)?;
+        if given.contains(&base.name) {
+            return None;
+        }
+        let mut path: Vec<&str> = Vec::new();
+        if member.is_some() && object.end != base.span.end {
+            let last = base.chain_ends.iter().position(|end| *end == object.end)?;
+            path.extend(base.chain.get(..=last)?.iter().map(String::as_str));
+        }
+        path.extend(member);
+        // What the running program may have under the name comes before what
+        // the file has.
+        let Resolution {
+            target: Some(target),
+            roles,
+            aimed: None,
+            made_in: false,
+        } = self.lookup(&base.name, starts + object.start)?
+        else {
+            return None;
+        };
+        if !(roles.is_empty() || (writes && matches!(target, Target::Id(_)))) {
+            return None;
+        }
+        match &target {
+            Target::Id(object) => self.object_at(*object, &path, 0),
+            Target::Property { object, name } => {
+                path.insert(0, name);
+                self.object_at(*object, &path, 0)
+            }
+            Target::Type(found) => self.object_of_type(&found.kind, &path),
+            Target::Namespace(_) => {
+                let (name, rest) = path.split_first()?;
+                let found = self.types.find(&[base.name.as_str(), name])?;
+                self.object_of_type(&found.kind, rest)
+            }
+            _ => None,
+        }
+    }
+
+    /// [`written_on`](Self::written_on) of `path` on what a type's name is
+    /// in a script: the singleton, or what the type attaches.
+    fn object_of_type(&self, kind: &Kind<AnyType>, path: &[&str]) -> Option<js::On> {
+        if self.types.is_singleton(kind) {
+            return self.object_in(kind, path);
+        }
+        let attached = self.types.oracle.attached(self.types.base(kind)?)?;
+        self.object_in(&Kind::Builtin(attached), path)
+    }
+
+    /// [`written_on`](Self::written_on) of `path` on an object of the file's.
+    /// `aliases` is how many were followed to it.
+    fn object_at(&self, owner: usize, path: &[&str], aliases: usize) -> Option<js::On> {
+        let Some((first, rest)) = path.split_first() else {
+            return Some(js::On::Object);
+        };
+        // These take the names of another object's members.
+        if self.gives_through_ids(owner) || self.tree.target(owner).is_some() {
+            return None;
+        }
+        if let Some((to, mut through)) = self.tree.alias(owner, first) {
+            through.extend(rest);
+            return (aliases < ALIASES)
+                .then(|| self.object_at(to, &through, aliases + 1))
+                .flatten();
+        }
+        let object = &self.tree.objects[owner];
+        match object.declared.get(*first) {
+            Some(Declared::Property {
+                property,
+                type_name,
+                ..
+            }) => {
+                let kind = (!property.is_list)
+                    .then(|| object_type(&self.types, type_name))
+                    .flatten()?;
+                self.object_in(&kind, rest)
+            }
+            Some(_) => None,
+            None => self.object_in(object.kind.as_ref()?, path),
+        }
+    }
+
+    /// [`written_on`](Self::written_on) of `path` on an object of a type.
+    fn object_in(&self, kind: &Kind<AnyType>, path: &[&str]) -> Option<js::On> {
+        let Some((last, through)) = path.split_last() else {
+            return Some(js::On::Object);
+        };
+        let mut kind = kind.clone();
+        for name in through {
+            self.member_object(&kind, name)?;
+            kind = self.types.property_kind(&kind, name)?;
+        }
+        self.member_object(&kind, last)
+    }
+
+    /// What the property `name` of an object of `kind` holds.
+    fn member_object(&self, kind: &Kind<AnyType>, name: &str) -> Option<js::On> {
+        let mut at = kind.clone();
+        for _ in 0..COMPONENTS {
+            let key = match at {
+                Kind::Builtin(ty) => return self.builtin_object(ty, name),
+                Kind::Component(key) => key,
+            };
+            let shape = self.project.front.shape(&key)?;
+            let types = Types::new(&self.project.front, self.types.oracle, &key.file);
+            if let Some(declaration) = shape.properties.get(name) {
+                if declaration.is_list {
+                    return None;
+                }
+                if !declaration.is_alias() {
+                    return object_type(&types, &declaration.type_name).map(|_| js::On::Object);
+                }
+                return match self.types.property_kind(kind, name)? {
+                    Kind::Component(_) => Some(js::On::Object),
+                    // It may lead to a group, which the alias does not say.
+                    Kind::Builtin(ty) => (!self.types.oracle.is_value(ty)).then(|| {
+                        if self.is_visual(ty) {
+                            js::On::Object
+                        } else {
+                            js::On::Group
+                        }
+                    }),
+                };
+            }
+            let root: Vec<&str> = shape.root.iter().map(String::as_str).collect();
+            at = types.find(&root)?.kind;
+        }
+        None
+    }
+
+    fn builtin_object(&self, ty: AnyType, name: &str) -> Option<js::On> {
+        let oracle = self.types.oracle;
+        let property = oracle.property(ty, name)?;
+        let value = property.value.filter(|&value| !oracle.is_value(value))?;
+        if property.is_list || !oracle.holds_object(ty, name) {
+            return None;
+        }
+        // The type table has a group as an object nothing else can be given
+        // for.
+        Some(if property.is_readonly && !self.is_visual(value) {
+            js::On::Group
+        } else {
+            js::On::Object
+        })
+    }
+
+    fn is_visual(&self, ty: AnyType) -> bool {
+        let oracle = self.types.oracle;
+        std::iter::successors(Some(ty), |ty| oracle.prototype(*ty))
+            .any(|ty| matches!(oracle.name(ty), "Item" | "Window"))
+    }
+
+    /// Which of the arguments of the signal a handler handles are objects,
+    /// as far as the types say; none where they do not.
+    pub(super) fn signal_objects(&self, owner: usize, slot: &Slot, signal: &str) -> Vec<bool> {
+        let types = &self.types;
+        let kind = match slot {
+            Slot::Own => {
+                let object = if self.special(owner) == Some(Special::Connections) {
+                    self.tree.target(owner)
+                } else {
+                    Some(owner)
+                };
+                let object = object.map(|object| &self.tree.objects[object]);
+                match object.and_then(|object| object.declared.get(signal)) {
+                    Some(Declared::Signal(params)) => return objects_among(types, params),
+                    Some(_) => None,
+                    None => object.and_then(|object| object.kind.clone()),
+                }
+            }
+            Slot::Attached(parts) => {
+                let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+                types
+                    .find(&parts)
+                    .and_then(|found| types.oracle.attached(types.base(&found.kind)?))
+                    .map(Kind::Builtin)
+            }
+            Slot::Group(path) => {
+                let path: Vec<&str> = path.iter().map(String::as_str).collect();
+                self.group_kind(owner, &path)
+            }
+        };
+        kind.and_then(|kind| self.objects_given(kind, signal))
+            .unwrap_or_default()
+    }
+
+    fn objects_given(&self, mut kind: Kind<AnyType>, signal: &str) -> Option<Vec<bool>> {
+        for _ in 0..COMPONENTS {
+            let key = match kind {
+                Kind::Builtin(ty) => {
+                    let written = self.types.oracle.signal_types(ty, signal)?;
+                    let given = written.iter().map(|name| self.is_native_object(name, ty));
+                    return Some(given.collect());
+                }
+                Kind::Component(key) => key,
+            };
+            let shape = self.project.front.shape(&key)?;
+            let types = Types::new(&self.project.front, self.types.oracle, &key.file);
+            if let Some(params) = shape.signals.get(signal) {
+                return Some(objects_among(&types, params));
+            }
+            let root: Vec<&str> = shape.root.iter().map(String::as_str).collect();
+            kind = types.find(&root)?.kind;
+        }
+        None
+    }
+
+    /// Whether what a member of the native type `from` is written with is an
+    /// object: a type of its module, or a class of the table.
+    fn is_native_object(&self, written: &str, from: AnyType) -> bool {
+        let oracle = self.types.oracle;
+        let written = written.trim_end_matches('*');
+        let home = oracle.module(from);
+        let mut modules = home.iter().map(String::as_str).chain(["QtQuick", "QtQml"]);
+        modules
+            .find_map(|module| oracle.module_type(module, written))
+            .or_else(|| oracle.type_of_class(written))
+            .is_some_and(|ty| {
+                !oracle.is_value(ty) && oracle.name(ty).starts_with(char::is_uppercase)
+            })
+    }
+
     /// What has the value types for a script of the file.
     fn value_types(&self) -> &'static str {
         if self.assertable {
@@ -240,6 +519,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         kind: BindingKind,
         scope: usize,
         args: &Option<Vec<String>>,
+        given_objects: &[bool],
         mut analysis: js::Analysis,
     ) -> (Vec<Param>, Vec<Ref>, Vec<String>, String) {
         self.spelled.extend(std::mem::take(&mut analysis.spelled));
@@ -440,7 +720,9 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                 let text = if free.shorthand {
                     format!("{0}: {through}.{0}", free.name)
                 } else if value_base {
-                    format!("{VALUE_AT}({through}, {:?})", free.name)
+                    let base = js::ValueSource::Free(free.span.start);
+                    let on = self.written_on(&base, &analysis.free, given, span.start, true);
+                    format!("{VALUE_AT}({through}, {:?}{})", free.name, js::On::mark(on))
                 } else {
                     format!("{through}.{}", free.name)
                 };
@@ -468,7 +750,9 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                     let name = &free.name;
                     format!("{VALUE_IN}({}, ($v) => {name} = $v)", read_or_throw(name))
                 } else {
-                    value_in(&free.name)
+                    let base = js::ValueSource::Free(free.span.start);
+                    let on = self.written_on(&base, &analysis.free, given, span.start, true);
+                    value_in(&free.name, on)
                 };
                 edits.push(js::Edit {
                     span: free.span,
@@ -507,9 +791,31 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         }
         // `const p = a.b` of a `p` whose members are written: the variable
         // keeps where its value was read from beside it, unless an edit
-        // already made runs across where the place is cut.
+        // already made runs across where the place is cut. One given an
+        // object keeps none: the object is what its members are written on.
         let mut placed: HashSet<u32> = HashSet::new();
+        let mut objects: HashSet<u32> = analysis
+            .typed
+            .iter()
+            .filter(|typed| match &typed.by {
+                js::TypedBy::Name(name) => object_type(&self.types, name).is_some(),
+                js::TypedBy::Argument(at) => given_objects.get(*at) == Some(&true),
+            })
+            .map(|typed| typed.symbol)
+            .collect();
         for place in &analysis.places {
+            let holds_an_object = match &place.source {
+                _ if objects.contains(&place.symbol) => true,
+                js::ValueSource::Local { symbol, .. } => objects.contains(symbol),
+                source => {
+                    self.written_on(source, &analysis.free, given, span.start, false)
+                        == Some(js::On::Object)
+                }
+            };
+            if holds_an_object {
+                objects.insert(place.symbol);
+                continue;
+            }
             // A name read through the object that has it; one the engine
             // passes in by value has no place to go back to.
             let through = |start: u32| {
@@ -527,14 +833,16 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         for write in &analysis.member_writes {
             match write {
                 js::ValueSource::Member { .. } | js::ValueSource::Element { .. } => {
-                    edits.extend(write.edits(text));
+                    let on = self.written_on(write, &analysis.free, given, span.start, true);
+                    edits.extend(write.edits(text, on));
                 }
+                js::ValueSource::Local { symbol, .. } if objects.contains(symbol) => {}
                 js::ValueSource::Local { span, name, symbol } => edits.push(js::Edit {
                     span: *span,
                     text: if placed.contains(symbol) {
                         format!("{VALUE_HELD}({name}, {name}{HELD}, ($v) => {name} = $v)")
                     } else {
-                        value_in(name)
+                        value_in(name, None)
                     },
                 }),
                 js::ValueSource::Free(_) => {}

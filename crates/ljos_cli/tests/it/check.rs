@@ -104,7 +104,7 @@ Item {
     write(
         dir.path(),
         "twice.js",
-        "function twice(x) { return x * 2 }\n",
+        "var asked = 0\nfunction twice(x) { asked++; return x * 2 }\n",
     );
     // Reached from nothing: a run of `Main` never loads it.
     write(
@@ -121,7 +121,8 @@ Item {
         .filter(|line| line.contains("needs the JavaScript engine: "))
         .collect();
     // Each at its place, with why neither tier 1 nor AOT code runs it; the
-    // script by its name. `a * 2` runs in tier 1, `Card` needs nothing.
+    // script by its name, as it writes a variable of its own. `a * 2` runs in
+    // tier 1, `Card` needs nothing.
     assert_eq!(lines.len(), 3, "{text}");
     assert!(
         lines[0].starts_with("Main.qml:6:")
@@ -195,7 +196,7 @@ Item {
     write(
         dir.path(),
         "twice.js",
-        "function twice(x) { return x * 2 }\n",
+        "var asked = 0\nfunction twice(x) { asked++; return x * 2 }\n",
     );
     let out = ljos(&["check", "--stats", dir.path().to_str().unwrap()]);
     let err = String::from_utf8_lossy(&out.stderr);
@@ -206,6 +207,36 @@ Item {
         .filter(|line| line.contains("needs the JavaScript engine: script "))
         .count();
     assert_eq!(scripts, 1, "{text}");
+}
+
+/// Beside the engine the script has Rust, which stops where it is given a
+/// record. A program without the engine has nothing to go on with there, so
+/// its build refuses the script, and so does the check.
+#[test]
+fn a_script_with_rust_only_beside_the_javascript_engine_needs_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport \"bump.js\" as B\nItem {\n    id: root\n    \
+         function next() { return B.bump(root) }\n}\n",
+    );
+    write(
+        dir.path(),
+        "bump.js",
+        "export function bump(s) { s.n++; return s.n }\n",
+    );
+    let out = ljos(&["check", "--stats", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.lines().any(|line| {
+            line.starts_with("Main.qml: needs the JavaScript engine: script ")
+                && line.contains("bump.js")
+        }),
+        "{text}"
+    );
 }
 
 #[test]

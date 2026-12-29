@@ -2108,7 +2108,8 @@ impl<'p, 'a> Gen<'p, 'a> {
     }
 }
 
-/// `__ljos_vt(object, "name")`: the object and the name.
+/// `__ljos_vt(object, "name")`, and `__ljos_vt(object, "name", 1)` of one
+/// known to be an object ([`js::On`]): the object and the name.
 fn value_at<'p, 'a>(expression: &'p Expression<'a>) -> Option<(&'p Expression<'a>, &'p str)> {
     let Expression::CallExpression(call) = expression else {
         return None;
@@ -2119,7 +2120,13 @@ fn value_at<'p, 'a>(expression: &'p Expression<'a>) -> Option<(&'p Expression<'a
     if callee.name != VALUE_AT {
         return None;
     }
-    let [object, Argument::StringLiteral(name)] = &call.arguments[..] else {
+    let ([object, Argument::StringLiteral(name)]
+    | [
+        object,
+        Argument::StringLiteral(name),
+        Argument::NumericLiteral(_),
+    ]) = &call.arguments[..]
+    else {
         return None;
     };
     Some((object.as_expression()?, name.value.as_str()?))

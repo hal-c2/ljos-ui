@@ -9,23 +9,32 @@
 //! arrow, a class, `try`) is refused here, with the construct named; the
 //! generator refuses what it cannot compile.
 
+use std::collections::HashSet;
+
 use ljos_front::{AnyOracle, TypeOracle};
 use ljos_ir::aot::{BinaryOp, Body, Code, Expr, Module, Refused, ScriptModule, Stmt, UnaryOp};
 use ljos_ir::{CompiledFile, Script};
-use ljos_syntax::JSStr;
+use ljos_syntax::{JSStr, JsText as _};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
     Argument, ArrayExpressionElement, ArrowFunctionBody, ArrowFunctionExpression, AssignmentTarget,
-    BindingPattern, ChainElement, Expression, ForStatementInit, ForStatementLeft, FormalParameters,
-    Function, ObjectPropertyKind, PropertyKey, SimpleAssignmentTarget, Statement, TemplateLiteral,
-    VariableDeclaration, VariableDeclarationKind,
+    BindingIdentifier, BindingPattern, ChainElement, Expression, ForStatementInit,
+    ForStatementLeft, FormalParameters, Function, MemberExpression, ObjectPropertyKind, Program,
+    PropertyKey, SimpleAssignmentTarget, Statement, TemplateLiteral, VariableDeclaration,
+    VariableDeclarationKind,
 };
+use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
-use oxc_span::SourceType;
+use oxc_semantic::SemanticBuilder;
+use oxc_span::{GetSpan as _, SourceType, Span};
 use oxc_syntax::operator::{
     AssignmentOperator, BinaryOperator, LogicalOperator, UnaryOperator, UpdateOperator,
 };
+use oxc_syntax::scope::ScopeFlags;
 
+use crate::compile::{ATTACHED, SINGLETON, VALUE_AT, VALUE_IN};
+#[cfg(doc)]
+use crate::js;
 use crate::members::{Given, Member};
 use crate::tier1::{self, Reason};
 
@@ -53,8 +62,22 @@ impl From<Reason> for Refused {
     }
 }
 
+/// Whether the program the Rust is for has the JS engine too, which runs
+/// the scripts themselves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Engine {
+    /// It may have it. What has no Rust runs there, on the engine's own copy
+    /// of a script, whose variables it may write: Rust that has them as
+    /// constants would read what they were.
+    Beside,
+    /// It has none: the Rust is all there is of a script, so a variable
+    /// that no code writes is a constant.
+    Without,
+}
+
 /// Every expression of the file as a tree, in [`ljos_ir::ExprId`] order.
-pub fn lower(file: &CompiledFile) -> Module {
+pub fn lower(file: &CompiledFile, engine: Engine) -> Module {
+    let scripts = || file.scripts.iter().map(|s| script(s, engine)).collect();
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &file.js.source, SourceType::mjs()).parse();
     if let Some(error) = parsed.diagnostics.first() {
@@ -62,7 +85,7 @@ pub fn lower(file: &CompiledFile) -> Module {
         return Module {
             functions: vec![Err(why); file.exprs.len()],
             context: None,
-            scripts: file.scripts.iter().map(script).collect(),
+            scripts: scripts(),
         };
     }
     let module = tier1::Module::of(&parsed.program);
@@ -76,6 +99,9 @@ pub fn lower(file: &CompiledFile) -> Module {
                 .get(binding.js_fn.index())
                 .and_then(|f| module.functions.get(f.export.as_str()))
                 .ok_or_else(|| refused("function shape", "not in the module"))?;
+            if engine == Engine::Without {
+                no_value_write(function, Names::Settled)?;
+            }
             let shape = tier1::shape(function, binding)?;
             if shape.own.is_some() {
                 return Err(refused("function value", "its own name"));
@@ -97,7 +123,99 @@ pub fn lower(file: &CompiledFile) -> Module {
     Module {
         functions,
         context: module.context,
-        scripts: file.scripts.iter().map(script).collect(),
+        scripts: scripts(),
+    }
+}
+
+/// Why each expression of the file needs the JavaScript engine for what it
+/// writes, in [`ljos_ir::ExprId`] order: it writes a member of what is not
+/// known to be an object. Tier 1 runs such a write, and it reaches an object;
+/// a record or a `rect` the engine writes back to where it was read from,
+/// which nothing does without it.
+#[must_use]
+pub fn value_writes(file: &CompiledFile) -> Vec<Option<Refused>> {
+    let allocator = Allocator::default();
+    let parsed = Parser::new(&allocator, &file.js.source, SourceType::mjs()).parse();
+    let module = tier1::Module::of(&parsed.program);
+    file.exprs
+        .iter()
+        .map(|binding| {
+            let function = file.js.functions.get(binding.js_fn.index())?;
+            let function = module.functions.get(function.export.as_str())?;
+            no_value_write(function, Names::Settled).err()
+        })
+        .collect()
+}
+
+/// Refuses a function that writes a member of what is not known to be an
+/// object ([`value_writes`]).
+fn no_value_write(function: &Function<'_>, names: Names) -> Result<(), Refused> {
+    let mut found = ValueWrites { first: None, names };
+    found.visit_function(function, ScopeFlags::Function);
+    match found.first {
+        None => Ok(()),
+        Some(name) => Err(refused(
+            "write to a member of a value",
+            format!("`{name}`, on what is not known to be an object"),
+        )),
+    }
+}
+
+/// What a name that a member is written on says of what it holds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Names {
+    /// An object: the compiler writes any other through `__ljos_vl`.
+    Settled,
+    /// Nothing. The compiler knows no type of a script's names, and marks
+    /// nothing in its text as an object: a call that looks like a mark is of
+    /// a function the script has under that name.
+    Unknown,
+}
+
+/// Finds the members written on what may be a value.
+struct ValueWrites {
+    /// The first of them, by its name.
+    first: Option<String>,
+    names: Names,
+}
+
+impl ValueWrites {
+    fn written(&mut self, member: &MemberExpression<'_>) {
+        if self.first.is_none() && !self.is_object(member.object()) {
+            let name = member.static_property_name();
+            self.first =
+                Some(name.map_or_else(|| "[]".to_string(), |name| name.text().into_owned()));
+        }
+    }
+
+    /// Whether the compiler has settled that what a member is written on is
+    /// no value: what is an object is marked so ([`js::On`]).
+    fn is_object(&self, written_on: &Expression<'_>) -> bool {
+        if self.names == Names::Unknown {
+            return false;
+        }
+        match written_on.without_parentheses() {
+            Expression::Identifier(_) => true,
+            Expression::CallExpression(call) => match &call.callee {
+                Expression::Identifier(id) if id.name == VALUE_AT || id.name == VALUE_IN => {
+                    call.arguments.len() == 3
+                }
+                Expression::Identifier(id) => id.name == SINGLETON || id.name == ATTACHED,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+impl<'a> Visit<'a> for ValueWrites {
+    // Every target of a write is one of these: of an assignment, `++`, a
+    // pattern and a loop's head.
+    fn visit_simple_assignment_target(&mut self, it: &SimpleAssignmentTarget<'a>) {
+        if let Some(member) = it.as_member_expression() {
+            self.written(member);
+        }
+        walk::walk_simple_assignment_target(self, it);
     }
 }
 
@@ -105,7 +223,12 @@ pub fn lower(file: &CompiledFile) -> Module {
 /// (`(function (__ljos_url, __ljos_imports) { …; return { get name() {
 /// return name; }, … }; })`, its TypeScript types blanked out): what is
 /// inside is the script's own top.
-pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
+///
+/// A script with no `export`, Qt's own kind, gives a setter with each
+/// getter, for whoever imports it may write its variables. With no engine
+/// beside the Rust such a write has nothing to run it and is refused where
+/// it is ([`Engine::Without`]), so the setters say nothing about the script.
+pub fn script(script: &Script, engine: Engine) -> Result<ScriptModule, Refused> {
     let allocator = Allocator::default();
     let parsed = Parser::new(&allocator, &script.source, SourceType::script()).parse();
     if let Some(error) = parsed.diagnostics.first() {
@@ -122,6 +245,9 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
         return Err(wrapper());
     };
     let body = function.body.as_ref().ok_or_else(wrapper)?;
+    if engine == Engine::Without {
+        constant(&parsed.program, &body.statements)?;
+    }
     let mut out = ScriptModule {
         key: script.key.clone(),
         functions: Vec::new(),
@@ -137,8 +263,14 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
             Statement::EmptyStatement(_) => {}
             Statement::FunctionDeclaration(f) => {
                 let name = local(&f.id.as_ref().ok_or_else(wrapper)?.name)?;
+                let written = match engine {
+                    Engine::Beside => Ok(()),
+                    Engine::Without => no_value_write(f, Names::Unknown),
+                };
                 let lowered = if f.r#async || f.generator {
                     Err(refused("function", "async or a generator"))
+                } else if let Err(why) = written {
+                    Err(why)
                 } else {
                     match &f.body {
                         Some(b) => formals(&f.params).and_then(|formals| {
@@ -153,7 +285,7 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                 out.functions.push((name, lowered));
             }
             Statement::VariableDeclaration(it) => {
-                if it.kind != VariableDeclarationKind::Const {
+                if it.kind != VariableDeclarationKind::Const && engine == Engine::Beside {
                     // A variable of the script is state every caller shares.
                     return Err(refused("script statement", "a variable"));
                 }
@@ -161,7 +293,9 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                     let BindingPattern::BindingIdentifier(id) = &d.id else {
                         return Err(refused("destructuring", ""));
                     };
-                    let init = d.init.as_ref().ok_or_else(wrapper)?;
+                    let Some(init) = &d.init else {
+                        return Err(refused("script statement", "a variable with no value"));
+                    };
                     out.consts.push((local(&id.name)?, expr(init)));
                 }
             }
@@ -172,13 +306,17 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
                     return Err(wrapper());
                 };
                 for p in &object.properties {
-                    let Some(Member {
-                        key,
-                        given: Given::Getter(getter),
-                        ..
-                    }) = Member::of(p)
-                    else {
-                        return Err(wrapper());
+                    let (key, getter) = match Member::of(p) {
+                        Some(Member {
+                            key,
+                            given: Given::Getter(getter),
+                            ..
+                        }) => (key, getter),
+                        Some(Member {
+                            given: Given::Setter(_),
+                            ..
+                        }) if engine == Engine::Without => continue,
+                        _ => return Err(wrapper()),
                     };
                     let name = ljos_syntax::key_name(key).ok_or_else(wrapper)?;
                     // `export { a as b }` is `get b() { return a; }`: a name
@@ -203,6 +341,85 @@ pub fn script(script: &Script) -> Result<ScriptModule, Refused> {
         return Err(refused("script export", name.clone()));
     }
     Ok(out)
+}
+
+/// Refuses a script one of whose names is not one value from its load on:
+/// one its own code writes, one declared twice, and a variable a top-level
+/// value reads before it has its own (`var a = b; var b = 1`, where `a` is
+/// `undefined`). A function in such a value may read any name: it runs once
+/// the script is loaded, as a value made by a call has no Rust. `top` is
+/// what the script's wrapping holds, whose last statement gives the script's
+/// names and is the compiler's.
+fn constant(program: &Program<'_>, top: &[Statement<'_>]) -> Result<(), Refused> {
+    // The references are found by where they are written.
+    let semantic = SemanticBuilder::new()
+        .with_build_nodes(true)
+        .build(program)
+        .semantic;
+    let scoping = semantic.scoping();
+    let own = top
+        .iter()
+        .find(|s| matches!(s, Statement::ReturnStatement(_)))
+        .map_or(u32::MAX, |s| s.span().start);
+    let mut values: Vec<Span> = Vec::new();
+    // Each name with where its value is there, for a variable.
+    let mut names: Vec<(&BindingIdentifier<'_>, Option<u32>)> = Vec::new();
+    for s in top {
+        match s {
+            Statement::FunctionDeclaration(f) => names.extend(f.id.iter().map(|id| (id, None))),
+            Statement::VariableDeclaration(it) => {
+                values.extend(
+                    it.declarations
+                        .iter()
+                        .filter_map(|d| Some(d.init.as_ref()?.span())),
+                );
+                // A `const` read too early throws, with Rust or without.
+                let is_variable = it.kind != VariableDeclarationKind::Const;
+                names.extend(it.declarations.iter().filter_map(|d| match &d.id {
+                    BindingPattern::BindingIdentifier(id) => {
+                        Some((&**id, is_variable.then_some(d.span.end)))
+                    }
+                    _ => None,
+                }));
+            }
+            _ => {}
+        }
+    }
+    let mut seen: HashSet<&str> = HashSet::new();
+    for (id, there) in names {
+        let name = id.name.as_str();
+        if !seen.insert(name) {
+            return Err(refused(
+                "script statement",
+                format!("`{name}` declared twice"),
+            ));
+        }
+        let Some(symbol) = id.symbol_id.get() else {
+            continue;
+        };
+        for reference in scoping.get_resolved_references(symbol) {
+            let nodes = semantic.nodes();
+            let at = nodes.get_node(reference.node_id()).span().start;
+            if reference.is_write() && at < own {
+                return Err(refused("script statement", format!("`{name}`, a variable")));
+            }
+            if there.is_some_and(|there| at < there)
+                && values.iter().any(|v| {
+                    v.start <= at
+                        && at < v.end
+                        && !nodes
+                            .ancestor_kinds(reference.node_id())
+                            .any(|k| k.is_function_like() && v.start <= k.span().start)
+                })
+            {
+                return Err(refused(
+                    "script statement",
+                    format!("`{name}` read before its value"),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The name a getter returns, when its body is `return name;` alone.
@@ -791,7 +1008,7 @@ pub fn generate_stripped(
 ) -> (ljos_aot::Generated, CompiledFile) {
     let mut stripped = file.clone();
     stripped.strip_script_text();
-    let module = lower(file);
+    let module = lower(file, Engine::Without);
     let generated = ljos_aot::generate_without(
         file,
         &module,
@@ -812,12 +1029,33 @@ pub fn generate_without(
     rt: &str,
     left_out: &[bool],
 ) -> ljos_aot::Generated {
-    let module = lower(file);
+    generate_for(file, &oracle.into(), rt, left_out, Engine::Beside)
+}
+
+/// [`generate_without`] for a program built without the JS engine
+/// ([`Engine::Without`]), whose file is shipped whole.
+pub fn generate_alone(
+    file: &CompiledFile,
+    oracle: impl Into<AnyOracle>,
+    rt: &str,
+    left_out: &[bool],
+) -> ljos_aot::Generated {
+    generate_for(file, &oracle.into(), rt, left_out, Engine::Without)
+}
+
+fn generate_for(
+    file: &CompiledFile,
+    oracle: &AnyOracle,
+    rt: &str,
+    left_out: &[bool],
+    engine: Engine,
+) -> ljos_aot::Generated {
+    let module = lower(file, engine);
     ljos_aot::generate_without(
         file,
         &module,
         ljos_ir::aot::content_key(file),
-        &OracleTypes(&oracle.into()),
+        &OracleTypes(oracle),
         rt,
         left_out,
     )

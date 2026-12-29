@@ -42,6 +42,20 @@ fn a_script_runs_as_the_rust_the_program_registers() {
 }
 
 #[test]
+fn a_script_with_no_export_runs_as_the_rust_the_program_registers() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+
+    let stepped = engine.read_by_name(root, "stepped");
+
+    let warnings = engine.take_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(stepped.to_number(), 7.0);
+    assert_ran_as_rust(&engine, 1);
+}
+
+#[test]
 fn a_constant_of_a_script_read_alone_runs_as_rust() {
     let engine = Engine::new();
     modules::register(&engine);
@@ -85,6 +99,24 @@ fn enum_keys_read_through_an_import_name_or_a_scope_are_numbers() {
     let warnings = engine.take_warnings();
     assert!(warnings.is_empty(), "{warnings:?}");
     assert_ran_as_rust(&engine, 1);
+}
+
+#[test]
+fn an_object_held_in_a_variable_is_written_to_without_javascript() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+
+    // The compiler's own tier runs this one, so it needs no Rust.
+    engine.emit_by_name(root, "widen", &[]).unwrap();
+    assert_eq!(engine.read_by_name(root, "keptWidth").to_number(), 40.0);
+    assert_ran_as_rust(&engine, 0);
+
+    engine.emit_by_name(root, "heighten", &[]).unwrap();
+    assert_eq!(engine.read_by_name(root, "keptHeight").to_number(), 30.0);
+    assert_ran_as_rust(&engine, 1);
+    let warnings = engine.take_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
 }
 
 #[test]

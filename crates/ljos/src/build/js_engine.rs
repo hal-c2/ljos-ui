@@ -52,7 +52,7 @@ pub(crate) fn rust_for(file: &CompiledFile, oracle: &super::AnyOracle) -> Option
     if file.scripts.is_empty() && !lowered.contains(&false) {
         return None;
     }
-    let generated = ljos_compiler::aot::generate_without(file, oracle, super::RUNTIME, &lowered);
+    let generated = ljos_compiler::aot::generate_alone(file, oracle, super::RUNTIME, &lowered);
     (generated.compiled() > 0 || !generated.scripts.is_empty()).then_some(generated)
 }
 
@@ -155,11 +155,13 @@ fn places_of(name: &str, file: &CompiledFile, rust: Option<&Generated>) -> Vec<S
         places.push(format!("{name}: script \"{named}\""));
     }
     let lowered = ljos_engine::lowered(file);
+    // Tier 1 runs these, but not to the end JavaScript has.
+    let writes = ljos_compiler::aot::value_writes(file);
     let in_rust = |at: usize| {
         rust.is_some_and(|rust| matches!(rust.outcomes.get(at), Some(Outcome::Compiled)))
     };
     for (at, (expr, lowered)) in file.exprs.iter().zip(lowered).enumerate() {
-        if lowered || in_rust(at) {
+        if (lowered && writes[at].is_none()) || in_rust(at) {
             continue;
         }
         let kind = match expr.kind {

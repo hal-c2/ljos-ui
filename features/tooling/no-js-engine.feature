@@ -6,13 +6,15 @@
 @ljos-only @headless
 Feature: A program that does not need the JS engine carries none
   The compiler lowers a typed binding, handler or function to code that
-  runs without a JS engine. What it does not lower, and the modules a file
-  imports (`.ts`, or `.js` with an export), the program's build can write as
-  Rust, compiled into the program. A program all of whose QML runs in one of these ways can be
-  built without the engine, and is then smaller, which matters most on a
-  small device. Such a build never drops what it cannot run: a file with a
-  binding only the JS engine can run is refused when it loads, and the
-  refusal names the file, the line and the reason.
+  runs without a JS engine. What it does not lower, and the scripts a file
+  imports, the program's build can write as Rust, compiled into the program,
+  as long as nothing writes to what a script holds. A write to a member of
+  what may be a value (a record, a `rect`) needs the engine too. A program
+  all of whose QML runs in one of these ways can be built without the
+  engine, and is then smaller, which matters most on a small device. Such a
+  build never drops what it cannot run: a file with a binding only the JS
+  engine can run is refused when it loads, and the refusal names the file,
+  the line and the reason.
 
   `mise run bundle` reads whether anything a program carries needs the
   engine: its own QML as the pack carries it, and the toolkit's files it
@@ -78,6 +80,93 @@ Feature: A program that does not need the JS engine carries none
       And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
       And the command's output mentions "--no-default-features"
 
+    Scenario: A program that writes to an object held in a constant is bundled without the JS engine
+      # The property is declared to hold an object, so the constant is that
+      # object. A `point` there is a copy, whose change goes back.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property Item held: child
+          Item { id: child }
+          Component.onCompleted: { const it = held; it.width = 40 }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
+      And the command's output mentions "--no-default-features"
+
+    Scenario: A program that writes to a member of an object it names is bundled without the JS engine
+      # An id, also from a delegate, a property and a parameter declared to
+      # hold an object, a group, and the argument of a signal.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          property Item held: child
+          property int seen: 0
+          signal picked(Item it)
+          onPicked: it => { it.width = 20 }
+          Repeater { model: 2; delegate: Item { Component.onCompleted: root.seen = 1 } }
+          Rectangle { id: child; focus: true
+            Keys.onPressed: event => { event.accepted = true }
+          }
+          function widen(it: Item) { it.width = 40 }
+          Component.onCompleted: { held.width = 30; child.border.width = 2; widen(child) }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
+      And the command's output mentions "--no-default-features"
+
+    Scenario: A program that writes to a member of a record keeps the JS engine, and is told where
+      # What reads `state` gets a copy, so the write has to go back to it.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property var state: ({ count: 0 })
+          Component.onCompleted: state.count = 3
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:4:"
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program that writes to a member of a rect keeps the JS engine, and is told where
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property rect area
+          Component.onCompleted: area.width = 3
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:4:"
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program that writes to a member of a parameter with no type keeps the JS engine
+      # It may be given a record. With `it: Item` it is an object.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          function widen(it) { it.width = 40 }
+          Component.onCompleted: widen(root)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:4:"
+      And the command's output does not mention "--no-default-features"
+
     Scenario: A program that asks Qt for a key it does not have keeps the JS engine
       # A script reads it as undefined. The compiler lowers the read, but no
       # number stands for the key, so only the engine gets past it.
@@ -93,24 +182,66 @@ Feature: A program that does not need the JS engine carries none
       And the command's output mentions "needs the JS engine: Main.qml:3:"
       And the command's output does not mention "--no-default-features"
 
-    Scenario: A program whose script is no module keeps the JS engine
-      # Without an export the file is a script as Qt has them, whose every
-      # name whoever imports it may write.
+    Scenario: A program whose script has no export is bundled without the JS engine
+      # A script as Qt has them, whose variables whoever imports it may
+      # write. Nothing here writes `factor`.
       Given the file "logic.js":
         """js
-        function twice(x) { return x * 2 }
+        var factor = 2
+        function times(x) { return x * factor }
         """
       And the file "Main.qml":
         """qml
         import QtQuick
         import "logic.js" as Logic
         Item {
-          width: Logic.twice(5)
+          width: Logic.times(5)
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
+      And the command's output mentions "--no-default-features"
+
+    Scenario: A program that writes a variable of its script keeps the JS engine, and is told where
+      Given the file "logic.js":
+        """js
+        var factor = 2
+        function times(x) { return x * factor }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.js" as Logic
+        Item {
+          width: Logic.times(5)
+          Component.onCompleted: Logic.factor = 3
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "needs the JS engine: Main.qml:5:"
+      And the command's output does not mention "--no-default-features"
+
+    Scenario: A program whose script changes a record it holds keeps the JS engine
+      # The Rust would change a copy, and the next read would miss it.
+      Given the file "logic.js":
+        """js
+        export const state = { calls: 0 }
+        export function next() { state.calls += 1; return state.calls }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import "logic.js" as Logic
+        Item {
+          width: Logic.next()
         }
         """
       When the author runs "mise-tasks/bundle . --dry"
       Then the command exits with status 0
       And the command's output mentions "needs the JS engine: Main.qml: script \"logic.js\""
+      And the command's output does not mention "--no-default-features"
 
     Scenario: A program that takes signed updates keeps the JS engine for a script
       # An update brings no Rust: one with this very script would be refused.
