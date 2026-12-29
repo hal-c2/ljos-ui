@@ -14,7 +14,9 @@ use ljos_compiler::tier::Tier;
 use super::cargo::{self, Rust, Settings};
 use super::plan::{self, quote};
 use super::toolkit::Tree;
-use super::{Bundle, beside, files_key, machine, make_parent, report, run_directory, size_of};
+use super::{
+    Bundle, beside, files_key, machine, make_parent, report, run_directory, size_of, take_turn,
+};
 use crate::stdout::outln;
 
 /// What a program of this tier is without, said where one is made.
@@ -202,6 +204,7 @@ impl<'a> Program<'a> {
         variables.push(("LJOS_APP_FILES", files_key(self.app)?.into()));
         let run = run_directory(self.work)?;
         let build_dir = rust.build_dir()?;
+        let _turn = tree.cached.then(|| take_turn(&build_dir)).transpose()?;
         let built = rust.build(&self.words(), &variables, &build_dir, run.path())?;
         make_parent(self.out)?;
 

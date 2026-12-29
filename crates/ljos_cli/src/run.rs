@@ -1230,11 +1230,15 @@ mod tests {
         }
         // The desktop's tiers take every option, as with no tier.
         asked(&["Main.ljos", "--tier", "app", "--watch"]).unwrap();
+        // The one option whose value is looked up as the line is read.
+        let media = tempfile::tempdir().unwrap();
+        std::fs::write(media.path().join("qmldir"), "module App.Media\n").unwrap();
+        let alias = format!("--alias=App.Media={}", media.path().display());
         for option in [
             "--watch",
             "--example=minimal",
             "--types=types.txt",
-            "--alias=App.Media=mocks",
+            alias.as_str(),
             "--theme=theme.json",
             "--open=app://page",
             "--allow-read",

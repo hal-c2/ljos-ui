@@ -276,30 +276,35 @@ fn a_program_is_built_again_when_a_file_it_was_told_to_keep_changes() {
 }
 
 /// A tree cargo keeps is shared by everything that names its revision:
-/// nothing is built in it, and its lock file is not written.
+/// nothing is built in it, and its lock file is not written. What is
+/// compiled of it is kept once for every tier: cargo tells units of
+/// another target, profile or feature apart itself.
 #[test]
 fn a_toolkit_cargo_keeps_is_not_built_in() {
-    let bench = Bench::new();
-    bench.write("toolkit/.cargo-ok", "");
-    let toolkit = bench.at("toolkit");
-    let own = toolkit.join("target");
-    passed(&bench.bundle(&[], &[("METADATA_SAYS", own.to_str().unwrap())]));
-    let notes = bench.notes();
-    assert!(
-        notes.contains(&format!(
-            "cargo build --manifest-path {} --locked ",
-            toolkit.join("Cargo.toml").display()
-        )),
-        "{notes}"
-    );
-    for line in [
-        format!("in {}", bench.at("app").display()),
-        format!(
-            "CARGO_BUILD_BUILD_DIR={}",
-            bench.cache().join("ljos/bundle/toolkit").display()
-        ),
-    ] {
-        assert!(notes.lines().any(|noted| noted == line), "{line}\n{notes}");
+    let plain: &[&str] = &[];
+    for words in [plain, &["--tier", "panel"]] {
+        let bench = Bench::new();
+        bench.write("toolkit/.cargo-ok", "");
+        let toolkit = bench.at("toolkit");
+        let own = toolkit.join("target");
+        passed(&bench.bundle(words, &[("METADATA_SAYS", own.to_str().unwrap())]));
+        let notes = bench.notes();
+        assert!(
+            notes.contains(&format!(
+                "cargo build --manifest-path {} --locked ",
+                toolkit.join("Cargo.toml").display()
+            )),
+            "{notes}"
+        );
+        let kept = bench.cache().join("ljos/bundle/toolkit");
+        for line in [
+            format!("in {}", bench.at("app").display()),
+            format!("CARGO_BUILD_BUILD_DIR={}", kept.display()),
+        ] {
+            assert!(notes.lines().any(|noted| noted == line), "{line}\n{notes}");
+        }
+        // The mark a build leaves that had its turn there.
+        assert!(kept.join(".ljos-bundle").is_file(), "{words:?}");
     }
 }
 
