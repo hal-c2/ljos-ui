@@ -689,6 +689,11 @@ fn program_log_says(w: &mut LjosWorld, text: String) -> StepResult {
     w.author().0.program()?.log_says(&unquoted(&text))
 }
 
+#[then(regex = r#"^the log does not say "(.*)"$"#)]
+fn program_log_does_not_say(w: &mut LjosWorld, text: String) -> StepResult {
+    w.author().0.program()?.log_does_not_say(&unquoted(&text))
+}
+
 #[then(regex = r#"^the program's loaded modules are ((?:"[^"]+"(?:, | and )?)+)$"#)]
 fn program_loaded_modules(w: &mut LjosWorld, list: String) -> StepResult {
     let uris: Vec<String> = list

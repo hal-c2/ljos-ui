@@ -128,6 +128,56 @@ Feature: A program shares one runtime and loads a module when a file imports it
       And the log says "played to the end"
       And the program's loaded modules are "QtMultimedia"
 
+    # The AudioOutput is an object of the media library. A second copy of
+    # that library's code in WebRTC's would not know it for one, and would
+    # say so.
+    Scenario: A call's library plays on an output of the media library, which it has loaded first
+      Given a program built with "--dylib"
+      And the file "Peer.qml":
+        """qml
+        import QtQuick
+        import Ljos.WebRtc
+        PeerConnection {
+            property var other
+            property int offer: -1
+            property int answer: -1
+            onIceCandidate: candidate => other.addIceCandidate(candidate)
+            onResolved: (request, value) => {
+                if (request !== offer && request !== answer) return
+                setLocalDescription(value)
+                other.setRemoteDescription(value)
+                if (request === offer) other.answer = other.createAnswer({})
+            }
+        }
+        """
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtMultimedia
+        import Ljos.WebRtc
+        Item {
+            id: root
+            property RtpReceiver heard: null
+            MediaTrack { id: voice; tone: 1000 }
+            AudioOutput { id: speaker }
+            Peer { id: alice; other: bob }
+            Peer { id: bob; other: alice; onTrack: (receiver, track) => { track.audioOutput = speaker; root.heard = receiver } }
+            Timer {
+                interval: 50; repeat: true; running: true
+                onTriggered: {
+                    if (root.heard === null || root.heard.audioLevel < 0.2) return
+                    console.log("bob hears the tone")
+                    stop(); alice.close(); bob.close()
+                }
+            }
+            Component.onCompleted: { alice.addTrack(voice, ["call"]); alice.offer = alice.createOffer({}) }
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "bob hears the tone"
+      And the log does not say "audioOutput"
+      And the program's loaded modules are "QtMultimedia" and "Ljos.WebRtc"
+
     # What a picture is shows in its bytes, so a file that imports nothing
     # of PDF can still come to need it.
     Scenario: A picture that is a PDF document loads the library that reads it
