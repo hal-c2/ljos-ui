@@ -106,7 +106,7 @@ It says which modules and dependencies the program reaches, and which place need
 - `--target <TRIPLE>`: Build for another machine, such as `aarch64-unknown-linux-gnu`. Needs Rust's standard library for it, a linker (the one cargo's settings name for it, or `zig` on `PATH`) and, on Linux, a sysroot with fontconfig (`PKG_CONFIG_SYSROOT_DIR`). Without it the program is for the machine cargo builds for: `CARGO_BUILD_TARGET`, or `build.target` in its settings, or this one.
 - `--tier <TIER>`: What the program is built on, in place of `tier` under `[package.metadata.ljos]` in the directory's `Cargo.toml`: `app` (the default) or `panel`. See [A screen with no window system](#a-screen-with-no-window-system).
 - `--dylib`: Lay out a program and the shared runtime it loads, so that several programs share one toolkit. Linux only.
-- `--profile <NAME>`: Cargo's profile (default: `small`, for size; `release` builds quicker and larger).
+- `--profile <NAME>`: Cargo's profile (default: `small`, for size). `trial` builds a program to try: it has the same parts and is about a third larger, and after a change to the application it builds in seconds, where `small` optimises the whole program again, which takes minutes. Each of the two compiles the toolkit once for itself.
 - `--update-for <PROGRAM>`: Make an update of the directory's QML for an installed program instead of a program. Exits with `2` when the program would refuse it. See [Production bundles](./hot-reload.md#production-bundles).
 - `--toolkit <DIR|REVISION>`: Build with another Ljós: a checkout, or a revision of the repository.
 

@@ -184,6 +184,8 @@ ljos bundle
 ./target/bundle/counter
 ```
 
+That program is made as small as it can be, which takes minutes each time. While you are still trying things out, `ljos bundle --profile trial` builds a larger one in seconds, once it has compiled the toolkit for it.
+
 ## See also
 
 - [Command-line reference](./cli.md)

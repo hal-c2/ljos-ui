@@ -452,6 +452,13 @@ inherits = "dist"
 opt-level = "s"
 strip = true
 
+# The same program to try on the way there: without LTO a change to the
+# application compiles and links its own crate alone, in seconds, and the
+# program is a third larger (docs/BENCHMARKS.md, "What a program weighs").
+[profile.trial]
+inherits = "small"
+lto = "off"
+
 # The runtime of a set as a shared library (mise run bundle --dylib, note 15
 # §4.1): release, without LTO. rustc cannot run LTO across a dylib
 # boundary, and a program that links `ljos_dylib` takes `ljos` from it, so

@@ -28,6 +28,16 @@ Feature: ljos bundle
       And the command's output mentions "--profile small"
       And the command's output mentions "LJOS_APP_ROOT=Main"
 
+    Scenario: A program to try is built without optimising the whole of it again
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        Item {}
+        """
+      When the author runs "ljos bundle . --profile trial --dry"
+      Then the command exits with status 0
+      And the command's output mentions "--profile trial"
+
     Scenario: The program goes where a build that carries every file does not look
       Given the file "Main.ljos":
         """ljos

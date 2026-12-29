@@ -375,6 +375,24 @@ mise run bench:size --cli --check                # the ljos command against its 
 mise run bench:size --cli --update               # write the command's new budget (say why in the commit)
 ```
 
+**Building it again, 2026-12-29** (#2282). `bench/hello` with one line of its `Main.ljos` changed
+before each build, the toolkit already compiled, so cargo compiles one crate. The `small` profile
+with its LTO set through `CARGO_PROFILE_SMALL_LTO`, at `031502cf59`, ten jobs of 32 cores, x86-64 Linux, on a
+machine busy with other builds (load average 22 to 86), three rounds, the three settings in turn
+in each:
+
+| LTO | Wall time | CPU time (user) | Stripped |
+|---|---|---|---:|
+| `fat`, the `small` profile | 217, 247, 247 s | 211, 240, 240 s | 23,837,744 B |
+| `thin` | 42, 54, 43 s | 213, 235, 215 s | 27,564,840 B (+15.6 %) |
+| `off`, the `trial` profile | 8, 12, 10 s | 8, 10, 8 s | 32,049,392 B (+34.4 %) |
+
+One later rebuild with `trial`, on the same machine at a load average of 51, took 27 s, 22 s of it
+in cargo; what made it slower than the three above was not looked into.
+
+Thin LTO does as much work as fat, on more cores. So the program that ships keeps `fat`, and
+`--profile trial` builds the one to try.
+
 **What is measured.** `bundle --report` builds the program with the profile's symbols kept
 (`CARGO_PROFILE_<PROFILE>_STRIP=false`), then `scripts/size_report.py` strips it with
 `strip --strip-all` into the program that ships, and reads the unstripped one with `nm`:
