@@ -23,7 +23,7 @@ Cited facts name their source.
 |---|---|
 | What a program is | A small executable, the shared runtime `libljos_dylib<hash>.so`, the Rust standard library `libstd<hash>.so`, and, under `lib/ljos/`, one library per module and a manifest. A static build (`bundle` without `--dylib`) is still one file. |
 | What the runtime holds | The `ljos` facade with a minimal program's features (`shell`): the engine, QuickJS, Quick, Controls with the Basic style, text, accessibility, the shell with egui, wgpu and the window system. Measured as one `dylib`: 96.32 MB stripped, 35.6 MB under gzip -9, with 38,576 exported symbols (§1.3). |
-| What a module is | A crate that registers a QML module, or a subsystem behind one, built as a Rust `dylib` against the runtime. The first are Lottie, the compiler, the small import modules and PDF. Then come media and the web engine, and then Quick3D with physics and the inspector. |
+| What a module is | A crate that registers a QML module, or a subsystem behind one, built as a Rust `dylib` against the runtime. The first are Lottie, the compiler, the small import modules, PDF and media. Then comes the web engine, and then Quick3D with physics and the inspector. |
 | The seam inside a set | A Rust `dylib`, built by one toolchain in one build as one versioned set. A `#[repr(C)]` header in each module carries the set's id. The loader reads the header before it calls any Rust function. |
 | The seam for third parties | Not in the first steps. When it comes, it is a narrow hand-written `extern "C"` table, versioned by a number, that describes types as the derive already does. It is not `abi_stable`, which last released in 2023-10, and not `stabby`, whose format is still changing major versions. Untrusted code is a wasm component or IR, never native. |
 | When a module loads | The first time a compiled file imports one of its URIs: in `Engine::check_imports`, and in the compiler's type oracle when the compiler runs on the device. A program built from a directory knows its static imports, so it can load them while the window opens. |
@@ -302,6 +302,21 @@ process, warm unless noted:
     memory, against 10.83 MiB with PDF in its runtime. One that imports
     `QtQuick.Pdf` maps 2.8 MiB of the library, 0.5 MiB of it private, and
     has as much private memory as before (11.99 MiB against 11.96 MiB).
+  - **Media** (D6, against main at `efc0c738bc`) was in the runtime of a set
+    that asked for it as well: 107.01 MB, against 94.47 MB in a set without
+    it. Its library is 11.46 MB (4.48 MB compressed). The runtime beside it
+    is 95.73 MB: the codecs turn on every format of the `image` crate, and
+    the runtime links that crate for both. So a set with one program that
+    plays something is 0.18 MB larger, every other program of it maps
+    11.3 MB less, and a set without media is 12.5 MB smaller. Only the
+    library needs `libasound`. It loads in 1.6 ms (1.2–2.0, the median of
+    seven). A program that imports none of it has 10.34 MiB of private
+    memory, against 10.64 MiB with media in its runtime. One that shows a
+    video maps 4.7 MiB of the library, 0.25 MiB of it private, and has as
+    much private memory as before (13.77 MiB against 13.76 MiB). The first
+    picture of a video comes 50 ms after the start (44–65, the median of
+    fifteen), against 55 ms (43–69) with media in the runtime and 44 ms
+    (39–58) in a static program. The three ranges overlap.
 
 ### 1.7 What the numbers say
 
@@ -519,10 +534,10 @@ build inside the program's set.
 
 | Part | Today | As a module |
 |---|---|---|
-| Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change (built: D2, D5). |
+| Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning, media | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change (built: D2, D5, D6). Media has no per-frame hook in the shell: its `register` gives the engine the painter of a `VideoOutput`. |
 | The compiler (`user-qml`) | `#[cfg(feature = "user-qml")]` in `ljos_shell` (`user.rs`, `roots.rs`, `lib.rs`). `ljos_dev::UserQml` and `UserSession`. `EngineOracle::from_engine` feeds the compiler the engine's types. | The configuration (`UserQml::dir`) moves into the runtime. The behaviour goes behind a hook the module registers, a `UserLayer` trait object the shell calls. The shell starts watching the directory, and loads the module when the directory first has a file. |
 | Quick3D | `ljos_shell`'s `quick3d` feature (`scene3d.rs`, `gl_scene3d.rs`). `ljos_egui`'s `quick3d` feature. | The scene types register as today. The painter becomes a registered scene painter the shell asks for. |
-| Media, web engine | `ljos_shell` features `media`, `webengine` | The same pattern: types register, and the shell's per-frame hooks become registered ones. |
+| Web engine | `ljos_shell` feature `webengine` | The same pattern: types register, and the shell's per-frame hooks become registered ones. |
 | A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). In a set, the manifest names the modules. The hint stays for a static program, which has no manifest, to name the feature it was built without. |
 
 ## 4. Finding, loading, reporting
@@ -767,7 +782,7 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 | D3 | **The inspector tool and Observer tab.** `modules` in the inspector's tools, with mapped size. A tab in `ljos observe`. As built: the tool is `app_modules`, the tab is Modules before Audit, and the scenario's program is built with `--dylib --inspector` (§4.5). | What is loaded is visible to agents and people | D2 |
 | D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. As built: `ljos_engine::user` holds `UserQml`, the `UserLayer`/`UserRun` trait objects and the `UserLayers` registry. A program with `user-qml-module` links only those, a directory watch (`notify`) and `ljos_quick::reload_state`. `ljos_dev::install_layer` registers the layer: a static program calls it at setup (`user-qml`), and the crate `ljos_compiler_module` calls it from `export_module!(provides, register)`. The manifest's `"provides": ["compiler"]` and `Engine::load_capability` find the module. The shell's watch sees the first file, or a run-time compile (`Qt.createQmlObject`), or a file the application loads from its user's `loads_from` directory, and loads it. `EngineOracle` moved to its own crate, `ljos_oracle`, so the module links it without the facade's features. `bundle --dylib --with user-qml` builds the module, and packed-app takes `--user-dir`. Measured (§1.6): the module is 14.91 MB (5.71 MB gzipped), unmapped until the first file, loaded in about 1 ms; the runtime grows 0.40 MB and a static program 19 kB. | Programs users may change stop mapping the parser until they do | D2 |
 | D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. As built: a crate `ljos_<name>_module` for each part. PDF also `provides` the capability `pdf`, which an `Image` asks for when its bytes are a document (§4.1). `modules.json` also has `types`, for a library that adds a type to a module the runtime has (`Ljos.Models`): it loads when the first object of that type is made (§4.1, §4.2). The hint stays for static programs, which have no manifest. Measured (§1.6): a program with all of them is 1.16 MB against 4.26 MB, and a library loads in 0.1–0.3 ms. | Each program maps only what it imports | D2 |
-| D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them | D2 |
+| D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them. Media is built, as the crate `ljos_media_module`; the web engine is step D6b of note 17. Measured (§1.6): the runtime is 12.5 MB smaller without media, whose library is 11.46 MB and loads in 1.6 ms | D2 |
 | D7 | **Quick3D and physics.** The scene painter is registered. wgpu stays in the runtime. | 3D out of every program without it | D2, D6's pattern |
 | D8 | **The `ljos` CLI on the layout.** `ljos run` is an executable plus the runtime and every module. Tests, `features:ljos` and the tools build the set once (BUILD-SIZE's part). | One build of the toolkit for all tools. Less disk. | D1–D2 |
 | D9 | **macOS and Windows.** Bundle layouts, `@rpath`, `LoadLibraryExW` with fixed search flags, signing the set, the PE export limit. Checked by `cargo check --target`, then run on the Mac. | The layout on both desktops | D2 |

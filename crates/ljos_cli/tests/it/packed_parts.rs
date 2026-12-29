@@ -61,8 +61,6 @@ fn a_part_brings_no_js_engine_into_a_program_without_it() {
 fn a_library_brings_no_js_engine_into_a_set_without_it() {
     let brings: Vec<_> = PARTS
         .into_iter()
-        // Built into the runtime, not a library.
-        .filter(|part| *part != "media")
         .filter(|part| {
             let library = format!("ljos_{part}_module");
             links(JS_ENGINE, &["dylib", part], &[library])

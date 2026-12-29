@@ -111,11 +111,11 @@ pub struct Bundle {
     #[arg(long)]
     inspector: bool,
     /// What else to build in, comma-separated: optional parts (collation,
-    /// woff, monospace, media, user-qml), wgpu to draw with it where GL
-    /// cannot be had (Linux; about 2 MB), the dependencies a value computed
-    /// while the program runs may need (network, regex, markdown, worker,
-    /// svg, jpeg, webp, gif, tiff) and opt-in modules the QML does not
-    /// reach (folderlistmodel, localstorage, xml, jsonmodel, lottie, pdf,
+    /// woff, monospace, user-qml), wgpu to draw with it where GL cannot be
+    /// had (Linux; about 2 MB), the dependencies a value computed while the
+    /// program runs may need (network, regex, markdown, worker, svg, jpeg,
+    /// webp, gif, tiff) and opt-in modules the QML does not reach
+    /// (folderlistmodel, localstorage, xml, jsonmodel, lottie, media, pdf,
     /// timeline, positioning; pdf too for an Image of a PDF document).
     #[arg(long, value_delimiter = ',', value_name = "PARTS")]
     with: Vec<String>,

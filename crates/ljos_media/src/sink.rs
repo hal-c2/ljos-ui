@@ -406,6 +406,12 @@ impl Audio {
         FakeSpeaker { mixer, format }
     }
 
+    /// Whether nothing has asked for the device yet.
+    #[cfg(test)]
+    pub(crate) fn is_untried(&self) -> bool {
+        matches!(*self.device.borrow(), Device::Untried)
+    }
+
     /// Whether the host sent all sound nowhere ([`crate::use_null_audio`]).
     pub(crate) fn is_forced_null(&self) -> bool {
         self.null.get()

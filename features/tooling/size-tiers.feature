@@ -466,7 +466,7 @@ Feature: One app, built for a microcontroller, a window or everything
       And the command's output mentions "accessibility"
 
   # The small modules (the XML list model, local storage and the rest) load
-  # so today, and Lottie: features/tooling/runtime-modules.feature.
+  # so today, Lottie, PDF and media: features/tooling/runtime-modules.feature.
   @backlog
   Rule: A full program loads each heavy part when a file imports it
 
@@ -482,6 +482,5 @@ Feature: One app, built for a microcontroller, a window or everything
       Then the program's loaded modules are "<import>"
 
       Examples:
-        | import       |
-        | QtMultimedia |
-        | QtQuick3D    |
+        | import    |
+        | QtQuick3D |

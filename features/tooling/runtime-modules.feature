@@ -100,6 +100,33 @@ Feature: A program shares one runtime and loads a module when a file imports it
         | QtQml.XmlListModel   |
         | QtQuick.LocalStorage |
         | QtQuick.Pdf          |
+        | QtMultimedia         |
+
+    Scenario: A video plays through the library that decodes it
+      Given a program built with "--dylib"
+      And the media file "clip.mp4"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtMultimedia
+        Item {
+            MediaPlayer {
+                source: "clip.mp4"
+                videoOutput: output
+                Component.onCompleted: play()
+                onMediaStatusChanged: if (mediaStatus === MediaPlayer.EndOfMedia) console.log("played to the end")
+            }
+            VideoOutput {
+                id: output
+                width: 64; height: 48
+                onSourceRectChanged: if (sourceRect.width > 0) console.log("a picture " + sourceRect.width + " by " + sourceRect.height)
+            }
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "a picture 64 by 48"
+      And the log says "played to the end"
+      And the program's loaded modules are "QtMultimedia"
 
     # What a picture is shows in its bytes, so a file that imports nothing
     # of PDF can still come to need it.
@@ -253,6 +280,25 @@ Feature: A program shares one runtime and loads a module when a file imports it
       When the program loads "Main.qml"
       Then the log says "module \"pdf\" is not installed: its library lib/ljos/libljos_pdf.so is missing"
       And the log says "pages.pdf: Unsupported image format"
+
+    # The library is asked for between two pictures then, and not while one
+    # is read.
+    Scenario: A document read beside the program whose library is missing says it too, and the next picture is shown
+      Given a program built with "--dylib"
+      And the file "lib/ljos/libljos_pdf.so" is removed
+      And a PDF file "pages.pdf" of pages "300 by 200" painted "#ff0000"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+            Image { source: "pages.pdf"; asynchronous: true; onStatusChanged: if (status === Image.Error) after.source = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>" }
+            Image { id: after; asynchronous: true; onStatusChanged: if (status === Image.Ready) console.log("the next picture is shown") }
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "module \"pdf\" is not installed: its library lib/ljos/libljos_pdf.so is missing"
+      And the log says "pages.pdf: Unsupported image format"
+      And the log says "the next picture is shown"
 
     Scenario: A script that reads a type whose library is missing says which library that is
       Given a program built with "--dylib"

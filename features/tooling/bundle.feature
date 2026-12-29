@@ -156,9 +156,9 @@ Feature: A directory of QML built into a small program of its own
       And the command's output mentions "/app: bin/app, lib/libljos_dylib<hash>.so and lib/libstd<hash>.so"
 
     Scenario: A part asked for is built into the shared runtime
-      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with media"
+      When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with collation"
       Then the command exits with status 0
-      And the command's output mentions "--features media,dylib"
+      And the command's output mentions "--features collation,dylib"
 
     Scenario Outline: A module asked for is a library of the set, which the runtime loads when a file imports it
       When the author runs "mise-tasks/bundle . --dry --dylib --target aarch64-unknown-linux-gnu --with <module> --out app"
@@ -171,6 +171,7 @@ Feature: A directory of QML built into a small program of its own
       Examples:
         | module |
         | lottie |
+        | media  |
         | xml    |
 
     Scenario: A profile named is the one a set is built with
