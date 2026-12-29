@@ -100,19 +100,24 @@ fn first_of(paths: impl Iterator<Item = PathBuf>) -> Result<Screen, Vec<(PathBuf
     Err(refused)
 }
 
-/// The devices in `dir` named `name` and a number, by the number.
+/// The devices in `dir`, as [`listed`]; none of one that cannot be read.
 pub(crate) fn devices(dir: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
-    let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|entry| {
-            let number = entry.file_name().to_str()?.strip_prefix(name)?.parse();
-            Some((number.ok()?, entry.path()))
-        })
-        .collect();
+    listed(dir, name).unwrap_or_default().into_iter()
+}
+
+/// The entries of `dir` named `name` and a number, by the number.
+pub(crate) fn listed(dir: &Path, name: &str) -> io::Result<Vec<PathBuf>> {
+    let mut found: Vec<(u32, PathBuf)> = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let file = entry.file_name();
+        let number = file.to_str().and_then(|file| file.strip_prefix(name));
+        if let Some(number) = number.and_then(|number| number.parse().ok()) {
+            found.push((number, entry.path()));
+        }
+    }
     found.sort();
-    found.into_iter().map(|(_, path)| path)
+    Ok(found.into_iter().map(|(_, path)| path).collect())
 }
 
 #[cfg(test)]

@@ -167,13 +167,16 @@ struct Range {
 }
 
 impl Range {
-    /// `value` in pixels of a side of `size`.
+    /// `value` in pixels of a side of `size`, to the nearest: the least is
+    /// the first pixel and the greatest the last, also of a panel that has
+    /// fewer places than the side has pixels.
     fn scale(self, value: i32, size: u16) -> u16 {
         let (min, max) = (i64::from(self.min), i64::from(self.max));
         let last = i64::from(size.saturating_sub(1));
-        let steps = (max - min + 1).max(1);
-        let at = (i64::from(value) - min) * i64::from(size) / steps;
-        at.clamp(0, last) as u16
+        // At least one, for a panel that gives no range.
+        let steps = (max - min).max(1);
+        let along = (i64::from(value) - min).clamp(0, steps);
+        ((along * last + steps / 2) / steps) as u16
     }
 }
 
@@ -489,11 +492,11 @@ impl Decoder {
         match (value, held) {
             (1, None) if self.buttons.has(code) => {
                 self.held.push(code);
-                out(Input::Button(ButtonEvent::Press(number(code))));
+                out(Input::Button(ButtonEvent::Press(code)));
             }
             (0, Some(at)) => {
                 self.held.remove(at);
-                out(Input::Button(ButtonEvent::Release(number(code))));
+                out(Input::Button(ButtonEvent::Release(code)));
             }
             // Held long enough to repeat, or pressed before the program
             // was there.
@@ -522,7 +525,7 @@ impl Decoder {
         self.held.retain(|&code| {
             let down = state.down.has(code);
             if !down {
-                out(Input::Button(ButtonEvent::Release(number(code))));
+                out(Input::Button(ButtonEvent::Release(code)));
             }
             down
         });
@@ -533,11 +536,6 @@ impl Decoder {
             touch.settle(state, out);
         }
     }
-}
-
-/// The number a program has for the key `code`.
-fn number(code: u16) -> u8 {
-    code.to_le_bytes()[0]
 }
 
 impl Finger {
@@ -669,8 +667,8 @@ pub mod tests {
                 sy::ABS_MT_POSITION_X,
                 sy::ABS_MT_POSITION_Y,
             ]),
-            x: Range { min: 0, max: 999 },
-            y: Range { min: 0, max: 999 },
+            x: Range { min: 0, max: 990 },
+            y: Range { min: 0, max: 990 },
             slots: Range { min: 0, max: 4 },
             ..Abilities::default()
         }
@@ -757,11 +755,23 @@ pub mod tests {
         assert_eq!(range.scale(9999, 480), 479);
         assert_eq!(range.scale(i32::MIN, 480), 0);
         assert_eq!(Range::default().scale(5, 480), 479);
+        assert_eq!(Range::default().scale(0, 480), 0);
+        assert_eq!(range.scale(3999, 0), 0);
+    }
+
+    #[test]
+    fn a_panel_of_few_places_reaches_both_edges() {
+        let range = Range { min: 0, max: 99 };
+        let at = [0, 1, 50, 98, 99].map(|value| range.scale(value, 480));
+        assert_eq!(at, [0, 5, 242, 474, 479]);
+        // One place for each pixel is that pixel.
+        let same = Range { min: 0, max: 479 };
+        assert!((0..480).all(|value| i32::from(same.scale(value, 480)) == value));
     }
 
     #[test]
     fn the_first_finger_is_followed_until_it_lifts() {
-        let mut decoder = Decoder::of(&touchscreen(), (100, 200)).unwrap();
+        let mut decoder = Decoder::of(&touchscreen(), (100, 199)).unwrap();
         let told = feed(&mut decoder, &[contact(7), x(500), y(500), REPORT]);
         assert_eq!(told, [touch(Phase::Down, 50, 100)]);
         // A second finger is not told of, nor when the first is gone.
@@ -936,6 +946,21 @@ pub mod tests {
                 button(ButtonEvent::Release(60))
             ]
         );
+    }
+
+    /// A key past the first 256 keeps its whole code: cut to a byte, a game
+    /// pad's south button would be the letter B.
+    #[test]
+    fn two_keys_256_apart_are_two_buttons() {
+        let (letter, south) = (0x30, 0x130);
+        let mut decoder = Decoder::of(&keys(&[letter, south]), (100, 100)).unwrap();
+        let mut told = |code, value| feed(&mut decoder, &[(sy::EV_KEY, code, value), REPORT]);
+        let press = |code| [Input::Button(ButtonEvent::Press(code))];
+        let release = |code| [Input::Button(ButtonEvent::Release(code))];
+        assert_eq!(told(letter, 1), press(letter));
+        assert_eq!(told(south, 1), press(south));
+        assert_eq!(told(letter, 0), release(letter));
+        assert_eq!(told(south, 0), release(south));
     }
 
     #[test]

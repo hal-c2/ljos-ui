@@ -14,7 +14,7 @@ use rustix::ioctl::{IntegerSetter, ioctl};
 use crate::drm;
 use crate::map::{Canvas, Layout};
 use crate::pixels::{Field, Format};
-use crate::screen::{DRI, DeviceError, Notify, Screen, devices};
+use crate::screen::{DRI, DeviceError, Notify, Screen, listed};
 use crate::sys::{self, fb};
 
 /// The screen of the framebuffer at `path`.
@@ -37,7 +37,7 @@ pub fn open(path: &Path) -> Result<Screen, DeviceError> {
     }
     let number = file.metadata().map_err(DeviceError::Open)?.rdev();
     let card = card_of(Path::new("/sys"), (major(number), minor(number)));
-    free(card.as_deref(), drm::is_held)?;
+    free(card, drm::is_held)?;
     lock(&file)?;
     let (layout, len) = layout(&fix, &var, rustix::param::page_size())?;
     let canvas = Canvas::map(&file, 0, len, layout).map_err(|source| DeviceError::Refused {
@@ -56,23 +56,37 @@ pub fn open(path: &Path) -> Result<Screen, DeviceError> {
 
 /// The DRM device whose driver made the framebuffer of the device numbers
 /// `number`, as `sys` (`/sys`) says; none of one that no DRM driver made.
-fn card_of(sys: &Path, number: (u32, u32)) -> Option<PathBuf> {
+/// None either where nothing is at `sys`: a system that small starts no
+/// desktop beside its one program.
+///
+/// # Errors
+/// What is there cannot be read, so it may be a DRM device's.
+fn card_of(sys: &Path, number: (u32, u32)) -> io::Result<Option<PathBuf>> {
     let made = format!("dev/char/{}:{}/device/drm", number.0, number.1);
-    let card = devices(&sys.join(made), "card").next()?;
-    Some(Path::new(DRI).join(card.file_name()?))
+    let cards = match listed(&sys.join(made), "card") {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        cards => cards?,
+    };
+    let name = cards.first().and_then(|card| card.file_name());
+    Ok(name.map(|name| Path::new(DRI).join(name)))
 }
 
 /// A framebuffer opens for every program, also while a desktop shows on its
 /// display and nothing written to it is seen. The DRM device behind it says
 /// whether one does.
+///
+/// It is asked once, and not kept: a program that kept it would be in the
+/// way of a desktop on another virtual terminal, which could not take its
+/// display back, for a picture that needs no device but the framebuffer.
 fn free(
-    card: Option<&Path>,
+    card: io::Result<Option<PathBuf>>,
     is_held: impl Fn(&Path) -> io::Result<bool>,
 ) -> Result<(), DeviceError> {
-    match card.map(is_held) {
-        None | Some(Ok(false)) => Ok(()),
-        Some(Ok(true)) => Err(DeviceError::Taken),
-        Some(Err(source)) => Err(DeviceError::Refused {
+    let held = card.and_then(|card| card.map_or(Ok(false), |card| is_held(&card)));
+    match held {
+        Ok(false) => Ok(()),
+        Ok(true) => Err(DeviceError::Taken),
+        Err(source) => Err(DeviceError::Refused {
             what: "whether another program has the display",
             source,
         }),
@@ -153,7 +167,7 @@ impl Notify for Read {
 mod tests {
     use std::fs::File;
     use std::io;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
     use super::{card_of, free, layout, lock};
     use crate::map::Layout;
@@ -252,21 +266,34 @@ mod tests {
             std::fs::create_dir_all(device.join(name)).unwrap();
         }
         std::fs::create_dir_all(sys.path().join("dev/char/29:1/device")).unwrap();
-        let card = card_of(sys.path(), (29, 0));
+        let card = card_of(sys.path(), (29, 0)).unwrap();
         assert_eq!(card.as_deref(), Some(Path::new("/dev/dri/card1")));
         // One of another kind of driver, and one the system does not have.
-        assert_eq!(card_of(sys.path(), (29, 1)), None);
-        assert_eq!(card_of(sys.path(), (29, 2)), None);
+        assert_eq!(card_of(sys.path(), (29, 1)).unwrap(), None);
+        assert_eq!(card_of(sys.path(), (29, 2)).unwrap(), None);
+        // One whose driver is there and cannot be read may be a display's.
+        let unread = sys.path().join("dev/char/29:3/device");
+        std::fs::create_dir_all(&unread).unwrap();
+        std::fs::write(unread.join("drm"), "").unwrap();
+        let card = card_of(sys.path(), (29, 3));
+        assert!(card.is_err(), "{card:?}");
+        assert!(matches!(
+            free(card, |_| Ok(false)),
+            Err(DeviceError::Refused { .. })
+        ));
     }
 
     #[test]
     fn a_framebuffer_of_a_display_another_program_has_is_refused() {
-        let card = Some(Path::new("card1"));
-        assert!(matches!(free(card, |_| Ok(true)), Err(DeviceError::Taken)));
-        assert!(free(card, |_| Ok(false)).is_ok());
-        assert!(free(None, |_| Ok(true)).is_ok());
+        let card = || Ok(Some(PathBuf::from("card1")));
+        assert!(matches!(
+            free(card(), |_| Ok(true)),
+            Err(DeviceError::Taken)
+        ));
+        assert!(free(card(), |_| Ok(false)).is_ok());
+        assert!(free(Ok(None), |_| Ok(true)).is_ok());
         // One that will not say is not taken for free.
-        let silent = free(card, |_| Err(io::ErrorKind::PermissionDenied.into()));
+        let silent = free(card(), |_| Err(io::ErrorKind::PermissionDenied.into()));
         assert!(matches!(silent, Err(DeviceError::Refused { .. })));
     }
 

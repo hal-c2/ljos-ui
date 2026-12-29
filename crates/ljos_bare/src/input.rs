@@ -178,7 +178,7 @@ impl Iterator for Changes {
         if self.changed == 0 {
             return None;
         }
-        let n = self.changed.trailing_zeros() as u8;
+        let n = self.changed.trailing_zeros() as u16;
         self.changed &= self.changed - 1;
         Some(if self.held & (1 << n) != 0 {
             ButtonEvent::Press(n)

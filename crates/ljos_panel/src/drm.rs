@@ -55,21 +55,26 @@ pub fn open(path: &Path) -> Result<Screen, DeviceError> {
 /// Whether another program has the displays of the DRM device at `path`.
 ///
 /// # Errors
-/// The device cannot be opened.
+/// The device cannot be opened, or does not say.
 pub fn is_held(path: &Path) -> io::Result<bool> {
     // The kernel gives a device no program holds to the one that opens it,
     // until it is closed: here, at the end of this.
     let card = File::options().read(true).write(true).open(path)?;
     // SAFETY: the call's own structure, which names no memory.
     let answer = unsafe { sys::call(&card, drm::AUTH_MAGIC, &mut drm::Auth::default()) };
-    Ok(refuses_all_but_the_holder(answer.err()))
+    held(answer.err())
 }
 
 /// What a call only the holder may make says of who asks. To the holder it
 /// says that there is no program of the number 0 to let in, which there
-/// never is.
-fn refuses_all_but_the_holder(answer: Option<Errno>) -> bool {
-    answer == Some(Errno::ACCESS)
+/// never is. Any other answer is of something else, and tells nothing of a
+/// holder.
+fn held(answer: Option<Errno>) -> io::Result<bool> {
+    match answer {
+        None | Some(Errno::INVAL) => Ok(false),
+        Some(Errno::ACCESS) => Ok(true),
+        Some(errno) => Err(errno.into()),
+    }
 }
 
 struct Card {
@@ -241,10 +246,24 @@ impl Card {
         if depth.value == 16 {
             formats.reverse();
         }
-        let [first, second] = formats;
-        let buffer = self
-            .buffer(&output, first)
-            .or_else(|_| self.buffer(&output, second))?;
+        let buffer = first_shown(formats, |format| self.show_in(&output, format))?;
+        Ok(Screen {
+            canvas: buffer.canvas,
+            notify: Box::new(Dirty {
+                file: self.file,
+                fb: buffer.id,
+                clips: Vec::new(),
+                width: output.mode.hdisplay,
+                takes: true,
+            }),
+        })
+    }
+
+    /// Puts an empty picture of `format` on `output`. A device may make a
+    /// buffer in a format that this display's own picture cannot have, and
+    /// says so only here.
+    fn show_in(&self, output: &Output, format: Format) -> Result<Buffer, DeviceError> {
+        let buffer = self.buffer(output, format)?;
         let mut connector = [output.connector];
         let mut set = drm::Crtc {
             set_connectors: sys::address(&mut connector),
@@ -256,20 +275,23 @@ impl Card {
             ..Default::default()
         };
         // SAFETY: the list is of one connector, as said.
-        unsafe { sys::call(&self.file, drm::SET_CRTC, &mut set) }.map_err(|errno| match errno {
-            Errno::ACCESS | Errno::PERM | Errno::BUSY => DeviceError::Taken,
-            errno => refused("the picture on the display", errno),
-        })?;
-        Ok(Screen {
-            canvas: buffer.canvas,
-            notify: Box::new(Dirty {
-                file: self.file,
-                fb: buffer.id,
-                clips: Vec::new(),
-                width: output.mode.hdisplay,
-                takes: true,
-            }),
-        })
+        let shown = unsafe { sys::call(&self.file, drm::SET_CRTC, &mut set) };
+        if let Err(errno) = shown {
+            let mut id = buffer.id;
+            let _ = self.ask("the picture back", drm::REMOVE_FB, &mut id);
+            self.give_back(buffer.handle);
+            return Err(match errno {
+                Errno::ACCESS | Errno::PERM | Errno::BUSY => DeviceError::Taken,
+                errno => refused("the picture on the display", errno),
+            });
+        }
+        Ok(buffer)
+    }
+
+    /// Lets go of a buffer's memory, which is large, when another is tried.
+    fn give_back(&self, handle: u32) {
+        let mut gone = drm::DestroyDumb { handle };
+        let _ = self.ask("the memory back", drm::DESTROY_DUMB, &mut gone);
     }
 
     /// A buffer as large as the mode, which the device can show.
@@ -283,13 +305,7 @@ impl Card {
         };
         self.ask("memory for the picture", drm::CREATE_DUMB, &mut made)?;
         self.buffer_in(&made, format, (width, height))
-            .inspect_err(|_| {
-                // Another format is tried, and this one's memory is large.
-                let mut gone = drm::DestroyDumb {
-                    handle: made.handle,
-                };
-                let _ = self.ask("the memory back", drm::DESTROY_DUMB, &mut gone);
-            })
+            .inspect_err(|_| self.give_back(made.handle))
     }
 
     fn buffer_in(
@@ -333,6 +349,7 @@ impl Card {
         self.ask("the picture's format", drm::ADD_FB2, &mut fb)?;
         Ok(Buffer {
             id: fb.fb_id,
+            handle: made.handle,
             canvas,
         })
     }
@@ -340,7 +357,26 @@ impl Card {
 
 struct Buffer {
     id: u32,
+    /// Its memory's.
+    handle: u32,
     canvas: Canvas,
+}
+
+/// What `show` gives for the first of `formats` it can show. Of two that
+/// are refused the reason is the first's, the one the device prefers; a
+/// display another program has is not asked for again in another format.
+fn first_shown<T>(
+    [first, second]: [Format; 2],
+    show: impl Fn(Format) -> Result<T, DeviceError>,
+) -> Result<T, DeviceError> {
+    match show(first) {
+        Err(why) if !matches!(why, DeviceError::Taken) => match show(second) {
+            Err(DeviceError::Taken) => Err(DeviceError::Taken),
+            Err(_) => Err(why),
+            shown => shown,
+        },
+        shown => shown,
+    }
 }
 
 fn refused(what: &'static str, errno: Errno) -> DeviceError {
@@ -443,10 +479,14 @@ fn add_clip(clips: &mut Vec<drm::ClipRect>, width: u16, band: Band) {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use ljos_bare::Band;
     use rustix::io::Errno;
 
-    use super::{add_clip, crtc_among, mode_of, refuses_all_but_the_holder};
+    use super::{add_clip, crtc_among, first_shown, held, mode_of, refused};
+    use crate::pixels::Format;
+    use crate::screen::DeviceError;
     use crate::sys::drm::{ClipRect, MAX_CLIPS, MODE_PREFERRED, ModeInfo};
 
     fn mode(hdisplay: u16, kind: u32) -> ModeInfo {
@@ -459,10 +499,45 @@ mod tests {
 
     #[test]
     fn a_device_is_held_when_the_holders_call_is_not_allowed() {
-        assert!(refuses_all_but_the_holder(Some(Errno::ACCESS)));
-        for answer in [None, Some(Errno::INVAL), Some(Errno::NOTTY)] {
-            assert!(!refuses_all_but_the_holder(answer), "{answer:?}");
+        assert!(held(Some(Errno::ACCESS)).unwrap());
+        for answer in [None, Some(Errno::INVAL)] {
+            assert!(!held(answer).unwrap(), "{answer:?}");
         }
+        // Neither says that the display is free.
+        for answer in [Errno::PERM, Errno::NOTTY, Errno::NODEV] {
+            let error = held(Some(answer)).unwrap_err();
+            assert_eq!(error.raw_os_error(), Some(answer.raw_os_error()));
+        }
+    }
+
+    #[test]
+    fn a_format_the_display_refuses_is_followed_by_the_other() {
+        const FORMATS: [Format; 2] = [Format::Xrgb8888, Format::Rgb565];
+        fn refuse(what: &'static str) -> Result<Format, DeviceError> {
+            Err(refused(what, Errno::INVAL))
+        }
+        let tried = Cell::new(0);
+        let shown = |answers: [fn() -> Result<Format, DeviceError>; 2]| {
+            tried.set(0);
+            first_shown(FORMATS, |format| {
+                let at = tried.replace(tried.get() + 1);
+                assert_eq!(format, FORMATS[at]);
+                answers[at]()
+            })
+        };
+        let first = shown([|| Ok(Format::Xrgb8888), || unreachable!()]);
+        assert!(matches!(first, Ok(Format::Xrgb8888)));
+        let second = shown([|| refuse("first"), || Ok(Format::Rgb565)]);
+        assert!(matches!(second, Ok(Format::Rgb565)));
+        let neither = shown([|| refuse("first"), || refuse("second")]);
+        assert!(matches!(
+            neither,
+            Err(DeviceError::Refused { what: "first", .. })
+        ));
+        // Another program has it, in whatever format.
+        let taken = shown([|| Err(DeviceError::Taken), || unreachable!()]);
+        assert!(matches!(taken, Err(DeviceError::Taken)));
+        assert_eq!(tried.get(), 1);
     }
 
     #[test]

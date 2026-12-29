@@ -929,6 +929,9 @@ The rest is in `git log`.
 - `ljos_bare`: `Display::shown` tells a display that a frame is whole, and
   `Host::run_while` runs the loop until its caller has had enough. A display
   written before needs no change.
+- `ljos_bare`: a button's number (`ButtonEvent::Press` and `Release`) is a
+  `u16`, so that a key of a Linux machine keeps its whole code. An adapter
+  that has its numbers as `u8` gives them with `.into()`.
 - `ljos`: the standard modules (QtQml, QtQuick, QtQuick.Controls and its
   styles) are now the facade's `standard` feature, on by default and
   implied by `dev`, `dev-qml`, `user-qml` and `mcp`. A program that builds

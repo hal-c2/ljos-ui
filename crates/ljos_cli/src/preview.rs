@@ -483,6 +483,7 @@ pub fn refuse(tier: Tier, options: &[(&str, bool)]) -> anyhow::Result<()> {
 mod tests {
     use std::sync::Arc;
 
+    use ljos_quick::QuickScene;
     use ljos_runtime::{Time, VirtualClock};
 
     use super::*;
@@ -562,6 +563,127 @@ mod tests {
         let me = preview(BLINK, None).unwrap().show(&engine).unwrap();
         turn(&engine, me, Some(Input::Button(ButtonEvent::Press(0))));
         assert_eq!(first_pixel(&engine, me), [255, 0, 0, 255]);
+    }
+
+    /// The window's scene with the screen at its corner, so what a test
+    /// sends comes the way a window's input does.
+    fn window(engine: &Engine, me: ObjectId) -> QuickScene {
+        let mut scene = QuickScene::new(kurbo::Size::new(100.0, 40.0));
+        scene.set_root(engine, me).unwrap();
+        scene.frame(engine, Time::ZERO);
+        scene
+    }
+
+    /// A red box a finger drags over blue.
+    const BOX: &str = "import Ljos.Ui\n\
+        Rectangle {\n\
+          width: 100; height: 20\n\
+          fill: \"#0000ff\"\n\
+          Rectangle { width: 20; height: 20; fill: \"#ff0000\"; Drag {} }\n\
+        }\n";
+
+    /// The first pixel of the box in the top line.
+    fn box_at(engine: &Engine, me: ObjectId) -> Option<usize> {
+        let pixels = picture(engine, me).data();
+        let (line, _) = pixels[..4 * 100].as_chunks::<4>();
+        line.iter().position(|pixel| *pixel == [255, 0, 0, 255])
+    }
+
+    #[test]
+    fn a_finger_drags_while_the_left_button_is_down() {
+        let (engine, _clock) = engine();
+        let me = preview(BOX, None).unwrap().show(&engine).unwrap();
+        let mut window = window(&engine, me);
+        let left = || box_at(&engine, me);
+        let moved = |x, held| PointerEvent::moved(x, 10.0, held, Time::ZERO);
+        assert_eq!(left(), Some(0));
+
+        // No finger is down, so nothing drags.
+        window.pointer_event(&engine, &moved(5.0, MouseButtons::empty()));
+        window.pointer_event(&engine, &moved(35.0, MouseButtons::empty()));
+        assert_eq!(left(), Some(0));
+
+        window.pointer_event(&engine, &PointerEvent::press(5.0, 10.0, Time::ZERO));
+        window.pointer_event(&engine, &moved(35.0, MouseButtons::LEFT));
+        assert_eq!(left(), Some(30));
+        // Part of a pixel is the pixel it is in, and past the edge is the
+        // last one.
+        window.pointer_event(&engine, &moved(45.9, MouseButtons::LEFT));
+        assert_eq!(left(), Some(40));
+        window.pointer_event(&engine, &moved(-50.0, MouseButtons::LEFT));
+        assert_eq!(left(), Some(0));
+        window.pointer_event(&engine, &moved(25.0, MouseButtons::LEFT));
+        window.pointer_event(&engine, &PointerEvent::release(25.0, 10.0, Time::ZERO));
+        window.pointer_event(&engine, &moved(65.0, MouseButtons::empty()));
+        assert_eq!(left(), Some(20));
+    }
+
+    /// As a press ends in the window itself: the left button's own release
+    /// is not sent to the item after another one's.
+    #[test]
+    fn the_finger_lifts_when_any_button_does() {
+        let (engine, _clock) = engine();
+        let me = preview(BOX, None).unwrap().show(&engine).unwrap();
+        let mut window = window(&engine, me);
+        let moved = |x| PointerEvent::moved(x, 10.0, MouseButtons::LEFT, Time::ZERO);
+        window.pointer_event(&engine, &PointerEvent::press(5.0, 10.0, Time::ZERO));
+        window.pointer_event(&engine, &moved(35.0));
+        let right = PointerEvent {
+            button: Some(MouseButtons::RIGHT),
+            buttons: MouseButtons::LEFT,
+            ..PointerEvent::release(35.0, 10.0, Time::ZERO)
+        };
+        window.pointer_event(&engine, &right);
+        window.pointer_event(&engine, &moved(65.0));
+        assert_eq!(box_at(&engine, me), Some(30));
+        // It touches again where the left button is pressed again.
+        window.pointer_event(&engine, &PointerEvent::release(65.0, 10.0, Time::ZERO));
+        window.pointer_event(&engine, &PointerEvent::press(35.0, 10.0, Time::ZERO));
+        window.pointer_event(&engine, &moved(55.0));
+        assert_eq!(box_at(&engine, me), Some(50));
+    }
+
+    #[test]
+    fn the_wheel_turns_the_crown_a_whole_detent_at_a_time() {
+        let text = "import Ljos.Ui\n\
+            Rectangle {\n\
+              id: root\n\
+              property int turned: 0\n\
+              width: 40; height: 20\n\
+              Wheel {\n\
+                onWheel: (event: WheelEvent) => {\n\
+                  root.turned += Math.round(-event.angleDelta.y / 120)\n\
+                }\n\
+              }\n\
+            }\n";
+        let (engine, _clock) = engine();
+        let me = preview(text, None).unwrap().show(&engine).unwrap();
+        let mut window = window(&engine, me);
+        let turned = || {
+            let shown = shown(&engine, me).expect("the screen");
+            let shown = shown.borrow();
+            let turned = shown
+                .screen
+                .engine()
+                .read_by_name(shown.screen.root(), "turned");
+            turned.as_number()
+        };
+        let notches = |y| WheelEvent::notches(5.0, 5.0, 0.0, y, Time::ZERO);
+        let pixels = |y| WheelEvent::pixels(5.0, 5.0, 0.0, y, Time::ZERO);
+        // Towards the person is clockwise, and what is left of a detent
+        // waits for the rest of it.
+        for (event, total) in [
+            (notches(-1.0), 1.0),
+            (notches(0.5), 1.0),
+            (notches(0.5), 0.0),
+            (notches(-2.5), 2.0),
+            (notches(-0.5), 3.0),
+            (pixels(WHEEL_NOTCH_PIXELS / 2.0), 3.0),
+            (pixels(WHEEL_NOTCH_PIXELS / 2.0), 2.0),
+        ] {
+            assert!(window.wheel_event(&engine, &event));
+            assert_eq!(turned(), Some(total), "after {event:?}");
+        }
     }
 
     #[test]
