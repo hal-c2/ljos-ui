@@ -958,6 +958,11 @@ fn a_script_whose_names_change_has_no_rust() {
         "var state = { n: 0 }\nfunction next() { const s = state; s.n = 1; return state.n }\n",
         "var all = [{ n: 0 }]\nfunction next() { for (const s of all) s.n = 1; return 1 }\n",
         "var all = [{ n: 0 }]\nfunction next() { all.forEach(s => { s.n = 1 }); return 1 }\n",
+        // A function of the script's, and not the compiler's of that name.
+        "var state = { n: 0 }\nfunction __ljos_single() { return state }\n\
+         function next() { __ljos_single().n = 1; return state.n }\n",
+        "var state = { n: 0 }\nfunction __ljos_vt(a, b, c) { return state }\n\
+         function next() { __ljos_vt(1, 2, 3).n = 1; return state.n }\n",
     ] {
         let (_, alone, _) = written_for(("logic.js", script), "    width: Logic.next()");
         assert!(alone.is_empty(), "{script}");
@@ -1012,6 +1017,9 @@ fn a_write_to_a_member_is_compiled_for_an_object_and_not_for_a_record_made_here(
         "const t = c ? it : { width: 0 }; t.width = 1",
         "let t = it; while (c) { t.width = 1; t = { width: 0 } }",
         "let t = it; for (const n of [1, 2]) { t.width = n; t = { width: 0 } }",
+        // Its value gives a name what it then reads from it.
+        "let t = it; const s = (t = { width: 0 }).none ?? t; s.width = 1",
+        "((a, b) => { b.width = 1 })(it, { width: 0 })",
     ] {
         let made = refused(&format!("    function f(it, c) {{ {body} }}"));
         assert_eq!(made.len(), 1, "{body}: {made:?}");
@@ -1021,6 +1029,10 @@ fn a_write_to_a_member_is_compiled_for_an_object_and_not_for_a_record_made_here(
         "let t = it; if (c) t = c; t.width = 1",
         "let t = it; while (c) { t.width = 1; t = c }",
         "while (c) { let t = { width: 0 }; t = it; t.width = 1 }",
+        // The name has the record only after the write, or the call's
+        // argument was read before it.
+        "let t = it; t = { old: (t.width = 1) }",
+        "let t = it; ((a, b) => { a.width = 1 })(t, t = { width: 0 })",
     ] {
         let objects = refused(&format!("    function f(it, c) {{ {body} }}"));
         assert!(objects.is_empty(), "{body}: {objects:?}");
@@ -1074,6 +1086,10 @@ fn where_no_javascript_runs_only_what_is_known_to_be_an_object_has_its_members_w
         "ListView { delegate: Item { onWidthChanged: { const it = root; it.width = 1 } } }",
         // It is one of the two, and which only the running program knows.
         "function f(it: Item | rect) { it.width = 1 }",
+        // The function's own type, whatever the file has by that name.
+        "function f<Item extends { width: number }>(it: Item) { it.width = 1 }",
+        "function f<Item>(it: Item | null) { it.width = 1 }",
+        "function f<Item>(it: Item) { const g = (own: Item) => { own.width = 1 }; g(it) }",
         // One such write is enough.
         "function f() { area.width = 1; rec.a = 2 }",
     ] {
@@ -1085,6 +1101,7 @@ fn where_no_javascript_runs_only_what_is_known_to_be_an_object_has_its_members_w
         "function f() { held.width = 1; held.anchors.fill = area }",
         "function f(it: Item) { it.width = 1 }",
         "function f(it: Item | null) { it.width = 1 }",
+        "function f<T>(it: Item, other: T) { it.width = 1 }",
         "function f() { const it: Item = rec; it.width = 1 }",
         "function f() { const it = held; it.width = 1 }",
         // A role of the model's could have the name of the id.

@@ -166,8 +166,9 @@ fn no_value_write(function: &Function<'_>, names: Names) -> Result<(), Refused> 
 enum Names {
     /// An object: the compiler writes any other through `__ljos_vl`.
     Settled,
-    /// Nothing. The compiler knows no type of a script's names, and leaves
-    /// a module's text as it is (`script::lower_module`).
+    /// Nothing. The compiler knows no type of a script's names, and marks
+    /// nothing in its text as an object: a call that looks like a mark is of
+    /// a function the script has under that name.
     Unknown,
 }
 
@@ -190,8 +191,11 @@ impl ValueWrites {
     /// Whether the compiler has settled that what a member is written on is
     /// no value: what is an object is marked so ([`js::On`]).
     fn is_object(&self, written_on: &Expression<'_>) -> bool {
+        if self.names == Names::Unknown {
+            return false;
+        }
         match written_on.without_parentheses() {
-            Expression::Identifier(_) => self.names == Names::Settled,
+            Expression::Identifier(_) => true,
             Expression::CallExpression(call) => match &call.callee {
                 Expression::Identifier(id) if id.name == VALUE_AT || id.name == VALUE_IN => {
                     call.arguments.len() == 3

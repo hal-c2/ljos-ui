@@ -857,6 +857,22 @@ fn named_type<'t>(source: &'t str, written: &TSTypeAnnotation<'_>) -> Option<&'t
         .then_some(name)
 }
 
+/// Whether a type named in `ty` is one the script declares: a function's
+/// type parameter, an `interface`.
+fn names_own_type(scoping: &Scoping, ty: &TSType<'_>) -> bool {
+    match ty {
+        TSType::TSUnionType(union) => union.types.iter().any(|ty| names_own_type(scoping, ty)),
+        TSType::TSTypeReference(named) => {
+            let mut through = &named.type_name;
+            while let TSTypeName::QualifiedName(name) = through {
+                through = &name.left;
+            }
+            matches!(through, TSTypeName::IdentifierReference(id) if !free_in(scoping, id))
+        }
+        _ => false,
+    }
+}
+
 /// The literal values of a call's arguments.
 pub(crate) fn call_args(call: &CallExpression<'_>) -> Option<(String, Vec<ArgValue>)> {
     let Expression::Identifier(callee) = &call.callee else {
@@ -1562,11 +1578,14 @@ impl Reader<'_, '_> {
         true
     }
 
-    /// Notes the one type a variable or a parameter is written with.
+    /// Notes the one type a variable or a parameter is written with, where
+    /// it is one of the file's: the `Item` of `f<Item>(it: Item)` is not.
     fn note_typed(&mut self, pattern: &BindingPattern<'_>, written: Option<&TSTypeAnnotation<'_>>) {
         if let BindingPattern::BindingIdentifier(id) = pattern
             && let Some(symbol) = id.symbol_id.get()
-            && let Some(name) = written.and_then(|written| named_type(self.source, written))
+            && let Some(written) = written
+            && let Some(name) = named_type(self.source, written)
+            && !names_own_type(self.scoping, &written.type_annotation)
         {
             self.analysis.typed.push(Typed {
                 symbol: symbol.index() as u32,
