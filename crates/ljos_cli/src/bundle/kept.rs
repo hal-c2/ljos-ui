@@ -69,7 +69,7 @@ fn usable(place: PathBuf) -> Option<PathBuf> {
 /// replace the libraries this one still lays out.
 #[derive(Debug)]
 pub struct Turn {
-    _lock: File,
+    lock: File,
 }
 
 impl Turn {
@@ -96,7 +96,16 @@ impl Turn {
         // When the directory was last used. Without it the directory is
         // only removed, and built again, sooner.
         let _ = lock.set_modified(SystemTime::now());
-        Ok(Self { _lock: lock })
+        Ok(Self { lock })
+    }
+}
+
+impl Drop for Turn {
+    /// Closing the file gives the lock back only with its last copy, and a
+    /// process another thread is starting has one until it runs its own
+    /// program.
+    fn drop(&mut self) {
+        let _ = self.lock.unlock();
     }
 }
 
@@ -192,6 +201,17 @@ mod tests {
         drop(turn);
         assert_eq!(sweep(place.path()), [busy]);
         assert!(sweep(place.path()).is_empty());
+    }
+
+    /// As a process started by another thread does for a moment.
+    #[test]
+    fn a_turn_is_over_though_something_else_has_its_file() {
+        let place = tempfile::tempdir().unwrap();
+        let dir = place.path().join("1a");
+        let turn = turn_at(&dir);
+        let _copy = turn.lock.try_clone().unwrap();
+        drop(turn);
+        drop(turn_at(&dir));
     }
 
     /// What this program did not put there is not its to remove, whatever
