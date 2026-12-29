@@ -255,10 +255,11 @@ Feature: A program carries only what it draws with
       And the command's output mentions "--no-gpu draws on the processor alone, and <option> needs the GPU: one or the other"
 
       Examples:
-        | option      |
-        | --3d        |
-        | --with wgpu |
-        | --with gl   |
+        | option         |
+        | --3d           |
+        | --with physics |
+        | --with wgpu    |
+        | --with gl      |
 
     Scenario: A phone's program is always drawn on its GPU
       Given the file "Main.qml":
