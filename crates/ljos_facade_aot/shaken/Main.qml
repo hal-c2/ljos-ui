@@ -27,6 +27,7 @@ Item {
     signal again
     signal align
     signal widen
+    signal heighten
 
     onPress: pressed = Logic.twice(pressed) + 1
     onAgain: {
@@ -48,10 +49,18 @@ Item {
     // The variable is the object: nothing is written back to `held`.
     property Item held: kept
     readonly property real keptWidth: kept.width
+    readonly property real keptHeight: kept.height
 
     onWiden: {
         const it = held;
         it.width = 40;
+    }
+
+    // The same write in a loop, which only the Rust the build wrote runs.
+    onHeighten: {
+        const it = held;
+        for (let i = 1; i < 4; i++)
+            it.height = 10 * i;
     }
 
     Item {

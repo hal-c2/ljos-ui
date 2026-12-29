@@ -107,12 +107,16 @@ fn an_object_held_in_a_variable_is_written_to_without_javascript() {
     modules::register(&engine);
     let root = made(&engine).unwrap();
 
+    // The compiler's own tier runs this one, so it needs no Rust.
     engine.emit_by_name(root, "widen", &[]).unwrap();
-
     assert_eq!(engine.read_by_name(root, "keptWidth").to_number(), 40.0);
+    assert_ran_as_rust(&engine, 0);
+
+    engine.emit_by_name(root, "heighten", &[]).unwrap();
+    assert_eq!(engine.read_by_name(root, "keptHeight").to_number(), 30.0);
+    assert_ran_as_rust(&engine, 1);
     let warnings = engine.take_warnings();
     assert!(warnings.is_empty(), "{warnings:?}");
-    assert_ran_as_rust(&engine, 1);
 }
 
 #[test]
