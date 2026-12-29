@@ -461,7 +461,7 @@ application replaces that row. The other rows are cited from that comparison
 
 | Toolkit | Shipped size, stripped |
 |---|---|
-| Ljós, `bench/hello` bundled at `small` | 28.9 MB (28,943,104 B) |
+| Ljós, `bench/hello` bundled at `small` | 23.8 MB (23,791,016 B) |
 | Qt Quick | 1.07 MB app + 39.0 MB of Qt libraries |
 | Flutter | 24.8 MB |
 | Slint | 22.6 MB |
@@ -470,7 +470,8 @@ application replaces that row. The other rows are cited from that comparison
 | gpui | 44.7 MB |
 
 Ljós's row is the measurement behind the budget, `--shake types` (the bundle's default):
-x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-28, without wgpu (#2005, below). Before
+x86-64 Linux, rustc 1.98.1 (48a229cea 2026-09-01), 2026-12-29, without the script engine (#2006 and
+#2007, below). On 2026-12-28, with the engine and without wgpu (#2005, below), it was 28,943,104 B. Before
 that it was 32,262,296 B at commit `16d8d17490` (#2151), which has one copy of the engine's binding
 and effect functions instead of one per closure (#1999): on its own, on `4059bc4b67`, 33,385,384 B
 without it and 32,172,328 B with it.
@@ -570,7 +571,7 @@ change. "GL and wgpu" is `--with wgpu`, which is what every program had before:
 Each program is 3.52 MB smaller, hello by 10.8 % and the smartwatch by 11.1 %. Of hello's symbols, naga
 was 1,003,224 B, the wgpu family 1,207,066 B, and the unwinding tables of both 377,980 B. Neither has a
 symbol left in the program that draws with GL. Leaving GL out too saves another 430,624 B: egui and
-the platform layer stay. The budgets of both programs are the sizes that draw with GL.
+the platform layer stay.
 
 **X11 and the title bar, 2026-12-28 (#2008).** Two parts of the window layer can be left out, and
 `bundle` keeps both unless it is told otherwise. The same command and profile, x86-64, rustc 1.98.1:
@@ -590,6 +591,20 @@ Of hello's symbols, X11 is 236,688 B of winit, 73,769 B of `x11_dl` and 92,242 B
 55,890 B of `x11rb` stay, because the clipboard reads X11 with it. The title bar is `tiny_skia`
 (355,545 B with its paths), `ttf_parser` (72,735 B) and `sctk_adwaita` (35,731 B), and none of
 them has a symbol left without it. Making them features cost each default program 2,944 B.
+
+**Without the script engine, 2026-12-29 (#2006, #2007).** A program whose code all runs without QuickJS no
+longer links it, and both of these are such programs. The same command and profile, x86-64, rustc 1.98.1.
+`--report` builds the second program of each pair, from the same commit:
+
+| Program | Built with | Stripped | gzip -9 | `.text` | `.rodata` | Unwinding tables |
+|---|---|---:|---:|---:|---:|---:|
+| `bench/hello` | the engine (`--js`) | 28,649,232 B | 12,366,318 B | 18.30 MB | 4.92 MB | 3.40 MB |
+| `bench/hello` | no engine (what `bundle` builds) | 23,791,016 B | 10,537,151 B | 16.71 MB | 2.30 MB | 3.11 MB |
+| `examples/smartwatch` | the engine (`--js`) | 26,703,024 B | 11,546,704 B | 16.87 MB | 5.13 MB | 2.90 MB |
+| `examples/smartwatch` | no engine (what `bundle` builds) | 21,877,960 B | 9,738,023 B | 15.45 MB | 2.39 MB | 2.66 MB |
+
+hello is 4,858,216 B smaller (17.0 %) and the smartwatch 4,825,064 B (18.1 %). QuickJS itself is 0.83 MB
+of symbols in each. The budgets of both programs are the sizes without the engine.
 
 "The binary's size and the file pages it keeps in memory (2026-10-18)" below says what the
 `ljos` command carries and what its pages cost in memory. "Cross-compiling for a small board"
