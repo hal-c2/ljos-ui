@@ -82,6 +82,11 @@ pub fn register(engine: &Engine) {
     engine.register_singleton_with::<WebEngine>("QtWebEngine", Version::new(6, 0), WebEngine::make);
     view::register_paint(engine);
     engine.add_memory_owner(pages);
+    // Pages still open close and Chromium shuts down on the thread that
+    // ran it, or its threads keep the process from ending.
+    ljos_platform::at_end(|| {
+        shutdown();
+    });
 }
 
 /// The pictures of the pages views show.

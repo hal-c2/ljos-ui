@@ -88,7 +88,8 @@ fn find_layout() -> Result<Layout, String> {
         .map(PathBuf::from)
         .or_else(|| {
             // A test runs from `deps/`, beside which cargo puts the helper.
-            [Some(exe_dir.as_path()), exe_dir.parent()]
+            // A set has it beside libcef (`ljos bundle --dylib`).
+            [Some(exe_dir.as_path()), exe_dir.parent(), Some(&runtime)]
                 .into_iter()
                 .flatten()
                 .map(|d| d.join(HELPER))
