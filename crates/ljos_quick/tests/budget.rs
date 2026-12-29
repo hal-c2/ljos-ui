@@ -797,6 +797,11 @@ fn a_box_of_fixed_children_costs_no_more_than_a_row_positioner() {
 /// into the context cost, without the frames that put the pixels on screen.
 fn hundred_canvas_cells() -> Budget {
     let e = engine();
+    // Script has a clock of its own, the machine's: a call over its soft
+    // limit is named for a warning, and the name is allocated. Set here and
+    // not in `engine`, since it starts the JS host, which other cases never do.
+    let long = std::time::Duration::from_secs(600);
+    e.set_js_dispatch_budget(long, long).unwrap();
     let root = load(
         &e,
         r##"import QtQuick
