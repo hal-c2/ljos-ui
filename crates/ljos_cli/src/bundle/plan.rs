@@ -134,17 +134,46 @@ fn feature_of(module: &str) -> Option<&'static str> {
     })
 }
 
+/// The parts that add types to `module`, one of the runtime's own.
+fn parts_adding_to(module: &str) -> impl Iterator<Item = &'static str> {
+    MODULES
+        .iter()
+        .filter(move |part| {
+            let mut homes = part.types.iter().filter_map(|t| t.rsplit_once('.'));
+            homes.any(|(home, _)| home == module)
+        })
+        .map(|part| part.part)
+}
+
 /// The features the program is built with: those asked for, then those of
 /// the modules reached, then the dependencies its QML needs, each once,
 /// in the order first named.
-pub fn features(asked: &[String], report: &Report) -> Vec<String> {
-    let reached = report.modules.iter().filter_map(|m| feature_of(m));
-    let needs = report.needs.iter().flatten().map(String::as_str);
+///
+/// A `malleable` program is given QML while it runs, which may make any
+/// type of a module it imports: it has every part that adds one, where
+/// another program has those whose types its files make.
+pub fn features(asked: &[String], report: &Report, malleable: bool) -> Vec<String> {
     let mut features: Vec<String> = Vec::new();
-    for feature in asked.iter().map(String::as_str).chain(reached).chain(needs) {
+    let mut add = |feature: &str| {
         if !features.iter().any(|named| named == feature) {
             features.push(feature.to_owned());
         }
+    };
+    for part in asked {
+        add(part);
+    }
+    for module in &report.modules {
+        if let Some(part) = feature_of(module) {
+            add(part);
+        }
+    }
+    if malleable {
+        for module in &report.modules {
+            parts_adding_to(module).for_each(&mut add);
+        }
+    }
+    for part in report.needs.iter().flatten() {
+        add(part);
     }
     features
 }
@@ -274,11 +303,11 @@ mod tests {
             "reaches QtQuick, QtQuick3D.Helpers, Qt.labs.folderlistmodel\nneeds network, regex\n",
         );
         assert_eq!(
-            features(&owned(&["regex", "quick3d"]), &report),
+            features(&owned(&["regex", "quick3d"]), &report, false),
             ["regex", "quick3d", "folderlistmodel", "network"]
         );
         assert_eq!(
-            features(&[], &Report::read("reaches\nneeds nothing\n")),
+            features(&[], &Report::read("reaches\nneeds nothing\n"), false),
             [""; 0]
         );
     }
@@ -298,8 +327,22 @@ mod tests {
             ("Ljos.Positioning", "positioning"),
         ] {
             let report = Report::read(&format!("reaches {module}\nneeds nothing\n"));
-            assert_eq!(features(&[], &report), [feature], "{module}");
+            assert_eq!(features(&[], &report, false), [feature], "{module}");
         }
+    }
+
+    /// Every module several parts add to, whichever they are.
+    #[test]
+    fn a_program_given_qml_has_every_part_of_a_module_it_imports() {
+        for part in MODULES {
+            for (module, _) in part.types.iter().filter_map(|t| t.rsplit_once('.')) {
+                let report = Report::read(&format!("reaches {module}\nneeds nothing\n"));
+                let named = features(&[], &report, true);
+                assert!(named.iter().any(|f| f == part.part), "{module}: {named:?}");
+            }
+        }
+        let report = Report::read("reaches QtQuick, Ljos.LocalStorage\nneeds nothing\n");
+        assert_eq!(features(&[], &report, true), ["localstorage"]);
     }
 
     /// A set that is built with a part because a file imports it says to

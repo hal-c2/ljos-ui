@@ -504,7 +504,7 @@ impl Bundle {
         };
         if malleable {
             outln!(
-                "malleable: keeps every standard module; opt-in modules (localstorage, xml, …) only when reached or named with --with"
+                "malleable: keeps every standard module; opt-in modules (localstorage, xml, …) only when imported or named with --with"
             );
         } else if shake == "none" {
             outln!("keeps every module (--shake none)");
@@ -538,7 +538,7 @@ impl Bundle {
             }
         );
         let without_js = self.leaves_js_out(&report, malleable);
-        let mut features = plan::features(&asked, &report);
+        let mut features = plan::features(&asked, &report, malleable);
         let machine = built_for.unwrap_or(std::env::consts::OS);
         let painters = self
             .drawing(machine, malleable)
