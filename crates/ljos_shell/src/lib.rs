@@ -604,10 +604,6 @@ impl<M: Send + 'static> ShellApp<M> {
         ljos_media::register(&engine);
         #[cfg(feature = "pdf")]
         ljos_pdf::register(&engine);
-        #[cfg(feature = "webengine")]
-        ljos_webengine::register(&engine);
-        #[cfg(feature = "webrtc")]
-        ljos_webrtc::register(&engine);
         // Before `setup`: a window knows from its first moment whether it
         // is an item of a scene or a window of the platform.
         let (tree, waker, changed, display, answers) = match hosting {
@@ -973,15 +969,8 @@ pub fn run<M: Send + 'static>(
     #[cfg(target_os = "linux")]
     drivers::choose();
     let ran = desktop::run(config, setup);
-    shut_down_web_pages();
+    ljos_platform::end();
     ran
-}
-
-/// Pages still open close and the web engine shuts down on the thread that
-/// ran it, or its threads keep the process from ending.
-fn shut_down_web_pages() {
-    #[cfg(feature = "webengine")]
-    ljos_webengine::shutdown();
 }
 
 /// Runs the application as [`run`] does, with no window and no display:
@@ -1002,7 +991,7 @@ pub fn run_headless<M: Send + 'static>(
 ) -> Result<Exit, ShellError> {
     large_buffers_from_the_system();
     let ran = headless::run(config, setup);
-    shut_down_web_pages();
+    ljos_platform::end();
     ran
 }
 

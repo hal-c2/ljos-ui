@@ -1331,7 +1331,7 @@ fn android_main<M: Send + 'static>(
             app.prepared(root)
         });
         match prepared {
-            Ok((config, setup)) => (config, Box::new(setup) as RootSetup<M>),
+            Ok((config, setup)) => (config, Box::new(crate::with_web(setup)) as RootSetup<M>),
             Err(e) => {
                 let config = crate::ShellConfig::new(String::new());
                 let failed: RootSetup<M> =

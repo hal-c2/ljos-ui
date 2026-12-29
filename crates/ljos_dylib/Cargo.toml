@@ -82,8 +82,6 @@ tiff = ["ljos/tiff"]
 # `standard`: a program built from its QML reads the `.ljsh` its build
 # packed beside each shader.
 shader-compile = ["ljos/shader-compile"]
-webengine = ["ljos/webengine"]
-webrtc = ["ljos/webrtc"]
 quick3d = ["ljos/quick3d"]
 gltf = ["ljos/gltf"]
 user-qml-module = ["ljos/user-qml-module"]

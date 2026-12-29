@@ -25,6 +25,7 @@
 //!   thread of its own (`ljos_worker`), whose answers come through the
 //!   inbox below; the `worker` feature, which a build without leaves out,
 //!   saying so to a file that makes one;
+//! - what a part has left to do when the application has ended ([`at_end`]);
 //! - what the application waits on as it starts, off its Engine thread
 //!   ([`StartupWaits`]), for an inspector to tell it has not settled;
 //! - `Qt.platform`.
@@ -41,6 +42,7 @@
 pub mod android;
 pub mod android_documents;
 pub mod android_permissions;
+mod at_end;
 mod badge;
 mod clipboard;
 mod dialogs;
@@ -84,6 +86,7 @@ mod xml_dom;
 
 use ljos_engine::{Engine, LogLevel, Value, Version};
 
+pub use at_end::{at_end, end};
 pub use badge::{BadgeService, RecordedBadge};
 pub use clipboard::{
     ClipboardError, ClipboardImage, ClipboardMode, ClipboardService, MemoryClipboard,

@@ -434,11 +434,38 @@ pub fn engine() -> Engine {
     ljos_media::register(&engine);
     #[cfg(feature = "pdf")]
     ljos_pdf::register(&engine);
-    #[cfg(feature = "webengine")]
-    ljos_webengine::register(&engine);
-    #[cfg(feature = "webrtc")]
-    ljos_webrtc::register(&engine);
+    register_web(&engine);
     engine
+}
+
+/// The web engine and WebRTC, which the shell does not know: an engine it
+/// makes is given them before the application's own setup.
+#[cfg(not(target_arch = "wasm32"))]
+fn register_web(
+    #[cfg_attr(
+        not(any(feature = "webengine", feature = "webrtc")),
+        allow(unused_variables)
+    )]
+    engine: &Engine,
+) {
+    #[cfg(feature = "webengine")]
+    ljos_webengine::register(engine);
+    #[cfg(feature = "webrtc")]
+    ljos_webrtc::register(engine);
+}
+
+/// `setup`, on an engine that has what [`register_web`] gives.
+#[cfg(feature = "shell")]
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn with_web<M: Send + 'static>(
+    setup: impl FnOnce(&mut ljos_shell::Setup<'_, M>) -> Result<ObjectId, ljos_shell::SetupError>
+    + 'static,
+) -> impl FnOnce(&mut ljos_shell::Setup<'_, M>) -> Result<ObjectId, ljos_shell::SetupError> + 'static
+{
+    move |shell| {
+        register_web(shell.engine());
+        setup(shell)
+    }
 }
 
 /// The font families text is laid out with on this thread, sorted:
@@ -631,7 +658,7 @@ pub fn run<M: Send + 'static>(
     setup: impl FnOnce(&mut ljos_shell::Setup<'_, M>) -> Result<ObjectId, ljos_shell::SetupError>
     + 'static,
 ) -> Result<Exit, ljos_shell::ShellError> {
-    ljos_shell::run(config, setup)
+    ljos_shell::run(config, with_web(setup))
 }
 
 /// Runs the application as [`run`] does, with no window and no display
@@ -647,7 +674,7 @@ pub fn run_headless<M: Send + 'static>(
     setup: impl FnOnce(&mut ljos_shell::Setup<'_, M>) -> Result<ObjectId, ljos_shell::SetupError>
     + 'static,
 ) -> Result<Exit, ljos_shell::ShellError> {
-    ljos_shell::run_headless(config, setup)
+    ljos_shell::run_headless(config, with_web(setup))
 }
 
 /// What an Android application's `android_main` is handed
