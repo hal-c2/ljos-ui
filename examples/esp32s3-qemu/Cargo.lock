@@ -3415,14 +3415,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ljos_3d"
-version = "0.0.0"
-dependencies = [
- "slotmap",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "ljos_a11y"
 version = "0.0.0"
 dependencies = [
@@ -3889,7 +3881,6 @@ dependencies = [
  "egui",
  "hashbrown 0.17.2",
  "libm",
- "ljos_3d",
  "ljos_runtime",
  "ljos_shader",
  "lyon_tessellation",

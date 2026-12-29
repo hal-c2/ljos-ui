@@ -3,13 +3,13 @@
 use std::collections::HashSet;
 
 use ljos::item::Vector4d;
-use ljos::item::ljos_3d::instancing::Instance;
-use ljos::item::ljos_3d::math::{Mat4, Quat, Vec3};
-use ljos::item::ljos_3d::particles::{
-    Align, Fade, LineLook, Lines, Look, Seen, Sequence, SequenceDirection, TexcoordMode,
-};
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
+use ljos_3d::instancing::Instance;
+use ljos_3d::math::{Mat4, Quat, Vec3};
+use ljos_3d::particles::{
+    Align, Fade, LineLook, Lines, Look, Seen, Sequence, SequenceDirection, TexcoordMode,
+};
 
 use crate::instancing::{self, Entry, Instancing};
 use crate::node::{Model, Object3D, vec3};

@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::math::{Mat4, Quat, Vec3};
-use ljos::item::ljos_3d::qml::{GridLines, Prop3d, SceneSource, Type3d};
-use ljos::item::{self, ljos_3d};
+use ljos::item;
 use ljos::ljos_engine::Provenance;
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Quat, Vec3};
+use ljos_3d::qml::{GridLines, Prop3d, SceneSource, Type3d};
 
 use crate::helpers::ExtendedSceneEnvironment as X;
 use crate::lightmap::{BakedLightmap, Lightmapper};

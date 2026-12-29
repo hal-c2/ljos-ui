@@ -85,16 +85,14 @@ impl Meter {
 /// The last 3D frame ended since the pass before, if one was. The count
 /// is the process's, so with several windows the pass that reports first
 /// shows it.
-#[cfg(feature = "quick3d")]
 fn scene3d_frame() -> Option<ljos_dev::mcp::Scene3dFrame> {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::Duration;
     static SEEN: AtomicU64 = AtomicU64::new(0);
-    let stats = ljos_3d::stats::snapshot();
-    if SEEN.swap(stats.frames, Ordering::Relaxed) == stats.frames {
+    let f = ljos_render::scene3d::painter()?.last_frame();
+    if SEEN.swap(f.frames, Ordering::Relaxed) == f.frames {
         return None;
     }
-    let f = stats.last;
     let time = |s: f64| Duration::try_from_secs_f64(s).unwrap_or_default();
     Some(ljos_dev::mcp::Scene3dFrame {
         draw_calls: f.draw_calls,
@@ -115,11 +113,6 @@ fn scene3d_frame() -> Option<ljos_dev::mcp::Scene3dFrame> {
         encode: time(f.encode_seconds),
         submit: time(f.submit_seconds),
     })
-}
-
-#[cfg(not(feature = "quick3d"))]
-fn scene3d_frame() -> Option<ljos_dev::mcp::Scene3dFrame> {
-    None
 }
 
 impl<M: Send + 'static> Desktop<M> {

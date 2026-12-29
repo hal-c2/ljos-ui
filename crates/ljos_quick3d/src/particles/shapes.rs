@@ -2,11 +2,11 @@
 
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::math::{Mat4, Vec3};
-use ljos::item::ljos_3d::mesh::Mesh;
-use ljos::item::ljos_3d::particles::{Shape, Surface};
-use ljos::item::ljos_3d::scene::Primitive;
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Vec3};
+use ljos_3d::mesh::Mesh;
+use ljos_3d::particles::{Shape, Surface};
+use ljos_3d::scene::Primitive;
 
 use super::floats;
 use crate::mesh_source;

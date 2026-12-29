@@ -10,9 +10,9 @@ use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
 use ljos::item;
-use ljos::item::ljos_3d::fetch::Fetch;
-use ljos::item::ljos_3d::mesh_file::MeshFile;
 use ljos::prelude::*;
+use ljos_3d::fetch::Fetch;
+use ljos_3d::mesh_file::MeshFile;
 
 use crate::Model;
 use crate::fetch::EngineFetch;

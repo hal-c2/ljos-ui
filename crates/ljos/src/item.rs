@@ -161,6 +161,7 @@ pub use ljos_quick::{attach_stateless, register_state_owner};
 /// How a group of drawing mixes with what lies beneath it
 /// ([`DisplayListBuilder::blend`]).
 pub use ljos_render::BlendMode;
+pub use ljos_render::scene3d;
 pub use ljos_render::{
     Border, Brush, BrushGradient, Decorations, DisplayList, DisplayListBuilder, DrawOp, FillRule,
     GlyphOutlines, GlyphRun, GradientGeometry, GradientStop, LinearGradient, Paint, PathStyle,
@@ -173,7 +174,6 @@ pub use ljos_render::{
     ImageAlign, ImageEncoding, ImageError, ImageFit, ImageHandle, ImagePlacement, painted_size,
     place_image,
 };
-pub use ljos_render::{ljos_3d, scene3d};
 pub use ljos_text::{
     ElideMode, FontMetrics, LayoutParams, Line, LineRun, TextEngine, TextLayout, TextStyle,
     WrapMode,

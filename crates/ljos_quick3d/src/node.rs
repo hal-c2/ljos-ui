@@ -4,13 +4,13 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::math::{Quat, Vec3};
-use ljos::item::ljos_3d::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
+use ljos_3d::math::{Quat, Vec3};
+use ljos_3d::{ComponentType, CustomGeometry, PrimitiveType, Semantic};
 
-use ljos::item::ljos_3d::qml::defaults as d;
-pub(crate) use ljos::item::ljos_3d::qml::enums::{
+use ljos_3d::qml::defaults as d;
+pub(crate) use ljos_3d::qml::enums::{
     alpha, antialiasing, background, bake_mode, blend, channel, cull, depth_draw, fov_orientation,
     lighting, morph, reflection_probe, shadow_map, soft_shadow, tonemap, vertex_mask,
 };
@@ -636,7 +636,7 @@ impl Geometry {
     }
 
     /// A part that a material of its own draws.
-    pub fn add_subset(&mut self, subset: ljos::item::ljos_3d::Subset) {
+    pub fn add_subset(&mut self, subset: ljos_3d::Subset) {
         self.data.add_subset(subset);
     }
 

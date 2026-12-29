@@ -22,7 +22,6 @@ std = [
     "dep:skrifa",
     "dep:png",
     "dep:tracing",
-    "dep:ljos_3d",
     "dep:ljos_shader",
     "ljos_runtime/std",
     "peniko/std",
@@ -35,19 +34,10 @@ b0 = ["std", "dep:egui", "dep:lyon_tessellation"]
 # R drawing a window may spread its work over threads; the reference
 # pictures never do, whatever this says.
 threads = ["std", "vello_cpu/multithreading"]
-# A 3D view drawn where no painter draws it (R, B0 for a painter without
-# 3D) is a picture `ljos_3d` draws off-screen and reads back. The crate
-# itself names no wgpu: `ljos_3d` does. Snippets come with it, as a
-# CustomMaterial or an Effect is drawn only by the renderer.
-offscreen3d = ["std", "ljos_3d/gpu", "ljos_3d/snippets"]
-# glTF files read into a 3D scene (QtQuick3D's RuntimeLoader).
-gltf = ["std", "ljos_3d/gltf"]
 
 [dependencies]
 # MemoryPressure is defined once, beside Evictable.
 ljos_runtime = { path = "../ljos_runtime", default-features = false }
-# A View3D's scene, as data; the renderer only with `offscreen3d`.
-ljos_3d = { path = "../ljos_3d", default-features = false, optional = true }
 # A ShaderEffect's programs, without naga.
 ljos_shader = { path = "../ljos_shader", optional = true }
 bitflags.workspace = true
@@ -77,6 +67,9 @@ lyon_tessellation = { workspace = true, optional = true }
 # To check the backdrop shaders parse, match their uniforms and translate to
 # the GLSL a GL host runs, with no GPU.
 naga = { workspace = true, features = ["wgsl-in", "glsl-out"] }
+# tests/it/view3d.rs draws scenes through the seam the 3D module fills
+# (`scene3d`); the crate itself knows no 3D.
+ljos_3d = { path = "../ljos_3d", features = ["host"] }
 
 [lints]
 workspace = true

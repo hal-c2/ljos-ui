@@ -762,7 +762,7 @@ pub enum DrawOp {
         rect: Rect,
         op: Arc<crate::shader::ShaderOp>,
     },
-    /// A `View3D`'s scene over `rect`, drawn by `ljos_3d` (see
+    /// A `View3D`'s scene over `rect`, drawn by the 3D module (see
     /// [`crate::scene3d`]). Not in a build without std.
     #[cfg(feature = "std")]
     View3d {

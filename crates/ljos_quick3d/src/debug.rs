@@ -5,8 +5,8 @@
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
 
-use ljos::item::ljos_3d::qml::defaults as d;
-use ljos::item::ljos_3d::qml::enums::material_override as mo;
+use ljos_3d::qml::defaults as d;
+use ljos_3d::qml::enums::material_override as mo;
 
 use crate::node::{Camera, PerspectiveCamera, SceneEnvironment};
 

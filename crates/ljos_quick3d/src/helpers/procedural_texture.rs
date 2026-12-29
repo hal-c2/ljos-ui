@@ -1,10 +1,10 @@
 //! `ProceduralTextureData` and `ProceduralSkyTextureData`: texture data
 //! written in QML, as bytes or as the colours of a sky.
 
-use ljos::item::ljos_3d::sky::Sky;
-use ljos::item::ljos_3d::texture_data::format;
 use ljos::item::{self};
 use ljos::prelude::*;
+use ljos_3d::sky::Sky;
+use ljos_3d::texture_data::format;
 
 use crate::texture_data::{TextureData, commit};
 

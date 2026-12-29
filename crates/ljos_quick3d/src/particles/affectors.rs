@@ -1,8 +1,8 @@
 //! What bends a particle's way once it is under way.
 
-use ljos::item::ljos_3d::math::{Mat4, Vec3};
-use ljos::item::ljos_3d::particles::{Affector, CustomAffect, ScaleCurve};
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Vec3};
+use ljos_3d::particles::{Affector, CustomAffect, ScaleCurve};
 
 use super::system::{self, Member};
 use super::{floats, shapes};

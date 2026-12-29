@@ -3,9 +3,9 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use ljos::item::ljos_3d::math::{Mat4, Quat};
-use ljos::item::ljos_3d::particles::{Burst, Direction, Emitter, Trigger};
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Quat};
+use ljos_3d::particles::{Burst, Direction, Emitter, Trigger};
 
 use super::system::{self, Member};
 use super::{floats, shapes};

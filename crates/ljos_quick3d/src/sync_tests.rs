@@ -5,10 +5,10 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos::item::ljos_3d::qml::Piece;
-use ljos::item::ljos_3d::{Material, MeshSource, NodeKind, Scene};
 use ljos::prelude::*;
 use ljos::testing::TestWindow;
+use ljos_3d::qml::Piece;
+use ljos_3d::{Material, MeshSource, NodeKind, Scene};
 
 use super::*;
 

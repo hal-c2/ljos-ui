@@ -9,7 +9,6 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use ljos::item::ljos_3d;
 use ljos::prelude::*;
 use ljos_3d::math::Mat4;
 

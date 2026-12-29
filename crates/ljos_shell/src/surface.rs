@@ -366,15 +366,15 @@ impl Painter {
 
     /// Whether the painter draws a `View3D` on its own device, in paint
     /// order (`LjosView::set_draws_scenes3d`): egui-wgpu does, and GL with
-    /// wgpu on its context, with `quick3d`. The processor's view is a
-    /// picture drawn off-screen and read back.
+    /// wgpu on its context, through the 3D module that made the view. The
+    /// processor's view is a picture drawn off-screen and read back.
     pub(crate) fn draws_3d(&self) -> bool {
         match self {
             #[cfg(wgpu_painter)]
-            Painter::Wgpu(_) => cfg!(feature = "quick3d"),
+            Painter::Wgpu(_) => true,
             Painter::Cpu(_) => false,
             #[cfg(gl_painter)]
-            Painter::Gl(_) => cfg!(feature = "quick3d"),
+            Painter::Gl(_) => true,
         }
     }
 
@@ -425,7 +425,6 @@ impl Painter {
             #[cfg(gl_painter)]
             Painter::Gl(painter) => {
                 painter.backdrops_shown(shapes);
-                #[cfg(feature = "quick3d")]
                 painter.views_shown(shapes);
             }
             // egui-wgpu's frames are drawn whole (`scene3d::paint_views`).
@@ -459,18 +458,10 @@ impl Painter {
         pixels_per_point: f32,
     ) -> Vec<egui::epaint::ClippedShape> {
         match self {
-            #[cfg(feature = "quick3d")]
+            #[cfg(wgpu_painter)]
             Painter::Wgpu(painter) => {
                 let _ = pixels_per_point;
                 crate::scene3d::paint_views(painter, shapes)
-            }
-            // Shader callbacks are swapped after the upload
-            // (`ljos_egui::shader_wgpu::paint_shaders`); 3D views never
-            // reach it without `quick3d` (`draws_3d`).
-            #[cfg(all(wgpu_painter, not(feature = "quick3d")))]
-            Painter::Wgpu(_) => {
-                let _ = pixels_per_point;
-                shapes.to_vec()
             }
             Painter::Cpu(_) => {
                 let _ = pixels_per_point;
@@ -618,15 +609,13 @@ impl Painter {
                 let waited = std::time::Duration::from_secs_f32(waited.max(0.0)).min(all);
                 // The views' passes went in egui-wgpu's own submit, which
                 // is not timed apart from its waits.
-                #[cfg(feature = "quick3d")]
-                ljos_3d::stats::frame_end(0.0);
-                #[cfg(feature = "quick3d")]
+                if let Some(painter) = ljos_render::scene3d::painter() {
+                    painter.frame_end(0.0);
+                }
                 let (gpu_3d, gpu_post) = (
                     crate::scene3d::take_gpu_time(painter),
                     crate::scene3d::take_gpu_post_time(painter),
                 );
-                #[cfg(not(feature = "quick3d"))]
-                let (gpu_3d, gpu_post) = (None, None);
                 Steps {
                     upload,
                     draw: Some(all - waited),
@@ -845,14 +834,13 @@ fn create_new(display: OwnedDisplayHandle) -> WgpuSetupCreateNew {
     // 3D views time their drawing where the device can do it without
     // waiting, and outline a wireframe's triangles where it can; what
     // egui-wgpu asks for otherwise stays as it is.
-    #[cfg(feature = "quick3d")]
     {
         let asked = std::sync::Arc::clone(&new.device_descriptor);
         new.device_descriptor = std::sync::Arc::new(move |adapter| {
             let mut d = asked(adapter);
-            d.required_features |=
-                ljos_3d::timing_features(adapter) | ljos_3d::wireframe_features(adapter);
-            d.required_limits.max_inter_stage_shader_variables = ljos_3d::varying_limit(adapter);
+            d.required_features |= ljos_egui::scene3d::device_features(adapter);
+            d.required_limits.max_inter_stage_shader_variables =
+                ljos_egui::scene3d::varying_limit(adapter);
             d
         });
     }

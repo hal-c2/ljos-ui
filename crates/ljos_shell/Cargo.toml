@@ -59,9 +59,6 @@ notify = { workspace = true, optional = true }
 ljos_ir = { path = "../ljos_ir", optional = true }
 ljos_js = { path = "../ljos_js", optional = true }
 
-# QtQuick3D's views, on every painter and platform (`quick3d`).
-ljos_3d = { path = "../ljos_3d", optional = true }
-
 # glibc's allocator is told to map large buffers from the system (`run`).
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc.workspace = true
@@ -144,9 +141,6 @@ libc.workspace = true
 # Only with `x11`: drags from other applications there (src/x11_drag.rs),
 # as winit's XDND takes files only and keeps the position to itself.
 x11rb = { workspace = true, optional = true }
-# QtQuick3D on the GL painter (src/gl_scene3d.rs): wgpu's GL backend on the
-# painter's own context, so a window with a 3D view still has one driver.
-wgpu = { workspace = true, optional = true, features = ["gles"] }
 
 # The painter where there is no EGL, so there whatever the features say
 # (build.rs's `wgpu_painter`).
@@ -275,11 +269,6 @@ media-audio = ["media", "ljos_media/audio"]
 media-camera = ["media", "ljos_media/v4l2"]
 # PDF documents in an Image, and QtQuick.Pdf.
 pdf = ["dep:ljos_pdf"]
-# QtQuick3D's views: drawn by the painter on its own device (egui-wgpu's, or
-# wgpu on the GL painter's context), and off-screen and read back where the
-# painter is the processor. All of it is wgpu's drawing, so it brings the
-# painter too.
-quick3d = ["wgpu", "ljos_egui/quick3d", "ljos_render/offscreen3d", "dep:ljos_3d", "dep:wgpu"]
 # `impl eframe::App for ShellApp`. `run` does not need it: the shell has
 # its own loop (tests/it/no_eframe.rs keeps eframe out of it).
 eframe = ["dep:eframe"]
@@ -303,6 +292,9 @@ dev = ["user-qml"]
 mcp = ["dev", "ljos_dev/mcp"]
 
 [dev-dependencies]
+# src/gl_scene3d.rs: the module that draws the scenes, which the shell itself
+# knows only as a trait.
+ljos_3d = { path = "../ljos_3d", features = ["host"] }
 # The tests drive a `ShellApp` in kittest's eframe harness.
 ljos_shell = { path = ".", features = ["eframe"] }
 # The demo_qml example starts through the facade's App builder, as an

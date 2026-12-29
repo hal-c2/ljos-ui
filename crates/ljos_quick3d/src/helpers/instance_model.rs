@@ -67,7 +67,7 @@ impl LjosListModel for Rows {
     }
 }
 
-fn vector(v: ljos::item::ljos_3d::math::Vec3) -> Value {
+fn vector(v: ljos_3d::math::Vec3) -> Value {
     Value::Vector3d(Vector3d {
         x: v.x,
         y: v.y,

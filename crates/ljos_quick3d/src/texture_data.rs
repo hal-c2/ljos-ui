@@ -7,10 +7,10 @@
 
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::texture_data::{self as data, format};
-use ljos::item::ljos_3d::{PixelEncoding, TextureImage, TexturePixels};
 use ljos::item::{self};
 use ljos::prelude::*;
+use ljos_3d::texture_data::{self as data, format};
+use ljos_3d::{PixelEncoding, TextureImage, TexturePixels};
 
 use crate::Object3D;
 use crate::texture::ImagePixels;

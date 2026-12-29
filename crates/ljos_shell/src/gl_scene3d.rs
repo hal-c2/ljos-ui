@@ -4,11 +4,12 @@
 //! GL stays the painter where EGL is (the painter bench in
 //! docs/quick3d.md: egui-wgpu cost an animating window up to three times
 //! the processor time), so a window that shows a `View3D` does not open a
-//! second device for it. wgpu is handed the context the painter draws
-//! with: one driver, one set of pictures, nothing read back. Each frame,
-//! before egui's meshes, every view whose scene changed is drawn into a
-//! picture of its own, and its paint callback becomes a mesh that samples
-//! that picture, so it is clipped, blended and drawn in part as any mesh.
+//! second device for it. The 3D module's wgpu is handed the context the
+//! painter draws with ([`ljos_render::scene3d::Gl3d`]): one driver, one set
+//! of pictures, nothing read back. Each frame, before egui's meshes, every
+//! view whose scene changed is drawn into a picture of its own, and its
+//! paint callback becomes a mesh that samples that picture, so it is
+//! clipped, blended and drawn in part as any mesh.
 //!
 //! The two share GL's state. wgpu sets what a pass needs at its start but
 //! keeps some state from when its device was opened (its vertex array,
@@ -19,110 +20,53 @@
 //! ([`Device3d::leave`]).
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CString, c_void};
+use std::error::Error;
+use std::ffi::c_void;
 use std::num::NonZeroU32;
 
 use egui::epaint::{ClippedShape, Primitive, Shape};
 use egui::{ClippedPrimitive, Color32, Mesh, Rect, TextureId, pos2};
 use glow::HasContext;
-use ljos_3d::{Renderer, Target};
-use ljos_render::scene3d::{View3dPaint, ViewKey};
+use ljos_render::scene3d::{Gl3d, Painter3d, Target3d, View3dPaint, ViewKey};
 
 /// The texture units whose sampler objects are unbound after wgpu works:
 /// as many as GL promises a fragment shader at least.
 const UNITS: u32 = 16;
 
-/// Why wgpu has no device on a GL context.
-#[derive(Debug, thiserror::Error)]
-pub(crate) enum Device3dError {
-    /// The context is not one wgpu draws on, as a machine without a GPU
-    /// has none: tests skip on this alone.
-    #[error("wgpu cannot use the GL context (it needs GL 3.3 or GLES 3)")]
-    Adapter,
-    #[error("wgpu has no device on the GL context: {0}")]
-    Device(#[from] wgpu::RequestDeviceError),
-    #[error("wgpu opened its device without a vertex array")]
-    VertexArray,
-}
-
-/// A wgpu device on the GL context, made while it is current.
+/// The 3D module's device on the GL context, made while it is current.
 pub(crate) struct Device3d {
-    /// Kept for its report of what the device holds (the tests count the
-    /// live textures by it).
-    #[cfg_attr(not(test), allow(dead_code))]
-    instance: wgpu::Instance,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    renderer: Renderer,
+    device: Box<dyn Gl3d>,
     /// The vertex array wgpu bound when its device was opened, which it
     /// draws with from then on.
     vertex_array: glow::VertexArray,
 }
 
 impl Device3d {
-    /// A device on the context `gl` is current with, whose functions
-    /// `lookup` finds.
+    /// `painter`'s device on the context `gl` is current with, whose
+    /// functions `lookup` finds.
     ///
     /// # Safety
     ///
     /// The context must be current now, and whenever the device or
     /// anything made with it is used or dropped.
     pub(crate) unsafe fn new(
+        painter: &dyn Painter3d,
         gl: &glow::Context,
         mut lookup: impl FnMut(&std::ffi::CStr) -> *const c_void,
-    ) -> Result<Device3d, Device3dError> {
-        let find = |name: &str| {
-            CString::new(name).map_or(std::ptr::null(), |name| lookup(name.as_c_str()))
-        };
-        // Fences done at once. GL keeps the commands in order, and every
-        // read wgpu makes of a buffer (glMapBufferRange, glGetBufferSubData)
-        // waits for the writes before it, so a fence only tells wgpu when it
-        // may map or let go of what a submission used. Asking for one costs
-        // each submit a glFenceSync, and the next a glGetSynciv and a
-        // glDeleteSync: on radeonsi a quarter of a millisecond, two thirds of
-        // the submit of a spinning cube. Mapping before the GPU is done waits
-        // in GL instead, which only a timing read asks for, a drawing after
-        // the one it reads.
-        let options = wgpu::GlBackendOptions {
-            fence_behavior: wgpu::GlFenceBehavior::AutoFinish,
-            ..wgpu::GlBackendOptions::default()
+    ) -> Result<Device3d, Box<dyn Error + Send + Sync>> {
+        let mut bound = 0;
+        let mut opened = || {
+            // SAFETY: the context is current; a plain query.
+            bound = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
         };
         // SAFETY: the caller made the context current, and keeps it so for
-        // everything the adapter makes.
-        let exposed = unsafe { wgpu::hal::gles::Adapter::new_external(find, options) }
-            .ok_or(Device3dError::Adapter)?;
-        // No backend of its own: the adapter is the context's, and wgpu's
-        // GL backend would start an EGL display of its own for nothing
-        // (4.7 ms of the first frame on radeonsi).
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::empty(),
-            ..wgpu::InstanceDescriptor::new_without_display_handle()
-        });
-        // SAFETY: the instance has no backend whose adapters this one could
-        // be confused with; wgpu-core only wraps it.
-        let adapter = unsafe { instance.create_adapter_from_hal::<wgpu::hal::api::Gles>(exposed) };
-        let (device, queue) =
-            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-                label: Some("ljos_shell 3D on GL"),
-                required_features: ljos_3d::timing_features(&adapter)
-                    | ljos_3d::wireframe_features(&adapter),
-                required_limits: ljos_3d::device_limits(&adapter),
-                ..Default::default()
-            }))?;
-        // SAFETY: the context is current; a plain query.
-        let bound = unsafe { gl.get_parameter_i32(glow::VERTEX_ARRAY_BINDING) };
+        // everything the device makes.
+        let device = unsafe { painter.on_gl(&mut lookup, &mut opened) }?;
         let vertex_array = NonZeroU32::new(bound as u32)
             .map(glow::NativeVertexArray)
-            .ok_or(Device3dError::VertexArray)?;
-        let mut renderer = Renderer::new(&device);
-        // WebGL2's limits ask for no float targets; the context may still
-        // have them, as a light probe's maps need.
-        renderer.use_adapter_formats(&adapter);
+            .ok_or("wgpu opened its device without a vertex array")?;
         Ok(Device3d {
-            instance,
             device,
-            queue,
-            renderer,
             vertex_array,
         })
     }
@@ -134,7 +78,7 @@ impl Device3d {
     /// would stay until a view is drawn again. Never waits: a submission
     /// not yet done is seen at the next one.
     pub(crate) fn release(&self) {
-        let _ = self.device.poll(wgpu::PollType::Poll);
+        self.device.release();
     }
 
     /// GL's state as wgpu left it when it opened its device.
@@ -181,11 +125,7 @@ impl Device3d {
             gl.viewport(0, 0, w as i32, h as i32);
             // A wireframe leaves GL drawing lines; only desktop GL can,
             // and has the call.
-            if self
-                .device
-                .features()
-                .contains(wgpu::Features::POLYGON_MODE_LINE)
-            {
+            if self.device.outlines() {
                 gl.polygon_mode(glow::FRONT_AND_BACK, glow::FILL);
             }
         }
@@ -204,7 +144,7 @@ pub(crate) struct Views {
 }
 
 struct Picture {
-    target: Target,
+    target: Box<dyn Target3d>,
     texture: glow::Texture,
     id: TextureId,
 }
@@ -269,12 +209,6 @@ impl Views {
         for k in gone.into_iter().flatten() {
             released |= self.pictures.remove(&k).is_some();
         }
-        let mut encoder = device
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ljos_shell 3D views"),
-            });
-        let mut drawn = false;
         for p in primitives {
             let Some(view) = view_of(p) else {
                 continue;
@@ -282,8 +216,8 @@ impl Views {
             let picture = match self.pictures.get_mut(&view.key) {
                 Some(picture) if picture.target.size() == view.size_px => picture,
                 _ => {
-                    let target = Target::new(&device.device, &device.renderer, view.size_px);
-                    let Some(texture) = texture_of(&target) else {
+                    let target = device.device.target(view.size_px);
+                    let Some(texture) = target.gl_texture().map(glow::NativeTexture) else {
                         continue;
                     };
                     self.ids += 1;
@@ -296,19 +230,9 @@ impl Views {
                     self.pictures.get_mut(&view.key).expect("just put in")
                 }
             };
-            drawn |= device.renderer.render(
-                &device.device,
-                &device.queue,
-                &mut encoder,
-                &view.scene,
-                &mut picture.target,
-            );
+            device.device.draw(&*view.scene, &mut *picture.target);
         }
-        if drawn {
-            let submit = ljos_3d::stats::Stopwatch::start();
-            device.queue.submit([encoder.finish()]);
-            ljos_3d::stats::frame_end(submit.seconds());
-        }
+        device.device.submit();
         if released {
             device.release();
         }
@@ -374,20 +298,6 @@ fn view_of(p: &ClippedPrimitive) -> Option<&View3dPaint> {
     }
 }
 
-/// The GL texture behind `target`'s picture. wgpu made it with nearest
-/// filtering, which a picture the size of its view on the screen samples
-/// texel for pixel; the meshes bind no sampler object, so that is how
-/// they sample it.
-fn texture_of(target: &Target) -> Option<glow::Texture> {
-    // SAFETY: the texture is only read for its name here, on the device's
-    // own backend.
-    let raw = unsafe { target.texture().as_hal::<wgpu::hal::api::Gles>() }?;
-    match raw.inner {
-        wgpu::hal::gles::TextureInner::Texture { raw, .. } => Some(raw),
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::HashSet;
@@ -407,9 +317,9 @@ mod tests {
         Camera, Light, Material, MeshSource, Model, Node, NodeKind, Primitive as Mesh3d, Scene,
         Transform,
     };
-    use ljos_render::scene3d::View3dPaint;
+    use ljos_render::scene3d::{NoGl3d, View3dPaint, painter};
 
-    use super::{Device3d, Device3dError, Views};
+    use super::{Device3d, Views};
 
     /// A context with no surface on an EGL device, current on this thread,
     /// as the painter's is before its first window; Mesa has one for each
@@ -486,10 +396,7 @@ mod tests {
     }
 
     fn live_textures(device: &Device3d) -> usize {
-        device
-            .instance
-            .generate_report()
-            .map_or(0, |r| r.hub_report().textures.num_kept_from_user)
+        device.device.textures()
     }
 
     /// One frame of the painter showing `views` (key, size), as
@@ -506,7 +413,7 @@ mod tests {
             rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(size_px[0] as f32, size_px[1] as f32)),
             callback: Arc::new(View3dPaint {
                 key,
-                scene: Arc::clone(scene),
+                scene: Arc::<Scene>::clone(scene),
                 size_px,
             }),
         };
@@ -577,6 +484,8 @@ mod tests {
                 return;
             }
         };
+        ljos_3d::host::install();
+        let painter = painter().expect("what draws the scenes");
         let mut ran = 0;
         for d in &devices {
             let h = match headless(d) {
@@ -588,10 +497,11 @@ mod tests {
             };
             // SAFETY: the context is current on this thread, and stays so
             // while the device lives; it goes before the context.
-            let made = unsafe { Device3d::new(&h.glow, |s| h.display.get_proc_address(s)) };
+            let made =
+                unsafe { Device3d::new(painter, &h.glow, |s| h.display.get_proc_address(s)) };
             let mut device = match made {
                 Ok(device) => device,
-                Err(e @ Device3dError::Adapter) => {
+                Err(e) if e.is::<NoGl3d>() => {
                     eprintln!("wgpu cannot use {}: {e}", h.name);
                     continue;
                 }
@@ -599,7 +509,7 @@ mod tests {
                 // the renderer failing there, not a machine without one.
                 Err(e) => panic!("{}: {e}", h.name),
             };
-            submissions_are_done_when_made(&h, &device);
+            submissions_are_done_when_made(&h, &mut device);
             a_wireframe_leaves_gl_filling(&h, &mut device);
             run_rounds(&h, &mut device);
             time_a_view(&h, &mut device);
@@ -615,40 +525,12 @@ mod tests {
     /// A submission is done as soon as it is made, before the GPU has
     /// drawn it: GL keeps the commands in order, and wgpu asks the driver
     /// for no fence at each submit.
-    fn submissions_are_done_when_made(h: &Headless, device: &Device3d) {
-        let texture = device.device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: 2048,
-                height: 2048,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = device
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::RED),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            ..wgpu::RenderPassDescriptor::default()
-        }));
-        device.queue.submit([encoder.finish()]);
-        let status = device.device.poll(wgpu::PollType::Poll).unwrap();
-        assert!(status.is_queue_empty(), "on {}: {status:?}", h.name);
+    fn submissions_are_done_when_made(h: &Headless, device: &mut Device3d) {
+        let mut views = Views::default();
+        frame(h, device, &mut views, &cube(), &[(6, [2048, 2048])]);
+        assert!(device.device.release(), "on {}: not done yet", h.name);
+        assert!(frame(h, device, &mut views, &cube(), &[]).is_empty());
+        let _ = views.clear();
     }
 
     /// A wireframe drawn as GL's lines leaves GL filling triangles again,
@@ -688,11 +570,7 @@ mod tests {
             .filter(|&x| unsafe { texel(&h.glow, wire[0], (x, 32)) } != empty)
             .count();
         assert!(lined > 0, "on {}: no edge is drawn", h.name);
-        if device
-            .device
-            .features()
-            .contains(wgpu::Features::POLYGON_MODE_LINE)
-        {
+        if device.device.outlines() {
             let mut mode = [0; 2];
             // SAFETY: the context is current; desktop GL has the query.
             unsafe {
@@ -746,10 +624,7 @@ mod tests {
     /// the painter never polls, and the readings come back with its
     /// submits.
     fn time_a_view(h: &Headless, device: &mut Device3d) {
-        let timed = device
-            .device
-            .features()
-            .contains(wgpu::Features::TIMESTAMP_QUERY);
+        let timed = device.device.times();
         let mut views = Views::default();
         let mut took = None;
         // Only one frame in TIMED_EVERY is timed, counted by the frames the

@@ -20,6 +20,10 @@ gltf = ["dep:gltf", "dep:png", "dep:zune-jpeg"]
 # CustomMaterial's and Effect's GLSL snippets translated into the
 # renderer's WGSL (`snippet`), with the naga wgpu already links.
 snippets = ["dep:naga"]
+# The renderer as what draws a display list's scenes (`host`), for a
+# program with `ljos_render` in it. Snippets come with it, as a
+# CustomMaterial or an Effect is drawn only by the renderer.
+host = ["gpu", "snippets", "dep:ljos_render"]
 
 [dependencies]
 rustc-hash = { workspace = true, optional = true, features = ["std"] }
@@ -31,6 +35,7 @@ gltf = { workspace = true, optional = true }
 png = { workspace = true, optional = true }
 zune-jpeg = { workspace = true, optional = true }
 naga = { workspace = true, optional = true, features = ["wgsl-out"] }
+ljos_render = { path = "../ljos_render", optional = true, default-features = false, features = ["std"] }
 
 # Native: the backends egui-wgpu's default build has, so the two agree on
 # one device. The web: WebGPU, and WebGL2 where a browser has no WebGPU.

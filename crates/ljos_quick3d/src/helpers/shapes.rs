@@ -5,7 +5,7 @@
 
 use std::f32::consts::{PI, TAU};
 
-use ljos::item::ljos_3d::PrimitiveType;
+use ljos_3d::PrimitiveType;
 
 use super::mesh::Built;
 

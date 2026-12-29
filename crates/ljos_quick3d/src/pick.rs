@@ -7,10 +7,11 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::pick::{self, Hit, Ray, Viewport};
-use ljos::item::ljos_3d::{NodeId, Scene};
-use ljos::item::{self, Item, kurbo, ljos_3d::math::Vec3};
+use ljos::item::{self, Item, kurbo};
 use ljos::prelude::*;
+use ljos_3d::math::Vec3;
+use ljos_3d::pick::{self, Hit, Ray, Viewport};
+use ljos_3d::{NodeId, Scene};
 
 use crate::space::{from_value, to_value};
 use crate::{DefaultMaterial, Model, PrincipledMaterial, SpecularGlossyMaterial, View3D};

@@ -13,7 +13,7 @@ mod a11y;
 pub mod backdrop_wgpu;
 mod input;
 mod keys;
-#[cfg(feature = "quick3d")]
+#[cfg(feature = "wgpu")]
 pub mod scene3d;
 #[cfg(feature = "wgpu")]
 pub mod shader_wgpu;

@@ -5,8 +5,8 @@ use ljos::prelude::*;
 
 use crate::SceneEnvironment;
 
-use ljos::item::ljos_3d::qml::defaults::extended_scene_environment as x;
-pub(crate) use ljos::item::ljos_3d::qml::enums::glow_blend;
+use ljos_3d::qml::defaults::extended_scene_environment as x;
+pub(crate) use ljos_3d::qml::enums::glow_blend;
 
 fn extended_environment_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![

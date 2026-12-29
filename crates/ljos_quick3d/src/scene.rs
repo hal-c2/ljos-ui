@@ -2,8 +2,8 @@
 //! web shares (`ljos_3d::qml`), reading the engine through
 //! [`EngineSource`].
 
-use ljos::item::ljos_3d::{self, qml};
 use ljos::prelude::*;
+use ljos_3d::qml;
 
 use crate::source::EngineSource;
 

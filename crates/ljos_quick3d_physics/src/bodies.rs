@@ -7,8 +7,8 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use ljos::item::ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos_physics::{Command, Filter, Kind, Locks, Mass, Material, Part, Pose, Quat, Vec3};
 use ljos_quick3d::{Node, ancestors, in_scene, parent_node, place};
 

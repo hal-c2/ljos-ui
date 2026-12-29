@@ -99,7 +99,6 @@ pub(crate) struct Gl {
     /// wgpu on this context, for 3D views: made with the first view drawn
     /// (`None` until then, and for good in a program without one;
     /// `Some(None)` if wgpu could not use it).
-    #[cfg(feature = "quick3d")]
     scene3d: std::cell::RefCell<Option<Option<crate::gl_scene3d::Device3d>>>,
     // Field order is drop order: the context goes before its display.
     glow: Arc<glow::Context>,
@@ -198,7 +197,6 @@ impl Gl {
         // SAFETY: a plain query of a string on the current context.
         let software = is_software(&unsafe { glow.get_parameter_string(glow::RENDERER) });
         Ok(Rc::new(Gl {
-            #[cfg(feature = "quick3d")]
             scene3d: std::cell::RefCell::new(None),
             glow: Arc::new(glow),
             context,
@@ -230,14 +228,16 @@ impl Gl {
 
     /// Runs `f` with wgpu's device on this context, made the first time,
     /// while the context is current; `None` where wgpu cannot use it.
-    #[cfg(feature = "quick3d")]
     fn with_scene3d<R>(&self, f: impl FnOnce(&mut crate::gl_scene3d::Device3d) -> R) -> Option<R> {
         let mut device = self.scene3d.borrow_mut();
         let device = device.get_or_insert_with(|| {
+            // A view is there, so the module that makes them has said what
+            // draws it.
+            let painter = ljos_render::scene3d::painter()?;
             // SAFETY: the caller made the context current, and the device
             // goes before the context does (`Drop for Gl`), with it current.
             let made = unsafe {
-                crate::gl_scene3d::Device3d::new(&self.glow, |name| {
+                crate::gl_scene3d::Device3d::new(painter, &self.glow, |name| {
                     self.display.get_proc_address(name)
                 })
             };
@@ -248,7 +248,6 @@ impl Gl {
     }
 }
 
-#[cfg(feature = "quick3d")]
 impl Gl {
     /// Lets wgpu delete what it still holds of pictures let go of
     /// ([`crate::gl_scene3d::Device3d::release`]), while the context is
@@ -260,7 +259,6 @@ impl Gl {
     }
 }
 
-#[cfg(feature = "quick3d")]
 impl Drop for Gl {
     fn drop(&mut self) {
         // wgpu deletes what it made on the context, which must be current.
@@ -290,7 +288,6 @@ pub(crate) struct GlPainter {
     /// handed over again lies in it.
     sizes: HashMap<egui::TextureId, [usize; 2]>,
     /// The pictures of the window's 3D views.
-    #[cfg(feature = "quick3d")]
     views: crate::gl_scene3d::Views,
 }
 
@@ -339,7 +336,6 @@ impl GlPainter {
             blits,
             warmed: false,
             sizes: HashMap::new(),
-            #[cfg(feature = "quick3d")]
             views: crate::gl_scene3d::Views::default(),
         })
     }
@@ -397,7 +393,6 @@ impl GlPainter {
     }
 
     /// Notes the 3D views a whole frame shows ([`crate::gl_scene3d::Views::shown`]).
-    #[cfg(feature = "quick3d")]
     pub(crate) fn views_shown(&mut self, shapes: &[ClippedShape]) {
         self.views.shown(shapes);
     }
@@ -683,7 +678,6 @@ impl GlPainter {
         // before egui's pictures go up.
         // Only a frame with a view, or with pictures to let go of, opens
         // wgpu: a window that never shows one never pays for the device.
-        #[cfg(feature = "quick3d")]
         let views = if self.views.needs_device(primitives) {
             let (gl, views) = (&self.gl, &mut self.views);
             gl.with_scene3d(|device| {
@@ -694,14 +688,9 @@ impl GlPainter {
         } else {
             None
         };
-        #[cfg(feature = "quick3d")]
         let primitives = views.as_deref().unwrap_or(primitives);
-        #[cfg(feature = "quick3d")]
         self.views.pictures_into(&mut self.meshes.pictures);
-        #[cfg(feature = "quick3d")]
         let (gpu_3d, gpu_post) = (self.views.take_gpu_time(), self.views.take_gpu_post_time());
-        #[cfg(not(feature = "quick3d"))]
-        let (gpu_3d, gpu_post) = (None, None);
         // As egui_glow's own paint does: the pictures first, and those
         // freed only once the frame that may still use them is drawn.
         for (id, deltas) in pending.set.drain() {
@@ -830,7 +819,6 @@ impl Drop for GlPainter {
     fn drop(&mut self) {
         let surface = self.window.as_ref().map(|w| (w.id, &w.surface));
         if self.gl.make_current(surface) {
-            #[cfg(feature = "quick3d")]
             if self.views.clear() {
                 self.gl.release_scene3d();
             }

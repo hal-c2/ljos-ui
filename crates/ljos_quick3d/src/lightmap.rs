@@ -18,12 +18,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ljos::item;
-use ljos::item::ljos_3d::fetch::Fetch;
-use ljos::item::ljos_3d::lightmap::{self as baking, Loaded};
-use ljos::item::ljos_3d::qml::defaults as d;
-use ljos::item::ljos_3d::{Lightmapper as Settings, Scene};
 use ljos::ljos_engine::LogLevel;
 use ljos::prelude::*;
+use ljos_3d::fetch::Fetch;
+use ljos_3d::lightmap::{self as baking, Loaded};
+use ljos_3d::qml::defaults as d;
+use ljos_3d::{Lightmapper as Settings, Scene};
 
 use crate::fetch::EngineFetch;
 use crate::{SceneEnvironment, View3D};

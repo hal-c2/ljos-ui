@@ -11,3 +11,4 @@ publish.workspace = true
 [dependencies]
 ljos = { path = "../../crates/ljos" }
 ljos_quick3d = { path = "../../crates/ljos_quick3d" }
+ljos_3d = { path = "../../crates/ljos_3d", default-features = false }
