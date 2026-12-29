@@ -21,7 +21,7 @@ what keeps it from existing, and how an author picks a point without knowing any
 | `device` | a microcontroller, no operating system | T, 16-bit tiles | the small set | none | static | 4,212,045 B (smartwatch, board image), measured | smaller with less app |
 | `panel` | Linux with no window system: a framebuffer | T | the small set | none | static | does not exist | about 5 MB, estimated |
 | `compact` | a desktop window | R, on the processor | the small set, and text input, lists and focus | none | static | does not exist | 10–12 MB, estimated |
-| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 28,946,048 B (hello), measured 2026-12-28 | about 27.7 MB, estimated |
+| `app` (default) | a desktop or phone window | GL or wgpu, or R | everything the program reaches | by reach | static and shaken, or on the shared runtime | 23,791,016 B (hello), measured 2026-12-29 | about 23.4 MB, estimated |
 | `full` | the same, changed by the person using it | the same | everything | yes | the shared runtime and its modules | 114.96 MB, a set with the compiler, measured | the same, with 3D, media and the web engine as files of their own |
 
 - **Tree shaking is close to its end.** Leaving out what a program does not reach takes hello
@@ -251,7 +251,7 @@ What it leaves, by family, and what could still go:
 | 2D rasterizers: 1.81 MB | the title bar's part, 0.36 MB, with `--no-title-bar` | R stays: grabs and processor windows draw with it | — | #2008 |
 | text and fonts: 2.06 MB of code, 0.83 MB of faces | Liberation Sans Bold, 414,568 B, when no reached text is bold | reach on `font.weight`, `font.bold` and rich text; any that is computed keeps the face (note 14 keeps it always, as the matcher chooses at run time) | nothing, if unreached | #2009 |
 | wgpu and naga: 2.24 MB | **gone** on Linux, unless the program needs them | section 2.2 | section 2.2 | #2005 |
-| script engine: 0.82 MB | yes | below | nothing | #2006, #2007 |
+| script engine: 0.82 MB | **gone** from a program whose code all runs without it | below | nothing | #2006, #2007 |
 | standard library: 0.72 MB | no | building it with the program needs a nightly compiler | — | — |
 
 **X11 and the title bar stay unless the author leaves them out.** Both are weighed in
@@ -305,9 +305,22 @@ member the object lacks. Five of the controls' files are written another way. Th
 views still need the engine: they open a link in the browser, which only a script can ask for. A test
 holds the controls to those three. The styles in `ljos_styles` are not part of this.
 
-#2005 and #2008 are done, and hello is 28.9 MB as `bundle` builds it: #2008 takes 1.26 MB only from a
-program whose author asks for it. The script engine (#2006, #2007) and the bold face (#2009) are 1.2 MB
-more: **about 27.7 MB for hello, and 26.5 MB without X11 and the title bar, estimated**. #1999 may find more, and is the only step that could find much more.
+**Measured, 2026-12-29** (x86-64; BENCHMARKS.md, "Without the script engine"), each program built from one
+commit with the engine and without it:
+
+| Program | With the engine | Without it | Less |
+|---|---:|---:|---:|
+| `bench/hello` | 28,649,232 B | 23,791,016 B | 4,858,216 B |
+| `examples/smartwatch` | 26,703,024 B | 21,877,960 B | 4,825,064 B |
+
+This note expected 0.82 MB, the engine's own symbols. The generated Rust did not eat that up: `.text` is
+smaller too, and more than half of what goes is read-only data. Neither program is
+near losing, so the bundle does not weigh both and pick one.
+
+#2005, #2006, #2007 and #2008 are done, and hello is 23.8 MB as `bundle` builds it: #2008 takes 1.26 MB
+only from a program whose author asks for it. The bold face (#2009) is 0.41 MB more: **about 23.4 MB for
+hello, and 22.1 MB without X11 and the title bar, estimated**. #1999 may find more, and is the only step
+that could find much more.
 
 ## 4. Two sets of types
 
@@ -482,7 +495,7 @@ Each of these belongs to the step named:
 | What | Why | Step |
 |---|---|---|
 | hello and the smartwatch on main, x86-64 and aarch64, `none` and `types` | **measured,** 2026-12-26, `dc3b40ccd`: section 1 | #1998 |
-| hello and the smartwatch with and without QuickJS, and the generated Rust's size | the engine is 0.82 MB of symbols; what replaces it is unknown | #2006 |
+| hello and the smartwatch with and without QuickJS, and the generated Rust's size | **measured,** 2026-12-29: 4.86 MB and 4.83 MB less without it, section 3 | #2006, #2007 |
 | which modules of `ljos_quick`, `ljos_engine` and `ljos_controls` hello keeps, and who names them | 8.22 MB, the largest family, never explained, and 1.1 MB of it is ten days old | #1999 |
 | memory and first frame on a machine with a GPU: R, GL, wgpu | **measured,** 2026-12-28, on AMD only: section 2.2 | #2005 |
 | the smartwatch on a framebuffer: file, memory, a whole frame, a damaged one, idle CPU | `panel` is an estimate | #2011 |
