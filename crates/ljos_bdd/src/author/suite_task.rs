@@ -1,6 +1,7 @@
 //! The variables mise sets for the task it runs, which the suite has when
-//! `mise run features:…` runs it, and which a command a scenario authors is
-//! not given (features/tooling/authored-commands.feature).
+//! `mise run features:…` runs it, and those cargo sets for the package it
+//! tests. A command a scenario authors is given neither
+//! (features/tooling/authored-commands.feature).
 //!
 //! An authored task reads them as its own: `mise-tasks/_lib/env.sh` takes
 //! `MISE_ORIGINAL_CWD` for where it was asked to run while `MISE_TASK_FILE`
@@ -10,6 +11,12 @@
 //! (`MISE_DATA_DIR`, `MISE_ENV`, an activated shell's `__MISE_*`) are the
 //! developer's configuration of mise, which a task that runs `mise exec`
 //! needs to find the same tools, so they stay.
+//!
+//! `cargo test` runs the suite with `CARGO_PKG_NAME`, `CARGO_MANIFEST_DIR`
+//! and the rest of its package. `ring`'s build script asks to be run again
+//! when those change, so a bundle that had them built `ring` and all that
+//! depends on it, the runtime with them, a second time inside a scenario's
+//! deadline.
 
 use std::{
     collections::BTreeMap,
@@ -32,8 +39,18 @@ fn of_the_task(name: &OsStr) -> bool {
         || name.starts_with("usage_")
 }
 
+/// Whether `name` is one cargo sets for the package whose test it runs. An
+/// author's own settings of cargo (`CARGO_HOME`, `CARGO_TARGET_DIR`,
+/// `CARGO_BUILD_*`) are not.
+fn of_the_test(name: &OsStr) -> bool {
+    let Some(name) = name.to_str() else {
+        return false;
+    };
+    matches!(name, "CARGO_MANIFEST_DIR" | "CARGO_MANIFEST_PATH") || name.starts_with("CARGO_PKG_")
+}
+
 /// Gives `command` the suite's environment, as `runner` adds to the one
-/// this process has, without the variables of the suite's task.
+/// this process has, without the variables of the suite's task and test.
 pub(super) fn as_the_author(command: &mut Command, runner: &BTreeMap<String, String>) {
     for (name, value) in runner {
         command.env(name, value);
@@ -41,7 +58,7 @@ pub(super) fn as_the_author(command: &mut Command, runner: &BTreeMap<String, Str
     leave_out(command, runner.keys().map(OsString::from));
 }
 
-/// Takes the variables of the suite's task away from a command the suite
+/// Takes the variables of the suite's task and test away from a command it
 /// runs for itself, on a path of its own (a set the bundle lays out).
 pub(super) fn not_the_suites(command: &mut Command) {
     leave_out(command, std::iter::empty());
@@ -51,7 +68,7 @@ fn leave_out(command: &mut Command, also: impl Iterator<Item = OsString>) {
     let names: Vec<OsString> = std::env::vars_os()
         .map(|(name, _)| name)
         .chain(also)
-        .filter(|name| of_the_task(name))
+        .filter(|name| of_the_task(name) || of_the_test(name))
         .collect();
     for name in names {
         command.env_remove(name);
@@ -129,6 +146,37 @@ mod tests {
             "PATH",
         ] {
             assert!(!of_the_task(OsStr::new(name)), "{name} is the developer's");
+        }
+    }
+
+    #[test]
+    fn the_tested_packages_variables_are_left_out_and_cargos_settings_stay() {
+        for name in [
+            "CARGO_MANIFEST_DIR",
+            "CARGO_MANIFEST_PATH",
+            "CARGO_PKG_NAME",
+            "CARGO_PKG_VERSION_PRE",
+        ] {
+            assert!(of_the_test(OsStr::new(name)), "{name} is the test's");
+        }
+        for name in [
+            "CARGO",
+            "CARGO_HOME",
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET",
+        ] {
+            assert!(!of_the_test(OsStr::new(name)), "{name} is the author's");
+        }
+    }
+
+    /// `cargo test` gives this very test its package's variables.
+    #[test]
+    fn a_bundle_the_suite_runs_has_none_of_this_packages_variables() {
+        let mut command = Command::new("true");
+        not_the_suites(&mut command);
+        let envs: BTreeMap<_, _> = command.get_envs().collect();
+        for (name, _) in std::env::vars_os().filter(|(name, _)| of_the_test(name)) {
+            assert_eq!(envs.get(name.as_os_str()), Some(&None), "{name:?}");
         }
     }
 
