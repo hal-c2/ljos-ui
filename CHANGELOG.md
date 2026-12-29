@@ -933,6 +933,9 @@ The rest is in `git log`.
   that will be sent one. With `--update-key` it keeps the engine for its own
   scripts. A program with a build script of its own gets the Rust in its
   `modules.rs` when it calls `Options::without_js` and shakes.
+- Code that writes to an object through a constant (`const it = held;
+  it.width = 3`) runs without the JavaScript engine when `held` is an id or a
+  property declared to hold an object.
 - The `panel` tier is built: the program a microcontroller runs, on a Linux
   machine with a screen and no window system. `ljos_panel::Panel` shows it on
   DRM or a framebuffer and hears touch screens, keys and knobs

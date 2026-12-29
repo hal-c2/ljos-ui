@@ -13,7 +13,7 @@ use ljos_ir::*;
 use ljos_syntax::Span;
 
 use super::{
-    Compiler, HELD, Plan, SINGLETON, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
+    Compiler, HELD, Plan, SINGLETON, Slot, VALUE_AT, VALUE_HELD, VALUE_IN, VALUE_TYPES,
     VALUE_TYPES_ASSERTED, block, held, import_source, is_key_name, is_script_source, or_throw,
     read_or_throw, scripts_given, the_type, type_name, value_in,
 };
@@ -21,6 +21,7 @@ use crate::{
     Code, Diagnostic,
     attached::{Attached, YIELDS_IN_CHAIN, attached_edits},
     js::{self, Form},
+    oracle::Held,
 };
 
 impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
@@ -186,6 +187,68 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
             && ["QtQml", "QtQuick", "QtQuick.Window"]
                 .iter()
                 .any(|module| qt_types::has_value_type(module, name) && self.types.imports(module))
+    }
+
+    /// Whether `source` is an object: the id of one, a property declared to
+    /// hold one (`menu`), and one of an object with an id (`control.menu`).
+    /// `null` stands for no object in such a property, never for a value
+    /// with a place to write it back to. `given` are the names of
+    /// the script's own, and `starts` is where it does in the file.
+    fn names_an_object(
+        &self,
+        source: &js::ValueSource,
+        free: &[js::Free],
+        given: &[String],
+        starts: u32,
+    ) -> bool {
+        let (at, member) = match source {
+            js::ValueSource::Free(start) => (*start, None),
+            js::ValueSource::Member { object, name, .. } => (object.start, Some((object, name))),
+            js::ValueSource::Element { .. } | js::ValueSource::Local { .. } => return false,
+        };
+        let Some(base) = free.iter().find(|free| free.span.start == at) else {
+            return false;
+        };
+        if given.contains(&base.name) || member.is_some_and(|(object, _)| base.span != *object) {
+            return false;
+        }
+        // What the running program may have under the name comes before what
+        // the file has.
+        let Some(Resolution {
+            target: Some(target),
+            roles,
+            aimed: None,
+            made_in: false,
+        }) = self.lookup(&base.name, starts + at)
+        else {
+            return false;
+        };
+        if !roles.is_empty() {
+            return false;
+        }
+        let (owner, name) = match (&target, member) {
+            (Target::Id(_), None) => return true,
+            (Target::Property { object, name }, None) => (*object, name),
+            (Target::Id(object), Some((_, name))) => (*object, name),
+            _ => return false,
+        };
+        matches!(
+            self.held_kind(owner, &Slot::Own, name),
+            Some(Held::Object(_))
+        ) && !self.is_group(owner, name)
+    }
+
+    /// Whether the property may be a group (`border`, `anchors`), which the
+    /// type table marks as an object nothing else can be given for. Only the
+    /// JavaScript engine reads one on its own, so what holds one keeps its
+    /// place there.
+    fn is_group(&self, owner: usize, name: &str) -> bool {
+        self.member_type(owner, &Slot::Own, name)
+            .is_some_and(|end| {
+                end.of
+                    .and_then(|ty| self.types.oracle.property(ty, &end.name))
+                    .is_some_and(|property| property.is_readonly)
+            })
     }
 
     /// What has the value types for a script of the file.
@@ -507,9 +570,19 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         }
         // `const p = a.b` of a `p` whose members are written: the variable
         // keeps where its value was read from beside it, unless an edit
-        // already made runs across where the place is cut.
+        // already made runs across where the place is cut. One given an
+        // object keeps none: the object is what its members are written on.
         let mut placed: HashSet<u32> = HashSet::new();
+        let mut objects: HashSet<u32> = HashSet::new();
         for place in &analysis.places {
+            let holds_an_object = match &place.source {
+                js::ValueSource::Local { symbol, .. } => objects.contains(symbol),
+                source => self.names_an_object(source, &analysis.free, given, span.start),
+            };
+            if holds_an_object {
+                objects.insert(place.symbol);
+                continue;
+            }
             // A name read through the object that has it; one the engine
             // passes in by value has no place to go back to.
             let through = |start: u32| {
@@ -529,6 +602,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                 js::ValueSource::Member { .. } | js::ValueSource::Element { .. } => {
                     edits.extend(write.edits(text));
                 }
+                js::ValueSource::Local { symbol, .. } if objects.contains(symbol) => {}
                 js::ValueSource::Local { span, name, symbol } => edits.push(js::Edit {
                     span: *span,
                     text: if placed.contains(symbol) {

@@ -335,6 +335,10 @@ variable or a member of a record of its own keeps the engine, and so does the fi
 the script's. A program with the engine has no Rust for such a script: a write there reaches the
 engine's copy, which the Rust would not read.
 
+A constant given an object (`const it = held; it.width = 3`) is that object, so the compiler keeps no
+place to write it back to and the tiers run the code (#2256). It takes a property declared to hold an
+object, or an id. A `property var` may hold a point, which is a copy, so a write to it needs the engine.
+
 **Built, #2007:** the build writes Rust for `Qt.alpha`, `Qt.tint`, a string's `split`, what a type
 attaches to an object (`control.Accessible.name`), several names in one declaration, `void`, and a
 member the object lacks. Five of the controls' files are written another way. Three handlers of the PDF

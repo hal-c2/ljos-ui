@@ -102,6 +102,19 @@ fn enum_keys_read_through_an_import_name_or_a_scope_are_numbers() {
 }
 
 #[test]
+fn an_object_held_in_a_variable_is_written_to_without_javascript() {
+    let engine = Engine::new();
+    modules::register(&engine);
+    let root = made(&engine).unwrap();
+
+    engine.emit_by_name(root, "widen", &[]).unwrap();
+
+    assert_eq!(engine.read_by_name(root, "keptWidth").to_number(), 40.0);
+    let warnings = engine.take_warnings();
+    assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+#[test]
 fn without_its_rust_the_same_program_is_refused_and_told_why() {
     let refused = made(&ljos::engine()).expect_err("a script ran with nothing to run it");
     let refused = refused.to_string();

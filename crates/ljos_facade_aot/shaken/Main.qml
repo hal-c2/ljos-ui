@@ -26,6 +26,7 @@ Item {
     signal press
     signal again
     signal align
+    signal widen
 
     onPress: pressed = Logic.twice(pressed) + 1
     onAgain: {
@@ -42,6 +43,19 @@ Item {
             if (i === Qt.ColorScheme.Dark)
                 found = Quick.Text.AlignHCenter;
         pressed = found;
+    }
+
+    // The variable is the object: nothing is written back to `held`.
+    property Item held: kept
+    readonly property real keptWidth: kept.width
+
+    onWiden: {
+        const it = held;
+        it.width = 40;
+    }
+
+    Item {
+        id: kept
     }
 
     component Unmade: Item {

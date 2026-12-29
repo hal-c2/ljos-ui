@@ -79,6 +79,23 @@ Feature: A program that does not need the JS engine carries none
       And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
       And the command's output mentions "--no-default-features"
 
+    Scenario: A program that writes to an object held in a constant is bundled without the JS engine
+      # The property is declared to hold an object, so the constant is that
+      # object. A `point` there is a copy, whose change goes back.
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        Item {
+          property Item held: child
+          Item { id: child }
+          Component.onCompleted: { const it = held; it.width = 40 }
+        }
+        """
+      When the author runs "mise-tasks/bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "builds without the JS engine: nothing it carries needs it (--js keeps it)"
+      And the command's output mentions "--no-default-features"
+
     Scenario: A program that asks Qt for a key it does not have keeps the JS engine
       # A script reads it as undefined. The compiler lowers the read, but no
       # number stands for the key, so only the engine gets past it.
