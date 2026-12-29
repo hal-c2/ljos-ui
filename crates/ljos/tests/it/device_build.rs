@@ -224,6 +224,28 @@ fn a_preview_is_held_to_the_tier_with_no_manifest_to_set_it() {
     }
 }
 
+/// What a build refuses its plan does, and what the build is told of the
+/// styles the plan is told too.
+#[test]
+fn a_plan_refuses_a_computed_font_as_the_build_does() {
+    let dir = app(
+        "tier = \"panel\"",
+        "import Ljos.Ui\nItem {\n  Text { text: \"a\"; font.pixelSize: parent.width / 3 }\n}\n",
+        &[],
+    );
+    let device = Device::of_package(dir.path());
+    let built = refused(&dir);
+    assert!(built.contains("Device::with_style"), "{built}");
+    let planned = device
+        .plan(&[dir.path()], Tier::Panel)
+        .expect_err("it is refused");
+    assert_eq!(planned.to_string(), built);
+
+    let styled = device.with_style(GlyphStyle::default_style());
+    let planned = styled.plan(&[dir.path()], Tier::Panel);
+    assert_eq!(planned.unwrap_or_else(|e| panic!("{e}")).warnings.len(), 1);
+}
+
 /// The device would show the replacement glyph, and say so to nobody.
 #[test]
 fn a_character_no_font_draws_is_refused() {

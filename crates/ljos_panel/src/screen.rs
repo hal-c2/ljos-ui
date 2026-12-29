@@ -11,7 +11,7 @@ use crate::map::Canvas;
 use crate::{drm, fbdev};
 
 /// Where the kernel puts the devices of DRM and of framebuffers.
-const DRI: &str = "/dev/dri";
+pub(crate) const DRI: &str = "/dev/dri";
 const DEV: &str = "/dev";
 
 /// Why a device is no screen for a program.
@@ -101,7 +101,7 @@ fn first_of(paths: impl Iterator<Item = PathBuf>) -> Result<Screen, Vec<(PathBuf
 }
 
 /// The devices in `dir` named `name` and a number, by the number.
-fn devices(dir: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
+pub(crate) fn devices(dir: &Path, name: &str) -> impl Iterator<Item = PathBuf> {
     let mut found: Vec<(u32, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()

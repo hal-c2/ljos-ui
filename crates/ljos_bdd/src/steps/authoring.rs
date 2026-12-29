@@ -6,6 +6,7 @@
 
 use cucumber::{given, then, when};
 use gherkin::Step;
+use ljos::build::tier::Tier;
 
 use crate::author::{End, Errors, Given, Log, Packing, Signing};
 use crate::value;
@@ -1184,17 +1185,21 @@ fn reach_leaves_out_type(w: &mut LjosWorld, ty: String) -> StepResult {
 // a panel, which is built the same way
 // (features/tooling/size-tiers.feature).
 
-#[when(regex = r"^the program is built for a (?:device|panel)$")]
-fn built_for_device(w: &mut LjosWorld) -> StepResult {
+#[when(regex = r"^the program is built for a (device|panel)$")]
+fn built_for_device(w: &mut LjosWorld, tier: String) -> StepResult {
     let (author, files) = w.author_acts();
-    author.build_for_device(files)
+    author.build_for_device(files, tier_named(&tier)?)
+}
+
+fn tier_named(name: &str) -> Result<Tier, String> {
+    name.parse::<Tier>().map_err(|e| e.to_string())
 }
 
 // Every file the program carries, with its extension; no other.
-#[then(regex = r"^the (?:device|panel)'s program has the files:$")]
-fn device_has_files(w: &mut LjosWorld, step: &Step) -> StepResult {
+#[then(regex = r"^the (device|panel)'s program has the files:$")]
+fn device_has_files(w: &mut LjosWorld, tier: String, step: &Step) -> StepResult {
     let want = column(step, 0)?;
-    let program = w.author().0.device()?.as_ref()?;
+    let program = w.author().0.device(tier_named(&tier)?)?.as_ref()?;
     if program.files == want {
         Ok(())
     } else {
@@ -1205,10 +1210,10 @@ fn device_has_files(w: &mut LjosWorld, step: &Step) -> StepResult {
     }
 }
 
-#[then(regex = r#"^the build for a (?:device|panel) fails with "(.*)"$"#)]
-fn device_build_fails(w: &mut LjosWorld, text: String) -> StepResult {
+#[then(regex = r#"^the build for a (device|panel) fails with "(.*)"$"#)]
+fn device_build_fails(w: &mut LjosWorld, tier: String, text: String) -> StepResult {
     let text = unquoted(&text);
-    match w.author().0.device()? {
+    match w.author().0.device(tier_named(&tier)?)? {
         Ok(program) => Err(format!("it was built, of the files {:?}", program.files)),
         Err(why) if why.contains(&text) => Ok(()),
         Err(why) => Err(format!(

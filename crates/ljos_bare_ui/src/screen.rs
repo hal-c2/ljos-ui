@@ -132,19 +132,20 @@ impl Screen {
 /// margin all round; a smaller one shows its middle. An `x` or `y` the root
 /// has says where it is in a window, and there is none here.
 pub fn fit(engine: &Engine, root: ObjectId, width: u16, height: u16) -> Result<(), EngineError> {
-    for (side, place, panel) in [("width", "x", width), ("height", "y", height)] {
-        let panel = f64::from(panel);
-        let own = engine.read_by_name(root, side).to_number();
-        let margin = if own > 0.0 {
-            // Whole pixels: a root between two would be drawn soft.
-            libm::trunc((panel - own) / 2.0)
-        } else {
-            engine.write_by_name(root, side, Value::Real(panel))?;
-            0.0
-        };
-        if engine.read_by_name(root, place).to_number() != margin {
-            engine.write_by_name(root, place, Value::Real(margin))?;
+    let sides = [("width", "x", width), ("height", "y", height)];
+    for (side, _, panel) in sides {
+        if engine.read_by_name(root, side).to_number() > 0.0 {
+            continue;
         }
+        engine.write_by_name(root, side, Value::Real(panel.into()))?;
+    }
+    // After both sizes, and each place whatever it reads as: one bound to a
+    // size or to the other place would follow it away again.
+    for (side, place, panel) in sides {
+        let size = engine.read_by_name(root, side).to_number();
+        // Whole pixels: a root between two would be drawn soft.
+        let margin = libm::trunc((f64::from(panel) - size) / 2.0);
+        engine.write_by_name(root, place, Value::Real(margin))?;
     }
     Ok(())
 }

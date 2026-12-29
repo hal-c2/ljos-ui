@@ -404,6 +404,8 @@ struct Finger {
     /// The contacts that began while another was followed, or before the
     /// program did. They are no finger of its until they lift.
     ignored: Vec<(usize, i32)>,
+    /// The contacts that began in this report, in the order they came.
+    begun: Vec<(usize, i32)>,
     contact: Contact,
     /// Counts the contacts of a panel that does not number them.
     next: i32,
@@ -427,6 +429,7 @@ impl Decoder {
                 slot: 0,
                 follows: None,
                 ignored: Vec::new(),
+                begun: Vec::new(),
                 contact: Contact::new(),
                 next: 0,
             }
@@ -462,6 +465,7 @@ impl Decoder {
                 if let Some(touch) = self.touch.as_mut().filter(|touch| !touch.multi) {
                     let contact = (value != 0).then(|| touch.number());
                     touch.slots[0].contact = contact;
+                    touch.begun.extend(contact.map(|id| (0, id)));
                 }
             }
             (sy::EV_KEY, _) => self.key(code, value, out),
@@ -554,6 +558,7 @@ impl Finger {
                 let contact = (value >= 0).then_some(value);
                 if let Some(at) = self.slots.get_mut(slot) {
                     at.contact = contact;
+                    self.begun.extend(contact.map(|id| (slot, id)));
                     // It came while another was followed, which may lift
                     // later in the same report.
                     if let (Some(id), Some((of, _))) = (contact, self.follows)
@@ -588,17 +593,20 @@ impl Finger {
         if self.follows.is_some_and(|followed| !is_down(&followed)) {
             self.lift(out);
         }
-        for slot in 0..self.slots.len() {
-            let Some(contact) = self.slots[slot].contact else {
+        let mut begun = std::mem::take(&mut self.begun);
+        for this in begun.drain(..) {
+            let gone = self.slots[this.0].contact != Some(this.1);
+            if gone || self.follows == Some(this) || self.ignored.contains(&this) {
                 continue;
-            };
-            let this = (slot, contact);
-            if self.follows.is_none() && !self.ignored.contains(&this) {
+            }
+            if self.follows.is_none() {
                 self.follows = Some(this);
-            } else if self.follows != Some(this) && !self.ignored.contains(&this) {
+            } else {
                 self.ignored.push(this);
             }
         }
+        // Its memory is for the next report's.
+        self.begun = begun;
         if let Some((slot, _)) = self.follows {
             let [x, y] = self.slots[slot].place;
             let place = (self.x.scale(x, self.size.0), self.y.scale(y, self.size.1));
@@ -632,6 +640,7 @@ impl Finger {
             .filter_map(|(at, slot)| Some((at, slot.contact?)))
             .filter(|&this| Some(this) != followed)
             .collect();
+        self.begun.clear();
         self.report(out);
     }
 }
@@ -792,6 +801,36 @@ pub mod tests {
         feed(&mut decoder, &first);
         let told = feed(&mut decoder, &[&lifts[..], &comes, &[REPORT]].concat());
         assert_eq!(told, [touch(Phase::Up, 50, 50), touch(Phase::Down, 90, 90)]);
+    }
+
+    /// Two fingers of one report: the first the panel tells of, whatever
+    /// its slot.
+    #[test]
+    fn of_two_fingers_in_one_report_the_first_is_followed() {
+        let mut decoder = Decoder::of(&touchscreen(), (100, 100)).unwrap();
+        let second_slot = [slot(1), contact(8), x(900), y(900)];
+        let first_slot = [slot(0), contact(7), x(100), y(100)];
+        let told = feed(
+            &mut decoder,
+            &[&second_slot[..], &first_slot, &[REPORT]].concat(),
+        );
+        assert_eq!(told, [touch(Phase::Down, 90, 90)]);
+        // The other is no finger of the program's, nor once the first is up.
+        assert_eq!(feed(&mut decoder, &[x(200), REPORT]), []);
+        let told = feed(&mut decoder, &[slot(1), contact(-1), REPORT]);
+        assert_eq!(told, [touch(Phase::Up, 90, 90)]);
+        assert_eq!(feed(&mut decoder, &[slot(0), x(300), REPORT]), []);
+    }
+
+    /// One that came and went within the report is not the first.
+    #[test]
+    fn a_finger_gone_within_its_report_is_not_followed() {
+        let mut decoder = Decoder::of(&touchscreen(), (100, 100)).unwrap();
+        let gone = [slot(1), contact(8), x(900), y(900)];
+        let stays = [slot(0), contact(7), x(100), y(100)];
+        let lifts = [slot(1), contact(-1), REPORT];
+        let told = feed(&mut decoder, &[&gone[..], &stays, &lifts].concat());
+        assert_eq!(told, [touch(Phase::Down, 10, 10)]);
     }
 
     #[test]

@@ -609,9 +609,9 @@ inspector above (`When the agent calls the tool …`, `When the agent reads the 
 | `Then the pixel at X, Y of the picture "X.png" is "#rrggbb"` / `is transparent` | one pixel of a PNG of the project, as a command wrote it: an opaque colour, or alpha 0 |
 | `Then the pictures "a.png" and "b.png" have the same pixels` | two PNGs of the project, as commands wrote them, are one picture: the same size and every pixel alike |
 | `Then a desktop with the system files under "root" keeps up to N MiB of decoded pictures` | the image budget (ARCHITECTURE §8.5) the files under a directory of the project give, read as `/`: `proc/meminfo`, `proc/self/cgroup` and `sys/fs/cgroup/…/memory.max`; or `a phone` (`@ljos-only`: Qt has no such budget) |
-| `When the program is built for a device` / `for a panel` | the project built as the build script of a program for that tier builds it (`ljos::build::Device`); no Rust is compiled |
-| `Then the device's program has the files:` / `the panel's program` + table `file` | every file that program carries, with its extension, and no other |
-| `Then the build for a device fails with "text"` / `for a panel` | it was refused, and what it said has the text |
+| `When the program is built for a device` / `for a panel` | the project built as the build script of a program for that tier builds it (`ljos::build::Device`); no Rust is compiled. A `Cargo.toml` that sets the other of the two tiers fails the step |
+| `Then the device's program has the files:` / `the panel's program` + table `file` | every file that program carries, with its extension, and no other; the last build was for the tier named |
+| `Then the build for a device fails with "text"` / `for a panel` | it was refused, and what it said has the text; the last build was for the tier named |
 | `Then the command prints:` + doc string | everything the command wrote to its output |
 | `Then the command's standard output is:` + doc string | what a task of `mise-tasks/` wrote to its output, without its errors |
 | `Then the command exits with status N` | |

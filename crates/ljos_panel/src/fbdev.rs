@@ -2,20 +2,26 @@
 //! no DRM driver.
 
 use std::fs::File;
-use std::path::Path;
+use std::io;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 
 use ljos_bare::Band;
+use rustix::fs::{FlockOperation, flock, major, minor};
+use rustix::io::Errno;
 use rustix::ioctl::{IntegerSetter, ioctl};
 
+use crate::drm;
 use crate::map::{Canvas, Layout};
 use crate::pixels::{Field, Format};
-use crate::screen::{DeviceError, Notify, Screen};
+use crate::screen::{DRI, DeviceError, Notify, Screen, devices};
 use crate::sys::{self, fb};
 
 /// The screen of the framebuffer at `path`.
 ///
 /// # Errors
-/// [`DeviceError::NotAScreen`] when it is no framebuffer.
+/// [`DeviceError::NotAScreen`] when it is no framebuffer, and
+/// [`DeviceError::Taken`] when another program has the display it shows on.
 pub fn open(path: &Path) -> Result<Screen, DeviceError> {
     let file = File::options()
         .read(true)
@@ -29,6 +35,10 @@ pub fn open(path: &Path) -> Result<Screen, DeviceError> {
             .and_then(|_| sys::call(&file, fb::GET_FIX, &mut fix))
             .map_err(|_| DeviceError::NotAScreen)?;
     }
+    let number = file.metadata().map_err(DeviceError::Open)?.rdev();
+    let card = card_of(Path::new("/sys"), (major(number), minor(number)));
+    free(card.as_deref(), drm::is_held)?;
+    lock(&file)?;
     let (layout, len) = layout(&fix, &var, rustix::param::page_size())?;
     let canvas = Canvas::map(&file, 0, len, layout).map_err(|source| DeviceError::Refused {
         what: "the picture's memory",
@@ -40,7 +50,44 @@ pub fn open(path: &Path) -> Result<Screen, DeviceError> {
     let _ = unsafe { ioctl(&file, IntegerSetter::<{ fb::BLANK }>::new_usize(0)) };
     Ok(Screen {
         canvas,
-        notify: Box::new(Read),
+        notify: Box::new(Read { _locked: file }),
+    })
+}
+
+/// The DRM device whose driver made the framebuffer of the device numbers
+/// `number`, as `sys` (`/sys`) says; none of one that no DRM driver made.
+fn card_of(sys: &Path, number: (u32, u32)) -> Option<PathBuf> {
+    let made = format!("dev/char/{}:{}/device/drm", number.0, number.1);
+    let card = devices(&sys.join(made), "card").next()?;
+    Some(Path::new(DRI).join(card.file_name()?))
+}
+
+/// A framebuffer opens for every program, also while a desktop shows on its
+/// display and nothing written to it is seen. The DRM device behind it says
+/// whether one does.
+fn free(
+    card: Option<&Path>,
+    is_held: impl Fn(&Path) -> io::Result<bool>,
+) -> Result<(), DeviceError> {
+    match card.map(is_held) {
+        None | Some(Ok(false)) => Ok(()),
+        Some(Ok(true)) => Err(DeviceError::Taken),
+        Some(Err(source)) => Err(DeviceError::Refused {
+            what: "whether another program has the display",
+            source,
+        }),
+    }
+}
+
+/// Keeps the framebuffer from another program of this crate, for as long as
+/// the file is open. The kernel itself gives one to any number of them.
+fn lock(file: &File) -> Result<(), DeviceError> {
+    flock(file, FlockOperation::NonBlockingLockExclusive).map_err(|errno| match errno {
+        Errno::WOULDBLOCK => DeviceError::Taken,
+        errno => DeviceError::Refused {
+            what: "keeping the framebuffer to one program",
+            source: errno.into(),
+        },
     })
 }
 
@@ -54,8 +101,10 @@ fn layout(fix: &fb::Fix, var: &fb::Var, page: usize) -> Result<(Layout, usize), 
     let colours = channels.map(field);
     // A channel whose lowest bit is the leftmost is written by nothing here.
     let mirrored = channels.iter().any(|c| c.length > 0 && c.msb_right != 0);
+    // Of the visuals only this one's pixels are colours: the others' go
+    // through colour maps, which nothing here sets.
     let direct = fix.kind == fb::PACKED_PIXELS
-        && matches!(fix.visual, fb::TRUECOLOR | fb::DIRECTCOLOR)
+        && fix.visual == fb::TRUECOLOR
         && var.grayscale == 0
         && !mirrored;
     let format = direct
@@ -89,7 +138,10 @@ fn layout(fix: &fb::Fix, var: &fb::Var, page: usize) -> Result<(Layout, usize), 
 
 /// A framebuffer reads its memory by itself, or its driver sees the writes.
 #[derive(Debug)]
-struct Read;
+struct Read {
+    /// Open for its lock ([`lock`]).
+    _locked: File,
+}
 
 impl Notify for Read {
     fn wrote(&mut self, _: Band) {}
@@ -99,7 +151,11 @@ impl Notify for Read {
 
 #[cfg(test)]
 mod tests {
-    use super::layout;
+    use std::fs::File;
+    use std::io;
+    use std::path::Path;
+
+    use super::{card_of, free, layout, lock};
     use crate::map::Layout;
     use crate::pixels::Format;
     use crate::screen::DeviceError;
@@ -153,6 +209,8 @@ mod tests {
         let (fix, var) = screen();
         for (fix, var) in [
             (Fix { visual: 3, ..fix }, var),
+            // Direct colour: as true colour, but through colour maps.
+            (Fix { visual: 4, ..fix }, var),
             (Fix { kind: 1, ..fix }, var),
             (
                 fix,
@@ -184,5 +242,44 @@ mod tests {
                 Err(DeviceError::Format(_))
             ));
         }
+    }
+
+    #[test]
+    fn a_framebuffer_is_of_the_display_its_driver_drives() {
+        let sys = tempfile::tempdir().unwrap();
+        let device = sys.path().join("dev/char/29:0/device/drm");
+        for name in ["card1", "card1-HDMI-A-1", "renderD128"] {
+            std::fs::create_dir_all(device.join(name)).unwrap();
+        }
+        std::fs::create_dir_all(sys.path().join("dev/char/29:1/device")).unwrap();
+        let card = card_of(sys.path(), (29, 0));
+        assert_eq!(card.as_deref(), Some(Path::new("/dev/dri/card1")));
+        // One of another kind of driver, and one the system does not have.
+        assert_eq!(card_of(sys.path(), (29, 1)), None);
+        assert_eq!(card_of(sys.path(), (29, 2)), None);
+    }
+
+    #[test]
+    fn a_framebuffer_of_a_display_another_program_has_is_refused() {
+        let card = Some(Path::new("card1"));
+        assert!(matches!(free(card, |_| Ok(true)), Err(DeviceError::Taken)));
+        assert!(free(card, |_| Ok(false)).is_ok());
+        assert!(free(None, |_| Ok(true)).is_ok());
+        // One that will not say is not taken for free.
+        let silent = free(card, |_| Err(io::ErrorKind::PermissionDenied.into()));
+        assert!(matches!(silent, Err(DeviceError::Refused { .. })));
+    }
+
+    #[test]
+    fn a_framebuffer_is_one_programs_at_a_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("fb0");
+        std::fs::write(&path, "").unwrap();
+        let first = File::open(&path).unwrap();
+        lock(&first).unwrap();
+        let second = File::open(&path).unwrap();
+        assert!(matches!(lock(&second), Err(DeviceError::Taken)));
+        drop(first);
+        lock(&second).unwrap();
     }
 }
