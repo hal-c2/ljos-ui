@@ -183,22 +183,27 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
     }
 
     /// Whether the property at the end of `path`, written on the object at
-    /// `index`, may hold no object as far as is known. A value is always
-    /// there, and so is what the runtime makes with the object it is of
-    /// (`anchors`, `layer`), which the table has as read-only and final.
+    /// `index`, may hold no object as far as is known: anything but what
+    /// [`TypeOracle::always_holds`] is said of, or a value a file declares.
     pub(crate) fn may_hold_none(&self, index: usize, path: &[&str]) -> bool {
-        let Some(step) = self
-            .start(index, path)
-            .and_then(|(at, first)| self.along(at, path.get(first..)?, 0))
-        else {
-            return true;
+        let always_holds = || {
+            let (at, first) = self.start(index, path)?;
+            let (name, group) = path.get(first..)?.split_last()?;
+            let of = self.along(at, group, 0)?.to?;
+            let (ty, name) = match self.step(&of, name, 0) {
+                Some(step) => match step.end {
+                    Some(End {
+                        of: Some(ty), name, ..
+                    }) => (ty, name),
+                    _ => return Some(step.is_value),
+                },
+                // A member the runtime adds to a type of Qt's, which Qt's
+                // table does not have.
+                None => (self.base(&of)?, (*name).to_owned()),
+            };
+            Some(self.types.oracle.always_holds(ty, &name))
         };
-        let is_made_with_its_object = || {
-            let end = step.end.as_ref()?;
-            let property = self.types.oracle.property(end.of?, &end.name)?;
-            Some(property.is_readonly && property.is_final)
-        };
-        !step.is_value && !is_made_with_its_object().unwrap_or(false)
+        !always_holds().unwrap_or(false)
     }
 
     /// The names a handler written as `path` on the object at `index` may

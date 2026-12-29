@@ -901,6 +901,13 @@ impl TypeOracle for EngineOracle {
         }
     }
 
+    fn always_holds(&self, ty: AnyType, name: &str) -> bool {
+        match ty {
+            AnyType::Qt(ty) => QtTypeOracle.always_holds(ty, name),
+            AnyType::Native(_) => ljos_front::always_holds_as_described(self, ty, name),
+        }
+    }
+
     fn class_name(&self, ty: AnyType) -> Option<&str> {
         match ty {
             AnyType::Qt(ty) => QtTypeOracle.class_name(ty),
