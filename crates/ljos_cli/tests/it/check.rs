@@ -209,6 +209,36 @@ Item {
     assert_eq!(scripts, 1, "{text}");
 }
 
+/// Beside the engine the script has Rust, which stops where it is given a
+/// record. A program without the engine has nothing to go on with there, so
+/// its build refuses the script, and so does the check.
+#[test]
+fn a_script_with_rust_only_beside_the_javascript_engine_needs_it() {
+    let dir = tempfile::tempdir().unwrap();
+    write(
+        dir.path(),
+        "Main.qml",
+        "import QtQuick\nimport \"bump.js\" as B\nItem {\n    id: root\n    \
+         function next() { return B.bump(root) }\n}\n",
+    );
+    write(
+        dir.path(),
+        "bump.js",
+        "export function bump(s) { s.n++; return s.n }\n",
+    );
+    let out = ljos(&["check", "--stats", dir.path().to_str().unwrap()]);
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{err}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        text.lines().any(|line| {
+            line.starts_with("Main.qml: needs the JavaScript engine: script ")
+                && line.contains("bump.js")
+        }),
+        "{text}"
+    );
+}
+
 #[test]
 fn summary_leaves_the_files_out_and_top_bounds_the_reasons() {
     let dir = tempfile::tempdir().unwrap();

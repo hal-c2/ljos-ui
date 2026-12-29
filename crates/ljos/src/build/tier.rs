@@ -161,15 +161,16 @@ pub fn generate(file: &ljos_ir::CompiledFile) -> ljos_aot::Generated {
 }
 
 /// [`generate`] as the build of a program without the JavaScript engine
-/// does it, which writes Rust for scripts that need the engine beside one
-/// that is there. `generated` is what [`generate`] gave: it is that, unless
-/// it is short of a script.
+/// does it. Of a script that is another: a variable no code writes is a
+/// constant there, and a write to a member of what may be a record is
+/// refused. `generated` is what [`generate`] gave, which a file with no
+/// script keeps.
 #[must_use]
 pub fn without_engine(
     file: &ljos_ir::CompiledFile,
     generated: ljos_aot::Generated,
 ) -> ljos_aot::Generated {
-    if (file.scripts.iter()).all(|script| generated.scripts.contains(&script.key)) {
+    if file.scripts.is_empty() {
         return generated;
     }
     let oracle = ljos_front::QtTypeOracle;

@@ -342,8 +342,10 @@ pub fn script(script: &Script, engine: Engine) -> Result<ScriptModule, Refused> 
 /// Refuses a script one of whose names is not one value from its load on:
 /// one its own code writes, one declared twice, and a variable a top-level
 /// value reads before it has its own (`var a = b; var b = 1`, where `a` is
-/// `undefined`). `top` is what the script's wrapping holds, whose last
-/// statement gives the script's names and is the compiler's.
+/// `undefined`). A function in such a value may read any name: it runs once
+/// the script is loaded, as a value made by a call has no Rust. `top` is
+/// what the script's wrapping holds, whose last statement gives the script's
+/// names and is the compiler's.
 fn constant(program: &Program<'_>, top: &[Statement<'_>]) -> Result<(), Refused> {
     // The references are found by where they are written.
     let semantic = SemanticBuilder::new()
@@ -392,12 +394,19 @@ fn constant(program: &Program<'_>, top: &[Statement<'_>]) -> Result<(), Refused>
             continue;
         };
         for reference in scoping.get_resolved_references(symbol) {
-            let at = semantic.nodes().get_node(reference.node_id()).span().start;
+            let nodes = semantic.nodes();
+            let at = nodes.get_node(reference.node_id()).span().start;
             if reference.is_write() && at < own {
                 return Err(refused("script statement", format!("`{name}`, a variable")));
             }
             if there.is_some_and(|there| at < there)
-                && values.iter().any(|v| v.start <= at && at < v.end)
+                && values.iter().any(|v| {
+                    v.start <= at
+                        && at < v.end
+                        && !nodes
+                            .ancestor_kinds(reference.node_id())
+                            .any(|k| k.is_function_like() && v.start <= k.span().start)
+                })
             {
                 return Err(refused(
                     "script statement",

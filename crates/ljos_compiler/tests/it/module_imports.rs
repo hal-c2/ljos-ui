@@ -1002,6 +1002,29 @@ fn a_write_to_a_member_is_compiled_for_an_object_and_not_for_a_record_made_here(
     // From where it is given something else, the name is that.
     let changed = refused("    function f(it) { let t = { a: 0 }; t = it; t.width = 1 }");
     assert!(changed.is_empty(), "{changed:?}");
+    // What it holds where the member is written, on every way there.
+    for body in [
+        "let t = it; t = { width: 0 }; t.width = 1",
+        "let t = it; t = []; t.width = 1",
+        "let t = it; if (c) t = { width: 0 }; t.width = 1",
+        "let t = { width: 0 }; if (c) t = it; t.width = 1",
+        "let t = it; c && (t = { width: 0 }); t.width = 1",
+        "const t = c ? it : { width: 0 }; t.width = 1",
+        "let t = it; while (c) { t.width = 1; t = { width: 0 } }",
+        "let t = it; for (const n of [1, 2]) { t.width = n; t = { width: 0 } }",
+    ] {
+        let made = refused(&format!("    function f(it, c) {{ {body} }}"));
+        assert_eq!(made.len(), 1, "{body}: {made:?}");
+    }
+    for body in [
+        "let t = { width: 0 }; t = c ? it : c; t.width = 1",
+        "let t = it; if (c) t = c; t.width = 1",
+        "let t = it; while (c) { t.width = 1; t = c }",
+        "while (c) { let t = { width: 0 }; t = it; t.width = 1 }",
+    ] {
+        let objects = refused(&format!("    function f(it, c) {{ {body} }}"));
+        assert!(objects.is_empty(), "{body}: {objects:?}");
+    }
     // An array made here holds objects.
     let listed = refused("    function f(a, b) { for (const it of [a, b]) it.width = 1 }");
     assert!(listed.is_empty(), "{listed:?}");
@@ -1085,4 +1108,39 @@ fn a_script_that_writes_a_member_of_its_parameter_has_rust_only_beside_the_engin
     }
     let (beside, _, _) = written_for(("logic.js", &module), "    width: Logic.bump(area)");
     assert_eq!(beside, ["logic.js"]);
+    // Not even there where what it writes to is the script's own constant.
+    let own = "export const state = { n: 0 }\n\
+               export function bump(s) { let t = s; t = state; t.n = 1; return 1 }\n";
+    let (beside, alone, _) = written_for(("logic.js", own), "    width: Logic.bump(area)");
+    assert!(
+        beside.is_empty() && alone.is_empty(),
+        "{beside:?} {alone:?}"
+    );
+}
+
+#[test]
+fn a_function_in_a_scripts_value_may_read_a_name_that_has_its_value_later() {
+    let script = |source: &str| {
+        let mut project = Project::new(Runtime::new());
+        project.add_script("logic.js", source);
+        project.add(
+            "Main",
+            "import QtQuick\nimport \"logic.js\" as Logic\nItem { width: Logic.twice(5) }\n",
+        );
+        let compiled = compiled(&project, "Main");
+        let engine = ljos_compiler::aot::Engine::Without;
+        ljos_compiler::aot::script(&compiled.file.scripts[0], engine).map(|_| ())
+    };
+    let twice = "function twice(x) { return x * 2 }\n";
+    for value in [
+        "var f = function g(n) { return n ? f(n - 1) : 0 }",
+        "var f = (n) => n ? f(n - 1) : 0",
+        "var f = () => later\nvar later = 1",
+    ] {
+        let lowered = script(&format!("{value}\n{twice}"));
+        assert!(lowered.is_ok(), "{value}: {lowered:?}");
+    }
+    let early = script(&format!("var f = [later]\nvar later = 1\n{twice}"));
+    let why = early.expect_err("read before its value").to_string();
+    assert!(why.contains("`later` read before its value"), "{why}");
 }
