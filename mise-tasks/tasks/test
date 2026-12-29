@@ -3020,7 +3020,7 @@ for how in "CROSSED= -- bundle $crossed/app --target $board --out $crossed/out" 
   case "$how" in CROSSED=*) said_as="bundle --target" ;; esac
   case "$reader" in
     "build "*"-p ljos_cli --bin ljos"*)
-      if printf '%s\n' "$reader" | grep -qE "$plain|^RUSTFLAGS=|^CARGO_BUILD_TARGET=$board"; then
+      if grep -qE "$plain|^RUSTFLAGS=|^CARGO_BUILD_TARGET=$board" <<<"$reader"; then
         bad "$said_as builds the ljos that runs here with what was set for the board" "$reader"
       else
         ok "$said_as builds the ljos that runs here with nothing set for the board"
@@ -3034,7 +3034,7 @@ for how in "CROSSED= -- bundle $crossed/app --target $board --out $crossed/out" 
   for line in "ljos bundle --toolkit $crossed $handed" "PKG_CONFIG_PATH=$crossed/sysroot/pc" \
     "PKG_CONFIG_SYSROOT_DIR=$crossed/sysroot" "RUSTFLAGS=-C target-cpu=cortex-a53" \
     "CARGO=$crossed/scripts/bundle-cargo.sh"; do
-    printf '%s\n' "$program" | grep -qxF -- "$line" || missed+="$line"$'\n'
+    grep -qxF -- "$line" <<<"$program" || missed+="$line"$'\n'
   done
   if [ -z "$missed" ]; then
     ok "$said_as hands ljos bundle the author's words and variables, and this checkout to build in"
@@ -3046,8 +3046,8 @@ for how in "BENCH_TRIPLE=$board -- bench/cross" "CARGO_BUILD_TARGET=$board -- be
   # shellcheck disable=SC2086 # words, none with a space
   crossing PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" PKG_CONFIG_PATH="$crossed/sysroot/pc" $how
   program="$(build_given 1)"
-  if printf '%s\n' "$program" | grep -qxF "PKG_CONFIG_PATH_$board_var=$crossed/sysroot/pc" &&
-    ! printf '%s\n' "$program" | grep -qE "$plain"; then
+  if grep -qxF "PKG_CONFIG_PATH_$board_var=$crossed/sysroot/pc" <<<"$program" &&
+    ! grep -qE "$plain" <<<"$program"; then
     ok "${how#* -- } gives the board's libraries to the board's build, not to its build scripts"
   else
     bad "${how#* -- } gives build scripts, which run here, the board's libraries" "$program" "$crossed_said"
@@ -3065,8 +3065,8 @@ else
 fi
 crossing CARGO_BUILD_TARGET="$board" PKG_CONFIG_SYSROOT_DIR="$crossed/sysroot" -- bench/size --app hello
 program="$(build_given 2)"
-if printf '%s\n' "$program" | grep -qE '^ljos bundle .* --report( |$)' &&
-  printf '%s\n' "$program" | grep -qxF "CARGO_BUILD_TARGET=$board"; then
+if grep -qE '^ljos bundle .* --report( |$)' <<<"$program" &&
+  grep -qxF "CARGO_BUILD_TARGET=$board" <<<"$program"; then
   ok "bench:size --app with CARGO_BUILD_TARGET has the bundler report on that machine's program"
 else
   bad "bench:size --app with CARGO_BUILD_TARGET did not have the bundler report on $board" "$program" "$crossed_said"
@@ -3082,7 +3082,7 @@ case "$(build_given 1)" in
   *"-p ljos_cli --bin ljos --target $host"*) ok "bundle with build.target set builds the ljos that runs here for this machine" ;;
   *) bad "bundle with build.target set builds ljos otherwise" "$(cat "$crossed/builds")" "$crossed_said" ;;
 esac
-if printf '%s\n' "$(build_given 2)" | grep -qxF "CARGO_BUILD_TARGET=$board"; then
+if grep -qxF "CARGO_BUILD_TARGET=$board" <<<"$(build_given 2)"; then
   ok "bundle with build.target set tells the bundler that machine"
 else
   bad "bundle with build.target set does not tell the bundler that machine" "$(cat "$crossed/builds")" "$crossed_said"
@@ -3141,6 +3141,53 @@ if [ "$dry" = "mise-tasks/bench/size mise-tasks/bundle mise-tasks/tasks/smoke " 
   ok "every task with a --dry is held to building nothing"
 else
   bad "a task with a --dry is not checked above to build nothing" "$dry"
+fi
+
+# --- No pipe ends in a reader that leaves early ---------------------------------
+
+# Under pipefail, `… | grep -q x` fails now and then with x there: grep leaves
+# at the first match, and what still writes to it dies of the closed pipe. So
+# does what writes to a `head`. A here-string has nobody left to die.
+# leaves_early <file>…: the places, a line that goes on read with the next.
+leaves_early() {
+  awk '
+    FNR == 1 { held = "" }
+    { line = held $0; held = "" }
+    line ~ /^[[:space:]]*#/ { next }
+    line ~ /[|\\]$/ { sub(/\\$/, "", line); held = line; next }
+    line ~ /(^|[^|])[|]&?[[:space:]]*(head|(e|f)?grep([[:space:]]+-[^[:space:]]+)*[[:space:]]+(-[A-Za-z]*[qm]|--quiet|--silent|--max-count))([^A-Za-z_-]|[A-Za-z]*[[:space:]]|$)/ {
+      print FILENAME ":" FNR
+    }
+  ' "$@"
+}
+early="$real/early"
+# With % for the pipes, or this file would be one it finds.
+tr % '|' >"$early" <<'EARLY'
+a % grep -q x
+a %% grep -q x f
+a %
+  grep -E -qx y
+a % grep x
+a % head -n 1
+# a % grep -q x
+grep -q x <<<"$a"
+a \
+  % grep --quiet x
+a % headless
+EARLY
+out="$(leaves_early "$early" | tr '\n' ' ')"
+if [ "$out" = "$early:1 $early:4 $early:6 $early:10 " ]; then
+  ok "a pipe into a grep -q or a head is found, on one line or over several"
+else
+  bad "the pipes into a grep -q or a head are not the ones found" "$out"
+fi
+scripts=()
+while IFS= read -r script; do scripts+=("$script"); done < <(grep -rlE '^#!.*[ /](ba)?sh$|^# shellcheck shell=' mise-tasks scripts)
+out="$(leaves_early "${scripts[@]}" mise-tasks/_lib/*.sh | sort -u)"
+if [ -z "$out" ]; then
+  ok "no task or script pipes into a reader that leaves early (${#scripts[@]} read)"
+else
+  bad "a pipe into grep -q or head fails now and then under pipefail; give it a here-string (grep -q x <<<\"\$(…)\")" "$out"
 fi
 
 # --- The checkout is as it was ---------------------------------------------------

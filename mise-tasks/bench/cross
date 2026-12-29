@@ -20,7 +20,7 @@ missing=()
 # Sizes in bytes, with what both GNU and BSD have.
 size() { wc -c <"$1" | tr -d ' '; }
 
-if ! rustup target list --installed 2> /dev/null | grep -qx "$triple"; then
+if ! grep -qx "$triple" <<<"$(rustup target list --installed 2> /dev/null)"; then
   missing+=("Rust's standard library for $triple (rustup target add $triple)")
 fi
 if ! command -v "$linker" > /dev/null; then

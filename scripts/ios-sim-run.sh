@@ -17,7 +17,7 @@ name="$(basename "$bin")"
 # named <crate>-<hash>, with underscores.
 id="org.ljos.test.$(printf '%s' "$name" | tr -c 'A-Za-z0-9.' '-')"
 device="${LJOS_IOS_SIMULATOR:-booted}"
-if [ "$device" = booted ] && ! xcrun simctl list devices booted | grep -q '(Booted)'; then
+if [ "$device" = booted ] && ! grep -q '(Booted)' <<<"$(xcrun simctl list devices booted)"; then
   echo "ios-sim-run.sh: no simulator is booted; boot one (xcrun simctl boot <device>) or name it in LJOS_IOS_SIMULATOR" >&2
   exit 1
 fi

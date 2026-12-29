@@ -1705,7 +1705,7 @@ pinned_program() {
 # place there names the target as cargo chose it.
 pinned_target() {
   local made dir
-  made="$(find "$1/.target" -mindepth 2 -maxdepth 4 -type f -samefile "$2" 2>/dev/null | head -n 1)"
+  made="$(find "$1/.target" -mindepth 2 -maxdepth 4 -type f -samefile "$2" -print -quit 2>/dev/null)"
   [ -n "$made" ] || return 0
   dir="${made#"$1/.target/"}"
   dir="${dir%/*}"
@@ -1789,7 +1789,7 @@ find_qmltestrunner() {
     fi
   done
   candidate="$(command -v qmltestrunner 2>/dev/null || true)"
-  if [ -n "$candidate" ] && QT_QPA_PLATFORM=offscreen "$candidate" --version 2>&1 | grep -q ' 6\.'; then
+  if [ -n "$candidate" ] && grep -q ' 6\.' <<<"$(QT_QPA_PLATFORM=offscreen "$candidate" --version 2>&1)"; then
     printf '%s\n' "$candidate"
     return 0
   fi
