@@ -5,6 +5,13 @@ The rest is in `git log`.
 
 ## Unreleased
 
+- `ljos bundle` with `--with user-qml` or `--inspector` builds in every model
+  of `Ljos.Models` (`XmlListModel`, `FolderListModel`, `JsonListModel`) when
+  the application imports it. What a user's file makes was not found without
+  `--with xml` or `--with folderlistmodel`.
+- On Linux a program with a `SoundEffect`, or a `MediaPlayer` with an
+  `AudioOutput`, no longer wakes for a sound that has loaded and not played
+  (#2298).
 - `cargo install --git` of `ljos_cli`, and the first `ljos bundle` on a
   machine, no longer fetch the qtdoc corpus, which only the tests read. In a
   checkout, `mise run setup` fetches it as before; by hand it is
