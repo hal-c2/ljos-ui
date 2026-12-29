@@ -385,6 +385,10 @@ Feature: One app, built for a microcontroller, a window or everything
       And the command's output mentions "Main.ljos:3:3: error: ListView is not in the "panel" tier"
 
     Scenario Outline: What the preview would leave out is refused: <option>
+      Given the file "mocks/qmldir":
+        """
+        module App.Media
+        """
       When the author runs "ljos run Main.ljos --tier <tier> --headless <option>"
       Then the command exits with status 1
       And the command's output mentions "<said> does not go with --tier <tier>"
