@@ -12,7 +12,7 @@
 //! host sleeps until input arrives.
 
 use ljos_bare::{Band, Input, LineDamage, Program};
-use ljos_engine::{Engine, EngineError, ObjectId, Value};
+use ljos_engine::{Engine, EngineError, ObjectId, Value, WriteKind};
 use ljos_glyphs::FormatError;
 use ljos_render::{TileRenderer, TileStats};
 use ljos_runtime::Time;
@@ -130,14 +130,20 @@ impl Screen {
 /// panel's, and one that has its own keeps it and sits in the middle. A
 /// round panel a little larger than a face shows it whole, with the same
 /// margin all round; a smaller one shows its middle. An `x` or `y` the root
-/// has says where it is in a window, and there is none here.
+/// has says where it is in a window, and there is none here. A `Behavior` on
+/// any of them animates none of this: the place is worked out from the size
+/// the root has at once.
 pub fn fit(engine: &Engine, root: ObjectId, width: u16, height: u16) -> Result<(), EngineError> {
     let sides = [("width", "x", width), ("height", "y", height)];
+    let give = |name, value| {
+        let property = engine.property_index(root, name)?;
+        engine.write_internal(root, property, Value::Real(value), WriteKind::Imperative)
+    };
     for (side, _, panel) in sides {
         if engine.read_by_name(root, side).to_number() > 0.0 {
             continue;
         }
-        engine.write_by_name(root, side, Value::Real(panel.into()))?;
+        give(side, panel.into())?;
     }
     // After both sizes, and each place whatever it reads as: one bound to a
     // size or to the other place would follow it away again.
@@ -145,7 +151,7 @@ pub fn fit(engine: &Engine, root: ObjectId, width: u16, height: u16) -> Result<(
         let size = engine.read_by_name(root, side).to_number();
         // Whole pixels: a root between two would be drawn soft.
         let margin = libm::trunc((f64::from(panel) - size) / 2.0);
-        engine.write_by_name(root, place, Value::Real(margin))?;
+        give(place, margin)?;
     }
     Ok(())
 }

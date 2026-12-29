@@ -155,7 +155,7 @@ impl Bench {
     }
 
     /// Scripts a press of button `id` at `at`, released `held` later.
-    pub fn press_at(&self, at: Time, held: core::time::Duration, id: u8) {
+    pub fn press_at(&self, at: Time, held: core::time::Duration, id: u16) {
         self.input_at(at, Input::Button(ButtonEvent::Press(id)));
         self.input_at(
             at.saturating_add(held),

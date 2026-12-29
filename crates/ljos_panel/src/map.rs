@@ -123,6 +123,12 @@ impl Canvas {
             start,
             pitch,
         } = self.layout;
+        debug_assert!(
+            pixels.len() >= usize::from(width) * usize::from(band.rows),
+            "{} pixels are too few for {} lines of {width}",
+            pixels.len(),
+            band.rows
+        );
         let bytes = usize::from(width) * format.bytes();
         let memory = self.memory.bytes();
         let lines = pixels.chunks_exact(usize::from(width));

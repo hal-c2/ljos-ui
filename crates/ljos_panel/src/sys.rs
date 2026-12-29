@@ -19,6 +19,8 @@ pub unsafe trait Plain {}
 unsafe impl<const N: usize> Plain for [u8; N] {}
 // SAFETY: every four bytes are one.
 unsafe impl<const N: usize> Plain for [i32; N] {}
+// SAFETY: as above.
+unsafe impl Plain for u32 {}
 
 struct Call<'a, T> {
     opcode: Opcode,
@@ -261,6 +263,8 @@ pub mod drm {
     pub const SET_CRTC: Opcode = opcode::read_write::<Crtc>(b'd', 0xa2);
     pub const GET_ENCODER: Opcode = opcode::read_write::<GetEncoder>(b'd', 0xa6);
     pub const GET_CONNECTOR: Opcode = opcode::read_write::<GetConnector>(b'd', 0xa7);
+    /// Takes the number of a framebuffer that is to go.
+    pub const REMOVE_FB: Opcode = opcode::read_write::<u32>(b'd', 0xaf);
     pub const DIRTY_FB: Opcode = opcode::read_write::<DirtyCmd>(b'd', 0xb1);
     pub const CREATE_DUMB: Opcode = opcode::read_write::<CreateDumb>(b'd', 0xb2);
     pub const MAP_DUMB: Opcode = opcode::read_write::<MapDumb>(b'd', 0xb3);
@@ -472,6 +476,7 @@ mod tests {
             (drm::SET_CRTC, 0xc068_64a2),
             (drm::GET_ENCODER, 0xc014_64a6),
             (drm::GET_CONNECTOR, 0xc050_64a7),
+            (drm::REMOVE_FB, 0xc004_64af),
             (drm::DIRTY_FB, 0xc018_64b1),
             (drm::CREATE_DUMB, 0xc020_64b2),
             (drm::MAP_DUMB, 0xc010_64b3),

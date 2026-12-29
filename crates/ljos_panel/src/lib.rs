@@ -28,7 +28,10 @@
 //! while a desktop or another such program shows on it is refused
 //! ([`DeviceError::Taken`]), on that display's framebuffer too. The kernel
 //! keeps no owner of a framebuffer that no DRM driver made: on one of those
-//! only the programs of this crate see each other. An input device that is
+//! only the programs of this crate see each other. A framebuffer is looked
+//! at when it is opened, not held: a desktop started later on its display
+//! takes the display, and shows in the program's place until it ends. An
+//! input device that is
 //! plugged in later is found then, the first one too.
 //!
 //! It leaves the virtual terminal alone. What a login prompt or the
@@ -36,6 +39,10 @@
 //! over a framebuffer it is, so a machine made for one program starts it as
 //! a service in the prompt's place, and its kernel with
 //! `vt.global_cursor_default=0`.
+//!
+//! A program of one's own that tells buttons apart has a key's number in
+//! [`ljos_bare::ButtonEvent`]: its code in the kernel's
+//! `input-event-codes.h`.
 //!
 //! The picture is not turned: a panel mounted on its side shows the program
 //! on its side.

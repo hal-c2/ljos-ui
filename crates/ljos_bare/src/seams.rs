@@ -84,8 +84,8 @@ pub trait Touch {
 /// adapter, which knows what each one is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ButtonEvent {
-    Press(u8),
-    Release(u8),
+    Press(u16),
+    Release(u16),
     /// An encoder turned this many detents; clockwise is positive.
     Turn(i16),
 }

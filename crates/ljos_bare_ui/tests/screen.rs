@@ -61,6 +61,31 @@ fn a_root_with_a_place_of_its_own_has_the_panels_all_the_same() {
     );
 }
 
+/// A `Behavior` would take the root there from where it was made, and the
+/// place would be worked out from the size it left.
+#[test]
+fn a_root_that_animates_its_size_and_place_has_the_panels_at_once() {
+    let animated = |names: &[&str]| {
+        names
+            .iter()
+            .map(|name| format!("Behavior on {name} {{ NumberAnimation {{ duration: 1000 }} }}\n"))
+            .collect::<String>()
+    };
+    let size = animated(&["width", "height"]);
+    assert_eq!(
+        placed(&format!("Item {{ height: 100\n{size} }}"), (320, 240)),
+        [0.0, 70.0, 320.0, 100.0]
+    );
+    let place = animated(&["x", "y"]);
+    assert_eq!(
+        placed(
+            &format!("Item {{ x: 9; width: 100; height: 100\n{place} }}"),
+            (320, 240)
+        ),
+        [110.0, 70.0, 100.0, 100.0]
+    );
+}
+
 /// A place that is bound does not follow what it is bound to once the root
 /// has its own.
 #[test]

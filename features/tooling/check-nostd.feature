@@ -34,7 +34,8 @@ Feature: The IR, the reactive graph, the runtime, localisation, the engine, the 
   lints them there. Anything that asks for the standard library again, in
   them or in what they depend on, fails the task. It then lints, for
   this machine, the program `ljos bundle --tier panel` builds from the
-  same parts, which no build of everything at once has.
+  same parts, which no build of everything at once has. That program is
+  one for Linux: elsewhere there is only the line that says so to lint.
 
   Background:
     Given the file "bin/cargo":

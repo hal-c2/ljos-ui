@@ -236,16 +236,35 @@ mod tests {
         ONE.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    #[derive(Clone, Debug, Default)]
-    struct Memory(Rc<RefCell<Vec<u16>>>);
+    /// Four pixels wide, and keeps what it is sent.
+    #[derive(Clone, Debug)]
+    struct Memory {
+        height: u16,
+        sent: Rc<RefCell<Vec<u16>>>,
+    }
+
+    impl Memory {
+        fn of(height: u16) -> Self {
+            Self {
+                height,
+                sent: Rc::default(),
+            }
+        }
+    }
+
+    impl Default for Memory {
+        fn default() -> Self {
+            Self::of(70)
+        }
+    }
 
     impl Display for Memory {
         fn size(&self) -> (u16, u16) {
-            (4, 70)
+            (4, self.height)
         }
 
         fn flush(&mut self, _: Band, pixels: &[u16]) {
-            self.0.borrow_mut().extend(pixels);
+            self.sent.borrow_mut().extend(pixels);
         }
     }
 
@@ -307,7 +326,20 @@ mod tests {
         sender.join().unwrap();
         assert_eq!(notes.messages, [7]);
         assert_eq!((stats.wakes, stats.empty_wakes), (1, 0));
-        assert_eq!(*memory.0.borrow(), [1; 4 * 70]);
+        assert_eq!(*memory.sent.borrow(), [1; 4 * 70]);
+    }
+
+    /// Fewer lines than the buffer has on a taller one: each is sent once.
+    #[test]
+    fn a_display_of_one_line_is_drawn_whole() {
+        let _alone = alone();
+        let memory = Memory::of(1);
+        let mut panel = Panel::over(Box::new(memory.clone())).unwrap();
+        MAILBOX.send(Message::App(7)).unwrap();
+        let mut notes = Notes::default();
+        let stats = panel.run_while(&mut notes, |stats| stats.frames == 0);
+        assert_eq!(stats.lines, 1);
+        assert_eq!(*memory.sent.borrow(), [1; 4]);
     }
 
     #[test]
