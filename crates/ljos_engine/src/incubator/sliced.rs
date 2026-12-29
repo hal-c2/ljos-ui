@@ -332,6 +332,7 @@ impl Making {
                     drop(own.take());
                     if let Err(err) = failed
                         .map_or(Ok(()), |err| Err(*err))
+                        .and_then(|()| e.check_reached(&self.cr.all))
                         .and_then(|()| e.check_required(&self.cr))
                         .and_then(|()| e.check_assignable())
                     {

@@ -55,6 +55,29 @@ Feature: VideoSink
     When the method "describe" of "root" is called
     Then the property "out" of "root" is "object true -1x-1 \"\""
 
+  @api-QtMultimedia.VideoOutput.videoSink
+  Scenario: A file gives the sink of its output members
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtMultimedia
+      Item {
+        id: root; objectName: "root"
+        property string named: output.videoSink.objectName
+        property int texts: 0
+        VideoOutput {
+          id: output
+          videoSink.objectName: "shown"
+          videoSink.onSubtitleTextChanged: root.texts++
+        }
+        function write() { output.videoSink.subtitleText = "Hello" }
+      }
+      """
+    When the method "write" of "root" is called
+    Then the property "named" of "root" is "shown"
+    And the property "texts" of "root" is 1
+    And the log has no warnings
+
   Scenario: A source with a picture gives its size while it loads
     Given the QML:
       """qml

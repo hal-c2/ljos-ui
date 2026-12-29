@@ -182,6 +182,25 @@ impl<'w, 'a, 'p, O: TypeOracle> Walk<'w, 'a, 'p, O> {
         self.along(at, &path[first..], 0)?.end
     }
 
+    /// Whether the property at the end of `path`, written on the object at
+    /// `index`, may hold no object as far as is known. A value is always
+    /// there, and so is what the runtime makes with the object it is of
+    /// (`anchors`, `layer`), which the table has as read-only and final.
+    pub(crate) fn may_hold_none(&self, index: usize, path: &[&str]) -> bool {
+        let Some(step) = self
+            .start(index, path)
+            .and_then(|(at, first)| self.along(at, path.get(first..)?, 0))
+        else {
+            return true;
+        };
+        let is_made_with_its_object = || {
+            let end = step.end.as_ref()?;
+            let property = self.types.oracle.property(end.of?, &end.name)?;
+            Some(property.is_readonly && property.is_final)
+        };
+        !step.is_value && !is_made_with_its_object().unwrap_or(false)
+    }
+
     /// The names a handler written as `path` on the object at `index` may
     /// call the arguments of `signal`, which it handles; None if what is
     /// before its last name has no such signal, or is not known.

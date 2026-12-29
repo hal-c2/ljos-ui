@@ -28,7 +28,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos_engine::{
-    Atom, Color, Cx, Engine, EngineError, LjosObject, ObjectId, Url, Value, ljos_impl,
+    Atom, Color, Cx, Engine, EngineError, LjosObject, ObjectId, QtObject, Url, Value, ljos_impl,
 };
 use ljos_render::{Decorations, GlyphRun, Rgba};
 use ljos_text::{EditLayout, EditLine, StyleSpan, TextStyle, byte_to_utf16, utf16_to_byte};
@@ -526,10 +526,13 @@ pub fn highlights(engine: &Engine, item: ObjectId) -> Option<Rc<[HighlightSpan]>
 #[ljos(
     module = "QtQuick",
     name = "TextDocument",
+    extends = QtObject,
     uncreatable,
     enums = super::files::document_enums
 )]
 pub struct TextDocument {
+    #[ljos(base)]
+    pub object: QtObject,
     /// Whether the text differs from what it was when it was assigned or
     /// when a program last wrote `false` here. Undoing back to that text
     /// makes it `false` again.
@@ -657,12 +660,17 @@ impl TextDocument {
     }
 }
 
-/// Makes the document of a `TextEdit` that completes.
-pub(crate) fn init_document(
+/// Makes the document of a `TextEdit`, unless it has one: when the
+/// `TextEdit` completes, or before, when its file gives the document a
+/// member (`textDocument.source: "notes.md"`).
+pub(crate) fn ensure_document(
     engine: &Engine,
     edit: ObjectId,
     st: &SharedState,
 ) -> Result<(), EngineError> {
+    if st.borrow().document.is_some() {
+        return Ok(());
+    }
     let doc = engine.create_native_incomplete(
         TextDocument {
             edit: Some(edit),
@@ -674,7 +682,11 @@ pub(crate) fn init_document(
     engine.set_internal(edit, TextEdit::TEXT_DOCUMENT, Some(doc))?;
     // A program that saved the text writes `false`.
     engine.watch(doc, TextDocument::MODIFIED.index, move |e, v| {
-        let Some(st) = state_of(e, edit) else { return };
+        // What the file says is taken when the editor completes
+        // ([`complete_document`]).
+        let Some(st) = state_of(e, edit).filter(|st| st.borrow().initialised) else {
+            return;
+        };
         let wanted = v.to_boolean();
         let changed = {
             let mut s = st.borrow_mut();
@@ -696,7 +708,9 @@ pub(crate) fn init_document(
     })?;
     // A program names a file: it is read into the editor.
     engine.watch(doc, TextDocument::SOURCE.index, move |e, v| {
-        let Some(st) = state_of(e, edit) else { return };
+        let Some(st) = state_of(e, edit).filter(|st| st.borrow().initialised) else {
+            return;
+        };
         let url = v.to_js_string();
         if st.borrow().doc_source == url.as_str() {
             // The editor said it itself, after `saveAs`.
@@ -705,6 +719,24 @@ pub(crate) fn init_document(
         super::files::load(e, doc, edit, &st, url.as_str());
     })?;
     Ok(())
+}
+
+/// What the editor's file gave `textDocument`, once the editor has its
+/// text: a text of its own (`own_text`) is not modified, and the file of
+/// `source` does not take its place.
+pub(crate) fn complete_document(engine: &Engine, edit: ObjectId, st: &SharedState, own_text: bool) {
+    let Some(doc) = st.borrow().document else {
+        return;
+    };
+    let read = |p: ljos_engine::PropIndex| engine.untrack(|| engine.read(doc, p));
+    if !own_text && read(TextDocument::MODIFIED.index).to_boolean() {
+        st.borrow_mut().model.set_modified(true);
+    }
+    let source = read(TextDocument::SOURCE.index).to_js_string();
+    if !source.as_str().is_empty() {
+        super::files::load(engine, doc, edit, st, source.as_str());
+        st.borrow_mut().text_over_file = own_text;
+    }
 }
 
 /// Writes whether the text is modified to the document, after anything

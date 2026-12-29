@@ -26,9 +26,12 @@ use crate::space;
 #[ljos(
     module = "QtQuick3D.Particles3D",
     name = "ParticleSystem3DLogging",
+    extends = QtObject,
     uncreatable
 )]
 pub struct ParticleSystem3DLogging {
+    #[ljos(base)]
+    pub object: QtObject,
     #[ljos(notify)]
     pub logging_interval: i32,
     #[ljos(notify, readonly)]
@@ -48,6 +51,7 @@ pub struct ParticleSystem3DLogging {
 impl Default for ParticleSystem3DLogging {
     fn default() -> Self {
         ParticleSystem3DLogging {
+            object: QtObject::default(),
             logging_interval: 1000,
             updates: 0,
             particles_max: 0,
@@ -164,6 +168,29 @@ impl Default for ParticleSystem3D {
     }
 }
 
+/// Makes `loggingData` of a system, unless it has one: when the system
+/// completes, or before, when its file gives it a member
+/// (`loggingData.loggingInterval: 500`).
+fn ensure_log(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
+    if e.untrack(|| e.get(me, ParticleSystem3D::LOGGING_DATA))?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let log = e.create_native(ParticleSystem3DLogging::default(), Some(me))?;
+    e.set_internal(me, ParticleSystem3D::LOGGING_DATA, Some(log))
+}
+
+pub(super) fn register(engine: &Engine) {
+    engine.register_made_when_reached(ParticleSystem3D::static_meta(), |e, system, name| {
+        if name == "loggingData"
+            && let Err(err) = ensure_log(e, system)
+        {
+            e.warn(format!("loggingData: {err}"));
+        }
+    });
+}
+
 #[ljos_impl]
 impl ParticleSystem3D {
     /// Empties the system: no particle is left, and what the time has passed
@@ -177,8 +204,7 @@ impl ParticleSystem3D {
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         let declared = e.get(me, ParticleSystem3D::TIME)?;
-        let log = e.create_native(ParticleSystem3DLogging::default(), Some(me))?;
-        e.set_internal(me, ParticleSystem3D::LOGGING_DATA, Some(log))?;
+        ensure_log(e, me)?;
         let clock = e.create_native(FrameAnimation::default(), Some(me))?;
         // Its time is read by its step while it is shown, or by whatever
         // else reads it. Hidden and read by nobody that shows it, the clock

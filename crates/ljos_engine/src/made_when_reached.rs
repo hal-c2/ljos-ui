@@ -28,7 +28,8 @@ struct Makers {
 
 impl Engine {
     /// Has `make` called for an object of `meta` (or of what derives from
-    /// it) before a member is written through one of its properties.
+    /// it) before a member is written through one of its properties. A type
+    /// and one it derives from may each have a `make`: both are called.
     pub fn register_made_when_reached(
         &self,
         meta: &'static MetaObject,
@@ -43,11 +44,15 @@ impl Engine {
     /// Before members are written through `path` from `obj`: makes what
     /// each step of it is to hold.
     pub(crate) fn make_when_reached(&self, obj: ObjectId, path: &[ljos_ir::Text]) {
-        let Some(make) = self.maker(obj) else {
+        let makers = self.makers(obj);
+        if makers.is_empty() {
             return;
-        };
+        }
         for end in 1..=path.len() {
-            make(self, obj, &path[..end].join("."));
+            let name = path[..end].join(".");
+            for make in &makers {
+                make(self, obj, &name);
+            }
         }
     }
 
@@ -60,22 +65,27 @@ impl Engine {
         obj: ObjectId,
         name: &str,
     ) -> bool {
-        self.maker(obj).is_some()
+        !self.makers(obj).is_empty()
             && self.property_from(Some(inst), obj, name).is_ok_and(|p| {
                 !self.property_flags(obj, p).contains(PropertyFlags::GROUP)
                     && matches!(self.untrack(|| self.try_read(obj, p)), Ok(Value::Null))
             })
     }
 
-    /// What was registered for the type of `obj`.
-    fn maker(&self, obj: ObjectId) -> Option<MakeWhenReached> {
+    /// What was registered for the type of `obj` and for those it derives
+    /// from.
+    fn makers(&self, obj: ObjectId) -> Vec<MakeWhenReached> {
         let makers = self.extension::<Makers>();
         let all = makers.by_type.borrow();
         if all.is_empty() {
-            return None;
+            return Vec::new();
         }
-        let meta = self.meta_of(obj)?;
-        let (_, make) = all.iter().find(|(m, _)| meta.inherits(m))?;
-        Some(make.clone())
+        let Some(meta) = self.meta_of(obj) else {
+            return Vec::new();
+        };
+        all.iter()
+            .filter(|(m, _)| meta.inherits(m))
+            .map(|(_, make)| Rc::clone(make))
+            .collect()
     }
 }

@@ -4821,7 +4821,7 @@ Feature: What a reload changes
         """
       When the method "go" of "root" is called
       And 500 milliseconds pass
-      Then the log has 1 warnings matching "non-existent property .current.text"
+      Then the log has 1 warnings matching "non-existent property .current."
       When the file "Scenario.qml" is changed to:
         """qml
         import QtQuick
@@ -4835,7 +4835,7 @@ Feature: What a reload changes
         }
         """
       And a reload happens
-      Then the log has 2 warnings matching "non-existent property .current.text"
+      Then the log has 2 warnings matching "non-existent property .current."
       And the property "x" of "box" is at least 40
 
     @no-qt-table
@@ -4867,7 +4867,7 @@ Feature: What a reload changes
         }
         """
       And a reload happens
-      Then the log has 1 warnings matching "non-existent property .current.text"
+      Then the log has 1 warnings matching "non-existent property .current."
       And there is no reload error
       And the property "text" of "shown" is "a"
       And the property "taps" of "root" is 3

@@ -167,7 +167,7 @@ pub fn register(engine: &Engine) {
         CameraDevice,
         CaptureSession,
     ]));
-    video::register_paint(engine);
+    video::register(engine);
     engine.add_memory_owner(decoded_media);
 }
 

@@ -189,8 +189,7 @@ impl VideoOutput {
 }
 
 fn output_completed(e: &Engine, me: ObjectId) -> Result<(), EngineError> {
-    let sink = video_sink::make_for(e, me);
-    e.set_internal(me, VideoOutput::VIDEO_SINK, sink)?;
+    video_sink::ensure_for(e, me)?;
     let first = e.get(me, VideoOutput::ORIENTATION)?;
     keep_turns(e, me, first);
     e.watch(me, VideoOutput::ORIENTATION.index, move |e, v| {
@@ -504,7 +503,17 @@ pub(crate) fn turn(image: &ImageHandle, turns: u8) -> Option<ImageHandle> {
     ImageHandle::from_premultiplied(tw as u32, th as u32, out).ok()
 }
 
-pub(crate) fn register_paint(engine: &Engine) {
+pub(crate) fn register(engine: &Engine) {
+    engine.register_made_when_reached(
+        <VideoOutput as LjosType>::static_meta(),
+        |e, output, name| {
+            if name == "videoSink"
+                && let Err(err) = video_sink::ensure_for(e, output)
+            {
+                e.warn(format!("videoSink: {err}"));
+            }
+        },
+    );
     ljos_quick::register_paint_item(
         engine,
         MetaRef::Static(<VideoOutput as LjosType>::static_meta()),

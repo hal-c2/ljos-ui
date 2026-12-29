@@ -121,6 +121,11 @@ pub enum EngineError {
     /// line for each, as Qt words it, where it is declared.
     #[error("{0}")]
     RequiredNotSet(String),
+    /// A file gives a member through a property that holds no object
+    /// (`sub.x: 5` where `sub` is null), as Qt words it, where the file
+    /// writes the property.
+    #[error("{0}")]
+    NullMember(String),
     /// The `Component` is written in a tree that was told it is going
     /// ([`Engine::past_making`](crate::Engine::past_making)): what it would
     /// make would see that tree half torn down.

@@ -24,6 +24,7 @@ use super::edit::TextEdit;
 use super::ops::{self, How};
 use super::rich::{color_name, color_of, font_of, format_step};
 use crate::enums::align;
+use crate::item::is_unset;
 use crate::text::{editor_css_color, text_style};
 
 /// What `cursorSelection` of a `TextEdit` is. Qt lets QML make one, so
@@ -266,8 +267,123 @@ pub(crate) fn sync(engine: &Engine, obj: ObjectId, st: &SharedState) {
     check(engine, "cursorSelection", r);
 }
 
-/// Makes `cursorSelection` of a `TextEdit` that completes.
-pub(crate) fn init(engine: &Engine, edit: ObjectId, st: &SharedState) -> Result<(), EngineError> {
+/// What the file of a `TextEdit` gave `cursorSelection`, for a text that is
+/// not there before the `TextEdit` completes.
+#[derive(Debug)]
+pub(crate) struct Given {
+    text: String,
+    font: Font,
+    color: Option<Color>,
+    alignment: Option<i32>,
+}
+
+/// Reads what the file gave the `cursorSelection` of a `TextEdit` that
+/// completes. `None`: nothing was given.
+pub(crate) fn given(engine: &Engine, st: &SharedState) -> Option<Given> {
+    let sel = st.borrow().selection?;
+    let read = |p: ljos_engine::PropIndex| {
+        (!is_unset(engine, sel, p)).then(|| engine.untrack(|| engine.read(sel, p)))
+    };
+    let given = Given {
+        text: read(TextSelection::TEXT.index)
+            .map(|v| v.to_js_string().as_str().to_owned())
+            .unwrap_or_default(),
+        font: match read(TextSelection::FONT.index) {
+            Some(Value::Font(f)) => (*f).clone(),
+            _ => Font::default(),
+        },
+        color: match read(TextSelection::COLOR.index) {
+            Some(Value::Color(c)) => Some(c),
+            _ => None,
+        },
+        alignment: read(TextSelection::ALIGNMENT.index).map(|v| v.to_number() as i32),
+    };
+    // Qt: the formats of the characters are those of the text put in with
+    // them; without one, only the paragraph's alignment is left of them.
+    (!given.text.is_empty() || given.alignment.is_some()).then_some(given)
+}
+
+/// `font` with what `given`, which the file wrote member by member, says
+/// other than a font nobody wrote to.
+fn font_given(font: &Font, given: &Font) -> Font {
+    let none = Font::default();
+    let mut font = font.clone();
+    if given.family_list() != none.family_list() {
+        font.family = given.family.clone();
+        font.rare = given.rare.clone();
+    }
+    if (given.pixel_size, given.point_size) != (none.pixel_size, none.point_size) {
+        font.pixel_size = given.pixel_size;
+        font.point_size = given.point_size;
+    }
+    if given.weight != none.weight {
+        font.weight = given.weight;
+    }
+    font.italic |= given.italic;
+    font.underline |= given.underline;
+    font.strikeout |= given.strikeout;
+    font
+}
+
+/// Does to a completed `TextEdit` without a text of its own what its file
+/// gave `cursorSelection`.
+pub(crate) fn apply(engine: &Engine, edit: ObjectId, given: Given) {
+    if let Some(a) = given.alignment {
+        align(engine, edit, a);
+    }
+    if given.text.is_empty() {
+        return;
+    }
+    set_font(
+        engine,
+        edit,
+        &font_given(&font_of(engine, edit), &given.font),
+    );
+    if let (Some(c), Some(st)) = (given.color, state_of(engine, edit)) {
+        let mut s = st.borrow_mut();
+        let here = format_here(&s);
+        let at = s.model.cursor_byte();
+        if let (Some(r), Some(here)) = (s.rich.as_mut(), here) {
+            let mut f = (*here).clone();
+            f.inline.color = Some(color_name(c));
+            r.typing = Some((at, Arc::new(f)));
+        }
+    }
+    replace(engine, edit, &given.text);
+}
+
+/// `cursorSelection.alignment = ...`: the selected paragraphs aligned so.
+fn align(engine: &Engine, edit: ObjectId, alignment: i32) {
+    let h = from_align(alignment);
+    format(engine, edit, move |doc, range| {
+        doc.set_block_format(range, |b| BlockFormat {
+            align: Some(h),
+            ..b.clone()
+        });
+    });
+}
+
+/// `cursorSelection.text = ...`: `text` in the place of what is selected.
+fn replace(engine: &Engine, edit: ObjectId, text: &str) {
+    let how = How {
+        kind: EditKind::Other,
+        user: false,
+        emits: false,
+        start: None,
+        end: None,
+        anywhere: false,
+    };
+    // A paragraph separator written back is a paragraph again.
+    let text = text.replace('\u{2029}', "\n");
+    ops::edit(engine, edit, how, |m| m.replace_selection(&text));
+}
+
+/// Makes `cursorSelection` of a `TextEdit`, unless it has one: when the
+/// `TextEdit` completes, or before, when its file gives it a member.
+pub(crate) fn ensure(engine: &Engine, edit: ObjectId, st: &SharedState) -> Result<(), EngineError> {
+    if st.borrow().selection.is_some() {
+        return Ok(());
+    }
     let sel = engine.create_native_incomplete(
         TextSelection {
             alignment: align::LEFT,
@@ -281,7 +397,8 @@ pub(crate) fn init(engine: &Engine, edit: ObjectId, st: &SharedState) -> Result<
     // A write of the program's, not one of `sync`: it differs from what
     // was shown.
     let written = move |e: &Engine, pick: fn(&Shown, &Value) -> bool, v: &Value| {
-        let st = state_of(e, edit)?;
+        // What the file gave waits for the editor to complete ([`given`]).
+        let st = state_of(e, edit).filter(|st| st.borrow().initialised)?;
         let ours = st
             .borrow()
             .selection_shown
@@ -311,33 +428,16 @@ pub(crate) fn init(engine: &Engine, edit: ObjectId, st: &SharedState) -> Result<
     engine.watch(sel, TextSelection::ALIGNMENT.index, move |e, v| {
         let a = v.to_number() as i32;
         if written(e, |s, v| v.to_number() as i32 == s.alignment, v).is_some() {
-            let h = from_align(a);
-            format(e, edit, move |doc, range| {
-                doc.set_block_format(range, |b| BlockFormat {
-                    align: Some(h),
-                    ..b.clone()
-                });
-            });
+            align(e, edit, a);
         }
     })?;
     engine.watch(sel, TextSelection::TEXT.index, move |e, v| {
         let text = v.to_js_string();
         let same = |s: &Shown, v: &Value| v.to_js_string().as_str() == s.text;
         if written(e, same, v).is_some() {
-            let how = How {
-                kind: EditKind::Other,
-                user: false,
-                emits: false,
-                start: None,
-                end: None,
-                anywhere: false,
-            };
-            // A paragraph separator written back is a paragraph again.
-            let text = text.as_str().replace('\u{2029}', "\n");
-            ops::edit(e, edit, how, |m| m.replace_selection(&text));
+            replace(e, edit, text.as_str());
         }
     })?;
-    sync(engine, edit, st);
     Ok(())
 }
 

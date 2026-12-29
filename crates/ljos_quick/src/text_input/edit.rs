@@ -187,8 +187,11 @@ impl TextEdit {
         obj: ObjectId,
         st: &SharedState,
     ) -> Result<(), EngineError> {
-        super::highlight::init_document(engine, obj, st)?;
-        super::selection::init(engine, obj, st)?;
+        let given = super::selection::given(engine, st);
+        st.borrow_mut().selection_given = given;
+        super::highlight::ensure_document(engine, obj, st)?;
+        super::selection::ensure(engine, obj, st)?;
+        super::selection::sync(engine, obj, st);
         if is_unset(engine, obj, TextEdit::SELECT_BY_KEYBOARD.index) {
             engine.bind(obj, TextEdit::SELECT_BY_KEYBOARD.index, move |e| {
                 Value::Bool(!e.read(obj, TextEditor::READ_ONLY.index).to_boolean())

@@ -72,6 +72,7 @@ pub fn hollow_components(file: &mut CompiledFile, names: &BTreeSet<String>) -> V
         component.ids.clear();
     }
     let is_dropped = |at: CompIdx| dropped.get(at.index()).copied().unwrap_or(false);
+    file.through.retain(|place| !is_dropped(place.at.component));
     // A function is cut only when no expression kept calls it: the
     // compiler gives two expressions of the same text one function.
     let mut kept_fns = HashSet::new();

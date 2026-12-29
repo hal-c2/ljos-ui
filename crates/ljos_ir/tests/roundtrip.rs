@@ -458,6 +458,15 @@ fn sample() -> CompiledFile {
                 }),
             }],
         }],
+        through: vec![ThroughPlace {
+            at: ObjRef {
+                component: CompIdx(0),
+                object: ObjIdx(0),
+            },
+            path: "sub.mid".into(),
+            line: 4,
+            column: 9,
+        }],
         stripped: None,
         named: vec![NamedType {
             name: "C.Panel".into(),

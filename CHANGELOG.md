@@ -450,6 +450,21 @@ The rest is in `git log`.
   has such an item around its bars and its `contentItem`, which is what
   the attached `Window.contentItem` names. In Rust,
   `ljos_quick::window_root` gives it for a window.
+- A file may give members to more of the objects a type makes for itself:
+  the `textDocument` of a `TextEdit` or `TextArea` and the
+  `cursorSelection` of these and of `TextInput`, the `items` and
+  `persistedItems` of a `DelegateModel`, the `videoSink` of a
+  `VideoOutput` and the `loggingData` of a `ParticleSystem3D`.
+  They were refused with a warning.
+- A file that gives a member through a property that holds no object
+  (`contentItem.z: 2` in a `Slider`, `sub.x: 5` where nothing gave `sub` an
+  object) is refused where it is made, as on Qt: `Cannot set properties on
+  sub as it is null`, at the property's name. It was made without the member,
+  with a warning that the property does not exist. A `Loader` has the status
+  `Loader.Error`, `createObject` answers `null`, and a reload keeps what
+  runs. Give the property an object in the same file or in the type
+  (`sub: Item { x: 5 }`), or give the member by a `Binding`. A name on the way
+  that no type has is warned about by that name alone.
 - A `Window` is no page of a `StackView` or a `StackLayout`, as on Qt. A
   StackView given one warns and keeps the page it shows, and a StackLayout
   leaves it out of its `count`.

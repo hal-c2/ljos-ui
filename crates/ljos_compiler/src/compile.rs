@@ -586,6 +586,9 @@ struct Compiler<'t, 'a, 'p> {
     typed: HashMap<(CompIdx, Option<ObjIdx>, String), u32>,
     exprs: Vec<Binding>,
     functions: Vec<(JsFunction, String)>,
+    /// [`CompiledFile::through`], and which of them are there.
+    through: Vec<ThroughPlace>,
+    noted: HashSet<(ObjRef, String)>,
     translations: Vec<Translatable>,
     diagnostics: Vec<Diagnostic>,
     /// `qsTr`'s context: the file's stem, or `pragma Translator`.
@@ -692,6 +695,8 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
             typed: HashMap::new(),
             exprs: Vec::new(),
             functions: Vec::new(),
+            through: Vec::new(),
+            noted: HashSet::new(),
             translations: Vec::new(),
             diagnostics: Vec::new(),
             context: stem(key).to_string(),
@@ -882,8 +887,10 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
         for member in &object.members {
             match member {
                 LjosMember::Object(child) if is_group(child) => {
+                    let name = &child.type_name;
+                    self.note_through(owner, group, name, name.parts.len());
                     let mut path = group.to_vec();
-                    path.extend(child.type_name.parts.iter().copied());
+                    path.extend(name.parts.iter().copied());
                     self.members(owner, child, &path);
                 }
                 LjosMember::Object(child) => {
@@ -893,6 +900,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                     // Behavior on pixelSize { } }`) names a member of the
                     // group, not the object's own property of that name.
                     if let Some(on) = &child.on {
+                        self.note_through(owner, group, on, on.parts.len() - 1);
                         let mut path = group.to_vec();
                         path.extend(on.parts.iter().copied());
                         self.check_set_on(owner, &path, child.span);
@@ -919,6 +927,8 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                     if is_refused {
                         continue;
                     }
+                    let through = binding.name.parts.len() - 1;
+                    self.note_through(owner, group, &binding.name, through);
                     let (slot, name) = self.slot(&path, binding.name.span);
                     self.value(owner, slot, name, binding.name.span, &binding.value, true);
                 }
@@ -981,6 +991,48 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
                     self.def_mut(at).enums.push(declaration);
                 }
             }
+        }
+    }
+
+    /// Keeps where the first `through` parts of `name` are written, which
+    /// give members to what the properties so named hold: the object at
+    /// `owner` has them, in its group `group`.
+    fn note_through(
+        &mut self,
+        owner: usize,
+        group: &[&'a str],
+        name: &LjosQualifiedName<'a>,
+        through: usize,
+    ) {
+        // What an id names there is an object the file makes.
+        if through == 0 || self.gives_through_ids(owner) {
+            return;
+        }
+        let at = self.place[owner];
+        let mut path = group.to_vec();
+        let mut from = name.span.start as usize;
+        for part in name.parts.iter().copied().take(through) {
+            let rest = self.source.get(from..).unwrap_or_default();
+            let Some(start) = rest.find(part).map(|before| from + before) else {
+                return;
+            };
+            from = start + part.len();
+            path.push(part);
+            let is_type = matches!(self.types.attached_path(&path), Some((_, [])));
+            if is_type || !self.tree.may_hold_none(self.types, owner, &path) {
+                continue;
+            }
+            let named = path.join(".");
+            if !self.noted.insert((at, named.clone())) {
+                continue;
+            }
+            let place = self.span(Span::new(start as u32, from as u32));
+            self.through.push(ThroughPlace {
+                at,
+                path: named,
+                line: place.line,
+                column: place.column,
+            });
         }
     }
 
@@ -3484,6 +3536,7 @@ impl<'t, 'a, 'p> Compiler<'t, 'a, 'p> {
             js: JsModule { source, functions },
             invocable,
             scripts,
+            through: self.through,
             stripped: None,
             named,
             // `compile_alone` fills it: what the comments say is read from

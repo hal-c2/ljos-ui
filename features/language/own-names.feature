@@ -1129,11 +1129,9 @@ Feature: A file's own names mean the properties that file can see
       When the method "write" of "root" is called
       Then the property "got" of "root" is "7 7 7 5, 3 3 3 8"
 
-    # Qt makes no Placed at all: a value for a member of an object that is not
-    # there is an error to it, and a warning to Ljós. Neither gives the value
-    # to the derived file's object.
-    @qt-diverges
     Scenario: An alias of an object the base file has none of leads to none
+      A value for a member of it is refused, and is not given to the derived
+      file's object.
       Given the file "Base.qml":
         """qml
         import QtQuick
@@ -1155,10 +1153,14 @@ Feature: A file's own names mean the properties that file can see
         Item {
           objectName: "root"
           property string got: used.own + " " + used.p.width
-          Placed { id: used }
+          Derived { id: used }
+          Loader { objectName: "loader"; source: "Placed.qml" }
         }
         """
+      When 50 milliseconds pass
       Then the property "got" of "root" is "null 5"
+      And the property "item" of "loader" is null
+      And the log has a warning matching "Placed.qml:2:19: Cannot set properties on own as it is null$"
 
     Scenario Outline: <what> in the derived file
       Given the file "Base.qml":
