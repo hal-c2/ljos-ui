@@ -15,7 +15,8 @@ use super::cargo::{self, Rust, Settings};
 use super::plan::{self, quote};
 use super::toolkit::Tree;
 use super::{
-    Bundle, beside, files_key, machine, make_parent, report, run_directory, size_of, take_turn,
+    Bundle, beside, files_key, machine, make_parent, name_trial, report, run_directory, size_of,
+    take_turn,
 };
 use crate::stdout::outln;
 
@@ -205,6 +206,7 @@ impl<'a> Program<'a> {
         let run = run_directory(self.work)?;
         let build_dir = rust.build_dir()?;
         let _turn = tree.cached.then(|| take_turn(&build_dir)).transpose()?;
+        name_trial(self.profile, self.asked.report);
         let built = rust.build(&self.words(), &variables, &build_dir, run.path())?;
         make_parent(self.out)?;
 

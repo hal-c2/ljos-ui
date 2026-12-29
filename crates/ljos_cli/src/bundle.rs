@@ -173,8 +173,9 @@ pub struct Bundle {
     /// needs readelf or objdump, and strip.
     #[arg(long)]
     dylib: bool,
-    /// Cargo's profile (default: small, for size; release builds quicker
-    /// and larger; with --dylib, dylib, which is release without LTO).
+    /// Cargo's profile (default: small, for size; trial builds a program to
+    /// try: a third larger, and built in seconds once the toolkit is
+    /// compiled for it; with --dylib, dylib, which is release without LTO).
     #[arg(long, value_name = "NAME")]
     profile: Option<String>,
     /// Where the program goes (default: target/bundle/<the directory's
@@ -789,6 +790,16 @@ fn files_key(app: &Path) -> anyhow::Result<String> {
     Ok(format!("{:016x}", hasher.finish()))
 }
 
+/// Said before a build for size, which is the slow one: how to try a
+/// program sooner. A report weighs what ships, so it says nothing.
+fn name_trial(profile: &str, report: bool) {
+    if profile == "small" && !report {
+        eprintln!(
+            "ljos: building for size, which optimises the whole program each time; --profile trial builds a larger one sooner, to try"
+        );
+    }
+}
+
 /// This run's turn at `dir`, which every application built with the same
 /// Ljós shares. In the user's cache it also ends those of an Ljós no longer
 /// used; a target directory of the author's own is theirs to clean, and may
@@ -1001,6 +1012,7 @@ impl<'a> Program<'a> {
             let place = beside.unwrap_or(&build_dir).join("cef");
             rust.settings.set("CEF_PATH", place);
         }
+        name_trial(self.profile, self.asked.report);
         let built = rust.build(&words, &self.variables, &build_dir, run.path())?;
         make_parent(self.out)?;
 

@@ -242,6 +242,34 @@ fn the_applications_directory_is_named_as_it_is() {
     );
 }
 
+/// The profile the help and the guide name for trying a program: the one
+/// that ships, without the pass over the whole program at every build.
+#[test]
+fn a_program_to_try_is_the_one_that_ships_without_lto() {
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml");
+    let manifest: toml::Table = std::fs::read_to_string(manifest).unwrap().parse().unwrap();
+    let trial = manifest["profile"]["trial"].as_table().unwrap();
+    assert_eq!(trial["inherits"].as_str(), Some("small"));
+    assert_eq!(trial["lto"].as_str(), Some("off"));
+    assert_eq!(trial.len(), 2, "{trial:?}");
+}
+
+#[test]
+fn a_build_for_size_names_the_profile_to_try_a_program_with() {
+    let bench = Bench::new();
+    let named = "--profile trial";
+    for (words, says) in [
+        (&[][..], true),
+        (&["--profile", "small"], true),
+        (&["--profile", "trial"], false),
+        // What is weighed is the program that ships.
+        (&["--report"], false),
+    ] {
+        let said = passed(&bench.bundle(words, &[]));
+        assert_eq!(said.contains(named), says, "{words:?}: {said}");
+    }
+}
+
 /// Cargo runs elsewhere, and would read a relative path from there.
 #[test]
 fn where_the_work_goes_may_be_named_from_here() {

@@ -950,6 +950,11 @@ The rest is in `git log`.
   `ljos/bundle/` of your cache directory, and no longer in each one's
   `target/ljos/`, which you can delete. A target directory your cargo
   settings name is used as before.
+- `ljos bundle --profile trial` builds a program to try on the way: about a
+  third larger than the one that ships, and after a change to the application
+  built in seconds, where the default profile takes minutes. The first such
+  build compiles the toolkit once for it. A build with the default profile
+  names it.
 - `ljos bundle` builds a program that imports scripts without the JavaScript
   engine when the build can write them as Rust, with the bindings the compiler
   does not lower. A program that changes a variable or a record of a script
