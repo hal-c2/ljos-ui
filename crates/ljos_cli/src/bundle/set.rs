@@ -8,6 +8,7 @@ use std::process::Command;
 
 use anyhow::{Context as _, bail};
 
+use super::chromium::Chromium;
 use super::plan::Module;
 
 /// One file of the set: where it goes below the set's directory, and what
@@ -16,6 +17,8 @@ use super::plan::Module;
 pub struct File {
     pub into: String,
     pub from: PathBuf,
+    /// A program or a library, which is stripped, and weighed by a report.
+    pub code: bool,
 }
 
 /// Where the set's files come from.
@@ -29,6 +32,8 @@ pub struct Sources<'a> {
     /// The toolchain's `lib/` for the program's machine.
     pub std: PathBuf,
     pub modules: &'a [&'static Module],
+    /// For a set that shows web pages.
+    pub chromium: Option<&'a Chromium>,
 }
 
 impl Sources<'_> {
@@ -68,21 +73,28 @@ impl Sources<'_> {
             File {
                 into: format!("bin/{}", self.program),
                 from: self.built.to_owned(),
+                code: true,
             },
             File {
                 into: format!("lib/{runtime}"),
                 from: runtime_file,
+                code: true,
             },
             File {
                 into: format!("lib/{std}"),
                 from: std_file,
+                code: true,
             },
         ];
         for module in self.modules {
             files.push(File {
                 into: format!("lib/ljos/{}", module.file),
                 from: self.module(module, runtime, &id)?,
+                code: true,
             });
+        }
+        if let Some(chromium) = self.chromium {
+            files.extend(chromium.files()?);
         }
         Ok((files, id))
     }
@@ -230,12 +242,13 @@ fn manifest(id: &str, modules: &[&Module]) -> String {
         .iter()
         .map(|module| {
             format!(
-                "\n    {{ \"name\": \"{}\", \"file\": \"{}\", \"uris\": [{}], \"types\": [{}], \"provides\": [{}], \"needs\": [] }}",
+                "\n    {{ \"name\": \"{}\", \"file\": \"{}\", \"uris\": [{}], \"types\": [{}], \"provides\": [{}], \"needs\": [{}] }}",
                 module.part,
                 module.file,
                 list(module.uris),
                 list(module.types),
-                list(module.provides)
+                list(module.provides),
+                list(module.needs)
             )
         })
         .collect();
@@ -294,7 +307,23 @@ pub fn write_manifest(out: &Path, id: &str, modules: &[&Module]) -> anyhow::Resu
         .with_context(|| format!("cannot write {}", file.display()))
 }
 
-/// Each file stripped into its place, with the strip
+/// Makes the directories of `files`, and copies those that are no code.
+pub fn place_data(out: &Path, files: &[File]) -> anyhow::Result<()> {
+    for File { into, from, code } in files {
+        let into = out.join(into);
+        if let Some(parent) = into.parent() {
+            std::fs::create_dir_all(parent)
+                .with_context(|| format!("cannot make {}", parent.display()))?;
+        }
+        if !code {
+            std::fs::copy(from, &into)
+                .with_context(|| format!("cannot write {}", into.display()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Each program and library stripped into its place, with the strip
 /// `scripts/size_report.py` would pick: `STRIP` if set, for another
 /// machine's files its own and then LLVM's, which reads every
 /// architecture, and for this machine's the system's before LLVM's.
@@ -306,7 +335,7 @@ pub fn strip(out: &Path, files: &[File], elsewhere: Option<&str>) -> anyhow::Res
             .find(|tool| crate::android::on_path(tool).is_some())
             .context("--dylib strips each file with strip (binutils, or LLVM's llvm-strip), and none is on PATH; or set STRIP")?,
     };
-    for File { into, from } in files {
+    for File { into, from, .. } in files.iter().filter(|file| file.code) {
         let into = out.join(into);
         let status = Command::new(&tool)
             .arg("--strip-all")
@@ -412,6 +441,17 @@ mod tests {
     }
 
     #[test]
+    fn the_manifest_says_what_a_library_needs() {
+        let text = manifest(
+            "ab",
+            &plan::modules(&["webrtc", "media"].map(str::to_owned)),
+        );
+        let read: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(read["modules"][0]["needs"], serde_json::json!(["media"]));
+        assert_eq!(read["modules"][1]["needs"], serde_json::json!([]));
+    }
+
+    #[test]
     fn a_library_nothing_can_read_does_not_end_the_search() {
         let dir = tempfile::tempdir().unwrap();
         let files = ["libljos_lottie_module-1.so", "libljos_lottie_module-2.so"];
@@ -425,6 +465,7 @@ mod tests {
             deps: dir.path().to_owned(),
             std: dir.path().to_owned(),
             modules: &modules,
+            chromium: None,
         };
         let refused = sources
             .module(modules[0], "libljos_dylib.so", "ab")

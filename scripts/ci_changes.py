@@ -210,6 +210,8 @@ SET_RUNTIME = (
     "crates/ljos_pdf_module/",
     "crates/ljos_positioning_module/",
     "crates/ljos_timeline_module/",
+    "crates/ljos_webengine_module/",
+    "crates/ljos_webrtc_module/",
     "crates/ljos_xml_module/",
     "examples/packed-app/",
     "mise-tasks/bundle",

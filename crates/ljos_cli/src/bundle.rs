@@ -27,6 +27,7 @@ use crate::stdout::outln;
 use crate::update::Update;
 
 mod cargo;
+mod chromium;
 mod configured;
 mod kept;
 mod machine;
@@ -116,7 +117,8 @@ pub struct Bundle {
     /// program runs may need (network, regex, markdown, worker, svg, jpeg,
     /// webp, gif, tiff) and opt-in modules the QML does not reach
     /// (folderlistmodel, localstorage, xml, jsonmodel, lottie, media, pdf,
-    /// timeline, positioning; pdf too for an Image of a PDF document).
+    /// timeline, positioning, webrtc, and with --dylib webengine; pdf too
+    /// for an Image of a PDF document).
     #[arg(long, value_delimiter = ',', value_name = "PARTS")]
     with: Vec<String>,
     /// How much of the toolkit the program keeps: the parts that register
@@ -547,8 +549,14 @@ impl Bundle {
             outln!("{line}");
         }
         let modules = if self.dylib {
+            plan::add_needed(&mut features);
             plan::modules(&features)
         } else {
+            if features.iter().any(|part| part == "webengine") {
+                bail!(
+                    "{name} shows web pages, which takes Chromium: a library, and files it reads as it runs. A program of one file cannot carry them; build a set with --dylib (Linux)"
+                );
+            }
             Vec::new()
         };
 
@@ -935,11 +943,14 @@ impl<'a> Program<'a> {
         let out = self.out.display();
         if self.asked.dylib {
             let name = self.file_name();
-            let libraries: String = self
+            let mut libraries: String = self
                 .modules
                 .iter()
                 .map(|module| format!(", lib/ljos/{}", module.file))
                 .collect();
+            if self.shows_web_pages() {
+                libraries += &format!(", Chromium in {}/", chromium::DIR);
+            }
             outln!(
                 "into {out}: bin/{name}, lib/libljos_dylib<hash>.so and lib/libstd<hash>.so, the ones bin/{name} needs{libraries}, each stripped, and {}, which names the modules the runtime may load",
                 set::MANIFEST
@@ -983,6 +994,13 @@ impl<'a> Program<'a> {
         let (words, with_js) = self.words(target.as_deref());
         let build_dir = rust.build_dir()?;
         let _turn = tree.cached.then(|| take_turn(&build_dir)).transpose()?;
+        if self.shows_web_pages() && rust.settings.get("CEF_PATH").is_none() {
+            // Or the crate that fetches it does so again for every build
+            // directory, 1.5 GB each: a kept toolkit's are one a revision.
+            let beside = build_dir.parent().filter(|_| tree.cached);
+            let place = beside.unwrap_or(&build_dir).join("cef");
+            rust.settings.set("CEF_PATH", place);
+        }
         let built = rust.build(&words, &self.variables, &build_dir, run.path())?;
         make_parent(self.out)?;
 
@@ -1010,6 +1028,7 @@ impl<'a> Program<'a> {
                     .join(made_for)
                     .join("lib"),
                 modules: &self.modules,
+                chromium: self.shows_web_pages().then_some(&built.chromium),
             };
             return self.lay_out(&sources, &weigher);
         }
@@ -1072,6 +1091,10 @@ impl<'a> Program<'a> {
         Ok(())
     }
 
+    fn shows_web_pages(&self) -> bool {
+        self.modules.iter().any(|module| module.part == "webengine")
+    }
+
     /// How the program was built, for its last line.
     fn made_as(&self, weigher: &report::Weigher<'_>) -> String {
         let mut said = format!("{} profile", self.profile);
@@ -1090,12 +1113,13 @@ impl<'a> Program<'a> {
         let (files, id) = sources.files()?;
         set::make_room(out)?;
         set::write_manifest(out, &id, &self.modules)?;
+        set::place_data(out, &files)?;
         if self.asked.report {
             let sizes = beside(out, ".size");
             std::fs::create_dir_all(&sizes)
                 .with_context(|| format!("cannot make {}", sizes.display()))?;
             let mut reports = Vec::new();
-            for file in &files {
+            for file in files.iter().filter(|file| file.code) {
                 let name = file.into.rsplit('/').next().unwrap_or(&file.into);
                 let json = sizes.join(format!("{name}.size.json"));
                 weigher.weigh(&file.from, &out.join(&file.into), &json, &file.into)?;
@@ -1106,12 +1130,31 @@ impl<'a> Program<'a> {
             set::strip(out, &files, weigher.cross.then_some(weigher.triple))?;
         }
         make_executable(&out.join("bin").join(sources.program))?;
-        let mut total = 0;
-        let names = files.iter().map(|file| file.into.as_str());
-        for name in names.chain([set::MANIFEST]) {
+        if self.shows_web_pages() {
+            make_executable(&out.join(chromium::HELPER))?;
+        }
+        let (mut total, mut data) = (0, 0);
+        let names = files.iter().map(|file| (file.into.as_str(), file.code));
+        for (name, code) in names.chain([(set::MANIFEST, true)]) {
             let bytes = size_of(&out.join(name))?;
             total += bytes;
-            outln!("{}/{name}: {bytes} bytes", out.display());
+            if code {
+                outln!("{}/{name}: {bytes} bytes", out.display());
+            } else {
+                data += bytes;
+            }
+        }
+        if data > 0 {
+            outln!(
+                "{}/{}: {data} bytes of the files Chromium reads{}",
+                out.display(),
+                chromium::DIR,
+                if self.asked.report {
+                    ", which the report leaves out"
+                } else {
+                    ""
+                }
+            );
         }
         outln!(
             "{}: {total} bytes in {} files ({}, {})",

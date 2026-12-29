@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, bail};
 
+use super::chromium::Chromium;
 use super::toolkit::Tree;
 use super::{kept, plan};
 
@@ -111,6 +112,7 @@ pub struct Built {
     /// The machine named to cargo, by `--target`, `CARGO_BUILD_TARGET` or
     /// its settings; none for this one.
     pub triple: Option<String>,
+    pub chromium: Chromium,
 }
 
 impl Rust<'_> {
@@ -189,11 +191,15 @@ impl Rust<'_> {
             .stdout(Stdio::piped());
         let mut child = started(&mut command)?;
         let mut program = None;
+        let mut chromium = Chromium::default();
         if let Some(stdout) = child.stdout.take() {
             for line in BufReader::new(stdout).lines() {
                 let line = line.context("cannot read what cargo prints")?;
                 match serde_json::from_str::<serde_json::Value>(&line) {
-                    Ok(message) => program = program_of(&message).or(program),
+                    Ok(message) => {
+                        chromium.take(&message);
+                        program = program_of(&message).or(program);
+                    }
                     Err(_) => crate::stderr::line(&line),
                 }
             }
@@ -204,7 +210,11 @@ impl Rust<'_> {
         }
         let program = program.context("cargo built no program")?;
         let triple = triple_of(&program, into);
-        Ok(Built { program, triple })
+        Ok(Built {
+            program,
+            triple,
+            chromium,
+        })
     }
 }
 

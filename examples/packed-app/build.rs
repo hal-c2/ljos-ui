@@ -73,6 +73,10 @@ const CRATES: &[Crate] = &[
     TIMELINE,
     #[cfg(all(feature = "positioning", not(feature = "dylib")))]
     POSITIONING,
+    #[cfg(all(feature = "webrtc", not(feature = "dylib")))]
+    WEBRTC,
+    #[cfg(all(feature = "webengine", not(feature = "dylib")))]
+    WEB_ENGINE,
 ];
 
 /// The modules a set carries as libraries of their own (`bundle --dylib`
@@ -98,6 +102,10 @@ const LOADED: &[Crate] = &[
     TIMELINE,
     #[cfg(all(feature = "positioning", feature = "dylib"))]
     POSITIONING,
+    #[cfg(all(feature = "webrtc", feature = "dylib"))]
+    WEBRTC,
+    #[cfg(all(feature = "webengine", feature = "dylib"))]
+    WEB_ENGINE,
 ];
 
 #[cfg(feature = "folderlistmodel")]
@@ -152,6 +160,18 @@ const TIMELINE: Crate = Crate {
 const POSITIONING: Crate = Crate {
     path: "ljos_positioning::register",
     register: ljos_positioning::register,
+};
+
+#[cfg(feature = "webrtc")]
+const WEBRTC: Crate = Crate {
+    path: "ljos_webrtc::register",
+    register: ljos_webrtc::register,
+};
+
+#[cfg(feature = "webengine")]
+const WEB_ENGINE: Crate = Crate {
+    path: "ljos_webengine::register",
+    register: ljos_webengine::register,
 };
 
 fn main() {

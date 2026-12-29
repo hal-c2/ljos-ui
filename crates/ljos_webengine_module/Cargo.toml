@@ -1,0 +1,40 @@
+[package]
+name = "ljos_webengine_module"
+description = "QtWebEngine as a module library of a set (lib/ljos/libljos_webengine.so), and the helper Chromium starts its processes from: the runtime loads the library, and with it libcef, the first time a file imports the module (docs/research/15-runtime-modules.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# A Rust dylib against the shared runtime, as ljos_lottie_module is, whose
+# Cargo.toml says why.
+[lib]
+crate-type = ["dylib"]
+test = false
+doctest = false
+
+# ljos_webengine's own helper, built with the set and laid out beside
+# libcef, where build.rs has it look for the standard library as well.
+[[bin]]
+name = "ljos-webengine-set-helper"
+path = "src/helper.rs"
+test = false
+
+[features]
+# Chromium, which the build script of the `cef` crate fetches (1.5 GB
+# unpacked). Off here so that a build of the whole workspace fetches
+# nothing: `ljos bundle` turns it on for the set of a program that shows
+# pages. Without it every load fails, saying there is no web engine.
+cef = ["ljos_webengine/cef", "dep:cef"]
+
+[dependencies]
+ljos_dylib = { path = "../ljos_dylib", default-features = false }
+ljos_webengine = { path = "../ljos_webengine" }
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+cef = { workspace = true, optional = true }
+
+[lints]
+workspace = true
