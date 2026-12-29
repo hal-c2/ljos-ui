@@ -77,7 +77,7 @@ Cited facts name their source.
 | hello `--with lottie` | 59.01 MB | 22.72 MB | +0.33 MB |
 | calqlatr (corpus demo) | 59.17 MB | 22.76 MB | +0.49 MB |
 
-`--with webengine` was not measured. Its build script needs `libcef.so`,
+`--with webengine` was not measured here (§1.6 has it as a module). Its build script needs `libcef.so`,
 which is a 1.48 GB library of its own already.
 
 Where hello's 58.68 MB go, by the size report's symbol families:
@@ -317,6 +317,19 @@ process, warm unless noted:
     picture of a video comes 50 ms after the start (44–65, the median of
     fifteen), against 55 ms (43–69) with media in the runtime and 44 ms
     (39–58) in a static program. The three ranges overlap.
+  - **The web engine and WebRTC** (D6b) were in no program `ljos bundle`
+    built: a file that imported one was built without it, and without a word.
+    The web engine's library is 2.19 MB (0.78 MB compressed), and Chromium
+    is 377 MB beside it in `lib/cef/`, 278 MB of it `libcef.so`, stripped.
+    The runtime is as large with it as without (82.47 MB and 82.48 MB, for a
+    program shaken by types). Opening it opens libcef: 25 ms (17–66, the
+    median of fifteen on a loaded machine), at the first import. A program
+    that shows no page maps none of it, and has 7.6 MiB of private dirty
+    memory against 49 MiB with a page. The page has loaded 526 ms after the
+    start (409–881), against 523 ms (319–994) in a program linked against
+    libcef. WebRTC's library is 7.61 MB (2.99 MB compressed). It links the
+    media library rather than carry the codecs again, because a track's
+    `Camera` and `AudioOutput` are that library's objects.
 
 ### 1.7 What the numbers say
 
@@ -362,7 +375,8 @@ a file of its own. Measured sizes are in §1.
 | `compiler` | `ljos_compiler`, `ljos_front`, `ljos_syntax`, the oxc fork, the user-QML host in `ljos_dev` | The user's first file, or the first edit (`user-qml`); `Qt.createQmlObject` on text | +8.63 MB |
 | `quick3d` | `ljos_quick3d`, `ljos_3d`, `ljos_quick3d_physics`, `ljos_physics` | `import QtQuick3D…` | +4.95 MB |
 | `media` | `ljos_media` and its codecs (FilmCraft) | `import QtMultimedia` | +9.95 MB (with audio) |
-| `webengine` | `ljos_webengine` (glue to `libcef.so`, which is already a library of its own) | `import QtWebEngine` | glue not measured; `libcef.so` is 1.48 GB |
+| `webengine` | `ljos_webengine` (glue to `libcef.so`, which is already a library of its own) | `import QtWebEngine` | 2.19 MB, and `libcef.so` with its files 377 MB in `lib/cef/` |
+| `webrtc` | `ljos_webrtc`, with libopus and ring; `ljos_media` from the media library, which it needs | `import Ljos.WebRtc` | 7.61 MB |
 | `pdf` | `ljos_pdf` and hayro | `import QtQuick.Pdf`; a picture that is a PDF document, by its bytes | +5.98 MB |
 | `lottie` | `ljos_lottie` | `import Qt.labs.lottieqt` | +0.33 MB |
 | small import modules | `ljos_xml`, `ljos_jsonmodel`, `ljos_localstorage`, `ljos_folderlistmodel`, `ljos_timeline`, `ljos_positioning` | their imports | tens of KB each. Each is a module for the rule's sake. Several may share one file if a measurement shows the file count matters. |
@@ -537,7 +551,7 @@ build inside the program's set.
 | Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning, media | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change (built: D2, D5, D6). Media has no per-frame hook in the shell: its `register` gives the engine the painter of a `VideoOutput`. |
 | The compiler (`user-qml`) | `#[cfg(feature = "user-qml")]` in `ljos_shell` (`user.rs`, `roots.rs`, `lib.rs`). `ljos_dev::UserQml` and `UserSession`. `EngineOracle::from_engine` feeds the compiler the engine's types. | The configuration (`UserQml::dir`) moves into the runtime. The behaviour goes behind a hook the module registers, a `UserLayer` trait object the shell calls. The shell starts watching the directory, and loads the module when the directory first has a file. |
 | Quick3D | `ljos_shell`'s `quick3d` feature (`scene3d.rs`, `gl_scene3d.rs`). `ljos_egui`'s `quick3d` feature. | The scene types register as today. The painter becomes a registered scene painter the shell asks for. |
-| Web engine | `ljos_shell` feature `webengine` | The same pattern: types register, and the shell's per-frame hooks become registered ones. |
+| Web engine | `ljos_shell` feature `webengine` | Gone (D6b): the types register, and so does what is left to do at the end (`ljos_platform::at_end`). There was no per-frame hook. |
 | A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). In a set, the manifest names the modules. The hint stays for a static program, which has no manifest, to name the feature it was built without. |
 
 ## 4. Finding, loading, reporting

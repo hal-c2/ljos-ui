@@ -36,9 +36,9 @@ what keeps it from existing, and how an author picks a point without knowing any
 - **Dropping the GPU does not make a small program.** It is worth 12 % of the file and, on a machine
   with a GPU, about 16 MiB of private memory (both measured, section 2.2). The step from 29 MB to 10 comes from the other
   end: giving the device path a window.
-- **Loadable modules work on Linux for ten parts:** the compiler, Lottie, PDF, media and six small
+- **Loadable modules work on Linux for twelve parts:** the compiler, Lottie, PDF, media, the web engine, WebRTC and six small
   import modules (XML, the JSON model, local storage, the folder list, the timeline and
-  positioning). 3D and the web engine are designed and unbuilt (section 5).
+  positioning). 3D is designed and unbuilt (section 5).
 - **An author cannot reach any of this without a checkout of the toolkit** (section 6). For "easy",
   that comes before any megabyte.
 
@@ -402,7 +402,8 @@ the code and the history:
 | D1b a smaller export surface | not built |
 | D5 small import modules and PDF | built (#2018) |
 | D6 media | built (#2019) |
-| D6b the web engine, D7 Quick3D and physics | not built. `MODULES` in `crates/ljos_cli/src/bundle/plan.rs` names the parts that are; any other part a set asks for goes into the runtime every program of it maps |
+| D6b the web engine and WebRTC | built (#2020) |
+| D7 Quick3D and physics | not built. `MODULES` in `crates/ljos_cli/src/bundle/plan.rs` names the parts that are; any other part a set asks for goes into the runtime every program of it maps |
 | D8 the `ljos` command on the layout | not built |
 | D9 macOS and Windows, D10 Android, D11 iOS | not built. `bundle --dylib` refuses the targets by name |
 | D12 a C table for others' modules, W1 the web | not built |
@@ -566,7 +567,7 @@ side by side. Each is a pull request with its scenarios out of `@backlog` and it
 | G20 | A budget for each tier, in the nightly check | G1; each tier as it lands | #2017 |
 | D5 | Small import modules and PDF as modules (**done**) | — | #2018 |
 | D6 | Media as a module (**done**) | D5 | #2019 |
-| D6b | The web engine and WebRTC as modules | D6 | #2020 |
+| D6b | The web engine and WebRTC as modules (**done**) | D6 | #2020 |
 | D7 | Quick3D and physics as modules | D6 | #2021 |
 | D1b | A smaller export surface | — | #2022 |
 | D8 | The `ljos` command on the shared layout | D7 | #2023 |

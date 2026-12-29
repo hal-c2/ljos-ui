@@ -12,6 +12,14 @@ The rest is in `git log`.
 - On Linux a program with a `SoundEffect`, or a `MediaPlayer` with an
   `AudioOutput`, no longer wakes for a sound that has loaded and not played
   (#2298).
+- `ljos bundle` builds in what a file that imports `Ljos.WebRtc` or
+  `QtWebEngine` needs; it left the part out without a word. In a set
+  (`--dylib`) each is a library of its own, and Chromium lies in `lib/cef/`,
+  377 MB. A program of one file that shows web pages is refused: build a set.
+  `ljos_dylib` has no `webengine` or `webrtc` feature any more, and nor has
+  `ljos_shell`: turn on the feature of `ljos`. A host that runs `ljos_shell`
+  itself calls `ljos_webengine::register` or `ljos_webrtc::register` in its
+  setup.
 - `cargo install --git` of `ljos_cli`, and the first `ljos bundle` on a
   machine, no longer fetch the qtdoc corpus, which only the tests read. In a
   checkout, `mise run setup` fetches it as before; by hand it is
