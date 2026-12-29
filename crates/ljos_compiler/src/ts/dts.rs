@@ -962,7 +962,19 @@ impl Api {
         parts: impl Iterator<Item = &'static Type>,
         taken: &mut HashSet<&str>,
     ) {
-        let parts: Vec<&'static Type> = parts.flat_map(self::parts).collect();
+        // What the runtime adds comes after all that Qt's table has, on a
+        // base too, as the checker reads them: `Application` has its
+        // `arguments` from `QQmlApplication` there, as strings, and Ljós's
+        // own table has a list of anything on `Application` itself.
+        let is_added = |part: &Type, ty: &Type| part.is_own && !ty.is_own;
+        let (added, described): (Vec<_>, Vec<_>) = parts
+            .flat_map(|ty| self::parts(ty).into_iter().map(move |part| (part, ty)))
+            .partition(|(part, ty)| is_added(part, ty));
+        let parts: Vec<&'static Type> = described
+            .into_iter()
+            .chain(added)
+            .map(|(part, _)| part)
+            .collect();
         for &part in &parts {
             let owner = said_by(part, owner);
             for property in &part.properties {
@@ -2182,6 +2194,40 @@ mod tests {
             assert_eq!(button.class, of(modules[0]), "{modules:?}");
             assert_eq!(api.name_of(button), Some("Button"));
         }
+    }
+
+    /// Beside Qt's table, what both tables have holds what Qt's says, also
+    /// where they have it on different types of a chain (`arguments`, of
+    /// `Application` in Ljós's and of its base in Qt's): the checker reads
+    /// it so.
+    #[test]
+    fn a_singleton_s_member_is_declared_as_the_table_that_describes_it_has_it() {
+        let api = Api::new().expect("Ljos.Ui");
+        let mut seen = Vec::new();
+        for &ty in api.types.iter().filter(|ty| ty.is_singleton) {
+            let (mut out, mut statics) = (String::new(), Vec::new());
+            let parts = singleton_parts(ty);
+            api.write_members(
+                &mut out,
+                &mut statics,
+                ty,
+                parts.clone(),
+                &mut HashSet::new(),
+            );
+            out.push_str(&statics.join("\n"));
+            for property in parts.flat_map(|part| &part.properties) {
+                let is_read = ty
+                    .property(property.name)
+                    .is_some_and(|read| std::ptr::eq(read, property));
+                let Some(ts) = api.property_type(property, ty).filter(|_| is_read) else {
+                    continue;
+                };
+                let declared = format!("{}: {ts};", property.name);
+                assert!(out.contains(&declared), "{}: no {declared}\n{out}", ty.name);
+                seen.push(property.name);
+            }
+        }
+        assert!(seen.contains(&"arguments"), "{seen:?}");
     }
 
     #[test]
