@@ -751,6 +751,20 @@ impl Program {
         }
     }
 
+    /// Whether the program went idle with nothing of `text` in its log.
+    ///
+    /// # Errors
+    /// It has written it, or the program has not run, or ended.
+    pub fn log_does_not_say(&self, text: &str) -> Result<(), String> {
+        self.still_running()?;
+        let said = self.said()?;
+        if said.contains(text) {
+            Err(format!("the program's log says {text:?}:\n{said}"))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Whether the libraries the program's log says it loaded are those of
     /// `wanted` (see [`libraries_named`]), and those it maps under
     /// `lib/ljos` are the same, no fewer and no more: a library the program

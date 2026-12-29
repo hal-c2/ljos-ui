@@ -96,6 +96,60 @@ Feature: ljos bundle
         | --with user-qml | user-qml,jsonmodel,folderlistmodel,xml    |
         | --inspector     | inspector,jsonmodel,folderlistmodel,xml   |
 
+  Rule: A page or a call brings the part that has it
+
+    Scenario: A file that imports Ljos.WebRtc brings it in
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.WebRtc
+        Item {
+            PeerConnection {}
+        }
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "--features webrtc"
+
+    # A track's camera and output are objects of the media library.
+    Scenario: In a set, WebRTC's library comes with the media library it needs
+      Given the file "Main.ljos":
+        """ljos
+        import Ljos.Ui
+        import Ljos.WebRtc
+        Item {
+            PeerConnection {}
+        }
+        """
+      When the author runs "ljos bundle . --dylib --target x86_64-unknown-linux-gnu --dry"
+      Then the command exits with status 0
+      And the command's output mentions "lib/ljos/libljos_webrtc.so, lib/ljos/libljos_media.so"
+
+    Scenario: In a set, a file that imports QtWebEngine brings its library and Chromium
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtWebEngine
+        WebEngineView {}
+        """
+      When the author runs "ljos bundle . --dylib --target x86_64-unknown-linux-gnu --dry"
+      Then the command exits with status 0
+      And the command's output mentions "ljos_webengine_module/cef"
+      And the command's output mentions "lib/ljos/libljos_webengine.so, Chromium in lib/cef/"
+
+    # It was built without a word before, and showed no page.
+    Scenario: A program of one file that shows web pages is refused, and says what to build
+      Given the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtWebEngine
+        WebEngineView {}
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 1
+      And the command's output mentions "shows web pages, which takes Chromium"
+      And the command's output mentions "--dylib"
+
   Rule: The program is for the machine cargo builds for
 
     Scenario: Cargo's settings beside the application name another machine
