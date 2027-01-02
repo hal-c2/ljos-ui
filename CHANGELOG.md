@@ -20,6 +20,16 @@ The rest is in `git log`.
   `ljos_shell`: turn on the feature of `ljos`. A host that runs `ljos_shell`
   itself calls `ljos_webengine::register` or `ljos_webrtc::register` in its
   setup.
+- In a set (`ljos bundle --dylib`) QtQuick3D and QtQuick3D.Physics are
+  libraries of their own (`lib/ljos/libljos_quick3d.so`,
+  `lib/ljos/libljos_physics.so`), which a program loads at the import. On
+  Linux wgpu lies in the first and no longer in the runtime of every program.
+  `ljos bundle` builds the physics in for a file that imports it; it left it
+  out without a word.
+- What draws a 3D scene comes with `ljos_quick3d::register`. `ljos_shell`,
+  `ljos_egui` and `ljos_dylib` have no `quick3d` feature any more, and `ljos`,
+  `ljos_dylib` and `ljos_render` no `gltf`: that one is `ljos_quick3d`'s, on by
+  default. `ljos::item::ljos_3d` is gone: depend on the crate `ljos_3d`.
 - `cargo install --git` of `ljos_cli`, and the first `ljos bundle` on a
   machine, no longer fetch the qtdoc corpus, which only the tests read. In a
   checkout, `mise run setup` fetches it as before; by hand it is

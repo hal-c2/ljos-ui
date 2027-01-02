@@ -330,6 +330,30 @@ process, warm unless noted:
     libcef. WebRTC's library is 7.61 MB (2.99 MB compressed). It links the
     media library rather than carry the codecs again, because a track's
     `Camera` and `AudioOutput` are that library's objects.
+  - **Quick3D and physics** (D7, against main at `724fb3383d`): 3D was in the
+    runtime of a set that asked for it, and wgpu with it, which every program
+    of the set maps: 106.65 MB, against 94.63 MB in a set without. Its types
+    were in each program that used them as well, 4.21 MB against 1.16 MB. The
+    runtime is 93.97 MB now, with 3D in the set or without (93.94 MB). The
+    library is 15.59 MB (5.53 MB compressed) and the physics, which a set left
+    out without a word, 5.25 MB (2.12 MB compressed). So a set with one
+    program that shows a scene is as large as before, and every other program
+    of it maps 12.7 MB less.
+    - **What wgpu costs, and whose it is.** With the runtime drawing its
+      windows with it where GL cannot be had (`--with wgpu`), the runtime is
+      102.71 MB and the library 7.32 MB: 8.7 MB more in the one and 8.3 MB less
+      in the other. On Linux it is the library's, since GL draws the windows.
+      A program its users change has it in the runtime.
+    - **The load** takes 2.1 ms (1.5–2.6, the median of fifteen).
+    - **Memory:** a program that shows no 3D has 10.35 MiB of private memory,
+      against 11.16 MiB with 3D in its runtime. One that shows a cube maps
+      10.9 MiB of the library, 0.5 MiB of it private, and has as much private
+      memory as before, headless (26.1 MiB both) and in a window on a Radeon
+      8060S (42.3 MiB both).
+    - **The first frame** of the cube, in a window drawn with GL on that GPU,
+      comes 124 ms after the start (90–233, the median of fifteen on a loaded
+      machine), against 122 ms (88–220) with 3D in the runtime, and 123 ms
+      (86–214) in a static program. The ranges overlap.
 
 ### 1.7 What the numbers say
 
@@ -353,12 +377,14 @@ as one `dylib`:
 - the engine, the reactive graph, the IR, and the JS host (QuickJS);
 - `ljos_quick`, `ljos_controls` with the Basic style, and `ljos_platform`;
 - text (parley, skrifa, harfrust), layout and accessibility (AccessKit);
-- the shell with egui and the B0 renderer on wgpu, and the window system
-  (winit, the Wayland and X11 clients).
+- the shell with egui and its painter, which is GL on Linux, and the window
+  system (winit, the Wayland and X11 clients).
 
-wgpu is in the runtime because B0 draws with it (ARCHITECTURE §7.1). So
-Quick3D, when it is a module, uses the runtime's wgpu and does not bring a
-second copy.
+wgpu was in the runtime when this note was written, as B0 drew with it. On
+Linux GL draws since #2005, so a set's runtime has wgpu only when it was
+built `--with wgpu` or for programs their users change. Quick3D's library
+brings wgpu otherwise (D7). Cargo builds both in one run, so there is never a
+second copy: what the runtime has, the library takes from it.
 
 One runtime library, not one per crate. Splitting the core into many shared
 libraries would add PLT calls and relocations between crates that always
@@ -407,9 +433,9 @@ toolkit.
 4. **egui and wgpu stay where they are.** egui stays in `ljos_egui`,
    `ljos_shell` and B0, and those are in the runtime. A module that draws
    writes render ops, as `ljos_lottie` already does. `quick3d` writes a
-   scene and never sees a device (ARCHITECTURE §7.8). The shell's 3D painter, which does
-   see a device, stays in the runtime or moves with the module. That is
-   decided in step D7.
+   scene and never sees a device (ARCHITECTURE §7.8). What draws the scene, which does
+   see a device, is the module's (D7); the shell keeps its GL context and
+   its wgpu device, and hands them over through `ljos_render::scene3d`.
 5. **One set, one build.** The runtime and its modules are built in one
    cargo invocation with one toolchain and one profile. A module from
    another build is refused (§3.2).
@@ -550,7 +576,7 @@ build inside the program's set.
 |---|---|---|
 | Import modules: Lottie, XML, JSON model, local storage, folder list, timeline, positioning, media | `pub fn register(&Engine)`, called by the program (`examples/packed-app/src/modules.rs`) | The same function, called by the loader through the header. No source change (built: D2, D5, D6). Media has no per-frame hook in the shell: its `register` gives the engine the painter of a `VideoOutput`. |
 | The compiler (`user-qml`) | `#[cfg(feature = "user-qml")]` in `ljos_shell` (`user.rs`, `roots.rs`, `lib.rs`). `ljos_dev::UserQml` and `UserSession`. `EngineOracle::from_engine` feeds the compiler the engine's types. | The configuration (`UserQml::dir`) moves into the runtime. The behaviour goes behind a hook the module registers, a `UserLayer` trait object the shell calls. The shell starts watching the directory, and loads the module when the directory first has a file. |
-| Quick3D | `ljos_shell`'s `quick3d` feature (`scene3d.rs`, `gl_scene3d.rs`). `ljos_egui`'s `quick3d` feature. | The scene types register as today. The painter becomes a registered scene painter the shell asks for. |
+| Quick3D | `ljos_shell`'s `quick3d` feature (`scene3d.rs`, `gl_scene3d.rs`). `ljos_egui`'s `quick3d` feature. | Both features are gone (D7). The scene types register as before, and `register` gives the process what draws a scene (`ljos_render::scene3d::set_painter`), which the painters ask for when a view is drawn. |
 | Web engine | `ljos_shell` feature `webengine` | Gone (D6b): the types register, and so does what is left to do at the end (`ljos_platform::at_end`). There was no per-frame hook. |
 | A missing module | `Engine::check_imports` says "module "X" is not installed", with a hint from `register_module_hint` | `check_imports` first asks the loader (§4). In a set, the manifest names the modules. The hint stays for a static program, which has no manifest, to name the feature it was built without. |
 
@@ -797,7 +823,7 @@ Each step is one PR. Its scenarios leave `@backlog` as its code lands.
 | D4 | **The compiler as a module.** `UserQml`'s configuration moves to the runtime, and the `UserLayer` hook goes to the shell. The `compiler` module (compiler, front end, parser, user host) loads on the user's first file. As built: `ljos_engine::user` holds `UserQml`, the `UserLayer`/`UserRun` trait objects and the `UserLayers` registry. A program with `user-qml-module` links only those, a directory watch (`notify`) and `ljos_quick::reload_state`. `ljos_dev::install_layer` registers the layer: a static program calls it at setup (`user-qml`), and the crate `ljos_compiler_module` calls it from `export_module!(provides, register)`. The manifest's `"provides": ["compiler"]` and `Engine::load_capability` find the module. The shell's watch sees the first file, or a run-time compile (`Qt.createQmlObject`), or a file the application loads from its user's `loads_from` directory, and loads it. `EngineOracle` moved to its own crate, `ljos_oracle`, so the module links it without the facade's features. `bundle --dylib --with user-qml` builds the module, and packed-app takes `--user-dir`. Measured (§1.6): the module is 14.91 MB (5.71 MB gzipped), unmapped until the first file, loaded in about 1 ms; the runtime grows 0.40 MB and a static program 19 kB. | Programs users may change stop mapping the parser until they do | D2 |
 | D5 | **The small import modules and PDF.** XML, JSON model, local storage, folder list, timeline, positioning and PDF, each a module. `register_module_hint` gives way to the manifest. As built: a crate `ljos_<name>_module` for each part. PDF also `provides` the capability `pdf`, which an `Image` asks for when its bytes are a document (§4.1). `modules.json` also has `types`, for a library that adds a type to a module the runtime has (`Ljos.Models`): it loads when the first object of that type is made (§4.1, §4.2). The hint stays for static programs, which have no manifest. Measured (§1.6): a program with all of them is 1.16 MB against 4.26 MB, and a library loads in 0.1–0.3 ms. | Each program maps only what it imports | D2 |
 | D6 | **Media and the web engine.** The shell's `media` and `webengine` hooks become registered ones. FilmCraft's codecs live in `media`, and `ljos_webengine` sits beside `libcef.so`. | The two largest optional parts out of programs that do not use them. Media is built, as the crate `ljos_media_module`; the web engine is step D6b of note 17. Measured (§1.6): the runtime is 12.5 MB smaller without media, whose library is 11.46 MB and loads in 1.6 ms | D2 |
-| D7 | **Quick3D and physics.** The scene painter is registered. wgpu stays in the runtime. | 3D out of every program without it | D2, D6's pattern |
+| D7 | **Quick3D and physics.** The scene painter is registered. wgpu goes with it on Linux, where GL draws the windows. | 3D out of every program without it | D2, D6's pattern |
 | D8 | **The `ljos` CLI on the layout.** `ljos run` is an executable plus the runtime and every module. Tests, `features:ljos` and the tools build the set once (BUILD-SIZE's part). | One build of the toolkit for all tools. Less disk. | D1–D2 |
 | D9 | **macOS and Windows.** Bundle layouts, `@rpath`, `LoadLibraryExW` with fixed search flags, signing the set, the PE export limit. Checked by `cargo check --target`, then run on the Mac. | The layout on both desktops | D2 |
 | D10 | **Android.** Module `.so`s in the APK, loaded from `nativeLibraryDir`. Play Feature Delivery for optional modules. | Smaller installs, untouched modules unmapped | D2 |
