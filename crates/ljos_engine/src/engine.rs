@@ -128,7 +128,7 @@ impl Store {
 
     /// Whether `obj` was put in its owner after that was told it is going,
     /// and has yet to be told itself.
-    fn is_late(&self, obj: ObjectId) -> bool {
+    pub(crate) fn is_late(&self, obj: ObjectId) -> bool {
         let told = |h: &ObjectHeader| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD);
         self.objects
             .get(obj)
@@ -4377,12 +4377,6 @@ impl Engine {
                 }
             }
         }
-    }
-
-    /// Whether anything of the program has asked to hear that an object
-    /// goes (`Component.onDestruction`).
-    pub(crate) fn hears_destruction(&self) -> bool {
-        self.inner.destruction_handlers.get()
     }
 
     /// Calls off the creation of `root`, which is running further up the

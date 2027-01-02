@@ -405,8 +405,18 @@ impl Engine {
     /// only for a handler that is told it goes, as nothing else can read
     /// it. A board of blocks made and dropped before a frame was every
     /// binding of every block.
+    ///
+    /// One written inside another object is told with its file. Where that
+    /// was told already and passed this one over, as it had yet to complete
+    /// ([`Engine::hear_destruction`]), it is told here.
     pub(crate) fn tell_destruction_going(&self, obj: ObjectId) {
-        self.tell_destruction_of(obj, false, false, Settle::IfHeard);
+        let late = {
+            let store = self.inner.store.borrow();
+            let h = store.objects.get(obj).filter(|_| store.is_late(obj));
+            h.map(|h| h.context)
+        };
+        let passed_over = late.is_some_and(|file| self.context_let_go(file));
+        self.tell_destruction_of(obj, false, passed_over, Settle::IfHeard);
     }
 
     fn tell_destruction_of(&self, obj: ObjectId, outermost: bool, removed: bool, settle: Settle) {

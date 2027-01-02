@@ -27,7 +27,7 @@
 //! A creation whose tree is let go of while it runs, by what it makes, may
 //! end early ([`Engine::creation_let_go`]): nothing more of it is completed
 //! then. An object is told that it goes only if it was told that it is
-//! complete, wherever the creation is as its tree goes ([`Making::hush`]).
+//! complete, wherever the creation is as its tree goes ([`Making::new`]).
 //!
 //! A stop in the first stage ends its batch, but not its hold on what
 //! waits for the end of it: change handlers of what has run so far, and
@@ -80,9 +80,6 @@ pub(super) struct Making {
     created: bool,
     /// What such an object lacks.
     unset: Option<Box<EngineError>>,
-    /// What has yet to hear that it is complete is kept from hearing that
-    /// it goes ([`Making::hush`]).
-    hushed: bool,
     /// It has paused while it settles, and its effects wait
     /// ([`Engine::park_half_made`]).
     parked: bool,
@@ -140,22 +137,24 @@ fn spent(due: &mut bool, check: &dyn Fn() -> bool) -> bool {
     stop
 }
 
-fn hush_all(e: &Engine, cr: &Creation, on: bool) {
+/// Keeps every object of `cr` from hearing that it goes, those not applied
+/// yet too, or ends that.
+fn hush(e: &Engine, cr: &Creation, on: bool) {
     let objects = cr.units.iter().map(|unit| unit.inst.objects[unit.obj]);
     e.hush_destruction(objects, on);
-}
-
-/// [`Making::hush`], where anything of the program hears that it goes:
-/// without that there is nobody to keep it from.
-fn hush_heard(e: &Engine, cr: &Creation, hushed: &mut bool) {
-    if e.hears_destruction() && !core::mem::replace(hushed, true) {
-        hush_all(e, cr, true);
-    }
 }
 
 impl Making {
     /// `cr` is allocated and `root` is its root; `props` are set as `how`
     /// says once every object is applied.
+    ///
+    /// No object is told that it goes until it has heard that it is
+    /// complete ([`Engine::hear_destruction`]). As in Qt, nobody hears of
+    /// an object that is called off half made, or that goes with its parent
+    /// or with the tree it is written in. All of them are hushed here,
+    /// before any code of theirs runs, whether or not anything listens
+    /// yet: the first to listen may be one of them, in a binding or a
+    /// handler that goes on to let go of the tree.
     pub(super) fn new(
         e: &Engine,
         cr: Creation,
@@ -164,6 +163,7 @@ impl Making {
         how: Initial,
         job: Option<CreationHandle>,
     ) -> Self {
+        hush(e, &cr, true);
         Self {
             created: job.is_none() && matches!(how, Initial::Created(_)),
             unset: None,
@@ -182,7 +182,6 @@ impl Making {
             },
             due: false,
             withheld: false,
-            hushed: false,
             parked: false,
         }
     }
@@ -223,43 +222,6 @@ impl Making {
         self.ended
     }
 
-    /// No object is told that it goes until it has heard that it is
-    /// complete. As in Qt, nobody hears of an object that is called off
-    /// half made, or that goes with its parent or with the tree it is
-    /// written in. This hushes all of them, those not applied yet too, so
-    /// it does not matter where the creation is as they go.
-    ///
-    /// It is called before anything the creation makes can let go of the
-    /// tree ([`hush_heard`]) and before each pause.
-    fn hush(&mut self, e: &Engine) {
-        if !core::mem::replace(&mut self.hushed, true) {
-            hush_all(e, &self.cr, true);
-        }
-    }
-
-    /// [`Making::hush`] among the handlers, where only what is under
-    /// `stack` has yet to hear that it is complete. Hushed earlier, that is
-    /// hushed still, and the rest has been let hear again.
-    fn hush_under(&mut self, e: &Engine, stack: &[ObjectId]) {
-        if core::mem::replace(&mut self.hushed, true) {
-            return;
-        }
-        let mut left = stack.to_vec();
-        while let Some(o) = left.pop() {
-            e.hush_destruction(core::iter::once(o), true);
-            if let Some(node) = self.cr.nodes.get(&o) {
-                left.extend_from_slice(&node.children);
-            }
-        }
-    }
-
-    /// What was hushed is told again when it goes.
-    fn hear(&mut self, e: &Engine) {
-        if core::mem::take(&mut self.hushed) {
-            hush_all(e, &self.cr, false);
-        }
-    }
-
     /// Applied objects over all objects, while they are being applied.
     pub(super) fn progress(&self) -> Option<f64> {
         match &self.stage {
@@ -292,10 +254,6 @@ impl Making {
                     mut todo,
                     mut failed,
                 } => {
-                    // Before the change handlers, which run as the batch
-                    // ends and may let go of the tree. The handlers that
-                    // hear of a destruction are connected as it is applied.
-                    let hushed = &mut self.hushed;
                     let cr = &mut self.cr;
                     let root = self.root;
                     let due = &mut self.due;
@@ -324,7 +282,6 @@ impl Making {
                                     }
                                 }
                                 e.units_applied(cr);
-                                hush_heard(e, cr, hushed);
                                 if !props.is_empty() {
                                     let url = cr.top.as_ref().map(|t| t.file.url.clone());
                                     match e.set_initial(
@@ -362,7 +319,6 @@ impl Making {
                         stopped
                     });
                     if stopped {
-                        self.hush(e);
                         self.stage = Stage::Settle {
                             aliased,
                             next,
@@ -384,7 +340,6 @@ impl Making {
                 }
                 Stage::Release { order, mut next } => {
                     if e.release_held_from(&self.cr, &order, &mut next, &mut self.due, check) {
-                        self.hush(e);
                         self.stage = Stage::Release { order, next };
                         return None;
                     }
@@ -428,7 +383,6 @@ impl Making {
                     mut left,
                     waiting,
                 } => {
-                    hush_heard(e, &self.cr, &mut self.hushed);
                     let completing = e.completing(waiting);
                     // The last made first, so children are complete
                     // before the objects that lay them out.
@@ -445,7 +399,6 @@ impl Making {
                             continue;
                         }
                         if spent(&mut self.due, check) {
-                            self.hush(e);
                             self.stage = Stage::Hooks {
                                 kept,
                                 left,
@@ -476,19 +429,14 @@ impl Making {
                 } => {
                     loop {
                         // A handler or a hook before this may have let go of
-                        // the tree, or be the first to connect to
-                        // `Component.destruction`.
+                        // the tree.
                         if self.let_go(e) {
                             return Some(Ok(self.root));
-                        }
-                        if !self.hushed && !reloaded && e.hears_destruction() {
-                            self.hush_under(e, &stack);
                         }
                         let Some(o) = stack.pop() else { break };
                         let Some(node) = self.cr.nodes.get(&o) else {
                             continue;
                         };
-                        let hushed = self.hushed;
                         // An object a dev reload kept is told it was
                         // reloaded and is not completed a second time.
                         let (handlers, completed) = match (reloaded, kept.contains(&o)) {
@@ -513,9 +461,6 @@ impl Making {
                             if spent(&mut self.due, check) {
                                 // Its turn again in the next slice.
                                 stack.push(o);
-                                if !reloaded {
-                                    self.hush_under(e, &stack);
-                                }
                                 self.stage = Stage::Handlers {
                                     kept,
                                     stack,
@@ -523,9 +468,7 @@ impl Making {
                                 };
                                 return None;
                             }
-                            if hushed {
-                                e.hear_destruction(o);
-                            }
+                            e.hear_destruction(o);
                             for (inst, expr) in handlers {
                                 if e.is_alive(o) {
                                     e.call_expr(inst, *expr, &[]);
@@ -539,12 +482,12 @@ impl Making {
                                 let _ = e.emit_by_name(att, "completed", &[]);
                             }
                             self.due = true;
-                        } else if hushed {
+                        } else {
                             e.hear_destruction(o);
                         }
                         stack.extend(node.children.iter().copied());
                     }
-                    self.hear(e);
+                    hush(e, &self.cr, false);
                     if reloaded || kept.is_empty() {
                         return Some(Ok(self.root));
                     }
