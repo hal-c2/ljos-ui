@@ -28,6 +28,7 @@ if [ -z "${NO_QT:-}" ]; then
 fi
 export QT_FORCE_STDERR_LOGGING=1
 qt_offscreen
+qt_disk_cache "$(checkout_dir qmlcache)"
 # Nothing is measured with motion reduced (`ljos bench --check-motion`
 # says why, and exits 2).
 "$ljos" bench --check-motion

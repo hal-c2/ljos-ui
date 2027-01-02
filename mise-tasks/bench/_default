@@ -31,6 +31,7 @@ fi
 # The apps run on the sandbox's Wayland; a desktop platform theme (gtk3,
 # qt6ct) would load a desktop's plugin into qml6 there.
 unset QT_QPA_PLATFORMTHEME
+qt_disk_cache "$(checkout_dir qmlcache)"
 
 # The release build is what is measured unless BENCH_PROFILE names
 # another; nothing compiles while it runs. BENCH_BUILD=0 measures what is

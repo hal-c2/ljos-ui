@@ -38,6 +38,8 @@ Ljós (samegame 800×600, a bigger board, against Qt's 320×480).
 
 - **`--warm-up`** starts each app once, unmeasured, so neither runtime is charged for bringing
   shared libraries into the page cache.
+  Qt also writes down what it compiled then, and finds it in the measured runs. The tasks keep that in
+  `qmlcache/` in the target directory, not in `~/.cache`, which Qt never clears.
 - **`--repeat 3`** measures each cell three times. The tables show the median. Every run's own
   numbers are kept in `report.json`.
 - **`--bisect pi-zero`** searches for the least memory each app starts in (see below).

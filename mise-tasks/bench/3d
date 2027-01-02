@@ -30,6 +30,7 @@ need_python3
 need_qml6
 need_timeout
 unset QT_QPA_PLATFORMTHEME
+qt_disk_cache "$(checkout_dir qmlcache)"
 
 ids=()
 opts=()

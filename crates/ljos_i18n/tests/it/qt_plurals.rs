@@ -129,6 +129,9 @@ fn observe(qt: &Qt, dir: &Path, languages: &[String]) -> BTreeMap<String, Observ
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("QT_MESSAGE_PATTERN", "%{message}")
         .env("LANG", "en_US.UTF-8")
+        // The program is in a directory of this run's own: kept compiled in the
+        // user's ~/.cache it would stay there, and no run would find it again.
+        .env("QML_DISABLE_DISK_CACHE", "1")
         .stdin(Stdio::null())
         .output()
         .unwrap();
