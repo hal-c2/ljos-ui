@@ -2,6 +2,7 @@
 #   docs/ARCHITECTURE.md (section 12.1: the device's side of a reload)
 #   https://developer.android.com/tools/adb (`adb reverse`)
 #   https://github.com/hal-c2/ljos-ui/issues/1245
+#   https://github.com/hal-c2/ljos-ui/issues/2315
 # A development build on a phone follows the developer's saves as
 # `ljos android run --watch` sends them: the computer serves each save on a
 # loopback port, `adb reverse` leads one the phone chose there, the
@@ -60,3 +61,15 @@ Feature: A developer's saves reach the application on the phone
       """
     And a reload happens
     Then the property "width" of "badge" is 30
+
+  # The process before had connected for the saves too, and what it leaves
+  # at the computer's port is not the running application's.
+  Scenario: A save reaches the application started anew
+    When the developer connects to the inspector of the application started anew
+    And the file "Badge.qml" is changed to:
+      """qml
+      import QtQuick
+      Rectangle { objectName: "badge"; width: 40; height: 20; color: "green" }
+      """
+    And a reload happens
+    Then the property "width" of "badge" is 40

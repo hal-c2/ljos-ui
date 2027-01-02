@@ -262,8 +262,7 @@ impl<P: Reached> Running<P> {
         });
         let sent = writeln!(self.to_app, "{message}").and_then(|()| self.to_app.flush());
         if let Err(e) = sent {
-            self.went = true;
-            return Err(e.into());
+            return Err(self.cut_off(&e));
         }
         let mut line = String::new();
         loop {
@@ -274,10 +273,7 @@ impl<P: Reached> Running<P> {
                     return Err(BackendError::Failed(self.went_away()));
                 }
                 Ok(_) => {}
-                Err(e) => {
-                    self.went = true;
-                    return Err(e.into());
-                }
+                Err(e) => return Err(self.cut_off(&e)),
             }
             let answer: Value = serde_json::from_str(&line)
                 .map_err(|e| BackendError::Failed(format!("the inspector said {line:?}: {e}")))?;
@@ -320,6 +316,13 @@ impl<P: Reached> Running<P> {
                 ..Answer::default()
             });
         }
+    }
+
+    /// The way in closed with `e` in the middle of a call: the pipe's
+    /// error alone names neither attach nor the process behind it.
+    fn cut_off(&mut self, e: &std::io::Error) -> BackendError {
+        self.went = true;
+        BackendError::Failed(format!("{e}: {}", self.went_away()))
     }
 
     /// Whether the way in has closed, the application with it, as far as
