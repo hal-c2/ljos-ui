@@ -95,6 +95,7 @@ if [ -n "$qt" ]; then
     echo "lottie --check: would run ${QML6:-qml6} $entry $*" >&2
     exit 0
   fi
+  qt_disk_cache off
   exec "${QML6:-qml6}" "$entry" "$@"
 fi
 

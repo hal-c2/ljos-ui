@@ -11,4 +11,5 @@ need_qml6
 mismatch="$(qt_mismatch "${QML6:-qml6}")" || exit 1
 [ -z "$mismatch" ] || printf 'features:parity: %s\n' "$mismatch" >&2
 qt_offscreen
+qt_disk_cache off
 exec "$(dirname "$0")/run" --backend qt "$@"

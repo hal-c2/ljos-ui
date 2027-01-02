@@ -3190,6 +3190,87 @@ else
   bad "a pipe into grep -q or head fails now and then under pipefail; give it a here-string (grep -q x <<<\"\$(…)\")" "$out"
 fi
 
+# --- Qt's disk cache stays out of the user's ------------------------------------------
+
+# qt_cache_problem <file>: what is wrong with how a program of the checkout (a
+# task or script, or a Rust source that starts one) runs a Qt tool, or nothing.
+# Qt keeps what it compiled in ~/.cache unless told otherwise (qt_disk_cache in
+# mise-tasks/_lib/env.sh says more). Looking a tool up, as setup does, runs none.
+qt_cache_problem() {
+  local code words kept='qt_disk_cache[[:space:]]|QML_DISABLE_DISK_CACHE|QML_DISK_CACHE_PATH'
+  case "$1" in
+    *.rs)
+      # A program with a home of its own (own_home, which oracle_env calls) has its cache there.
+      kept+='|own_home\(|oracle_env\('
+      code="$(sed -E '/^[[:space:]]*\/\//d' "$1")"
+      grep -q 'Command::new' <<<"$code" || return 0
+      grep -Eq '["/](qml6|qmlscene|qmltestrunner6?|QML6|QMLTESTRUNNER)"' <<<"$code" || return 0
+      ;;
+    *.py)
+      code="$(sed -E '/^[[:space:]]*#/d' "$1")"
+      grep -Eq '["'"'"'/](qml6|qmlscene|qmltestrunner6?|QML6|QMLTESTRUNNER)["'"'"']' <<<"$code" || return 0
+      ;;
+    *)
+      code="$(shell_code "$1")"
+      words="$(command_words <<<"$code" |
+        sed -E -e 's/find_qmltestrunner[[:space:]]*>[[:space:]]*\/dev\/null//g' \
+          -e 's/(want|need|command -v)[[:space:]]+[^[:space:]]+//g')"
+      grep -Eq '(^|[^[:alnum:]_-])(need_qml6|find_qmltestrunner|qml6|qmlscene|qmltestrunner6?)([^[:alnum:]_=-]|$)' <<<"$words" ||
+        grep -Eq '\$\{?(QML6|QMLTESTRUNNER)([^[:alnum:]_]|$)' <<<"$code" || return 0
+      ;;
+  esac
+  grep -Eq "$kept" <<<"$code" ||
+    printf '%s runs a Qt tool, which fills ~/.cache with what it compiled: call qt_disk_cache (mise-tasks/_lib/env.sh), or set QML_DISABLE_DISK_CACHE or QML_DISK_CACHE_PATH\n' "$1"
+}
+# caches <what> <want: kept|refused> <file name> <line>…: what it says of a file of those lines.
+mkdir "$real/qtcache"
+caches() {
+  local what="$1" want="$2" file="$real/qtcache/$3" got
+  shift 3
+  printf '%s\n' "$@" >"$file"
+  got="$(qt_cache_problem "$file")"
+  case "$want:$got" in
+    kept: | refused:*"runs a Qt tool"*) ok "$what" ;;
+    *) bad "$what: qt_cache_problem said '$got', not $want, of:" "$@" ;;
+  esac
+}
+caches "a task that runs qmltestrunner with Qt's own cache is refused" refused task 'runner="$(find_qmltestrunner)"' '"$runner" -input x'
+caches "a task that runs qml6 with Qt's own cache is refused" refused task 'need_qml6' 'exec "${QML6:-qml6}" "$entry"'
+caches "a script that runs qml6 by its name is refused" refused task 'timeout 60 qml6 a.qml'
+caches "a script that runs a picked qml6 is refused" refused task '"${QML6:-qml6}" a.qml'
+caches "a commented-out qt_disk_cache does not count" refused task 'need_qml6' '# qt_disk_cache off' 'qml6 a.qml'
+caches "a task that turns Qt's cache off is taken" kept task 'need_qml6' 'qt_disk_cache off' 'qml6 a.qml'
+caches "a task that gives Qt's cache a directory is taken" kept task 'need_qml6' 'export QML_DISK_CACHE_PATH="$out/qmlcache"' 'qml6 a.qml'
+caches "a task that only looks for Qt's tools is taken" kept task 'want qml6 "runs QML"' 'if ! (find_qmltestrunner >/dev/null 2>&1); then' '  skip "no qmltestrunner"' 'fi'
+caches "a task that only names qml6 in a message is taken" kept task 'echo "as qml6 opens it"'
+caches "a Rust source that starts qml6 with Qt's own cache is refused" refused a.rs 'let qml = tool("QML6");' 'Command::new(&qml).arg("a.qml")'
+caches "a Rust source that gives qml6 a home of its own is taken" kept a.rs 'let mut c = Command::new("qml6");' 'own_home(&mut c, dir)?;'
+caches "a Python script that runs qml6 with Qt's own cache is refused" refused a.py 'subprocess.run(["qml6", "a.qml"])'
+# env.sh finds the tools for the others, and this file is the test.
+qt_problems="$(
+  while IFS= read -r file; do
+    case "$file" in (mise-tasks/_lib/* | mise-tasks/tasks/test) continue ;; esac
+    qt_cache_problem "$file"
+  done < <(grep -rlE 'qml6|qmlscene|qmltestrunner|QML6|QMLTESTRUNNER' mise-tasks scripts && grep -rlE --include='*.rs' '["/](qml6|qmlscene|qmltestrunner6?|QML6|QMLTESTRUNNER)"' crates)
+)"
+if [ -z "$qt_problems" ]; then
+  ok "no task, script or crate runs a Qt tool that keeps its cache in the user's ~/.cache"
+else
+  bad "a Qt tool fills the user's ~/.cache" "$qt_problems"
+fi
+# What qt_disk_cache sets is what Qt reads.
+out="$(env -u QML_DISABLE_DISK_CACHE -u QML_DISK_CACHE_PATH bash -c '. mise-tasks/_lib/env.sh
+  (qt_disk_cache off; echo "off ${QML_DISABLE_DISK_CACHE-} ${QML_DISK_CACHE_PATH-}")
+  (qt_disk_cache "/a b"; echo "dir ${QML_DISABLE_DISK_CACHE-} ${QML_DISK_CACHE_PATH-}")
+  (QML_DISK_CACHE_PATH=/mine; qt_disk_cache /a; echo "mine ${QML_DISK_CACHE_PATH-}")' 2>&1)" || true
+if [ "$out" = "off 1 
+dir  /a b
+mine /mine" ]; then
+  ok "qt_disk_cache turns Qt's cache off, or gives it the directory unless one is set"
+else
+  bad "qt_disk_cache set something else" "$out"
+fi
+
 # --- The checkout is as it was ---------------------------------------------------
 
 # The caller's target too: a task of this checkout that asks for no target

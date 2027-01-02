@@ -13,6 +13,7 @@ read -r -a defaults <<< "${BENCH_DEFAULTS---warm-up --repeat 3}"
 qml="$(bench_qml6 ${defaults[@]+"${defaults[@]}"} "$@")"
 QML6="$qml" need_qml6
 unset QT_QPA_PLATFORMTHEME
+qt_disk_cache "$(checkout_dir qmlcache)"
 out="${BENCH_DIR:-$(checkout_dir bench-egui)}"
 
 # The run's own links to the programs it measures (pin_programs): the

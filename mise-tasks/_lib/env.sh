@@ -1745,6 +1745,20 @@ qt_offscreen() {
   unset QT_QPA_PLATFORMTHEME
 }
 
+# Qt keeps what it compiled of every QML file it loaded in ~/.cache/<program>/qmlcache, under
+# the file's path, and removes none of it: runs from directories of their own, each a new
+# path, filled a disk with 400 GB. So a task that runs a Qt tool says where that goes, which
+# tasks:test holds it to:
+#   qt_disk_cache off     nowhere: every start compiles, which changes no result
+#   qt_disk_cache <dir>   there, for a task that measures Qt, whose second start is to find
+#                         what the first one compiled (a QML_DISK_CACHE_PATH set by hand wins)
+qt_disk_cache() {
+  case "$1" in
+    off) export QML_DISABLE_DISK_CACHE=1 ;;
+    *) export QML_DISK_CACHE_PATH="${QML_DISK_CACHE_PATH:-$1}" ;;
+  esac
+}
+
 need_qml6() {
   need "${QML6:-qml6}" "install Qt 6's QML runtime (Arch: pacman -S qt6-declarative; Debian, Ubuntu: apt install qml6-module-qtquick qt6-declarative-dev-tools; macOS: brew install qt), or set QML6 to Qt's bin/qml"
 }

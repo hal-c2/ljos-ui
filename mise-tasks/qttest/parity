@@ -15,6 +15,7 @@ runner="$(find_qmltestrunner)"
 # qmltestrunner does not say its version, so every Qt 6 tool on PATH is asked.
 qt_mismatch >&2 || exit 1
 qt_offscreen
+qt_disk_cache off
 cargo build --quiet -p ljos_cli --bin ljos --manifest-path "$root/Cargo.toml"
 mkdir -p "$work"
 # `grabImage(...).save(name)` writes into the current directory.

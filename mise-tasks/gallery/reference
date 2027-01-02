@@ -34,7 +34,8 @@ own_home "$work/home"
 
 qt_offscreen
 export QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 \
-  TZ=UTC LANG=en_US.UTF-8 GSETTINGS_BACKEND=memory QML_DISABLE_DISK_CACHE=1
+  TZ=UTC LANG=en_US.UTF-8 GSETTINGS_BACKEND=memory
+qt_disk_cache off
 
 made=0
 failed=0
