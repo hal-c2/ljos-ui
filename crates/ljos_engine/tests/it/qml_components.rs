@@ -1097,6 +1097,132 @@ Item {
     assert!(attached > 0);
 }
 
+/// An object made for `page`, whose root lets go of that as it completes.
+/// `LISTEN` is how the objects are heard from.
+const LETS_GO: &str = r#"import QtQuick
+Item {
+  id: root
+  property string events: ""
+  property int letGo: 0
+  component Sub: Item {}
+  property Item page: Item {}
+  Component {
+    id: comp
+    Item {
+      id: top
+      Component.onCompleted: { LISTEN root.events += "a-done "; root.letGo++ }
+      INNER { id: kid; objectName: "kid"; HANDLER Component.onCompleted: root.events += "b-done " }
+    }
+  }
+  function make() { comp.createObject(page) }
+}
+"#;
+
+fn lets_go(source: &str) -> (support::Harness, ObjectId, ObjectId) {
+    let h = engine();
+    let root = h.load(source);
+    let page = h.get(root, "page").as_object().unwrap();
+    let let_go = h.engine.property_index(root, "letGo").unwrap();
+    h.engine
+        .watch(root, let_go, move |e, _| e.announce_destruction(page))
+        .unwrap();
+    h.engine.invoke_by_name(root, "make", &[]).unwrap();
+    (h, root, page)
+}
+
+/// Nothing of the program listened before the creation began.
+#[test]
+fn the_first_to_listen_while_a_tree_is_made_hears_of_it_once() {
+    for inner in ["Item", "Sub"] {
+        let source = LETS_GO
+            .replace(
+                "LISTEN",
+                r#"kid.Component.destruction.connect(() => root.events += "b-gone ");"#,
+            )
+            .replace("INNER", inner)
+            .replace("HANDLER", "");
+        let (h, root, page) = lets_go(&source);
+        assert_eq!(
+            h.get(root, "events"),
+            Value::from("a-done b-done "),
+            "{inner}"
+        );
+        h.engine.destroy_now(page);
+        assert_eq!(
+            h.get(root, "events"),
+            Value::from("a-done b-done b-gone "),
+            "{inner}"
+        );
+    }
+}
+
+/// As above, two objects below the last one that was told.
+#[test]
+fn an_inline_object_further_down_is_told_when_it_is_destroyed_by_hand() {
+    let source = LETS_GO
+        .replace("LISTEN", "")
+        .replace("INNER", "Item")
+        .replace(
+            "HANDLER",
+            r#"Component.onDestruction: root.events += "b-gone ";
+      Item {
+        objectName: "deep"
+        Component.onCompleted: root.events += "c-done "
+        Component.onDestruction: root.events += "c-gone "
+      }"#,
+        );
+    let (h, root, page) = lets_go(&source);
+    h.engine.destroy_now(h.find(page, "deep"));
+    let so_far = "a-done b-done c-done c-gone ";
+    assert_eq!(h.get(root, "events"), Value::from(so_far));
+    h.engine.destroy_now(page);
+    let all = format!("{so_far}b-gone ");
+    assert_eq!(h.get(root, "events"), Value::from(all.as_str()));
+}
+
+/// By what places it, before any of its own code runs: an item that hears
+/// of its new child, say.
+#[test]
+fn a_creation_called_off_as_it_is_placed_completes_nothing() {
+    let h = engine();
+    let root = h.load(LATE);
+    let page = h.get(root, "page").as_object().unwrap();
+    let stays = h.get(root, "stays").as_object().unwrap();
+    let own = h.get(page, "own").as_object().unwrap();
+    let request = ljos_engine::Request::component(own)
+        .parent(Some(stays))
+        .placed(|e, root| e.call_off(root));
+    let (made, _) = h.engine.make(request).unwrap();
+    h.engine.destroy_now(made);
+    assert_eq!(h.get(root, "made"), Value::from(0));
+    assert_eq!(h.get(root, "told"), Value::from(0));
+}
+
+/// It is complete only after its file was told, and goes with the tree or,
+/// destroyed by hand, before it.
+#[test]
+fn an_inline_object_that_completes_in_a_tree_that_was_told_is_told_as_it_goes() {
+    let source = LETS_GO
+        .replace("LISTEN", "")
+        .replace("INNER", "Item")
+        .replace(
+            "HANDLER",
+            r#"Component.onDestruction: root.events += "b-gone ";"#,
+        );
+    for by_hand in [false, true] {
+        let (h, root, page) = lets_go(&source);
+        if by_hand {
+            h.engine.destroy_now(h.find(page, "kid"));
+        }
+        h.engine.destroy_now(page);
+        assert_eq!(
+            h.get(root, "events"),
+            Value::from("a-done b-done b-gone "),
+            "by hand: {by_hand}"
+        );
+    }
+}
+
 /// As in Qt: what has yet to hear that it is complete when a handler lets
 /// go of the tree hears neither that nor that it goes.
 #[test]

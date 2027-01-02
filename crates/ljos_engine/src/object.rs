@@ -158,12 +158,15 @@ bitflags::bitflags! {
         /// owns, are running: told already, it still makes what they ask.
         const DESTRUCTION_TELLING = 1 << 11;
         /// Its own `Component.onDestruction` is not to run: it is being
-        /// made in slices and has yet to hear that it is complete.
+        /// made and has yet to hear that it is complete.
         const DESTRUCTION_HUSHED = 1 << 12;
         /// What made it takes it along as it goes, whoever has adopted it
         /// by then ([`Engine::goes_with_maker`](crate::Engine::goes_with_maker)):
         /// its owner, or the one written down when it left that.
         const GOES_WITH_MAKER = 1 << 13;
+        /// The root of a creation whoever asked for has called off
+        /// ([`Engine::call_off`](crate::Engine::call_off)).
+        const CALLED_OFF = 1 << 14;
     }
 }
 

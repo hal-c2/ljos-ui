@@ -1,12 +1,12 @@
 //! When a table view says that its cells were laid out (`layoutChanged`).
 //!
-//! The cells are laid out as soon as something changes, so that `rows` and
-//! the like are right at once. The signal comes as often as on qml6, which
-//! lays them out later: at once where a scroll brings a row or column in or
-//! takes one out and for `forceLayout()`, and for all else once, when the
-//! scene is next polished, however many rows were appended or sizes set until
-//! then. The first one comes when the component the view is in is made, before
-//! its `Component.onCompleted`.
+//! The cells are laid out as soon as a size, a spacing or the place
+//! changes, and with the frame when the model does. The signal comes as
+//! often as on qml6, which lays them all out later: at once where a scroll
+//! brings a row or column in or takes one out and for `forceLayout()`, and
+//! for all else once, when the scene is next polished, however many rows
+//! were appended or sizes set until then. The first one comes when the
+//! component the view is in is made, before its `Component.onCompleted`.
 //!
 //! What a handler of the signal changes itself is told at a later polish,
 //! never while it runs.

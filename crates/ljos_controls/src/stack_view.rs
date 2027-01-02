@@ -327,6 +327,8 @@ fn refused(e: &Engine, me: ObjectId, op: &str) -> bool {
 struct Request {
     pages: Vec<Entry>,
     operation: Option<i32>,
+    /// Why a page is not among them was said already.
+    said: bool,
 }
 
 fn is_number(v: &Value) -> bool {
@@ -366,6 +368,7 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
                     let refused = e.warn_if_inside(*o, Err(EngineError::InsideItself));
                     check(e, "StackView", refused);
                     left_out = true;
+                    out.said = true;
                     continue;
                 }
                 out.pages
@@ -382,7 +385,10 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
                     op,
                     &format!("{ty} is not supported. Must be Item or Component."),
                 );
-                return Request::default();
+                return Request {
+                    said: true,
+                    ..Request::default()
+                };
             }
             Value::String(s) | Value::Url(s) => {
                 let url = e.resolve_url(me, s);
@@ -404,6 +410,18 @@ fn request(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
         }
     }
     out
+}
+
+/// The [`request`] of a method that needs a page, which says so when it is
+/// given none.
+fn request_page(e: &Engine, me: ObjectId, op: &str, args: &[Value]) -> Request {
+    let r = request(e, me, op, args);
+    if args.iter().all(|a| matches!(a, Value::Undefined)) {
+        say(e, me, op, "missing arguments");
+    } else if r.pages.is_empty() && !r.said {
+        say(e, me, op, "nothing to push");
+    }
+    r
 }
 
 /// Whether `obj` can be a page: an item, and no `Window`, which Qt has as
@@ -431,6 +449,11 @@ fn item_of(e: &Engine, me: ObjectId, index: usize) -> Option<ObjectId> {
     entries.get(index)?.item.filter(|i| e.is_alive(*i))
 }
 
+/// The page on top, if it is made.
+fn item_of_top(e: &Engine, me: ObjectId) -> Option<ObjectId> {
+    item_of(e, me, depth_of(e, me).checked_sub(1)?)
+}
+
 fn index_of(e: &Engine, me: ObjectId, item: ObjectId) -> Option<usize> {
     let st = state_of(e, me)?;
     let entries = st.entries.borrow();
@@ -450,7 +473,7 @@ impl StackView {
         if refused(cx.engine, cx.this, "push") {
             return Ok(Value::Undefined);
         }
-        let r = request(cx.engine, cx.this, "push", &[a, b, c, d]);
+        let r = request_page(cx.engine, cx.this, "push", &[a, b, c, d]);
         push(cx.engine, cx.this, "push", r)
     }
 
@@ -464,7 +487,7 @@ impl StackView {
         if refused(cx.engine, cx.this, "pushItem") {
             return Ok(Value::Null);
         }
-        let r = request(cx.engine, cx.this, "pushItem", &[item, props, operation]);
+        let r = request_page(cx.engine, cx.this, "pushItem", &[item, props, operation]);
         push(cx.engine, cx.this, "pushItem", r)
     }
 
@@ -488,7 +511,13 @@ impl StackView {
         }
         let depth = depth_of(e, me);
         let (keep, operation) = match &a {
-            Value::Object(o) => (index_of(e, me, *o).map(|i| i + 1), number(&b)),
+            Value::Object(o) => {
+                let at = index_of(e, me, *o);
+                if at.is_none() && depth > 1 {
+                    no_such_page(e, me, *o);
+                }
+                (at.map(|i| i + 1), number(&b))
+            }
             Value::Null => (Some(1), number(&b)),
             v if is_number(v) => (Some(depth.saturating_sub(1)), number(v)),
             _ => (Some(depth.saturating_sub(1)), number(&b)),
@@ -509,19 +538,36 @@ impl StackView {
         if refused(e, me, "pop") {
             return Ok(Value::Null);
         }
-        let Some(keep) = item.and_then(|i| index_of(e, me, i)).map(|i| i + 1) else {
+        if depth_of(e, me) == 0 {
+            say(e, me, "pop", "no items to pop");
+            return Ok(Value::Null);
+        }
+        let Some(item) = item else {
+            say(e, me, "pop", "item cannot be null");
             return Ok(Value::Null);
         };
-        popped(e, me, pop_to(e, me, keep, number(&operation)))
+        let Some(at) = index_of(e, me, item) else {
+            no_such_page(e, me, item);
+            return Ok(Value::Null);
+        };
+        popped(e, me, pop_to(e, me, at + 1, number(&operation)))
     }
 
     #[ljos(invokable, name = "popToIndex")]
     fn pop_to_index(cx: &Cx, index: Value, operation: Value) -> Result<Value, EngineError> {
         let (e, me) = (cx.engine, cx.this);
-        let Some(i) = number(&index).and_then(|i| usize::try_from(i).ok()) else {
+        let Some(index) = number(&index) else {
             return Ok(Value::Null);
         };
-        if i + 1 >= depth_of(e, me) || refused(e, me, "pop") {
+        let depth = depth_of(e, me);
+        let Some(i) = usize::try_from(index).ok().filter(|i| *i < depth) else {
+            let what = format!("index {index} is out of bounds ({depth} item(s))");
+            say(e, me, "popToIndex", &what);
+            return Ok(Value::Null);
+        };
+        // Qt looks at the index before it refuses, and has nothing to say
+        // of the page on top.
+        if i + 1 == depth || refused(e, me, "pop") {
             return Ok(Value::Null);
         }
         popped(e, me, pop_to(e, me, i + 1, number(&operation)))
@@ -533,6 +579,7 @@ impl StackView {
         let (e, me) = (cx.engine, cx.this);
         let depth = depth_of(e, me);
         if depth == 0 {
+            say(e, me, "pop", "no items to pop");
             return Ok(Value::Null);
         }
         // To Qt the last page goes by a `clear`.
@@ -567,10 +614,10 @@ impl StackView {
             _ => None,
         };
         let (keep, r) = match target {
-            Some(keep) => (keep, request(e, me, "replace", &[b, c, d])),
+            Some(keep) => (keep, request_page(e, me, "replace", &[b, c, d])),
             None => (
                 depth.saturating_sub(1),
-                request(e, me, "replace", &[a, b, c, d]),
+                request_page(e, me, "replace", &[a, b, c, d]),
             ),
         };
         replace(e, me, keep, r)
@@ -583,7 +630,7 @@ impl StackView {
             return Ok(Value::Null);
         }
         let keep = depth_of(e, me).saturating_sub(1);
-        let r = request(e, me, "replaceCurrentItem", &[a, b, c]);
+        let r = request_page(e, me, "replaceCurrentItem", &[a, b, c]);
         replace(e, me, keep, r)
     }
 
@@ -657,8 +704,9 @@ impl StackView {
         };
         let item = load(e, me, top)?;
         update(e, me)?;
-        // The first page is only told that it is active (qml6).
-        if let Some(item) = item {
+        // The first page is only told that it is active (qml6). Its own
+        // code may have put another over it by now, which was told.
+        if let Some(item) = item.filter(|i| item_of_top(e, me) == Some(*i)) {
             tell(e, item, status::ACTIVE, "activated");
         }
         Ok(())
@@ -749,6 +797,7 @@ impl Migrate for StackView {
                 Request {
                     pages,
                     operation: immediate,
+                    ..Request::default()
                 },
             )
             .map(|_| ())
@@ -867,8 +916,12 @@ fn load(e: &Engine, me: ObjectId, index: usize) -> Result<Option<ObjectId>, Engi
     )?;
     // Shown before anything follows it: until the view makes it current,
     // the page would read hidden, and every item in it would be covered
-    // and uncovered again on its way in.
-    show(e, item, true);
+    // and uncovered again on its way in. A page made under another, for a
+    // look or as its own code put one over it, is hidden like the others
+    // there, unless it is the one on top as well.
+    // Qt 6.11: such a page shows, over or under the one on top.
+    let on_top = index + 1 == depth_of(e, me) || item_of_top(e, me) == Some(item);
+    show(e, item, on_top);
     // In the view's scope, not the page's: the page's own effects wait
     // while it is frozen, and this one is what thaws it.
     let follow = e.effect_in(me, move |e| {
@@ -1461,6 +1514,11 @@ fn cannot_make(e: &Engine, me: ObjectId, op: &str, made: Result<Option<ObjectId>
     if let Err(err) = made {
         say(e, me, op, &err.to_string());
     }
+}
+
+fn no_such_page(e: &Engine, me: ObjectId, item: ObjectId) {
+    let item = e.to_js_string(&Value::Object(item));
+    say(e, me, "pop", &format!("can't find item to pop: {item}"));
 }
 
 fn say(e: &Engine, me: ObjectId, op: &str, what: &str) {

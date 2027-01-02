@@ -72,21 +72,32 @@ fn answer(st: &TableState, c: usize) -> Option<Answer> {
     st.answers.borrow().get(c).copied().flatten()
 }
 
+/// Whether the view had a cell to measure since it has these columns. One
+/// that had none has no sizes to guess the rest by, whatever its providers
+/// say of the first ones.
+pub(super) fn is_measured(st: &TableState) -> bool {
+    st.widths.borrow().iter().any(|w| !w.is_nan())
+}
+
 /// The widths the view `other` laid its columns out with, for one synced
-/// to it: `NaN` where it knows of none, which a view without a row and
-/// without a provider does not.
+/// to it: `NaN` where it knows of none, which are all that nothing gave a
+/// width while it had no cell. The view synced to it measures those by its
+/// own (qml6).
 pub(super) fn widths_of(e: &Engine, view: ObjectId, other: &TableState) -> Vec<f64> {
     let from = state_of(e, resize::owner(e, view, resize::COLUMNS));
-    let hidden = |c: usize| {
-        let Some(st) = &from else {
-            return false;
-        };
+    let measured = is_measured(other) || from.as_ref().is_some_and(|st| is_measured(st));
+    let given = |c: usize| {
+        let st = from.as_ref()?;
         let said = answer(st, c).and_then(|a| a.size);
-        said.or_else(|| resize::own(st, resize::COLUMNS, c)) == Some(0.0)
+        said.or_else(|| resize::own(st, resize::COLUMNS, c))
+    };
+    let known = |c: usize, w: f64| match given(c) {
+        Some(given) => w > 0.0 || given == 0.0,
+        None => w > 0.0 && measured,
     };
     let columns = other.column_x.borrow();
     let wide = columns.iter().enumerate();
-    wide.map(|(c, &(_, w))| if w > 0.0 || hidden(c) { w } else { f64::NAN })
+    wide.map(|(c, &(_, w))| if known(c, w) { w } else { f64::NAN })
         .collect()
 }
 

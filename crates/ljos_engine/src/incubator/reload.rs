@@ -1501,6 +1501,9 @@ impl Engine {
                 // What its call's properties would keep back now is not
                 // made again either (`Component::create_object`).
                 Ok((o, settled)) if settled.withheld => {
+                    if let Some(unset) = settled.unset {
+                        self.warn(unset.to_string());
+                    }
                     self.destroy_now(o);
                 }
                 Ok(_) => remade += 1,

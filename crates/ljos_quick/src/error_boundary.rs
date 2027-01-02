@@ -188,7 +188,14 @@ impl ErrorBoundary {
     fn completed(cx: &Cx) -> Result<(), EngineError> {
         let (e, me) = (cx.engine, cx.this);
         e.watch(me, ErrorBoundary::CONTENT.index, move |e, _| {
-            with_run(e, me, |r| r.changes = r.changes.wrapping_add(1));
+            let unwanted = with_run(e, me, |r| {
+                r.changes = r.changes.wrapping_add(1);
+                r.making
+            });
+            // Something the old content makes may have given the new.
+            if let Some(root) = unwanted.flatten() {
+                e.call_off(root);
+            }
             // New content is tried at once, whatever stopped the old.
             stop_waiting(e, me);
             publish(e, me, None);

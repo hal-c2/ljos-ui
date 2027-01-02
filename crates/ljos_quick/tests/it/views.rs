@@ -425,6 +425,92 @@ ListView {
     assert_eq!(warnings(&e), Vec::<String>::new());
 }
 
+/// A view of `count` rows of a model written in Rust, whose signals come
+/// outside any batch. A delegate counts itself in `made`, and is as long
+/// as its `index` says, which a row before it changes.
+fn driven(e: &Engine, view: &str, more: &str, count: u64) -> (ObjectId, Rc<Labels>, QuickScene) {
+    let root = load(
+        e,
+        &format!(
+            r#"import QtQuick
+{view} {{
+  id: root
+  property int made: 0
+  width: 200; height: 200
+  model: null
+  {more}
+  delegate: Item {{
+    required property string label
+    required property int index
+    width: 10 + index; height: 10 + index
+    implicitWidth: 10 + index; implicitHeight: 10 + index
+    Component.onCompleted: root.made++
+  }}
+}}
+"#
+        ),
+    );
+    let labels = Rc::new(Labels::default());
+    let rows = (0..count).map(|k| (k, format!("{k}")));
+    labels.rows.borrow_mut().extend(rows);
+    let holder = e.create_native(QtObject::default(), Some(root)).unwrap();
+    let signals = e.set_list_model(holder, labels.clone()).unwrap();
+    *labels.signals.borrow_mut() = Some(signals);
+    set(e, root, "model", Value::Object(holder));
+    let s = settled(e, root);
+    (root, labels, s)
+}
+
+const PATH: &str = "path: Path { PathLine { x: 90 } }";
+
+/// How many delegates `view` makes for a row that came and went before it
+/// laid out, where the other rows change length meanwhile.
+fn made_for_a_passing_row(view: &str, more: &str) -> f64 {
+    let e = engine();
+    let (root, labels, mut s) = driven(&e, view, more, 2);
+    assert_eq!(num(&e, root, "made"), 2.0, "{view}");
+    set(&e, root, "made", Value::Int(0));
+    labels.rows.borrow_mut().insert(0, (9, "new".into()));
+    labels.signals().rows_inserted(&e, 0, 1);
+    labels.rows.borrow_mut().remove(0);
+    labels.signals().rows_removed(&e, 0, 1);
+    settle(&mut s, &e, 2000);
+    num(&e, root, "made")
+}
+
+#[test]
+fn a_path_or_table_makes_nothing_for_a_row_that_passes() {
+    assert_eq!(made_for_a_passing_row("PathView", PATH), 0.0);
+    assert_eq!(made_for_a_passing_row("TableView", ""), 0.0);
+}
+
+/// The current row goes with the one before it, and a handler of the new
+/// `currentIndex` has the view laid out at once.
+#[test]
+fn a_path_view_keeps_the_current_item_a_handler_gave_it_as_the_old_one_goes() {
+    let e = engine();
+    let more = format!(
+        "{PATH}
+         property bool armed: false; highlightMoveDuration: 0
+         onCurrentIndexChanged: if (armed) positionViewAtIndex(0, PathView.Beginning)"
+    );
+    let (root, labels, mut s) = driven(&e, "PathView", &more, 4);
+    let label = || {
+        let item = get(&e, root, "currentItem").as_object();
+        item.map(|o| get(&e, o, "label").to_js_string().to_string())
+    };
+    set(&e, root, "currentIndex", Value::Int(1));
+    settle(&mut s, &e, 1000);
+    assert_eq!(label().as_deref(), Some("1"));
+    set(&e, root, "armed", Value::Bool(true));
+    labels.rows.borrow_mut().drain(0..2);
+    labels.signals().rows_removed(&e, 0, 2);
+    assert_eq!(num(&e, root, "currentIndex"), 0.0);
+    assert_eq!(label().as_deref(), Some("2"));
+    settle(&mut s, &e, 2000);
+    assert_eq!(label().as_deref(), Some("2"));
+}
+
 #[test]
 fn a_screen_reader_keeps_twenty_more_rows_on_each_side() {
     let e = engine();

@@ -2,8 +2,10 @@
 #   https://doc.qt.io/qt-6/qml-qtqml-component.html#createObject-method
 #   https://doc.qt.io/qt-6/qml-qtqml-component.html#destruction-signal
 #   https://doc.qt.io/qt-6/qml-qtquick-loader.html#active-prop
+#   https://doc.qt.io/qt-6/qml-qtqml-qt.html#createComponent-method
 #   docs/ARCHITECTURE.md §6.1 (Destruction)
-# Verified on Qt 6.12.1 (qml6, offscreen).
+# Verified on Qt 6.12.1 (qml6, offscreen); the rules on components asked for by a script, connected
+# handlers and creations cut short on Qt 6.11.2.
 
 Feature: What is still made in a tree that was let go
   A Loader that is turned off tells its item that it goes, and deletes it a little later. A script
@@ -318,3 +320,299 @@ Feature: What is still made in a tree that was let go
         | Menu given an action | addAction  |
         | Menu given a menu    | addSubmenu |
         | MenuBar given a menu | addToBar   |
+
+  @qt-parity
+  Rule: A component a script of the tree asks for is one of the tree
+
+    Background:
+      Given the file "Leaf.qml":
+        """qml
+        import QtQuick
+        Item {}
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import QtQuick.Controls.Basic
+        Item {
+          id: root; objectName: "root"
+          property bool nothing: false; property var kept: null; property int status: -1; property bool late: false
+          Component { id: page; Item {
+              function file() { return Qt.createComponent("Leaf.qml") }
+              function type() { return Qt.createComponent("QtQuick", "Item") }
+              Component.onDestruction: if (root.late) root.kept = file() } }
+          Loader { id: l; sourceComponent: page } Loader { id: outside }
+          StackView { id: stack }
+          function own() { return Qt.createComponent("Leaf.qml") }
+          function keep() { kept = l.item.file() }
+          function letGo() { l.active = false }
+          function before() { keep(); letGo(); again() }
+          function after() { late = true; letGo(); status = kept.status }
+          function ofType() { kept = l.item.type(); letGo(); again() }
+          function again() { nothing = kept.createObject(root) === null }
+          function incubated() { keep(); letGo(); nothing = kept.incubateObject(root) === null }
+          function loaded() { keep(); letGo(); outside.sourceComponent = kept; nothing = outside.item === null }
+          function pushed() { keep(); letGo(); nothing = stack.push(kept) === null }
+          function outsiders() { kept = own(); letGo(); again() }
+        }
+        """
+
+    Scenario Outline: A component got with Qt.createComponent and <what> makes nothing
+      When the method "<way>" of "root" is called
+      Then the property "nothing" of "root" is true
+      And the log has a warning matching "invalid context"
+
+      Examples:
+        | what                          | way       |
+        | used once the tree was let go | before    |
+        | asked for by its module       | ofType    |
+        | used by incubateObject        | incubated |
+        | given to a Loader             | loaded    |
+        | pushed on a StackView         | pushed    |
+
+    Scenario: One asked for as the tree is told that it goes is ready, and makes nothing after
+      When the method "after" of "root" is called
+      And 100 milliseconds pass
+      And the method "again" of "root" is called
+      Then the property "status" of "root" is 1
+      And the property "nothing" of "root" is true
+
+    Scenario: It makes nothing once the tree is deleted either
+      When the method "keep" of "root" is called
+      And the method "letGo" of "root" is called
+      And 100 milliseconds pass
+      And the method "again" of "root" is called
+      Then the property "nothing" of "root" is true
+      And the log has a warning matching "invalid context"
+
+    Scenario: One a script outside the tree asks for goes on
+      When the method "outsiders" of "root" is called
+      Then the property "nothing" of "root" is false
+
+  @qt-parity
+  Rule: A handler that a script connects hears the destruction like one that is written
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string log: ""
+          signal gone()
+          onGone: log += "gone"
+          function first() { log += "first" } function second() { log += "second" }
+          Component { id: arrow; Item { Component.onCompleted: Component.destruction.connect(() => root.log += "arrow") } }
+          Component { id: method; Item { Component.onCompleted: Component.destruction.connect(root.first) } }
+          Component { id: relay; Item { Component.onCompleted: Component.destruction.connect(root.gone) } }
+          Component { id: bound; Item { id: b; Component.onCompleted: Component.destruction.connect(b, () => root.log += "bound") } }
+          Component { id: child; Item { Item { Component.onCompleted: Component.destruction.connect(root.first) } } }
+          Component { id: watched; Item { id: w; Connections { target: w.Component; function onDestruction() { root.log += "watched" } } } }
+          Component { id: one; Item { Component.onCompleted: {
+              Component.destruction.connect(root.first); Component.destruction.connect(root.second)
+              Component.destruction.disconnect(root.first) } } }
+          Component { id: later; Item { id: i; function hook() { i.Component.destruction.connect(root.second) } } }
+          Loader { id: l }
+          function off(name) {
+            l.sourceComponent = { arrow, method, relay, bound, child, watched, one, later }[name]
+            l.item.hook?.()
+            l.active = false
+          }
+        }
+        """
+
+    Scenario Outline: <what> is called once
+      When the method "off" of "root" is called with "<name>"
+      And 100 milliseconds pass
+      Then the property "log" of "root" is "<log>"
+
+      Examples:
+        | what                                        | name    | log     |
+        | A function                                  | arrow   | arrow   |
+        | A method                                    | method  | first   |
+        | A signal                                    | relay   | gone    |
+        | A function with the object it is called for | bound   | bound   |
+        | A method on an object further down          | child   | first   |
+        | A handler of Connections                    | watched | watched |
+        | The one of two that was not disconnected    | one     | second  |
+        | One connected after the object completed    | later   | second  |
+
+  @qt-parity
+  Rule: What a Loader is turned off in the middle of is as far as it got
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string log: ""; property string on: ""
+          function say(what) { log += (log ? " " : "") + what }
+          function at(where) { if (on === where) l.active = false }
+          Component { id: page; Item {
+              property int n: { root.at("binding"); return 1 }
+              Component.onCompleted: { root.say("+a"); root.at("root") }
+              Component.onDestruction: root.say("-a")
+              Item { Component.onCompleted: root.say("+b"); Component.onDestruction: root.say("-b") }
+              Item { Component.onCompleted: { root.say("+c"); root.at("child") }
+                Component.onDestruction: root.say("-c") }
+              Item { Component.onCompleted: root.say("+d"); Component.onDestruction: root.say("-d") }
+              width: n } }
+          Loader { id: l }
+          function load(where) { on = where; l.sourceComponent = page }
+          function loadLater(where) { l.asynchronous = true; load(where) }
+        }
+        """
+
+    Scenario Outline: Turned off by <where> in a <way>, "<log>" is all its objects hear
+      When the method "<way>" of "root" is called with "<where>"
+      And 200 milliseconds pass
+      Then the property "log" of "root" is "<log>"
+
+      Examples:
+        | where   | way       | log               |
+        | binding | load      |                   |
+        | root    | load      | +a -a             |
+        | child   | load      | +a +d +c -c -d -a |
+        | root    | loadLater | +a -a             |
+        | child   | loadLater | +a +d +c -c -d -a |
+
+  @qt-parity
+  Rule: An object is told that it goes only after it completed
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        import QtQml
+        Item {
+          id: root; objectName: "root"; width: 100; height: 100
+          property int made: 0; property int told: 0; property int early: 0
+          property bool even: made > 0 && told === made; property var act: null
+          component Leaf: Item { property bool complete: false; property bool acts: false; width: 5; height: 5
+            Component.onCompleted: { root.made++; complete = true; if (acts) { const f = root.act; root.act = null; f?.() } }
+            Component.onDestruction: { root.told++; if (!complete) root.early++ } }
+          component Row: Leaf { required property int index; Leaf {} Leaf { acts: parent.index === 1 } Leaf {} }
+          Component { id: tree; Leaf { Leaf {} Leaf { acts: true } Leaf {} } }
+          Component { id: page; Item { id: inside; function owner() { return inside } } }
+          Component { id: repeater; Item { Repeater { model: 3; delegate: Row {} } } }
+          Component { id: list; ListView { width: 100; height: 100; model: 3; delegate: Row {} } }
+          Component { id: objects; Instantiator { model: 3; delegate: Row {} } }
+          Loader { id: l; anchors.fill: parent }
+          function off() { l.active = false }
+          function rows(name) { act = off; l.sourceComponent = { repeater, list, objects }[name] }
+          function create() { l.sourceComponent = page; const o = l.item.owner(); act = off; tree.createObject(o) }
+          function incubate() { l.sourceComponent = page; const o = l.item.owner(); act = off; tree.incubateObject(o) }
+        }
+        """
+
+    Scenario Outline: A row of a <view> that turns off the Loader it is in
+      When the method "rows" of "root" is called with "<view>"
+      And 200 milliseconds pass
+      Then the property "early" of "root" is 0
+      And the property "even" of "root" is true
+
+      Examples:
+        | view     |
+        | repeater |
+        | list     |
+        | objects  |
+
+    Scenario Outline: An object made with <way> that lets go of the tree it is made for
+      When the method "<way>" of "root" is called
+      And 200 milliseconds pass
+      Then the property "early" of "root" is 0
+      And the property "even" of "root" is true
+
+      Examples:
+        | way      |
+        | create   |
+        | incubate |
+
+  # No file here has an onDestruction, so the first handler there is at all is connected by what is
+  # still being made.
+  @qt-parity
+  Rule: So is an object that is first listened to while it is being made
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string log: ""
+          function say(what) { log += (log ? " " : "") + what }
+          function off() { l.active = false }
+          component Sub: Item {}
+          Component { id: page; Item { id: inside; function owner() { return inside } } }
+          Component { id: first; Item {
+              Component.onCompleted: { b.Component.destruction.connect(() => root.say("-b")); root.say("+a"); root.off() }
+              Item { id: b; Component.onCompleted: root.say("+b") } } }
+          Component { id: lacking; Item {
+              required property int lacks
+              property int n: { Component.destruction.connect(() => root.say("-a")); return 1 }
+              width: n; Component.onCompleted: root.say("+a") } }
+          Component { id: inner; Item {
+              Component.onCompleted: { s.Component.destruction.connect(() => root.say("-b")); root.say("+a"); root.off() }
+              Sub { id: s; Component.onCompleted: root.say("+b") } } }
+          Loader { id: l }
+          function load(name) { l.sourceComponent = { first, lacking }[name] }
+          function loadLater(name) { l.asynchronous = true; load(name) }
+          function create(name) { l.sourceComponent = page; ({ first, inner })[name].createObject(l.item.owner()) }
+        }
+        """
+
+    Scenario Outline: <what> hears "<log>"
+      When the method "<way>" of "root" is called with "<name>"
+      And 200 milliseconds pass
+      Then the property "log" of "root" is "<log>"
+
+      Examples:
+        | what                                         | way       | name    | log      |
+        | A Loader's item that turns it off            | load      | first   | +a       |
+        | One made in slices that turns its Loader off | loadLater | first   | +a       |
+        | One that lacks a required property           | load      | lacking |          |
+        | One made for a tree it lets go of            | create    | first   | +a +b -b |
+        | One of those with a component of its own     | create    | inner   | +a +b -b |
+
+  @qt-parity
+  Rule: An object written inside another is told like one of a component of its own
+
+    Scenario Outline: Each object written in <what> that lets go of its tree is told once
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"; property string log: ""; property string seen: ""
+          function say(what) { log += (log ? " " : "") + what }
+          function off() { l.active = false }
+          Component { id: page; Item { id: inside; function owner() { return inside } } }
+          Component { id: tree; Item {
+              Component.onCompleted: { root.say("+a"); root.off() } Component.onDestruction: root.say("-a")
+              Item { Component.onCompleted: root.say("+b"); Component.onDestruction: root.say("-b")
+                Item { Component.onCompleted: root.say("+c"); Component.onDestruction: root.say("-c") } } } }
+          Component { id: rows; Item { Repeater { model: 2; delegate: Item { id: row
+              required property int index
+              Component.onCompleted: { root.say("+a" + index); if (index === 1) root.off() }
+              Component.onDestruction: root.say("-a" + index)
+              Item { Component.onCompleted: root.say("+b" + row.index); Component.onDestruction: root.say("-b" + row.index) } } } } }
+          Loader { id: l }
+          function create() { l.sourceComponent = page; tree.createObject(l.item.owner()) }
+          function repeat() { l.sourceComponent = rows }
+          function count() {
+            const said = log.split(" ")
+            const times = (name) => said.filter((s, i) => s === "-" + name && i > said.indexOf("+" + name)).length
+            seen = said.filter((s) => s[0] === "+").map((s) => s.slice(1)).sort().map((name) => name + ":" + times(name)).join(" ")
+              + " of " + said.filter((s) => s[0] === "-").length
+          }
+        }
+        """
+      When the method "<way>" of "root" is called
+      And 200 milliseconds pass
+      And the method "count" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | what                        | way    | seen                     |
+        | an object createObject made | create | a:1 b:1 c:1 of 3         |
+        | a row of a Repeater         | repeat | a0:1 a1:1 b0:1 b1:1 of 4 |

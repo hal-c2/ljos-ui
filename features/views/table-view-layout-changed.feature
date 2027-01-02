@@ -309,11 +309,10 @@ Feature: When a TableView says that it was laid out
     And the method "end" of "root" is called
     Then the property "out" of "root" is "false 10 2"
 
-  # Qt has the rows it had until the next frame. In Ljós a view is laid out
-  # as soon as its model changes, so a script never reads a count its model
-  # does not have; the signal comes as often as on Qt.
-  @qt-diverges
-  Scenario: rows is right at once, and the signal comes once
+  # The rows of a model change are laid out later, so a script
+  # reads the count the view had until then, or calls forceLayout().
+  @qt-parity
+  Scenario: rows is the old count until the next layout, and the signal comes once
     Given the QML:
       """qml
       import QtQuick
@@ -327,7 +326,7 @@ Feature: When a TableView says that it was laid out
     And the method "go" of "root" is called
     And 50 milliseconds pass
     And the method "end" of "root" is called
-    Then the property "out" of "root" is "30, 0 then 1"
+    Then the property "out" of "root" is "20, 0 then 1"
 
   # Qt tells for each row that comes into sight or leaves it on the way,
   # before the view is where it was scrolled to.

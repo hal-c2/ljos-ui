@@ -15,12 +15,19 @@
 //! 2. **Release**: the bindings on bindable properties, each in a batch of
 //!    its own.
 //! 3. **Check**: the required and assignable checks, and what a dev reload
-//!    keeps.
+//!    keeps. What fails here goes untold, but for a `createObject` that
+//!    left a required property unset: Qt completes that object and then
+//!    destroys it.
 //! 4. **Hooks**: the native completion hooks, the last made first, and
 //!    then what they put off until all have run
 //!    ([`Engine::once_completed`]).
 //! 5. **Handlers**: `Component.onCompleted` and what listens to the
 //!    attached object, or `Component.onReloaded` for what a reload kept.
+//!
+//! A creation whose tree is let go of while it runs, by what it makes, may
+//! end early ([`Engine::creation_let_go`]): nothing more of it is completed
+//! then. An object is told that it goes only if it was told that it is
+//! complete, wherever the creation is as its tree goes ([`Making::new`]).
 //!
 //! A stop in the first stage ends its batch, but not its hold on what
 //! waits for the end of it: change handlers of what has run so far, and
@@ -45,7 +52,8 @@ use alloc::string::ToString;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use super::{Creation, Initial};
+use super::initial::Settled;
+use super::{Creation, CreationHandle, Initial};
 use crate::delayed_errors::AfterCreation;
 use crate::engine::Engine;
 use crate::error::EngineError;
@@ -67,12 +75,20 @@ pub(super) struct Making {
     /// An initial property was not set, and the object is not to be had
     /// ([`super::initial::Verdict::Withhold`]).
     withheld: bool,
-    /// It has paused, and what has yet to hear that it is complete is kept
-    /// from hearing that it goes ([`Making::hush`]).
-    hushed: bool,
+    /// Asked for by `createObject`, which completes an object whose
+    /// required properties are not all set before it destroys it.
+    created: bool,
+    /// What such an object lacks.
+    unset: Option<Box<EngineError>>,
     /// It has paused while it settles, and its effects wait
     /// ([`Engine::park_half_made`]).
     parked: bool,
+    /// Of the [`super::CreationJob`] that makes it in slices.
+    job: Option<CreationHandle>,
+    /// [`Engine::goings`] when the root was last looked at.
+    goings: u32,
+    /// It ended before all of it was complete ([`Making::let_go`]).
+    ended: bool,
 }
 
 enum Stage {
@@ -121,16 +137,41 @@ fn spent(due: &mut bool, check: &dyn Fn() -> bool) -> bool {
     stop
 }
 
+/// Keeps every object of `cr` from hearing that it goes, those not applied
+/// yet too, or ends that.
+fn hush(e: &Engine, cr: &Creation, on: bool) {
+    let objects = cr.units.iter().map(|unit| unit.inst.objects[unit.obj]);
+    e.hush_destruction(objects, on);
+}
+
 impl Making {
     /// `cr` is allocated and `root` is its root; `props` are set as `how`
     /// says once every object is applied.
+    ///
+    /// No object is told that it goes until it has heard that it is
+    /// complete ([`Engine::hear_destruction`]). As in Qt, nobody hears of
+    /// an object that is called off half made, or that goes with its parent
+    /// or with the tree it is written in. All of them are hushed here,
+    /// before any code of theirs runs, whether or not anything listens
+    /// yet: the first to listen may be one of them, in a binding or a
+    /// handler that goes on to let go of the tree.
     pub(super) fn new(
+        e: &Engine,
         cr: Creation,
         root: ObjectId,
         props: Vec<(String, Value)>,
         how: Initial,
+        job: Option<CreationHandle>,
     ) -> Self {
+        hush(e, &cr, true);
+        let sliced = job.is_some();
         Self {
+            created: job.is_none() && matches!(how, Initial::Created(_)),
+            unset: None,
+            job,
+            goings: e.goings(),
+            // What placed it may have called it off already.
+            ended: e.creation_let_go(root, sliced),
             cr,
             root,
             stage: Stage::Settle {
@@ -143,7 +184,6 @@ impl Making {
             },
             due: false,
             withheld: false,
-            hushed: false,
             parked: false,
         }
     }
@@ -157,49 +197,31 @@ impl Making {
         matches!(self.stage, Stage::Hooks { .. } | Stage::Handlers { .. })
     }
 
-    pub(super) fn withheld(&self) -> bool {
-        self.withheld
-    }
-
-    /// Before a pause: no object is told that it goes until it has heard
-    /// that it is complete. As in Qt, nobody hears of an object that is
-    /// called off half made, or that goes with its parent or with the tree
-    /// it is written in. The first pause hushes all of them, those not
-    /// applied yet too, so it does not matter where the next one is. A
-    /// creation that never pauses never gets here.
-    fn hush(&mut self, e: &Engine) {
-        if core::mem::replace(&mut self.hushed, true) {
-            return;
-        }
-        for unit in &self.cr.units {
-            e.hush_destruction(unit.inst.objects[unit.obj], true);
+    /// What became of its initial properties, once it has ended.
+    pub(super) fn settled(&mut self) -> Settled {
+        let unset = self.unset.take();
+        Settled {
+            withheld: self.withheld || unset.is_some(),
+            unset,
         }
     }
 
-    /// [`Making::hush`] among the handlers, where only what is under
-    /// `stack` has yet to hear that it is complete. After an earlier pause
-    /// that is hushed already, and the rest has been let hear again.
-    fn hush_under(&mut self, e: &Engine, stack: &[ObjectId]) {
-        if core::mem::replace(&mut self.hushed, true) {
-            return;
-        }
-        let mut left = stack.to_vec();
-        while let Some(o) = left.pop() {
-            e.hush_destruction(o, true);
-            if let Some(node) = self.cr.nodes.get(&o) {
-                left.extend_from_slice(&node.children);
-            }
-        }
+    /// Whether it ended before all of it was complete, because its tree was
+    /// let go of. Its root is there, to be destroyed.
+    pub(super) fn ended_early(&self) -> bool {
+        self.ended
     }
 
-    /// What was hushed is told again when it goes.
-    fn hear(&mut self, e: &Engine) {
-        if !core::mem::take(&mut self.hushed) {
-            return;
+    /// Whether what ran since the last look let go of what is being made
+    /// ([`Engine::creation_let_go`]), so that nothing more of it is to be
+    /// completed.
+    fn let_go(&mut self, e: &Engine) -> bool {
+        let goings = e.goings();
+        if core::mem::replace(&mut self.goings, goings) != goings {
+            self.ended |= e.creation_let_go(self.root, self.job.is_some());
         }
-        for unit in &self.cr.units {
-            e.hush_destruction(unit.inst.objects[unit.obj], false);
-        }
+        self.ended |= self.job.as_ref().is_some_and(CreationHandle::is_cancelled);
+        self.ended
     }
 
     /// Applied objects over all objects, while they are being applied.
@@ -299,7 +321,6 @@ impl Making {
                         stopped
                     });
                     if stopped {
-                        self.hush(e);
                         self.stage = Stage::Settle {
                             aliased,
                             next,
@@ -321,7 +342,6 @@ impl Making {
                 }
                 Stage::Release { order, mut next } => {
                     if e.release_held_from(&self.cr, &order, &mut next, &mut self.due, check) {
-                        self.hush(e);
                         self.stage = Stage::Release { order, next };
                         return None;
                     }
@@ -330,13 +350,23 @@ impl Making {
                 Stage::Check(failed) => {
                     drop(lift.take());
                     drop(own.take());
+                    if self.let_go(e) {
+                        return Some(Ok(self.root));
+                    }
                     if let Err(err) = failed
                         .map_or(Ok(()), |err| Err(*err))
                         .and_then(|()| e.check_reached(&self.cr.all))
-                        .and_then(|()| e.check_required(&self.cr))
+                        .and_then(|()| match e.check_required(&self.cr) {
+                            Err(err) if self.created => {
+                                self.unset = Some(Box::new(err));
+                                Ok(())
+                            }
+                            checked => checked,
+                        })
                         .and_then(|()| e.check_assignable())
                     {
-                        self.hear(e);
+                        // Nothing of it is complete, so nothing hears that
+                        // it goes, as in Qt.
                         e.discard_creation(self.root);
                         return Some(Err(err));
                     }
@@ -359,13 +389,18 @@ impl Making {
                     // The last made first, so children are complete
                     // before the objects that lay them out.
                     while left > 0 {
+                        if self.let_go(e) {
+                            // Unrun: what is not completed is not to be
+                            // shown, focused or measured either.
+                            drop(completing.end());
+                            return Some(Ok(self.root));
+                        }
                         let o = self.cr.all[left - 1];
                         if !e.is_alive(o) {
                             left -= 1;
                             continue;
                         }
                         if spent(&mut self.due, check) {
-                            self.hush(e);
                             self.stage = Stage::Hooks {
                                 kept,
                                 left,
@@ -394,18 +429,16 @@ impl Making {
                     mut stack,
                     reloaded,
                 } => {
-                    while let Some(o) = stack.pop() {
+                    loop {
+                        // A handler or a hook before this may have let go of
+                        // the tree.
+                        if self.let_go(e) {
+                            return Some(Ok(self.root));
+                        }
+                        let Some(o) = stack.pop() else { break };
                         let Some(node) = self.cr.nodes.get(&o) else {
                             continue;
                         };
-                        let hushed = self.hushed;
-                        // A handler before this one let go of the tree. It
-                        // was hushed then, and is not told again: as in Qt
-                        // it does not hear that it is complete either.
-                        if hushed && e.destruction_told(o) {
-                            stack.extend(node.children.iter().copied());
-                            continue;
-                        }
                         // An object a dev reload kept is told it was
                         // reloaded and is not completed a second time.
                         let (handlers, completed) = match (reloaded, kept.contains(&o)) {
@@ -430,9 +463,6 @@ impl Making {
                             if spent(&mut self.due, check) {
                                 // Its turn again in the next slice.
                                 stack.push(o);
-                                if !reloaded {
-                                    self.hush_under(e, &stack);
-                                }
                                 self.stage = Stage::Handlers {
                                     kept,
                                     stack,
@@ -440,9 +470,7 @@ impl Making {
                                 };
                                 return None;
                             }
-                            if hushed {
-                                e.hush_destruction(o, false);
-                            }
+                            e.hear_destruction(o);
                             for (inst, expr) in handlers {
                                 if e.is_alive(o) {
                                     e.call_expr(inst, *expr, &[]);
@@ -456,12 +484,12 @@ impl Making {
                                 let _ = e.emit_by_name(att, "completed", &[]);
                             }
                             self.due = true;
-                        } else if hushed {
-                            e.hush_destruction(o, false);
+                        } else {
+                            e.hear_destruction(o);
                         }
                         stack.extend(node.children.iter().copied());
                     }
-                    self.hear(e);
+                    hush(e, &self.cr, false);
                     if reloaded || kept.is_empty() {
                         return Some(Ok(self.root));
                     }

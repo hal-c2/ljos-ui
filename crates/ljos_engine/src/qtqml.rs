@@ -35,12 +35,12 @@ use crate::engine::Engine;
 use crate::error::EngineError;
 #[cfg(feature = "js")]
 use crate::error::JsError;
-use crate::ids::{ConnectionId, ContextId, ObjectId};
+use crate::ids::{ConnectionId, ContextId, ObjectId, SignalIndex};
 use crate::incubator::Initial;
 use crate::incubator::Template;
 use crate::incubator::outcome::Asked;
 use crate::incubator::request::{By, Request};
-use crate::meta::MetaRef;
+use crate::meta::{MetaObject, MetaRef};
 use crate::object::{LjosType, ObjectFlags};
 use crate::signal::Handler;
 use crate::types::Url;
@@ -186,6 +186,16 @@ impl core::fmt::Debug for Component {
     }
 }
 
+/// Why a component that is not ready makes nothing: that its tree goes
+/// comes before that, as in Qt.
+pub(crate) fn warn_not_ready(cx: &Cx) {
+    cx.engine.warn(if cx.engine.component_let_go(cx.this) {
+        EngineError::InvalidContext.to_string()
+    } else {
+        "QQmlComponent: Component is not ready".to_owned()
+    });
+}
+
 #[ljos_impl]
 impl Component {
     /// `createObject(parent, properties)`: `null` and a warning on failure,
@@ -200,14 +210,13 @@ impl Component {
             .typed(parent, &crate::TypeTag::Object(None))
             .as_object();
         let Ok(template) = cx.engine.component_template(cx.this) else {
-            cx.engine
-                .warn("QQmlComponent: Component is not ready".to_owned());
+            warn_not_ready(cx);
             return Value::Null;
         };
         let props = cx.engine.js_initial_values(&props);
         // Asked once the properties are read, as in Qt: a getter among them
         // may let the component's tree go.
-        if cx.engine.past_making(cx.this) {
+        if cx.engine.component_let_go(cx.this) {
             cx.engine.warn(EngineError::InvalidContext.to_string());
             return Value::Null;
         }
@@ -218,19 +227,29 @@ impl Component {
                 .props(props, how)
                 .by(By::Script),
         );
-        let ended = made.as_ref().map(|_| ()).into();
+        let ended = match &made {
+            Ok((_, settled)) => settled.unset.as_deref().map_or(Ok(()), Err),
+            Err(e) => Err(e),
+        }
+        .into();
         cx.engine.component_note(cx.this, Asked::Created, ended);
         match made {
             // Complete, it goes again before the script holds it (Qt 6.12).
-            // It was made all the same, so the component is Ready again,
-            // as in 6.11, which gives the object back.
+            // For a property that could not be set the component is Ready
+            // again all the same, as in 6.11, which gives the object back.
             Ok((o, settled)) if settled.withheld => {
+                // Qt's words, which say where, a line for each property.
+                for line in settled.unset.iter().flat_map(|e| e.said()) {
+                    cx.engine.warn(line);
+                }
                 cx.engine.destroy_now(o);
                 Value::Null
             }
             Ok((o, _)) => Value::Object(o),
-            // Qt's words, which say where, a line for each property.
-            Err(e @ (EngineError::RequiredNotSet(_) | EngineError::NullMember(_))) => {
+            // As Qt words it, which says where. Qt completes such an object
+            // before it drops it, and tells nobody that it goes: here it
+            // hears neither.
+            Err(e @ EngineError::NullMember(_)) => {
                 for line in e.said() {
                     cx.engine.warn(line);
                 }
@@ -281,6 +300,12 @@ impl ComponentAttached {
     /// that what reads QML knows the name.
     #[ljos(signal)]
     fn reloaded();
+}
+
+/// Whether `signal` of an object of `meta` is `Component.destruction`.
+pub(crate) fn is_destruction(meta: &MetaObject, signal: SignalIndex) -> bool {
+    core::ptr::eq(meta, <ComponentAttached as LjosType>::static_meta())
+        && meta.signal_index("destruction") == Some(signal)
 }
 
 /// When what an object still owes is worked out as it is told it goes.
@@ -380,8 +405,14 @@ impl Engine {
     /// only for a handler that is told it goes, as nothing else can read
     /// it. A board of blocks made and dropped before a frame was every
     /// binding of every block.
+    ///
+    /// One written inside another object is told with its file. Where that
+    /// was told already and passed this one over, as it had yet to complete
+    /// ([`Engine::hear_destruction`]), it is told here.
     pub(crate) fn tell_destruction_going(&self, obj: ObjectId) {
-        self.tell_destruction_of(obj, false, false, Settle::IfHeard);
+        let file = self.context_of(obj);
+        let passed_over = file.is_some_and(|file| self.context_let_go(file));
+        self.tell_destruction_of(obj, false, passed_over, Settle::IfHeard);
     }
 
     fn tell_destruction_of(&self, obj: ObjectId, outermost: bool, removed: bool, settle: Settle) {
@@ -486,6 +517,7 @@ impl Engine {
                 h.flags |= ObjectFlags::DESTRUCTION_TOLD;
             }
         }
+        self.count_going();
     }
 
     /// `obj` and what it owns now, and the contexts that go with them.

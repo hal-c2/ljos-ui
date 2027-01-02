@@ -286,6 +286,12 @@ pub(crate) struct State {
     pub delegates: RefCell<Option<ViewDelegates>>,
     /// Bumped to lay the rows out again.
     pub trigger: Cell<Option<NodeId>>,
+    /// The model changed and the rows are still to be laid out by it,
+    /// which the scene has them do ([`layout::later`]).
+    pub due: Cell<bool>,
+    /// What the view's own numbers were once the model's last change was
+    /// taken: only another one of these has the rows laid out sooner.
+    pub due_at: Cell<Option<layout::Asked>>,
     pub track: RefCell<Option<Rc<Track>>>,
     pub frame: RefCell<Option<Frame>>,
     /// The attributes the attached objects have, and the type that gives
@@ -465,8 +471,9 @@ pub(crate) fn range_mode(e: &Engine, view: ObjectId) -> i32 {
     }
 }
 
-/// Lays the rows out again.
+/// Lays the rows out again, by what the model has now.
 pub(crate) fn bump(e: &Engine, st: &State) {
+    st.due.set(false);
     if let Some(n) = st.trigger.get() {
         crate::item::bump_node(e, n);
     }
@@ -508,7 +515,9 @@ fn start(cx: &Cx) -> Result<(), EngineError> {
     let lay = st.clone();
     e.effect_in(me, move |e| {
         layout::read_inputs(e, me, &lay);
-        e.untrack(|| layout::pass(e, me, &lay));
+        if !layout::waits(e, me, &lay) {
+            e.untrack(|| layout::pass(e, me, &lay));
+        }
         layout::read_sizes(e, me, &lay);
     })?;
 

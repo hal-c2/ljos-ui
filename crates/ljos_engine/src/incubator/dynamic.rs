@@ -343,6 +343,16 @@ impl Engine {
         }
     }
 
+    /// A component a script asked for belongs to the tree of that script,
+    /// whoever owns it: as one declared there it makes nothing once the
+    /// tree goes ([`Engine::component_let_go`]).
+    fn written_where_asked(&self, component: ObjectId) -> Result<ObjectId, EngineError> {
+        if let Some(ctx) = self.calling_context() {
+            self.set_context(component, ctx)?;
+        }
+        Ok(component)
+    }
+
     /// `Qt.createComponent(url)` from a script of the file at `base`: the
     /// component of the file, or one that says why there is none.
     fn script_component(
@@ -698,6 +708,7 @@ impl Engine {
                     // (module, type, parent) and (module, type, mode, parent).
                     let owner = object(e, a.get(2)).or_else(|| object(e, a.get(3)));
                     e.native_for_script(|| e.module_component(uri, name, owner))
+                        .and_then(|c| e.written_where_asked(c))
                         .map(|c| JsValue::Object(obj_to_u64(c)))
                         .map_err(|e| HostError::msg(e.to_string()))
                 }),
@@ -716,6 +727,7 @@ impl Engine {
                     // (url, parent) and (url, mode, parent) are both asked.
                     let owner = object(e, a.get(2)).or_else(|| object(e, a.get(3)));
                     e.native_for_script(|| e.script_component(base, url, owner))
+                        .and_then(|c| e.written_where_asked(c))
                         .map(|c| JsValue::Object(obj_to_u64(c)))
                         .map_err(|e| HostError::msg(e.to_string()))
                 }),

@@ -55,6 +55,31 @@ Feature: The properties given to Component.createObject
     And the object "root/tag" does not exist
     And the log has a warning matching "Required property label was not initialized"
 
+  Scenario: An object without its required property is completed and told that it goes
+    When the method "make" of "root" is called with {"n": 3}
+    Then the property "log" of "root" is "completed;destroyed;"
+
+  Scenario: What a Loader makes without its required property is neither
+    Given the QML:
+      """qml
+      import QtQuick
+      Item {
+        id: page
+        objectName: "page"
+        property string log: ""
+        Component {
+          id: tag
+          Tag {
+            Component.onCompleted: page.log += "completed;"
+            Component.onDestruction: page.log += "destroyed;"
+          }
+        }
+        Loader { objectName: "loader"; sourceComponent: tag }
+      }
+      """
+    Then the property "item" of "page/loader" is null
+    And the property "log" of "page" is ""
+
   Scenario: A property the object does not have does not keep it from being made
     When the method "make" of "root" is called with {"label": "a", "nope": 1}
     Then the property "shown" of "root/tag" is "a!"

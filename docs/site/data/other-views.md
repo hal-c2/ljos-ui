@@ -78,6 +78,8 @@ You can customise sizing, selection, editing, and synchronisation with `columnWi
 
 Watch out for sizing defaults: if a cell delegate has no `implicitWidth` or `implicitHeight`, `TableView` treats that dimension as `50` pixels, and if the `TableView` itself has no room for a cell, no cells are laid out.
 
+A `TableView` or `TreeView` lays out a change to its model, or a row you expand, with the next frame. Until then `rows`, `contentHeight` and `itemAtCell` tell what is shown. Call `forceLayout()` first if a script needs the new ones at once.
+
 ## TreeView and TreeModel
 
 A `TreeView` displays hierarchical data, such as a `TreeModel` (`import Ljos.Models`) whose `rows` contain nested `rows`. At first, `TreeView` shows only its top-level rows. Every cell in the table has a delegate, and the first column acts as the tree node.
@@ -110,7 +112,7 @@ TreeView {
 }
 ```
 
-- Expanding a row reveals its child rows, collapsing hides them, and adding a child row under an already-expanded row displays it immediately. Expanding a row that has no children leaves it expanded with no child rows added.
+- Expanding a row reveals its child rows, collapsing hides them, and adding a child row under an already-expanded row displays it with the next frame (call `forceLayout()` to have it at once). Expanding a row that has no children leaves it expanded with no child rows added.
 - When backed by a lazy folder model, a folder that has not been read yet still shows its expand arrow; expanding it reads the folder once and fills in its children when ready.
 
 ## Flickable
