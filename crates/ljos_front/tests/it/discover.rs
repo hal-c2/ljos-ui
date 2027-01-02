@@ -110,8 +110,23 @@ fn a_qmldir_lists_its_types_with_or_without_a_module() {
 #[test]
 fn a_type_a_plain_line_lists_too_is_not_internal() {
     let text = "module Gauges\ninternal Dial Dial.qml\nDial 1.0 Dial.qml\ninternal Rim Rim.qml\n";
-    let module = qmldir(text).expect("it names a module");
-    assert_eq!(module.internal, BTreeSet::from(["Rim".to_string()]));
+    let gauges = qmldir(text).expect("it names a module");
+    assert_eq!(gauges.internal, BTreeSet::from(["Rim".to_string()]));
+
+    // Its file is the plain line's, whichever comes first.
+    for text in [
+        "module Parts\nBadge 1.0 Public.qml\ninternal Badge Hidden.qml\n",
+        "module Parts\ninternal Badge Hidden.qml\nBadge 1.0 Public.qml\n",
+    ] {
+        let found = qmldir(text).expect("it names a module");
+        assert_eq!(
+            found,
+            Module {
+                open: found.open,
+                ..module("Parts", &[("Badge", "Public.qml")])
+            }
+        );
+    }
 }
 
 #[test]

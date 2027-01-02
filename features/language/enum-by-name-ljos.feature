@@ -295,6 +295,9 @@ Feature: A member of a type is the same however it is named, in everything Ljós
       And the packed application runs
       Then the packed application's errors mention "debug: read 5"
 
+  # Qt gives the component here. Keeping every one a file can name for each
+  # `map[key]` of a script would undo what shaking a build does.
+  @qt-diverges
   Rule: A component read by a name worked out, off what is not known to be an object, is told of
     Qt gives the component here too. Keeping every component a file can name
     for each `map[key]` of a script would undo what shaking a build does, so
@@ -340,13 +343,35 @@ Feature: A member of a type is the same however it is named, in everything Ljós
         """
       When the method "look" of "root" is called
       Then the property "found" of "root" is ["undefined", "undefined"]
-      And the log has a warning matching ".<name>. is read by a name worked out as the program runs"
+      And the log has 1 warning matching ".<name>. is read by a name worked out as the program runs"
 
       Examples:
         | what                         | parts        | read                         | name  |
         | a var                        | "Pl", "ain"  | held[name(["Pl", "ain"])]    | Plain |
         | a parameter                  | "Pl", "ain"  | off(first)                   | Plain |
         | an import's name in a var    | "In", "ner"  | off(first.P)                 | Inner |
+
+    # Qt has no name for a file's own component in it either.
+    Scenario: A form's own name is not told of
+      Given the file "Own.ui.qml":
+        """qml
+        import QtQuick
+        Item {
+          objectName: "own"
+          property var held: first
+          property string found: ""
+          function look() { found = typeof held[["Ow", "n"].join("")] }
+          Item { id: first }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Own { }
+        """
+      When the method "look" of "own" is called
+      Then the property "found" of "own" is "undefined"
+      And the log has no warnings
 
     Scenario: A name written out somewhere in the file is read, and data is not told of
       Given the QML:

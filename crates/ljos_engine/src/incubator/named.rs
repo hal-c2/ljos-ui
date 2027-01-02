@@ -579,9 +579,8 @@ impl Engine {
                 dir => format!("{dir}/{name}"),
             };
             // Qt 6.12.1: a file's own name is not in its scope.
-            let is_there = key != file.key
-                && (self.has_component(&key) || self.has_component(&format!("{key}.ui")));
-            is_there.then_some(key)
+            let has = |key: &str| key != file.key && self.has_component(key);
+            (has(&key) || has(&format!("{key}.ui"))).then_some(key)
         });
         let Some(key) = found else { return };
         let named = self.extension::<NamedTypes>();

@@ -122,7 +122,7 @@ pub struct Listed {
 pub fn qmldir(text: &str) -> Option<Module> {
     let lines = read(text);
     let internal = lines.types.iter().filter(|line| line.internal);
-    let internal = internal
+    let internal: BTreeSet<String> = internal
         .map(|line| &line.ty.name)
         .filter(|name| {
             let mut open = lines.types.iter().filter(|line| !line.internal);
@@ -130,10 +130,14 @@ pub fn qmldir(text: &str) -> Option<Module> {
         })
         .cloned()
         .collect();
+    // An `internal` line of a name another line gives everybody is of no
+    // type: the other's file is the one.
+    let types = lines.types.into_iter();
+    let types = types.filter(|line| !line.internal || internal.contains(&line.ty.name));
     // A `qmldir` says nothing of what is kept with the module.
     Some(Module {
         uri: lines.uri?,
-        types: lines.types.into_iter().map(|line| line.ty).collect(),
+        types: types.map(|line| line.ty).collect(),
         internal,
         scripts: qmldir_scripts(text),
         resources: Vec::new(),

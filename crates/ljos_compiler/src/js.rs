@@ -701,6 +701,8 @@ fn analyze_as(
         chain_of: HashMap::new(),
         absorbed: Vec::new(),
         functions: Vec::new(),
+        receivers: 0,
+        value: value_function(program).filter(|_| form == Form::Expression),
         asked: Vec::new(),
         constructed: Vec::new(),
         instance_types: Vec::new(),
@@ -810,6 +812,21 @@ fn wrapper_scope(program: &Program<'_>, form: Form) -> Option<ScopeId> {
 /// Whether the wrapped expression is a function itself.
 fn is_function_value(program: &Program<'_>) -> bool {
     value_params(program).is_some()
+}
+
+/// Where the function starts that the wrapped expression is: none for an
+/// arrow, which has the `this` around it.
+fn value_function(program: &Program<'_>) -> Option<u32> {
+    let Some(Statement::FunctionDeclaration(function)) = program.body.first() else {
+        return None;
+    };
+    let Some(Statement::ReturnStatement(ret)) = function.body.as_ref()?.statements.first() else {
+        return None;
+    };
+    match ret.argument.as_ref()?.without_parentheses() {
+        Expression::FunctionExpression(it) => Some(it.span.start),
+        _ => None,
+    }
 }
 
 /// The parameters of the function the wrapped expression is.
@@ -1090,6 +1107,11 @@ struct Reader<'s, 'r> {
     absorbed: Vec<Span>,
     /// Where the functions start that the visit is in, innermost last.
     functions: Vec<u32>,
+    /// How many of them have a `this` of their own, which is the object the
+    /// script is of in the outermost alone ([`Reader::is_own_this`]).
+    receivers: usize,
+    /// Where the function starts that the script is the value of.
+    value: Option<u32>,
     /// Where the names start that a `typeof` is asked of.
     asked: Vec<u32>,
     /// Where the names start that a `new` makes one of.
@@ -1788,12 +1810,19 @@ impl Reader<'_, '_> {
         }
     }
 
+    /// Whether `this` is the object the script is of, and not what a method
+    /// of the script's own data (`{ pick(k) { return this[k] } }`) or a
+    /// function it declares is called on.
+    fn is_own_this(&self) -> bool {
+        self.receivers <= 1
+    }
+
     /// A script reads a member of `object` by a key it works out.
     fn keys(&mut self, object: &Expression<'_>) {
         let object = object.get_inner_expression();
         let member = match object {
             Expression::ThisExpression(_) => {
-                self.analysis.spelled.objects = true;
+                self.analysis.spelled.objects |= self.is_own_this();
                 return;
             }
             Expression::Identifier(id) => {
@@ -2194,7 +2223,12 @@ impl<'a> Visit<'a> for Reader<'_, '_> {
 
     fn visit_function(&mut self, it: &oxc_ast::ast::Function<'a>, flags: ScopeFlags) {
         self.functions.push(it.span.start);
+        // The function a property or a handler is given is called on the
+        // object, as the one around it is.
+        let has_receiver = self.value != Some(it.span.start);
+        self.receivers += usize::from(has_receiver);
         walk::walk_function(self, it, flags);
+        self.receivers -= usize::from(has_receiver);
         self.functions.pop();
     }
 

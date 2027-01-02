@@ -89,6 +89,19 @@ pub enum Listing<'p> {
     Unlisted,
 }
 
+/// What says a file is one object ([`Project::singleton_line`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SingletonLine<'p> {
+    /// A `singleton` line of a `qmldir`, or a build that makes the file a
+    /// type of a module, which is not read for it.
+    There,
+    /// The `qmldir` in the directory `dir` lists the file as the type
+    /// `name`, on a line without the word.
+    Plain { dir: &'p str, name: &'p str },
+    /// No line that other files have it by.
+    None,
+}
+
 /// The style behind `import QtQuick.Controls`, as Qt chooses one when the
 /// program starts (`QT_QUICK_CONTROLS_STYLE`, `qtquickcontrols2.conf`):
 /// a built-in style (`Material`) or a module of the project's own that is
@@ -931,18 +944,28 @@ impl Project {
         listed.flat_map(|types| types.values().map(|ty| directory(&ty.file)))
     }
 
-    /// Whether something says the file `file` is one object: a `singleton`
-    /// line of a `qmldir`, or a build that makes it a type of a module,
-    /// which is not read for it.
-    pub fn is_listed_singleton(&self, file: &str) -> bool {
-        let mut lines = (self.directory_types.values())
-            .flat_map(BTreeMap::values)
-            .filter(|ty| ty.file == file)
-            .peekable();
-        if lines.peek().is_none() {
-            return !self.modules_of(file).is_empty();
+    /// What says the file `file` is one object, or is to say it.
+    pub fn singleton_line(&self, file: &str) -> SingletonLine<'_> {
+        let mut listed = None;
+        let mut is_internal = false;
+        let mut dirs: Vec<_> = self.directory_types.iter().collect();
+        dirs.sort_by_key(|(dir, _)| *dir);
+        for (dir, types) in dirs {
+            for (name, ty) in types.iter().filter(|(_, ty)| ty.file == file) {
+                if ty.singleton {
+                    return SingletonLine::There;
+                }
+                is_internal |= ty.internal;
+                if !ty.internal && listed.is_none() {
+                    listed = Some(SingletonLine::Plain { dir, name });
+                }
+            }
         }
-        lines.any(|ty| ty.singleton)
+        match listed {
+            Some(line) => line,
+            None if is_internal || self.modules_of(file).is_empty() => SingletonLine::None,
+            None => SingletonLine::There,
+        }
     }
 
     /// The file of the script the project's module `uri` gives what is

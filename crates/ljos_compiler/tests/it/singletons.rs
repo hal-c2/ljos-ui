@@ -79,9 +79,19 @@ fn a_singleton_no_qmldir_lists_is_told_what_line_it_needs() {
     // Once, of the file it is about.
     assert!(unlisted(&project, "Main").is_empty());
 
-    // A line without the word is not enough in Qt either.
+    // A line without the word is not enough in Qt either, and another
+    // line would leave its type as it is.
     project.add_qmldir("", "Theme 1.0 Theme.qml\n");
-    assert_eq!(unlisted(&project, "Theme").len(), 1);
+    let told = unlisted(&project, "Theme");
+    let add = "start the line of Theme in qmldir with the word `singleton`";
+    assert!(told[0].2.ends_with(add), "{told:?}");
+    project.add_qmldir("", "");
+    project.add_qmldir("looks", "Look 1.0 ../Theme.qml\n");
+    let told = unlisted(&project, "Theme");
+    let add = "start the line of Look in looks/qmldir with the word `singleton`";
+    assert!(told[0].2.ends_with(add), "{told:?}");
+    assert!(told[0].2.contains("in Qt Look has no object"), "{told:?}");
+    project.add_qmldir("looks", "");
     project.add_qmldir("", "module Kit\nTheme 1.0 Theme.qml\n");
     assert_eq!(unlisted(&project, "Theme").len(), 1);
     project.add_qmldir("", "singleton Look 1.0 Theme.qml\n");

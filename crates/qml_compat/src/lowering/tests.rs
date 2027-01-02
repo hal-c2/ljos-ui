@@ -538,6 +538,8 @@ fn a_file_that_imports_a_directory_is_lowered_again_when_it_is_described() {
         "import QtQuick\nimport \"file:///home/me/app/site\"\nItem { }\n".to_string(),
     );
     lowering.put("app/Plain", "import QtQuick\nItem { }\n".to_string());
+    // It has the types of its own directory's qmldir with no import.
+    lowering.put("site/Own", "import QtQuick\nItem { }\n".to_string());
     lowering.settle(&project);
 
     assert!(lowering.changed(Changed::Dir("site")));
@@ -547,7 +549,7 @@ fn a_file_that_imports_a_directory_is_lowered_again_when_it_is_described() {
             .iter()
             .map(String::as_str)
             .collect::<Vec<_>>(),
-        ["app/Main", "app/Url"]
+        ["app/Main", "app/Url", "site/Own"]
     );
 }
 

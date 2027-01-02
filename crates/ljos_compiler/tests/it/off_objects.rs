@@ -95,6 +95,8 @@ fn all_of_the_project_s_are_written_down_where_an_object_is_read_by_a_key() {
         "property var a: kept[key]",
         "property var a: Reflect.get(held, key)",
         "function a() { return this[key] }",
+        "function a() { return [key].map(k => this[k]) }",
+        "property var a: function () { return this[key] }",
         "function a() { const { [key]: found } = held; return found }",
         "function a() { return held[key][key] }",
         "onKeptChanged: console.log(held[key])",
@@ -144,6 +146,10 @@ fn none_is_written_down_where_what_a_key_reads_is_not_known_to_be_an_object() {
         "function a() { const held = map; return held[key] }",
         "function a() { held[key] = 1 }",
         "function a() { held[key]() }",
+        // `this` is the script's own data, or nothing.
+        "function a() { const data = { pick(k) { return this[k] } }; return data.pick(key) }",
+        "property var a: ({ pick(k) { return this[k] } })",
+        "onMapChanged: { const data = { pick: function (k) { return this[k] } }; data.pick(key) }",
         "property var a: held[0]",
         "signal asked(var held); onAsked: held => console.log(held[key])",
     ] {

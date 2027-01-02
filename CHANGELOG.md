@@ -258,7 +258,8 @@ The rest is in `git log`.
   cut down to what the program uses read the lines too.
 - `ljos check` warns (`unlisted-singleton`) of a `.qml` file with `pragma
   Singleton` that no `qmldir` has a `singleton` line for: it is an object in
-  Ljós, and has none in Qt. The warning says the line to add.
+  Ljós, and has none in Qt. The warning says the line to add, or the one
+  that lacks the word.
 - In a `.qml` file, and in the scripts it imports, a type, a listed script or
   an import of the project's that has the name of a JavaScript global
   (`Map.qml`) comes before the global, as in Qt. So `new Map()` beside a

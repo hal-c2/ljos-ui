@@ -2265,10 +2265,16 @@ impl qml_compat::Locals for Locals<'_> {
             qml_compat::Imported::Dir(path) => {
                 let dir = front.import_dir(self.key, path);
                 match front.listing(self.key, &dir, name) {
-                    project::Listing::File(file) => file.to_owned(),
+                    project::Listing::File(file) => {
+                        if let Some(root) = self.around.root_of(&*self.held, file) {
+                            return Some(root);
+                        }
+                    }
                     project::Listing::Hidden => return None,
-                    project::Listing::Unlisted => join(&dir, name),
+                    project::Listing::Unlisted => {}
                 }
+                // A line whose file is not there is no more than a name.
+                join(&dir, name)
             }
         };
         self.around.root_of(&*self.held, &file)

@@ -13,7 +13,7 @@ use ljos_front::{
     AnyOracle, AnyType, Special, TypeOracle,
     names::{self, Names, Resolution, Target},
     paths::{End, Lack},
-    project::Source,
+    project::{SingletonLine, Source, join},
     scope::{Tree, alias_target, handled, is_group},
     types::{Found, Kind, Lookup, Member, Origin, Types, component_name},
 };
@@ -382,16 +382,35 @@ fn unlisted_singleton(
     document: &LjosDocument<'_>,
     at: impl Fn(Span) -> SourceSpan,
 ) -> Option<Diagnostic> {
-    if project.dialect(key) != Dialect::Qml || project.front.is_listed_singleton(key) {
+    let line = project.front.singleton_line(key);
+    if project.dialect(key) != Dialect::Qml || line == SingletonLine::There {
         return None;
     }
     let pragma = (document.pragmas.iter()).find(|pragma| pragma.name == "Singleton")?;
     let file = key.rsplit('/').next().unwrap_or(key);
-    let name = component_name(key);
+    let (name, add) = match line {
+        // Another line would name another type, and leave this one as it is.
+        SingletonLine::Plain { dir, name } => (
+            name,
+            format!(
+                "start the line of {name} in {} with the word `singleton`",
+                join(dir, "qmldir")
+            ),
+        ),
+        SingletonLine::There | SingletonLine::None => {
+            let name = component_name(key);
+            (
+                name,
+                format!(
+                    "add the line `singleton {name} 1.0 {file}.qml` to the qmldir beside it, \
+                     unless the program registers it"
+                ),
+            )
+        }
+    };
     let message = format!(
         "no qmldir says {file}.qml is a singleton, so in Qt {name} has no object and what is \
-         read off it is undefined: add the line `singleton {name} 1.0 {file}.qml` to the qmldir \
-         beside it, unless the program registers it"
+         read off it is undefined: {add}"
     );
     Some(Diagnostic::warning(
         Code::UnlistedSingleton,
