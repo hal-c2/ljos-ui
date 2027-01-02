@@ -410,12 +410,8 @@ impl Engine {
     /// was told already and passed this one over, as it had yet to complete
     /// ([`Engine::hear_destruction`]), it is told here.
     pub(crate) fn tell_destruction_going(&self, obj: ObjectId) {
-        let late = {
-            let store = self.inner.store.borrow();
-            let h = store.objects.get(obj).filter(|_| store.is_late(obj));
-            h.map(|h| h.context)
-        };
-        let passed_over = late.is_some_and(|file| self.context_let_go(file));
+        let file = self.context_of(obj);
+        let passed_over = file.is_some_and(|file| self.context_let_go(file));
         self.tell_destruction_of(obj, false, passed_over, Settle::IfHeard);
     }
 

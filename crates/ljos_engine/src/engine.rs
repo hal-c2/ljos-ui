@@ -128,7 +128,7 @@ impl Store {
 
     /// Whether `obj` was put in its owner after that was told it is going,
     /// and has yet to be told itself.
-    pub(crate) fn is_late(&self, obj: ObjectId) -> bool {
+    fn is_late(&self, obj: ObjectId) -> bool {
         let told = |h: &ObjectHeader| h.flags.contains(ObjectFlags::DESTRUCTION_TOLD);
         self.objects
             .get(obj)

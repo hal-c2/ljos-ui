@@ -164,12 +164,14 @@ impl Making {
         job: Option<CreationHandle>,
     ) -> Self {
         hush(e, &cr, true);
+        let sliced = job.is_some();
         Self {
             created: job.is_none() && matches!(how, Initial::Created(_)),
             unset: None,
             job,
             goings: e.goings(),
-            ended: false,
+            // What placed it may have called it off already.
+            ended: e.creation_let_go(root, sliced),
             cr,
             root,
             stage: Stage::Settle {
@@ -216,7 +218,7 @@ impl Making {
     fn let_go(&mut self, e: &Engine) -> bool {
         let goings = e.goings();
         if core::mem::replace(&mut self.goings, goings) != goings {
-            self.ended = e.creation_let_go(self.root, self.job.is_some());
+            self.ended |= e.creation_let_go(self.root, self.job.is_some());
         }
         self.ended |= self.job.as_ref().is_some_and(CreationHandle::is_cancelled);
         self.ended
