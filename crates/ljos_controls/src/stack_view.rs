@@ -918,9 +918,9 @@ fn load(e: &Engine, me: ObjectId, index: usize) -> Result<Option<ObjectId>, Engi
     // the page would read hidden, and every item in it would be covered
     // and uncovered again on its way in. A page made under another, for a
     // look or as its own code put one over it, is hidden like the others
-    // there.
+    // there, unless it is the one on top as well.
     // Qt 6.11: such a page shows, over or under the one on top.
-    let on_top = index + 1 == st.entries.borrow().len();
+    let on_top = index + 1 == depth_of(e, me) || item_of_top(e, me) == Some(item);
     show(e, item, on_top);
     // In the view's scope, not the page's: the page's own effects wait
     // while it is frozen, and this one is what thaws it.
