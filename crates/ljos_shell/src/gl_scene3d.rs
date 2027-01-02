@@ -399,16 +399,15 @@ mod tests {
         device.device.textures()
     }
 
-    /// One frame of the painter showing `views` (key, size), as
-    /// `GlPainter::paint` runs it: the shapes noted, then the views drawn.
-    /// The pictures kept after it, by their GL names.
-    fn frame(
+    /// The views (key, size) of one frame drawn as `GlPainter::paint` has
+    /// them drawn: the shapes noted, then the views. Waits for nothing.
+    fn draw(
         h: &Headless,
         device: &mut Device3d,
         views: &mut Views,
         scene: &Arc<Scene>,
         shown: &[(u64, [u32; 2])],
-    ) -> Vec<glow::Texture> {
+    ) {
         let callback = |key, size_px: [u32; 2]| PaintCallback {
             rect: Rect::from_min_size(pos2(0.0, 0.0), vec2(size_px[0] as f32, size_px[1] as f32)),
             callback: Arc::new(View3dPaint {
@@ -434,12 +433,22 @@ mod tests {
             .collect();
         views.shown(&shapes);
         // SAFETY: the context is current on this thread for the test.
-        unsafe {
-            views.draw(device, &h.glow, [320, 240], &primitives);
-            // The frame is on the screen before the next is drawn, as
-            // the painter's swap and the display's interval make it.
-            h.glow.finish();
-        }
+        unsafe { views.draw(device, &h.glow, [320, 240], &primitives) };
+    }
+
+    /// One frame of the painter ([`draw`]), on the screen before the next is
+    /// drawn, as the painter's swap and the display's interval make it. The
+    /// pictures kept after it, by their GL names.
+    fn frame(
+        h: &Headless,
+        device: &mut Device3d,
+        views: &mut Views,
+        scene: &Arc<Scene>,
+        shown: &[(u64, [u32; 2])],
+    ) -> Vec<glow::Texture> {
+        draw(h, device, views, scene, shown);
+        // SAFETY: the context is current on this thread for the test.
+        unsafe { h.glow.finish() };
         let mut pictures = Vec::new();
         views.pictures_into(&mut pictures);
         pictures.into_iter().map(|(_, t)| t).collect()
@@ -527,7 +536,7 @@ mod tests {
     /// for no fence at each submit.
     fn submissions_are_done_when_made(h: &Headless, device: &mut Device3d) {
         let mut views = Views::default();
-        frame(h, device, &mut views, &cube(), &[(6, [2048, 2048])]);
+        draw(h, device, &mut views, &cube(), &[(6, [2048, 2048])]);
         assert!(device.device.release(), "on {}: not done yet", h.name);
         assert!(frame(h, device, &mut views, &cube(), &[]).is_empty());
         let _ = views.clear();

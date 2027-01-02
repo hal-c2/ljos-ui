@@ -30,6 +30,9 @@ The rest is in `git log`.
   `ljos_egui` and `ljos_dylib` have no `quick3d` feature any more, and `ljos`,
   `ljos_dylib` and `ljos_render` no `gltf`: that one is `ljos_quick3d`'s, on by
   default. `ljos::item::ljos_3d` is gone: depend on the crate `ljos_3d`.
+  `ljos_quick3d` no longer turns on `ljos`'s `quick3d`: an application on
+  Linux that leaves out `ljos`'s default features turns it (or `wgpu`) on
+  itself, or its windows are drawn on the processor where GL does not start.
 - `cargo install --git` of `ljos_cli`, and the first `ljos bundle` on a
   machine, no longer fetch the qtdoc corpus, which only the tests read. In a
   checkout, `mise run setup` fetches it as before; by hand it is
