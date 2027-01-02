@@ -528,3 +528,91 @@ Feature: What is still made in a tree that was let go
         | way      |
         | create   |
         | incubate |
+
+  # No file here has an onDestruction, so the first handler there is at all is connected by what is
+  # still being made.
+  @qt-parity
+  Rule: So is an object that is first listened to while it is being made
+
+    Background:
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"
+          property string log: ""
+          function say(what) { log += (log ? " " : "") + what }
+          function off() { l.active = false }
+          component Sub: Item {}
+          Component { id: page; Item { id: inside; function owner() { return inside } } }
+          Component { id: first; Item {
+              Component.onCompleted: { b.Component.destruction.connect(() => root.say("-b")); root.say("+a"); root.off() }
+              Item { id: b; Component.onCompleted: root.say("+b") } } }
+          Component { id: lacking; Item {
+              required property int lacks
+              property int n: { Component.destruction.connect(() => root.say("-a")); return 1 }
+              width: n; Component.onCompleted: root.say("+a") } }
+          Component { id: inner; Item {
+              Component.onCompleted: { s.Component.destruction.connect(() => root.say("-b")); root.say("+a"); root.off() }
+              Sub { id: s; Component.onCompleted: root.say("+b") } } }
+          Loader { id: l }
+          function load(name) { l.sourceComponent = { first, lacking }[name] }
+          function loadLater(name) { l.asynchronous = true; load(name) }
+          function create(name) { l.sourceComponent = page; ({ first, inner })[name].createObject(l.item.owner()) }
+        }
+        """
+
+    Scenario Outline: <what> hears "<log>"
+      When the method "<way>" of "root" is called with "<name>"
+      And 200 milliseconds pass
+      Then the property "log" of "root" is "<log>"
+
+      Examples:
+        | what                                         | way       | name    | log      |
+        | A Loader's item that turns it off            | load      | first   | +a       |
+        | One made in slices that turns its Loader off | loadLater | first   | +a       |
+        | One that lacks a required property           | load      | lacking |          |
+        | One made for a tree it lets go of            | create    | first   | +a +b -b |
+        | One of those with a component of its own     | create    | inner   | +a +b -b |
+
+  @qt-parity
+  Rule: An object written inside another is told like one of a component of its own
+
+    Scenario Outline: Each object written in <what> that lets go of its tree is told once
+      Given the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root; objectName: "root"; property string log: ""; property string seen: ""
+          function say(what) { log += (log ? " " : "") + what }
+          function off() { l.active = false }
+          Component { id: page; Item { id: inside; function owner() { return inside } } }
+          Component { id: tree; Item {
+              Component.onCompleted: { root.say("+a"); root.off() } Component.onDestruction: root.say("-a")
+              Item { Component.onCompleted: root.say("+b"); Component.onDestruction: root.say("-b")
+                Item { Component.onCompleted: root.say("+c"); Component.onDestruction: root.say("-c") } } } }
+          Component { id: rows; Item { Repeater { model: 2; delegate: Item { id: row
+              required property int index
+              Component.onCompleted: { root.say("+a" + index); if (index === 1) root.off() }
+              Component.onDestruction: root.say("-a" + index)
+              Item { Component.onCompleted: root.say("+b" + row.index); Component.onDestruction: root.say("-b" + row.index) } } } } }
+          Loader { id: l }
+          function create() { l.sourceComponent = page; tree.createObject(l.item.owner()) }
+          function repeat() { l.sourceComponent = rows }
+          function count() {
+            const said = log.split(" ")
+            const times = (name) => said.filter((s, i) => s === "-" + name && i > said.indexOf("+" + name)).length
+            seen = said.filter((s) => s[0] === "+").map((s) => s.slice(1)).sort().map((name) => name + ":" + times(name)).join(" ")
+              + " of " + said.filter((s) => s[0] === "-").length
+          }
+        }
+        """
+      When the method "<way>" of "root" is called
+      And 200 milliseconds pass
+      And the method "count" of "root" is called
+      Then the property "seen" of "root" is "<seen>"
+
+      Examples:
+        | what                        | way    | seen                     |
+        | an object createObject made | create | a:1 b:1 c:1 of 3         |
+        | a row of a Repeater         | repeat | a0:1 a1:1 b0:1 b1:1 of 4 |
