@@ -212,10 +212,11 @@ fn about_package<'a>(activities: &'a str, package: &str, most: usize) -> Vec<&'a
 /// The last `most` lines that tell why `package` went: its own errors
 /// (`errors`, its user's main and crash logs: a panic, a Java exception
 /// the runtime ended it on, a native abort and the signal it ended on)
-/// and the system's word on its processes that died (`deaths`,
-/// ActivityManager's).
+/// and the system's word on its processes that died or that it stopped,
+/// with who asked for it (`deaths`, ActivityManager's).
 fn endings<'a>(errors: &'a str, deaths: &'a str, package: &str, most: usize) -> Vec<&'a str> {
     let process = format!("Process {package} ");
+    let stopped = format!(":{package}/");
     let told: Vec<&str> = errors
         .lines()
         .filter(|l| {
@@ -223,11 +224,10 @@ fn endings<'a>(errors: &'a str, deaths: &'a str, package: &str, most: usize) -> 
                 || l.contains(" E AndroidRuntime")
                 || ABORTED.iter().any(|said| l.contains(said))
         })
-        .chain(
-            deaths
-                .lines()
-                .filter(|l| l.contains(&process) && l.contains("has died")),
-        )
+        .chain(deaths.lines().filter(|l| {
+            l.contains(&process) && l.contains("has died")
+                || l.contains(" Killing ") && l.contains(&stopped)
+        }))
         .map(str::trim)
         .collect();
     told[told.len().saturating_sub(most)..].to_vec()
@@ -1849,7 +1849,7 @@ impl AndroidBackend {
             // this scenario's to remove, or another program's. A new
             // process listens at another port.
             if anew && port_taken_here(&String::from_utf8_lossy(&out.stderr)) {
-                phone.start(true)?;
+                self.start_anew()?;
             }
             if Instant::now() > deadline {
                 return Err(BackendError::Failed(format!(
@@ -1880,25 +1880,41 @@ impl AndroidBackend {
 
     /// The application, started anew, with the scenario's files.
     fn start(&mut self) -> Result<()> {
+        self.start_anew()?;
+        self.reach(true)
+    }
+
+    /// Ends the application's process and starts another, which connects
+    /// for the saves with a token of its own. Every start anew goes
+    /// through here: the process before may have connected already.
+    fn start_anew(&mut self) -> Result<()> {
         if self.follows_saves {
             let mut phone = self.phone()?.clone();
             self.open_saves(&mut phone)?;
             self.phone = Some(phone);
         }
         self.phone()?.start(true)?;
-        self.reach(true)
+        Ok(())
     }
 
     /// Listens for the application's connection for the developer's
     /// saves and has adb lead a port of the phone's there, once a
-    /// scenario; the application is started with where to connect.
+    /// scenario; the application is started with where to connect and the
+    /// token to show, a new one for each process. A connection waits at
+    /// the listener after its process has ended, and only the token tells
+    /// it from the running one's: saves sent to it end in a broken pipe
+    /// (#2315).
     fn open_saves(&mut self, phone: &mut Phone) -> Result<()> {
+        let token =
+            ljos_mcp_core::Token::generate().map_err(|e| BackendError::Failed(e.to_string()))?;
         let saves = match self.saves.take() {
-            Some(saves) => saves,
+            Some(saves) => Saves {
+                token,
+                application: None,
+                ..saves
+            },
             None => {
                 let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-                let token = ljos_mcp_core::Token::generate()
-                    .map_err(|e| BackendError::Failed(e.to_string()))?;
                 let here = listener.local_addr()?.port();
                 let printed = phone.output(
                     phone.adb().args(ljos_dev::sources::reverse_args(here)),
@@ -1920,11 +1936,7 @@ impl AndroidBackend {
             }
         };
         phone.sources = Some(format!("{} {}", saves.port, saves.token.as_str()));
-        // The application started anew connects anew.
-        self.saves = Some(Saves {
-            application: None,
-            ..saves
-        });
+        self.saves = Some(saves);
         Ok(())
     }
 
@@ -1942,8 +1954,9 @@ impl AndroidBackend {
         }
     }
 
-    /// The application's connection for the saves, once it connected and
-    /// showed the token.
+    /// The running application's connection for the saves, once it
+    /// connected and showed the token it was started with. One that does
+    /// not, or that ends first, is another's or an ended process's.
     fn application_for_saves(&mut self) -> Result<&mut std::net::TcpStream> {
         let saves = self.saves.as_mut().ok_or_else(|| {
             BackendError::Failed("this scenario's application does not follow saves".into())
@@ -1957,7 +1970,9 @@ impl AndroidBackend {
                         connection.set_nonblocking(false)?;
                         connection.set_read_timeout(Some(SAVES))?;
                         let mut shown = std::io::BufReader::new(connection.try_clone()?);
-                        if ljos_dev::sources::shown(&mut shown, |t| saves.token.matches(t))? {
+                        if ljos_dev::sources::shown(&mut shown, |t| saves.token.matches(t))
+                            .unwrap_or(false)
+                        {
                             break connection;
                         }
                     }
@@ -1981,10 +1996,40 @@ impl AndroidBackend {
             .ok_or_else(|| BackendError::Failed("no connection for the saves".into()))
     }
 
+    /// Sends what was saved to the application.
+    fn send_saves(&mut self, saving: &[ljos_dev::sources::Frame]) -> Result<()> {
+        let application = self.application_for_saves()?;
+        for frame in saving {
+            ljos_dev::sources::write(application, frame)?;
+        }
+        Ok(())
+    }
+
+    /// `e`, which the saves ended with, and how the application is: the
+    /// connection's error says neither whose it was nor whether its
+    /// process went (#2315's `Broken pipe`).
+    fn saves_failed(&mut self, e: &BackendError) -> BackendError {
+        let process = self
+            .running
+            .as_mut()
+            .map_or_else(|| "is not reached".to_owned(), |r| r.app.state());
+        let since = self.started_at.clone();
+        let ended = self
+            .phone()
+            .and_then(|p| p.telling().endings_since(since.as_deref()));
+        gone_with(
+            &BackendError::Failed(format!(
+                "what was saved was not sent to the application: {e}; its process {process}"
+            )),
+            &told_endings(ended),
+        )
+    }
+
     /// The generation of what the application runs: it moves with each
     /// reload it applied.
     fn generation(&mut self) -> Result<u64> {
-        let status = self.running()?.ask("app_status", json!({}))?;
+        let status = self.running()?.ask("app_status", json!({}));
+        let status = status.map_err(|e| self.why_gone(e))?;
         status["reload_generation"].as_u64().ok_or_else(|| {
             BackendError::Failed(format!("app_status said no reload generation: {status}"))
         })
@@ -2456,10 +2501,8 @@ impl Reload for AndroidBackend {
             return Ok(());
         };
         let saving = std::mem::take(&mut self.saving);
-        let application = self.application_for_saves()?;
-        for frame in &saving {
-            ljos_dev::sources::write(application, frame)?;
-        }
+        self.send_saves(&saving)
+            .map_err(|e| self.saves_failed(&e))?;
         let until = Instant::now() + SAVES;
         let mut moved: Option<(u64, Instant)> = None;
         loop {
@@ -4713,6 +4756,13 @@ mod tests {
                 "12-15 12:31:40.327   663  1408 I ActivityManager: Process dev.ljos.app (pid 8296) has died: prcp CRE",
             ]
         );
+        // One the system was asked to stop, as #2315's runner asked.
+        let killed = "01-02 10:57:24.728   658  1901 I ActivityManager: Killing 13839:dev.ljos.app/u0a216 (adj 0): stop dev.ljos.app due to from pid 13901";
+        let other = "01-02 10:57:24.728   658  1901 I ActivityManager: Killing 77:dev.ljos.app.other/u0a217 (adj 900): empty";
+        assert_eq!(
+            endings("", &format!("{other}\n{killed}\n"), "dev.ljos.app", 20),
+            [killed]
+        );
         assert_eq!(endings(errors, deaths, "dev.ljos.app", 1).len(), 1);
         assert_eq!(endings(errors, deaths, "dev.ljos", 20).len(), 2);
         assert!(endings("", deaths, "dev.ljos.app", 20).len() == 1);
@@ -5034,6 +5084,86 @@ esac"#,
                 "-s emulator-5554 reverse --remove tcp:43011".to_owned(),
             ]
         );
+    }
+
+    /// A phone that takes the reverse and starts the application, and
+    /// writes what it was asked to `log`.
+    #[cfg(unix)]
+    fn starting(log: &std::path::Path) -> AndroidBackend {
+        let script = format!(
+            r#"echo "$*" >> '{}'
+case "$*" in *" reverse tcp:0 "*) echo 43011 ;; esac"#,
+            log.display()
+        );
+        let mut backend = AndroidBackend::default();
+        backend.phone = Some(stand_in(&script, ANSWERS_IN));
+        backend.follows_saves = true;
+        backend
+    }
+
+    /// An application's connection for the saves, which showed the token
+    /// `backend`'s phone last started it with.
+    #[cfg(unix)]
+    fn connected(backend: &AndroidBackend) -> std::net::TcpStream {
+        use std::io::Write as _;
+        let started = backend.phone.as_ref().unwrap().sources.clone().unwrap();
+        let (_, token) = ljos_dev::sources::parse_env(&started).unwrap();
+        let here = backend.saves.as_ref().unwrap().listener.local_addr();
+        let mut connection = std::net::TcpStream::connect(here.unwrap()).unwrap();
+        writeln!(connection, "{token}").unwrap();
+        connection
+    }
+
+    /// #2315: the inspector's port was taken here, so the application was
+    /// started once more; the process before had connected already, and
+    /// the saves went to its connection.
+    #[cfg(unix)]
+    #[test]
+    fn the_saves_go_to_the_process_started_last_not_to_the_one_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("log");
+        let mut backend = starting(&log);
+        backend.start_anew().unwrap();
+        drop(connected(&backend));
+        backend.start_anew().unwrap();
+        let running = connected(&backend);
+        let frame = ljos_dev::sources::Frame::Put {
+            path: "Badge.qml".into(),
+            bytes: b"Item {}".to_vec(),
+        };
+        backend.send_saves(std::slice::from_ref(&frame)).unwrap();
+        running
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let sent = ljos_dev::sources::read(&mut std::io::BufReader::new(running)).unwrap();
+        assert_eq!(sent, Some(frame));
+        // Each process was told its own token, over the one reverse.
+        let asked = std::fs::read_to_string(&log).unwrap();
+        let started: Vec<_> = asked.lines().filter(|l| l.contains("am start")).collect();
+        assert_eq!(started.len(), 2, "{asked}");
+        assert_ne!(started[0], started[1]);
+        assert_eq!(asked.matches(" reverse ").count(), 1, "{asked}");
+    }
+
+    /// The step said only `io: Broken pipe` (#2315).
+    #[cfg(unix)]
+    #[test]
+    fn saves_that_were_not_sent_say_how_the_application_ended() {
+        let killed = "I ActivityManager: Killing 13839:dev.ljos.scenarios/u0a216 (adj 0): stop";
+        let script = format!(
+            r#"case "$*" in
+  *"id -u"*) echo 10216 ;;
+  *ActivityManager:I*) echo '{killed}' ;;
+esac"#
+        );
+        let mut backend = AndroidBackend::default();
+        backend.phone = Some(stand_in(&script, ANSWERS_IN));
+        backend.started_at = Some("1798887443.313".into());
+        let pipe = BackendError::from(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+        let said = backend.saves_failed(&pipe).to_string();
+        assert!(said.contains("not sent to the application: "), "{said}");
+        assert!(said.contains(&pipe.to_string()), "{said}");
+        assert!(said.ends_with(killed), "{said}");
     }
 
     #[test]
