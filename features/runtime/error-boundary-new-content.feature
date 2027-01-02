@@ -20,7 +20,7 @@ Feature: An ErrorBoundary given new content by the content it is making
         function at(where) { if (on === where) { on = ""; boundary.content = next } }
         Component { id: next; Item { objectName: "next"
           Component.onCompleted: root.say("+n"); Component.onDestruction: root.say("-n") } }
-        ErrorBoundary { id: boundary; objectName: "boundary"
+        ErrorBoundary { id: boundary; objectName: "boundary"; onChildrenChanged: root.at("placement")
           Item { objectName: "old"
             property int n: { root.at("binding"); return 1 }
             Component.onCompleted: { root.say("+a"); root.at("root") }
@@ -36,7 +36,8 @@ Feature: An ErrorBoundary given new content by the content it is making
     And the property "failed" of "boundary" is false
 
     Examples:
-      | where   | log            |
-      | binding | +n             |
-      | root    | +a +n -a       |
-      | child   | +a +c +n -c -a |
+      | where     | log            |
+      | placement | +n             |
+      | binding   | +n             |
+      | root      | +a +n -a       |
+      | child     | +a +c +n -c -a |

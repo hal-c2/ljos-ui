@@ -112,7 +112,7 @@ TreeView {
 }
 ```
 
-- Expanding a row reveals its child rows, collapsing hides them, and adding a child row under an already-expanded row displays it immediately. Expanding a row that has no children leaves it expanded with no child rows added.
+- Expanding a row reveals its child rows, collapsing hides them, and adding a child row under an already-expanded row displays it with the next frame (call `forceLayout()` to have it at once). Expanding a row that has no children leaves it expanded with no child rows added.
 - When backed by a lazy folder model, a folder that has not been read yet still shows its expand arrow; expanding it reads the folder once and fills in its children when ready.
 
 ## Flickable

@@ -309,10 +309,10 @@ Feature: When a TableView says that it was laid out
     And the method "end" of "root" is called
     Then the property "out" of "root" is "false 10 2"
 
-  # The rows of a model change are laid out with the frame, so a script
+  # The rows of a model change are laid out later, so a script
   # reads the count the view had until then, or calls forceLayout().
   @qt-parity
-  Scenario: rows is the old count until the frame, and the signal comes once
+  Scenario: rows is the old count until the next layout, and the signal comes once
     Given the QML:
       """qml
       import QtQuick

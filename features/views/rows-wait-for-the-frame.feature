@@ -6,9 +6,9 @@
 # Verified on Qt 6.11.2 (qml6, offscreen).
 
 @qt-parity
-Feature: A view makes the rows of a model change when it lays out the frame
+Feature: A view makes the rows of a model change when it next lays out
   A model may change many times in one handler. A view lays out once for
-  all of them, at the frame: a row that came and went in between is never
+  all of them, later: a row that came and went in between is never
   made, and a view that is to be destroyed makes none at all.
 
   Rule: A view that was told to go makes nothing more
@@ -88,6 +88,9 @@ Feature: A view makes the rows of a model change when it lays out the frame
           function removeCurrent() { made = 0; feed.remove(1); now = told() }
           function insertFirst() { made = 0; feed.insert(0, { n: 9 }); now = told() }
           function removeTwo() { made = 0; feed.remove(0, 2); now = told() }
+          function appendAndGo(mode) { append(); v.positionViewAtIndex(4, mode); now = (v.itemAtIndex(4) !== null) + " " + made }
+          function beginning() { appendAndGo(PathView.Beginning) } function center() { appendAndGo(PathView.Center) }
+          function end() { appendAndGo(PathView.End) } function contain() { appendAndGo(PathView.Contain) }
         }
         """
 
@@ -110,7 +113,7 @@ Feature: A view makes the rows of a model change when it lays out the frame
         | 2    | 3  | 1     | 1       |
 
     @api-QtQuick.PathView.count @api-QtQuick.PathView.currentItem
-    Scenario Outline: After <what> the view says "<now>", and "<then>" at the frame
+    Scenario Outline: After <what> the view says "<now>", and "<then>" once it is laid out
       When 100 milliseconds pass
       And the method "<way>" of "root" is called
       Then the property "now" of "root" is "<now>"
@@ -126,7 +129,21 @@ Feature: A view makes the rows of a model change when it lays out the frame
         | the current row and the one above go | removeTwo     | 2 0 none 0 | 2 0 2 0    |
         | the model is cleared                 | clear         | 0 0 none 0 | 0 0 none 0 |
 
-  Rule: A TableView keeps the rows it shows until the frame
+    # Contain asks for nothing where the row is in sight already, so nothing is laid out for it.
+    @api-QtQuick.PathView.positionViewAtIndex
+    Scenario Outline: A new row that is gone to with <mode> is <when>
+      When 100 milliseconds pass
+      And the method "<way>" of "root" is called
+      Then the property "now" of "root" is "<now>"
+
+      Examples:
+        | mode      | way       | when                 | now     |
+        | Beginning | beginning | made at once         | true 1  |
+        | Center    | center    | made at once         | true 1  |
+        | End       | end       | made at once         | true 1  |
+        | Contain   | contain   | made with the others | false 0 |
+
+  Rule: A TableView keeps the rows it shows until it is laid out
 
     Background:
       Given the QML:
@@ -155,7 +172,7 @@ Feature: A view makes the rows of a model change when it lays out the frame
         """
 
     @api-QtQuick.TableView.rows @api-QtQuick.TableView.forceLayout
-    Scenario Outline: After <what> it says "<now>", and "<then>" at the frame
+    Scenario Outline: After <what> it says "<now>", and "<then>" once it is laid out
       When 100 milliseconds pass
       And the method "<way>" of "root" is called
       Then the property "now" of "root" is "<now>"
@@ -174,7 +191,7 @@ Feature: A view makes the rows of a model change when it lays out the frame
         | the model is cleared                       | clear  | 2 60 none        | 0 0 none   |
         | a row is appended and it lost its delegate | bare   | 2 0 none         | 3 0 none   |
 
-  Rule: A TreeView shows the rows of an expanded one at the frame
+  Rule: A TreeView shows the rows of an expanded one once it is laid out
 
     Background:
       Given the QML:
@@ -198,7 +215,7 @@ Feature: A view makes the rows of a model change when it lays out the frame
         """
 
     @api-QtQuick.TreeView.expand @api-QtQuick.TreeView.collapse
-    Scenario Outline: <what> gives "<now>", and "<then>" at the frame
+    Scenario Outline: <what> gives "<now>", and "<then>" once it is laid out
       When 100 milliseconds pass
       And the method "<way>" of "root" is called
       Then the property "now" of "root" is "<now>"

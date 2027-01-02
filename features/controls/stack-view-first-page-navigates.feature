@@ -94,3 +94,22 @@ Feature: A StackView whose page navigates while it is being made
       | call                                            |
       | get(0, StackView.ForceLoad)                     |
       | find((p) => p.tag === "a", StackView.ForceLoad) |
+
+  @qt-parity @api-QtQuick.Controls.StackView.get
+  Scenario: An item that is there twice stays shown when the covered place loads it
+    Given the QML:
+      """qml
+      import QtQuick
+      import QtQuick.Controls.Basic
+      Item {
+        id: root; objectName: "root"; width: 300; height: 200; property string seen: ""
+        Item { id: page }
+        StackView { id: stack; anchors.fill: parent }
+        function load() {
+          stack.push([page, page], StackView.Immediate)
+          seen = (stack.get(0, StackView.ForceLoad) === page) + " " + page.visible + " " + (stack.currentItem === page)
+        }
+      }
+      """
+    When the method "load" of "root" is called
+    Then the property "seen" of "root" is "true true true"
