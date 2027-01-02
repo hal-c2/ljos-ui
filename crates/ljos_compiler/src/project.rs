@@ -991,10 +991,10 @@ impl Project {
     /// root) says: the scripts it lists, and the types of the module it
     /// names. Add the files it names first.
     pub fn add_qmldir(&mut self, dir: &str, text: &str) {
-        self.add_listed_scripts(dir, text);
+        let listed = self.add_listed(dir, text);
         // A directory import needs no `module` line: a qmldir without one
-        // still names the directory's types, which are no longer its files.
-        let described = self.module_dirs.insert(dir.to_string())
+        // still names the directory's types, beside those of its files.
+        let described = (self.module_dirs.insert(dir.to_string()) || listed)
             && self.compat_changed(qml_compat::Changed::Dir(dir));
         let module = discover::qmldir(text).is_some_and(|module| self.add_module(dir, &module));
         if described || module {
@@ -1002,11 +1002,14 @@ impl Project {
         }
     }
 
-    /// Says which scripts the `qmldir` in `dir` lists, whose text is `text`.
-    fn add_listed_scripts(&mut self, dir: &str, text: &str) {
+    /// Says which scripts and types the `qmldir` in `dir` lists, whose text
+    /// is `text`; whether its types differ from what was said before.
+    fn add_listed(&mut self, dir: &str, text: &str) -> bool {
         let scripts = keyed(dir, discover::qmldir_scripts(text));
         self.front.set_directory_scripts(dir, scripts);
         self.callable.get_mut().clear();
+        self.front
+            .set_directory_types(dir, discover::qmldir_types(text))
     }
 
     /// What to add to the report of a name nothing here has, in a project
@@ -1040,7 +1043,13 @@ impl Project {
         for ty in &module.types {
             let file = join(dir, &ty.path);
             let file = file_names::stem(&file);
-            if self.front.has(file) {
+            if !self.front.has(file) {
+                continue;
+            }
+            if module.internal.contains(&ty.name) {
+                self.callable.get_mut().clear();
+                self.front.add_internal_type(&module.uri, &ty.name, file);
+            } else {
                 self.add_type(&module.uri, &ty.name, file);
             }
         }
@@ -1193,7 +1202,7 @@ impl Project {
             let cmake = texts.get(&at("CMakeLists.txt")).map(String::as_str);
             if let Some(text) = qmldir {
                 project.module_dirs.insert((*dir).to_owned());
-                project.add_listed_scripts(dir, text);
+                project.add_listed(dir, text);
             }
             for module in described_by(Path::new(dir), qmldir, cmake).0 {
                 found.push(((*dir).to_owned(), PathBuf::from(dir), module));
@@ -1388,7 +1397,7 @@ impl Project {
             }
             let qmldir = read_beside(dir, names, "qmldir");
             if let Some(text) = &qmldir {
-                self.add_listed_scripts(&dir_key, text);
+                self.add_listed(&dir_key, text);
             }
             for module in described(dir, names, qmldir.as_deref()).0 {
                 found.push((dir_key.clone(), dir.clone(), module));
@@ -1475,7 +1484,7 @@ impl Project {
                 }
                 let qmldir = read_beside(dir, names, "qmldir");
                 if let Some(text) = &qmldir {
-                    project.add_listed_scripts(&dir_key, text);
+                    project.add_listed(&dir_key, text);
                 }
                 let (described, kept) = described(dir, names, qmldir.as_deref());
                 resources.extend(
@@ -1552,6 +1561,8 @@ impl Project {
                 if dir.starts_with("..") || dir.starts_with('/') || !tree.read.insert(dir.clone()) {
                     continue;
                 }
+                // Its `qmldir` may list a file of another directory.
+                dirs.extend(self.front.listed_directories(&dir).map(str::to_owned));
                 let new = self.read_dir(&tree.root, &tree.mounts, &dir);
                 follow.extend(new.iter().cloned());
                 read.extend(new);
@@ -2087,17 +2098,23 @@ impl<'p> Around<'p> {
         root_at(&path)
     }
 
-    /// The root object of the file `name` beside the file `key`, held, else
-    /// from its text if it is in, else from the disk: the pass lowers one
-    /// file of a directory before it has the others.
+    /// The root object of the type `name` beside the file `key`, which is
+    /// the file the `qmldir` there lists by the name or the file of the
+    /// name: held, else from its text if it is in, else from the disk, as
+    /// the pass lowers one file of a directory before it has the others.
     fn root_beside(
         &self,
         held: &dyn qml_compat::Held,
         key: &str,
         name: &str,
     ) -> Option<qml_compat::Root> {
-        let dir = key.rsplit_once('/').map(|(dir, _)| dir);
-        let sibling = dir.map_or_else(|| name.to_string(), |dir| format!("{dir}/{name}"));
+        let dir = project::directory(key);
+        if let project::Listing::File(file) = self.front.listing(key, dir, name)
+            && let Some(root) = self.root_of(held, file)
+        {
+            return Some(root);
+        }
+        let sibling = join(dir, name);
         if let Some(root) = held.root(&sibling) {
             return root;
         }
@@ -2118,6 +2135,16 @@ impl<'p> Around<'p> {
     fn type_file(&self, key: &str, dir: &str, name: &str) -> Option<String> {
         self.component_file(key, dir, name)
             .or_else(|| self.component_file(key, dir, &format!("{name}.ui")))
+    }
+
+    /// The path, with its extension, from the directory `dir` to the file
+    /// `file` its `qmldir` lists for a type, as [`type_file`](Self::type_file)
+    /// finds the file for the file `key`.
+    fn listed_file(&self, key: &str, dir: &str, file: &str) -> Option<String> {
+        let (of, name) = file.rsplit_once('/').unwrap_or(("", file));
+        let file = join(of, &self.component_file(key, of, name)?);
+        let path = project::relative(&join(dir, "qmldir"), &file);
+        Some(path.strip_prefix("./").unwrap_or(&path).to_owned())
     }
 
     /// [`type_file`](Self::type_file) of the file whose name without its
@@ -2214,7 +2241,7 @@ impl qml_compat::Locals for Locals<'_> {
             front
                 .modules_of(self.key)
                 .iter()
-                .find_map(|uri| front.module_type(uri, name))
+                .find_map(|uri| front.imported_type(self.key, uri, name))
                 .and_then(|file| self.around.root_of(held, file))
         })
     }
@@ -2232,8 +2259,23 @@ impl qml_compat::Locals for Locals<'_> {
     fn imported(&self, from: qml_compat::Imported<'_>, name: &str) -> Option<qml_compat::Root> {
         let front = self.around.front;
         let file = match from {
-            qml_compat::Imported::Module(uri) => front.module_type(uri, name)?.to_owned(),
-            qml_compat::Imported::Dir(path) => join(&front.import_dir(self.key, path), name),
+            qml_compat::Imported::Module(uri) => {
+                front.imported_type(self.key, uri, name)?.to_owned()
+            }
+            qml_compat::Imported::Dir(path) => {
+                let dir = front.import_dir(self.key, path);
+                match front.listing(self.key, &dir, name) {
+                    project::Listing::File(file) => {
+                        if let Some(root) = self.around.root_of(&*self.held, file) {
+                            return Some(root);
+                        }
+                    }
+                    project::Listing::Hidden => return None,
+                    project::Listing::Unlisted => {}
+                }
+                // A line whose file is not there is no more than a name.
+                join(&dir, name)
+            }
         };
         self.around.root_of(&*self.held, &file)
     }
@@ -2250,7 +2292,7 @@ impl qml_compat::Locals for Locals<'_> {
             if front.module_lists(uri, name) {
                 return Some(ProjectName::Script);
             }
-            let file = front.module_type(uri, name)?;
+            let file = front.imported_type(self.key, uri, name)?;
             (!front.stands_in(file)).then(|| ProjectName::Module(uri.to_owned()))
         };
         let dir = match from {
@@ -2261,7 +2303,14 @@ impl qml_compat::Locals for Locals<'_> {
         if front.directory_lists(&dir, name) {
             return Some(ProjectName::Script);
         }
-        if let Some(file) = self.around.type_file(self.key, &dir, name) {
+        let listing = front.listing(self.key, &dir, name);
+        if let project::Listing::File(file) = listing
+            && let Some(path) = self.around.listed_file(self.key, &dir, file)
+        {
+            return Some(ProjectName::File(path));
+        }
+        let is_hidden = matches!(listing, project::Listing::Hidden);
+        if !is_hidden && let Some(file) = self.around.type_file(self.key, &dir, name) {
             return Some(ProjectName::File(file));
         }
         if from.is_some() {
@@ -2307,7 +2356,8 @@ impl qml_compat::Locals for Locals<'_> {
                 (front.has_module(uri) && !native).then(|| {
                     // A script the module lists is what an expression reads
                     // by the name, before any type.
-                    front.module_type(uri, name).is_some() || front.module_lists(uri, name)
+                    front.imported_type(self.key, uri, name).is_some()
+                        || front.module_lists(uri, name)
                 })
             }
             qml_compat::Imported::Dir(path) => {

@@ -177,8 +177,10 @@ impl Registry {
 
     /// Registers every type of `def` under its module and version. A type
     /// registered again (a later version re-exporting it) keeps its first
-    /// version. None of them is described before it is looked up.
+    /// version. None of them is described before it is looked up. A module
+    /// with no types of its own is there too: it may only bring another's.
     pub fn register_module(&mut self, def: ModuleDef) {
+        self.module(def.uri, def.version);
         for ty in def.types {
             let name = Atom::intern(ty.name);
             self.register_slot(def.uri, def.version, name, Slot::Native(ty.meta));
@@ -210,8 +212,8 @@ impl Registry {
         );
     }
 
-    fn register_slot(&mut self, uri: &str, version: Version, name: Atom, meta: Slot) {
-        let owner = self.owner;
+    /// The module `uri`, there from now on at `version` if it was not.
+    fn module(&mut self, uri: &str, version: Version) -> &mut Module {
         let uri = Atom::intern(uri);
         let module = self.modules.entry(uri.clone()).or_insert_with(|| {
             self.order.push(uri);
@@ -221,6 +223,12 @@ impl Registry {
             module.versions.push(version);
             module.versions.sort();
         }
+        module
+    }
+
+    fn register_slot(&mut self, uri: &str, version: Version, name: Atom, meta: Slot) {
+        let owner = self.owner;
+        let module = self.module(uri, version);
         match module.types.get_mut(&name) {
             // Hot reload replaces a QML type's description in place. A part
             // that registers the type again (a style's file over the
@@ -911,6 +919,19 @@ mod tests {
             Some((Some("QtQuick".to_owned()), "Item".to_owned()))
         );
         assert!(dump.signals_of("M", "Nothing").is_none());
+    }
+
+    #[test]
+    fn a_module_without_types_is_there() {
+        let mut registry = Registry::default();
+        registry.register_module(ModuleDef {
+            uri: "Bringer",
+            version: Version::new(1, 0),
+            types: Vec::new(),
+        });
+        assert!(registry.has_module("Bringer"));
+        assert!(!registry.has_module("Nothing"));
+        assert!(registry.registered().is_empty());
     }
 
     #[test]

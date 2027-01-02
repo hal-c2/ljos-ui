@@ -469,9 +469,8 @@ fn a_module_s_qml_singleton_over_a_window_s_object_is_each_window_s() {
         h.engine
             .register_file_type("BridgeModule", Version::new(1, 0), "Lib/Bridge")
             .expect("the library has the file");
-        // A module is there once it has a type of its own.
         h.engine
-            .register_type("Bringer", Version::new(1, 0), Shadow::static_meta().into());
+            .register_module(ljos_engine::module!("Bringer" 1.0 => []));
         h.engine.register_import("Bringer", "BridgeModule");
         each_window_reads_its_own(
             &h,

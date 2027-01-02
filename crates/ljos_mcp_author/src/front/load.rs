@@ -17,7 +17,7 @@ use ljos_design::{limits, theme};
 use ljos_front::{
     QtTypeOracle, TypeOracle,
     discover::{self, Module, Type},
-    listed::{Script, keyed},
+    listed::keyed,
     project::{Project, Source, Summary, join},
 };
 
@@ -278,12 +278,21 @@ impl<'r> Loader<'r> {
         for (dir, module) in described(self.scan()) {
             self.module(&dir, &module);
         }
-        for (dir, scripts) in listed_scripts(self.scan()) {
-            if let Some(dir) = self.key(&dir) {
-                let scripts = keyed(&dir, scripts);
-                self.project.set_directory_scripts(&dir, scripts);
-            }
+        for (dir, text) in qmldirs(self.scan()) {
+            self.listed(&dir, &text);
         }
+    }
+
+    /// Makes known what the `qmldir` in `dir`, whose text is `text`, lists,
+    /// whether or not it names a module.
+    fn listed(&mut self, dir: &Path, text: &str) {
+        let Some(dir) = self.key(dir) else {
+            return;
+        };
+        let scripts = keyed(&dir, discover::qmldir_scripts(text));
+        self.project.set_directory_scripts(&dir, scripts);
+        self.project
+            .set_directory_types(&dir, discover::qmldir_types(text));
     }
 
     /// Makes known, by name alone, the types files import that no file of
@@ -303,7 +312,10 @@ impl<'r> Loader<'r> {
 
     fn name_module(&mut self, module: &Module) {
         for ty in &module.types {
-            self.project.add_named_type(&module.uri, &ty.name);
+            // One only the module's files have is no name of an import's.
+            if !module.internal.contains(&ty.name) {
+                self.project.add_named_type(&module.uri, &ty.name);
+            }
         }
         self.know(module);
     }
@@ -409,7 +421,12 @@ impl<'r> Loader<'r> {
                 continue;
             };
             self.add_file(&path);
-            if self.project.has(&key) {
+            if !self.project.has(&key) {
+                continue;
+            }
+            if module.internal.contains(&ty.name) {
+                self.project.add_internal_type(&module.uri, &ty.name, &key);
+            } else {
                 self.project.add_type(&module.uri, &ty.name, &key);
             }
         }
@@ -503,15 +520,14 @@ fn described(scan: &Scan) -> Vec<(PathBuf, Module)> {
     found
 }
 
-/// The scripts each `qmldir` of a tree lists, whether or not it names a
-/// module, by the directory it is in.
-fn listed_scripts(scan: &Scan) -> Vec<(PathBuf, Vec<Script>)> {
+/// The text of each `qmldir` of a tree, by the directory it is in.
+fn qmldirs(scan: &Scan) -> Vec<(PathBuf, String)> {
     scan.dirs
         .iter()
         .filter(|(_, names)| names.iter().any(|n| n == "qmldir"))
         .filter_map(|(dir, _)| {
             let text = std::fs::read_to_string(dir.join("qmldir")).ok()?;
-            Some((dir.clone(), discover::qmldir_scripts(&text)))
+            Some((dir.clone(), text))
         })
         .collect()
 }

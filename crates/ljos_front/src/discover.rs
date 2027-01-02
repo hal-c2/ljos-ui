@@ -5,7 +5,7 @@
 //! `CMakeLists.txt` that has the build write one. Both are read here for
 //! that and nothing else.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::{
     listed::{Script, Version},
@@ -17,6 +17,10 @@ use crate::{
 pub struct Module {
     pub uri: String,
     pub types: Vec<Type>,
+    /// The names of `types` that only `internal` lines of its `qmldir`
+    /// give: the module's own files have them, and what imports it does
+    /// not.
+    pub internal: BTreeSet<String>,
     /// The scripts its `qmldir` lists ([`qmldir_scripts`]), or the build
     /// has it list: a line for each version of one.
     pub scripts: Vec<Script>,
@@ -90,6 +94,16 @@ pub struct Type {
     pub path: String,
 }
 
+/// A type a `qmldir` lists, and what the line says of it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub ty: Type,
+    /// `internal`: only the files the `qmldir` is of have the name.
+    pub internal: bool,
+    /// `singleton`: the file is one object.
+    pub singleton: bool,
+}
+
 /// What a `qmldir` describes: None when it names no module, and its
 /// directory is only ever imported by its path.
 ///
@@ -106,15 +120,62 @@ pub struct Type {
 /// here it also declares its type, once even when a plain line says so
 /// too, which is what a qmldir shared with Qt writes (Qt sees only that).
 pub fn qmldir(text: &str) -> Option<Module> {
+    let lines = read(text);
+    let internal = lines.types.iter().filter(|line| line.internal);
+    let internal: BTreeSet<String> = internal
+        .map(|line| &line.ty.name)
+        .filter(|name| {
+            let mut open = lines.types.iter().filter(|line| !line.internal);
+            !open.any(|line| line.ty.name == **name)
+        })
+        .cloned()
+        .collect();
+    // An `internal` line of a name another line gives everybody is of no
+    // type: the other's file is the one.
+    let types = lines.types.into_iter();
+    let types = types.filter(|line| !line.internal || internal.contains(&line.ty.name));
+    // A `qmldir` says nothing of what is kept with the module.
+    Some(Module {
+        uri: lines.uri?,
+        types: types.map(|line| line.ty).collect(),
+        internal,
+        scripts: qmldir_scripts(text),
+        resources: Vec::new(),
+        prefix: PREFIX.to_string(),
+        native: Vec::new(),
+        open: lines.open,
+    })
+}
+
+/// The types a `qmldir` lists, whether or not it names a module: a
+/// directory imported by its path has them by these names, beside the names
+/// of its files.
+pub fn qmldir_types(text: &str) -> Vec<Listed> {
+    read(text).types
+}
+
+/// What the lines of a `qmldir` say, but for its scripts.
+struct Lines {
+    uri: Option<String>,
+    types: Vec<Listed>,
+    /// [`Module::open`].
+    open: bool,
+}
+
+fn read(text: &str) -> Lines {
     let mut uri = None;
-    let mut types: Vec<Type> = Vec::new();
+    let mut types: Vec<Listed> = Vec::new();
     let mut blocks: Vec<usize> = Vec::new();
     let mut open = false;
     for line in text.lines() {
         if let Some(block) = block_type(line) {
-            if !types.contains(&block) {
+            if !types.iter().any(|listed| listed.ty == block) {
                 blocks.push(types.len());
-                types.push(block);
+                types.push(Listed {
+                    ty: block,
+                    internal: false,
+                    singleton: false,
+                });
             }
             continue;
         }
@@ -124,9 +185,13 @@ pub fn qmldir(text: &str) -> Option<Module> {
             uri = Some((*name).to_string());
             continue;
         }
-        if matches!(words.first(), Some(&("singleton" | "internal"))) {
-            words.remove(0);
-        }
+        let says = match words.first() {
+            Some(&word @ ("singleton" | "internal")) => {
+                words.remove(0);
+                word
+            }
+            _ => "",
+        };
         // `optional plugin gauges`, `default import Gauges.Basic auto`.
         let what = match words.as_slice() {
             ["optional" | "default", what, ..] | [what, ..] => *what,
@@ -141,24 +206,20 @@ pub fn qmldir(text: &str) -> Option<Module> {
             name: (*name).to_string(),
             path: (*path).to_string(),
         };
-        if matches!(words.len(), 2 | 3)
-            && is_type_name(name)
-            && is_component_file(path)
-            && !blocks.iter().any(|&i| types[i] == ty)
-        {
-            types.push(ty);
+        if matches!(words.len(), 2 | 3) && is_type_name(name) && is_component_file(path) {
+            let line = Listed {
+                ty,
+                internal: says == "internal",
+                singleton: says == "singleton",
+            };
+            // The line of a block's type is the one Qt reads.
+            match blocks.iter().find(|&&i| types[i].ty == line.ty) {
+                Some(&block) => types[block] = line,
+                None => types.push(line),
+            }
         }
     }
-    // A `qmldir` says nothing of what is kept with the module.
-    Some(Module {
-        uri: uri?,
-        types,
-        scripts: qmldir_scripts(text),
-        resources: Vec::new(),
-        prefix: PREFIX.to_string(),
-        native: Vec::new(),
-        open,
-    })
+    Lines { uri, types, open }
 }
 
 /// The scripts a `qmldir` lists, each by the name it gives it, whether or
@@ -459,6 +520,7 @@ fn module(arguments: &[String], said: &HashMap<String, Said>) -> Option<Module> 
     Some(Module {
         uri: uri?,
         types,
+        internal: BTreeSet::new(),
         scripts: scripts
             .into_iter()
             .flat_map(|(name, versions, path)| script_lines(&name, &versions, version, &path))

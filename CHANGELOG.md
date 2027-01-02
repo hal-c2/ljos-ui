@@ -249,6 +249,17 @@ The rest is in `git log`.
 - In an application its users change, a user's version of a script a `qmldir`
   lists counts for the files that read the script now, the user's own among
   them. One that does not parse leaves those as built, and no other file.
+- A type the `qmldir` of a directory lists (`Badge 1.0 parts/Tag.qml`) is known
+  by that name to the files that import the directory by its path, and to those
+  beside the `qmldir`, with or without a `module` line, as in Qt. It comes
+  before a file of the name. An `internal` type is one for the files of its
+  module or directory alone: a program that named one of a module it imports
+  is now told `unknown-type`, as Qt refuses it. `ljos migrate` and a build
+  cut down to what the program uses read the lines too.
+- `ljos check` warns (`unlisted-singleton`) of a `.qml` file with `pragma
+  Singleton` that no `qmldir` has a `singleton` line for: it is an object in
+  Ljós, and has none in Qt. The warning says the line to add, or the one
+  that lacks the word.
 - In a `.qml` file, and in the scripts it imports, a type, a listed script or
   an import of the project's that has the name of a JavaScript global
   (`Map.qml`) comes before the global, as in Qt. So `new Map()` beside a
@@ -518,6 +529,18 @@ The rest is in `git log`.
   in a build with Qt's type table and warned of in one without, naming the
   type that attaches it (`Layout.fillWidth`). A type written in QML still
   attaches what the type it is made from does.
+- `item[name]` gives a component or a singleton of the project's by a name
+  put together as the program runs, as on Qt, also where no text of the file
+  spells it: one of the file's directory, of a directory or a module it
+  imports, behind an import's name, or an inline one. `item` has to be an
+  object as far as the file says (an `id`, `this`, `parent`, a property of an
+  object type), and a build cut down to what the program uses keeps what such
+  a file can name. Read off a `var` or a parameter the name is still
+  undefined, and a warning now says so where the program has the component.
+- A module registered with an empty list of types
+  (`Engine::register_module`) is there to be imported. It registered nothing
+  before, so a module that only brings another's types
+  (`Engine::register_import`) was not found.
 - A file, a state or an animation that gives a colour its `hsvHue`,
   `hsvSaturation`, `hsvValue`, `hslHue`, `hslSaturation` or `hslLightness`
   keeps the other two, as a script does and as on Qt. One out of range

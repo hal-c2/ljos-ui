@@ -403,7 +403,8 @@ pub trait Locals {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProjectName {
     /// A type: the file of this name (`Map.qml`), in the directory asked
-    /// about.
+    /// about, or at this path from there (`parts/Tag.qml`) where the
+    /// directory's `qmldir` says so.
     File(String),
     /// A type of the project's module of this URI.
     Module(String),

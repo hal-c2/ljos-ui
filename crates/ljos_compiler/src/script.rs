@@ -275,7 +275,11 @@ fn in_context(text: &str, scoped: bool, importer: Option<&dyn Importer>) -> InCo
         reads,
         yields,
         spelled: match importer {
-            Some(_) if scoped => analysis.spelled,
+            // `this` is no object of the document's in a script file.
+            Some(_) if scoped => Spelled {
+                objects: false,
+                ..analysis.spelled
+            },
             _ => Spelled::default(),
         },
     }

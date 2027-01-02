@@ -3,7 +3,7 @@
 
 use crate::oracle;
 
-use ljos_compiler::{Project, compile_file, tier1::Outcome, tier1::analyze};
+use ljos_compiler::{Code, Project, Severity, compile_file, tier1::Outcome, tier1::analyze};
 use ljos_ir::{Arg, BindingKind, CompiledFile, NamedTypeKind, Op, Tier1};
 use oracle::Runtime;
 
@@ -49,6 +49,77 @@ fn invokes(program: &Tier1) -> usize {
         .iter()
         .filter(|op| matches!(op, Op::Invoke { .. }))
         .count()
+}
+
+/// What compiling `key` says of a singleton no qmldir lists, each with the
+/// line and the column it is told at.
+fn unlisted(project: &Project, key: &str) -> Vec<(u32, u32, String)> {
+    let compiled = compile_file(project, key).expect("compiles");
+    let found = compiled.diagnostics.into_iter();
+    found
+        .filter(|d| d.code == Code::UnlistedSingleton)
+        .inspect(|d| assert_eq!(d.severity, Severity::Warning))
+        .map(|d| (d.span.line, d.span.column, d.message))
+        .collect()
+}
+
+/// Qt 6.11.2 and 6.12.1: without the line, `Theme.base` is undefined.
+#[test]
+fn a_singleton_no_qmldir_lists_is_told_what_line_it_needs() {
+    let reads = "import QtQuick\nItem { property int a: Theme.base }\n";
+    let mut project = project(reads);
+    let told = unlisted(&project, "Theme");
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!((told[0].0, told[0].1), (1, 1));
+    assert!(
+        told[0].2.contains("`singleton Theme 1.0 Theme.qml`"),
+        "{}",
+        told[0].2
+    );
+    // Once, of the file it is about.
+    assert!(unlisted(&project, "Main").is_empty());
+
+    // A line without the word is not enough in Qt either, and another
+    // line would leave its type as it is.
+    project.add_qmldir("", "Theme 1.0 Theme.qml\n");
+    let told = unlisted(&project, "Theme");
+    let add = "start the line of Theme in qmldir with the word `singleton`";
+    assert!(told[0].2.ends_with(add), "{told:?}");
+    project.add_qmldir("", "");
+    project.add_qmldir("looks", "Look 1.0 ../Theme.qml\n");
+    let told = unlisted(&project, "Theme");
+    let add = "start the line of Look in looks/qmldir with the word `singleton`";
+    assert!(told[0].2.ends_with(add), "{told:?}");
+    assert!(told[0].2.contains("in Qt Look has no object"), "{told:?}");
+    project.add_qmldir("looks", "");
+    project.add_qmldir("", "module Kit\nTheme 1.0 Theme.qml\n");
+    assert_eq!(unlisted(&project, "Theme").len(), 1);
+    project.add_qmldir("", "singleton Look 1.0 Theme.qml\n");
+    assert!(unlisted(&project, "Theme").is_empty());
+}
+
+#[test]
+fn a_singleton_a_build_lists_or_of_ljos_is_not_told_of_a_qmldir() {
+    let mut project = Project::new(Runtime::new());
+    // The build writes the line for a type of the module it makes.
+    project.add("Kit/Theme", THEME);
+    project.add_type("Kit", "Theme", "Kit/Theme");
+    assert!(unlisted(&project, "Kit/Theme").is_empty());
+    // In a `.ljos` file the pragma is all there is to say.
+    project
+        .add_file(
+            "Look.ljos",
+            "pragma Singleton\nimport Ljos.Ui\nGauge { property int base: 4 }\n",
+        )
+        .expect("a component's file");
+    assert!(unlisted(&project, "Look").is_empty());
+    // A form is named without the `.ui`.
+    project.add("Form.ui", THEME);
+    let told = unlisted(&project, "Form.ui");
+    assert!(
+        told[0].2.contains("`singleton Form 1.0 Form.ui.qml`"),
+        "{told:?}"
+    );
 }
 
 #[test]

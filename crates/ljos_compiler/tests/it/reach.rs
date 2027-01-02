@@ -101,6 +101,30 @@ fn an_inline_component_nothing_names_is_not_reached() {
 }
 
 #[test]
+fn a_type_a_qmldir_lists_reaches_the_file_the_line_gives() {
+    let part = "import QtQuick\n\nItem {\n}\n";
+    let (analysis, _) = analyse(&[
+        (
+            "Main.qml",
+            "import QtQuick\nimport \"parts\"\n\nItem {\n    Badge {\n    }\n    Far {\n    }\n}\n",
+        ),
+        (
+            "parts/qmldir",
+            "Badge 1.0 Tag.qml\nFar 1.0 ../other/Thing.qml\n",
+        ),
+        ("parts/Tag.qml", part),
+        ("parts/Badge.qml", part),
+        ("other/Thing.qml", part),
+    ]);
+    let reach = &analysis.reach;
+    assert_eq!(
+        reach.files,
+        set(&["Main.qml", "other/Thing.qml", "parts/Tag.qml"])
+    );
+    assert_eq!(reach.unreached, set(&["parts/Badge.qml"]));
+}
+
+#[test]
 fn a_directory_import_reaches_the_files_used_of_it() {
     let (analysis, _) = analyse(&[
         (
@@ -425,10 +449,15 @@ fn a_component_read_off_an_object_is_reached() {
     for read in [
         "parent.Panel",
         "parent[\"Panel\"]",
-        "[\"Panel\"].map(k => parent[k])",
+        "[\"Panel\"].map(k => ({})[k])",
     ] {
         assert_eq!(files(read), set(&["Main.qml", "Panel.qml"]), "{read}");
     }
+    // A key read off an object may be any name in scope, so all are kept.
+    assert_eq!(
+        files("[\"Panel\"].map(k => parent[k])"),
+        set(&["Main.qml", "Other.qml", "Panel.qml"])
+    );
     // A text is a text where nothing reads by a key.
     assert_eq!(files("\"Panel\""), set(&["Main.qml"]));
 }

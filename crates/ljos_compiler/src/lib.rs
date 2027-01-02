@@ -220,6 +220,9 @@ pub enum Code {
     /// An object of a type Qt's table names in a module the runtime
     /// implements, which the runtime's own description does not list.
     UnlistedType,
+    /// A warning: a `.qml` file says `pragma Singleton`, and no `singleton`
+    /// line of a `qmldir` lists it, without which Qt does not make it one.
+    UnlistedSingleton,
     /// The checker of Ljós's API (docs/DIALECT.md): a value written to a
     /// property of another type.
     TsAssignType,
@@ -399,6 +402,7 @@ impl Code {
             Code::ScriptUnavailable => "script-unavailable",
             Code::ReloadIdentity => "reload-identity",
             Code::UnlistedType => "unlisted-type",
+            Code::UnlistedSingleton => "unlisted-singleton",
             Code::TsAssignType => "ts-assign-type",
             Code::TsNoNull => "ts-no-null",
             Code::TsLooseEquality => "ts-loose-equality",

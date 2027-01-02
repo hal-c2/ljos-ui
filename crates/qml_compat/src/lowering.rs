@@ -80,8 +80,9 @@ pub enum Changed<'a> {
     Style,
     /// What the project's module `uri` has: the files that import it.
     Module(&'a str),
-    /// Whether the directory `dir` (a key) is a module's, which says its
-    /// types instead of its files: the files that import it by path.
+    /// What the `qmldir` of the directory `dir` (a key) says its types are,
+    /// or that it is a module's: the files in it and those that import it by
+    /// path.
     Dir(&'a str),
     /// The script at `path`: the file whose rows module goes there.
     Script(&'a str),
@@ -118,6 +119,10 @@ pub struct Lowering {
     /// of its own when another file read it first.
     roots: RefCell<BTreeMap<String, Option<Root>>>,
     alone: BTreeMap<String, Alone>,
+    /// Per file, the files it was lowered by, there or not: each that was
+    /// asked for its text or its root. The name a file has one by need not
+    /// be the file's (`Face 1.0 Dial.qml` in a `qmldir`).
+    read: BTreeMap<String, BTreeSet<String>>,
     lowered: BTreeMap<String, Outcome>,
     /// Per lowered file, the scripts the pass wrote beside it: the row
     /// types of its constant `ListModel`s (docs/DIALECT.md §4.8).
@@ -147,8 +152,8 @@ impl Lowering {
     }
 
     /// Holds the file `key` as `text`. It is lowered on the next
-    /// [`settle`](Self::settle), with each file beside it that names it,
-    /// as the root the pass read for them is now another or none.
+    /// [`settle`](Self::settle), with each file that names it or was lowered
+    /// by it, as the root the pass read for them is now another or none.
     pub fn put(&mut self, key: &str, text: String) {
         self.hold(key, text, true, false);
     }
@@ -216,15 +221,17 @@ impl Lowering {
         self.files.remove(key);
         self.roots.get_mut().remove(key);
         self.stale.remove(key);
+        self.read.remove(key);
         self.alone.remove(key)?;
         self.lowered.remove(key);
         self.stale.extend(self.naming(key));
         Some(self.generated.remove(key).unwrap_or_default())
     }
 
-    /// The files beside `key` that name it, by its type or by a name
-    /// lowering brings in, and the files that import its directory by
-    /// path and bring its name in: it is a type of the directory to them.
+    /// The files that were lowered by `key`, the files beside it that name
+    /// it, by its type or by a name lowering brings in, and the files that
+    /// import its directory by path and bring its name in: it is a type of
+    /// the directory to them.
     fn naming(&self, key: &str) -> Vec<String> {
         let (dir, name) = key.rsplit_once('/').unwrap_or(("", key));
         self.alone
@@ -236,9 +243,11 @@ impl Lowering {
                     (alone.references.dirs.iter())
                         .any(|path| group::may_import(other_dir, path, dir))
                 };
+                let reads = || self.read.get(*other).is_some_and(|read| read.contains(key));
                 other.as_str() != key
-                    && ((other_dir == dir
-                        && (brings || alone.references.types.iter().any(|t| t == name)))
+                    && (reads()
+                        || (other_dir == dir
+                            && (brings || alone.references.types.iter().any(|t| t == name)))
                         || (brings && imports()))
             })
             .map(|(other, _)| other.clone())
@@ -260,7 +269,10 @@ impl Lowering {
             Changed::Dir(dir) => (self.alone.iter())
                 .filter(|(key, alone)| {
                     let at = key.rsplit_once('/').map_or("", |(d, _)| d);
-                    (alone.references.dirs.iter()).any(|path| group::may_import(at, path, dir))
+                    // The files in it have its types with no import.
+                    at == dir
+                        || (alone.references.dirs.iter())
+                            .any(|path| group::may_import(at, path, dir))
                 })
                 .map(|(key, _)| key.clone())
                 .collect(),
@@ -300,17 +312,24 @@ impl Lowering {
             .into_iter()
             .filter(|key| self.files.contains_key(key))
             .collect();
-        let fresh: Vec<(String, Alone)> = stale
+        let fresh: Vec<(String, Alone, BTreeSet<String>)> = stale
             .into_iter()
             .map(|key| {
-                let alone = self.alone_of(&key, project);
-                (key, alone)
+                let held = Recorded {
+                    lowering: self,
+                    read: RefCell::default(),
+                };
+                let alone = self.alone_of(&key, project, &held);
+                (key, alone, held.read.into_inner())
             })
             .collect();
-        self.alone.extend(fresh);
+        for (key, alone, read) in fresh {
+            self.read.insert(key.clone(), read);
+            self.alone.insert(key, alone);
+        }
     }
 
-    fn alone_of(&self, key: &str, project: &dyn Project) -> Alone {
+    fn alone_of(&self, key: &str, project: &dyn Project, held: &dyn Held) -> Alone {
         let file = &self.files[key];
         let allocator = Allocator::default();
         let scripts = ljos_syntax::Scripts::of(file.ljos);
@@ -329,7 +348,7 @@ impl Lowering {
         let mut outcome = if file.ljos {
             Outcome::Unchanged
         } else {
-            let locals = project.locals(key, self);
+            let locals = project.locals(key, held);
             let mut outcome;
             (outcome, fills) = crate::lower_parsed(
                 &file.text,
@@ -676,6 +695,33 @@ impl Lowering {
             .collect();
         let generated = self.generated.into_values().flatten().collect();
         (written, generated)
+    }
+}
+
+/// The files a lowering holds, and which of them were asked for.
+struct Recorded<'a> {
+    lowering: &'a Lowering,
+    read: RefCell<BTreeSet<String>>,
+}
+
+impl Recorded<'_> {
+    fn note(&self, key: &str) {
+        let mut read = self.read.borrow_mut();
+        if !read.contains(key) {
+            read.insert(key.to_string());
+        }
+    }
+}
+
+impl Held for Recorded<'_> {
+    fn text(&self, key: &str) -> Option<&str> {
+        self.note(key);
+        self.lowering.text(key)
+    }
+
+    fn root(&self, key: &str) -> Option<Option<Root>> {
+        self.note(key);
+        self.lowering.root(key)
     }
 }
 

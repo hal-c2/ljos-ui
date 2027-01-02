@@ -263,6 +263,7 @@ fn has_builtin(uri: &str, name: &str, locals: &dyn Locals) -> bool {
 /// path that starts with neither `./` nor `../` is none of a file's.
 fn below(dir: &str, file: &str) -> String {
     match dir.trim_end_matches('/') {
+        "" if dir.is_empty() && file.starts_with("../") => file.to_owned(),
         "" if dir.is_empty() => format!("./{file}"),
         dir if matches!(dir, "" | "." | "..")
             || dir.starts_with("./")
@@ -274,6 +275,13 @@ fn below(dir: &str, file: &str) -> String {
         }
         dir => format!("./{dir}/{file}"),
     }
+}
+
+/// The name the file at `path` gives its own component by: `Map` for
+/// `./parts/Map.ui.qml`.
+fn component_of(path: &str) -> &str {
+    let file = path.rsplit('/').next().unwrap_or(path);
+    file.split('.').next().unwrap_or(file)
 }
 
 /// Whether an inline component below `object` has the name `name`.
@@ -318,7 +326,9 @@ fn named(
         let new = match home {
             Home::File(file) => {
                 let new = free(&format!("{name}Item"));
-                imports.push(format!("import {{ {name} as {new} }} from \"{file}\""));
+                // A `qmldir` may give the type another name than its file.
+                let own = component_of(file);
+                imports.push(format!("import {{ {own} as {new} }} from \"{file}\""));
                 new
             }
             Home::Module(uri) => {

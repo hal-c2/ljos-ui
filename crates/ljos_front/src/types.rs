@@ -19,7 +19,7 @@ use crate::{
     paths::{Walk, is_plain},
     project::{
         BoundValue, ControlsStyle, Declaration, Held, Import, Key, Place, Project, Shape, Source,
-        Summary, Within, directory, is_script, is_shader, join, relative,
+        Summary, Within, directory, is_script, is_shader, relative,
     },
     scope::{names_type, split_attached},
 };
@@ -326,26 +326,19 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             match &import.source {
                 Source::Module(uri) => {
                     names.extend(self.oracle.type_names(uri));
-                    let own = self.project.module_type_names(uri);
-                    names.extend(own.map(str::to_string));
                     if uri == CONTROLS
                         && let Some(style) = self.project.controls_style()
                     {
-                        let own = self.project.module_type_names(&style.name);
-                        names.extend(own.map(str::to_string));
                         for style in std::iter::once(&style.name).chain(&style.fallback) {
                             let uri = ControlsStyle::builtin_module(style);
                             names.extend(self.oracle.type_names(&uri));
                         }
                     }
                 }
-                Source::Path(path) => {
-                    let dir = self.project.import_dir(self.file, path);
-                    let files = self.project.directory_type_names(&dir);
-                    names.extend(files.map(str::to_string));
-                }
+                Source::Path(_) => {}
             }
         }
+        names.extend(self.project_names(summary, Some(alias)));
         if let Some(file) = self.qualified_file(summary, alias) {
             names.extend(imports::exports(self.project, &file));
         }
@@ -357,6 +350,59 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 (!matches!(found.origin, Origin::StandIn(_))).then_some((name, found))
             })
             .collect()
+    }
+
+    /// The names the file has for types of the project's: those behind the
+    /// import name `alias`, or with none those written alone (its inline
+    /// components, what it imports, its own directory and module). One may
+    /// still be another type's, which comes first: [`find`](Self::find)
+    /// says.
+    pub fn project_type_names(&self, alias: Option<&str>) -> BTreeSet<String> {
+        let Some(summary) = self.project.summary(self.file) else {
+            return BTreeSet::new();
+        };
+        let mut names = self.project_names(summary, alias);
+        names.retain(|name| name.starts_with(|c: char| c.is_ascii_uppercase()));
+        names
+    }
+
+    fn project_names(&self, summary: &Summary, alias: Option<&str>) -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        let imports = summary.imports.iter();
+        for import in imports.filter(|import| import.alias.as_deref() == alias) {
+            match &import.source {
+                Source::Module(uri) => {
+                    let own = self.project.module_type_names(uri);
+                    names.extend(own.map(str::to_string));
+                    if uri == CONTROLS
+                        && let Some(style) = self.project.controls_style()
+                    {
+                        let own = self.project.module_type_names(&style.name);
+                        names.extend(own.map(str::to_string));
+                    }
+                }
+                Source::Path(path) => {
+                    let dir = self.project.import_dir(self.file, path);
+                    let files = self.project.directory_type_names(&dir);
+                    names.extend(files.map(str::to_string));
+                }
+            }
+        }
+        if alias.is_none() {
+            names.extend(summary.shapes.iter().filter_map(|s| s.inline.clone()));
+            // `import "ripple.wgsl" as Ripple`: the alias is the type.
+            names.extend(summary.imports.iter().filter_map(|import| {
+                let is_type = matches!(&import.source, Source::Path(path) if is_shader(path));
+                import.alias.clone().filter(|_| is_type)
+            }));
+            let files = self.project.directory_type_names(directory(self.file));
+            names.extend(files.map(str::to_string));
+            for uri in self.project.modules_of(self.file) {
+                let own = self.project.module_type_names(uri);
+                names.extend(own.map(str::to_string));
+            }
+        }
+        names
     }
 
     /// The type `name` the import `source`, under the name `qualifier`,
@@ -396,7 +442,7 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                     return Some(found);
                 }
                 // A module of the project's own: its types are files.
-                if let Some(file) = self.project.module_type(uri, name) {
+                if let Some(file) = self.project.imported_type(self.file, uri, name) {
                     let mut found = file_found(file);
                     if qualifier.is_some() {
                         found.origin = Origin::Namespace;
@@ -524,7 +570,10 @@ impl<'p, O: TypeOracle> Types<'p, O> {
                 }
             });
         }
-        let module_file = |uri: &str| self.project.module_type(uri, qualifier).map(str::to_string);
+        let module_file = |uri: &str| {
+            let file = self.project.imported_type(self.file, uri, qualifier);
+            file.map(str::to_string)
+        };
         summary
             .imports
             .iter()
@@ -653,7 +702,8 @@ impl<'p, O: TypeOracle> Types<'p, O> {
             // A style's own files that import the controls mean the
             // fallback's, or a style's Button would be itself.
             let inside = self.project.modules_of(self.file).contains(&style.name);
-            if !inside && let Some(file) = self.project.module_type(&style.name, name) {
+            if !inside && let Some(file) = self.project.imported_type(self.file, &style.name, name)
+            {
                 let mut found = file_found(file);
                 if qualifier.is_some() {
                     found.origin = Origin::Namespace;
@@ -676,15 +726,10 @@ impl<'p, O: TypeOracle> Types<'p, O> {
         })
     }
 
-    /// The file in `directory` that is the type `name`: `Name.qml`, or the
-    /// `Name.ui.qml` Qt Design Studio writes.
+    /// The file that is the type `name` of `directory` to this one
+    /// ([`Project::directory_type`]).
     fn file_named(&self, directory: &str, name: &str) -> Option<String> {
-        let file = join(directory, name);
-        if self.project.has(&file) {
-            return Some(file);
-        }
-        let file = format!("{file}.ui");
-        self.project.has(&file).then_some(file)
+        self.project.directory_type(self.file, directory, name)
     }
 
     /// The type is one object, there before it is named.

@@ -220,6 +220,94 @@ fn a_module_of_the_project_is_lowered_with_the_files_that_import_it() {
 }
 
 #[test]
+fn a_type_a_directory_s_qmldir_lists_is_lowered_by_its_file() {
+    let main = "import QtQuick\nimport \"parts\"\nItem { Face { color: \"red\" } }\n";
+    let mut project = Project::new(Runtime::new());
+    project.set_compat(true);
+    project.add("parts/Dial", "import QtQuick\nRectangle { }\n");
+    project.add("Main", main);
+    // Told after the file that names the type was read, as a project
+    // opened tells it.
+    project.add_qmldir("parts", "Face 1.0 Dial.qml\n");
+    assert!(lowered(&project, "Main"), "{:?}", project.lowering("Main"));
+    let main = project.source("Main").expect("Main");
+    assert!(main.contains("Face { fill: \"red\" }"), "{main}");
+}
+
+const RED: &str = "import QtQuick\nRectangle { }\n";
+const OWN_COLOR: &str = "import QtQuick\nItem { property color color: \"green\" }\n";
+
+/// `Face { color }` of `key`, as it is lowered now.
+fn face(project: &Project, key: &str) -> String {
+    assert!(lowered(project, key), "{:?}", project.lowering(key));
+    let text = project.source(key).expect("the file");
+    let at = text.find("Face").expect("the type");
+    text[at..].split('"').next().expect("a name").to_owned()
+}
+
+/// A file has the types of the `qmldir` beside it with no import, and one
+/// elsewhere by an import: each is lowered again as a line gives another
+/// file.
+#[test]
+fn a_line_that_gives_another_file_lowers_what_names_the_type_again() {
+    let mut project = Project::new(Runtime::new());
+    project.set_compat(true);
+    project.add("kit/Dial", RED);
+    project.add("kit/Plate", OWN_COLOR);
+    project.add_qmldir("kit", "Face 1.0 Dial.qml\n");
+    project.add(
+        "kit/Own",
+        "import QtQuick\nItem { Face { color: \"red\" } }\n",
+    );
+    project.add(
+        "Main",
+        "import QtQuick\nimport \"kit\"\nItem { Face { color: \"red\" } }\n",
+    );
+    for key in ["kit/Own", "Main"] {
+        assert_eq!(face(&project, key), "Face { fill: ", "{key}");
+    }
+    project.add_qmldir("kit", "Face 1.0 Plate.qml\n");
+    for key in ["kit/Own", "Main"] {
+        assert_eq!(face(&project, key), "Face { color: ", "{key}");
+    }
+}
+
+/// The same as the file a line gives is saved with another root.
+#[test]
+fn a_file_saved_lowers_what_names_it_by_a_line_again() {
+    let mut project = Project::new(Runtime::new());
+    project.set_compat(true);
+    project.add("kit/Dial", RED);
+    project.add_qmldir("kit", "Face 1.0 Dial.qml\n");
+    project.add(
+        "kit/Own",
+        "import QtQuick\nItem { Face { color: \"red\" } }\n",
+    );
+    project.add(
+        "Main",
+        "import QtQuick\nimport \"kit\"\nItem { Face { color: \"red\" } }\n",
+    );
+    project.add("kit/Dial", OWN_COLOR);
+    for key in ["kit/Own", "Main"] {
+        assert_eq!(face(&project, key), "Face { color: ", "{key}");
+    }
+}
+
+/// A line whose file is not there leaves the file of the name.
+#[test]
+fn a_line_without_its_file_lowers_by_the_file_of_the_name() {
+    let mut project = Project::new(Runtime::new());
+    project.set_compat(true);
+    project.add("kit/Face", RED);
+    project.add_qmldir("kit", "Face 1.0 Gone.qml\n");
+    project.add(
+        "Main",
+        "import QtQuick\nimport \"kit\"\nItem { Face { color: \"red\" } }\n",
+    );
+    assert_eq!(face(&project, "Main"), "Face { fill: ");
+}
+
+#[test]
 fn a_module_told_after_its_importer_was_lowered_lowers_it_again() {
     // A project opened reads a module as a file reaches it, after the
     // file that imports it was lowered.

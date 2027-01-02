@@ -582,6 +582,135 @@ Feature: A member of a type is the same however it is named
       And the property "written" of "root" is "Cannot assign to non-existent property \"Text\""
       And the log has no warnings
 
+  # No text of these files spells the name the script reads.
+  Rule: The name may be put together as the script runs
+
+    Scenario: A component of the file's directory
+      Given the file "Plain.qml":
+        """qml
+        import QtQuick
+        Item { enum Kind { Calm, Loud = 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Item {
+          id: root
+          objectName: "root"
+          property Item kept: first
+          property var read: []
+          property string missing
+          function name(parts) { return parts.join("") }
+          function look() {
+            const { [name(["Pl", "ain"])]: taken } = first
+            read = [first[name(["Pl", "ain"])], first?.[name(["Pl", "ain"])], kept[name(["Pl", "ain"])],
+                    this[name(["Pl", "ain"])], Reflect.get(first, name(["Pl", "ain"])), taken].map(type => type.Loud)
+            missing = typeof first[name(["Pl", "ane"])]
+          }
+          Item { id: first }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "read" of "root" is [5, 5, 5, 5, 5, 5]
+      And the property "missing" of "root" is "undefined"
+      And the log has no warnings
+
+    Scenario: A component of a directory the file imports, and one behind the import's name
+      Given the file "parts/Inner.qml":
+        """qml
+        import QtQuick
+        Item { enum Depth { Shallow, Deep = 5 } }
+        """
+      And the file "more/Outer.qml":
+        """qml
+        import QtQuick
+        Item { enum Reach { Near, Far = 8 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import "parts"
+        import "more" as M
+        Item {
+          objectName: "root"
+          property var read: []
+          property string bare
+          function name(parts) { return parts.join("") }
+          function look() {
+            read = [first[name(["In", "ner"])].Deep, first.M[name(["Out", "er"])].Far,
+                    first["M"][name(["Out", "er"])].Far, first[name(["", "M"])][name(["Out", "er"])].Far]
+            bare = typeof first[name(["Out", "er"])]
+          }
+          Item { id: first }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "read" of "root" is [5, 8, 8, 8]
+      And the property "bare" of "root" is "undefined"
+      And the log has no warnings
+
+    Scenario: A type and a singleton of a module, by the names its qmldir gives them
+      Given the file "Kit/qmldir":
+        """
+        module Kit
+        singleton Look 1.0 Style.qml
+        Badge 1.0 Shield.qml
+        """
+      And the file "Kit/Style.qml":
+        """qml
+        pragma Singleton
+        import QtQuick
+        QtObject { property int base: 7 }
+        """
+      And the file "Kit/Shield.qml":
+        """qml
+        import QtQuick
+        Item { enum Tone { Calm, Loud = 5 } }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        import Kit
+        import Kit as K
+        Item {
+          objectName: "root"
+          property var read: []
+          function name(parts) { return parts.join("") }
+          function look() {
+            read = [first[name(["Lo", "ok"])].base, first[name(["Bad", "ge"])].Loud,
+                    first.K[name(["Lo", "ok"])].base, first.K[name(["Bad", "ge"])].Loud]
+          }
+          Item { id: first }
+        }
+        """
+      When the method "look" of "root" is called
+      Then the property "read" of "root" is [7, 5, 7, 5]
+      And the log has no warnings
+
+    Scenario: An inline component, and not the file itself
+      Given the file "Own.qml":
+        """qml
+        import QtQuick
+        Item {
+          id: own
+          enum Kind { Calm, Loud = 5 }
+          component Part: Item {}
+          function name(parts) { return parts.join("") }
+          function part() { return own[name(["Pa", "rt"])] === Part }
+          function itself() { return typeof own[name(["Ow", "n"])] }
+        }
+        """
+      And the QML:
+        """qml
+        import QtQuick
+        Own {
+          objectName: "root"
+          property var read: [part(), itself()]
+        }
+        """
+      Then the property "read" of "root" is [true, "undefined"]
+      And the log has no warnings
+
   Rule: Qt is behind the name of an import of QtQuick and of QtQml
 
     Scenario: It is the one Qt the file has

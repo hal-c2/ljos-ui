@@ -289,6 +289,19 @@ mod k2a2a25c286f59ac47ef976e4;
     clippy::all,
     clippy::pedantic
 )]
+mod k2bf87669e7816fbe1d0ac5d8;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod k35589cd2acc547dc7ae422be;
 #[allow(
     unused_mut,
@@ -303,6 +316,19 @@ mod k35589cd2acc547dc7ae422be;
     clippy::pedantic
 )]
 mod k3674779fbd2151c0c8bacdfc;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k36bcc38fc1777d09402a670a;
 #[allow(
     unused_mut,
     unused_variables,
@@ -368,6 +394,19 @@ mod k49ef32c47fe73d85ab311c4d;
     clippy::pedantic
 )]
 mod k4bd436396024062dd370d3c7;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
+mod k4d60f5000c5c462e1f60b793;
 #[allow(
     unused_mut,
     unused_variables,
@@ -1368,6 +1407,19 @@ mod kee8e194f57770cb5719523c9;
     clippy::all,
     clippy::pedantic
 )]
+mod keea44ef98d754298bca58fbd;
+#[allow(
+    unused_mut,
+    unused_variables,
+    unused_assignments,
+    unreachable_code,
+    unused_labels,
+    dead_code,
+    unused_parens,
+    unused_braces,
+    clippy::all,
+    clippy::pedantic
+)]
 mod kef2511fc35fd4397e73a4ccf;
 #[allow(
     unused_mut,
@@ -1470,13 +1522,16 @@ pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &k2494db57f8158f1174c5453e::FILE,
     &k261657a69a7ab475ad71f740::FILE,
     &k2a2a25c286f59ac47ef976e4::FILE,
+    &k2bf87669e7816fbe1d0ac5d8::FILE,
     &k35589cd2acc547dc7ae422be::FILE,
     &k3674779fbd2151c0c8bacdfc::FILE,
+    &k36bcc38fc1777d09402a670a::FILE,
     &k387fc25625f36de4f69dbb8a::FILE,
     &k391d31cdf0390221e404a820::FILE,
     &k3ef0c7f75a186754a35bcf03::FILE,
     &k49ef32c47fe73d85ab311c4d::FILE,
     &k4bd436396024062dd370d3c7::FILE,
+    &k4d60f5000c5c462e1f60b793::FILE,
     &k5117f7e46a6b74d34f277fab::FILE,
     &k5677b994a8770447b1cd2452::FILE,
     &k5809eb835271afd0349b3bcf::FILE,
@@ -1553,6 +1608,7 @@ pub(in crate::backend) static COMPILED: &[&ljos_engine::aot::File] = &[
     &keb75d1ba924aafe5b44f47b6::FILE,
     &keb92888ccfc7942e8898fd12::FILE,
     &kee8e194f57770cb5719523c9::FILE,
+    &keea44ef98d754298bca58fbd::FILE,
     &kef2511fc35fd4397e73a4ccf::FILE,
     &kefbb7f5df179fc66e3673030::FILE,
     &kf16d91f0e06bf5ac0b8379ca::FILE,
