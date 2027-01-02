@@ -526,6 +526,12 @@ impl ViewHost for Host {
         layout::refresh(e, self.0);
     }
 
+    fn changing(&self, e: &Engine, _: &ModelChange) {
+        if let Some(st) = state_of(e, self.0) {
+            layout::later(e, self.0, &st);
+        }
+    }
+
     fn changed(&self, e: &Engine, change: &ModelChange, gone: &[(usize, ObjectId)]) {
         let Some(st) = state_of(e, self.0) else {
             return;

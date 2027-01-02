@@ -60,6 +60,13 @@ impl ViewHost for Host {
         }
     }
 
+    fn changing(&self, e: &Engine, change: &ModelChange) {
+        if let Some(st) = state_of(e, self.0).filter(|_| moves_rows(change)) {
+            later(e, self.0, &st);
+            st.due_at.set(None);
+        }
+    }
+
     fn changed(&self, e: &Engine, change: &ModelChange, gone: &[(usize, ObjectId)]) {
         let view = self.0;
         let Some(st) = state_of(e, view) else {
@@ -71,18 +78,9 @@ impl ViewHost for Host {
         for (_, obj) in gone {
             d.release(e, *obj, false);
         }
-        if matches!(
-            change,
-            ModelChange::RowsAboutToBeInserted { .. }
-                | ModelChange::RowsAboutToBeRemoved { .. }
-                | ModelChange::RolesChanged
-        ) {
+        if !moves_rows(change) {
             return;
         }
-        let was = e
-            .untrack(|| e.get(view, PathView::CURRENT_ITEM))
-            .ok()
-            .flatten();
         let n = d.count();
         later(e, view, &st);
         // The numbers are the new ones at once, and the rows follow them
@@ -90,7 +88,12 @@ impl ViewHost for Host {
         st.due_at.set(None);
         super::motion::rows_changed(e, view, &st, change, n);
         st.due_at.set(Some(asked(e, view)));
-        if was.is_some_and(|was| gone.iter().any(|g| g.1 == was)) {
+        // Asked only now: a handler of the new `currentIndex` may have had
+        // the rows laid out, and there is a new current item then.
+        let current = e.untrack(|| e.get(view, PathView::CURRENT_ITEM));
+        if let Ok(Some(item)) = current
+            && gone.iter().any(|g| g.1 == item)
+        {
             warn(
                 e,
                 "currentItem",
@@ -103,6 +106,17 @@ impl ViewHost for Host {
             put(e, view, PathView::COUNT.index, Value::Int(n as i32));
         }
     }
+}
+
+/// Whether the rows are laid out for `change`, which is not only on its
+/// way.
+fn moves_rows(change: &ModelChange) -> bool {
+    !matches!(
+        change,
+        ModelChange::RowsAboutToBeInserted { .. }
+            | ModelChange::RowsAboutToBeRemoved { .. }
+            | ModelChange::RolesChanged
+    )
 }
 
 /// `currentIndex`, `offset` and `pathItemCount`.

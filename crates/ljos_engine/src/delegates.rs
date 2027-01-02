@@ -2052,6 +2052,14 @@ pub trait ViewHost {
         let _ = (engine, index);
     }
 
+    /// The model changed, and the delegates do not know it yet. They are
+    /// told next, and what they make of it (a length that goes by `index`)
+    /// may run the view's own effects before [`ViewHost::changed`]: a view
+    /// that lays out later says so here.
+    fn changing(&self, engine: &Engine, change: &ModelChange) {
+        let _ = (engine, change);
+    }
+
     /// The model changed, and the delegates' rows and indexes are
     /// already in step. `gone` are the delegates whose rows left, with
     /// the index each had: they read index -1 and stay alive until the
@@ -3322,6 +3330,7 @@ impl ViewShared {
         }
         let mut gone: Vec<(usize, ObjectId)> = Vec::new();
         let mut chooser_remade = false;
+        s.host.changing(engine, change);
         engine.batch(|| match change {
             ModelChange::RowsAboutToBeInserted { .. } => {}
             ModelChange::RowsAboutToBeRemoved { first, count } => {
