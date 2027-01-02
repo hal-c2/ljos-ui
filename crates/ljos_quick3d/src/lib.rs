@@ -28,7 +28,7 @@
 //! ## Drawing
 //!
 //! A `View3D` is a paint item. Its `read` walks the nodes under it into a
-//! [`Scene`](ljos::item::ljos_3d::Scene) and paints one
+//! [`Scene`](ljos_3d::Scene) and paints one
 //! [`DrawOp::View3d`](ljos::item::DrawOp) with it; the painter or the
 //! headless backend draws that with `ljos_3d` (ARCHITECTURE.md §7.8). The
 //! walk is tracked, so the view is drawn again only when something it read
@@ -131,7 +131,7 @@ pub use debug::{CustomCamera, DebugSettings, FrustumCamera};
 pub use helpers::ExtendedSceneEnvironment;
 pub use instancing::{FileInstancing, InstanceList, InstanceListEntry, Instancing};
 pub use lightmap::{BakedLightmap, Lightmapper};
-pub use ljos::item::ljos_3d::{ComponentType, PrimitiveType, Semantic, math::Vec3};
+pub use ljos_3d::{ComponentType, PrimitiveType, Semantic, math::Vec3};
 pub use loader3d::Loader3D;
 pub use node::{
     Camera, DefaultMaterial, DirectionalLight, Fog, Geometry, Light, Material, Model, MorphTarget,
@@ -165,6 +165,8 @@ use ljos::prelude::*;
 /// `Ljos.Scene3D` and its `.Helpers`, `.Particles` and `.Physics`
 /// (docs/DIALECT.md §4.1): the one seam a host calls.
 pub fn register(engine: &Engine) {
+    // The painters know a scene only as something this draws.
+    ljos_3d::host::install();
     ljos::item::register_state_owner::<Object3D>(
         engine,
         Object3D::STATE.index,

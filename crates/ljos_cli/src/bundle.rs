@@ -117,7 +117,7 @@ pub struct Bundle {
     /// program runs may need (network, regex, markdown, worker, svg, jpeg,
     /// webp, gif, tiff) and opt-in modules the QML does not reach
     /// (folderlistmodel, localstorage, xml, jsonmodel, lottie, media, pdf,
-    /// timeline, positioning, webrtc, and with --dylib webengine; pdf too
+    /// physics, timeline, positioning, webrtc, and with --dylib webengine; pdf too
     /// for an Image of a PDF document).
     #[arg(long, value_delimiter = ',', value_name = "PARTS")]
     with: Vec<String>,
@@ -634,6 +634,7 @@ impl Bundle {
                 (true, true) => &[WindowPart::X11, WindowPart::TitleBar],
             },
             malleable,
+            set: self.dylib,
             machine,
         }
     }

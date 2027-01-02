@@ -18,7 +18,6 @@ use egui::emath::TSTransform;
 use egui::epaint::{ClippedPrimitive, ClippedShape, CornerRadius, Mesh, Primitive, Shape};
 use egui::{Rect, TextureId};
 use ljos_render::b0::{BackdropPaint, BlendPaint, ShaderPaint};
-#[cfg(feature = "quick3d")]
 use ljos_render::scene3d::View3dPaint;
 
 /// What a window last showed.
@@ -846,7 +845,6 @@ fn same_shape(a: &Shape, b: &Shape) -> bool {
         }
         // A 3D view's scene is handed out as the same `Arc` while nothing
         // in it changes, in a new callback each frame.
-        #[cfg(feature = "quick3d")]
         (Shape::Callback(a), Shape::Callback(b))
             if a.callback.is::<View3dPaint>() && b.callback.is::<View3dPaint>() =>
         {
@@ -1051,10 +1049,9 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "quick3d")]
     #[test]
     fn a_3d_view_whose_scene_did_not_change_is_the_same_picture() {
-        use ljos_render::scene3d::Scene;
+        use ljos_3d::Scene;
         let view = |scene: &Arc<Scene>, size_px| {
             ClippedShape::new(
                 Rect::EVERYTHING,
@@ -1064,7 +1061,7 @@ mod tests {
                     // the same while it is unchanged.
                     callback: Arc::new(View3dPaint {
                         key: 1,
-                        scene: Arc::clone(scene),
+                        scene: Arc::<Scene>::clone(scene),
                         size_px,
                     }),
                 }),

@@ -633,8 +633,8 @@ impl LjosView {
     /// Whether a `View3D` is handed to egui as a paint callback holding a
     /// `ljos_render::scene3d::View3dPaint` (`EguiSink::scenes3d`), for a
     /// host whose painter draws the scene on its own device. Off by
-    /// default: the view is then a picture drawn off-screen and read back,
-    /// where the renderer has the `offscreen3d` feature.
+    /// default: the view is then a picture the 3D module draws off-screen
+    /// and reads back.
     pub fn set_draws_scenes3d(&mut self, on: bool) {
         self.draws_scenes3d = on;
     }

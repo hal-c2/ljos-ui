@@ -12,9 +12,9 @@
 
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::math::{Mat4, Quat, Vec3};
-use ljos::item::ljos_3d::particles::{Current, CustomAffect};
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Quat, Vec3};
+use ljos_3d::particles::{Current, CustomAffect};
 use ljos_quick3d::Affector3D;
 
 /// Half the size of a shape, in the affector's own space.

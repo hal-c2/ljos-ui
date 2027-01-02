@@ -58,6 +58,8 @@ mod gbuffer;
 pub mod gpu;
 #[cfg(feature = "gpu")]
 mod gpu_extra;
+#[cfg(feature = "host")]
+pub mod host;
 #[cfg(feature = "gpu")]
 mod ibl;
 #[cfg(feature = "gpu")]

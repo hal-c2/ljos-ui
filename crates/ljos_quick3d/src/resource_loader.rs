@@ -15,8 +15,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos::item;
-use ljos::item::ljos_3d::mesh_file::MeshFile;
 use ljos::prelude::*;
+use ljos_3d::mesh_file::MeshFile;
 
 use crate::Object3D;
 

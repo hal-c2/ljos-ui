@@ -11,9 +11,9 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use ljos::item::FrameAnimation;
-use ljos::item::ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Quat as MQuat, Vec3 as MVec3};
 use ljos_physics::{BodyId, JointId, Kind, Mass, Moved, Pose, Stepped, Tuning, Vec3, World};
 use ljos_quick3d::{Node, parent_node, place};
 

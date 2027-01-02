@@ -12,13 +12,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use ljos::item::ljos_3d::{
-    self, CullMode, DefaultMaterial, Lighting, Material, MeshSource, NodeKind, Primitive, Sampling,
-    Tiling, Transform, UvTransform, math::Vec3,
-};
 use ljos::item::{self, Item, PictureArea, kurbo};
 use ljos::ljos_engine::WriteKind;
 use ljos::prelude::*;
+use ljos_3d::{
+    self, CullMode, DefaultMaterial, Lighting, Material, MeshSource, NodeKind, Primitive, Sampling,
+    Tiling, Transform, UvTransform, math::Vec3,
+};
 
 use crate::Node;
 use crate::node::Object3D;

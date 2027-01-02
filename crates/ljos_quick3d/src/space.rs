@@ -7,10 +7,10 @@
 //! The transforms are read, and so tracked, all the way up: a binding on
 //! `scenePosition` follows every parent's move and every reparenting.
 
-use ljos::item::ljos_3d::math::{Mat4, Quat, Vec3};
-use ljos::item::ljos_3d::pick::Viewport;
-use ljos::item::ljos_3d::scene::Transform;
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Quat, Vec3};
+use ljos_3d::pick::Viewport;
+use ljos_3d::scene::Transform;
 
 use ljos::item::Item;
 use ljos::ljos_engine::WriteKind;

@@ -55,12 +55,15 @@ QML (IR) ──▶ ljos_quick3d types ──writes──▶ ljos_3d::Scene ─�
 | Crate | Owns | Interface | Depends on |
 |---|---|---|---|
 | `ljos_3d` | the scene (nodes, transforms, meshes, materials, cameras, lights, environment, revision), the QML-to-scene mapping both hosts share, the renderer, its shaders and GPU caches | `Scene` (`add`, `remove`, `node_mut`, `set_camera`, `set_environment`, `revision`, `same_as`, `walk`); `qml::{SceneSource, build, Type3d, Prop3d, enums, defaults}`; `SceneSlot`; `fetch::{Fetch, join, fetch_all}`; with `gpu`: `Renderer::{new, render, prepare_blit, blit}`, `Target`, `Offscreen`, `Gpu`, `SurfaceView::{new, with_gpu}` | slotmap, thiserror; wgpu with `gpu` |
-| `ljos_quick3d` (M2) | the QML types of `QtQuick3D`, the item that is `View3D`, the engine's adapters to the mapping (`EngineSource`) and to files (`EngineFetch`) | `register(&mut Registry)`, like `ljos_lottie` | `ljos` facade, `ljos_3d` without `gpu` |
-| `ljos_egui`, feature `quick3d` | the egui-wgpu adapter | `Scene3dResources::{install, retain}`, `Scene3dPaint::shape(rect)` | egui-wgpu, `ljos_3d` |
-| `ljos_shell` | turning `quick3d` on; the GL painter's 3D views (wgpu on its context) | none of its own | `ljos_egui[quick3d]`, `ljos_3d`, wgpu (`gles`) |
+| `ljos_quick3d` (M2) | the QML types of `QtQuick3D`, the item that is `View3D`, the engine's adapters to the mapping (`EngineSource`) and to files (`EngineFetch`) | `register(&mut Registry)`, like `ljos_lottie` | `ljos` facade, `ljos_3d` with `host` |
+| `ljos_render::scene3d` | what a painter knows of 3D: a scene as a trait, and what draws it | `Scene3d`, `Painter3d`, `Gl3d`, `Wgpu3d`, `Target3d`, `set_painter` | nothing of 3D or wgpu; `ljos_3d::host` implements it |
+| `ljos_egui`, feature `wgpu` | the egui-wgpu adapter | `Scene3dResources::{install, retain}`, `Scene3dPaint::shape(rect)` | egui-wgpu, `ljos_render::scene3d` |
+| `ljos_shell` | the GL painter's 3D views (the module's wgpu on its context) | none of its own | `ljos_render::scene3d` |
 | ljos-web | the wasm-bindgen wrapper, the canvas, its object graph's `SceneSource` and `Fetch` | its own, over `SurfaceView`, `SceneSlot` and `qml::build` | `ljos_3d` |
 
-**Which crates may touch wgpu:** `ljos_3d` (feature `gpu`), `ljos_egui` (feature `quick3d`) and `ljos_shell` (ARCHITECTURE.md §4, crate rules). `ljos_render`'s B1 backend joins them when it is built. The QML types never see a device: they write the scene, so they run and test with no GPU.
+**What an application turns on.** It depends on `ljos_quick3d` and calls `ljos_quick3d::register(&engine)`. That draws with GL, with wgpu and off-screen. Whether its *windows* have wgpu to fall back on is the facade's to say: on Linux, an application that leaves out `ljos`'s default features turns on `ljos`'s `quick3d` (or `wgpu`), or where GL does not start its windows are drawn on the processor, and its views off-screen and read back. `ljos_quick3d` does not turn it on, as that would put wgpu in the runtime of every set with 3D. `ljos bundle` turns it on for a static program.
+
+**Which crates may touch wgpu:** `ljos_3d` (feature `gpu`), `ljos_egui` and `ljos_shell` (their feature `wgpu`; ARCHITECTURE.md §4, crate rules). `ljos_render`'s B1 backend joins them when it is built. The QML types never see a device: they write the scene, so they run and test with no GPU.
 
 **The IR/runtime seam.** QtQuick3D is a module of native types like any other (ARCHITECTURE.md §5.5): the compiler sees them through `ljos.txt`, and the engine runs them from IR. The scene is the 3D side's retained tree. Each 3D object owns a `NodeId` in the `Scene` of its `View3D` (or of the `View3D` whose `importScene` names it), and a property write is a write to that node, which bumps the revision. `View3D` holds the scene in an `Arc` and paints a `DrawOp` with it. On a change it makes a new `Arc` (copy on write, `Arc::make_mut`), so a frame in flight keeps the scene it was given.
 
@@ -381,10 +384,10 @@ The riskiest seam was rendering 3D with egui's own wgpu device and queue and com
 
 ## Decisions
 
-- **Name and split.** `ljos_3d` holds the scene and renderer, with a `gpu` feature. `ljos_quick3d` holds the QML types, without `gpu`.
+- **Name and split.** `ljos_3d` holds the scene and renderer, with a `gpu` feature. `ljos_quick3d` holds the QML types, which see no device, and hands the renderer to the painters as it registers.
 - **Render to a texture in `prepare`, blit in `paint`.** The scene gets its own depth buffer and clear, independent of egui's pass. The cost is one target per view.
 - **Per-target uniforms.** `queue.write_buffer` lands before the submission, so views that shared one buffer would all see the last view's values.
-- **The egui adapter lives in `ljos_egui`, behind `quick3d`.** It names egui types, so it stays inside the three egui crates.
+- **The egui adapter lives in `ljos_egui`, behind `wgpu`.** It names egui types, so it stays inside the three egui crates.
 - **Colour.** An `Rgba8Unorm` target, encoded to sRGB in the shader, premultiplied, so the blit matches egui's gamma-space pass with no conversion.
 - **Painter choice.** GL stays the default and draws 3D with wgpu on its own EGL context; egui-wgpu draws 3D in its own pass where it is the painter (`LJOS_PAINTER=wgpu`, or no EGL). Readback for R, the processor's painter, snapshots and tests. The numbers are in § The painter.
 - **Own small maths** instead of glam: a few dozen lines, no dependency, column-major and matching WGSL.

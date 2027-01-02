@@ -49,6 +49,9 @@ pub struct Asked<'a> {
     pub without: &'a [WindowPart],
     /// QML the build has not seen may be given to the program.
     pub malleable: bool,
+    /// The program is a set's, whose 3D library draws with a wgpu of its
+    /// own on the runtime's GL.
+    pub set: bool,
     /// The program's: a triple, or this machine's system.
     pub machine: &'a str,
 }
@@ -83,7 +86,7 @@ impl Asked<'_> {
         }
         let part = parts
             .iter()
-            .find(|part| ["gl", "wgpu", "quick3d"].contains(&part.as_str()));
+            .find(|part| ["gl", "wgpu", "quick3d", "physics"].contains(&part.as_str()));
         let asked = if three_d {
             Some("--3d".to_owned())
         } else {
@@ -107,6 +110,8 @@ impl Asked<'_> {
     /// `features`, and says it.
     pub fn settle(self, report: &Report, features: &mut Vec<String>) -> anyhow::Result<Painters> {
         let has = |name: &str| features.iter().any(|feature| feature == name);
+        // Physics moves the nodes of a scene, which comes with it.
+        let scenes = has("quick3d") || has("physics");
         let gl = !self.no_gpu && self.linux();
         let mut said = Vec::new();
         if self.no_gpu {
@@ -115,7 +120,7 @@ impl Asked<'_> {
                     "{needs}\n--no-gpu draws on the processor alone, which cannot draw it: build without --no-gpu, or leave it out of the QML"
                 );
             }
-            if has("quick3d") {
+            if scenes {
                 // Reached without a View3D: the module's crate still
                 // draws with wgpu.
                 bail!(
@@ -135,7 +140,11 @@ impl Asked<'_> {
                 "draws with wgpu, as every program for {} does",
                 self.machine
             ));
-        } else if has("quick3d") {
+        } else if self.set && scenes && !has("wgpu") && !self.malleable {
+            said.push(
+                "draws with GL, and 3D views with wgpu on it, which their library brings; on the processor where GL cannot be had (--with wgpu draws with wgpu there)".to_owned(),
+            );
+        } else if !self.set && scenes {
             said.push("draws with GL, and with wgpu, which 3D views need".to_owned());
         } else if has("wgpu") {
             said.push(
@@ -216,6 +225,7 @@ mod tests {
             no_gpu,
             without: &[],
             malleable,
+            set: false,
             machine,
         }
     }
@@ -230,6 +240,7 @@ mod tests {
             (&[][..], false, LINUX, &[][..], "on the processor where GL"),
             (&["wgpu"], false, LINUX, &["wgpu"], "(--with wgpu)"),
             (&["quick3d"], true, LINUX, &["quick3d"], "3D views need"),
+            (&["physics"], false, LINUX, &["physics"], "3D views need"),
             (&["user-qml"], true, "linux", &["user-qml", "wgpu"], "users"),
             (&[], true, "macos", &[], "every program for macos"),
         ] {
@@ -237,6 +248,34 @@ mod tests {
             let painters = asked(false, malleable, machine)
                 .settle(&Report::default(), &mut features)
                 .unwrap();
+            assert_eq!(features, owned(has));
+            assert!(painters.said.concat().contains(says), "{painters:?}");
+        }
+    }
+
+    #[test]
+    fn a_sets_runtime_has_wgpu_only_when_it_draws_windows_with_it() {
+        for (features, malleable, has, says) in [
+            (
+                &["quick3d"][..],
+                false,
+                &["quick3d"][..],
+                "their library brings",
+            ),
+            (
+                &["quick3d", "wgpu"],
+                false,
+                &["quick3d", "wgpu"],
+                "(--with wgpu)",
+            ),
+            (&["quick3d"], true, &["quick3d", "wgpu"], "users"),
+        ] {
+            let mut features = owned(features);
+            let asked = Asked {
+                set: true,
+                ..asked(false, malleable, LINUX)
+            };
+            let painters = asked.settle(&Report::default(), &mut features).unwrap();
             assert_eq!(features, owned(has));
             assert!(painters.said.concat().contains(says), "{painters:?}");
         }

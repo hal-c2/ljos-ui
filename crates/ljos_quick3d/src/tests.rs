@@ -1,5 +1,5 @@
-use ljos::item::ljos_3d::{Background, Camera, Lighting, Material, NodeKind};
 use ljos::prelude::*;
+use ljos_3d::{Background, Camera, Lighting, Material, NodeKind};
 
 use super::*;
 
@@ -212,11 +212,11 @@ fn picture(e: &Engine, root: ObjectId, w: u32, h: u32) -> Vec<u8> {
 /// them on threads of one.
 pub(crate) fn gpu_turn() -> Option<std::sync::MutexGuard<'static, ()>> {
     let turn = gpu_lock();
-    match ljos::item::ljos_3d::offscreen::Offscreen::new() {
+    match ljos_3d::offscreen::Offscreen::new() {
         Ok(_) => Some(turn),
         // No adapter is a machine without one; an adapter that gives no
         // device is the renderer's asking gone wrong, and fails (#1476).
-        Err(e @ ljos::item::ljos_3d::offscreen::OffscreenError::Adapter(_)) => {
+        Err(e @ ljos_3d::offscreen::OffscreenError::Adapter(_)) => {
             eprintln!("SKIPPED: {e}");
             None
         }
@@ -332,7 +332,7 @@ View3D {
 
 #[test]
 fn lights_materials_and_cameras_reach_the_scene() {
-    use ljos::item::ljos_3d::{AlphaMode, CullMode, Fade, Light, MeshSource, Primitive};
+    use ljos_3d::{AlphaMode, CullMode, Fade, Light, MeshSource, Primitive};
     let (e, view) = load(M3);
     let s = scene::build(&e, view);
     let kinds: Vec<_> = s.walk().iter().map(|(_, n, _)| n.kind.clone()).collect();
@@ -542,11 +542,11 @@ fn view_of(e: &Engine, root: ObjectId) -> ObjectId {
 
 #[test]
 fn a_geometry_reaches_the_scene_once_it_is_updated() {
-    use ljos::item::ljos_3d::MeshSource;
+    use ljos_3d::MeshSource;
     let (e, root) = load_square(SQUARE);
     let view = view_of(&e, root);
     let square = named(&e, root, "square_");
-    let model_mesh = |s: &ljos::item::ljos_3d::Scene| {
+    let model_mesh = |s: &ljos_3d::Scene| {
         s.walk().iter().find_map(|(_, n, _)| match &n.kind {
             NodeKind::Model(m) => Some(m.mesh.clone()),
             _ => None,
@@ -632,7 +632,7 @@ View3D {
 
 #[test]
 fn shadow_properties_reach_the_scene() {
-    use ljos::item::ljos_3d::{Cascades, Shadow};
+    use ljos_3d::{Cascades, Shadow};
     let (e, view) = load(SHADOWS);
     let s = scene::build(&e, view);
     let nodes: Vec<_> = s.walk().iter().map(|(_, n, _)| (*n).clone()).collect();
@@ -876,8 +876,8 @@ View3D {
 /// The mapping read through a name-keyed graph, as the web holds its
 /// objects, builds the scene the engine builds from the same QML.
 mod same_mapping {
-    use ljos::item::ljos_3d::math::Vec3;
-    use ljos::item::ljos_3d::qml::{self, MapGraph, MapValue as V, Type3d as T, enums, srgb8};
+    use ljos_3d::math::Vec3;
+    use ljos_3d::qml::{self, MapGraph, MapValue as V, Type3d as T, enums, srgb8};
 
     use super::*;
 
@@ -1129,8 +1129,7 @@ fn texture_data_reaches_a_texture_once_it_is_updated() {
 
     e.with_mut(data, |p: &mut Pixels| {
         p.data.set_size(2, 1);
-        p.data
-            .set_format(ljos::item::ljos_3d::texture_data::format::RGBA8);
+        p.data.set_format(ljos_3d::texture_data::format::RGBA8);
         p.data
             .set_texture_data(vec![255, 0, 0, 255, 0, 255, 0, 255]);
     })
@@ -1153,7 +1152,7 @@ fn texture_data_reaches_a_texture_once_it_is_updated() {
 /// uploads by geometry, uploads it once.
 #[test]
 fn models_naming_one_file_share_its_meshes() {
-    use ljos::item::ljos_3d::MeshSource;
+    use ljos_3d::MeshSource;
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../features/quick3d/models/two-squares.mesh"

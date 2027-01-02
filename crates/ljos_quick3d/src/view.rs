@@ -7,12 +7,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ljos::item::kurbo::{Point, Rect, Size};
-use ljos::item::ljos_3d::qml::{self, Piece, Read, SceneSync, Synced};
-use ljos::item::ljos_3d::{Material, SceneSlot};
 use ljos::item::scene3d::View3dOp;
 use ljos::item::{DisplayListBuilder, ItemPaint, TextEngine};
 use ljos::ljos_engine::NodeId as Effect;
 use ljos::prelude::*;
+use ljos_3d::qml::{self, Piece, Read, SceneSync, Synced};
+use ljos_3d::{Material, SceneSlot};
 use slotmap::Key;
 
 use crate::source::EngineSource;
@@ -392,7 +392,7 @@ impl ItemPaint for Picture {
 /// last paint, each tracked apart, so a change paints the view again and
 /// is read alone.
 pub(crate) fn read(e: &Engine, me: ObjectId) -> Rc<dyn ItemPaint> {
-    use ljos::item::ljos_3d::stats;
+    use ljos_3d::stats;
     let clock = stats::Stopwatch::start();
     let synced = sync(e, me);
     stats::add_objects_read(synced.read as u64);

@@ -6,14 +6,14 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::time::Instant;
 
-use ljos::item::ljos_3d::math::{Mat4, Vec3};
-use ljos::item::ljos_3d::particles::{
-    Affector, Aged, Counter, Emitter, EmitterState, Follower, Lines, Look, Seen, Table,
-    burst as emit_burst, hidden_in, keep_up, look as seen_at, reset_state, run_emitter, run_trail,
-};
 use ljos::item::{FrameAnimation, frame_time_due, frames_only_while};
 use ljos::ljos_engine::{Kept, Prop, WriteKind};
 use ljos::prelude::*;
+use ljos_3d::math::{Mat4, Vec3};
+use ljos_3d::particles::{
+    Affector, Aged, Counter, Emitter, EmitterState, Follower, Lines, Look, Seen, Table,
+    burst as emit_burst, hidden_in, keep_up, look as seen_at, reset_state, run_emitter, run_trail,
+};
 
 use super::affectors;
 use super::emitters::{self, ParticleEmitter3D, TrailEmitter3D};
@@ -513,7 +513,7 @@ fn seed_of(e: &Engine, me: ObjectId) -> u32 {
 }
 
 /// How `node` lies seen from its system.
-fn from_system(e: &Engine, me: ObjectId) -> (Mat4, ljos::item::ljos_3d::math::Quat) {
+fn from_system(e: &Engine, me: ObjectId) -> (Mat4, ljos_3d::math::Quat) {
     let place = space::place(e, me);
     (
         place.world.inverse().unwrap_or(Mat4::IDENTITY),
@@ -650,11 +650,7 @@ fn step(e: &Engine, me: ObjectId) {
     // What is seen of each kind, sorted as it says.
     let time = (now / 1000.0) as f32;
     let step_number = sim.counter.updates;
-    let mut seen_of: Vec<(
-        ObjectId,
-        Vec<Seen>,
-        Vec<ljos::item::ljos_3d::particles::Particle>,
-    )> = Vec::new();
+    let mut seen_of: Vec<(ObjectId, Vec<Seen>, Vec<ljos_3d::particles::Particle>)> = Vec::new();
     for k in &kinds_read {
         let state = sim.kinds.entry(k.id).or_default();
         let mode = e.untrack(|| kinds::sort_mode(e, k.id));

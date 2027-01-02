@@ -98,10 +98,39 @@ const MODULES: &[Module] = &[
         needs: &[],
     },
     Module {
+        part: "physics",
+        krate: "ljos_quick3d_physics_module",
+        file: "libljos_physics.so",
+        uris: &["QtQuick3D.Physics", "Ljos.Scene3D.Physics"],
+        types: &[],
+        provides: &[],
+        // A body is a node of the scene.
+        needs: &["quick3d"],
+    },
+    Module {
         part: "positioning",
         krate: "ljos_positioning_module",
         file: "libljos_positioning.so",
         uris: &["QtPositioning", "Ljos.Positioning"],
+        types: &[],
+        provides: &[],
+        needs: &[],
+    },
+    Module {
+        part: "quick3d",
+        krate: "ljos_quick3d_module",
+        file: "libljos_quick3d.so",
+        uris: &[
+            "QtQuick3D",
+            "QtQuick3D.AssetUtils",
+            "QtQuick3D.Effects",
+            "QtQuick3D.Helpers",
+            "QtQuick3D.Particles3D",
+            "Ljos.Scene3D",
+            "Ljos.Scene3D.Effects",
+            "Ljos.Scene3D.Helpers",
+            "Ljos.Scene3D.Particles",
+        ],
         types: &[],
         provides: &[],
         needs: &[],
@@ -160,6 +189,7 @@ const MODULES: &[Module] = &[
 fn feature_of(module: &str) -> Option<&'static str> {
     Some(match module {
         "QtQuick3D" | "Ljos.Scene3D" => "quick3d",
+        "QtQuick3D.Physics" | "Ljos.Scene3D.Physics" => "physics",
         _ if module.starts_with("QtQuick3D.") || module.starts_with("Ljos.Scene3D.") => "quick3d",
         "Qt.labs.folderlistmodel" => "folderlistmodel",
         "QtQuick.LocalStorage" | "Ljos.LocalStorage" => "localstorage",
@@ -271,6 +301,9 @@ pub fn cargo_words(
                 // The program and the runtime read a user's directory
                 // with no compiler of their own: the module brings it.
                 "user-qml" => format!("{PROGRAM}/user-qml-module"),
+                // The libraries draw 3D: the program has the types, and
+                // the runtime no wgpu for them.
+                "quick3d" | "physics" => format!("{PROGRAM}/{feature}-module"),
                 // Chromium is the library's; the program has the types.
                 "webengine" => format!("{PROGRAM}/webengine,ljos_webengine_module/cef"),
                 feature => format!("{PROGRAM}/{feature}"),
@@ -377,6 +410,7 @@ mod tests {
         for (module, feature) in [
             ("Ljos.Scene3D", "quick3d"),
             ("Ljos.Scene3D.Helpers", "quick3d"),
+            ("Ljos.Scene3D.Physics", "physics"),
             ("Ljos.LocalStorage", "localstorage"),
             ("Ljos.Models", "jsonmodel"),
             ("Ljos.Lottie", "lottie"),
@@ -432,6 +466,17 @@ mod tests {
         for need in MODULES.iter().flat_map(|module| module.needs) {
             assert!(MODULES.iter().any(|module| module.part == *need), "{need}");
         }
+    }
+
+    #[test]
+    fn a_set_draws_3d_in_its_library_and_not_in_its_runtime() {
+        let mut features = owned(&["dylib", "physics"]);
+        add_needed(&mut features);
+        let words = cargo_words("dylib", &features, true, &modules(&features), None).join(" ");
+        assert_eq!(
+            words,
+            "build -p ljos_example_packed_app -p ljos_quick3d_physics_module -p ljos_quick3d_module --profile dylib --features ljos_example_packed_app/dylib,ljos_example_packed_app/physics-module,ljos_example_packed_app/quick3d-module"
+        );
     }
 
     #[test]

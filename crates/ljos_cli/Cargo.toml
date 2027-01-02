@@ -39,10 +39,9 @@ ljos_engine = { path = "../ljos_engine" }
 # `ljos run`: the desktop shell, with the dev loop (the watcher and the
 # reload driver) and, for `--mcp`, the read-only inspector. A development
 # tool may link them; a shipped application takes the shell without `dev`
-# and without `mcp`. With `quick3d` the GL or wgpu painter draws a
-# View3D itself: ljos_quick3d turns that on through the facade's shell, which the
-# runner does not use.
-ljos_shell = { path = "../ljos_shell", features = ["dev", "mcp", "quick3d"] }
+# and without `mcp`. With `wgpu` it draws where GL cannot be had, 3D views
+# included.
+ljos_shell = { path = "../ljos_shell", features = ["dev", "mcp", "wgpu"] }
 # `ljos run --mcp`: the inspector, told the cheaper forms of a script
 # that costs by the authoring tools (script_cost.rs).
 ljos_dev = { path = "../ljos_dev", features = ["mcp"] }

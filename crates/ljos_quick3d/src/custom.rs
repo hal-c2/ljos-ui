@@ -12,12 +12,12 @@ use std::collections::HashMap;
 use std::sync::{Arc, Weak};
 
 use ljos::item;
-use ljos::item::ljos_3d::{
+use ljos::ljos_engine::TypeTag;
+use ljos::prelude::*;
+use ljos_3d::{
     self, Blend, BufferFormat, CullMode, DepthDraw, EffectBuffer, Filter, PassTexture, Program,
     Tiling, UniformKind, UniformValue, snippet,
 };
-use ljos::ljos_engine::TypeTag;
-use ljos::prelude::*;
 
 use crate::node::{Material, cull};
 use crate::scene::{color, list};

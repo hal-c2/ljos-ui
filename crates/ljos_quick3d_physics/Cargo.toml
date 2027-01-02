@@ -10,7 +10,8 @@ publish.workspace = true
 
 [dependencies]
 # The facade and the nodes alone: a module crate opens no windows.
-ljos = { path = "../ljos", default-features = false, features = ["quick3d"] }
+ljos = { path = "../ljos", default-features = false }
+ljos_3d = { path = "../ljos_3d", default-features = false }
 ljos_quick3d = { path = "../ljos_quick3d", default-features = false }
 ljos_physics = { path = "../ljos_physics" }
 

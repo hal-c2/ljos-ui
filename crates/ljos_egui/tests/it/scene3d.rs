@@ -90,6 +90,7 @@ fn render_state() -> Option<Gpu> {
     // GPU in the same process.
     let turn = crate::common::gpu_turn();
     let state = crate::common::render_state()?;
+    ljos_3d::host::install();
     Scene3dResources::install(&state);
     Some(Gpu { state, _turn: turn })
 }
@@ -124,7 +125,7 @@ fn harness(
                 painter.add(
                     Scene3dPaint {
                         view: *view,
-                        scene: Arc::clone(scene),
+                        scene: Arc::<Scene>::clone(scene),
                         size_px,
                     }
                     .shape(*rect),
@@ -263,7 +264,7 @@ fn views_that_come_and_go_leave_no_pictures_behind() {
                 painter.add(
                     Scene3dPaint {
                         view,
-                        scene: Arc::clone(&scene),
+                        scene: Arc::<Scene>::clone(&scene),
                         // A size of its own for each round, as a view
                         // laid out again has: a picture of a new size
                         // replaces the old.

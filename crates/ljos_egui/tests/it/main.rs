@@ -10,7 +10,7 @@ mod graft;
 mod image;
 mod keys;
 mod painter_change;
-#[cfg(feature = "quick3d")]
+#[cfg(feature = "wgpu")]
 mod scene3d;
 mod scripts;
 #[cfg(feature = "wgpu")]

@@ -3,15 +3,15 @@
 
 use std::cell::RefCell;
 
-use ljos::item::ljos_3d::{self, CubePixels, PixelEncoding, TextureImage, TexturePixels, Tiling};
 use ljos::item::{self, ImageEncoding, ImageHandle, kurbo};
 use ljos::prelude::*;
+use ljos_3d::{CubePixels, PixelEncoding, TextureImage, TexturePixels, Tiling};
 
 use crate::Object3D;
 use crate::source::EngineSource;
 
-use ljos::item::ljos_3d::qml::defaults as d;
-pub(crate) use ljos::item::ljos_3d::qml::enums::{filter, tiling};
+use ljos_3d::qml::defaults as d;
+pub(crate) use ljos_3d::qml::enums::{filter, tiling};
 
 fn texture_enums() -> Vec<(&'static str, Vec<(&'static str, i64)>)> {
     vec![

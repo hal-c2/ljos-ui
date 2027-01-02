@@ -101,6 +101,7 @@ Feature: A program shares one runtime and loads a module when a file imports it
         | QtQuick.LocalStorage |
         | QtQuick.Pdf          |
         | QtMultimedia         |
+        | QtQuick3D            |
 
     Scenario: A video plays through the library that decodes it
       Given a program built with "--dylib"
@@ -177,6 +178,31 @@ Feature: A program shares one runtime and loads a module when a file imports it
       Then the log says "bob hears the tone"
       And the log does not say "audioOutput"
       And the program's loaded modules are "QtMultimedia" and "Ljos.WebRtc"
+
+    # A body is a node of the scene: a second copy of the scene's code in
+    # the physics library would not know the node for one.
+    Scenario: A body falls in a scene of the library that physics needs, which is loaded first
+      Given a program built with "--dylib"
+      And the file "Main.qml":
+        """qml
+        import QtQuick
+        import QtQuick3D
+        import QtQuick3D.Physics
+        View3D {
+            id: view
+            width: 64; height: 48
+            PhysicsWorld { scene: view.scene }
+            PerspectiveCamera { z: 300 }
+            DynamicRigidBody {
+                id: ball
+                collisionShapes: SphereShape {}
+                onYChanged: if (y < -100) { console.log("the ball fell"); destroy() }
+            }
+        }
+        """
+      When the program loads "Main.qml"
+      Then the log says "the ball fell"
+      And the program's loaded modules are "QtQuick3D" and "QtQuick3D.Physics"
 
     # What a picture is shows in its bytes, so a file that imports nothing
     # of PDF can still come to need it.

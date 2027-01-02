@@ -114,8 +114,8 @@ pub struct EguiSink<'a> {
     pub shaders: bool,
     /// Hand over 3D views as [`Shape::Callback`]s whose callback is a
     /// [`View3dPaint`]. Off by default: only a host whose painter draws
-    /// 3D may turn it on; without it a view is drawn as a picture read
-    /// back from the off-screen renderer (feature `offscreen3d`).
+    /// 3D may turn it on; without it a view is a picture the 3D module
+    /// draws off-screen and reads back.
     pub scenes3d: bool,
     /// Hand over backdrop materials as [`Shape::Callback`]s whose callback
     /// is a [`BackdropPaint`]. Off by default: only a host whose painter

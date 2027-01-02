@@ -279,14 +279,12 @@ build = ["dep:ljos_compiler", "dep:ljos_front", "dep:ljos_ir", "dep:ljos_aot", "
 # without it a PDF source is an unsupported format and the module is not
 # installed, as in a Qt without its PDF plugin.
 pdf = ["dep:ljos_pdf", "ljos_shell?/pdf"]
-# QtQuick3D's View3D drawn: by the desktop painter on its own device (GL's
-# context or egui-wgpu's), and everywhere else (headless pictures, the CPU
-# painter) as a picture read back from an off-screen device. `ljos_quick3d` turns it on;
-# without it a View3D's draw op is skipped.
-quick3d = ["ljos_shell?/quick3d", "ljos_render/offscreen3d"]
-# glTF files read into a 3D scene (`item::ljos_3d::gltf`), for QtQuick3D's
-# RuntimeLoader. `ljos_quick3d` turns it on unless told not to.
-gltf = ["ljos_render/gltf"]
+# For a program that shows QtQuick3D's View3D: windows drawn with wgpu where
+# GL cannot be had, as `wgpu`, since 3D views are not drawn on the
+# processor's painter but read back from an off-screen device. The module's
+# crate, `ljos_quick3d`, brings the renderer itself, and draws with GL, with
+# wgpu and off-screen whether or not this is on.
+quick3d = ["ljos_shell?/wgpu"]
 # Headless pictures (`ljos::render`): an application's UI drawn to a PNG
 # on a virtual clock, for screenshot tests and documentation.
 render = ["dep:ljos_drive"]

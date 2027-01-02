@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::CustomGeometry;
 use ljos::prelude::*;
+use ljos_3d::CustomGeometry;
 
 use super::mesh::Built;
 use crate::node::{Geometry, Object3D};
@@ -86,7 +86,7 @@ pub(crate) fn read(e: &Engine, obj: ObjectId) -> Option<(Made, bool)> {
 fn make(interval: f32) -> Made {
     let reach = REACH as f32 * interval;
     let mut grid = Built {
-        primitive: Some(ljos::item::ljos_3d::PrimitiveType::Lines),
+        primitive: Some(ljos_3d::PrimitiveType::Lines),
         ..Built::default()
     };
     let line = |b: &mut Built, a: [f32; 3], z: [f32; 3]| {
@@ -96,7 +96,7 @@ fn make(interval: f32) -> Made {
     };
     let axis = |from: [f32; 3], to: [f32; 3]| {
         let mut b = Built {
-            primitive: Some(ljos::item::ljos_3d::PrimitiveType::Lines),
+            primitive: Some(ljos_3d::PrimitiveType::Lines),
             ..Built::default()
         };
         line(&mut b, from, to);

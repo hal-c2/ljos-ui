@@ -5,8 +5,8 @@
 //! that is not drawn wakes nothing, so a readout of an idle scene costs
 //! nothing between its refreshes.
 
-use ljos::item::ljos_3d::stats;
 use ljos::prelude::*;
+use ljos_3d::stats;
 
 /// A frame longer than this is a pause, not a frame rate.
 const LONGEST_FRAME: f64 = 1.0;

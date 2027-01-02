@@ -92,7 +92,7 @@ pub struct VelloCpuReference {
     settings: RenderSettings,
     /// What [`Self::render_area`] draws into, kept for the next part.
     area: Option<Pixmap>,
-    /// The 3D views' pictures, read back from `ljos_3d`.
+    /// The 3D views' pictures, read back from the 3D module's device.
     views3d: crate::scene3d::Pictures,
     /// The backdrop pictures the outermost [`Self::backdrops`] has made
     /// so far this frame. See [`Made`].

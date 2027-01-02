@@ -4453,6 +4453,7 @@ version = "0.0.0"
 dependencies = [
  "bytemuck",
  "gltf",
+ "ljos_render",
  "naga",
  "objc2 0.6.5",
  "objc2-core-graphics",
@@ -5024,6 +5025,7 @@ name = "ljos_example_carconfigurator"
 version = "0.0.0"
 dependencies = [
  "ljos",
+ "ljos_3d",
  "ljos_quick3d",
 ]
 
@@ -5083,6 +5085,7 @@ dependencies = [
  "ljos_pdf",
  "ljos_positioning",
  "ljos_quick3d",
+ "ljos_quick3d_physics",
  "ljos_timeline",
  "ljos_webengine",
  "ljos_webrtc",
@@ -5678,6 +5681,7 @@ name = "ljos_quick3d"
 version = "0.0.0"
 dependencies = [
  "ljos",
+ "ljos_3d",
  "ljos_compiler",
  "ljos_ir",
  "ljos_render",
@@ -5690,12 +5694,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "ljos_quick3d_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_quick3d",
+]
+
+[[package]]
 name = "ljos_quick3d_physics"
 version = "0.0.0"
 dependencies = [
  "ljos",
+ "ljos_3d",
  "ljos_physics",
  "ljos_quick3d",
+]
+
+[[package]]
+name = "ljos_quick3d_physics_module"
+version = "0.0.0"
+dependencies = [
+ "ljos_dylib",
+ "ljos_quick3d_module",
+ "ljos_quick3d_physics",
 ]
 
 [[package]]
@@ -5873,7 +5895,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tracing-subscriber",
  "wayland-client",
- "wgpu",
  "windows",
  "windows-core",
  "windows-sys 0.52.0",

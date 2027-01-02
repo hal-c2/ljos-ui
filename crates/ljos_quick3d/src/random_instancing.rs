@@ -8,8 +8,8 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use ljos::item;
-use ljos::item::ljos_3d::math::{Quat, Vec3};
 use ljos::prelude::*;
+use ljos_3d::math::{Quat, Vec3};
 
 use crate::Object3D;
 use crate::instancing::{Entry, Instancing};

@@ -1,9 +1,9 @@
 //! `ProceduralMesh`: a mesh a script fills in from lists of numbers, and
 //! `ProceduralMeshSubset`, a range of it.
 
-use ljos::item::ljos_3d::PrimitiveType;
 use ljos::ljos_engine::Vector2d;
 use ljos::prelude::*;
+use ljos_3d::PrimitiveType;
 
 use super::geometry::{Generated, changed, complete};
 use super::mesh::Built;

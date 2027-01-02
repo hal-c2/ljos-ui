@@ -1,14 +1,14 @@
 //! 3D views: a paint callback for a painter that draws 3D, and a picture
 //! read back from the off-screen renderer everywhere else, let go of when
 //! the view is gone.
-#![cfg(feature = "offscreen3d")]
+#![cfg(feature = "std")]
 
 use std::io::Write;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use ljos_3d::offscreen::{Offscreen, OffscreenError};
+use ljos_3d::{Background, Color, Environment, Scene};
 use ljos_render::kurbo::{Rect, Size};
-use ljos_render::ljos_3d::offscreen::{Offscreen, OffscreenError};
-use ljos_render::ljos_3d::{Background, Color, Environment, Scene};
 use ljos_render::scene3d::View3dOp;
 use ljos_render::{DisplayListBuilder, FrameView, NodeId, RenderTree, VelloCpuReference};
 
@@ -34,6 +34,9 @@ fn gpu_turn() -> Option<MutexGuard<'static, ()>> {
     let thread = std::thread::current();
     let test = thread.name().unwrap_or("a test");
     let _ = writeln!(std::io::stderr(), "view3d: {test} takes the device");
+    // The crate knows no 3D: what draws the scenes is given to it, as the 3D
+    // module does when it registers.
+    ljos_3d::host::install();
     match Offscreen::new() {
         Ok(_) => Some(turn),
         // No adapter is a machine without one; an adapter that gives no
@@ -103,7 +106,7 @@ fn a_view_made_and_gone_again_and_again_keeps_one_picture_at_most() {
 
 #[test]
 fn the_views_of_one_frame_are_one_3d_frame() {
-    use ljos_render::ljos_3d::stats;
+    use ljos_3d::stats;
     let Some(_turn) = gpu_turn() else { return };
     let mut tree = RenderTree::new();
     add_view(&mut tree, 1);

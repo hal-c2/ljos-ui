@@ -96,8 +96,6 @@ pub use image::{
     ImagePlacement, MakeAgain, PixelData, WeakImage, image_blit, nine_patch_blits, painted_size,
     place_image,
 };
-#[cfg(feature = "std")]
-pub use ljos_3d;
 /// The programs a [`ShaderOp`] runs.
 #[cfg(feature = "std")]
 pub use ljos_shader;

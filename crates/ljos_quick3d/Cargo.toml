@@ -14,12 +14,14 @@ build = "build.rs"
 default = ["gltf"]
 # RuntimeLoader reads glTF files. Without it the type is still there and
 # every source is an error that says so.
-gltf = ["ljos/gltf"]
+gltf = ["ljos_3d/gltf"]
 
 [dependencies]
-# The facade alone: a module crate opens no windows. Its `quick3d`
-# feature has the painters draw the View3D draw op this crate paints.
-ljos = { path = "../ljos", default-features = false, features = ["quick3d"] }
+# The facade alone: a module crate opens no windows. The painters draw the
+# View3D draw op this crate paints through what it registers
+# (`ljos_3d::host`), so no other crate names the renderer.
+ljos = { path = "../ljos", default-features = false }
+ljos_3d = { path = "../ljos_3d", default-features = false, features = ["host"] }
 # The module's QML, packed as IR by build.rs.
 ljos_ir = { path = "../ljos_ir" }
 # A view's key for its painter is its object id, as a number.
@@ -42,10 +44,10 @@ qt_types = { path = "../qt_types" }
 # Tests compile QML strings; the crate itself never links the compiler or
 # the parser (ARCHITECTURE.md principle 5).
 ljos_compiler = { path = "../ljos_compiler" }
-ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "quick3d", "render", "testing"] }
+ljos = { path = "../ljos", default-features = false, features = ["dev-qml", "render", "testing"] }
 png = { workspace = true }
 # A renderer kept across frames, to see what it keeps of views that went.
-ljos_render = { path = "../ljos_render", features = ["offscreen3d"] }
+ljos_render = { path = "../ljos_render" }
 
 [lints]
 workspace = true

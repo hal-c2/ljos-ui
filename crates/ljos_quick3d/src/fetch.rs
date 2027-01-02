@@ -6,8 +6,8 @@
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ljos::item::ljos_3d::fetch::{Fetch, Reply};
 use ljos::prelude::*;
+use ljos_3d::fetch::{Fetch, Reply};
 
 /// Reads for `owner`: what it asked is dropped, reply and all, once it is
 /// gone. With no owner the reply always comes.

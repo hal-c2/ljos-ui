@@ -85,7 +85,7 @@ mod gl_backdrop;
 mod gl_blend;
 #[cfg(gl_painter)]
 mod gl_mesh;
-#[cfg(all(gl_painter, feature = "quick3d"))]
+#[cfg(gl_painter)]
 mod gl_scene3d;
 #[cfg(gl_painter)]
 mod gl_shader;
@@ -107,7 +107,7 @@ mod present;
 mod pressure;
 mod repaint;
 mod roots;
-#[cfg(feature = "quick3d")]
+#[cfg(wgpu_painter)]
 mod scene3d;
 mod screen_reader;
 mod settings;

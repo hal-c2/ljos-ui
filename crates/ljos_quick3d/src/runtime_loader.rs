@@ -13,9 +13,9 @@
 use std::sync::Arc;
 
 use ljos::item;
-#[cfg(feature = "gltf")]
-use ljos::item::ljos_3d::gltf::Asset;
 use ljos::prelude::*;
+#[cfg(feature = "gltf")]
+use ljos_3d::gltf::Asset;
 
 use crate::Node;
 use crate::space::to_value;
@@ -110,7 +110,7 @@ pub(crate) fn asset(e: &Engine, obj: ObjectId) -> Option<Arc<Asset>> {
 }
 
 fn set_bounds(e: &Engine, me: ObjectId, bounds: Option<(Value, Value)>) {
-    let zero = || to_value(ljos::item::ljos_3d::math::Vec3::ZERO);
+    let zero = || to_value(ljos_3d::math::Vec3::ZERO);
     let (min, max) = bounds.unwrap_or_else(|| (zero(), zero()));
     let value = Value::map([("minimum", min), ("maximum", max)]);
     if e.with_mut(me, |l: &mut RuntimeLoader| l.bounds = value)
@@ -172,10 +172,10 @@ use gltf_load::start;
 mod gltf_load {
     use std::sync::Arc;
 
-    use ljos::item::ljos_3d::fetch::{Fetch, Fetched, Files, fetch_all};
-    use ljos::item::ljos_3d::gltf::{self, Asset, Document};
-    use ljos::item::ljos_3d::obj::{self, Reader};
     use ljos::prelude::*;
+    use ljos_3d::fetch::{Fetch, Fetched, Files, fetch_all};
+    use ljos_3d::gltf::{self, Asset, Document};
+    use ljos_3d::obj::{self, Reader};
 
     use crate::fetch::EngineFetch;
 

@@ -1,8 +1,8 @@
 //! Meshes the Helpers' geometry types generate, and how they become the
 //! `Geometry` a `Model` draws.
 
-use ljos::item::ljos_3d::math::Vec3;
-use ljos::item::ljos_3d::{ComponentType, PrimitiveType, Semantic};
+use ljos_3d::math::Vec3;
+use ljos_3d::{ComponentType, PrimitiveType, Semantic};
 
 use crate::node::Geometry;
 
@@ -82,7 +82,7 @@ impl Built {
         }
         g.set_primitive_type(self.primitive.unwrap_or(PrimitiveType::Triangles));
         for &(offset, count) in &self.subsets {
-            g.add_subset(ljos::item::ljos_3d::Subset {
+            g.add_subset(ljos_3d::Subset {
                 offset,
                 count,
                 bounds: None,

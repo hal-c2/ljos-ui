@@ -3,10 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
-use ljos::item::ljos_3d::lightmap::{self, Entry, Lightmaps};
-use ljos::item::ljos_3d::mesh::Mesh;
-use ljos::item::ljos_3d::{BakeMode, MeshSource, NodeKind, Primitive};
 use ljos::prelude::*;
+use ljos_3d::lightmap::{self, Entry, Lightmaps};
+use ljos_3d::mesh::Mesh;
+use ljos_3d::{BakeMode, MeshSource, NodeKind, Primitive};
 
 use crate::scene;
 

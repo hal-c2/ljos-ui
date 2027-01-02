@@ -464,23 +464,3 @@ Feature: One app, built for a microcontroller, a window or everything
       When the author runs "ljos check --costs --tier compact ."
       Then the command exits with status 0
       And the command's output mentions "accessibility"
-
-  # The small modules (the XML list model, local storage and the rest) load
-  # so today, Lottie, PDF and media: features/tooling/runtime-modules.feature.
-  @backlog
-  Rule: A full program loads each heavy part when a file imports it
-
-    Scenario Outline: A file that imports a part loads its module and no other
-      Given a program built with "--dylib"
-      And the file "Main.qml":
-        """qml
-        import QtQuick
-        import <import>
-        Item {}
-        """
-      When the program loads "Main.qml"
-      Then the program's loaded modules are "<import>"
-
-      Examples:
-        | import    |
-        | QtQuick3D |

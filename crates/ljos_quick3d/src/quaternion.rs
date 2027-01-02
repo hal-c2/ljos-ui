@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use ljos::item::ljos_3d::math::{Quat, Vec3};
 use ljos::prelude::*;
+use ljos_3d::math::{Quat, Vec3};
 
 /// `Quaternion` (QtQuick3D).
 #[derive(Debug, Default, LjosObject)]

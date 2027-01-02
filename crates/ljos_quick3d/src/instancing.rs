@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use ljos::item::{self, ljos_3d};
+use ljos::item;
 use ljos::ljos_engine::Vector4d;
 use ljos::prelude::*;
 use ljos_3d::fetch::Fetch;

@@ -121,6 +121,20 @@ Feature: ljos bundle
       Then the command exits with status 0
       And the command's output mentions "--features webrtc"
 
+    # It was built without the physics before, and without a word.
+    Scenario: A file that imports QtQuick3D.Physics brings it in with the scene
+      Given the file "Main.qml":
+        """qml
+        import QtQuick3D
+        import QtQuick3D.Physics
+        View3D {
+            DynamicRigidBody {}
+        }
+        """
+      When the author runs "ljos bundle . --dry"
+      Then the command exits with status 0
+      And the command's output mentions "--features quick3d,physics"
+
     # A track's camera and output are objects of the media library.
     Scenario: In a set, WebRTC's library comes with the media library it needs
       Given the file "Main.ljos":
@@ -146,6 +160,23 @@ Feature: ljos bundle
       Then the command exits with status 0
       And the command's output mentions "ljos_webengine_module/cef"
       And the command's output mentions "lib/ljos/libljos_webengine.so, Chromium in lib/cef/"
+
+    # The runtime draws its windows with GL and has no wgpu: the library
+    # that draws the scenes brings it.
+    Scenario: In a set, 3D and its physics are libraries, and the runtime has neither
+      Given the file "Main.qml":
+        """qml
+        import QtQuick3D
+        import QtQuick3D.Physics
+        View3D {
+            DynamicRigidBody {}
+        }
+        """
+      When the author runs "ljos bundle . --dylib --target x86_64-unknown-linux-gnu --dry"
+      Then the command exits with status 0
+      And the command's output mentions "3D views with wgpu on it, which their library brings"
+      And the command's output mentions "ljos_example_packed_app/quick3d-module,ljos_example_packed_app/physics-module"
+      And the command's output mentions "lib/ljos/libljos_quick3d.so, lib/ljos/libljos_physics.so"
 
     # It was built without a word before, and showed no page.
     Scenario: A program of one file that shows web pages is refused, and says what to build
